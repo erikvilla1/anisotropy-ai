@@ -5,7 +5,7 @@
  * the logo and the team's way in at the top, and the words and the email field in the middle
  * fade in (the cohort's line at the foot is gone since amendment 2). A visitor who asks for reduced motion gets the page at once, on a still ground. */
 .early-page {
-  --early-open: 4.15s; /* when the opening is over and the page's words come in */
+  --early-open: 3.7s; /* when the opening is over and the page's words come in */
   position: relative;
   isolation: isolate;
   min-height: 100svh;

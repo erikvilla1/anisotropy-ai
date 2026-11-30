@@ -120,3 +120,11 @@ Drafted; not yet confirmed by the founder.
 **Decision.** The switch-off is gone (amendments 6 to 8 end here). As the logo fades (3.1 to 3.9 s) the film's damage swells: from 70 specks a picture to about 1,400 and from a rare broken line to several in most pictures, busiest at 3.95 s, just as the logo has gone. It then dies away to 5 s while the words come in through it from 4.15 s, and goes out by 5.3 s. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Captured through the hand-over at 1440 px and looked at. UNVERIFIED: Firefox and Safari; a slow machine.
+
+## Amendment 10, 2026-11-30 (the swell is out; the logo crosses straight into the words on the quiet static)
+
+**Context.** The UI/UX lead, on seeing amendment 9: "that looks terrible".
+
+**Decision.** The swell is gone. The static is the quiet one throughout, as in amendment 5, which the lead had found "way better". The logo fades from 3.1 s to 3.9 s and the words start to come in at 3.7 s, as the logo's fade ends, so no empty moment stands between them (amendment 5 left none either, but began the words at 3.9 s); the static fades out by 5.2 s. What should stand at the hand-over instead is open. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. UNVERIFIED: not captured again; Firefox and Safari.
