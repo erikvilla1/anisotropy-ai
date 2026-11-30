@@ -470,7 +470,10 @@ test("each stand-in picture and the hero's clip says it is a placeholder (ADR-00
     await expect(page.locator(note)).toHaveCSS("pointer-events", "none");
   }
   // In the hero it is clear of the header's logo above it and of the statement, the cohort's line and "Scroll to explore" below.
-  await page.evaluate(() => window.scrollTo(0, 0));
+  // Back at the page's top, at once: the page scrolls smoothly by default, and read on the way up the note is still
+  // above the window while the header's bar is in it (seen on WebKit in CI).
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   const clear = await page.evaluate(() => {
     const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();
     const note = box("#overview .home-media-note");
