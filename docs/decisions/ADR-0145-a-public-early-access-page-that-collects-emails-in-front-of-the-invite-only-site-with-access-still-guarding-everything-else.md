@@ -110,3 +110,13 @@ Drafted; not yet confirmed by the founder.
 **Decision.** The logo fades out as in amendment 5 (0.8 s from 3.1 s); amendment 7's closing of the logo itself is gone. From 3.1 s two lines one pixel thick leave the window's top and bottom edges, close on its middle and meet there at 4 s, 0.1 s after the logo has gone; the line draws in and goes out by 4.35 s, and the words come in from 4.4 s. Nothing fills the window. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Stepped through at 1440 px and looked at. UNVERIFIED: Firefox and Safari.
+
+## Amendment 9, 2026-11-30 (no switch-off; the static swells from the logo to the words)
+
+**Context.** The UI/UX lead, with a recording of amendment 8: "I dont like the tv turn off animation out, lets scratch that. what can we do besides a fade out transition there? it doesnt flow well. maybe a static increase/busy increase to text fade in ?"
+
+**Options.** A plain fade from the logo to the words: what the lead finds does not flow. The banner's bursts again (amendments 2 to 4): cut by amendment 5. The quiet static itself, growing busy: chosen, the lead's own suggestion; it uses only what is already on the page.
+
+**Decision.** The switch-off is gone (amendments 6 to 8 end here). As the logo fades (3.1 to 3.9 s) the film's damage swells: from 70 specks a picture to about 1,400 and from a rare broken line to several in most pictures, busiest at 3.95 s, just as the logo has gone. It then dies away to 5 s while the words come in through it from 4.15 s, and goes out by 5.3 s. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Captured through the hand-over at 1440 px and looked at. UNVERIFIED: Firefox and Safari; a slow machine.

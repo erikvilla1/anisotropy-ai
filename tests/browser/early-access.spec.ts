@@ -81,11 +81,8 @@ test("the page opens on the mark and the name in the middle, then its words come
   const ground = page.locator("canvas.early-backdrop");
   await expect(ground).toHaveAttribute("data-state", "still", { timeout: 12_000 });
   await expect(ground).toHaveCSS("opacity", "0");
-  // The switch-off between the logo and the words (amendment 6) is a picture only, and is over: nothing of it shows.
-  const switchOff = page.locator(".early-off");
-  await expect(switchOff).toHaveAttribute("aria-hidden", "true");
-  await expect(switchOff).toHaveCSS("pointer-events", "none");
-  await expect(switchOff).toBeHidden();
+  // No television's switch-off stands between the logo and the words any more (amendment 9).
+  await expect(page.locator(".early-off")).toHaveCount(0);
   await expect(page.locator("canvas.early-backdrop")).toHaveAttribute("aria-hidden", "true");
 });
 
@@ -94,7 +91,6 @@ test.describe("for a visitor who asks for reduced motion", () => {
   test("the early-access page is there at once, without the opening", async ({ page }) => {
     await page.goto("/early-access");
     await expect(page.locator(".early-opening")).toBeHidden();
-    await expect(page.locator(".early-off")).toBeHidden();
     await expect(page.locator("#early-title")).toHaveCSS("opacity", "1");
     await expect(page.locator("canvas.early-backdrop")).toHaveCSS("opacity", "0");
   });
