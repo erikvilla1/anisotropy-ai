@@ -2,51 +2,78 @@
 
 import { useEffect, useRef } from "react";
 
-/** The early-access page's static (ADR-0145 amendments 1 and 2), drawn after the team's banner on X: bands of short white
- * streaks on black, with a dark band through the middle and a thin bright line in it that steps down part of the way along.
- * It is there only briefly, as a screen's static is: a burst as the page opens under the logo, and a second as the logo
- * hands over to the page's words. In a burst every band jumps sideways from frame to frame and the picture flickers; between
- * and after the bursts the ground is plain black and nothing is drawn. (Under amendment 1 the streaks drifted the whole
- * time; the lead: "like a static glitch animation type. like only briefly not permanent".) It is drawn here, by rule, from
- * random streaks: no photograph, no measurement, nothing of any coupon. A visitor who asks for reduced motion gets none.
- * It is a picture only, hidden from assistive technology and under everything on the page. */
+/** The early-access page's static (ADR-0145 amendments 1 to 3). It plays through the page's opening only, and has two parts.
+ *
+ * The first is the damage of an old film, after a reference clip the lead recorded: on black, fine specks of dust that are
+ * somewhere else in every picture, and now and then a thin broken line of white across the window at some height.
+ *
+ * The second is the team's banner on X, drawn here by rule: bands of crisp white streaks, as a laminate looks from its edge,
+ * a dark band through the middle, and in it a bright line that steps down part of the way along, with fine specks under its
+ * lower run. It comes in two bursts, the first a second long as the logo arrives and the second across the hand-over to the
+ * page's words. In a burst the banner is not shown whole: strips of it show and go from picture to picture, each pushed
+ * sideways a little, more of them as the burst swells and fewer as it dies, as a bad signal shows a picture.
+ *
+ * After the opening nothing is drawn and the ground is plain black. Everything is drawn from random marks: no photograph,
+ * no clip, no measurement, nothing of any coupon. A visitor who asks for reduced motion gets none of it. A picture only,
+ * hidden from assistive technology and under everything on the page. */
 
-/** The bursts, in ms from the page's start: one under the arriving logo, one across the hand-over to the words
- * (app/early-access/early-access.css: the opening fades from 1.9 s, the words come in from 2.7 s). */
-const BURSTS: readonly (readonly [number, number])[] = [[0, 420], [1850, 2800]];
-/** How often the static changes: a new picture every so many ms, as a screen's does, not every frame. */
-const STATIC_MS = 45;
+/** The banner's bursts, in ms from the page's start (app/early-access/early-access.css: the opening fades from 2.2 s and the
+ * words come in from 3 s). The film's damage plays from the start to the end of the last burst. */
+const BURSTS: readonly (readonly [number, number])[] = [[0, 1050], [2100, 3100]];
+/** A new picture every so many ms: a film's 24 pictures a second. */
+const PICTURE_MS = 42;
 
-/** The picture is drawn coarse and scaled up, so the streaks keep the banner's grain. */
-const SCALE = 2;
-type Band = { top: number; height: number; density: number; light: number; tile: HTMLCanvasElement | null };
-
-/** The bands, as shares of the window's height: dense plies above and below, a nearly empty band between them. */
-const BANDS: readonly Omit<Band, "tile">[] = [
-  { top: 0, height: 0.16, density: 0.5, light: 0.55 },
-  { top: 0.16, height: 0.2, density: 1, light: 0.95 },
-  { top: 0.36, height: 0.07, density: 0.35, light: 0.6 },
-  { top: 0.43, height: 0.15, density: 0.03, light: 0.5 },
-  { top: 0.58, height: 0.08, density: 0.45, light: 0.7 },
-  { top: 0.66, height: 0.2, density: 0.9, light: 0.9 },
-  { top: 0.86, height: 0.14, density: 0.4, light: 0.5 },
+/** The banner's bands, as shares of the window's height: how many of a band's rows carry streaks, and how full a row is. */
+const BANDS: readonly { top: number; bottom: number; rows: number; fill: number }[] = [
+  { top: 0, bottom: 0.1, rows: 0.75, fill: 0.7 },
+  { top: 0.1, bottom: 0.17, rows: 0.12, fill: 0.25 },
+  { top: 0.17, bottom: 0.36, rows: 0.9, fill: 0.85 },
+  { top: 0.36, bottom: 0.41, rows: 0.3, fill: 0.5 },
+  { top: 0.66, bottom: 0.71, rows: 0.25, fill: 0.4 },
+  { top: 0.71, bottom: 0.86, rows: 0.9, fill: 0.8 },
+  { top: 0.86, bottom: 0.92, rows: 0.15, fill: 0.3 },
+  { top: 0.92, bottom: 1, rows: 0.7, fill: 0.7 },
 ];
 
-/** One band's streaks on a tile as wide as the picture, which is drawn twice, side by side, wherever a picture of static puts it. */
-function tileOf(width: number, height: number, density: number, light: number): HTMLCanvasElement {
-  const tile = document.createElement("canvas");
-  tile.width = width;
-  tile.height = Math.max(1, height);
-  const ink = tile.getContext("2d");
-  if (!ink) return tile;
-  const count = Math.round(width * tile.height * 0.045 * density);
-  for (let index = 0; index < count; index += 1) {
-    const long = Math.random() < 0.12 ? 30 + Math.random() * 110 : 2 + Math.random() * 22;
-    ink.fillStyle = `rgba(255, 255, 255, ${(0.08 + Math.random() * 0.75) * light})`;
-    ink.fillRect(Math.random() * width, Math.floor(Math.random() * tile.height), long, 1);
+/** The banner, drawn once at the window's size: the bands' streaks, then the stepped line and the specks under it. */
+function bannerOf(width: number, height: number, unit: number): HTMLCanvasElement {
+  const banner = document.createElement("canvas");
+  banner.width = width;
+  banner.height = height;
+  const ink = banner.getContext("2d");
+  if (!ink) return banner;
+  for (const band of BANDS) {
+    for (let y = Math.round(band.top * height); y < band.bottom * height; y += unit) {
+      if (Math.random() > band.rows) continue;
+      const light = 0.45 + Math.random() * 0.55;
+      for (let x = -Math.random() * 80 * unit; x < width;) {
+        const long = (Math.random() < 0.2 ? 60 + Math.random() * 240 : 4 + Math.random() * 44) * unit;
+        ink.fillStyle = `rgba(255, 255, 255, ${light * (0.6 + Math.random() * 0.4)})`;
+        ink.fillRect(x, y, long, unit);
+        x += long + ((2 + Math.random() * 46) * unit) / band.fill;
+      }
+    }
   }
-  return tile;
+  // The line: level at the left, a ragged step down a little before the middle, level again to the right.
+  const [high, low, step] = [0.5 * height, 0.56 * height, 0.43 * width];
+  ink.fillStyle = "#ffffff";
+  for (let x = 0; x < width; x += unit) {
+    const along = (x - step) / (0.035 * width);
+    const y = along <= 0 ? high : along >= 1 ? low : high + (low - high) * along;
+    ink.fillRect(x, Math.round(y + (along > 0 ? (Math.random() - 0.5) * 3 * unit : 0)), unit, unit * 1.5);
+  }
+  // Fine specks under the line's lower run, thinning downwards.
+  for (let index = 0; index < width * 1.6; index += 1) {
+    const x = step + Math.random() * (width - step);
+    const down = Math.random() ** 2 * 0.085 * height;
+    ink.fillStyle = `rgba(255, 255, 255, ${0.25 + Math.random() * 0.6})`;
+    ink.fillRect(x, low + 2 * unit + down, unit, unit);
+  }
+  return banner;
 }
+
+/** How strong a burst is at a share of its length: it swells quickly, holds, and dies away. */
+const swell = (share: number) => Math.min(1, share / 0.18, (1 - share) / 0.3);
 
 export function EarlyAccessBackdrop() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -58,63 +85,78 @@ export function EarlyAccessBackdrop() {
       element.dataset.state = "still";
       return;
     }
-    let bands: Band[] = [];
+    let banner: HTMLCanvasElement | null = null;
     let frame = 0;
     let width = 0;
     let height = 0;
-    let drawnAt = -STATIC_MS;
+    let unit = 1;
+    let drawnAt = -PICTURE_MS;
     let played = 0;
     const began = performance.now();
+    const end = BURSTS[BURSTS.length - 1][1];
 
     const build = () => {
-      width = Math.max(1, Math.ceil(element.clientWidth / SCALE));
-      height = Math.max(1, Math.ceil(element.clientHeight / SCALE));
+      unit = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+      width = Math.max(1, element.clientWidth * unit);
+      height = Math.max(1, element.clientHeight * unit);
       element.width = width;
       element.height = height;
-      bands = BANDS.map((band) => ({ ...band, tile: tileOf(width, Math.round(band.height * height), band.density, band.light) }));
+      banner = bannerOf(width, height, unit);
     };
-    /** One picture of static: every band somewhere else sideways, the line's step somewhere else, and a few slices of the
-     * picture pushed aside. */
-    const draw = () => {
+    /** One picture: the film's damage, and over it as much of the banner as the burst shows. */
+    const draw = (strength: number) => {
       ink.fillStyle = "#000000";
       ink.fillRect(0, 0, width, height);
-      for (const band of bands) {
-        if (!band.tile) continue;
-        const shift = Math.floor(Math.random() * width);
-        const top = Math.round(band.top * height);
-        ink.drawImage(band.tile, shift, top);
-        ink.drawImage(band.tile, shift - width, top);
+      if (banner && strength > 0 && Math.random() > 0.08) {
+        // Strips of the banner, each shown or not, each a little out of place sideways.
+        for (let y = 0; y < height;) {
+          const tall = Math.round((3 + Math.random() * 46) * unit);
+          if (Math.random() < strength * 0.85) {
+            const push = Math.random() < 0.3 ? Math.round((Math.random() - 0.5) * 90 * unit) : 0;
+            const from = ((push % width) + width) % width;
+            ink.drawImage(banner, 0, y, width, tall, from, y, width, tall);
+            ink.drawImage(banner, 0, y, width, tall, from - width, y, width, tall);
+          }
+          y += tall;
+        }
       }
-      const step = Math.floor((0.3 + Math.random() * 0.4) * width);
-      const [high, low] = [Math.round(0.475 * height), Math.round(0.525 * height)];
-      ink.fillStyle = "rgba(255, 255, 255, 0.85)";
-      ink.fillRect(0, high, step, 1);
-      ink.fillRect(step, high, 1, low - high);
-      ink.fillRect(step, low, width - step, 1);
-      for (let slice = 0; slice < 3; slice += 1) {
-        const [top, tall, push] = [Math.floor(Math.random() * height), 2 + Math.floor(Math.random() * 14), Math.round((Math.random() - 0.5) * 60)];
-        ink.drawImage(element, 0, top, width, tall, push, top, width, tall);
+      // Dust: specks that are somewhere else in every picture, a few of them larger.
+      for (let index = 0; index < 70; index += 1) {
+        const size = Math.random() < 0.1 ? 2 * unit : unit;
+        ink.fillStyle = `rgba(255, 255, 255, ${0.3 + Math.random() * 0.7})`;
+        ink.fillRect(Math.random() * width, Math.random() * height, size, size);
+      }
+      // Now and then a thin broken line across part of the window.
+      if (Math.random() < 0.3 + strength * 0.4) {
+        const y = Math.round(Math.random() * height);
+        const [from, to] = [Math.random() * 0.3 * width, (0.7 + Math.random() * 0.3) * width];
+        ink.fillStyle = "rgba(255, 255, 255, 0.9)";
+        for (let x = from; x < to;) {
+          const long = (4 + Math.random() * 70) * unit;
+          ink.fillRect(x, y, long, unit);
+          x += long + (1 + Math.random() * 14) * unit;
+        }
       }
     };
     const tick = (now: number) => {
       const at = now - began;
-      const burst = BURSTS.findIndex(([from, to]) => at >= from && at < to);
-      if (burst >= 0) {
-        played = Math.max(played, burst + 1);
-        if (now - drawnAt >= STATIC_MS) {
-          drawnAt = now;
-          draw();
-          element.style.opacity = String(0.35 + Math.random() * 0.5);
-        }
-        element.dataset.state = "static";
-      } else {
+      if (at >= end) {
+        // The opening is over: plain black, and the loop ends.
+        ink.clearRect(0, 0, width, height);
         element.style.opacity = "0";
         element.dataset.state = "still";
+        return;
       }
+      const burst = BURSTS.findIndex(([from, to]) => at >= from && at < to);
+      if (burst >= 0) played = Math.max(played, burst + 1);
+      if (now - drawnAt >= PICTURE_MS) {
+        drawnAt = now;
+        draw(burst >= 0 ? swell((at - BURSTS[burst][0]) / (BURSTS[burst][1] - BURSTS[burst][0])) : 0);
+      }
+      element.style.opacity = "1";
+      element.dataset.state = "static";
       element.dataset.played = String(played);
-      // After the last burst nothing more is drawn and the loop ends.
-      if (at < BURSTS[BURSTS.length - 1][1]) frame = requestAnimationFrame(tick);
-      else ink.clearRect(0, 0, width, height);
+      frame = requestAnimationFrame(tick);
     };
     build();
     frame = requestAnimationFrame(tick);
