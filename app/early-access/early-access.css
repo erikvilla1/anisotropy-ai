@@ -38,7 +38,7 @@
   justify-content: center;
   gap: clamp(14px, 2vw, 28px);
   pointer-events: none;
-  animation: early-opening-out 0.32s linear 3.1s both, early-gone 0.32s linear 3.1s both;
+  animation: early-opening-out 0.32s linear 3.1s both, early-gone 0.01s steps(1, start) 3.42s both;
 }
 .early-opening-mark {
   --mark: clamp(56px, 8vw, 112px);
@@ -95,8 +95,9 @@
 }
 /* The logo closes to the line: flat from top and bottom, bright until it is nearly the line. */
 @keyframes early-opening-out {
-  /* The easing is the keyframes' own. `early-gone` beside it hides the logo outright at the end: a keyframe at 90% leaves
-   * the last step a hair short of its end in the browser's arithmetic, so "hidden" set here would never be reached. */
+  /* The easing is the keyframes' own. `early-gone` beside it hides the logo outright at the end, in one step: the
+   * browser's arithmetic leaves this move a hair short of its end (0.9999999999999994), so "hidden" set in its last
+   * keyframe was never reached. */
   0% { opacity: 1; transform: scaleY(1); animation-timing-function: cubic-bezier(0.7, 0, 0.84, 0); }
   90% { opacity: 1; transform: scaleY(0.04); animation-timing-function: linear; }
   100% { opacity: 0; transform: scaleY(0.01); }
