@@ -14,11 +14,14 @@ import { useEffect, useRef } from "react";
  * none of it. A picture only, hidden from assistive technology and under everything on the page. */
 
 /** How the static ends (amendment 11): it is not dimmed and not cut, it thins. From THIN_FROM, a little before the logo starts to fade, the broken lines stop coming (none after LINES_END) and each picture has fewer specks than the last, at
- * full brightness, until at PLAY_MS there are none: dust settling. All in ms from the page's start. */
-const THIN_FROM = 2500;
-const LINES_END = 3300;
-const PLAY_MS = 5200;
+ * full brightness, until at PLAY_MS there are none: dust settling. It is all but gone when the words start to come in
+ * (3.7 s). All in ms from the page's start. */
+const THIN_FROM = 2300;
+const LINES_END = 2900;
+const PLAY_MS = 4000;
 const DUST = 70;
+/** How far above and below the logo a broken line keeps away, in CSS px: no line is drawn across the mark or the name. */
+const LOGO_CLEAR = 16;
 /** A new picture every so many ms: a film's 24 pictures a second. */
 const PICTURE_MS = 42;
 
@@ -39,6 +42,7 @@ export function EarlyAccessBackdrop() {
     let height = 0;
     let unit = 1;
     let drawnAt = -PICTURE_MS;
+    let logo: [number, number] | null = null; // the rows the logo stands on, with its clearance, in the canvas's pixels
     const began = performance.now();
 
     const build = () => {
@@ -47,6 +51,14 @@ export function EarlyAccessBackdrop() {
       height = Math.max(1, element.clientHeight * unit);
       element.width = width;
       element.height = height;
+      // Where the logo stands (app/early-access/page.tsx): its mark and its name, at their full size whatever their move.
+      const parts = Array.from(document.querySelectorAll<HTMLElement>(".early-opening-mark, .early-opening-name"));
+      logo = parts.length
+        ? [
+            (Math.min(...parts.map((part) => part.offsetTop)) - LOGO_CLEAR) * unit,
+            (Math.max(...parts.map((part) => part.offsetTop + part.offsetHeight)) + LOGO_CLEAR) * unit,
+          ]
+        : null;
     };
     /** One picture of the film's damage with `specks` specks, and a broken line as often as `lines` (a share of pictures). */
     const draw = (specks: number, lines: number) => {
@@ -60,7 +72,10 @@ export function EarlyAccessBackdrop() {
       }
       // Now and then a thin broken line across part of the window.
       if (Math.random() < lines) {
-        const y = Math.round(Math.random() * height);
+        // Never across the logo: a line that would fall on its rows is put above or below them.
+        let y = Math.round(Math.random() * height);
+        if (logo && y >= logo[0] && y <= logo[1]) y = Math.round(Math.random() < 0.5 ? Math.random() * Math.max(0, logo[0]) : logo[1] + Math.random() * Math.max(0, height - logo[1]));
+        if (logo && y >= logo[0] && y <= logo[1]) return;
         const [from, to] = [Math.random() * 0.3 * width, (0.7 + Math.random() * 0.3) * width];
         ink.fillStyle = "rgba(255, 255, 255, 0.9)";
         for (let x = from; x < to;) {

@@ -140,3 +140,11 @@ Drafted; not yet confirmed by the founder.
 The lead on seeing it: "thats way better, but start the fade out earlier"; the thinning now starts at 3 s, as the logo starts to fade, the lines stop by 3.8 s and the last speck is gone at 5.7 s (about half are left by 3.8 s). Then: "lil more early. also can make the fade in of this content not as quick but still quick"; the thinning starts at 2.5 s, the lines stop by 3.3 s and the last speck is gone at 5.2 s, and the page's words fade in over 2 s (1.4 s before).
 
 **Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. UNVERIFIED: Firefox and Safari.
+
+## Amendment 12, 2026-11-30 (no broken line crosses the logo; the static is all but gone when the words come in)
+
+**Context.** The UI/UX lead, with a recording: "lets set a rule that those long lines in the static cant overlap on the Anisotropy text/logo", "make the fade out of the static happen so that its pretty much gone by the time the final text fades in. make that animation just a bit slower too (the text fade in)".
+
+**Decision.** A broken line is never drawn on the rows the mark and the name stand on, nor within 16 px above or below them: one that would fall there is put above or below (`components/early-access-backdrop.tsx`, read from the logo's own place). The static thins from 2.3 s, its lines stop by 2.9 s, and its last speck is gone at 4 s; by 3.7 s, when the words start to come in, about one speck in a hundred is left. The words fade in over 2.6 s (2 s before). Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium; a check read the canvas over 8 loads at 1440 px, 2 s each: 325 pictures, 43 broken lines, none on the logo's rows (358 to 502 px down). UNVERIFIED: Firefox and Safari.
