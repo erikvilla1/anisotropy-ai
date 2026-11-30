@@ -900,8 +900,8 @@
 }
 /* The card (amendments 49, 77 and 79): the band's words in white on the demo's colours, run into one another as a
  * gradient: blue over most of the card, and from its bottom right corner red, yellow, green and cyan, the scale the demo
- * colours its analysis with (lib/demo-wing.ts, RAINBOW), with a lighter blue from the top left and a little green from the bottom left. Some of the lens's mesh
- * lies on it: hairlines 18 px apart, strongest in the coloured corner and gone before the words. Under amendment 77 the
+ * colours its analysis with (lib/demo-wing.ts, RAINBOW), and the same colours again from its top left corner (the lead: "add a gradient to the top left corner too"), with a little green from the bottom left. Some of the lens's mesh
+ * lies on it: hairlines 18 px apart, strongest in the two coloured corners and gone before the words. Under amendment 77 the
  * ground was the material photograph drawn through those colours, under the whole mesh; the lead: "it looks like shit rn.
  * keep the same colors but make it a gradient with some of the grid in it." It is a picture and nothing more: it
  * measures nothing and shows no result. A list of releases, when there is one, stands on a white panel on it. */
@@ -921,7 +921,7 @@
   background:
     radial-gradient(ellipse 46% 92% at 104% 112%, #ff2a12 0%, #ff8a1a 16%, #ffd91a 30%, #3fdc5a 46%, #12c4f0 62%, #12c4f000 84%),
     radial-gradient(ellipse 34% 70% at -4% 118%, #3fdc5a99 0%, #12c4f066 38%, #12c4f000 78%),
-    radial-gradient(ellipse 50% 80% at -6% -14%, #19b4ff 0%, #19b4ff80 34%, #19b4ff00 74%),
+    radial-gradient(ellipse 40% 84% at -4% -12%, #ff2a12 0%, #ff8a1a 16%, #ffd91a 30%, #3fdc5a 46%, #12c4f0 62%, #12c4f000 84%),
     linear-gradient(118deg, #0a10b8 0%, #1418f0 46%, #0d2cff 100%);
 }
 /* Some of the mesh: the lens's hairlines, white, 18 px apart, seen in the coloured corner and fading out towards the
@@ -935,8 +935,8 @@
   background:
     repeating-linear-gradient(to right, #ffffff2e 0 1px, transparent 1px 18px),
     repeating-linear-gradient(to bottom, #ffffff2e 0 1px, transparent 1px 18px);
-  -webkit-mask-image: radial-gradient(ellipse 72% 130% at 100% 100%, #000000 0%, #000000 34%, transparent 100%);
-  mask-image: radial-gradient(ellipse 72% 130% at 100% 100%, #000000 0%, #000000 34%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 72% 130% at 100% 100%, #000000 0%, #000000 34%, transparent 100%), radial-gradient(ellipse 60% 120% at 0% 0%, #000000 0%, #000000 30%, transparent 100%);
+  mask-image: radial-gradient(ellipse 72% 130% at 100% 100%, #000000 0%, #000000 34%, transparent 100%), radial-gradient(ellipse 60% 120% at 0% 0%, #000000 0%, #000000 30%, transparent 100%);
 }
 /* With nothing published the card holds the band's head alone. */
 .home-feed-card .band-head:last-child {
@@ -1089,7 +1089,7 @@ section.band.closing-band.is-dark .button.primary {
   .home-feed-card {
     background:
       radial-gradient(ellipse 90% 34% at 104% 108%, #ff2a12 0%, #ff8a1a 16%, #ffd91a 30%, #3fdc5a 46%, #12c4f0 62%, #12c4f000 84%),
-      radial-gradient(ellipse 80% 40% at -6% -8%, #19b4ff 0%, #19b4ff80 34%, #19b4ff00 74%),
+      radial-gradient(ellipse 80% 20% at -6% -6%, #ff2a12 0%, #ff8a1a 16%, #ffd91a 30%, #3fdc5a 46%, #12c4f0 62%, #12c4f000 84%),
       linear-gradient(118deg, #0a10b8 0%, #1418f0 46%, #0d2cff 100%);
   }
   .home-changelog > li {
