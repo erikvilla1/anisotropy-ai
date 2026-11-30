@@ -27,8 +27,9 @@ export default function EarlyAccess() {
         <span className="early-opening-mark" />
         <span className="early-opening-name">Anisotropy</span>
       </div>
-      {/* The switch-off (amendments 6 and 7): the logo closes as an old television's picture does, to a hairline across
-          the window's middle that draws in and goes out, before the page's words come in. A picture only. */}
+      {/* The switch-off (amendments 6 to 8): while the logo fades, two hairlines close from the window's top and bottom,
+          meet in its middle just after the logo has gone, and the line they make draws in and goes out, before the
+          page's words come in. A picture only. */}
       <div className="early-off" aria-hidden="true" />
       <header className="early-top">
         <span className="wordmark">

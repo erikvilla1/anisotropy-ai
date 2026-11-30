@@ -102,3 +102,11 @@ Drafted; not yet confirmed by the founder.
 **Decision.** The sheet is gone. From 3.1 s the mark and the name themselves close from top and bottom to the window's middle over 0.32 s while a line one pixel thick comes up across it; the line draws in to its centre and goes out by 3.85 s. The words come in from 3.95 s. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Stepped through at 1440 px and looked at. UNVERIFIED: Firefox and Safari.
+
+## Amendment 8, 2026-11-30 (the logo fades as before; the switch-off's lines close from top and bottom while it fades)
+
+**Context.** The UI/UX lead, with a recording of amendment 7: "thats not what I meant by simultaneously - dont switch the anisotropy logo and text original fade out animation. just have it fade out and while doing so, the turn off animation which start from top and bottom meet in the middle just a lil after the text and logo have already faded out. before the gap between these animations were too long."
+
+**Decision.** The logo fades out as in amendment 5 (0.8 s from 3.1 s); amendment 7's closing of the logo itself is gone. From 3.1 s two lines one pixel thick leave the window's top and bottom edges, close on its middle and meet there at 4 s, 0.1 s after the logo has gone; the line draws in and goes out by 4.35 s, and the words come in from 4.4 s. Nothing fills the window. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Stepped through at 1440 px and looked at. UNVERIFIED: Firefox and Safari.

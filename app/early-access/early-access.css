@@ -5,7 +5,7 @@
  * the logo and the team's way in at the top, and the words and the email field in the middle
  * fade in (the cohort's line at the foot is gone since amendment 2). A visitor who asks for reduced motion gets the page at once, on a still ground. */
 .early-page {
-  --early-open: 3.95s; /* when the opening is over and the page's words come in */
+  --early-open: 4.4s; /* when the opening is over and the page's words come in */
   position: relative;
   isolation: isolate;
   min-height: 100svh;
@@ -38,7 +38,7 @@
   justify-content: center;
   gap: clamp(14px, 2vw, 28px);
   pointer-events: none;
-  animation: early-opening-out 0.32s linear 3.1s both, early-gone 0.01s steps(1, start) 3.42s both;
+  animation: early-opening-out 0.8s ease-in-out 3.1s both;
 }
 .early-opening-mark {
   --mark: clamp(56px, 8vw, 112px);
@@ -60,30 +60,49 @@
   text-transform: uppercase;
   animation: early-fade-in 1s ease 0.7s both;
 }
-/* The switch-off (amendments 6 and 7): the logo goes as an old television's picture does, and nothing else. From 3.1 s
- * the mark and the name close from top and bottom towards the window's middle while a hairline of white comes up across
- * it; the hairline then draws in to its centre and goes out. 0.75 s in all, and the two happen together: the logo is not
- * faded first. Nothing fills the window: until amendment 7 a faint white sheet closed with it, which read as the page
- * turning grey. The line is one pixel. */
+/* The switch-off (amendments 6 to 8). The logo fades out as it always did (0.8 s from 3.1 s). While it fades, two
+ * hairlines of white leave the window's top and bottom edges and close on its middle, slowly at first and then quickly,
+ * and meet there a little after the logo has gone (4 s); the one line they make draws in to its centre and goes out by
+ * 4.35 s. Nothing fills the window between them, and each line is one pixel. `early-gone` hides them outright afterwards. */
 .early-off {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  animation: early-gone 0.01s steps(1, start) 4.36s both;
+}
+.early-off::before,
+.early-off::after {
+  content: "";
   position: absolute;
   left: 0;
   right: 0;
-  top: 50%;
-  z-index: 1;
   height: 1px;
   background: #ffffff;
   opacity: 0;
-  pointer-events: none;
   transform-origin: 50% 50%;
-  animation: early-off 0.75s linear 3.1s both;
 }
-@keyframes early-off {
-  0% { opacity: 0; transform: scaleX(1); }
-  22% { opacity: 0; transform: scaleX(1); animation-timing-function: ease-in; }
-  42% { opacity: 0.9; transform: scaleX(1); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0); }
-  86% { opacity: 0.9; transform: scaleX(0.004); animation-timing-function: ease-out; }
-  100% { opacity: 0; transform: scaleX(0); visibility: hidden; }
+.early-off::before {
+  top: 0;
+  animation: early-off-top 1.25s linear 3.1s both;
+}
+.early-off::after {
+  bottom: 0;
+  animation: early-off-foot 1.25s linear 3.1s both;
+}
+@keyframes early-off-top {
+  0% { top: 0; opacity: 0; transform: scaleX(1); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.35); }
+  14% { opacity: 0.75; }
+  72% { top: 50%; opacity: 0.9; transform: scaleX(1); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0); }
+  94% { top: 50%; opacity: 0.9; transform: scaleX(0.004); animation-timing-function: ease-out; }
+  100% { top: 50%; opacity: 0; transform: scaleX(0); }
+}
+@keyframes early-off-foot {
+  0% { bottom: 0; opacity: 0; transform: scaleX(1); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.35); }
+  14% { opacity: 0.75; }
+  72% { bottom: 50%; opacity: 0.9; transform: scaleX(1); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0); }
+  94% { bottom: 50%; opacity: 0.9; transform: scaleX(0.004); animation-timing-function: ease-out; }
+  100% { bottom: 50%; opacity: 0; transform: scaleX(0); }
 }
 @keyframes early-mark-in {
   from { opacity: 0; transform: rotate(-200deg) scale(0.55); }
@@ -93,15 +112,11 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
-/* The logo closes to the line: flat from top and bottom, bright until it is nearly the line. */
 @keyframes early-opening-out {
-  /* The easing is the keyframes' own. `early-gone` beside it hides the logo outright at the end, in one step: the
-   * browser's arithmetic leaves this move a hair short of its end (0.9999999999999994), so "hidden" set in its last
-   * keyframe was never reached. */
-  0% { opacity: 1; transform: scaleY(1); animation-timing-function: cubic-bezier(0.7, 0, 0.84, 0); }
-  90% { opacity: 1; transform: scaleY(0.04); animation-timing-function: linear; }
-  100% { opacity: 0; transform: scaleY(0.01); }
+  from { opacity: 1; }
+  to { opacity: 0; visibility: hidden; }
 }
+/* Hides a finished picture outright, in one step. */
 @keyframes early-gone {
   to { visibility: hidden; }
 }
