@@ -898,16 +898,15 @@
   padding: 32px;
   border-top: 0;
 }
-/* The card (amendments 49 and 77): the band's words in white on the pictures' lens, at the card's size. It is the lens
- * of components/home/split-picture.tsx and nothing else: the material photograph, a little lighter, with the demo's
- * colours laid on it as colour alone through the same filter (`#home-fea` in app/page.tsx: blue for the photograph's
- * darkest, then cyan, green and yellow, red for its lightest), and the lens's fine mesh over it. Until amendment 77 the
- * ground was those colours blurred into one another over a dark blue, under a wider grid that faded out half way up. It
- * is a picture effect, as the lens is: it measures nothing and shows no result. A list of releases, when there is one,
- * stands on a white panel on it. */
+/* The card (amendments 49, 77 and 79): the band's words in white on the demo's colours, run into one another as a
+ * gradient: blue over most of the card, and from its bottom right corner red, yellow, green and cyan, the scale the demo
+ * colours its analysis with (lib/demo-wing.ts, RAINBOW), with a lighter blue from the top left and a little green from the bottom left. Some of the lens's mesh
+ * lies on it: hairlines 18 px apart, strongest in the coloured corner and gone before the words. Under amendment 77 the
+ * ground was the material photograph drawn through those colours, under the whole mesh; the lead: "it looks like shit rn.
+ * keep the same colors but make it a gradient with some of the grid in it." It is a picture and nothing more: it
+ * measures nothing and shows no result. A list of releases, when there is one, stands on a white panel on it. */
 .home-feed-card {
-  /* The picture's layers lie on the card's black and under everything in the card. The corners are a little round
-   * (amendment 75), and the layers are cut to them. */
+  /* The picture's layers lie under everything in the card. The corners are a little round (amendment 75). */
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -919,44 +918,25 @@
   min-height: clamp(360px, 46vh, 520px);
   padding: clamp(64px, 9vh, 104px) 32px clamp(72px, 10vh, 120px);
   color: var(--text);
-  background: #000000;
-}
-/* The two views, as in the lens: the photograph, and the same photograph drawn through the colours. */
-.home-feed-view {
-  position: absolute;
-  inset: 0;
-  z-index: -3;
-  background: url("/assets/images/carbon-weave.jpg") center / cover;
-  pointer-events: none;
-}
-.home-feed-view.is-photo {
-  filter: grayscale(1) brightness(1.45) contrast(0.85);
-}
-.home-feed-view.is-field {
-  filter: url("#home-fea");
-  mix-blend-mode: color;
-}
-/* The lens's mesh: hairlines of white, 18 px apart, over the whole picture. It is no mesh of any analysis, and it takes
- * no press. */
-.home-feed-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  pointer-events: none;
   background:
-    repeating-linear-gradient(to right, #ffffff2e 0 1px, transparent 1px 18px),
-    repeating-linear-gradient(to bottom, #ffffff2e 0 1px, transparent 1px 18px);
+    radial-gradient(ellipse 46% 92% at 104% 112%, #ff2a12 0%, #ff8a1a 16%, #ffd91a 30%, #3fdc5a 46%, #12c4f0 62%, #12c4f000 84%),
+    radial-gradient(ellipse 34% 70% at -4% 118%, #3fdc5a99 0%, #12c4f066 38%, #12c4f000 78%),
+    radial-gradient(ellipse 50% 80% at -6% -14%, #19b4ff 0%, #19b4ff80 34%, #19b4ff00 74%),
+    linear-gradient(118deg, #0a10b8 0%, #1418f0 46%, #0d2cff 100%);
 }
-/* The one thing the lens has not: a shade under the band's words, so white words read on every colour. It is deepest
- * behind the heading and gone towards the card's edges, where the picture is as the lens shows it. */
-.home-feed-card::after {
+/* Some of the mesh: the lens's hairlines, white, 18 px apart, seen in the coloured corner and fading out towards the
+ * words. It is no mesh of any analysis, and it takes no press. */
+.home-feed-card::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: radial-gradient(ellipse 46% 62% at 50% 42%, #00000db8 0%, #00000d8f 48%, #00000d00 100%);
+  background:
+    repeating-linear-gradient(to right, #ffffff2e 0 1px, transparent 1px 18px),
+    repeating-linear-gradient(to bottom, #ffffff2e 0 1px, transparent 1px 18px);
+  -webkit-mask-image: radial-gradient(ellipse 72% 130% at 100% 100%, #000000 0%, #000000 34%, transparent 100%);
+  mask-image: radial-gradient(ellipse 72% 130% at 100% 100%, #000000 0%, #000000 34%, transparent 100%);
 }
 /* With nothing published the card holds the band's head alone. */
 .home-feed-card .band-head:last-child {
@@ -989,11 +969,9 @@ section.band.closing-band.is-dark {
   --closing-edge: 32px;
   /* The box's corners are a little round (amendment 75), as the changelog card's are. */
   --closing-round: 12px;
-  /* The plies at the box's foot are light on the grey. */
-  --ply: #ffffff7a;
   position: relative;
   isolation: isolate;
-  padding: 96px calc(var(--closing-edge) + 32px) calc(var(--closing-edge) + 132px);
+  padding: 96px calc(var(--closing-edge) + 32px) calc(var(--closing-edge) + 96px);
   border-top: 0;
   background: #ffffff;
 }
@@ -1005,13 +983,6 @@ section.band.closing-band.is-dark::before {
   border-radius: var(--closing-round);
   background: var(--bg);
 }
-/* The plies lie inside the box, across its foot, and follow its round corners. */
-section.band.closing-band.is-dark .closing-band-plies {
-  left: var(--closing-edge);
-  right: var(--closing-edge);
-  bottom: var(--closing-edge);
-  border-radius: 0 0 var(--closing-round) var(--closing-round);
-}
 /* On a phone the two boxes stand on a narrower margin, the same for both. */
 @media (max-width: 760px) {
   .band.is-light.home-feed {
@@ -1019,7 +990,7 @@ section.band.closing-band.is-dark .closing-band-plies {
   }
   section.band.closing-band.is-dark {
     --closing-edge: 20px;
-    padding: 72px calc(var(--closing-edge) + 20px) calc(var(--closing-edge) + 116px);
+    padding: 72px calc(var(--closing-edge) + 20px) calc(var(--closing-edge) + 72px);
   }
 }
 section.band.closing-band.is-dark .button.primary {
@@ -1114,9 +1085,12 @@ section.band.closing-band.is-dark .button.primary {
   color: #444444;
 }
 @media (max-width: 640px) {
-  /* On a phone the words fill more of the card, and so does their shade. */
-  .home-feed-card::after {
-    background: radial-gradient(ellipse 78% 62% at 50% 46%, #00000dc2 0%, #00000d99 56%, #00000d00 100%);
+  /* On a phone the words fill the card's width, so the colours keep to its foot, clear of them. */
+  .home-feed-card {
+    background:
+      radial-gradient(ellipse 90% 34% at 104% 108%, #ff2a12 0%, #ff8a1a 16%, #ffd91a 30%, #3fdc5a 46%, #12c4f0 62%, #12c4f000 84%),
+      radial-gradient(ellipse 80% 40% at -6% -8%, #19b4ff 0%, #19b4ff80 34%, #19b4ff00 74%),
+      linear-gradient(118deg, #0a10b8 0%, #1418f0 46%, #0d2cff 100%);
   }
   .home-changelog > li {
     grid-template-columns: minmax(0, 1fr);

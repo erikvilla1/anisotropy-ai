@@ -930,3 +930,16 @@ Not changed: the About page's team block still says "Five people, two seats each
 **Decision.** A small line in monospace capitals, white on a dark chip (`.home-media-note`, `app/home.css`): "This video is a placeholder" on the hero (or "This photo is a placeholder" in a build without the clip), under the header on the page's left margin, and "This photo is a placeholder" in the bottom left corner of the Mission and Services pictures, over the lens. It takes no pointer. The changelog card, which uses the same photograph as its ground, has no line. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/home.spec.ts`, 8 of 8 on Chromium at 1440 px: the three lines' words, each inside its picture, none taking the pointer, the hero's clear of the logo, the statement, the cohort's line and "Scroll to explore". Captured and looked at: the hero at 1880 px and 390 px, the Mission picture at 1880 px. UNVERIFIED: Firefox and Safari; the pictures at phone width (captured, not looked at); the hero's line beside the header's bar when it returns on a scroll up.
+
+## Amendment 79, 2026-11-30 (the demo says it is a placeholder; the changelog's card is a gradient with some of the mesh; the closing band's plies are gone)
+
+**Context.** The UI/UX lead, with three captures of the home page on 2026-11-30. Of the product demo: "even here on this, put this animation is a placeholder". Of the changelog's card (amendment 77's photograph through the demo's colours): "lets change this box it looks like shit rn. keep the same colors but make it a gradient with some of the grid in it." Of the closing band: "get rid of the white lines at the bottom of this".
+
+**Decision.**
+- **The demo.** "This animation is a placeholder" in the bottom left corner of the demo's box, set as amendment 78's lines are (`.home-media-note`).
+- **The changelog's card.** No photograph and no filter. Its ground is a gradient of the demo's colours: blue over most of the card, red, yellow, green and cyan from the bottom right corner, a lighter blue from the top left and a little green from the bottom left. The lens's mesh (hairlines 18 px apart) lies on it under a mask, strongest in the coloured corner and gone towards the words. The shade under the words is gone; they stand on the blue. On a phone the colours keep to the card's foot. Amendment 77's card ends here.
+- **The closing band.** The seven hairlines at its foot (amendment 75) are gone, on the home page and on the industries and services pages, which share the band; the lead's capture was of the home page, and the other two follow so the band stays one thing. The foot's padding, which made room for them, is now the top's (96 px; 72 px on a phone).
+
+Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/home.spec.ts`: the note's words in the demo's box; the card has no photograph, its ground a gradient that names the five colours, the lens's mesh under a mask, no shade; no plies, and 96 px over and under the closing band's words. Captured and looked at: the card at 1880 px and 390 px, the demo's second beat at 1880 px. UNVERIFIED: the contrast of the card's words where they near the colours at widths between a phone's and 1880 px (not measured); the closing band on the industries and services pages (not captured); Firefox and Safari.

@@ -189,12 +189,9 @@ export default function Home() {
           name and what changed in it, line by line and tagged by kind. The list is lib/changelog.ts; it is empty until a
           version is published, and the band then says so. */}
       <section className="band is-light home-blurb home-feed" id="changelog">
-        {/* The band is white (amendment 59), and its words stand on a card that is the pictures' lens at the card's size
-            (amendment 77): the material photograph drawn through the demo's colours by the filter above, with the lens's
-            fine mesh over it. The two layers are pictures only. */}
+        {/* The band is white (amendment 59), and its words stand on a card of the demo's colours run into one another as
+            a gradient, with some of the lens's mesh on it (amendment 79; app/home.css). */}
         <div className="home-feed-card">
-          <span className="home-feed-view is-photo" aria-hidden="true" />
-          <span className="home-feed-view is-field" aria-hidden="true" />
         <div className="band-head">
           <p className="band-label">Changelog</p>
           <div className="band-statement">
