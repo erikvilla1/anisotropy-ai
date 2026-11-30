@@ -61,6 +61,15 @@ export function isCanvasPath(pathname: string): boolean {
 /** The app's addresses: the workspace's pages, and the four old addresses that move to it. They get the workspace's own header and no
  * footer. Any other path under `/workspace`, `/chat` or `/studio` is the 404 page, which keeps the site's header it was built with.
  * `/workspace/cad` is a section's page again (ADR-0124). */
+/** The pages that stand alone, without the site's header and footer (ADR-0145): the public early-access page, which is all a
+ * visitor who has not signed in sees of the hosted site, and the address the team signs in through. */
+export const BARE_PAGES: readonly string[] = ["/early-access", "/login"];
+
+export function isBarePath(pathname: string): boolean {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return BARE_PAGES.includes(path);
+}
+
 export function isAppPath(pathname: string): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   return APP_PAGES.includes(path) || MOVED_ADDRESSES.includes(path);

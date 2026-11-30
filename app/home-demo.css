@@ -478,6 +478,12 @@
 .product-demo-box[data-turnable] .product-demo-words {
   cursor: auto;
 }
+/* The line that says the demo's animation is a placeholder (ADR-0077 amendment 79; `.home-media-note`, app/home.css): in the
+ * box's bottom left corner, on the box's own margin. */
+.product-demo-note {
+  left: clamp(20px, 4vw, 64px);
+  bottom: 24px;
+}
 .product-demo-hint {
   display: flex;
   align-items: center;
