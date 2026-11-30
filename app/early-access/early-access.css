@@ -1,16 +1,31 @@
-/* The early-access page (ADR-0145; app/early-access/page.tsx): one black window, the logo and the team's way in at the top,
- * the statement, a sentence and the email field in the lower left as the home page's hero sets its words, and the cohort's
- * line at the foot. A faint mesh of hairlines, the home page's, fades in from the right. */
+/* The early-access page (ADR-0145 and its amendment 1; app/early-access/page.tsx): one black window. The ground is the
+ * banner's streaks, drifting (components/early-access-backdrop.tsx), under a shade that is deepest behind the words. The
+ * page opens on the mark and the name, large and in the middle: the mark turns in, the name fades in, both fade out; then
+ * the logo and the team's way in at the top, the words and the email field in the middle, and the cohort's line at the
+ * foot fade in. A visitor who asks for reduced motion gets the page at once, on a still ground. */
 .early-page {
+  --early-open: 2.7s; /* when the opening is over and the page's words come in */
   position: relative;
   isolation: isolate;
   min-height: 100svh;
   display: flex;
   flex-direction: column;
+  align-items: center;
   padding: 28px 32px 32px;
   background: #000000;
   color: #ffffff;
+  text-align: center;
   overflow: hidden;
+}
+.early-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  opacity: 0.55;
+  pointer-events: none;
 }
 .early-page::before {
   content: "";
@@ -19,12 +34,80 @@
   z-index: -1;
   pointer-events: none;
   background:
-    repeating-linear-gradient(to right, #ffffff1f 0 1px, transparent 1px 18px),
-    repeating-linear-gradient(to bottom, #ffffff1f 0 1px, transparent 1px 18px);
-  -webkit-mask-image: radial-gradient(ellipse 70% 110% at 100% 0%, #000000 0%, transparent 78%);
-  mask-image: radial-gradient(ellipse 70% 110% at 100% 0%, #000000 0%, transparent 78%);
+    radial-gradient(ellipse 62% 58% at 50% 52%, #000000eb 0%, #000000c7 55%, #00000059 100%),
+    linear-gradient(to bottom, #000000b3 0%, #00000000 18%, #00000000 84%, #000000b3 100%);
+}
+/* The opening: the mark and the name in the window's middle. */
+.early-opening {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(14px, 2vw, 28px);
+  pointer-events: none;
+  animation: early-opening-out 0.6s ease 1.9s both;
+}
+.early-opening-mark {
+  --mark: clamp(56px, 8vw, 112px);
+  flex: none;
+  height: var(--mark);
+  aspect-ratio: 246.24 / 201.022;
+  background: #ffffff;
+  -webkit-mask: url("/assets/brand/anisotropy-triangle.svg") center / contain no-repeat;
+  mask: url("/assets/brand/anisotropy-triangle.svg") center / contain no-repeat;
+  animation: early-mark-in 1s cubic-bezier(0.19, 1, 0.22, 1) 0.15s both;
+}
+.early-opening-name {
+  font-family: var(--font);
+  font-size: clamp(40px, 7vw, 100px);
+  font-weight: 700;
+  font-variation-settings: "opsz" 32;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+  animation: early-fade-in 0.8s ease 0.55s both;
+}
+@keyframes early-mark-in {
+  from { opacity: 0; transform: rotate(-200deg) scale(0.55); }
+  to { opacity: 1; transform: rotate(0deg) scale(1); }
+}
+@keyframes early-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes early-opening-out {
+  from { opacity: 1; }
+  to { opacity: 0; visibility: hidden; }
+}
+@keyframes early-words-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.early-top,
+.early-foot {
+  animation: early-fade-in 0.9s ease var(--early-open) both;
+}
+.early-body > * {
+  animation: early-words-in 0.9s ease both;
+}
+.early-body > :nth-child(1) { animation-delay: var(--early-open); }
+.early-body > :nth-child(2) { animation-delay: calc(var(--early-open) + 0.12s); }
+.early-body > :nth-child(3) { animation-delay: calc(var(--early-open) + 0.24s); }
+.early-body > :nth-child(4) { animation-delay: calc(var(--early-open) + 0.36s); }
+@media (prefers-reduced-motion: reduce) {
+  .early-opening {
+    display: none;
+  }
+  .early-top,
+  .early-foot,
+  .early-body > * {
+    animation: none;
+  }
 }
 .early-top {
+  align-self: stretch;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -60,9 +143,13 @@
   outline-offset: 3px;
 }
 .early-body {
-  margin-top: auto;
-  padding: 64px 0 clamp(40px, 9vh, 96px);
-  max-width: 1100px;
+  margin-block: auto;
+  padding: 48px 0;
+  width: 100%;
+  max-width: 980px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 .early-stage {
   margin: 0 0 20px;
@@ -76,8 +163,9 @@
   margin: 0;
   font-family: var(--font);
   font-weight: 500;
-  font-size: clamp(34px, 5vw, 88px);
-  line-height: 1;
+  font-size: clamp(34px, 4.6vw, 76px);
+  line-height: 1.02;
+  text-wrap: balance;
   letter-spacing: -0.04em;
   color: #ffffff;
 }
@@ -90,6 +178,7 @@
 }
 .early-form {
   margin-top: 36px;
+  width: 100%;
   max-width: 600px;
 }
 .early-label {
@@ -163,6 +252,7 @@
 }
 .early-done {
   margin: 36px 0 0;
+  width: 100%;
   max-width: 600px;
   padding: 16px 18px;
   border: 1px solid #ffffff73;
@@ -199,7 +289,7 @@
   }
   .early-foot {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
     font-size: 11px;
   }

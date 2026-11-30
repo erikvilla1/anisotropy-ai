@@ -40,3 +40,17 @@ Cloudflare Access guards all of anisotropy.dev (ADR-0056), so a visitor without 
 ## How we will know it was wrong
 
 Any page other than `/early-access` opens without a sign-in on the hosted site; or addresses from programs outnumber people's on the list; or the team finds the sign-in harder than before.
+
+## Amendment 1, 2026-11-30 (the page opens on the logo, its words stand in the middle, and its ground is the banner's streaks, moving)
+
+**Context.** The UI/UX lead, with a capture of the team's profile on X: "we can have the banner type of animation upon the early access page and then have the Anisotropy logo appear spinning in and the text fading in (both larger and centered) then animating/fading out and the text shown in the image above fading in but make it all centered." The profile's line is "Powering a new era of composite structures development."
+
+**Decision.**
+- **The ground.** A canvas drawn after the banner (`components/early-access-backdrop.tsx`): bands of short white streaks on black, a dark band through the middle with a thin line that steps down, each band drifting sideways slowly, under a shade behind the words. It is drawn by rule from random streaks; the banner's own file is not in the repository. No photograph, no result (ADR-0001 is not touched).
+- **The opening.** The mark turns in and the name fades in, large, in the window's middle; both fade out after about 2 s, and the page's words fade in from 2.7 s.
+- **The words.** In the middle: "Closed beta", the profile's line as the heading, the hero's statement as the sentence under it, the email field, the cohort's line at the foot. The logo and "Team log in" stay at the top's two ends.
+- A visitor who asks for reduced motion gets the page at once on a still ground.
+
+Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, on Chromium: the opening hidden from assistive technology and gone within 6 s, the heading, the sentence, the form and the foot within 1 px of the window's middle, two looks at the canvas differ, and with reduced motion no opening. Captured at 1440 px through the opening and at 390 px, and looked at. UNVERIFIED: the canvas's cost on a slow machine; Firefox and Safari; whether the lead finds the streaks close enough to the banner.

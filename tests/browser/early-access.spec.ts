@@ -7,7 +7,8 @@ test("the early-access page stands alone: the logo, the statement, one email fie
   await page.goto("/early-access");
   await expect(page).toHaveTitle("Early access | Anisotropy");
   await expect(page.locator(".site-header, .site-footer")).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("One engineering platformfor composite theoryand real test data");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Powering a new era of composite structures development.");
+  await expect(page.locator(".early-what")).toHaveText("One engineering platform for composite theory and real test data.");
   await expect(page.locator(".early-top .brand-name")).toHaveText("Anisotropy");
   // One link, the team's, to the address behind the sign-in; nothing leads into the site, which a visitor cannot open.
   const links = page.locator("main").getByRole("link");
@@ -55,4 +56,37 @@ test("a path that does not answer is said in words, and the form stays", async (
 test("the team's address passes on to the workspace", async ({ page }) => {
   await page.goto("/login");
   await expect(page).toHaveURL(/\/workspace\/?$/);
+});
+
+test("the page opens on the mark and the name in the middle, then its words come in, centred over the moving ground (ADR-0145 amendment 1)", async ({ page }) => {
+  await page.goto("/early-access");
+  // The opening is a picture only, and takes no press; while it plays the page's words wait.
+  const opening = page.locator(".early-opening");
+  await expect(opening).toHaveAttribute("aria-hidden", "true");
+  await expect(opening).toHaveCSS("pointer-events", "none");
+  await expect(opening.locator(".early-opening-name")).toHaveText("Anisotropy");
+  expect(Number(await page.locator("#early-title").evaluate((title) => getComputedStyle(title).opacity))).toBeLessThan(0.5);
+  // Then the opening goes and the words stand, in the window's middle.
+  await expect(opening).toBeHidden({ timeout: 6_000 });
+  await expect(page.locator("#early-title")).toHaveCSS("opacity", "1", { timeout: 6_000 });
+  const off = await page.evaluate(() => ["#early-title", ".early-what", ".early-form", ".early-foot"].map((selector) => {
+    const box = document.querySelector(selector)!.getBoundingClientRect();
+    return Math.abs((box.left + box.right) / 2 - window.innerWidth / 2);
+  }));
+  for (const distance of off) expect(distance).toBeLessThanOrEqual(1);
+  // The ground is drawn and moves: two looks at it differ.
+  const look = () => page.locator("canvas.early-backdrop").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL().length + ":" + canvas.toDataURL().slice(-400));
+  const first = await look();
+  await page.waitForTimeout(700);
+  expect(await look()).not.toBe(first);
+  await expect(page.locator("canvas.early-backdrop")).toHaveAttribute("aria-hidden", "true");
+});
+
+test.describe("for a visitor who asks for reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+  test("the early-access page is there at once, without the opening", async ({ page }) => {
+    await page.goto("/early-access");
+    await expect(page.locator(".early-opening")).toBeHidden();
+    await expect(page.locator("#early-title")).toHaveCSS("opacity", "1");
+  });
 });
