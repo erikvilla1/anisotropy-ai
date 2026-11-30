@@ -68,6 +68,9 @@ export default function Home() {
         <ScrollToExplore />
         {/* The pause button of the clip, in its top right corner (ADR-0077 amendment 50); it keeps the clip playing until pressed. */}
         {heroVideo ? <HeroVideoKeeper /> : null}
+        {/* The clip, or the still without it, stands in for footage of the team's own still to come, and says so in a small
+            line under the header (ADR-0077 amendment 78). It stays while the hero's words come and go. */}
+        <p className="home-media-note home-hero-standin">{heroVideo ? "This video is a placeholder" : "This photo is a placeholder"}</p>
         {/* Where the cohort meets, in the bottom left corner of the hero's box: in words, until written permission to show The
             Basement's mark is recorded (ADR-0081 amendment 2), with the cohort beside it (ADR-0077 amendment 28). It fades in
             with the load-in and out when the words leave (ADR-0070 amendment 4). */}
@@ -89,7 +92,7 @@ export default function Home() {
           set as the demo's words are, in the middle (amendment 34, app/home.css). */}
       {/* Mission and Services are set side by side with a picture each (ADR-0077 amendment 37): Mission's words at the left
           and its picture at the right, Services the other way round. The picture is the hero's carbon weave for now, standing
-          in for pictures still to come. A picture is a picture and no longer a link (amendment 53, which ended amendment
+          in for pictures still to come, and a small line in its corner says so (amendment 78). A picture is a picture and no longer a link (amendment 53, which ended amendment
           39's): the band's worded link is the one way to its page. Under a mouse's pointer, a crosshair over the picture,
           a small lens shows the photograph in the demo's colours (amendment 48, components/home/split-picture.tsx); the
           filter it draws through is the one below. */}

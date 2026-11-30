@@ -595,6 +595,34 @@
    * own. Its corners are square (amendment 48). */
   cursor: crosshair;
 }
+/* What a stand-in picture or clip says of itself (ADR-0077 amendment 78): "This photo is a placeholder", in the small
+ * monospace capitals of the hero's cohort line, white on a dark chip so it reads on the weave's light and dark alike. It is
+ * words only and takes no pointer, so the lens under it still follows the mouse. In a picture it stands in the bottom
+ * left corner, over the lens; in the hero, under the header at the left, on the page's margin, clear of the cohort's line,
+ * "Scroll to explore" and the clip's pause button at every width. */
+.home-media-note {
+  position: absolute;
+  z-index: 3;
+  margin: 0;
+  padding: 5px 8px;
+  background: #000000b3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #ffffff;
+  pointer-events: none;
+}
+.home-split-note {
+  left: 12px;
+  bottom: 12px;
+}
+.home-hero-standin {
+  top: calc(var(--hero-top) + 16px);
+  left: var(--hero-margin);
+}
 /* The photograph, in black and white, and the same photograph again inside the lens, drawn through the demo's colours. */
 .home-split-photo,
 .home-split-lens-view {

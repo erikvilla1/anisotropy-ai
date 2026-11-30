@@ -469,3 +469,28 @@ test("the home page fits a phone without horizontal scroll", async ({ page }) =>
   await page.locator("#mission").scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("each stand-in picture and the hero's clip says it is a placeholder (ADR-0077 amendment 78)", async ({ page }) => {
+  await page.goto("/");
+  // The hero's line names what stands there: the clip where the build has it, the still otherwise.
+  const hero = page.locator("#overview");
+  const clip = await hero.locator(".home-hero-video").count();
+  await expect(hero.locator(".home-media-note")).toHaveText(clip ? "This video is a placeholder" : "This photo is a placeholder");
+  for (const id of ["mission", "platform"]) await expect(page.locator(`#${id} .home-split-picture .home-media-note`)).toHaveText("This photo is a placeholder");
+  await expect(page.locator(".home-media-note")).toHaveCount(3);
+  // Each line lies inside its picture, and takes no pointer, so the lens under it still follows the mouse.
+  for (const [note, frame] of [["#overview .home-media-note", "#overview"], ["#mission .home-media-note", "#mission .home-split-picture"], ["#platform .home-media-note", "#platform .home-split-picture"]]) {
+    await page.locator(note).scrollIntoViewIfNeeded();
+    const [inner, outer] = await page.evaluate(([a, b]) => [a, b].map((q) => { const r = document.querySelector(q)!.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }), [note, frame]);
+    expect(inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3], note).toBe(true);
+    await expect(page.locator(note)).toHaveCSS("pointer-events", "none");
+  }
+  // In the hero it is clear of the header's logo above it and of the statement, the cohort's line and "Scroll to explore" below.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const clear = await page.evaluate(() => {
+    const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+    const note = box("#overview .home-media-note");
+    return [box(".site-header .wordmark").bottom <= note.top, ...["#overview h1", "#overview .home-hero-backed", "#overview .home-hero-explore"].map((q) => note.bottom <= box(q).top)];
+  });
+  expect(clear).toEqual([true, true, true, true]);
+});
