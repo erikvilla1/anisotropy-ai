@@ -137,4 +137,6 @@ Drafted; not yet confirmed by the founder.
 
 **Decision.** From 3.7 s, as the words come in, the broken lines stop coming (none after 4.5 s) and each picture has fewer specks than the last, every speck at full brightness: 70 at first, about half by 4.6 s, a handful by 5.5 s, none at 6.8 s. Nothing is dimmed and nothing is cut. Drafted; not yet confirmed by the founder.
 
-**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. UNVERIFIED: the lead's verdict; Firefox and Safari.
+The lead on seeing it: "thats way better, but start the fade out earlier"; the thinning now starts at 3 s, as the logo starts to fade, the lines stop by 3.8 s and the last speck is gone at 5.7 s (about half are left by 3.8 s).
+
+**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. UNVERIFIED: Firefox and Safari.

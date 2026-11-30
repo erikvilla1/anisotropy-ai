@@ -13,12 +13,11 @@ import { useEffect, useRef } from "react";
  * Everything is drawn from random marks: no photograph, no clip, no measurement. A visitor who asks for reduced motion gets
  * none of it. A picture only, hidden from assistive technology and under everything on the page. */
 
-/** How the static ends (amendment 11): it is not dimmed and not cut, it thins. From THIN_FROM, as the logo has gone and the
- * words come in, the broken lines stop coming (none after LINES_END) and each picture has fewer specks than the last, at
+/** How the static ends (amendment 11): it is not dimmed and not cut, it thins. From THIN_FROM, as the logo starts to fade, the broken lines stop coming (none after LINES_END) and each picture has fewer specks than the last, at
  * full brightness, until at PLAY_MS there are none: dust settling. All in ms from the page's start. */
-const THIN_FROM = 3700;
-const LINES_END = 4500;
-const PLAY_MS = 6800;
+const THIN_FROM = 3000;
+const LINES_END = 3800;
+const PLAY_MS = 5700;
 const DUST = 70;
 /** A new picture every so many ms: a film's 24 pictures a second. */
 const PICTURE_MS = 42;
