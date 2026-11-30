@@ -86,3 +86,11 @@ Drafted; not yet confirmed by the founder.
 **Decision.** The banner's bursts are gone, with the code that drew the banner. The opening plays the film's quiet damage alone: dust that moves every picture and now and then a thin broken line. With nothing to wait for, the mark turns in from 0.3 s and the name from 0.7 s; they stand until 3.1 s and fade over 0.8 s; the words come in from 3.9 s, and the static fades out by 5 s. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Captured through the opening at 1440 px and looked at. UNVERIFIED: Firefox and Safari.
+
+## Amendment 6, 2026-11-30 (the picture switches off as a television does, between the logo and the words)
+
+**Context.** The UI/UX lead, with a recording of a reference clip (an old television switching off: the picture closes to a bright line, which goes out): "after the anisotropy and logo fade away for a subtle and minimal 'turn off tv' animation", "this animation will complete before the text/content fades in".
+
+**Decision.** From 3.9 s, once the logo has gone, the window lights faintly, closes from top and bottom to a thin bright line across its middle, and the line draws in to its centre and goes out, 0.8 s in all (`.early-off`, CSS alone). The static goes out as the picture closes. The words come in from 4.8 s, after it. The reference clip is a licensed stock clip, looked at for the motion only and not used. With reduced motion there is none. The team's way in reads "Developer" (the lead, with a capture of "Team log in": "change button to Developer ->"); it leads to `/login` as before. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Captured through the switch-off at 1440 px and looked at. UNVERIFIED: Firefox and Safari.

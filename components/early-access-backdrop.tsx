@@ -4,17 +4,18 @@ import { useEffect, useRef } from "react";
 
 /** The early-access page's static (ADR-0145 amendments 1 to 5): the quiet damage of an old film, after a reference clip the
  * lead recorded. On black, fine specks of dust that are somewhere else in every picture, and now and then a thin broken line
- * of white across part of the window. It plays through the page's opening, under the logo, and fades out as the page's
- * words come in; after that nothing is drawn and the ground is plain black. (The busy bursts of the team's banner, amendments
+ * of white across part of the window. It plays through the page's opening, under the logo, and goes out as the picture
+ * closes to a line (the switch-off, amendment 6; app/early-access/early-access.css), before the page's words come in; after
+ * that nothing is drawn and the ground is plain black. (The busy bursts of the team's banner, amendments
  * 2 to 4, are gone since amendment 5: "lets cut the busy static parts and leave only the quiet static part.")
  *
  * Everything is drawn from random marks: no photograph, no clip, no measurement. A visitor who asks for reduced motion gets
  * none of it. A picture only, hidden from assistive technology and under everything on the page. */
 
 /** How long the static plays, in ms from the page's start, and over how long it fades out at the end
- * (app/early-access/early-access.css: the words come in from 3.9 s). */
-const PLAY_MS = 5000;
-const FADE_MS = 900;
+ * (app/early-access/early-access.css: the switch-off runs from 3.9 s and is a line by about 4.3 s). */
+const PLAY_MS = 4270;
+const FADE_MS = 330;
 /** A new picture every so many ms: a film's 24 pictures a second. */
 const PICTURE_MS = 42;
 

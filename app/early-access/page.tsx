@@ -27,6 +27,9 @@ export default function EarlyAccess() {
         <span className="early-opening-mark" />
         <span className="early-opening-name">Anisotropy</span>
       </div>
+      {/* The switch-off (amendment 6): once the logo has gone the picture closes as an old television's does, to a thin
+          line and then to nothing, before the page's words come in. A picture only. */}
+      <div className="early-off" aria-hidden="true" />
       <header className="early-top">
         <span className="wordmark">
           <span className="brand-mark" aria-hidden="true" />
@@ -35,7 +38,7 @@ export default function EarlyAccess() {
         {/* The team's way in: an address behind the sign-in, which passes on to the workspace (app/login). A plain link, so
             the browser loads it and Cloudflare Access can ask for the sign-in. */}
         <a className="early-login" href="/login">
-          Team log in <ArrowRight size={16} aria-hidden="true" />
+          Developer <ArrowRight size={16} aria-hidden="true" />
         </a>
       </header>
       <section className="early-body" aria-labelledby="early-title">

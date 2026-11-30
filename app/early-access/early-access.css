@@ -5,7 +5,7 @@
  * the logo and the team's way in at the top, and the words and the email field in the middle
  * fade in (the cohort's line at the foot is gone since amendment 2). A visitor who asks for reduced motion gets the page at once, on a still ground. */
 .early-page {
-  --early-open: 3.9s; /* when the opening is over and the page's words come in */
+  --early-open: 4.8s; /* when the opening is over and the page's words come in */
   position: relative;
   isolation: isolate;
   min-height: 100svh;
@@ -60,6 +60,28 @@
   text-transform: uppercase;
   animation: early-fade-in 1s ease 0.7s both;
 }
+/* The switch-off (amendment 6), after the logo has gone (3.9 s) and before the words come in: the window lights faintly,
+ * closes from top and bottom to a thin bright line across its middle, and the line draws in to its centre and goes out.
+ * Small and quick, 0.8 s in all. */
+.early-off {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  animation: early-off 0.8s linear 3.9s both;
+}
+@keyframes early-off {
+  0% { opacity: 0; transform: scale(1, 1); animation-timing-function: ease-out; }
+  12% { opacity: 0.1; transform: scale(1, 1); animation-timing-function: cubic-bezier(0.7, 0, 0.84, 0); }
+  /* It stays faint while it closes, and brightens only as it becomes the line. */
+  38% { opacity: 0.16; transform: scale(1, 0.05); animation-timing-function: ease-out; }
+  45% { opacity: 0.9; transform: scale(1, 0.003); animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0); }
+  82% { opacity: 0.9; transform: scale(0.004, 0.003); animation-timing-function: ease-out; }
+  100% { opacity: 0; transform: scale(0, 0.003); visibility: hidden; }
+}
 @keyframes early-mark-in {
   from { opacity: 0; transform: rotate(-200deg) scale(0.55); }
   to { opacity: 1; transform: rotate(0deg) scale(1); }
@@ -87,7 +109,8 @@
 .early-body > :nth-child(3) { animation-delay: calc(var(--early-open) + 0.24s); }
 .early-body > :nth-child(4) { animation-delay: calc(var(--early-open) + 0.36s); }
 @media (prefers-reduced-motion: reduce) {
-  .early-opening {
+  .early-opening,
+  .early-off {
     display: none;
   }
   .early-top,

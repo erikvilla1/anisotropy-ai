@@ -44,7 +44,7 @@ Then: URL redirect, type Static, URL `https://anisotropy.dev/early-access`, stat
 In a private window:
 
 - `https://anisotropy.dev` and `https://anisotropy.dev/about` both land on the early-access page.
-- "Team log in" shows Cloudflare's sign-in, and after it the workspace opens.
+- "Developer" shows Cloudflare's sign-in, and after it the workspace opens.
 - `https://anisotropy.dev/api/healthz` is still refused without a sign-in.
 
 Signed in, in an ordinary window: the site and the workspace work as before.
