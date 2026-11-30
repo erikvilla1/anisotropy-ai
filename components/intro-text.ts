@@ -1,7 +1,7 @@
 /** The load-in moves (ADR-0070 amendments 1 and 14), for any element that carries `data-intro`:
  *
- *   data-intro="type"  the text is typed in as a person types it: one character at a time, at a slightly uneven pace, one
- *                      line after the other from the first, with a short stop before each new line;
+ *   data-intro="type"  the text is typed in as a person types it: one character at a time, in quick bursts a word long, one
+ *                      line after the other from the first, running on from line to line;
  *   data-intro="rise"  each line of the text rises out from behind its own bottom edge (for a big heading);
  *   data-intro="fade"  the element fades in while it moves up 15% of its height (for an image or a block);
  *   data-intro-delay   milliseconds after the black starts to lift, to override the order below;
@@ -11,7 +11,7 @@
  *                      cursor: a copy of it stands at the end of whatever has been typed, on the line being typed or
  *                      taken away, as a text cursor does.
  *
- * Without a delay: a rise starts with the lift, a fade 100 ms later, and typing starts 350 ms after the lift, in document
+ * Without a delay: a rise starts with the lift, a fade 100 ms later, and typing starts 250 ms after the lift, in document
  * order. The page's own text is never changed, moved or removed: it is only made transparent while a copy, absolutely placed
  * over it and hidden from assistive technology, plays the move, so nothing re-wraps and a screen reader reads the text once.
  * The copy goes when the move ends. Only elements in the viewport take part.
@@ -28,11 +28,11 @@ const FADE_SHIFT = "15%"; // Anduril's image starts 15% of its height low
 const FADE_DELAY_MS = 100;
 const RISE_STAGGER_MS = 100; // each rising line starts this long after the one above
 // Typing (amendment 14). The pace is ours, chosen to read as a person typing quickly; no source.
-const TYPE_DELAY_MS = 350; // the first character, after the black starts to lift: late enough to be seen through it
-const TYPE_KEY_MS = 42; // a key's time on average
-const TYPE_KEY_SPREAD = 0.45; // each key takes between 1 - this and 1 + this of the average, at random
-const TYPE_WORD_PAUSE = 0.5; // and the first letter of a word this much of the average longer
-const TYPE_LINE_PAUSE_MS = 170; // the stop at a line's end before the next line starts
+const TYPE_DELAY_MS = 250; // the first character, after the black starts to lift: late enough to be seen through it
+const TYPE_KEY_MS = 26; // a key's time on average
+const TYPE_KEY_SPREAD = 0.22; // each key takes between 1 - this and 1 + this of the average, at random
+const TYPE_WORD_PAUSE = 0.7; // and the first letter of a word this much of the average longer: words come in bursts
+const TYPE_LINE_PAUSE_MS = 45; // at a line's end before the next line starts: the gap between two words, no more
 const WHOLE_HOLD = 0.001; // the share of a typed line's time over which the whole line is held at the end (see typedLine)
 // The way out (prepareOutro): the text is deleted from its end, the last line first, at the even pace of a held Backspace.
 const DELETE_KEY_MS = 20;
