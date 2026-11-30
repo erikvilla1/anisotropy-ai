@@ -60,7 +60,7 @@ test("the team's address passes on to the workspace", async ({ page }) => {
   await expect(page).toHaveURL(/\/workspace\/?$/);
 });
 
-test("the page opens on the mark and the name in the middle, then its words come in, centred, after two brief bursts of static (ADR-0145 amendments 1 and 2)", async ({ page }) => {
+test("the page opens on the mark and the name in the middle, then its words come in, centred, over a quiet static that ends (ADR-0145 amendments 1 and 5)", async ({ page }) => {
   await page.goto("/early-access");
   // The opening is a picture only, and takes no press; while it plays the page's words wait.
   const opening = page.locator(".early-opening");
@@ -76,11 +76,10 @@ test("the page opens on the mark and the name in the middle, then its words come
     return Math.abs((box.left + box.right) / 2 - window.innerWidth / 2);
   }));
   for (const distance of off) expect(distance).toBeLessThanOrEqual(1);
-  // The static was there only briefly (amendment 2): both bursts have played, and the ground is now plain black, with
-  // nothing shown of the canvas and nothing drawn on it.
+  // The static is the quiet one alone (amendment 5), and only through the opening: it plays, then the ground is plain
+  // black, with nothing shown of the canvas.
   const ground = page.locator("canvas.early-backdrop");
   await expect(ground).toHaveAttribute("data-state", "still", { timeout: 12_000 });
-  await expect(ground).toHaveAttribute("data-played", "2");
   await expect(ground).toHaveCSS("opacity", "0");
   await expect(page.locator("canvas.early-backdrop")).toHaveAttribute("aria-hidden", "true");
 });

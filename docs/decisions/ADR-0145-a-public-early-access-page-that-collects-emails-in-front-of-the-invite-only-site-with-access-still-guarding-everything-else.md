@@ -78,3 +78,11 @@ Drafted; not yet confirmed by the founder.
 **Decision.** The first burst plays alone (0 to 1.8 s). The mark turns in from 1.6 s, as it has all but died away, and the name from 2 s; they stand on the calm ground, the film's dust alone, until 4.2 s, then fade over 0.8 s. The second burst (4.8 to 6.3 s) swells as that fade ends, and the page's words come in from 6 s, as it dies. A burst swells over its first sixth and fades over more than half its length by how bright its strips are, not by how many there are; strips are dropped and pushed aside only while it is strong. The dust fades out over half a second after the last burst. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Captured through the opening at 1440 px and looked at. UNVERIFIED: Firefox and Safari; a slow machine; whether 6 s before the words is too long for a visitor who comes back.
+
+## Amendment 5, 2026-11-30 (the busy static is cut; the quiet static alone)
+
+**Context.** The UI/UX lead, with a recording of amendment 4: "lets cut the busy static parts and leave only the quiet static part."
+
+**Decision.** The banner's bursts are gone, with the code that drew the banner. The opening plays the film's quiet damage alone: dust that moves every picture and now and then a thin broken line. With nothing to wait for, the mark turns in from 0.3 s and the name from 0.7 s; they stand until 3.1 s and fade over 0.8 s; the words come in from 3.9 s, and the static fades out by 5 s. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Captured through the opening at 1440 px and looked at. UNVERIFIED: Firefox and Safari.

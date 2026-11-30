@@ -1,11 +1,11 @@
 /* The early-access page (ADR-0145 and its amendment 1; app/early-access/page.tsx): one black window. The ground is plain
- * black but for the opening's static: an old film's dust and broken lines, and the banner's streaks in two bursts
- * (components/early-access-backdrop.tsx; amendments 2 and 3). It is drawn sharp, at the screen's own pixels. The
+ * black but for the opening's quiet static: an old film's dust and broken lines
+ * (components/early-access-backdrop.tsx; amendments 3 and 5), drawn sharp, at the screen's own pixels. The
  * page opens on the mark and the name, large and in the middle: the mark turns in, the name fades in, both fade out; then
  * the logo and the team's way in at the top, and the words and the email field in the middle
  * fade in (the cohort's line at the foot is gone since amendment 2). A visitor who asks for reduced motion gets the page at once, on a still ground. */
 .early-page {
-  --early-open: 6s; /* when the opening is over and the page's words come in */
+  --early-open: 3.9s; /* when the opening is over and the page's words come in */
   position: relative;
   isolation: isolate;
   min-height: 100svh;
@@ -38,7 +38,7 @@
   justify-content: center;
   gap: clamp(14px, 2vw, 28px);
   pointer-events: none;
-  animation: early-opening-out 0.8s ease-in-out 4.2s both;
+  animation: early-opening-out 0.8s ease-in-out 3.1s both;
 }
 .early-opening-mark {
   --mark: clamp(56px, 8vw, 112px);
@@ -48,7 +48,7 @@
   background: #ffffff;
   -webkit-mask: url("/assets/brand/anisotropy-triangle.svg") center / contain no-repeat;
   mask: url("/assets/brand/anisotropy-triangle.svg") center / contain no-repeat;
-  animation: early-mark-in 1.2s cubic-bezier(0.19, 1, 0.22, 1) 1.6s both;
+  animation: early-mark-in 1.2s cubic-bezier(0.19, 1, 0.22, 1) 0.3s both;
 }
 .early-opening-name {
   font-family: var(--font);
@@ -58,7 +58,7 @@
   line-height: 1;
   letter-spacing: -0.03em;
   text-transform: uppercase;
-  animation: early-fade-in 1s ease 2s both;
+  animation: early-fade-in 1s ease 0.7s both;
 }
 @keyframes early-mark-in {
   from { opacity: 0; transform: rotate(-200deg) scale(0.55); }
