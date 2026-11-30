@@ -1,0 +1,42 @@
+# ADR-0145: A public early-access page that collects emails, in front of the invite-only site, with Access still guarding everything else
+
+- Status: Proposed
+- Date: 2026-11-30
+- Decided by: Kai Saucedo, software and UI/UX lead, 2026-11-30 ("I want it to be like a locked page where we can collect email from interested visitors", "a login button for team users", "lets do it"); not yet confirmed by the founder | Drafted by: Claude Code
+- Related: [ADR-0056](ADR-0056-the-hosted-tier-runs-on-cloudflare-with-one-solver-image-r2-access-and-neon-postgres-invite-only.md) (Access guards the one origin), [ADR-0042](ADR-0042-course-answer-keys-and-homework-readings-stay-out-of-the-repository-validation-rests-on-public-or-constructed-references.md) (no contact details in the repository), `app/early-access/`, `app/login/`, `components/early-access-form.tsx`, `worker/early-access.ts`, `worker/index.ts`, `wrangler.jsonc`, `docs/walkthroughs/early-access.md`
+- Area: website, hosting
+
+## Context
+
+Cloudflare Access guards all of anisotropy.dev (ADR-0056), so a visitor without an invitation sees Cloudflare's sign-in screen and nothing of Anisotropy. The UI/UX lead wants to post about the product on X and LinkedIn while it is built, and to collect the emails of people who are interested. Access checks a request before the Worker runs, so no page of ours can be shown in place of that screen unless Access lets its path through.
+
+## Options considered
+
+1. Leave it: nothing to build; a visitor from a post meets a sign-in screen and leaves no address.
+2. Move the gate into the Worker: Access guards only `/login`, and the Worker checks the session on every request and serves the public page otherwise. One address for everything, but the check that keeps the site and the API closed would become our code, and a mistake in it opens them. Rejected for that.
+3. Keep Access on the whole origin, let one public path through, and send visitors without a session to it: an Access application with a Bypass policy for the page's paths, and a redirect rule, which Cloudflare runs before the Access check, for every other page. Chosen.
+4. Where the addresses are kept. Resend, which the team already uses and can write to the list from: chosen. A table in the hosted Postgres: rejected for now, nothing else reads it and a list to write to would still be needed.
+
+## Decision
+
+- **The page.** `/early-access`: the logo, the hero's statement, a sentence on what Anisotropy is, one email field ("Enter your email to get early access when it opens."), the line "We will only email you about access to Anisotropy.", and "Team log in". It has no header, no footer and no link into the site.
+- **The list.** The page posts the address to `/early-access/join`, which the Worker answers itself: it checks the address, drops a form whose hidden field is filled, and adds the address to Resend's contacts with the Worker's secret `RESEND_API_KEY`. An address already on the list is answered as a new one. The Worker keeps and logs no address.
+- **The team's way in.** `/login`, behind Access like every other page; it passes on to `/workspace`.
+- **Cloudflare, set by hand** (`docs/walkthroughs/early-access.md`): a second Access application with a Bypass policy for `/early-access`, `/_next`, `/assets/brand` and `/favicon.ico`; a redirect rule that sends a request without the `CF_Authorization` cookie to `/early-access` unless its path is one of those, `/login`, `/api/` or `/cdn-cgi/`. The existing application and the API's own check are not changed.
+
+## Why (evidence)
+
+- Cloudflare's phases list places Single Redirects before the Access application check, and its application-paths page says the more specific path's rules take precedence over the hostname's (read through a web search on 2026-11-30; the pages themselves could not be opened from the build session). UNVERIFIED on our account until the rule and the application are made and tried.
+- `tests/early-access.test.ts`, 5 of 5: what is read as an address, the dropped form, the request to Resend, the answers. `tests/browser/early-access.spec.ts`, 4 of 4 on Chromium: the page alone with its one link, an address sent and the answer shown, a path that does not answer, `/login` passing on.
+- UNVERIFIED: the request to Resend against a real key (the body is `{ email, unsubscribed }` to `/contacts`); the page on the hosted site; Firefox and Safari.
+
+## Consequences
+
+- `/_next` and `/assets/brand` are public: the site's built scripts, styles and fonts, and the logos. The repository is public already; no data is under either.
+- A Bypass path is not logged by Access. The page has no check against a program that sends many addresses beyond the hidden field; a rate-limiting rule on `/early-access/join` is the next step if the list fills with rubbish.
+- The emails are personal data held at Resend, outside the repository (ADR-0042). The page says what they are used for; a privacy notice is still to be written.
+- A visitor with an old, expired cookie still meets Cloudflare's sign-in screen.
+
+## How we will know it was wrong
+
+Any page other than `/early-access` opens without a sign-in on the hosted site; or addresses from programs outnumber people's on the list; or the team finds the sign-in harder than before.

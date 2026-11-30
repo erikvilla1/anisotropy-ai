@@ -3,7 +3,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { prepareIntro, type IntroRun } from "@/components/intro-text";
-import { isAppPath } from "@/lib/site-nav";
+import { isAppPath as isAppPage, isBarePath } from "@/lib/site-nav";
+
+/** The pages that take no veil: the workspace, an app, and the pages that stand alone (ADR-0145). */
+const isAppPath = (pathname: string) => isAppPage(pathname) || isBarePath(pathname);
 import "@/app/intro.css";
 
 const LIFT_MS = 600; // the way out of black on a page that was loaded, as app/globals.css has it (ADR-0070 amendment 8)
