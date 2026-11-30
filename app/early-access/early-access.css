@@ -1,8 +1,9 @@
-/* The early-access page (ADR-0145 and its amendment 1; app/early-access/page.tsx): one black window. The ground is the
- * banner's streaks, drifting (components/early-access-backdrop.tsx), under a shade that is deepest behind the words. The
+/* The early-access page (ADR-0145 and its amendment 1; app/early-access/page.tsx): one black window. The ground is plain
+ * black but for two brief bursts of static, the banner's streaks (components/early-access-backdrop.tsx; amendment 2), under
+ * a shade that is deepest behind the words. The
  * page opens on the mark and the name, large and in the middle: the mark turns in, the name fades in, both fade out; then
- * the logo and the team's way in at the top, the words and the email field in the middle, and the cohort's line at the
- * foot fade in. A visitor who asks for reduced motion gets the page at once, on a still ground. */
+ * the logo and the team's way in at the top, and the words and the email field in the middle
+ * fade in (the cohort's line at the foot is gone since amendment 2). A visitor who asks for reduced motion gets the page at once, on a still ground. */
 .early-page {
   --early-open: 2.7s; /* when the opening is over and the page's words come in */
   position: relative;
@@ -24,7 +25,8 @@
   width: 100%;
   height: 100%;
   image-rendering: pixelated;
-  opacity: 0.55;
+  /* Shown only in a burst of static, by the script. */
+  opacity: 0;
   pointer-events: none;
 }
 .early-page::before {
@@ -85,8 +87,7 @@
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.early-top,
-.early-foot {
+.early-top {
   animation: early-fade-in 0.9s ease var(--early-open) both;
 }
 .early-body > * {
@@ -101,7 +102,6 @@
     display: none;
   }
   .early-top,
-  .early-foot,
   .early-body > * {
     animation: none;
   }
@@ -260,20 +260,6 @@
   font-size: 17px;
   color: #ffffff;
 }
-.early-foot {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #ffffff;
-}
-.early-foot span + span {
-  padding-left: 16px;
-  border-left: 1px solid #ffffff66;
-}
 @media (max-width: 640px) {
   .early-page {
     padding: 20px;
@@ -286,15 +272,5 @@
   }
   .early-send {
     justify-content: center;
-  }
-  .early-foot {
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    font-size: 11px;
-  }
-  .early-foot span + span {
-    padding-left: 0;
-    border-left: 0;
   }
 }

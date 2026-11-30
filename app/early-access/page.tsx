@@ -44,10 +44,6 @@ export default function EarlyAccess() {
         <p className="early-what">One engineering platform for composite theory and real test data.</p>
         <EarlyAccessForm />
       </section>
-      <footer className="early-foot">
-        <span>The Basement, UC San Diego</span>
-        <span>Fall 2026 Launchpad cohort</span>
-      </footer>
     </main>
   );
 }

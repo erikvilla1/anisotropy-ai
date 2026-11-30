@@ -54,3 +54,11 @@ Any page other than `/early-access` opens without a sign-in on the hosted site; 
 Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`, on Chromium: the opening hidden from assistive technology and gone within 6 s, the heading, the sentence, the form and the foot within 1 px of the window's middle, two looks at the canvas differ, and with reduced motion no opening. Captured at 1440 px through the opening and at 390 px, and looked at. UNVERIFIED: the canvas's cost on a slow machine; Firefox and Safari; whether the lead finds the streaks close enough to the banner.
+
+## Amendment 2, 2026-11-30 (the static is there only briefly)
+
+**Context.** The UI/UX lead, on seeing amendment 1's drifting ground: "getting better but I think its supposed to be like a static glitch animation type. like only briefly not permanent how currently is."
+
+**Decision.** The streaks are a screen's static and show in two bursts only: about 0.4 s as the page opens under the logo, and about 0.95 s across the hand-over from the logo to the page's words. In a burst the bands jump sideways and the picture flickers, a new picture every 45 ms. Between and after the bursts the ground is plain black and nothing is drawn. With reduced motion there is none. The line at the page's foot, "The Basement, UC San Diego | Fall 2026 Launchpad cohort", is gone (the lead, with a capture: "get rid of the basement, uc san diego | fall 2026 launchpad cohort"); the home page keeps its own. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, on Chromium: both bursts played, then the canvas is not shown. Captured through the opening at 1440 px and looked at. UNVERIFIED: Firefox and Safari; whether the lead wants a burst to come back now and then.

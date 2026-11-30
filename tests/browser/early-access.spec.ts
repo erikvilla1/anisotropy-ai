@@ -9,6 +9,8 @@ test("the early-access page stands alone: the logo, the statement, one email fie
   await expect(page.locator(".site-header, .site-footer")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Powering a new era of composite structures development.");
   await expect(page.locator(".early-what")).toHaveText("One engineering platform for composite theory and real test data.");
+  // The cohort's line is not on this page (amendment 2).
+  await expect(page.locator("main")).not.toContainText(/Basement|Launchpad/i);
   await expect(page.locator(".early-top .brand-name")).toHaveText("Anisotropy");
   // One link, the team's, to the address behind the sign-in; nothing leads into the site, which a visitor cannot open.
   const links = page.locator("main").getByRole("link");
@@ -58,7 +60,7 @@ test("the team's address passes on to the workspace", async ({ page }) => {
   await expect(page).toHaveURL(/\/workspace\/?$/);
 });
 
-test("the page opens on the mark and the name in the middle, then its words come in, centred over the moving ground (ADR-0145 amendment 1)", async ({ page }) => {
+test("the page opens on the mark and the name in the middle, then its words come in, centred, after two brief bursts of static (ADR-0145 amendments 1 and 2)", async ({ page }) => {
   await page.goto("/early-access");
   // The opening is a picture only, and takes no press; while it plays the page's words wait.
   const opening = page.locator(".early-opening");
@@ -69,16 +71,17 @@ test("the page opens on the mark and the name in the middle, then its words come
   // Then the opening goes and the words stand, in the window's middle.
   await expect(opening).toBeHidden({ timeout: 6_000 });
   await expect(page.locator("#early-title")).toHaveCSS("opacity", "1", { timeout: 6_000 });
-  const off = await page.evaluate(() => ["#early-title", ".early-what", ".early-form", ".early-foot"].map((selector) => {
+  const off = await page.evaluate(() => ["#early-title", ".early-what", ".early-form"].map((selector) => {
     const box = document.querySelector(selector)!.getBoundingClientRect();
     return Math.abs((box.left + box.right) / 2 - window.innerWidth / 2);
   }));
   for (const distance of off) expect(distance).toBeLessThanOrEqual(1);
-  // The ground is drawn and moves: two looks at it differ.
-  const look = () => page.locator("canvas.early-backdrop").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL().length + ":" + canvas.toDataURL().slice(-400));
-  const first = await look();
-  await page.waitForTimeout(700);
-  expect(await look()).not.toBe(first);
+  // The static was there only briefly (amendment 2): both bursts have played, and the ground is now plain black, with
+  // nothing shown of the canvas and nothing drawn on it.
+  const ground = page.locator("canvas.early-backdrop");
+  await expect(ground).toHaveAttribute("data-state", "still", { timeout: 6_000 });
+  await expect(ground).toHaveAttribute("data-played", "2");
+  await expect(ground).toHaveCSS("opacity", "0");
   await expect(page.locator("canvas.early-backdrop")).toHaveAttribute("aria-hidden", "true");
 });
 
@@ -88,5 +91,6 @@ test.describe("for a visitor who asks for reduced motion", () => {
     await page.goto("/early-access");
     await expect(page.locator(".early-opening")).toBeHidden();
     await expect(page.locator("#early-title")).toHaveCSS("opacity", "1");
+    await expect(page.locator("canvas.early-backdrop")).toHaveCSS("opacity", "0");
   });
 });
