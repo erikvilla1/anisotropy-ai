@@ -69,7 +69,7 @@ test("the page opens on the mark and the name in the middle, then its words come
   await expect(opening.locator(".early-opening-name")).toHaveText("Anisotropy");
   expect(Number(await page.locator("#early-title").evaluate((title) => getComputedStyle(title).opacity))).toBeLessThan(0.5);
   // Then the opening goes and the words stand, in the window's middle.
-  await expect(opening).toBeHidden({ timeout: 12_000 });
+  await expect(opening).toHaveCSS("opacity", "0", { timeout: 12_000 });
   await expect(page.locator("#early-title")).toHaveCSS("opacity", "1", { timeout: 12_000 });
   const off = await page.evaluate(() => ["#early-title", ".early-what", ".early-form"].map((selector) => {
     const box = document.querySelector(selector)!.getBoundingClientRect();

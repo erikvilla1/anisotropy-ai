@@ -94,3 +94,11 @@ Drafted; not yet confirmed by the founder.
 **Decision.** From 3.9 s, once the logo has gone, the window lights faintly, closes from top and bottom to a thin bright line across its middle, and the line draws in to its centre and goes out, 0.8 s in all (`.early-off`, CSS alone). The static goes out as the picture closes. The words come in from 4.8 s, after it. The reference clip is a licensed stock clip, looked at for the motion only and not used. With reduced motion there is none. The team's way in reads "Developer" (the lead, with a capture of "Team log in": "change button to Developer ->"); it leads to `/login` as before. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Captured through the switch-off at 1440 px and looked at. UNVERIFIED: Firefox and Safari.
+
+## Amendment 7, 2026-11-30 (the logo goes with the switch-off, not before it; nothing fills the window; the line is a hairline)
+
+**Context.** The UI/UX lead, with a recording of amendment 6: "have the turn off effect happen at the same time that the text / logo animate out, so it happens simultaneously instead of sequentially", "why does it turn gray during the turn off animation? also keep the lines for the turn off animation thinned." The grey was amendment 6's white sheet at a tenth of its strength, closing over the whole window.
+
+**Decision.** The sheet is gone. From 3.1 s the mark and the name themselves close from top and bottom to the window's middle over 0.32 s while a line one pixel thick comes up across it; the line draws in to its centre and goes out by 3.85 s. The words come in from 3.95 s. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. Stepped through at 1440 px and looked at. UNVERIFIED: Firefox and Safari.

@@ -13,8 +13,8 @@ import { useEffect, useRef } from "react";
  * none of it. A picture only, hidden from assistive technology and under everything on the page. */
 
 /** How long the static plays, in ms from the page's start, and over how long it fades out at the end
- * (app/early-access/early-access.css: the switch-off runs from 3.9 s and is a line by about 4.3 s). */
-const PLAY_MS = 4270;
+ * (app/early-access/early-access.css: the switch-off runs from 3.1 s and is a line by about 3.4 s). */
+const PLAY_MS = 3450;
 const FADE_MS = 330;
 /** A new picture every so many ms: a film's 24 pictures a second. */
 const PICTURE_MS = 42;
