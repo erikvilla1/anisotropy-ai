@@ -128,3 +128,13 @@ Drafted; not yet confirmed by the founder.
 **Decision.** The swell is gone. The static is the quiet one throughout, as in amendment 5, which the lead had found "way better". The logo fades from 3.1 s to 3.9 s and the words start to come in at 3.7 s, as the logo's fade ends, so no empty moment stands between them (amendment 5 left none either, but began the words at 3.9 s); the static fades out by 5.2 s. What should stand at the hand-over instead is open. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. UNVERIFIED: not captured again; Firefox and Safari.
+
+## Amendment 11, 2026-11-30 (the static thins away; it is not dimmed)
+
+**Context.** The UI/UX lead: "Im just tryna figure out how to transition out of the static, everything else is fine." Until now the static's last pictures were dimmed over 0.9 s, the whole field at once.
+
+**Options.** Dim it (as it was): the whole field goes grey together, which reads as a layer being switched off. Leave it running for good: no way out is needed, but the page then redraws 24 times a second for as long as it is open. Thin it: chosen.
+
+**Decision.** From 3.7 s, as the words come in, the broken lines stop coming (none after 4.5 s) and each picture has fewer specks than the last, every speck at full brightness: 70 at first, about half by 4.6 s, a handful by 5.5 s, none at 6.8 s. Nothing is dimmed and nothing is cut. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium. UNVERIFIED: the lead's verdict; Firefox and Safari.

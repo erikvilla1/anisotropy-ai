@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 /** The early-access page's static (ADR-0145 amendments 1 to 5): the quiet damage of an old film, after a reference clip the
  * lead recorded. On black, fine specks of dust that are somewhere else in every picture, and now and then a thin broken line
  * of white across part of the window. It plays quietly, always the same, through the page's opening: under the logo, on
- * through the hand-over to the page's words, and it fades out once they stand. After that nothing is drawn and the ground
+ * through the hand-over to the page's words, and then it thins away (below). After that nothing is drawn and the ground
  * is plain black. (A television's switch-off, amendments 6 to 8, and a swell of the static, amendment 9, were tried at the
  * hand-over and taken out again: amendment 10.) (The busy bursts of the team's banner, amendments
  * 2 to 4, are gone since amendment 5: "lets cut the busy static parts and leave only the quiet static part.")
@@ -13,9 +13,13 @@ import { useEffect, useRef } from "react";
  * Everything is drawn from random marks: no photograph, no clip, no measurement. A visitor who asks for reduced motion gets
  * none of it. A picture only, hidden from assistive technology and under everything on the page. */
 
-/** How long the static plays, in ms from the page's start, and over how long it fades out at the end. */
-const PLAY_MS = 5200;
-const FADE_MS = 900;
+/** How the static ends (amendment 11): it is not dimmed and not cut, it thins. From THIN_FROM, as the logo has gone and the
+ * words come in, the broken lines stop coming (none after LINES_END) and each picture has fewer specks than the last, at
+ * full brightness, until at PLAY_MS there are none: dust settling. All in ms from the page's start. */
+const THIN_FROM = 3700;
+const LINES_END = 4500;
+const PLAY_MS = 6800;
+const DUST = 70;
 /** A new picture every so many ms: a film's 24 pictures a second. */
 const PICTURE_MS = 42;
 
@@ -45,20 +49,18 @@ export function EarlyAccessBackdrop() {
       element.width = width;
       element.height = height;
     };
-    /** One picture of the film's damage, as strong as `light` (1 whole, 0 gone). */
-    const draw = (light: number) => {
-      ink.globalAlpha = 1;
+    /** One picture of the film's damage with `specks` specks, and a broken line as often as `lines` (a share of pictures). */
+    const draw = (specks: number, lines: number) => {
       ink.fillStyle = "#000000";
       ink.fillRect(0, 0, width, height);
-      ink.globalAlpha = light;
       // Dust: specks that are somewhere else in every picture, a few of them larger.
-      for (let index = 0; index < 70; index += 1) {
+      for (let index = 0; index < specks; index += 1) {
         const size = Math.random() < 0.1 ? 2 * unit : unit;
         ink.fillStyle = `rgba(255, 255, 255, ${0.3 + Math.random() * 0.7})`;
         ink.fillRect(Math.random() * width, Math.random() * height, size, size);
       }
       // Now and then a thin broken line across part of the window.
-      if (Math.random() < 0.14) {
+      if (Math.random() < lines) {
         const y = Math.round(Math.random() * height);
         const [from, to] = [Math.random() * 0.3 * width, (0.7 + Math.random() * 0.3) * width];
         ink.fillStyle = "rgba(255, 255, 255, 0.9)";
@@ -80,7 +82,9 @@ export function EarlyAccessBackdrop() {
       }
       if (now - drawnAt >= PICTURE_MS) {
         drawnAt = now;
-        draw(smooth((PLAY_MS - at) / FADE_MS));
+        // Whole until THIN_FROM; then fewer and fewer specks, quickly at first and the last few slowly.
+        const left = (1 - smooth((at - THIN_FROM) / (PLAY_MS - THIN_FROM))) ** 2;
+        draw(Math.round(DUST * left), 0.14 * (1 - smooth((at - THIN_FROM) / (LINES_END - THIN_FROM))));
       }
       element.style.opacity = "1";
       element.dataset.state = "static";
