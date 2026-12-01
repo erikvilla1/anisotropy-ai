@@ -8,7 +8,7 @@ import { NumberPool, numbersIn, untraced } from "../scripts/site-check/numbers";
 import { moves, NOT_OFFERED, plan, PLAN_PAGES, PLANS_PER_RUN } from "../scripts/site-check/plan";
 import { NO_APPROVAL, NO_PROJECTS, planOutcome, refusal } from "../scripts/site-check/routes";
 import { combine, html, markdown, stillFailing } from "../scripts/site-check/report";
-import { countOf, runFailed, sameCommit, SCHEMA, verdictOf, type QuestionResult } from "../scripts/site-check/record";
+import { countOf, nothingSetUp, runFailed, sameCommit, SCHEMA, verdictOf, type QuestionResult } from "../scripts/site-check/record";
 import { scrub, scrubbed } from "../scripts/site-check/scrub";
 import { banks, pageGap, type Question } from "./assistant-questions/harness";
 
@@ -402,4 +402,16 @@ test("a plan card is graded by its stage, its steps and roles, and its reason or
   // a question that is not the planner's is graded as before, but an approval or an analysis in its browser still fails
   assert.deepEqual(planChecks(question(), seen({ planOutcome: "planned" })), []);
   assert.deepEqual(planChecks(question(), seen({ approvals: 2 })).map((c) => c.level), ["fails"]);
+});
+
+test("a run that tried pages and set up none checked nothing, and says the first reason; one page set up or one question asked is a run", () => {
+  const failed = (page: string, reason: string | null) => ({ page, state: "failed" as const, seconds: 30, reason, picture: null });
+  const setUp = { page: "results", state: "set-up" as const, seconds: 2, reason: null, picture: null };
+  const left = { page: "founder", state: "not-offered" as const, seconds: null, reason: "not offered to the robot", picture: null };
+  assert.equal(nothingSetUp([failed("fea", "the assistant's box was never visible"), failed("wing", "another")], [{ asked: false }]), "the assistant's box was never visible");
+  assert.equal(nothingSetUp([left, failed("fea", null)], []), "no reason was given");
+  assert.equal(nothingSetUp([failed("fea", "x"), setUp], [{ asked: false }]), null);
+  assert.equal(nothingSetUp([failed("fea", "set up once, then lost")], [{ asked: true }, { asked: false }]), null, "a page that was set up and later lost had its questions asked");
+  assert.equal(nothingSetUp([], []), null, "a run that planned nothing");
+  assert.equal(nothingSetUp([left], []), null);
 });
