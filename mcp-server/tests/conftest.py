@@ -103,6 +103,17 @@ class FakeApi:
                 if body["changes"] == asked:
                     return httpx.Response(200, json=answer)
             return httpx.Response(422, json={"detail": "not in this stand-in"})
+        if path in ("/v1/workspace/shape", "/v1/workspace/shape-changes"):  # the API's own answers for one coupon's shape (ADR-0148)
+            held = fixture("shape-setup.json", FIXTURES)
+            if body["content"] != held["setup"]:
+                return httpx.Response(422, json={"detail": "not in this stand-in"})
+            if path == "/v1/workspace/shape":
+                return httpx.Response(200, json=held["read"])
+            for asked, answer in ((held["changes"], held["preview"]), (held["failing_changes"], held["failing"]),
+                                  (held["refused_changes"], held["refused"])):
+                if body["changes"] == asked:
+                    return httpx.Response(200, json=answer)
+            return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path == "/v1/workspace/theory-sections":
             if body.get("about") == "wing":  # the wing's questions: the API's own search of the wing's pages
                 return httpx.Response(200, json={"run_id": None, "sections": wing_sections(body["question"], body.get("limit", 2))})

@@ -547,3 +547,27 @@ def test_serve_writes_a_model_for_a_request_that_names_a_program(tmp_path):
         assert worker.wait(timeout=60) == 0
     finally:
         worker.kill()
+
+
+def test_serve_checks_without_solving_for_a_request_that_asks_for_the_check_alone(tmp_path):
+    """A shape changed in CAD is judged by the setup check alone (ADR-0148): the checklist and the preview are written, nothing is solved,
+    and the answer is the checklist's state."""
+    worker = subprocess.Popen([sys.executable, str(STUDIO), "--root", str(tmp_path / "root"), "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+    try:
+        assert json.loads(worker.stdout.readline())["ready"] is True
+        answers = []
+        for name, values in (("whole", values_file(tmp_path / "whole")), ("short", values_file(tmp_path / "short", length=100, tab_length=60))):
+            worker.stdin.write(json.dumps({"values": str(values), "out": str(tmp_path / name), "check": True}) + "\n")
+            worker.stdin.flush()
+            answers.append(json.loads(worker.stdout.readline()))
+        whole = json.loads((tmp_path / "whole" / "checklist.json").read_text(encoding="utf-8"))
+        short = json.loads((tmp_path / "short" / "checklist.json").read_text(encoding="utf-8"))
+        assert answers == [{"state": whole["state"]}, {"state": short["state"]}]
+        assert (tmp_path / "whole" / "preview.json").is_file() and not (tmp_path / "whole" / "fields.json").exists()
+        geometry = next(item for item in short["items"] if item["id"] == "geometry")
+        assert geometry["state"] == "fail" and "must be shorter than the length" in geometry["message"]
+        worker.stdin.close()
+        assert worker.wait(timeout=60) == 0
+    finally:
+        worker.kill()

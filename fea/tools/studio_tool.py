@@ -111,7 +111,8 @@ def write_compact(path: Path, data) -> Path:
 def serve(root: Path) -> None:
     """`live` kept warm for the API (ADR-0086): one JSON request per line on stdin, one JSON answer per line on stdout, until stdin closes.
     A request that fails is answered with its error and the worker stays; everything `live` prints goes to stderr, so stdout carries the
-    answers alone. A request's own `root` is the coupons' folder for that request alone (ADR-0106); without one, this worker's."""
+    answers alone. A request's own `root` is the coupons' folder for that request alone (ADR-0106); without one, this worker's. A request
+    with `"check": true` is the setup check alone, as the `check` command answers it (ADR-0148)."""
     answers = sys.stdout
     sys.stdout = sys.stderr
     print(json.dumps({"ready": True, "imports": IMPORT_SECONDS}), file=answers, flush=True)
@@ -128,6 +129,8 @@ def serve(root: Path) -> None:
             with enabled.every_test(request.get("every") is True):  # a founder's request (ADR-0089 amendment 5); the next is judged anew
                 if "model" in request:  # the model as a file for another program (ADR-0129): nothing is solved
                     answer = {"state": model_file(Path(request["values"]), request["model"], Path(request["out"]), request_root(request, root))}
+                elif request.get("check") is True:  # a shape changed in CAD, judged by the setup check alone (ADR-0148): nothing is solved
+                    answer = {"state": check(Path(request["values"]), Path(request["out"]), request_root(request, root))}
                 else:
                     answer = {"state": live(Path(request["values"]), Path(request["out"]), request_root(request, root), started=started)}
         except Exception as exc:  # the worker outlives a bad request: the API reads the error and asks again
@@ -152,19 +155,21 @@ def unreadable(path: Path, message: str) -> Checklist:
     return Checklist(items, None, False, 0, "blocked", (message,))
 
 
-def check(values_path: Path, out: Path, root: Path):
+def check(values_path: Path, out: Path, root: Path) -> str:
+    """The setup check of a values file: checklist.json and preview.json, nothing solved. Returns the checklist's state."""
     try:
         form = read_input(values_path)
     except IntakeError as exc:
         checklist = unreadable(values_path, str(exc))
         write_json(out / "checklist.json", checklist.as_dict())
         print(f"blocked: {exc}")
-        return
+        return "blocked"
     checklist, model, quality = setup_checklist(form, root)
     write_json(out / "checklist.json", checklist.as_dict())
     write_preview(out, form, root, model, quality)
     counts = {state: sum(item.state == state for item in checklist.items) for state in ("pass", "warn", "fail", "missing", "pending")}
     print(f"{checklist.state}: " + ", ".join(f"{n} {state}" for state, n in counts.items() if n) + (f"; {checklist.designation}" if checklist.designation else ""))
+    return checklist.state
 
 
 def write_preview(out: Path, form, root: Path, model, quality) -> None:

@@ -1378,6 +1378,70 @@ class SetupChangesOutput(Contract):
     version: "ModelVersionOutput | None" = None
 
 
+ShapeNumber = int | float | Annotated[str, Field(max_length=40)]
+
+
+class ShapeChange(Contract):
+    """One typed change to a model's shape (ADR-0148), as `shape_tools.change_shape` takes it: set a size, scale it, add to it, or turn a
+    feature on or off. A value is in the model's own units unless `unit` names another unit of the same system."""
+
+    action: Literal["set", "scale", "add", "feature"]
+    size: Annotated[str, Field(max_length=40)] | None = None
+    value: ShapeNumber | None = None
+    unit: Annotated[str, Field(max_length=20)] | None = None
+    factor: ShapeNumber | None = None
+    feature: Annotated[str, Field(max_length=40)] | None = None
+    on: bool | None = None
+    sizes: Annotated[dict[Annotated[str, Field(max_length=40)], ShapeNumber], Field(max_length=8)] | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return self.model_dump(exclude_none=True)
+
+
+class ShapeChangesRequest(Contract):
+    """Shape changes previewed on a setup the request carries (ADR-0148): nothing is kept."""
+
+    content: SetupContent
+    changes: Annotated[list[ShapeChange], Field(min_length=1, max_length=24)]
+
+
+class ProjectShapeChangesRequest(Contract):
+    """Shape changes to a kept project (ADR-0148): previewed, or with `apply` made and kept as a new version, as setup changes are
+    (ADR-0143). `base` is the `digest` the preview gave."""
+
+    changes: Annotated[list[ShapeChange], Field(min_length=1, max_length=24)]
+    apply: bool = False
+    base: Annotated[str, Field(min_length=64, max_length=64)] | None = None
+    by: Literal["you", "assistant"] = "assistant"
+    why: Annotated[str, Field(max_length=400)] | None = None
+
+
+class ShapeReceipt(Contract):
+    """What the run record keeps of a shape read or a shape change (ADR-0148): the digest of the setup, and the typed changes, which hold
+    sizes and no name. Its answer holds what the setup check said about the shape."""
+
+    setup_sha256: str
+    changes: list[ShapeChange] | None = None
+
+
+class ShapeChangesOutput(Contract):
+    """What shape changes make of a setup (ADR-0148): `ok` when every one can be made (none is made otherwise), one line per row changed,
+    the refused changes by their place in the list (from 1) with the reason, the row changes they were compiled into, the setup's digest
+    before them, the shape after (or as it was) as `shape_tools.shape_map` reads it, what the setup check says about it (`judged`), and
+    the content. With `apply`, the project and the version made."""
+
+    ok: bool
+    done: list[str]
+    refused: list[dict[str, Any]]
+    rows: list[dict[str, Any]]
+    digest: str
+    shape: dict[str, Any]
+    judged: dict[str, Any]
+    content: dict[str, Any]
+    project: "ProjectOutput | None" = None
+    version: "ModelVersionOutput | None" = None
+
+
 STEP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a STEP file read into a plate (ADR-0147): the limit of the other file that travels as base64 in JSON
 STEP_BASE64_LIMIT = 4 * ((STEP_LIMIT_BYTES + 2) // 3)  # those bytes as base64
 STEP_BODY_LIMIT = STEP_BASE64_LIMIT + 2 * VALUES_LIMIT_BYTES  # the request as sent: the file, the plate's setup, and the JSON around them
@@ -1494,6 +1558,7 @@ class ModelVersionOutput(Contract):
 
 
 SetupChangesOutput.model_rebuild()
+ShapeChangesOutput.model_rebuild()
 
 
 # ----------------------------------------------------------------------------- the workspace's planner (ADR-0144)

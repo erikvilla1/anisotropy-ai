@@ -68,7 +68,11 @@ A bonded patch repair: the repair tools read a repair file on this machine by it
 
 A plate: a setup whose test is plate is held and loaded on named regions, as the workspace's model tree holds it. Its setup is the form's rows as text and its lists of supports, loads and drawn boxes.
 21. Read a plate with read_plate before changing it. Its length runs along y: its ends are Edge-Bottom and Edge-Top (and the tabs there), and a pull or push along the plate acts on them; Edge-Left and Edge-Right are its long sides, and a force on them acts across the width. When the engineer's words could mean either (pull the left and right), say which you read and ask before going on.
-22. A change is previewed with preview_plate_change, every change or none, never applied: holds by their directions (1 to 3 along x, y, z; 4 to 6 about them), a force with its direction or as tension or compression on a straight edge, a pressure on an area, a set move, a hold or load taken away, or a row set. Pass each value with the unit the engineer wrote; never convert. Report the lines of what changed, or each refusal's reason as written. Its `values` are what check_setup and solve_coupon take for the plate as changed. The engineer applies a change on the workspace page."""
+22. A change is previewed with preview_plate_change, every change or none, never applied: holds by their directions (1 to 3 along x, y, z; 4 to 6 about them), a force with its direction or as tension or compression on a straight edge, a pressure on an area, a set move, a hold or load taken away, or a row set. Pass each value with the unit the engineer wrote; never convert. Report the lines of what changed, or each refusal's reason as written. Its `values` are what check_setup and solve_coupon take for the plate as changed. The engineer applies a change on the workspace page.
+
+A coupon's or a plate's shape, as CAD makes it: its sizes are rows of its setup, and the analysis judges every shape.
+23. Read the shape with read_shape before changing it: each size with the names it is asked by, its unit and its value, or, where it is blank, the size the standard or the software chose and why; the features it may have (tabs, a hole, a dog-bone outline) and which it has. The thickness is no size here: it comes from the plies.
+24. A shape change is previewed with preview_shape_change, every change or none, never applied: set a size to a value, scale it by a factor ("20 % longer" is 1.2, "half as wide" 0.5), add a signed amount to it ("2 mm shorter" is -2 with mm), or turn a feature on or off. Never work out a new size yourself: pass the factor or the amount as the engineer said it, with the unit they wrote. A feature is turned on only with each size it needs stated by the engineer; when one is missing, ask. Report the lines of what changed as written (each says its arithmetic), then what `judged` says: fail means the part cannot be drawn, with its reason; incomplete means nothing is wrong with the sizes and the whole part is checked once the plies or the supports are set; pass that it can be drawn. The engineer applies a change on the workspace page."""
 
 PLATE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" "
                "(\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; "
@@ -91,6 +95,29 @@ class PlateChange(BaseModel):
     value: float | str | None = Field(default=None, description="The value as the engineer wrote it; blank for a row clears it")
     unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (kN, MPa, mm, degrees, ...); leave out for the model's own. Never convert")
     key: str | None = Field(default=None, max_length=40, description="For row: the row's key, as describe_coupon_form names it")
+
+
+SHAPE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", "
+               "\"ply_1\": \"0\", ...; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], "
+               "\"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came")
+
+
+class ShapeChange(BaseModel):
+    """One change to a coupon's or a plate's shape (ADR-0148), as the API's shape tools take it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["set", "scale", "add", "feature"] = Field(description=(
+        "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. feature: the feature turned on "
+        "(with sizes) or off"))
+    size: str | None = Field(default=None, max_length=40, description="For set, scale and add: a size's key as read_shape names it (length, width, tab_length, ...)")
+    value: float | str | None = Field(default=None, description="For set: the new size; for add: the amount, negative to take away. As the engineer wrote it")
+    unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (mm, in, m, ...); leave out for the model's own. Never convert")
+    factor: float | str | None = Field(default=None, description="For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)")
+    feature: Literal["tabs", "hole", "dog_bone"] | None = Field(default=None, description="For feature: the feature read_shape lists")
+    on: bool | None = Field(default=None, description="For feature: true to turn it on, false to turn it off")
+    sizes: dict[str, float | str] | None = Field(default=None, max_length=8, description=(
+        "For feature on: each size the feature needs (read_shape's `needs`), by key, as the engineer stated it; none is chosen for them"))
 
 
 Step = Literal["strain", "stress", "criterion", "loading"]  # the steps of the fea package's working, in order (ADR-0103)
@@ -476,6 +503,27 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
                      "loaded": (found.get("setup") or {}).get("loaded"),
                      "note": "Nothing is applied. With ok false nothing was changed: say each refusal's reason. The engineer applies a change "
                              "on the workspace page; values are the plate as changed, for check_setup or solve_coupon."})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def read_shape(setup: Annotated[dict[str, Any], Field(description=SHAPE_SETUP)]) -> str:
+        """Read a coupon's or a plate's shape as CAD makes it: each size with the names it is asked by, its unit and its value, or the size
+        the standard or the software chose for a blank one with its reason; the features it may have and which it has; the zones its plies
+        fill; the standard's own coupon sizes; and what the analysis's setup check says about the shape. Nothing is computed or kept."""
+        return said(ask(api.post, "/v1/workspace/shape", {"content": setup_sent(setup)}))
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def preview_shape_change(setup: Annotated[dict[str, Any], Field(description=SHAPE_SETUP)],
+                             changes: Annotated[list[ShapeChange], Field(min_length=1, max_length=24, description="The changes, made in order")]) -> str:
+        """Preview changes to a coupon's or a plate's shape, never applied: a size set, scaled or added to (the analysis works the new size
+        out), or a feature turned on or off, every change made on a copy or none, with the reason for each refused one. Returns the lines
+        of what changed, what the setup check says about the shape after (judged), the shape after, and the setup after."""
+        sent = [change.model_dump(exclude_none=True) for change in changes]
+        found = ask(api.post, "/v1/workspace/shape-changes", {"content": setup_sent(setup), "changes": sent})
+        return said({"ok": found.get("ok"), "done": found.get("done"), "refused": found.get("refused"), "applied": False,
+                     "judged": found.get("judged"), "shape_after": found.get("shape"), "setup_after": found.get("content"),
+                     "note": "Nothing is applied. With ok false nothing was changed: say each refusal's reason. judged fail: the part cannot be "
+                             "drawn as changed, say its reason; incomplete: nothing is wrong with the sizes, and the whole part is checked "
+                             "once its plies or supports are set. The engineer applies a change on the workspace page."})
 
     @server.tool(annotations=ASKS, structured_output=False)
     def solve_coupon(values: Annotated[dict[str, Any], Field(description="The setup: the coupon form's rows by key (describe_coupon_form)")]) -> str:

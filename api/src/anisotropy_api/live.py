@@ -17,7 +17,7 @@ little later (`STEP_OWN_LIMIT_OVER_S`) if nothing here is left to stop it. Each 
 share them.
 
 A model asked for as a file for Abaqus or Ansys (ADR-0129) is written by the same workers from the rows (`model_file`): the setup check
-and the program's writer, no solve. Its shape as a STEP file for a CAD program (ADR-0146) is asked for and answered the same way.
+and the program's writer, no solve. A shape changed in CAD is judged by the setup check alone (`check`, ADR-0148). Its shape as a STEP file for a CAD program (ADR-0146) is asked for and answered the same way.
 
 The API reads the files the tool wrote and passes them on as written (`raw`): the fields of a fine mesh run to megabytes, and parsing and
 writing them again would cost more than the solve. The API depends on the engine alone; the fea package runs in its own processes (ADR-0051).
@@ -256,6 +256,28 @@ class LiveSolver:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
+    def check(self, values: bytes, every: bool = False, root: Path | None = None) -> LiveAnswer:
+        """The setup check alone, nothing solved (ADR-0148): how a shape changed in CAD is judged by the fea package's own rules. `every`
+        and `root` as for `solve`. The answer carries the checklist and the preview the tool wrote; no summary."""
+        if self.command is None:
+            raise LiveRefused("uv is not on PATH; the setup check runs fea/tools/studio_tool.py through `uv run --project fea`")
+        started = time.perf_counter()
+        self.folder.mkdir(parents=True, exist_ok=True)
+        folder = Path(tempfile.mkdtemp(prefix="check-", dir=self.folder))
+        try:
+            source, out = folder / "values.json", folder / "out"
+            source.write_bytes(values)
+            warm = self.workers > 0
+            if warm:
+                self._ask_a_worker({"values": str(source), "out": str(out), "check": True, "every": every,
+                                    **({} if root is None else {"root": str(root.resolve())})})
+            else:
+                self._run_once([*([] if root is None else ["--root", str(root.resolve())]), *(["--every-test"] if every else []), "check", str(source),
+                                "--out", str(out)])
+            return self._read(out, time.perf_counter() - started, warm)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
     def read_model(self, content: bytes, name: str, units: str) -> ModelAnswer:
         """A model brought in as an Abaqus deck (ADR-0105): written to a folder of its own, read and solved by the tool, and the folder
         removed, so the deck is on this machine only while it is answered."""
@@ -439,7 +461,8 @@ class LiveSolver:
                 worker.stop()
                 self._start_one()
         if "error" in answer:
-            doing = "solve this model" if "deck" in request else "write a model of these rows" if "model" in request else "solve these rows"
+            doing = ("solve this model" if "deck" in request else "write a model of these rows" if "model" in request
+                     else "check these rows" if request.get("check") is True else "solve these rows")
             raise LiveRefused(f"the live solver could not {doing}: {answer['error']}")
 
     def _run_once(self, arguments: list[str]) -> None:
