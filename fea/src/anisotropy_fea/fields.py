@@ -323,9 +323,11 @@ def held_corners(deck: Deck, solution: Solution) -> dict[str, Any] | None:
     its plane, square to that edge and through its middle (`pulled_square`). There the model's stress has no finite value, as at a
     coupon's tab line (ADR-0108), and the plate's own largest stress is elsewhere, so the elements within `stand_off` of such a point,
     a quarter of the plate's smaller side, and the elements with that node as a corner are set apart (`near`); `elements` holds the
-    rest. None, and the plate is read over the whole model, for a deck that is no plate (it has a gauge section, or not the four
-    edges), for one with no such point, for one loaded any other way, or when nothing would be left to read."""
-    if deck.elsets.get("Gauge") or not all(name in deck.nsets for name in PLATE_EDGES):
+    rest. None for a deck that is no plate (not the four edges) and for one with a gauge section between grips, which is read by
+    `gauge_reading`; a `Gauge` element set alone, which a plate with tab regions has, is no gauge section without the grips. None too,
+    and the plate is read over the whole model, for one with no such point, for one loaded any other way, or when nothing would be
+    left to read."""
+    if not all(name in deck.nsets for name in PLATE_EDGES) or gauge_reading(deck, solution) is not None:
         return None
     mesh = solution.mesh
     runs, found = held_runs(deck, mesh)

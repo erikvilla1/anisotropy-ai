@@ -409,3 +409,30 @@ def test_a_plate_pulled_square_to_its_clamped_edge_and_through_its_middle_is_rea
     assert all(not f["near_corner"] and min(math.dist(f["xy"], c) for c in corners) >= 6.25 for f in s["fpf_away"].values())
     outside = s["verdict"]["outside_earlier"]
     assert outside["near_corner"] and outside["factor"] < s["verdict"]["factor"]
+
+
+# ------------------------------------------------------------------ a plate with tab regions and no grips is still a plate (ADR-0108 amendment 4)
+
+def test_a_plate_with_tab_regions_that_is_clamped_along_one_edge_is_read_away_from_its_held_corners(tmp_path):
+    """A tab length gives a plate two tab regions and a `Gauge` element set between them. Held along its bottom edge and pulled at its
+    top, it has no grips and so no gauge section to read: it is the pulled strip, and is read as the pulled strip is. Before, the
+    `Gauge` set alone kept the corner rule away, and the answer was the clamped corner's and fell with every finer mesh."""
+    read = []
+    for size in (5, 2.5):
+        corners, data = solved_plate(tmp_path, tab_length=50, element_size=size)
+        s = data["summary"]
+        assert "Gauge" in data["mesh"]["element_sets"] and s["gauge_reading"] is None and s["fpf_gauge"] == {} and data["mesh"]["gauge_elements"] is None
+        assert s["held_corners"]["corners"] == [[0.0, 0.0], [25.0, 0.0]] and s["verdict"]["basis"] == "away"
+        assert s["verdict"]["outside_earlier"]["near_corner"] and corners["stand_off"] == pytest.approx(0.00625)
+        read.append((s["verdict"]["factor"], s["fpf"][s["earliest"]]["factor"]))
+    (away, whole), (away_finer, whole_finer) = read
+    assert away == pytest.approx(1.6738, abs=5e-5) and abs(away_finer / away - 1) < 0.002  # settled: 1.6738, 1.6755, 1.6751 on 5, 2.5 and 1.25 mm
+    assert whole_finer < 0.93 * whole  # the clamped corner's own, 1.644 and 1.502 here, 1.324 on 1.25 mm
+
+
+def test_a_plate_held_over_one_tab_region_keeps_the_whole_model_reading(tmp_path):
+    """Held over the whole of one tab region, the held region ends on the plate's two sides, along the pull, where the rule is not shown
+    (a tab line of a plate with one grip): it is read whole. A known limit of the rule, pinned here so that it is changed on purpose."""
+    corners, data = solved_plate(tmp_path, tab_length=50, element_size=5, supports=[{"region": "Tab-Bottom", "dofs": CLAMPED}])
+    assert ends_of(tmp_path, tab_length=50, element_size=5, supports=[{"region": "Tab-Bottom", "dofs": CLAMPED}]) == [(0.0, 50.0), (25.0, 50.0)]
+    assert corners is None and data["summary"]["verdict"]["basis"] == "whole" and data["summary"]["gauge_reading"] is None
