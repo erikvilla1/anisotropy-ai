@@ -436,6 +436,50 @@ def test_a_followed_plate_that_bends_is_read_over_the_whole_model_at_every_level
     assert summary["fpf"]["tsai_hill"]["index"] == pytest.approx(0.1674, abs=5e-5)  # 8 elements a side: the element on the clamped edge
 
 
+TABS = {"length": 150, "width": 25, "tab_length": 40, "element_size": 6.25,  # a plate with a gauge section between two held tab regions
+        "supports": [{"region": f"Tab-{end}", "dofs": [1, 2, 3, 4, 5, 6]} for end in ("Bottom", "Top")]}
+
+
+@needs_ccx
+@pytest.mark.parametrize("pressure", [2.0, 4.0])
+def test_a_followed_plate_with_a_gauge_section_is_read_there_at_every_level(tmp_path, pressure):
+    """A plate with a gauge section is answered there (ADR-0108), with its shape followed too. The failure index of every load level is
+    read over the elements the answer is read over, so the table's last row is the answer above it, and a ply that reaches its limit in
+    the gauge section on the way is placed on those levels. Before, the levels were the whole model's, the grip edge's: under 2 MPa the
+    answer held at 0.7675 while the table ended at 1.42 with five rows past one, and under 4 MPa the answer failed with no load at
+    failure. The grip edge's own, higher, is reported apart as a failure index."""
+    followed = follow_plate(spec_of(tmp_path, **TABS, loads=[{"region": "Face", "pressure": pressure}], **{FOLLOWED_KEY: True}), tmp_path / "run")
+    data = followed_fields(followed)
+    summary = data["summary"]
+    assert summary["verdict"]["basis"] == "gauge" and data["mesh"]["gauge_elements"] and summary["fpf_away"] == {}
+    told = summary["followed"]["index"]
+    assert set(told) == set(summary["fpf_gauge"]) == set(summary["fpf"])
+    for criterion, entry in summary["fpf_gauge"].items():
+        whole = summary["fpf"][criterion]
+        assert entry["element"] in data["mesh"]["gauge_elements"] and whole["touches_grip"]
+        assert told[criterion][-1] == pytest.approx(entry["index"], rel=1e-12)  # the last level is the answer's own, not the grip edge's
+        assert told[criterion][-1] < whole["index"] and np.all(np.diff(told[criterion]) > 0)
+        at = entry["at_failure"]
+        if entry["index"] < 1.0:  # no ply reaches its limit in the gauge section: no load at failure there
+            assert at is None
+        else:
+            low, high = at["between"]
+            assert low < at["fraction"] < high and told[criterion][LEVELS.index(high)] >= 1.0 > told[criterion][LEVELS.index(high) - 1]
+            assert at["applied"] == pytest.approx(at["fraction"] * summary["applied"]["value"]) and at["every_load"] is True
+            assert whole["at_failure"]["fraction"] < at["fraction"]  # the grip edge reaches its limit earlier, and is not the answer
+    answer = summary["fpf_gauge"]["tsai_hill"]
+    assert summary["verdict"]["earliest"] == "tsai_hill" and answer["index"] == pytest.approx({2.0: 0.7675, 4.0: 1.1014}[pressure], abs=5e-5)
+    assert (answer["at_failure"] is not None) is (pressure > 3) and summary["fpf"]["tsai_hill"]["at_failure"] is not None
+    outside = summary["verdict"]["outside_earlier"]
+    assert outside["touches_grip"] is True and outside["factor"] < summary["verdict"]["factor"]
+    told_words = explanation(summary, data["coupon"], followed.frame.units, data["labels"])
+    words = " ".join(told_words["sentences"])
+    assert f"Outside the gauge section, the Tsai-Hill failure index is higher, {told_words['facts']['outside_index']:.4g} at the applied loading" in words
+    assert "times every applied load" not in words and "times the applied" not in words
+    if pressure > 3:
+        assert "fails before the applied loading is reached, in the gauge section" in words and f"at about {100 * answer['at_failure']['fraction']:.4g} % of the applied loading" in words
+
+
 @needs_ccx
 def test_the_published_plate_of_step_1_is_the_same_plate_through_the_whole_plate_reading(tmp_path):
     """NACA Report 740's clamped square plate (`fea/checks/large_displacement_cases/`): the centre deflection at the last pressure of

@@ -84,8 +84,9 @@ export type AtFailure = { applied: number; unit: string; reaction: number; react
   fraction?: number; between?: [number, number] };
 /** What only a solve with nonlinear geometry has (ADR-0142): the load levels the plate was read at, as fractions of the applied loading;
  * the displacement of the node that moves most at each level beside the linear answer's straight line; the reaction and each
- * criterion's failure index at each level, read where the answer is read (`verdict.basis`; a plate away from its held corners since
- * ADR-0108 amendment 3); and the linear answer's largest displacement with the ratio of the two. */
+ * criterion's failure index at each level, read where the answer is read (`verdict.basis`: the gauge section of a plate that has one,
+ * the whole model otherwise; never a plate away from its held corners, ADR-0108 amendment 4); and the linear answer's largest
+ * displacement with the ratio of the two. */
 export type Followed = {
   solver: string; seconds: number; fractions: number[];
   curve: { node: number; label: string; xy: number[]; axis: string; unit: string; values: number[]; linear: number[] };
