@@ -1076,15 +1076,65 @@ def inch_strip(occ) -> None:
     panel(occ, 250.0 / 25.4, 36.0 / 25.4, 2.5 / 25.4, ((18.0 / 25.4, 125.0 / 25.4, 6.0 / 25.4),))
 
 
-def test_a_hole_off_the_centre_by_the_rounding_of_a_coarse_file_is_refused_as_too_coarse_and_not_as_a_hole_off_the_centre(drawn):
+def test_a_hole_off_the_centre_by_the_rounding_of_a_coarse_file_is_refused_naming_the_rounding_and_not_as_a_hole_off_the_centre_alone(drawn):
     """The second review: the panel above stated in inches and written to four decimals, along the axes, was refused as "The hole is
-    0.001796 mm off the panel's centre"; every other check calls the rounding of a file's numbers too coarse. The hole is off by less than
-    the place of the last digit the file's corners are written to, and by less than `COARSE_MM` past the centre's tolerance."""
+    0.001796 mm off the panel's centre"; the rounding of its numbers puts a centred hole that far off. The third review: the file alone
+    cannot tell that rounding from a hole that far off, so the refusal names both (no more than `Written.centre_mm`, the square root of 3
+    times the place of the last digit its points are written to, past the centre's tolerance)."""
     step = restated(drawn.write(inch_strip), "inches")
     assert read_plate_step(step).hole_diameter == pytest.approx(6.0, abs=SIZE_MM), "written with all its digits, the hole is at the centre"
     said = refusal(coarser(step, decimals=4))
-    assert said == ("The file's numbers are too coarse to read the panel: its hole is 0.001796 mm off the panel's centre, within the rounding of "
-                    "the numbers it is written with. Save the file with more digits and read it again"), said
+    assert said.startswith("The hole is 0.001796 mm off the panel's centre (") and said.endswith(EITHER_OFF.format(place="0.00254 mm")), said
+
+
+EITHER_OFF = ("): either it is off the centre, which is not read yet, or the file's numbers, written to {place}, put a centred hole that far "
+              "off. Save the file with more digits to tell, and read it again")
+
+
+def test_a_hole_off_the_centre_by_what_the_files_numbers_cannot_tell_from_the_centre_names_both_causes(drawn):
+    """The third review, (a) and (b). A panel 60 by 100.003 mm drawn with its hole at (30, 50), 0.0015 mm off its centre and written with
+    all its digits, was refused as too coarse, and saving it with more digits cannot help: its numbers say only that the file may be
+    written to 0.001 mm, and so the hole may be at the centre or off it. The panel in inches written to three decimals, its hole at the
+    centre, was refused as "The hole is 0.017961 mm off the panel's centre": the rounding of numbers written to 0.0254 mm can put it there.
+    Both name both. A hole whose own numbers are written to 0.0001 mm and are 0.0015 mm off is off the centre, and is said so."""
+    def off(occ):
+        occ.cut([(3, occ.addBox(0.0, 0.0, 0.0, 60.0, 100.003, 2.0))], [(3, occ.addCylinder(30.0, 50.0, -1.0, 0.0, 0.0, 4.0, 5.0))])
+
+    said = refusal(drawn.write(off))
+    assert said.startswith("The hole is 0.0015 mm off the panel's centre (") and said.endswith(EITHER_OFF.format(place="0.001 mm")), said
+    inches = refusal(coarser(restated(drawn.write(inch_strip), "inches"), decimals=3))
+    assert inches.startswith("The hole is 0.017961 mm off the panel's centre (") and inches.endswith(EITHER_OFF.format(place="0.0254 mm")), inches
+    own = refusal(drawn.write(lambda occ: panel(occ, holes=((30.0, 50.0015, 10.0),))))
+    assert own.startswith("The hole is 0.0015 mm off the panel's centre (") and own.endswith("A plate here has its hole at the centre; a hole off the centre is not read yet"), own
+
+
+@pytest.mark.parametrize("axis, angle, feature, out", [
+    ((0.0, 0.0, 1.0), 0.3, "The outline is not a rectangle: its opposite sides differ by 0.003177 mm (its four sides are ", "0.003177 mm"),
+    ((1.0, 0.0, 0.0), 0.2, "The solid is not a flat panel of one thickness: its corners do not all lie on its two faces", None),
+], ids=["turned about z", "turned about x"])
+def test_a_turned_panel_in_inches_written_to_four_decimals_is_refused_naming_the_shape_and_the_rounding_both(drawn, axis, angle, feature, out):
+    """The third review, (c): out by more than a micrometre, these were refused as a shape they do not have; the rounding of numbers
+    written to 0.0001 in (0.00254 mm) over a panel 250 mm long can put them out that far, so the refusal names both."""
+    def build(occ):
+        inch_strip(occ)
+        turned(occ, angle, axis, (10.0 / 25.4, 20.0 / 25.4, 30.0 / 25.4))
+
+    said = refusal(coarser(restated(drawn.write(build), "inches"), decimals=4))
+    assert said.startswith(feature), said
+    tail = re.search(r", or the file's numbers are too coarse to tell: it is out by ([\d.]+ mm), and the rounding of numbers written to 0\.00254 mm, "
+                     r"carried across the panel, 25\d\.\d+ mm corner to corner, can put it out that far\. Save the file with more digits and read it again$", said)
+    assert tail is not None and (out is None or tail.group(1) == out), said
+
+
+@pytest.mark.parametrize("axis, angle", [((1.0, 2.0, 3.0), 0.7), ((0.0, 0.0, 1.0), 0.3), ((1.0, 0.0, 0.0), 0.2), ((3.0, -1.0, 2.0), 1.1)])
+@pytest.mark.parametrize("decimals", [6, 5, 4])
+def test_a_turned_panel_written_with_few_digits_is_never_refused_for_a_shape_alone(drawn, axis, angle, decimals):
+    def build(occ):
+        inch_strip(occ)
+        turned(occ, angle, axis, (10.0 / 25.4, 20.0 / 25.4, 30.0 / 25.4))
+
+    said = refusal(coarser(restated(drawn.write(build), "inches"), decimals=decimals))
+    assert said.startswith(TOO_COARSE) or ", or the file's numbers are too coarse to tell: it is out by " in said, said
 
 
 def test_a_refusal_states_its_sizes_in_the_units_of_the_plate_that_asked(drawn):

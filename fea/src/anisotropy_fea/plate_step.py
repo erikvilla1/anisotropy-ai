@@ -41,8 +41,12 @@ and y) keeps it: the side along y is the length, whichever is longer. A panel tu
 axis to go by, and its longer side is the length.
 
 Sizes are stated to `SIZE_TOLERANCE_MM`, a nanometre: the last digits a kernel's arithmetic leaves are not a size anyone drew. A file
-whose numbers are written with too few digits fails those checks by less than `COARSE_MM`, and is refused as too coarse to read, not as
-a shape it does not have. A refusal (`PlateStepRefused`) states its sizes in the unit system of the plate that asked and never a path, a
+whose numbers are written with too few digits fails those checks by a little. By less than `COARSE_MM` it is refused as too coarse to
+read, not as a shape it does not have. By more, but no more than the rounding of numbers written as finely as the file's can make
+(`Written`: the finest place its points' and its directions' numbers are written to, the hole's own among them, in millimetres by the
+unit it states, carried across the panel), nothing in the file tells the rounding from the shape, and the refusal names both: a hole
+off the centre by no more than `Written.centre_mm` past the centre's tolerance is either off the centre or put there by the rounding.
+Further out, it is the shape. A refusal (`PlateStepRefused`) states its sizes in the unit system of the plate that asked and never a path, a
 module or the kernel's own message.
 """
 
@@ -64,7 +68,7 @@ from .wing_shape import ShapeError, _gmsh, _quiet
 MM = 1e-3  # metres per millimetre
 SIZE_TOLERANCE_MM = 1e-6  # two sizes closer than this are one size: the tolerance the product's own STEP files are held to (ADR-0146)
 CENTRE_TOLERANCE_MM = SMALLEST_MM  # a hole's centre within a micrometre of the panel's is at the centre: the smallest size the product draws
-COARSE_MM = SMALLEST_MM  # a check that fails by less than this is the rounding of the file's numbers, not a feature of the part
+COARSE_MM = SMALLEST_MM  # a check that fails by less than this is the rounding of the file's numbers, not a feature of the part (`_out`)
 LARGEST_NUMBER = 1e12  # no number of a file read here is larger: a million kilometres in millimetres
 MOST_CORNERS = 512  # the corner points of a file whose stated unit is checked against the shape read; a panel has a few dozen at most
 DIRECTION_TOLERANCE = 1e-6  # radians: two directions closer than this are parallel, or square to each other
@@ -275,24 +279,52 @@ def _span(plain: bytes) -> float | None:
 
 
 _WRITTEN = re.compile(rb"[-+]?\d*\.(\d*)(?:[Ee]([-+]?\d{1,4}))?")  # a real as written: the digits after its point, and its exponent
+_DIRECTION = re.compile(rb"=\s*DIRECTION\s*\(\s*(?:'')*\s*,\s*\(([^()]*)\)\s*\)")
 
 
-def _written_step(plain: bytes) -> float | None:
-    """The place of the last digit the file's corner points are written to, in the file's unit: 1e-4 for a file written to four decimals.
-    The finest place any of their numbers is written to, since a whole number (`250.`) says nothing of how many digits its file keeps.
-    None when the text states fewer than two corner points or more than `MOST_CORNERS`, as `_span`."""
-    wanted = {number.lstrip(b"0") for number in _VERTEX.findall(plain)}
-    if not 2 <= len(wanted) <= MOST_CORNERS:
-        return None
-    places: list[int] = []
-    for number, inside in _POINT.findall(plain):
-        if number.lstrip(b"0") in wanted:
-            for value in inside.split(b","):
-                written = _WRITTEN.fullmatch(value.strip())
-                if written is not None:
-                    places.append(len(written.group(1)) - int(written.group(2) or 0))
-    # held between 1e-300 and 1e12 of the file's unit, the largest number a file may hold, so no text makes the power overflow
-    return 10.0 ** -min(max(max(places), -12), 300) if places else None
+@dataclass(frozen=True)
+class Written:
+    """How finely a file's numbers are written (`_written`): the place of the last digit of its points' coordinates, in millimetres (the
+    corners', the hole's centre and every other point's), and of its directions' components. Each is the finest place any of their
+    numbers is written to, since a whole number (`250.`) says nothing of how many digits its file keeps, and 0 where none has a digit
+    after its point: nothing then shows them rounded."""
+
+    point_mm: float = 0.0
+    direction: float = 0.0
+
+    def out(self, reach_mm: float) -> float:
+        """How far the rounding of the file's numbers can put a check out over a panel `reach_mm` across, in millimetres: a point out by
+        half a place in each coordinate and a direction by half a place in each component, carried over the reach, for each of the two
+        things a check compares, and twice over, since a check may compare two such differences (two opposite sides)."""
+        return 2 * math.sqrt(3) * (self.point_mm + self.direction * reach_mm)
+
+    @property
+    def centre_mm(self) -> float:
+        """How far the rounding can put a centred hole off the panel's centre: the hole's centre, and the mean of the corners, each out
+        by half a place in each of three coordinates."""
+        return math.sqrt(3) * self.point_mm
+
+
+def _finest(lists: list[bytes]) -> float:
+    """The finest place any number of these comma-separated lists is written to, past the units, in their unit; 0 if none is."""
+    places = []
+    for inside in lists:
+        for value in inside.split(b","):
+            written = _WRITTEN.fullmatch(value.strip())
+            if written is not None and len(written.group(1)) - int(written.group(2) or 0) > 0:
+                places.append(len(written.group(1)) - int(written.group(2) or 0))
+    # held under 1e-300, so no text makes the power underflow
+    return 10.0 ** -min(max(places), 300) if places else 0.0
+
+
+def _written(plain: bytes, factor: float) -> Written:
+    """How finely a file's points and directions in space are written, its points' place in millimetres by the unit it states (`factor`).
+    A point or a direction of two numbers is on a face's own parameters (an angle round a hole's wall, 6.28318530718), not in space."""
+    def spatial(lists: list[bytes]) -> list[bytes]:
+        return [inside for inside in lists if inside.count(b",") == 2]
+
+    return Written(point_mm=_finest(spatial([inside for _, inside in _POINT.findall(plain)])) * factor,
+                   direction=_finest(spatial(_DIRECTION.findall(plain))))
 
 
 def _confirm_unit(plain: bytes, factor: float, file_unit: str, read: PlateRead) -> None:
@@ -339,6 +371,30 @@ def _coarse(say: Callable[[float], str], what: str) -> PlateStepRefused:
                             "Save the file with more digits and read it again")
 
 
+def _out(say: Callable[[float], str], written: Written, out_mm: float, reach_mm: float, what: str, shape: str) -> PlateStepRefused:
+    """The refusal of a check that fails by `out_mm` on a panel `reach_mm` across: under `COARSE_MM`, the file's numbers are too coarse
+    (`_coarse`, `what`); within what the rounding of the file's numbers can make (`Written.out`), the `shape` it would be or the rounding,
+    both named, since nothing in the file tells them apart; further out, the `shape`."""
+    if out_mm < COARSE_MM:
+        return _coarse(say, what)
+    if out_mm <= written.out(reach_mm):
+        return PlateStepRefused(f"{shape}, or the file's numbers are too coarse to tell: it is out by {say(out_mm)}, and the rounding of numbers "
+                                f"written to {say(written.point_mm)}, carried across the panel, {say(reach_mm)} corner to corner, can put it out that far. Save the "
+                                "file with more digits and read it again")
+    return PlateStepRefused(shape)
+
+
+def _spread(values: list[float], within: float) -> tuple[int, float]:
+    """How many levels the values make, two closer than `within` being one, and how far apart the furthest two of one level lie."""
+    levels: list[list[float]] = []
+    for value in sorted(values):
+        if levels and value - levels[-1][-1] <= within:
+            levels[-1].append(value)
+        else:
+            levels.append([value])
+    return len(levels), max(level[-1] - level[0] for level in levels)
+
+
 def _tan(sine: float) -> float:
     """The tangent of an angle from its sine, for an angle under a right angle."""
     return sine / math.sqrt(max(1.0 - sine * sine, 1e-300))
@@ -378,9 +434,10 @@ def _extent(gmsh, curves: list[int]) -> float:
     return float(np.linalg.norm(boxes[:, 3:].max(axis=0) - boxes[:, :3].min(axis=0)))
 
 
-def _corners(gmsh, curves: list[int], least_mm: float = 0.0) -> list[np.ndarray]:
+def _corners(gmsh, curves: list[int], least_mm: float = 0.0, bends: bool = False) -> list:
     """The corners of a closed loop of straight edges, in order round it: the points where its direction turns. Edges in line are one side.
-    With `least_mm`, a turn that carries the shorter of its two edges less than that far out of line is no corner."""
+    With `least_mm`, a turn that carries the shorter of its two edges less than that far out of line is no corner. With `bends`, how far
+    each turn carries it out of line, in place of the corners."""
     ends = {curve: _ends(gmsh, curve) for curve in curves}
     if any(len(pair) != 2 for pair in ends.values()):
         raise PlateStepRefused("The outline is not a closed run of edges that meet end to end")
@@ -399,14 +456,17 @@ def _corners(gmsh, curves: list[int], least_mm: float = 0.0) -> list[np.ndarray]
     points = [_point(gmsh, tag) for tag in chain[:-1]]
     count = len(points)
 
-    def turns(k: int) -> bool:
+    def bend(k: int) -> float | None:
+        """How far the turn at a point carries the shorter of its two edges out of line; None where the edges are in line."""
         before, after = points[k] - points[k - 1], points[(k + 1) % count] - points[k]
         if _parallel(_unit(before), _unit(after)):
-            return False
-        out_of_line = float(np.linalg.norm(np.cross(_unit(before), _unit(after)))) * min(float(np.linalg.norm(before)), float(np.linalg.norm(after)))
-        return out_of_line >= least_mm
+            return None
+        return float(np.linalg.norm(np.cross(_unit(before), _unit(after)))) * min(float(np.linalg.norm(before)), float(np.linalg.norm(after)))
 
-    return [points[k] for k in range(count) if turns(k)]
+    out = [bend(k) for k in range(count)]
+    if bends:
+        return [b for b in out if b is not None]
+    return [points[k] for k in range(count) if out[k] is not None and out[k] >= least_mm]
 
 
 def read_plate_step(step_path: Path | str, units: str = "mm-MPa") -> PlateRead:
@@ -423,8 +483,7 @@ def read_plate_step(step_path: Path | str, units: str = "mm-MPa") -> PlateRead:
     if not whole:  # it ends inside a name or a comment: cut short or damaged, and not the kernel's to guess at
         raise PlateStepRefused(NOT_READ)
     _refuse_numbers(plain)
-    step = _written_step(plain)
-    rounding_mm = 0.0 if step is None else step * factor  # how far a coordinate the file states may be from the one drawn, twice over
+    written = _written(plain, factor)  # how finely its numbers are written: how far their rounding can put a check out
     if path.suffix.lower() not in (".step", ".stp"):
         raise ShapeError("A STEP file's name ends in .step or .stp")
 
@@ -450,7 +509,7 @@ def read_plate_step(step_path: Path | str, units: str = "mm-MPa") -> PlateRead:
         except Exception as exc:  # the kernel's own failure: a plain refusal, the cause chained for the log
             raise PlateStepRefused(NOT_READ) from exc
         try:
-            read = _panel(gmsh, say, file_unit, rounding_mm)
+            read = _panel(gmsh, say, file_unit, written)
         except PlateStepRefused:
             raise
         except Exception as exc:  # as above: none of the kernel's words reach a refusal
@@ -509,10 +568,9 @@ def _through(gmsh, solid: int, planes: list[int], walls: list[int], equation: di
     return True, max(facing, key=lambda face: area[face]) if facing else largest
 
 
-def _panel(gmsh, say: Callable[[float], str], file_unit: str, rounding_mm: float = 0.0) -> PlateRead:
-    """The panel of the model the kernel holds, or the refusal that says what it holds instead. `rounding_mm` is the place of the last
-    digit the file's corner points are written to (`_written_step`), in millimetres: how far a hole's centre may be put off the panel's by
-    the rounding of the file's own numbers."""
+def _panel(gmsh, say: Callable[[float], str], file_unit: str, written: Written = Written()) -> PlateRead:  # noqa: B008  # frozen
+    """The panel of the model the kernel holds, or the refusal that says what it holds instead. `written` is how finely the file's
+    numbers are written (`_written`): how far their rounding can put a check out, which a refusal then names beside the shape."""
     model, occ = gmsh.model, gmsh.model.occ
     solids = [tag for _, tag in model.getEntities(3)]
     surfaces = [tag for _, tag in model.getEntities(2)]
@@ -552,26 +610,26 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, rounding_mm: float
     sloped = [face for face in sides if not _square(_unit(equation[face][:3]), normal)]
     corner_points = np.asarray([_point(gmsh, tag) for _, tag in model.getBoundary([(3, solid)], oriented=False, recursive=True)], dtype=float)
     along_normal = corner_points @ normal
+    # how far the panel reaches corner to corner, however it is turned: twice its furthest corner from their mean (its diagonal, for a box)
+    reach = 2 * float(np.linalg.norm(corner_points - corner_points.mean(axis=0), axis=1).max())
     if sloped:
         # How far each of these faces leans: a side across the solid's depth, a face that is nearly one of the two across the solid's
-        # reach. Under `COARSE_MM` it is the rounding of the file's numbers, not a chamfer.
+        # reach. Under `COARSE_MM` it is the rounding of the file's numbers, not a chamfer (`_out`).
         depth = float(along_normal.max() - along_normal.min())
-        reach = float(np.linalg.norm(corner_points.max(axis=0) - corner_points.min(axis=0)))
         leans = []
         for face in sloped:
             direction = _unit(equation[face][:3])
             across_it, with_it = abs(float(np.dot(direction, normal))), float(np.linalg.norm(np.cross(direction, normal)))
             leans.append(depth * _tan(across_it) if across_it < with_it else reach * _tan(with_it))
-        if max(leans) < COARSE_MM:
-            raise _coarse(say, "its sides are not square to its two faces")
-        raise PlateStepRefused(f"The solid is not a flat panel of one thickness: {_count(len(sloped), 'face')} "
-                               f"{'slopes' if len(sloped) == 1 else 'slope'} across its thickness (a chamfer or a taper)")
+        raise _out(say, written, max(leans), reach, "its sides are not square to its two faces",
+                   f"The solid is not a flat panel of one thickness: {_count(len(sloped), 'face')} {'slopes' if len(sloped) == 1 else 'slope'} "
+                   "across its thickness (a chamfer or a taper)")
     heights = _levels([level(face) for face in across])
     if len(heights) > 2:
-        if len(_levels([level(face) for face in across], COARSE_MM)) == 2:
-            raise _coarse(say, "its flat faces lie at more than two heights")
-        raise PlateStepRefused(f"The solid is not a flat panel of one thickness: it has flat faces at {len(heights)} heights "
-                               "(a step, a pocket or a hole that does not go through)")
+        two, out = _spread([level(face) for face in across], max(COARSE_MM, written.out(reach)))
+        raise _out(say, written, out if two == 2 else math.inf, reach, "its flat faces lie at more than two heights",
+                   f"The solid is not a flat panel of one thickness: it has flat faces at {len(heights)} heights (a step, a pocket or a hole that "
+                   "does not go through)")
     if len(heights) < 2:
         raise PlateStepRefused("The solid is not a flat panel: no flat face lies across its thickness from its largest one")
     if len(across) != 2:
@@ -586,9 +644,9 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, rounding_mm: float
             direction = _unit(equation[face][:3])
             if not any(_parallel(direction, seen) for seen in directions):
                 directions.append(direction)
-        reach = sorted(_stated(float(np.ptp(corner_points @ direction))) for direction in directions)
-        if reach and _stated(thickness) > THIN * reach[0] + SIZE_TOLERANCE_MM:
-            sizes = [say(size) for size in sorted([_stated(thickness), *reach[:2]])]
+        spans = sorted(_stated(float(np.ptp(corner_points @ direction))) for direction in directions)
+        if spans and _stated(thickness) > THIN * spans[0] + SIZE_TOLERANCE_MM:
+            sizes = [say(size) for size in sorted([_stated(thickness), *spans[:2]])]
             raise PlateStepRefused(f"The panel is turned in the file and is not clearly thinner than it is wide: its sides are {', '.join(sizes[:-1])} "
                                    f"and {sizes[-1]}. A turned panel is read only when its thickness is at most a third of each other side, so which "
                                    "side is its thickness is not guessed. Save it lying as a plate is drawn here, its thickness along z and its sides "
@@ -596,15 +654,14 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, rounding_mm: float
     for wall in walls:
         axis = _unit(model.getEntityProperties(2, wall)[1][3:6])
         if not _parallel(axis, normal):
-            if thickness * _tan(float(np.linalg.norm(np.cross(axis, normal)))) < COARSE_MM:
-                raise _coarse(say, "its hole does not run square through its thickness")
-            raise PlateStepRefused("The solid is not a flat panel of one thickness: a round face does not run straight through its thickness")
+            raise _out(say, written, thickness * _tan(float(np.linalg.norm(np.cross(axis, normal)))), reach,
+                       "its hole does not run square through its thickness",
+                       "The solid is not a flat panel of one thickness: a round face does not run straight through its thickness")
     corner_levels = _levels([float(value) for value in along_normal])
     if len(corner_levels) != 2 or abs((corner_levels[1] - corner_levels[0]) - thickness) > SIZE_TOLERANCE_MM:
-        nearly = _levels([float(value) for value in along_normal], COARSE_MM)
-        if len(nearly) == 2 and abs((nearly[1] - nearly[0]) - thickness) < COARSE_MM:
-            raise _coarse(say, "its corners do not lie on its two faces")
-        raise PlateStepRefused("The solid is not a flat panel of one thickness: its corners do not all lie on its two faces")
+        out = max(min(abs(float(value) - height) for height in heights) for value in along_normal)  # how far a corner is off both faces
+        raise _out(say, written, out, reach, "its corners do not lie on its two faces",
+                   "The solid is not a flat panel of one thickness: its corners do not all lie on its two faces")
 
     # the outline: the loop of the face that reaches furthest; any other loop is a hole
     loops = sorted(_loops(gmsh, top), key=lambda loop: -_extent(gmsh, loop))
@@ -615,19 +672,19 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, rounding_mm: float
         raise PlateStepRefused(f"The outline is not a rectangle: it has {_edge_words(edge_kinds)} (rounded corners, or a curved side)")
     corners = _corners(gmsh, outline)
     if len(corners) != 4:
-        if len(_corners(gmsh, outline, COARSE_MM)) == 4:
-            raise _coarse(say, "the edges of one of its sides are not in line")
-        raise PlateStepRefused(f"The outline is not a rectangle: it has {len(corners)} corners, and a rectangle has 4 (a notch, a step or a cut at an edge)")
+        bends = sorted(_corners(gmsh, outline, bends=True), reverse=True)  # how far each turn carries its shorter edge out of line
+        raise _out(say, written, bends[4] if len(bends) > 4 and bends[3] > max(COARSE_MM, written.out(reach)) else math.inf, reach,
+                   "the edges of one of its sides are not in line",
+                   f"The outline is not a rectangle: it has {len(corners)} corners, and a rectangle has 4 (a notch, a step or a cut at an edge)")
     side = [float(np.linalg.norm(corners[(k + 1) % 4] - corners[k])) for k in range(4)]
     diagonals = [float(np.linalg.norm(corners[2] - corners[0])), float(np.linalg.norm(corners[3] - corners[1]))]
     unequal, askew = max(abs(side[0] - side[2]), abs(side[1] - side[3])), abs(diagonals[0] - diagonals[1])
     if unequal > SIZE_TOLERANCE_MM or askew > SIZE_TOLERANCE_MM:
-        if max(unequal, askew) < COARSE_MM:
-            raise _coarse(say, "its opposite sides are not equal" if unequal > SIZE_TOLERANCE_MM else "its corners are not square")
         sides_said = ", ".join(say(s) for s in side)
-        if unequal > SIZE_TOLERANCE_MM:  # a trapezoid, or any four sides that do not pair: how far, since the sides as said may look equal
-            raise PlateStepRefused(f"The outline is not a rectangle: its opposite sides differ by {say(unequal)} (its four sides are {sides_said})")
-        raise PlateStepRefused(f"The outline is not a rectangle: its four sides are {sides_said} and its corners are not square")
+        # a trapezoid, or any four sides that do not pair: how far, since the sides as said may look equal
+        raise _out(say, written, max(unequal, askew), reach, "its opposite sides are not equal" if unequal > SIZE_TOLERANCE_MM else "its corners are not square",
+                   f"The outline is not a rectangle: its opposite sides differ by {say(unequal)} (its four sides are {sides_said})" if unequal > SIZE_TOLERANCE_MM
+                   else f"The outline is not a rectangle: its four sides are {sides_said} and its corners are not square")
     along = [_unit(corners[1] - corners[0]), _unit(corners[2] - corners[1])]
     centre = sum(corners) / 4
 
@@ -656,35 +713,34 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, rounding_mm: float
         uneven = max(max(abs(float(a[6]) - radius) for a in axes), max(float(np.linalg.norm(on_face(a[:3]) - hole)) for a in axes),
                      float(np.abs(from_axis - radius).max()))
         if uneven > SIZE_TOLERANCE_MM:
-            if uneven < COARSE_MM:
-                raise _coarse(say, "its hole is not of one diameter about one centre")
-            raise PlateStepRefused("The panel's hole is not one round hole of one diameter all the way through (a counterbore, or two holes that meet)")
+            raise _out(say, written, uneven, reach, "its hole is not of one diameter about one centre",
+                       "The panel's hole is not one round hole of one diameter all the way through (a counterbore, or two holes that meet)")
         wall_area = sum(area[wall] for wall in walls)
-        if not math.isclose(wall_area, 2 * math.pi * radius * thickness, rel_tol=1e-6):
-            if abs(wall_area / (2 * math.pi * radius) - thickness) < COARSE_MM:  # the wall's height, by its area, beside the thickness
-                raise _coarse(say, "its hole's wall does not reach from one face to the other")
-            raise PlateStepRefused("The panel's hole does not go through: its round wall does not reach from one face to the other")
+        if not math.isclose(wall_area, 2 * math.pi * radius * thickness, rel_tol=1e-6):  # the wall's height, by its area, beside the thickness
+            raise _out(say, written, abs(wall_area / (2 * math.pi * radius) - thickness), reach, "its hole's wall does not reach from one face to the other",
+                       "The panel's hole does not go through: its round wall does not reach from one face to the other")
         offset = hole - centre
         off = [float(np.dot(offset, direction)) for direction in along]
         away = float(np.linalg.norm(offset))
-        # Off the centre by less than `COARSE_MM` past its tolerance, and by no more than the rounding of the numbers the file is written
-        # with (each of the hole's and the corners' three coordinates out by up to half a place): the rounding, as the checks above call it.
-        if CENTRE_TOLERANCE_MM < away < CENTRE_TOLERANCE_MM + COARSE_MM and away <= math.sqrt(3) * rounding_mm:
-            raise PlateStepRefused(f"The file's numbers are too coarse to read the panel: its hole is {say(away)} off the panel's centre, within the "
-                                   "rounding of the numbers it is written with. Save the file with more digits and read it again")
+        where = (f"The hole is {say(away)} off the panel's centre ({say(abs(off[0]))} along its {say(side[0])} side and {say(abs(off[1]))} along "
+                 f"its {say(side[1])} side)")
+        # Off the centre by no more than the rounding of the numbers the file is written with can put a centred hole (`Written.centre_mm`,
+        # the hole's own and the corners' numbers each out by half a place), past the centre's tolerance: nothing in the file tells the
+        # two apart, so both are named.
+        if CENTRE_TOLERANCE_MM < away <= CENTRE_TOLERANCE_MM + written.centre_mm:
+            raise PlateStepRefused(f"{where}: either it is off the centre, which is not read yet, or the file's numbers, written to "
+                                   f"{say(written.point_mm)}, put a centred hole that far off. Save the file with more digits to tell, and read it again")
         if away > CENTRE_TOLERANCE_MM:
-            raise PlateStepRefused(f"The hole is {say(float(np.linalg.norm(offset)))} off the panel's centre ({say(abs(off[0]))} along its "
-                                   f"{say(side[0])} side and {say(abs(off[1]))} along its {say(side[1])} side). A plate here has its hole at the "
-                                   "centre; a hole off the centre is not read yet")
+            raise PlateStepRefused(f"{where}. A plate here has its hole at the centre; a hole off the centre is not read yet")
         diameter = 2 * radius
 
     # what was read is the whole solid: its volume is the rectangle's, less the hole, times the thickness
     expected = (side[0] * side[1] - (math.pi * (diameter / 2) ** 2 if diameter else 0.0)) * thickness
-    if not math.isclose(occ.getMass(3, solid), expected, rel_tol=1e-6):
-        if abs(occ.getMass(3, solid) - expected) / (side[0] * side[1]) < COARSE_MM:  # the difference, as a thickness over the outline
-            raise _coarse(say, "its volume is not its outline's area, less the hole, times its thickness")
-        raise PlateStepRefused("The solid is not a plain panel: its volume is not its outline's area, less the hole, times its thickness, so "
-                               "something in it was not understood")
+    if not math.isclose(occ.getMass(3, solid), expected, rel_tol=1e-6):  # the difference, as a thickness over the outline
+        raise _out(say, written, abs(occ.getMass(3, solid) - expected) / (side[0] * side[1]), reach,
+                   "its volume is not its outline's area, less the hole, times its thickness",
+                   "The solid is not a plain panel: its volume is not its outline's area, less the hole, times its thickness, so something in it "
+                   "was not understood")
 
     # which side is the length: the side along y for a panel that lies as the workspace draws a plate, else the longer side
     x, y, z = np.eye(3)
