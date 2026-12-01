@@ -3,27 +3,35 @@
 import { useRef, useState } from "react";
 import { Check, FileUp, X } from "lucide-react";
 import { setupKey } from "@/lib/model-versions";
-import { isUuid, projectOfRecord, uploadOf } from "@/lib/project-store";
-import { applyProjectChanges, noPlanner, previewProjectChanges, putProject, readStepFile, StudioError, type StepRead } from "@/lib/studio-api";
-import { changedRows, isStepName, NOT_A_STEP_NAME, sameLines, STEP_ACCEPT, STEP_CONTROL, STEP_HINT, STEP_STALE, stepHolds, stepNotes, stepRefusal, stepRows,
-  stepThen, stepThickness, stepWhy } from "@/lib/step-file";
-import { useProject } from "@/components/studio/project-context";
+import { readProjects, writeProjects } from "@/lib/project-store";
+import { readStepFile, StudioError, type StepRead } from "@/lib/studio-api";
+import { applyStepRead } from "@/lib/step-apply";
+import { isStepName, NOT_A_STEP_NAME, STEP_ACCEPT, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_STALE, STEP_WHY, stepAnnounced, stepHolds, stepNotes,
+  stepRefusal, stepRows, stepThen, stepThickness } from "@/lib/step-file";
+import { browserStorage, useProject } from "@/components/studio/project-context";
 
 /** A flat panel read from a CAD file (STEP) into the plate's size rows (ADR-0147), with the rows it sets in the Geometry step. The file
- * goes to the service, which reads it and keeps nothing of it; what comes back is shown as a preview (each size row, what it holds now
+ * goes to the service, which reads it and does not keep it; what comes back is shown as a preview (each size row, what it holds now
  * and what the file would set, the file's thickness beside the layup's) and the setup changes only on Apply, by the typed changes every
  * other proposed change uses (ADR-0143), kept as a version by the engineer. A file that is not one flat rectangular panel with at most
- * one round hole at its centre is refused with what it holds, and nothing changes. */
+ * one round hole at its centre is refused with what it holds, and nothing changes. The file's name is shown here while its preview
+ * is, and goes nowhere else: no request carries it and no version names it. A preview is of one project's one setup: after an edit,
+ * or with another project open, it is put away, and Apply stops between its requests when either happens. */
 export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: string; disabled: boolean; onApplied(): void }) {
   const { project, form, plate, setForm, setPlate, versions } = useProject();
   const input = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState(false);
   const [applying, setApplying] = useState(false);
-  const [shown, setShown] = useState<{ name: string; read: StepRead; key: string } | null>(null);
+  const [shown, setShown] = useState<{ name: string; read: StepRead; key: string; project: string } | null>(null);
   const [note, setNote] = useState<{ tone: "problem" | "done"; words: string } | null>(null);
   const key = setupKey(form, plate);
-  // a preview is of the plate the file was read for: after any other change to the setup it is put away, never applied
-  const stale = shown !== null && shown.read.state === "read" && shown.key !== key;
+  // what the page shows now, for a request that answers later: the open project and its setup as of the last draw
+  const open = useRef({ project: project.id, key });
+  open.current = { project: project.id, key };
+  const underWay = useRef(false); // Apply is one at a time, whatever the button's state says between two draws
+  // a preview is of the plate the file was read for: after any other change to the setup, or with another project open, it is put
+  // away, never applied
+  const stale = shown !== null && shown.read.state === "read" && (shown.key !== key || shown.project !== project.id);
 
   async function picked(file: File | undefined) {
     if (input.current) input.current.value = ""; // the same file can be chosen again
@@ -33,7 +41,7 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
     setReading(true);
     try {
       const read = await readStepFile(apiBaseUrl, { form, plate }, file);
-      setShown({ name: file.name, read, key });
+      setShown({ name: file.name, read, key, project: project.id });
     } catch (error) {
       setNote({ tone: "problem", words: error instanceof StudioError ? error.message : "The file could not be read. Try again." });
     } finally {
@@ -41,40 +49,42 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
     }
   }
 
-  /** The file's sizes applied: on the server where the project is kept there, as a version by the engineer on the setup the changes
-   * were worked out on (a setup changed since applies nothing); in this browser where no project is kept, as any edit of the rows. */
+  /** The file's sizes applied (`applyStepRead`): on the server where the project is kept there, as a version by the engineer on the
+   * setup the changes were worked out on (a setup changed since applies nothing); in this browser where no project is kept, as any
+   * edit of the rows. Another project opened meanwhile is left as it is. */
   async function apply() {
-    if (!shown || shown.read.state !== "read" || stale || !shown.read.changes.length) return;
+    if (underWay.current || !shown || shown.read.state !== "read" || stale || !shown.read.changes.length) return;
     const { name, read } = shown;
-    const why = stepWhy(name);
-    const finish = () => { setShown(null); setNote({ tone: "done", words: `Applied from ${name}: ${read.done.join("; ")}.` }); onApplied(); };
+    const made = { project: project.id, key: shown.key };
+    const now = () => (open.current.project !== made.project ? "other" : open.current.key !== made.key ? "edited" : "same");
+    const done = () => { setShown(null); setNote({ tone: "done", words: `Applied from ${name}: ${read.done.join("; ")}.` }); onApplied(); };
+    underWay.current = true;
     setApplying(true);
     try {
-      if (isUuid(project.id)) {
-        try {
-          await putProject(apiBaseUrl, project.id, uploadOf(project));
-          const preview = await previewProjectChanges(apiBaseUrl, project.id, read.changes);
-          if (!preview.ok || !sameLines(preview.done, read.done)) { setShown(null); setNote({ tone: "problem", words: STEP_STALE }); return; }
-          const record = projectOfRecord(await applyProjectChanges(apiBaseUrl, project.id, read.changes, preview.digest, why));
-          if (record && record.kind === "fea") {
-            versions.attribute("you", why);
-            setForm(record.form); setPlate(record.plate);
-            finish();
-            return;
-          }
-        } catch (error) {
-          if (error instanceof StudioError && error.status === 409) { setShown(null); setNote({ tone: "problem", words: STEP_STALE }); return; }
-          if (!noPlanner(error)) {
-            setNote({ tone: "problem", words: error instanceof StudioError ? error.message : "The sizes could not be applied. Try again." });
-            return;
-          }
-          // no project is kept on the server here: the rows are set in this browser, below
+      const out = await applyStepRead(apiBaseUrl, project, read, now);
+      if (out.state === "applied") {
+        versions.attribute("you", STEP_WHY);
+        setForm(out.project.form); setPlate(out.project.plate);
+        done();
+      } else if (out.state === "local") {
+        versions.attribute("you", STEP_WHY);
+        setForm((rows) => ({ ...rows, ...out.rows }));
+        done();
+      } else if (out.state === "stale") {
+        setShown(null); setNote({ tone: "problem", words: STEP_STALE });
+      } else if (out.state === "moved") {
+        const kept = out.kept;
+        if (kept) { // made on the server for the project the file was read for: this browser's copy of that project follows, in its place
+          const store = browserStorage();
+          const list = readProjects(store);
+          if (list.some((p) => p.id === kept.id)) writeProjects(list.map((p) => (p.id === kept.id ? kept : p)), store);
         }
+        setShown(null); setNote({ tone: "problem", words: kept ? STEP_MOVED_APPLIED : STEP_MOVED });
+      } else {
+        setNote({ tone: "problem", words: out.words });
       }
-      versions.attribute("you", why);
-      setForm((rows) => ({ ...rows, ...changedRows(read.changes) }));
-      finish();
     } finally {
+      underWay.current = false;
       setApplying(false);
     }
   }
@@ -92,6 +102,8 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
         <FileUp size={14} aria-hidden="true" /> {reading ? "Reading the file…" : STEP_CONTROL}
       </button>
       <p className="studio-hint">{STEP_HINT}</p>
+      {/* always on the page, so that a screen reader is told when a preview appears in it; the card below is what is seen */}
+      <p className="sr-only" role="status" aria-live="polite" data-testid="step-announced">{shown && read?.state === "read" ? stepAnnounced(shown.name, read) : ""}</p>
       {stale ? <p className="studio-hint" data-testid="step-stale">The model changed since {shown?.name} was read, so its preview was put away. Read the file again.</p> : null}
       {note ? <p className={note.tone === "problem" ? "studio-alert" : "ws-step-done"} role={note.tone === "problem" ? "alert" : "status"}
         data-testid={note.tone === "problem" ? "step-problem" : "step-done"}>{note.words}</p> : null}

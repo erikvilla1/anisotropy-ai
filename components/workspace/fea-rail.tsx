@@ -20,6 +20,8 @@ import { StandardSize } from "./panels/standard-size";
 import { SetupLine, StepStandard } from "./panels/step-standard";
 import { showPanel, StepPanel } from "./panels/step-panel";
 import { TestStep } from "./panels/test-step";
+import { StepFile } from "./step-file";
+import { stepControlShown } from "@/lib/step-file";
 import { TowRail } from "./tow-rail";
 import { isTow } from "@/lib/studio-tow";
 
@@ -182,6 +184,9 @@ export function FeaRail({ apiBaseUrl }: { apiBaseUrl: string }) {
           <>
             <StandardSize form={form} disabled={busy} onRows={editSize} />
             {grid("geometry")}
+            {/* a plate's size rows from a flat panel's CAD file (ADR-0147), as in the model tree's Geometry step: where every test is
+                offered this column is the page, and the chat points to the control wherever `stepControlShown` says it is drawn */}
+            {stepControlShown(form, Boolean(apiBaseUrl)) ? <StepFile apiBaseUrl={apiBaseUrl} disabled={busy} onApplied={() => changed("The size")} /> : null}
             <StepStandard form={form} id="geometry" checklist={checklist} />
             {isPlate ? <p className="studio-hint">A plate&apos;s regions are listed under Boundary conditions and loads.</p> : null}
           </>

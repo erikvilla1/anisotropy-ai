@@ -489,7 +489,8 @@ export function base64Of(bytes: Uint8Array): string {
 }
 
 /** Send a STEP file to be read into the sizes of the plate as it stands (ADR-0147): the plate's rows and lists, and the file. Its name
- * is not sent. Nothing of the file is kept by the service, and nothing is changed: the answer's changes are applied, or not, by the page. */
+ * is not sent. The service does not keep the file (its record of the read holds the file's size and digest, the sizes read and the unit
+ * the file states, or a refusal's sentence), and nothing is changed: the answer's changes are applied, or not, by the page. */
 export async function readStepFile(apiBase: string, content: { form: Record<string, string>; plate: unknown }, file: Blob, signal?: AbortSignal): Promise<StepRead> {
   if (file.size > MAX_STEP_BYTES) throw new StudioError(`This file is larger than ${MAX_STEP_BYTES / 1e6} MB, the largest CAD file read.`);
   if (!file.size) throw new StudioError("This file is empty.");

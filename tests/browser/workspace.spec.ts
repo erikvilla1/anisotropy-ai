@@ -783,7 +783,7 @@ test("a CAD file's sizes are applied to a kept project on the server, as a versi
     asked.push({ what: "apply", body });
     if (stale) return json({ detail: "The model changed since this change was worked out. Look at it again and redo the change." }, 409);
     project.content = { ...project.content, form: { ...project.content.form, length: "300" } };
-    return json({ ...answer, content: project.content, project: store[changes[1]], version: { n: 2, at: new Date().toISOString(), by: "you", why: "Read from panel.step", changes: done,
+    return json({ ...answer, content: project.content, project: store[changes[1]], version: { n: 2, at: new Date().toISOString(), by: "you", why: "Read from a CAD file", changes: done,
       form: project.content.form, plate: project.content.plate, run: null } });
   });
   await page.goto("/workspace/fea?for=coupon");
@@ -811,7 +811,8 @@ test("a CAD file's sizes are applied to a kept project on the server, as a versi
   const three = asked.slice(applied - 2, applied + 1);
   expect((three[0].body.content as { form: Record<string, string> }).form.length).toBe("250");
   expect(three[1].body).toEqual({ changes: [{ action: "row", key: "length", value: "300" }] });
-  expect(three[2].body).toEqual({ changes: [{ action: "row", key: "length", value: "300" }], apply: true, base: "p".repeat(64), by: "you", why: "Read from panel.step" });
+  expect(three[2].body).toEqual({ changes: [{ action: "row", key: "length", value: "300" }], apply: true, base: "p".repeat(64), by: "you", why: "Read from a CAD file" });
+  expect(JSON.stringify(asked)).not.toContain("panel.step"); // the file's name is in no request: the version's reason is fixed words
   // the server refuses a setup that changed since (409): nothing is applied, and the page says to read the file again
   await length.fill("260");
   await choose();

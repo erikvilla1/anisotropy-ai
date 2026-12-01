@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyProjectChanges, base64Of, MAX_STEP_BYTES, previewProjectChanges, readStepFile, readStepRead, StudioError, type StepRead } from "../lib/studio-api";
+import { newProject } from "../lib/project-store";
+import { applyProjectChanges, base64Of, MAX_STEP_BYTES, previewProjectChanges, readStepFile, readStepRead, RECORDS_HEADER, StudioError, type StepRead } from "../lib/studio-api";
 import { bannedIn } from "../lib/studio-copy";
-import { changedRows, isStepName, NOT_A_STEP_NAME, sameLines, STEP_CONTROL, STEP_HINT, STEP_NOT_READ, STEP_ROWS, STEP_STALE, stepHolds, stepNotes, stepRefusal,
-  stepRows, stepThen, stepThickness, stepWhy } from "../lib/step-file";
+import { blankForm, PLATE_TEST } from "../lib/studio-form";
+import { applyStepRead } from "../lib/step-apply";
+import { changedRows, isStepName, NOT_A_STEP_NAME, sameLines, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_NOT_READ, STEP_ROWS, STEP_STALE, STEP_WHY,
+  stepAnnounced, stepControlShown, stepHolds, stepNotes, stepRefusal, stepRows, stepThen, stepThickness } from "../lib/step-file";
 
 /** The service's answer for a panel of 300 by 150 by 2.5 mm with a 6.35 mm hole, read into a plate of 250 by 150 mm (ADR-0147). */
 const answer = (changes: Record<string, unknown> = {}) => ({
@@ -113,10 +116,11 @@ test("the file's thickness stands beside the layup's, the difference in plain wo
 });
 
 test("the preview says which side became the length, the file's unit, and what the check would then stop at", () => {
-  assert.deepEqual(stepNotes(readStepRead(answer())), ["The panel is turned in the file, so its longer side is read as the length.",
+  assert.deepEqual(stepNotes(readStepRead(answer())), ["The panel is turned in the file, so its longer side is taken as the length and its shorter side as the width.",
     "The file states its sizes in inches; they are shown here in mm, the plate's unit."]);
+  // a panel that lies as a plate is drawn keeps its side along y as the length even when that is the shorter one: said in so many words
   assert.deepEqual(stepNotes(readStepRead(answer({ length_from: "axes", file_unit: "millimetres" })))[0],
-    "The panel lies in the file as a plate is drawn here, so its side along y is the length and its side along x the width.");
+    "The length is the panel's side along y in the file and the width its side along x, as a plate is drawn here, whichever of the two is longer.");
   assert.equal(stepThen(readStepRead(answer())), null);
   const then = readStepRead(answer({ then: { message: "the nodes around the hole must leave the inner square inside the width", rows: ["Nodes around the hole"] } }));
   assert.equal(stepThen(then), "With these sizes the setup check would stop at: the nodes around the hole must leave the inner square inside the width");
@@ -132,18 +136,51 @@ test("a refusal says what the file holds, the check's own words when the check r
     assert.equal(stepRefusal(readStepRead({ ...refused, problem })).words, STEP_NOT_READ);
   }
   assert.equal(stepRefusal(readStepRead({ ...refused, problem: null })).words, STEP_NOT_READ);
-  const said = [STEP_CONTROL, STEP_HINT, NOT_A_STEP_NAME, STEP_STALE, STEP_NOT_READ, stepWhy("panel.step"), stepHolds(readStepRead(answer())),
-    stepThickness(readStepRead(answer())), ...stepNotes(readStepRead(answer())), refused.problem];
+  const said = [STEP_CONTROL, STEP_HINT, NOT_A_STEP_NAME, STEP_STALE, STEP_MOVED, STEP_MOVED_APPLIED, STEP_NOT_READ, STEP_WHY, stepHolds(readStepRead(answer())),
+    stepThickness(readStepRead(answer())), ...stepNotes(readStepRead(answer())), ...stepNotes(readStepRead(answer({ length_from: "axes" }))),
+    stepAnnounced("panel.step", readStepRead(answer())), refused.problem];
   for (const words of said) assert.deepEqual(bannedIn(words), [], words);
 });
 
-test("a file is told by its name's ending, and the version says where its sizes came from", () => {
+test("the reader's refusals and the service's two ways of saying wait are shown as they were written", async () => {
+  for (const problem of [
+    "The file defines its length unit as so many of another defined unit, not of a metric one (a foot as 12 inches, say). Such a unit is not read: a unit is read when it is metric, or defined as so many of a metric unit.",
+    "The file holds a number that cannot be a size: it is not a number, is infinite, or is larger than 1e12. Nothing was read from it.",
+    "The file's sizes could not be checked against the unit it states (inches): the corner points in its text and the shape read from it do not agree, so nothing was read from it.",
+    "The file's numbers are too coarse to read the panel: its corners do not lie on its two faces, by less than 0.001 mm. Save the file with more digits and read it again.",
+    "The outline is not a rectangle: its opposite sides differ by 0.5 mm (its four sides are 60 mm, 100 mm, 60.5 mm, 100 mm).",
+  ]) assert.deepEqual(stepRefusal(readStepRead({ ...refused, problem })), { words: problem, check: null });
+  const content = { form: FORM, plate: {} };
+  for (const detail of ["A file of yours is being read already. Wait for its answer, then read the next file.", "The file reader is busy. Try again in a moment."]) {
+    const told = await played([{ status: 429, body: { detail } }], () => readStepFile("http://api.test", content, new Blob(["ISO-10303-21;"])).catch((e) => e));
+    assert.ok(told.out instanceof StudioError && told.out.status === 429);
+    assert.equal(told.out.message, detail);
+  }
+});
+
+test("a file is told by its name's ending, and the version says its sizes came from a CAD file without naming the file", () => {
   for (const name of ["panel.step", "PANEL.STP", " panel.Step "]) assert.ok(isStepName(name), name);
   for (const name of ["panel.stl", "panel.step.txt", "step", "panel.inp", ""]) assert.ok(!isStepName(name), name);
-  assert.equal(stepWhy("panel rev B.step"), "Read from panel rev B.step");
-  assert.equal(stepWhy(""), "Read from a CAD file");
-  assert.ok(stepWhy("x".repeat(1000)).length <= 400, "a version's reason is at most 400 characters");
+  // the reason is fixed words: a version is kept in the browser's storage and on the server, and the file's name goes to neither
+  assert.equal(STEP_WHY, "Read from a CAD file");
+  assert.ok(STEP_WHY.length <= 400, "a version's reason is at most 400 characters");
   assert.ok(sameLines(["a", "b"], ["a", "b"]) && !sameLines(["a"], ["a", "b"]) && !sameLines(["a", "b"], ["b", "a"]));
+});
+
+test("the control is drawn on a plate where the page reaches a service, and nowhere else", () => {
+  const plate = { ...blankForm(), test: PLATE_TEST };
+  assert.equal(stepControlShown(plate, true), true);
+  assert.equal(stepControlShown(plate, false), false, "no service to read the file");
+  assert.equal(stepControlShown({ ...blankForm(), test: "unnotched tension" }, true), false, "a coupon's size is not read from a file");
+  assert.equal(stepControlShown(blankForm(), true), false, "no test picked yet");
+});
+
+test("a screen reader is told what a preview holds when it appears, and nothing for a refusal, whose card is an alert", () => {
+  assert.equal(stepAnnounced("panel.step", readStepRead(answer())),
+    "panel.step was read. A flat panel 300 by 150 mm, 2.5 mm thick, with one round hole of 6.35 mm at its centre. Nothing changes until you apply it.");
+  assert.equal(stepAnnounced("panel.step", readStepRead(answer({ changes: [], done: [] }))),
+    "panel.step was read. A flat panel 300 by 150 mm, 2.5 mm thick, with one round hole of 6.35 mm at its centre. The plate already has these sizes.");
+  assert.equal(stepAnnounced("panel.step", readStepRead(refused)), "");
 });
 
 test("the changes are previewed on the kept project and applied on its digest, by the engineer, with the reason", async () => {
@@ -157,10 +194,84 @@ test("the changes are previewed on the kept project and applied on its digest, b
   assert.equal(preview.calls[0].url, `http://api.test/v1/projects/${id}/setup-changes`);
   assert.deepEqual(JSON.parse(String(preview.calls[0].init.body)), { changes });
   const applied = await played([{ body: { ok: true, done: answer().done, refused: [], digest: "b".repeat(64), setup: {}, content: {}, project: record, version: {} } }],
-    () => applyProjectChanges("http://api.test", id, changes, "b".repeat(64), "Read from panel.step"));
+    () => applyProjectChanges("http://api.test", id, changes, "b".repeat(64), STEP_WHY));
   assert.equal(applied.out.id, id);
-  assert.deepEqual(JSON.parse(String(applied.calls[0].init.body)), { changes, apply: true, base: "b".repeat(64), by: "you", why: "Read from panel.step" });
+  assert.deepEqual(JSON.parse(String(applied.calls[0].init.body)), { changes, apply: true, base: "b".repeat(64), by: "you", why: "Read from a CAD file" });
   const stale = await played([{ status: 409, body: { detail: "The model changed since this change was worked out. Look at it again and redo the change." } }],
-    () => applyProjectChanges("http://api.test", id, changes, "b".repeat(64), "Read from panel.step").catch((e) => e));
+    () => applyProjectChanges("http://api.test", id, changes, "b".repeat(64), STEP_WHY).catch((e) => e));
   assert.ok(stale.out instanceof StudioError && stale.out.status === 409);
+});
+
+// --- Apply, played request by request (lib/step-apply.ts) ---------------------------------------------------------------------------
+
+const ID = "0f3a2c9e-6b1d-4d2a-9c1e-7a5b3d2f1e00";
+const PLATE_FORM = { ...blankForm(), ...FORM };
+const project = (id: string = ID) => ({ ...newProject(PLATE_FORM, "2026-12-01T10:00:00.000Z", id), name: "Panel" });
+const recordOf = (form: Record<string, string>) => ({ id: ID, kind: "fea", name: "Panel", content: { form, plate: { supports: [], loads: [], regions: [] } }, form_version: "0.9",
+  units: "mm-MPa", designation: null, last_check_run_id: null, created_at: "2026-12-01T10:00:00+00:00", updated_at: "2026-12-01T10:00:01+00:00", jobs: [] });
+const AFTER = { ...PLATE_FORM, length: "300", hole_diameter: "6.35" };
+const previewed = { ok: true, done: answer().done, refused: [], digest: "b".repeat(64), setup: {}, content: {} };
+const SERVED = [{ body: recordOf(PLATE_FORM) }, { body: previewed }, { body: { ...previewed, project: recordOf(AFTER), version: {} } }];
+/** What the page shows when asked for the nth time: "same" until then. Apply asks before each request and once after the last. */
+const from = (nth: number, then: "edited" | "other") => { let asked = 0; return () => (++asked >= nth ? then : "same"); };
+
+test("Apply saves the project, previews the file's changes on it and applies them on that preview's digest, with no name of the file in any request", async () => {
+  const read = readStepRead(answer());
+  const { out, calls } = await played(SERVED, () => applyStepRead("http://api.test", project(), read, () => "same"));
+  assert.equal(out.state, "applied");
+  assert.deepEqual(out.state === "applied" && [out.project.id, out.project.form.length, out.project.form.hole_diameter], [ID, "300", "6.35"]);
+  assert.deepEqual(calls.map((call) => [call.init.method, call.url]), [["PUT", `http://api.test/v1/projects/${ID}`],
+    ["POST", `http://api.test/v1/projects/${ID}/setup-changes`], ["POST", `http://api.test/v1/projects/${ID}/setup-changes`]]);
+  assert.deepEqual(JSON.parse(String(calls[1].init.body)), { changes: read.changes });
+  assert.deepEqual(JSON.parse(String(calls[2].init.body)), { changes: read.changes, apply: true, base: "b".repeat(64), by: "you", why: "Read from a CAD file" });
+  assert.equal(applyStepRead.length, 4, "Apply is given the address, the project, the answer and what is open: the file's name is not among them");
+});
+
+test("another project opened between Apply's requests gets nothing of this one, and nothing is applied unless the service had made the change already", async () => {
+  const read = readStepRead(answer());
+  for (const [nth, requests] of [[1, 0], [2, 1], [3, 2]] as const) {
+    const { out, calls } = await played(SERVED, () => applyStepRead("http://api.test", project(), read, from(nth, "other")));
+    assert.deepEqual(out, { state: "moved", kept: null }, `another project open when asked for the ${nth}th time`);
+    assert.equal(calls.length, requests);
+    assert.ok(!calls.some((call) => String(call.init.body ?? "").includes('"apply"')), "the change is not made for a project that is no longer open");
+  }
+  // the change was made on the service for the project the file was read for, and the other project was opened before the answer came
+  const late = await played(SERVED, () => applyStepRead("http://api.test", project(), read, from(4, "other")));
+  assert.equal(late.out.state, "moved");
+  assert.deepEqual(late.out.state === "moved" && late.out.kept && [late.out.kept.id, late.out.kept.form.length], [ID, "300"], "it is the first project's, to keep as that project");
+  assert.equal(late.calls.length, 3);
+});
+
+test("a row edited between Apply's requests applies nothing, and an edit while the change is being made takes the service's answer", async () => {
+  const read = readStepRead(answer());
+  for (const [nth, requests] of [[1, 0], [2, 1], [3, 2]] as const) {
+    const { out, calls } = await played(SERVED, () => applyStepRead("http://api.test", project(), read, from(nth, "edited")));
+    assert.deepEqual(out, { state: "stale" }, `the setup edited when asked for the ${nth}th time`);
+    assert.equal(calls.length, requests);
+  }
+  const late = await played(SERVED, () => applyStepRead("http://api.test", project(), read, from(4, "edited")));
+  assert.equal(late.out.state, "applied", "the version is kept on the service: its setup is the project's");
+});
+
+test("a preview the service no longer gives, a setup changed there, a fault and a service with no projects each come to their own end", async () => {
+  const read = readStepRead(answer());
+  const run = (answers: Parameters<typeof played>[0], which = project()) => played(answers, () => applyStepRead("http://api.test", which, read, () => "same"));
+  const other = await run([SERVED[0], { body: { ...previewed, done: ["Length (mm): 250 → 301"] } }]);
+  assert.deepEqual([other.out, other.calls.length], [{ state: "stale" }, 2], "the preview no longer says what was shown");
+  const refusedThere = await run([SERVED[0], { body: { ...previewed, ok: false, done: [], refused: [{ reason: "no such row" }] } }]);
+  assert.deepEqual([refusedThere.out, refusedThere.calls.length], [{ state: "stale" }, 2]);
+  const changed = await run([SERVED[0], SERVED[1], { status: 409, body: { detail: "The model changed since this change was worked out. Look at it again and redo the change." } }]);
+  assert.deepEqual(changed.out, { state: "stale" });
+  const fault = await run([{ status: 500, body: { detail: "Internal Server Error" } }]);
+  assert.equal(fault.out.state, "problem");
+  assert.ok(fault.out.state === "problem" && fault.out.words.length > 0 && fault.calls.length === 1);
+  // no project is kept on the service (records off, or a service that has no such address): the rows are set in the browser
+  const off = await run([{ status: 503, body: { detail: "Records are switched off on this server, so there is nothing to read" }, headers: { [RECORDS_HEADER]: "off" } }]);
+  assert.deepEqual([off.out, off.calls.length], [{ state: "local", rows: { length: "300", hole_diameter: "6.35" } }, 1]);
+  const none = await run([{ status: 404, body: { detail: "Not Found" } }]);
+  assert.deepEqual(none.out, { state: "local", rows: { length: "300", hole_diameter: "6.35" } });
+  const here = await run(SERVED, project("local-1"));
+  assert.deepEqual([here.out, here.calls.length], [{ state: "local", rows: { length: "300", hole_diameter: "6.35" } }, 0], "a project kept in this browser alone");
+  const gone = await played([{ status: 404, body: { detail: "Not Found" } }], () => applyStepRead("http://api.test", project(), read, from(2, "other")));
+  assert.deepEqual(gone.out, { state: "moved", kept: null }, "and no row is set in another project");
 });

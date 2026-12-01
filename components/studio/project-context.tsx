@@ -84,7 +84,8 @@ export type ProposedInputs = { supports: { region: string; dofs: number[] }[]; l
 export type Place = { element: number; ply: number | null; face?: string | null; /** the viewer's field to colour the model by */ field?: string;
   /** the failure criterion the field is of, when the place is a first-ply failure */ criterion?: string; at: number };
 
-const ProjectContext = createContext<ProjectContextValue | null>(null);
+/** Exported for a test that draws a column of the page without a browser (tests/step-control.test.ts); the page reads it through `useProject`. */
+export const ProjectContext = createContext<ProjectContextValue | null>(null);
 
 /** This browser's local storage, or null where it is blocked (a private window, cleared site data). */
 export function browserStorage(): Storage | null {

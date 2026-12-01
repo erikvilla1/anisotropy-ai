@@ -3,7 +3,7 @@
  * (`StepRead`), or the plate's own row as typed: nothing is computed on the page. */
 import type { PlanChange, StepRead } from "./studio-api";
 import { checkText, customerText } from "./studio-copy";
-import { fieldByKey, labelFor, unitsOf, type StudioForm } from "./studio-form";
+import { fieldByKey, labelFor, PLATE_TEST, unitsOf, type StudioForm } from "./studio-form";
 
 export const STEP_ACCEPT = ".step,.stp";
 export const STEP_CONTROL = "Read from a CAD file (STEP)";
@@ -11,14 +11,22 @@ export const STEP_HINT = "A flat panel, alone in its file, with no hole or one r
   + "and nothing changes until you apply them. The file is not stored.";
 export const NOT_A_STEP_NAME = "Choose a STEP file: its name ends in .step or .stp.";
 export const STEP_STALE = "The model changed since the file was read, so nothing was applied. Read the file again.";
+export const STEP_MOVED = "Another project was opened before the sizes were applied, so nothing was changed. Open the plate the file was read for, and read the file again.";
+export const STEP_MOVED_APPLIED = "The sizes were applied to the plate the file was read for. Another project is open now, and nothing was changed in it.";
 export const STEP_NOT_READ = "This file could not be read into the plate.";
 /** The rows a file sets, in the order the Geometry step shows them. The thickness is never one: a plate's thickness is its layup's. */
 export const STEP_ROWS = ["length", "width", "hole_diameter"] as const;
 
 export const isStepName = (name: string): boolean => /\.(step|stp)$/i.test(name.trim());
 
-/** Why the next version was made (ADR-0113), in the history's words; the file's name is the engineer's own and stays with their project. */
-export const stepWhy = (name: string): string => `Read from ${name.trim().slice(0, 200) || "a CAD file"}`;
+/** Why the next version was made (ADR-0113), in the history's words. The words are fixed: the file's name is the engineer's own, is
+ * shown on the page while its preview is there, and goes nowhere else: not to the service and not into a version, which is kept in the
+ * browser's storage and on the server (ADR-0147). */
+export const STEP_WHY = "Read from a CAD file";
+
+/** Whether the control is on the page: in a plate's Geometry step, where the page reaches a service to read the file. The page draws
+ * the control by this and the chat points to it by this (`lib/chat-route.ts`), so the chat never names a control that is not there. */
+export const stepControlShown = (form: StudioForm, api: boolean): boolean => form.test === PLATE_TEST && api;
 
 export type StepRow = { key: string; label: string; before: string; after: string; changes: boolean };
 
@@ -59,8 +67,8 @@ export function stepThickness(read: StepRead): string {
 /** Which side became the length, and the unit the file states. */
 export function stepNotes(read: StepRead): string[] {
   const notes: string[] = [];
-  if (read.length_from === "axes") notes.push("The panel lies in the file as a plate is drawn here, so its side along y is the length and its side along x the width.");
-  if (read.length_from === "longer") notes.push("The panel is turned in the file, so its longer side is read as the length.");
+  if (read.length_from === "axes") notes.push("The length is the panel's side along y in the file and the width its side along x, as a plate is drawn here, whichever of the two is longer.");
+  if (read.length_from === "longer") notes.push("The panel is turned in the file, so its longer side is taken as the length and its shorter side as the width.");
   if (read.file_unit) notes.push(`The file states its sizes in ${read.file_unit}${read.unit ? `; they are shown here in ${read.unit}, the plate's unit` : ""}.`);
   return notes;
 }
@@ -83,3 +91,9 @@ export function changedRows(changes: PlanChange[]): Record<string, string> {
 }
 
 export const sameLines = (a: string[], b: string[]): boolean => a.length === b.length && a.every((line, i) => line === b[i]);
+
+/** What a screen reader is told when a file's preview appears: the file's name, what it holds, and that nothing has changed yet. */
+export function stepAnnounced(name: string, read: StepRead): string {
+  if (read.state !== "read") return "";
+  return `${name} was read. ${stepHolds(read)} ${read.changes.length ? "Nothing changes until you apply it." : "The plate already has these sizes."}`;
+}
