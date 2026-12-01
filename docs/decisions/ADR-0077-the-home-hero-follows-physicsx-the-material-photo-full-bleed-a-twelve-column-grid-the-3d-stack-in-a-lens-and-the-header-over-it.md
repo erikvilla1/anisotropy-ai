@@ -951,3 +951,13 @@ Drafted; not yet confirmed by the founder.
 **Decision.** Under the hero's placeholder line, a second chip set the same way: "All content and values displayed to be changed" (`.home-site-note`). Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/home.spec.ts`: the line's words, on the first line's margin, under it and over the statement. Captured at 1440 px and 390 px and looked at. UNVERIFIED: Firefox and Safari.
+
+## Amendment 81, 2026-12-01 (the same line on every other page of the site)
+
+**Context.** The UI/UX lead, with captures of the About, Services, Resources and Contact pages: "add one to each here too".
+
+**Options.** A line placed by hand on each page's layout: four layouts to change, and the pages under them (a service's page, the sources) would lack it. One line from the shell, fixed in the window: chosen; no page's layout changes. In the header's bar: rejected, the bar is full at phone widths.
+
+**Decision.** `components/site-note.tsx`, drawn once by the layout: "All content and values displayed to be changed" as a small chip fixed in the window's bottom left corner, on every page but the home page (which says it under its hero's line, amendment 80), the workspace and the pages that stand alone (the early-access page and `/login`). It takes no press and is not printed. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/home.spec.ts`: the chip's words and place on `/about`, `/services`, `/library` and `/contact`, and none on `/`, `/workspace` and `/early-access`. Captured on `/about` and `/contact` at 1440 px and looked at. UNVERIFIED: Firefox and Safari; phone widths; whether the chip covers words the lead minds at a page's foot.

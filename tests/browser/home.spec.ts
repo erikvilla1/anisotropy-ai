@@ -491,3 +491,25 @@ test("each stand-in picture and the hero's clip says it is a placeholder (ADR-00
   });
   expect(clear).toEqual([true, true, true, true]);
 });
+
+test("every page but the home page, the workspace and the pages that stand alone says its content is to be changed (ADR-0077 amendment 81)", async ({ page }) => {
+  const WORDS = "All content and values displayed to be changed";
+  for (const path of ["/about", "/services", "/library", "/contact"]) {
+    await page.goto(path);
+    const note = page.locator(".site-note");
+    await expect(note, path).toHaveText(WORDS);
+    await expect(note, path).toBeVisible();
+    // Fixed in the window's bottom left corner, out of the flow, taking no press.
+    const placed = await note.evaluate((chip) => {
+      const [box, style] = [chip.getBoundingClientRect(), getComputedStyle(chip)];
+      return { fixed: style.position, press: style.pointerEvents, left: Math.round(box.left), fromFoot: Math.round(window.innerHeight - box.bottom), inWindow: box.right <= window.innerWidth };
+    });
+    expect(placed, path).toEqual({ fixed: "fixed", press: "none", left: 32, fromFoot: 16, inWindow: true });
+  }
+  // The home page says it under its hero's line instead; the workspace and the early-access page do not say it.
+  for (const path of ["/", "/workspace", "/early-access"]) {
+    await page.goto(path);
+    await expect(page.locator(".site-note"), path).toHaveCount(0);
+  }
+});
+
