@@ -158,3 +158,13 @@ The lead on seeing it: "thats way better, but start the fade out earlier"; the t
 **Decision.** `/login` passes a signed-in browser on to `/`, the home page, in place of `/workspace`. The static thins 0.5 s earlier (the lead, with a recording: "have the static stuff fade out 0.8 seconds earlier", then "0.5s instead of 0.8s"): from 1.8 s, its lines stop by 2.4 s, and its last speck is gone at 3.5 s. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`: `/login` ends on the home page. What the record's "Why" and amendments marked UNVERIFIED about Cloudflare's order of rules and the request to Resend is now seen working on the hosted site, by the lead's report; none of it was read from this session. UNVERIFIED still: Firefox and Safari by hand; a rate limit and a privacy notice are not written.
+
+## Amendment 14, 2026-12-01 (no line under the field; the answer shows at once)
+
+**Context.** The UI/UX lead, with captures of the hosted page: "get rid of: We will only email you about access to Anisotropy." and "why is there such lag between entering email and getting the box saying: Thanks. We will email you when early access opens."
+
+**Cause of the wait.** Not the network. The answer takes the form's place as a new child of the page's body, and the stylesheet's way in for the body's children started again for it with the opening's wait in front (4.06 s) and a 2.6 s fade: about four seconds of nothing, then the words.
+
+**Decision.** The answer fades in over a quarter of a second, with no wait. The line under the field is gone; the page now says nowhere what an address is used for beyond the field's own label ("Enter your email to get early access when it opens."), and a privacy notice is still not written. The small line over the heading reads "Coming soon" ("Closed beta" before; the lead: "Closed beta -> Coming soon"). Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`: no such line; the answer's wait is 0 s and it is whole within 1.5 s. UNVERIFIED: on the hosted site; Firefox and Safari.

@@ -18,7 +18,8 @@ test("the early-access page stands alone: the logo, the statement, one email fie
   await expect(links).toHaveText("Developer");
   await expect(links).toHaveAttribute("href", "/login");
   await expect(page.getByLabel("Enter your email to get early access when it opens.")).toBeVisible();
-  await expect(page.getByText("We will only email you about access to Anisotropy.")).toBeVisible();
+  // No line under the field (amendment 14).
+  await expect(page.getByText(/We will only email you/)).toHaveCount(0);
   // The field no person fills is out of sight and out of the keyboard's order.
   await expect(page.locator("#early-company")).toHaveAttribute("tabindex", "-1");
   await expect(page.locator(".early-trap")).toHaveAttribute("aria-hidden", "true");
@@ -42,6 +43,9 @@ test("an address is sent to the list's path and the page says what it was told",
   await field.fill("ada@example.com");
   await field.press("Enter");
   await expect(page.getByRole("status")).toHaveText(answer.detail);
+  // The answer is there at once: it does not wait out the opening again (amendment 14).
+  await expect(page.getByRole("status")).toHaveCSS("opacity", "1", { timeout: 1_500 });
+  expect(await page.getByRole("status").evaluate((box) => getComputedStyle(box).animationDelay)).toBe("0s");
   await expect(page.locator(".early-form")).toHaveCount(0);
   expect(sent).toEqual([{ email: "ada@", company: "" }, { email: "ada@example.com", company: "" }]);
 });
