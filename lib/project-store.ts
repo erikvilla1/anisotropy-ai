@@ -220,6 +220,15 @@ export function upsert(list: Project[], project: Project): Project[] {
   return [project, ...list.filter((p) => p.id !== project.id)].slice(0, KEPT);
 }
 
+/** The browser's list with `project` opened, put first: the copy the list already holds where that one is the later, else `project`. A
+ * page that listed the projects before the browser's copy changed (a CAD file's sizes applied after the engineer left its page for
+ * the projects page, ADR-0147 amendment 1) holds the older copy, and opening its row never puts that copy back, to be sent over the
+ * server's when the project opens. */
+export function opening(list: Project[], project: Project): Project[] {
+  const held = list.find((p) => p.id === project.id);
+  return upsert(list, held && Date.parse(held.updated) > Date.parse(project.updated) ? held : project);
+}
+
 // ------------------------------------------------------------------------------------- the server's copy (ADR-0062, part 6)
 
 export const isUuid = (id: string): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);

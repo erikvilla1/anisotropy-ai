@@ -930,12 +930,13 @@ test("a CAD file's sizes applied while the engineer went to the projects page st
     const project = store[changes[1]] as { content: { form: Record<string, string>; plate: unknown } };
     const answer = { ok: true, done: [`Length (mm): ${project.content.form.length} → 300`], refused: [], digest: "p".repeat(64), setup: {}, content: project.content };
     if (!body.apply) return json(answer);
-    // the service makes the change, and its answer is held until the engineer has gone to the projects page
+    // the request is held until the engineer has gone to the projects page, which has listed the projects by then; the service then
+    // makes the change and answers a page that is gone
+    applying = true;
+    await held;
     const content = { ...project.content, form: { ...project.content.form, length: "300" } };
     const record = { ...store[changes[1]], content, updated_at: new Date().toISOString() };
     store[changes[1]] = record;
-    applying = true;
-    await held;
     return json({ ...answer, content, project: record, version: { n: 2, at: new Date().toISOString(), by: "you", why: "Read from a CAD file",
       changes: answer.done, form: content.form, plate: content.plate, run: null } });
   });
@@ -956,6 +957,7 @@ test("a CAD file's sizes applied while the engineer went to the projects page st
   const id = Object.keys(store).find((key) => store[key].name === "Panel from a file") as string;
   await page.getByRole("link", { name: "All projects" }).click(); // the page that held the control is gone while the change is being made
   await expect(page).toHaveURL(/\/workspace\/?$/);
+  await expect(page.getByTestId("workspace-projects")).toContainText("Panel from a file"); // listed with the service's copy as it was before
   release();
   // the answer comes to no page: this browser's copy of the project is the service's, with the file's length
   const kept = () => page.evaluate((key) => (JSON.parse(window.localStorage.getItem("anisotropy.projects.v1") ?? "[]") as { id: string; form: Record<string, string> }[])

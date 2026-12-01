@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  couponProjects, isUuid, KEPT, laminateProjects, mergeProjects, newLaminateProject, newProject, newWingProject, hasWork, projectOfRecord, PROJECTS_KEY, projectTitle,
+  couponProjects, isUuid, KEPT, laminateProjects, mergeProjects, newLaminateProject, newProject, newWingProject, hasWork, opening, projectOfRecord, PROJECTS_KEY, projectTitle,
   readProjects, reduce, reduceLaminate, reduceWing, uploadOf, upsert, wingProjects, writeProjects, type StorageLike,
 } from "../lib/project-store";
 import { EXAMPLE_WING, withValue } from "../lib/wing";
@@ -169,4 +169,18 @@ test("a project holds work once a row is the engineer's, a plate holds a support
   assert.equal(hasWork(laminate), false);
   assert.equal(hasWork({ ...laminate, draft: { ...laminate.draft, system: "SI" } }), false); // the units alone are no work
   assert.equal(hasWork({ ...laminate, draft: { ...laminate.draft, layup: { notation: "[0/90]s" } as never } }), true);
+});
+
+test("a project opened from a list drawn before the browser's copy changed opens as the browser holds it, never as the list's older copy (ADR-0147 amendment 1)", () => {
+  // the projects page listed the plate at 250 mm; a CAD file's sizes were then applied on the server and put in the browser's copy, after
+  // the engineer had left the plate's page. The third review: opening the row put the list's copy back, and the page sent it over the server's
+  const listed = reduce(newProject(blankForm(), "2026-12-01T10:00:00.000Z", "4f1c2e3d-5a6b-4c7d-8e9f-0a1b2c3d4e5f"), { type: "form", form: { ...blankForm(), length: "250" } }, "2026-12-01T10:01:00.000Z");
+  const other = newLaminateProject(blankDraft(), "2026-12-01T10:02:00.000Z", "5f1c2e3d-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+  const held = { ...listed, form: { ...listed.form, length: "300" }, updated: "2026-12-01T10:05:00.000Z" };
+  const opened = opening([other, held], listed);
+  assert.deepEqual(opened.map((p) => p.id), [listed.id, other.id], "put first");
+  assert.equal(opened[0].kind === "fea" && opened[0].form.length, "300", "the browser's later copy, not the list's");
+  // a list as new as the browser's copy, or a project the browser does not hold, opens as the list has it
+  assert.equal(opening([other, listed], { ...listed, name: "renamed" })[0].name, "renamed");
+  assert.deepEqual(opening([other], listed).map((p) => p.id), [listed.id, other.id]);
 });

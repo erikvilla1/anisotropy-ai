@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, FolderOpen, History, Plus } from "lucide-react";
-import { mergeProjects, newFeaProject, newLaminateProject, projectOfRecord, projectTitle, readProjects, upsert, writeProjects, type Project } from "@/lib/project-store";
+import { mergeProjects, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
 import { listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
@@ -109,7 +109,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
 
   function open(project: Project) {
     const store = browserStorage();
-    writeProjects(upsert(readProjects(store), project), store);
+    writeProjects(opening(readProjects(store), project), store); // the browser's own copy where it changed since this list was drawn
     router.push(hrefOf(project));
   }
   /** A past analysis in the coupon workspace, as it was solved; where this tab keeps nothing, its results in the viewer's own page. */
