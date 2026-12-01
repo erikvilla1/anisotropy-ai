@@ -14,11 +14,11 @@ import { useEffect, useRef } from "react";
  * none of it. A picture only, hidden from assistive technology and under everything on the page. */
 
 /** How the static ends (amendment 11): it is not dimmed and not cut, it thins. From THIN_FROM, while the logo still stands, the broken lines stop coming (none after LINES_END) and each picture has fewer specks than the last, at
- * full brightness, until at PLAY_MS there are none: dust settling. It is gone as the logo starts to fade (3.1 s), well
- * before the words come in (3.7 s). All in ms from the page's start. */
-const THIN_FROM = 1500;
-const LINES_END = 2100;
-const PLAY_MS = 3200;
+ * full brightness, until at PLAY_MS there are none: dust settling. It is gone while the logo fades (3.1 to 3.9 s), before
+ * the words come in (3.7 s). All in ms from the page's start. */
+const THIN_FROM = 1800;
+const LINES_END = 2400;
+const PLAY_MS = 3500;
 const DUST = 70;
 /** How far above and below the logo a broken line keeps away, in CSS px: no line is drawn across the mark or the name. */
 const LOGO_CLEAR = 16;
