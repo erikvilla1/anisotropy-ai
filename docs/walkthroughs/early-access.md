@@ -49,6 +49,8 @@ In a private window:
 
 Signed in, in an ordinary window: the site and the workspace work as before.
 
+A program that reaches the site with the service token (the check after a deploy, the site-check robot) carries no cookie at first, so this rule answers its page requests too. Both ask `GET /api/version` with the token first, which the rule leaves alone, and go on with the cookie Access answers with (ADR-0114 amendment 5, ADR-0138 amendment 5). If Access is ever set to give service tokens no cookie, both say so; the way out is then one more exception in the rule's expression, for a request that carries the `CF-Access-Client-Id` header. Access still checks the token, so the exception lets nobody in.
+
 ## To undo
 
 Disable the redirect rule, then delete the bypass application. The site is then as it was.

@@ -118,6 +118,7 @@ jobs:
           npx tsx scripts/site-check/run.ts --site https://anisotropy.dev --mode "$MODE" --features "$FEATURES" --cap "$CAP" --store "$STORE" --work "$WORK" \
             --expect "$BANKS"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }} # also when the run set up no page and failed: its pictures say why
         with:
           name: site-check-asked
           path: ${{ env.WORK }}/

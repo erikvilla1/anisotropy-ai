@@ -96,6 +96,14 @@ export function countOf(questions: readonly QuestionResult[]): Record<Verdict, n
   return out;
 }
 
+/** The first reason a page gave when a run tried pages, set up none of them and so asked nothing; null otherwise. Such a run checked
+ * nothing of the site and ends in failure itself (ADR-0138 amendment 5): on 2026-12-01 one ended green with ten pages not set up. */
+export function nothingSetUp(pages: readonly PageResult[], questions: readonly Pick<QuestionResult, "asked">[]): string | null {
+  const tried = pages.filter((p) => p.state !== "not-offered");
+  if (tried.length === 0 || tried.some((p) => p.state === "set-up") || questions.some((q) => q.asked)) return null;
+  return tried.find((p) => p.reason)?.reason ?? "no reason was given";
+}
+
 /** Whether a run must tell the founder: a failure that no known gap explains, or a page that could not be set up. */
 export function runFailed(questions: readonly QuestionResult[], pages: readonly PageResult[]): boolean {
   return questions.some((q) => q.verdict === "fails" && !q.gap) || pages.some((p) => p.state === "failed");

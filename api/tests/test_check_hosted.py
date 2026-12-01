@@ -1,0 +1,196 @@
+"""The check after a deploy (scripts/check-hosted.py, ADR-0114 amendment 5), run against a stand-in for the hosted site on this
+machine: the redirect of ADR-0145 that sends a request without Access's cookie to the early-access page, Access's answer to the
+service token, and the API's refusals of a job. No request leaves the machine."""
+
+import importlib.util
+import json
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("check_hosted", ROOT / "scripts" / "check-hosted.py")
+check = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check)
+
+COMMIT = "a" * 40
+# The API's own sentences (coupon_jobs.JobManager._within_limits, ADR-0056).
+RUNNING = "Your analysis started at 03:19 UTC is still running. Wait for it to finish, then run this one."
+DAY_CAP = ("You have started 20 analyses today, the most allowed per day. You can start another after midnight UTC, or contact us "
+           "for a higher limit.")
+HOME = b"<!DOCTYPE html><html><body>home</body></html>"
+PUBLIC = b"<!DOCTYPE html><html><body>early access</body></html>"
+
+
+class Site:
+    """What the stand-in does, and what it was asked."""
+
+    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0):
+        self.rule, self.cookie, self.public, self.refusals = rule, cookie, public, list(refusals)
+        self.cold = cold  # how many calls of the API are answered 503 with no cookie first: its container right after a rollout
+        self.asked: list[tuple[str, str, bool]] = []  # method, path, whether Access's cookie came with it
+        self.jobs = 0
+
+
+def _handler(site: Site):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _answer(self, status, body=b"", kind="text/html", extra=()):
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            for name, value in extra:
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, status, value, extra=()):
+            self._answer(status, json.dumps(value).encode("utf-8"), "application/json", extra)
+
+        def _serve(self, method):
+            session = "CF_Authorization" in (self.headers.get("Cookie") or "")
+            token = self.headers.get("CF-Access-Client-Id") == "id" and self.headers.get("CF-Access-Client-Secret") == "secret"
+            site.asked.append((method, self.path, session))
+            if self.path == "/early-access":  # Access's bypass: public
+                return self._answer(site.public, PUBLIC)
+            api = self.path.startswith("/api/")
+            if site.rule and not session and not api:  # the redirect rule runs before Access and reads the cookie only
+                return self._answer(302, extra=[("Location", f"http://{self.headers['Host']}/early-access")])
+            if not token and not session:
+                return self._answer(302, extra=[("Location", "https://team.cloudflareaccess.com/cdn-cgi/access/login/site")])
+            if api and site.cold > 0:
+                site.cold -= 1
+                return self._json(503, {"detail": "There is no Container instance available at this time"})
+            given = [("Set-Cookie", "CF_Authorization=a.b.c; Path=/; HttpOnly")] if site.cookie and token and not session else []
+            if self.path == "/":
+                return self._answer(200, HOME, extra=given)
+            if self.path == "/api/version":
+                return self._json(200, {"git_commit": COMMIT}, given)
+            if self.path == "/api/v1/workspace/assistant":
+                return self._json(200, {"model": None}, given)
+            if self.path == "/api/v1/coupon-jobs" and method == "POST":
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if site.refusals:
+                    return self._json(429, {"detail": site.refusals.pop(0)}, given)
+                site.jobs += 1
+                return self._json(202, {"job_id": "j1", "state": "queued", "stage": None}, given)
+            if self.path == "/api/v1/coupon-jobs/j1":
+                return self._json(200, {"job_id": "j1", "state": "done", "stage": None, "result": {"fpf": 1.0}}, given)
+            return self._answer(404)
+
+        def do_GET(self):
+            self._serve("GET")
+
+        def do_POST(self):
+            self._serve("POST")
+
+    return Handler
+
+
+@pytest.fixture
+def run(monkeypatch, tmp_path, capsys):
+    """Runs the check against a stand-in site: its exit code, what it printed and the site as it was left."""
+    servers = []
+
+    def go(site: Site, timeout="900", token=True):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(site))
+        servers.append(server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        values = tmp_path / "values.json"
+        values.write_text("{}", encoding="utf-8")
+        for name, value in (("CF_ACCESS_CLIENT_ID", "id"), ("CF_ACCESS_CLIENT_SECRET", "secret")):
+            monkeypatch.setenv(name, value) if token else monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+        monkeypatch.setattr(check, "SUMMARY", None)
+        monkeypatch.setattr(check, "OPENER", check.opener())  # a fresh visitor: no cookie of an earlier test
+        monkeypatch.setattr(check.time, "sleep", lambda seconds: None)
+        monkeypatch.setattr(sys, "argv", ["check-hosted.py", "--site", f"http://127.0.0.1:{server.server_address[1]}", "--commit", COMMIT,
+                                          "--values", str(values), "--timeout", timeout])
+        code = check.main()
+        return code, capsys.readouterr().out, site
+
+    yield go
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_site_with_no_redirect_is_checked_as_before(run):
+    code, out, site = run(Site())
+    assert code == 0, out
+    assert [(method, path) for method, path, _ in site.asked[:2]] == [("GET", "/"), ("GET", "/api/version")]
+    assert "The home page answers" in out and "One public coupon job ran through the queue" in out
+    assert "early-access" not in out
+
+
+def test_behind_the_early_access_redirect_the_check_takes_access_s_cookie_and_reads_the_home_page_with_it(run):
+    code, out, site = run(Site(rule=True))
+    assert code == 0, out
+    assert ("GET", "/", False) in site.asked, "asked as a visitor first"
+    assert ("GET", "/early-access", False) in site.asked, "the page a visitor is sent to is read"
+    assert ("GET", "/", True) in site.asked, "the home page is read with Access's cookie"
+    assert "A visitor without a session is sent to the early-access page, and it answers" in out
+    assert "The home page answers with Access's cookie" in out and "One public coupon job ran through the queue" in out
+    assert site.jobs == 1
+
+
+def test_an_api_that_answers_503_after_a_rollout_is_waited_for_before_the_cookie_is_asked_of_access(run):
+    code, out, site = run(Site(rule=True, cold=3))
+    assert code == 0, out
+    assert "waiting for the API on the deployed commit: 503" in out
+    assert ("GET", "/", True) in site.asked and "The home page answers with Access's cookie" in out
+    assert site.jobs == 1
+
+
+def test_no_cookie_from_access_fails_in_words_that_name_the_redirect_and_not_an_outage(run):
+    code, out, site = run(Site(rule=True, cookie=False))
+    assert code == 1
+    assert "::error::" in out and "early-access" in out and "CF_Authorization" in out and "ADR-0145" in out
+    assert "not by itself an outage" in out and "Access settings" in out and "CF-Access-Client-Id" in out
+    assert "the API runs" in out, "the API was still checked first"
+    assert site.jobs == 0
+
+
+def test_an_early_access_page_that_does_not_answer_fails(run):
+    code, out, site = run(Site(rule=True, public=503))
+    assert code == 1
+    assert "/early-access answered 503" in out
+
+
+def test_without_a_token_the_redirect_is_reported_as_the_missing_token(run):
+    code, out, _ = run(Site(rule=True), token=False)
+    assert code == 1
+    assert "CF_ACCESS_CLIENT_ID" in out and "Cloudflare Access's sign-in" in out
+
+
+def test_a_job_refused_because_an_earlier_one_never_ends_fails_the_check(run):
+    code, out, site = run(Site(refusals=[RUNNING] * 10_000), timeout="0.2")
+    assert code == 1, "a job that never ran is not a pass"
+    assert "::error::" in out and "is still running" in out and "no job ran" in out
+    assert site.jobs == 0
+
+
+def test_a_job_refused_while_an_earlier_one_ends_is_started_once_it_has(run):
+    code, out, site = run(Site(refusals=[RUNNING, RUNNING]))
+    assert code == 0, out
+    assert site.jobs == 1 and "waiting for an earlier job to end" in out
+    assert "One public coupon job ran through the queue" in out
+
+
+def test_the_day_s_cap_is_still_a_warning(run):
+    code, out, site = run(Site(refusals=[DAY_CAP]))
+    assert code == 0
+    assert "::warning::" in out and "daily cap" in out and site.jobs == 0
+
+
+def test_the_cap_s_words_are_the_api_s_own():
+    """The check tells the day's cap from a job still running by the cap's words; they are read here from the API's source so a
+    change of wording there fails this test rather than turning a refusal into a pass or a failure unseen."""
+    source = (ROOT / "api" / "src" / "anisotropy_api" / "coupon_jobs.py").read_text(encoding="utf-8")
+    assert check.DAY_CAP_WORDS in source
+    assert check.DAY_CAP_WORDS in DAY_CAP and check.DAY_CAP_WORDS not in RUNNING
