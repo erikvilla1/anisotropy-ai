@@ -202,7 +202,7 @@ const CAD_PLAIN = new RegExp(String.raw`^\s*(?:can|could|may|do|does|is|are|will
 
 /** Which answer a question about a CAD file gets on a plate (ADR-0147), first match first: this plate's own STEP file opened in a CAD
  * program (`ours`, ADR-0146); whether the file is `kept`; something a CAD file is not read for here (the `layup`, the `material`, the
- * mesh or the boundary conditions as `setup`); a `shape` that is not a flat rectangular panel, or several `holes` or one off the centre;
+ * mesh, the supports, the loads or other boundary conditions as `setup`); a `shape` that is not a flat rectangular panel, or several `holes` or one off the centre;
  * the `thickness`; a file of another program or format (`other-file`); the plain question (`yes`); anything else (`read`), which is
  * told what is read. */
 export type CadAnswer = "ours" | "kept" | "layup" | "material" | "setup" | "shape" | "holes" | "thickness" | "other-file" | "yes" | "read";
