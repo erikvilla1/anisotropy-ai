@@ -10,6 +10,7 @@
     uv run python tools/studio_tool.py import <model.inp> --units mm-MPa --out <dir>   # a model brought in as an Abaqus deck: read, drawn and solved
     uv run python tools/studio_tool.py model <values.json> --program ansys --out <dir> # the model as a file for Abaqus or Ansys, no solve
     uv run python tools/studio_tool.py model <values.json> --program step --out <dir>  # the model's shape as a STEP file for a CAD program
+    uv run python tools/studio_tool.py step <panel.step> --values <values.json> --out <dir>  # a flat panel read from a STEP file into a plate's size rows
 
 `check` judges a values file the way `tools/run_coupon.py` will (`checks.setup_checklist`) and exits 0 whatever it finds: the
 checklist says. `coupons` reads each coupon's spec and case page. `values` is the inverse of the form's reading
@@ -32,7 +33,13 @@ program, units, size and SHA-256) and the file beside it; a model the program's 
 solved. `--program step` writes the model's shape instead (ADR-0146): each part one solid at its thickness in a STEP file, built by
 Gmsh's OpenCASCADE from the model the check built, with the part table in model.json; a shape that cannot be drawn is `refused`, and
 without Gmsh (the optional extra `mesh`) the state is `unavailable` and no file is written. `serve` answers it for a request
-{"values": <path>, "out": <folder>, "model": <program>}. Nothing here computes a result: the modules named do.
+{"values": <path>, "out": <folder>, "model": <program>}. `step` is the way back in (ADR-0147): it reads a STEP file of one flat
+rectangular panel, with no hole or one round hole at its centre, into the size rows of the plate whose values come with it, and writes
+step.json: the state `read` with the sizes found, each as the row would hold it in the plate's own units, the layup's thickness beside
+the file's, and the rows it would set; `refused` with what the file holds instead, or with the reason the plate's own check gives for
+those sizes; `blocked` when the values are not a plate's; `unavailable` without Gmsh. Nothing is changed and nothing is kept: the page
+applies the rows. It is asked for as a process of its own and never of `serve`, so a file that stops or stalls the geometry kernel
+takes nothing else with it. Nothing here computes a result: the modules named do.
 """
 
 from __future__ import annotations
@@ -44,27 +51,31 @@ _STARTED = time.perf_counter()  # the imports below are most of a live solve's s
 import argparse
 import hashlib
 import json
+import math
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from anisotropy_fea import enabled, paths
 from anisotropy_fea.abaqus_reader import read_deck
 from anisotropy_fea.case_pages import CasePageError, read_case
-from anisotropy_fea.checks import ITEMS, Checklist, CheckItem, plate_shape, setup_checklist, shape_checklist
+from anisotropy_fea.checks import ITEMS, SHAPE_LISTS, Checklist, CheckItem, plate_shape, setup_checklist, shape_checklist
 from anisotropy_fea.convergence import convergence_study
 from anisotropy_fea.explain import explanation
 from anisotropy_fea.fields import field_data
 from anisotropy_fea.imported import import_model
-from anisotropy_fea.intake import IntakeError, read_input, values_of_spec
+from anisotropy_fea.femodel import laminate_section
+from anisotropy_fea.forms import text_of
+from anisotropy_fea.intake import FIELDS, IntakeError, read_input, values_of_spec
 from anisotropy_fea.kernel import solve_deck
 from anisotropy_fea.mesh import KernelError
 from anisotropy_fea.preview import preview_data, shape_data
-from anisotropy_fea.spec import TEST_CODES, SpecError, layup_text, load_spec
+from anisotropy_fea.spec import PLATE_KINDS, TEST_CODES, SpecError, layup_text, load_spec
 from anisotropy_fea.test_quantities import method_inputs
 from anisotropy_fea.tow_test import tow_answer
-from anisotropy_fea.units import deck_units_of
+from anisotropy_fea.units import UNIT_LABEL, deck_units_of
 from anisotropy_fea.write_abaqus import write_abaqus, write_abaqus_download
 from anisotropy_fea.write_ansys import AnsysWriterError, write_ansys
 
@@ -78,6 +89,9 @@ MODEL_PROGRAMS = {"abaqus": (write_abaqus_download, "-abaqus.inp"), "ansys": (wr
 # The model's shape for a CAD program (ADR-0146): no writer of text, the solids are built by Gmsh's OpenCASCADE (`coupon_shape`).
 STEP = "step"
 MODEL_FILES = (*MODEL_PROGRAMS, STEP)
+# The rows a STEP file of a flat panel sets on a plate (ADR-0147): its size. The thickness is the layup's and is no row.
+STEP_ROWS = ("length", "width", "hole_diameter")
+PLATE_TEST = TEST_CODES[PLATE_KINDS[0]][1]
 
 
 def write_json(path: Path, data) -> Path:
@@ -337,6 +351,96 @@ def shape_file(spec, out: Path, stem: str) -> str:
     return "written"
 
 
+def step_read(step_path: Path, values_path: Path, out: Path, root: Path) -> str:
+    """A flat panel read from a STEP file into the size rows of a plate (ADR-0147): step.json, always. `values_path` holds the plate's
+    rows as the workspace sends them for a check; their unit system is the one every size here is stated in. Returns `read` (the sizes
+    found, the rows they would set and the layup's thickness beside the file's), `refused` (the file is not one flat rectangular panel
+    with at most one round hole at its centre, or the plate's own check stops a plate of those sizes: the reason says which),
+    `blocked` (the values are not a plate's) or `unavailable` (no Gmsh here). Nothing is changed: the rows are the page's to apply."""
+    from anisotropy_fea.mesher import gmsh_available
+    from anisotropy_fea.plate_step import SIZE_TOLERANCE_MM, PlateStepRefused, read_plate_step, size_text
+    from anisotropy_fea.wing_shape import ShapeError
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "step.json", {"state": state, **data})
+        print(f"{state}: {data.get('problem') or 'a panel'}")
+        return state
+
+    try:
+        form = read_input(values_path)
+        values = json.loads(values_path.read_text(encoding="utf-8"))
+    except IntakeError as exc:
+        return answer("blocked", problem=str(exc))
+    if text_of(form.cells.get("test")).lower() != PLATE_TEST:
+        return answer("blocked", problem=f"a flat panel is read into a plate, and this model is a {text_of(form.cells.get('test')) or 'coupon with no test yet'}")
+    units = form.units
+    if gmsh_available() is None:
+        return answer("unavailable", problem="Gmsh is not available; from fea/ run `uv sync --extra mesh` (on Linux the wheel also needs libGLU: apt install libglu1-mesa)")
+    try:
+        panel = read_plate_step(step_path, units)
+    except PlateStepRefused as exc:
+        return answer("refused", problem=str(exc))
+    except ShapeError as exc:
+        return answer("unavailable", problem=str(exc))
+    found = {"length": panel.length, "width": panel.width, "thickness": panel.thickness, "hole_diameter": panel.hole_diameter}
+    texts = {key: None if value is None else size_text(value, units) for key, value in found.items()}
+    rows = {key: texts[key] or "" for key in STEP_ROWS}  # a panel with no hole leaves the hole's row blank
+    unit = UNIT_LABEL[units]["length"]
+    sizes = f"{texts['length']} by {texts['width']} {unit}" + (f" with a hole of {texts['hole_diameter']} {unit}" if texts["hole_diameter"] else "")
+    stood = {name: [dict(SHAPE_LISTS[name])] for name in SHAPE_LISTS}
+
+    def plate_with(sizes_set: dict, without: Callable[[str], bool] = lambda key: False, lists: dict | None = None):
+        """The plate's values with the size rows the file would set, read as the workspace's values are read (so what the plate's size
+        chooses, as the element size, follows the new size), and judged by the setup check up to its shape: no mesh is built."""
+        data = {key: value for key, value in values.items() if key not in STEP_ROWS and not without(key)} | sizes_set | (lists or {})
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "plate.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            return shape_checklist(read_input(path), root)
+
+    # The plate as it would stand with these sizes, judged by its own check, with a support and a load stood in where none is stated yet
+    # (as the plate's shape is drawn before it is held). What the check does not accept at a size row refuses the file, in the check's
+    # own words: no limit is set here. What it would then stop at on another row (the nodes around a hole, say) is told with the sizes.
+    set_rows = {key: float(rows[key]) for key in STEP_ROWS if rows[key]}
+    try:
+        checklist, _ = plate_with(set_rows, lists={name: values.get(name) or stood[name] for name in stood})
+    except IntakeError as exc:
+        return answer("refused", problem=f"The file holds a flat panel of {sizes}, and this plate's rows do not take those sizes",
+                      check={"state": "fail", "message": str(exc).removeprefix("plate.json: "), "rows": []})
+    labels = {FIELDS[key].label_in(units) for key in STEP_ROWS}
+    failed = [item for item in checklist.items if item.state == "fail" or (item.state == "missing" and labels & set(item.rows))]
+    stopped = [item for item in failed if labels & set(item.rows)]
+    if stopped:
+        return answer("refused", problem=f"The file holds a flat panel of {sizes}, and this plate's own check does not accept those sizes",
+                      check={"state": stopped[0].state, "message": stopped[0].message, "rows": list(stopped[0].rows)})
+    then = {"message": failed[0].message, "rows": list(failed[0].rows)} if failed else None
+    # The layup's thickness: the plies' sum of the section a plate of this material and layup builds. It does not depend on the plate's
+    # size or on what holds it, so it is asked of a plain panel of the file's size with no hole, tabs, boxes or mesh rows of the plate's
+    # own (a square ten elements wide where the element size is the engineer's): none of those may hide the thickness. None while the
+    # material or the layup is not set.
+    plain = {key: set_rows[key] for key in ("length", "width")}
+    try:
+        side = 10 * float(values.get("element_size"))
+        if math.isfinite(side) and side > 0:
+            plain = {"length": side, "width": side}
+    except (TypeError, ValueError):
+        pass
+    try:
+        _, spec = plate_with(plain, without=lambda key: key == "tab_length" or key.startswith(("hole_", "mesh_")), lists={**stood, "regions": []})
+    except IntakeError:
+        spec = None
+    layup = None
+    if spec is not None:
+        plies = laminate_section(spec)[1].plies
+        thickness_mm = sum(ply.thickness_m for ply in plies) * 1e3
+        difference = panel.thickness - thickness_mm
+        same = abs(difference) <= SIZE_TOLERANCE_MM
+        layup = {"thickness": size_text(thickness_mm, units), "plies": len(plies), "difference": "0" if same else size_text(abs(difference), units),
+                 "file_is": "the same" if same else "thicker" if difference > 0 else "thinner"}
+    return answer("read", units=units, unit=unit, found=texts, found_mm=found, file_unit=panel.file_unit, length_from=panel.length_from,
+                  rows=rows, layup=layup, then=then)
+
+
 def imported(deck_path: Path, units: str, out: Path, name: str | None = None, started: float | None = None) -> str:
     """A model brought in as an Abaqus deck (ADR-0105): import.json always, with the state and what was read or why not; preview.json for
     a deck that was taken; fields.json, summary.json and explanation.json for one our kernel solved. Returns the state. No file is kept."""
@@ -405,6 +509,10 @@ def main() -> None:
     p.add_argument("values", type=Path)
     p.add_argument("--program", required=True, choices=sorted(MODEL_FILES))
     p.add_argument("--out", type=Path, required=True)
+    p = commands.add_parser("step", help="a flat panel read from a STEP file into a plate's size rows; nothing is changed")
+    p.add_argument("file", type=Path)
+    p.add_argument("--values", type=Path, required=True, help="the plate's rows as the workspace sends them for a check")
+    p.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     with enabled.every_test(args.every_test):
         answer_command(args)
@@ -426,6 +534,8 @@ def answer_command(args: argparse.Namespace) -> None:
             imported(args.deck, args.units, args.out, args.name)
         elif args.command == "model":
             model_file(args.values, args.program, args.out, args.root)
+        elif args.command == "step":
+            step_read(args.file, args.values, args.out, args.root)
         elif args.command == "tow":
             answer = tow_answer(args.values)
             write_json(args.out / "tow.json", answer)
