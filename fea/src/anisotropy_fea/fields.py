@@ -315,22 +315,22 @@ def held_region_corners(deck: Deck, mesh: Any) -> set[int]:
     return {i for i, angle in turn.items() if i not in on_edges and angle < math.pi * (1.0 - 1e-6)}
 
 
-BENDING_SHARE = 0.01  # the face strain bending adds, against the midplane strain, under which a plate counts as loaded in its plane
-
-
-def loaded_in_plane(solution: Solution) -> bool:
-    """Whether a plate is loaded in its plane (ADR-0108 amendment 6): it stretches, and the strain its bending adds at a face, the
-    curvature times half the thickness, is nowhere more than BENDING_SHARE of the largest midplane strain. A membrane solve is in its
-    plane by construction; a shell solve (`shell.needs_shell`: a pressure, a load or set value out of the plane, an unsymmetric
-    layup) is so only when its bending is that small, as for a strip pulled in its plane under a stray load across it. A plate under
-    pressure alone, or one whose layup bends it as it is pulled, is not."""
-    if not isinstance(solution, ShellSolution):
-        return True
-    mesh = solution.mesh
-    half = np.array([sum(ply.thickness_m for ply in mesh.sections[s].plies) / 2.0 for s in mesh.element_section])
-    stretching = float(np.abs(solution.strain).max(initial=0.0))
-    bending = float((np.abs(solution.curvature).max(axis=1) * half).max(initial=0.0))
-    return stretching > 0.0 and bending <= BENDING_SHARE * stretching
+def loaded_in_plane(deck: Deck) -> bool:
+    """Whether a plate carries a load in its plane (ADR-0108 amendment 6, fifth review S1): a force along x or y on a node that is free to
+    move that way, or a support that moves the plate a set amount along x or y. It is read from the deck's loads and supports, never from
+    the solve, so it is the same on every mesh. The membrane stress where a held edge ends at a free one then has no finite value, whatever
+    bending is added: a strip pulled in its plane under a stray load across it keeps falling on every finer mesh. A plate loaded only out
+    of its plane (a pressure, a force along z, a moment, a set move along z or a set rotation) carries none, and its stress there is finite.
+    An unsymmetric layup pulled in its plane, which bends as it stretches, and a plate solved with its shape followed are read by the same
+    rule: their first failure at such a point keeps falling with the mesh too."""
+    held: set[tuple[Any, int]] = set()
+    for boundary in all_boundaries(deck):
+        for dof in range(max(boundary.dof_first, 1), min(boundary.dof_last, 2) + 1):
+            if boundary.value != 0.0:
+                return True
+            held.update((key, dof) for key in resolve_nodes(deck, boundary.target, boundary.line))
+    return any(load.dof in (1, 2) and load.value != 0.0 and any((key, load.dof) not in held for key in resolve_nodes(deck, load.target, load.line))
+               for step in deck.steps for load in step.cloads)
 
 
 def elements_at_held_corners(deck: Deck, solution: Solution) -> set[int]:
@@ -338,9 +338,9 @@ def elements_at_held_corners(deck: Deck, solution: Solution) -> set[int]:
     edges, or a convex corner of a region held inside it (`held_region_corners`), on a plate loaded in its plane (`loaded_in_plane`),
     whether solved linear or with its shape followed (ADR-0142; ADR-0108 amendment 6). There the model's stress has no single value, as
     at a coupon's tab line (ADR-0108): the factor such an element reads keeps changing as the mesh is refined, so the number depends on
-    the mesh and what the real support does decides it. Empty for a plate that bends, whose stress there is finite, for one without such
-    a point, and for a deck that is not a plate without grips (`report.plate_without_grips`)."""
-    if not plate_without_grips(deck) or not loaded_in_plane(solution):
+    the mesh and what the real support does decides it. Empty for a plate loaded only out of its plane, whose stress there is finite, for
+    one without such a point, and for a deck that is not a plate without grips (`report.plate_without_grips`)."""
+    if not plate_without_grips(deck) or not loaded_in_plane(deck):
         return set()
     mesh = solution.mesh
     ends = {node for node, _ in held_runs(deck, mesh)[1]} | held_region_corners(deck, mesh)

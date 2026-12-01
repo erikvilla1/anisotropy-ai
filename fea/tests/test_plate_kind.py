@@ -405,7 +405,6 @@ LEAVES_ITS_PLANE = {
     "a support moved along z": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [3], "value": 5.0}], "loads": []},
     "a moment": {"loads": [{"region": "Edge-Top", "dof": 4, "total": 100}]},
     "a set rotation": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [4], "value": 0.05}], "loads": []},
-    "a pull on a layup that is not symmetric, which bends as it stretches": {"angles": [0, 90, 0, 90], "symmetric": "no"},
 }
 IN_ITS_PLANE = {
     "pushed along its clamped edge": {"loads": [{"region": "Edge-Top", "dof": 1, "total": 200}]},
@@ -420,9 +419,9 @@ IN_ITS_PLANE = {
 
 
 @pytest.mark.parametrize("case", LEAVES_ITS_PLANE)
-def test_a_plate_that_bends_is_never_said_to_have_no_single_value_at_its_held_edge(tmp_path, case):
-    """Each plate has a clamped edge that ends at a free one, but it bends: the stress at that point is finite, and no element is marked
-    where a held edge meets a free one. Its first failure, in an element on the clamped edge, is said to be at a held edge, where the
+def test_a_plate_loaded_out_of_its_plane_alone_is_never_said_to_have_no_single_value_at_its_held_edge(tmp_path, case):
+    """Each plate has a clamped edge that ends at a free one, but nothing loads it in its plane: the stress at that point is finite, and no
+    element is marked where a held edge meets a free one (a layup that bends as it is pulled is loaded in its plane, fifth review S1). Its first failure, in an element on the clamped edge, is said to be at a held edge, where the
     stress changes as the mesh is refined: true of a value that settles, as on the middle of a clamped edge, never "no single value"."""
     changes = LEAVES_ITS_PLANE[case]
     assert ends_of(tmp_path, **changes)  # a held edge does meet a free one here: it is the bending that keeps the mark away
@@ -522,14 +521,99 @@ def test_a_plate_with_a_gauge_section_between_two_held_tab_regions_keeps_its_gri
 
 def test_a_strip_pulled_in_its_plane_under_a_stray_load_across_it_is_still_marked_where_its_clamped_edge_meets_a_free_one(tmp_path):
     """Fourth review, S2: the pulled strip with a hundredth of a newton across its top edge besides its 10 kN pull is solved as a shell,
-    yet it bends next to nothing, and its clamped corner has a stress with no single value as the strip without that load does. Whether a
-    plate is loaded in its plane is read from how much it bends against how much it stretches (`fields.loaded_in_plane`), not from
-    whether anything acts across it, so its first failure is marked and said to depend on the mesh, 1.6118 on 4.2 mm elements."""
+    yet its clamped corner has a stress with no single value as the strip without that load does. Whether a plate is loaded in its plane
+    is read from its loads and supports (`fields.loaded_in_plane`, fifth review S1): a force along its plane is there whatever acts across
+    it, so its first failure is marked and said to depend on the mesh, 1.6118 on 4.2 mm elements."""
     data = solved_plate(tmp_path, loads=[{"region": "Edge-Top", "dof": 2, "total": 10000}, {"region": "Edge-Top", "dof": 3, "total": 0.01}])
     s = answered_whole(data)
     first = s["fpf"][s["earliest"]]
     assert data["kernel"] == "shell" and s["verdict"]["factor"] == pytest.approx(1.6118, abs=5e-5)
     assert first["at_held_corner"] and CORNER_SENTENCE in said_as_marked(data)
+
+
+@pytest.mark.parametrize("across, mains", [
+    (0.11, (1.6084, 1.4553, 1.2744, 1.0934)),
+    (0.3, (1.6020, 1.4504, 1.2705, 1.0900)),
+])
+def test_a_strip_pulled_under_a_stray_load_across_it_is_said_to_depend_on_the_mesh_on_every_mesh(tmp_path, across, mains):
+    """Fifth review, S1: the pulled strip with 0.11 N or 0.3 N across its top edge besides its 10 kN pull. Its first failure is at a
+    clamped corner on every mesh and keeps falling, main's numbers by main's code on 4.2, 2.1, 1.05 and 0.525 mm elements, no halving
+    taking less off than the one before, where a number that settles takes less each time. Read from how much it bends against how much it stretches at that corner, the share crossed 1 %
+    as the mesh changed: 0.11 N was said to be at a held edge on 4.2 mm and to have no single value on 1.05 mm, and 0.3 N lost the
+    sentence on every mesh. Read from its loads, a force along its plane, it has no single value on every mesh, as it does."""
+    whole = []
+    for size, main in zip((4.2, 2.1, 1.05, 0.525), mains):
+        data = solved_plate(tmp_path, element_size=size, loads=[{"region": "Edge-Top", "dof": 2, "total": 10000}, {"region": "Edge-Top", "dof": 3, "total": across}])
+        s = answered_whole(data)
+        first = s["fpf"][s["earliest"]]
+        assert data["kernel"] == "shell" and s["earliest"] == "tsai_hill" and s["verdict"]["factor"] == pytest.approx(main, abs=5e-5)
+        assert min(math.dist(first["xy"], corner) for corner in ([0, 0], [25, 0])) < size
+        assert first["at_held_corner"] and first["element"] in data["mesh"]["at_held_corners"] and CORNER_SENTENCE in said_as_marked(data)
+        whole.append(first["factor"])
+    assert whole[0] - whole[1] < whole[1] - whole[2] < whole[2] - whole[3]  # the steps never shrink: it does not settle
+
+
+SETTLES = {  # plates loaded only out of their plane, each on three meshes, with main's Tsai-Hill factors by main's code
+    "a pressure on a plate clamped along two opposite edges": ({**SQUARE, "supports": TWO_ENDS, "loads": [{"region": "Face", "pressure": 0.03}]},
+                                                               (12.5, 6.25, 3.125), (2.4479, 2.0560, 1.9134)),
+    "a pressure on a plate clamped along one edge": ({**SQUARE, "supports": [{"region": "Edge-Left", "dofs": CLAMPED}], "loads": [{"region": "Face", "pressure": 0.003}]},
+                                                     (12.5, 6.25, 3.125), (1.4383, 1.3355, 1.2802)),
+    "a moment": ({"loads": [{"region": "Edge-Top", "dof": 4, "total": 100}]}, (4.2, 2.1, 1.05), (49.1583, 47.4301, 45.9662)),
+}
+
+
+@pytest.mark.parametrize("case", SETTLES)
+def test_a_plate_loaded_only_out_of_its_plane_settles_and_is_never_said_to_have_no_single_value_on_three_meshes(tmp_path, case):
+    """Fifth review, S1: each plate has a clamped edge that ends at a free one and carries no load in its plane, so its stress there is
+    finite: its factor settles, each halving taking less off than the one before, and on no mesh is anything marked where a held edge
+    meets a free one; its first failure is said to be at a held edge on every mesh."""
+    changes, sizes, mains = SETTLES[case]
+    whole = []
+    for size, main in zip(sizes, mains):
+        data = solved_plate(tmp_path, **{**changes, "element_size": size})
+        s = answered_whole(data)
+        assert s["fpf"]["tsai_hill"]["factor"] == pytest.approx(main, abs=5e-5) and not data["mesh"]["at_held_corners"]
+        assert not any(entry["at_held_corner"] for entry in marked(s)) and s["fpf"][s["earliest"]]["touches_held"]
+        words = said_as_marked(data)
+        assert HELD_EDGE_SENTENCE in words and "no single value" not in words
+        whole.append(s["fpf"]["tsai_hill"]["factor"])
+    assert whole[0] - whole[1] > whole[1] - whole[2] > 0.0
+
+
+def test_an_unsymmetric_layup_pulled_in_its_plane_is_said_to_depend_on_the_mesh_as_it_bends(tmp_path):
+    """Fifth review, S1: a [0/90/0/90] strip, a layup that bends as it stretches, clamped at one end and pulled by 10 kN in its plane. Its
+    first failure is at a clamped corner, main's numbers by main's code: 0.5692, 0.5678, 0.5648 and 0.5594 on 4.2, 2.1, 1.05 and 0.525
+    mm elements. The steps are small, but each halving takes about twice what the one before took, as a stress without a single value
+    does, where a value that settles takes less each time: the force along its plane is there however the layup bends, and the answer
+    says the number depends on the mesh, the same rule as for a symmetric layup."""
+    whole = []
+    for size, main in zip((4.2, 2.1, 1.05, 0.525), (0.5692, 0.5678, 0.5648, 0.5594)):
+        data = solved_plate(tmp_path, angles=[0, 90, 0, 90], symmetric="no", element_size=size)
+        s = answered_whole(data)
+        first = s["fpf"][s["earliest"]]
+        assert data["kernel"] == "shell" and s["earliest"] == "tsai_hill" and s["verdict"]["factor"] == pytest.approx(main, abs=5e-5)
+        assert first["at_held_corner"] and min(math.dist(first["xy"], corner) for corner in ([0, 0], [25, 0])) < size
+        assert CORNER_SENTENCE in said_as_marked(data)
+        whole.append(first["factor"])
+    assert 0.0 < whole[0] - whole[1] < whole[1] - whole[2] < whole[2] - whole[3]
+
+
+def test_whether_a_plate_is_loaded_in_its_plane_is_read_from_its_loads_and_supports_alone(tmp_path):
+    """`fields.loaded_in_plane`: a force along x or y, or a support moved along x or y, loads a plate in its plane, whatever else acts on
+    it; a pressure, a force along z, a moment, a move along z or a set rotation does not. The same deck gives the same answer on any mesh,
+    since nothing of the solve is read."""
+    from anisotropy_fea.fields import loaded_in_plane
+    for changes, expected in [({}, True), ({"loads": [{"region": "Edge-Top", "dof": 2, "total": 10000}, {"region": "Edge-Top", "dof": 3, "total": 0.3}]}, True),
+                              ({"loads": [{"region": "Edge-Top", "dof": 1, "total": 200}]}, True),
+                              ({"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [1], "value": 0.5}], "loads": []}, True),
+                              ({"angles": [0, 90, 0, 90], "symmetric": "no"}, True),
+                              ({"loads": [{"region": "Face", "pressure": 0.01}]}, False), ({"loads": [{"region": "Edge-Top", "dof": 3, "total": 2}]}, False),
+                              ({"loads": [{"region": "Edge-Top", "dof": 4, "total": 100}]}, False),
+                              ({"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [3], "value": 5.0}], "loads": []}, False),
+                              ({"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [4], "value": 0.05}], "loads": []}, False)]:
+        for size in (4.2, 2.1):
+            deck, _ = plate_deck(tmp_path, **changes, element_size=size)
+            assert loaded_in_plane(deck) is expected, changes
 
 
 def test_an_edge_held_along_it_by_one_support_and_across_it_by_another_is_a_held_edge(tmp_path):
