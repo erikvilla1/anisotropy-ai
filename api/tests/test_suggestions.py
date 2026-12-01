@@ -21,6 +21,14 @@ from test_shape_tools import COUPON, HELD_PLATE, with_form
 
 QUASI = with_form(COUPON, ply_1="45", ply_2="0", ply_3="-45", ply_4="90")
 FORCED = with_form(QUASI, control="force", value="20000")
+# the page's example coupon (`exampleForm` in lib/studio-form.ts, its rows that are not blank): the question banks' results page
+EXAMPLE = {"form": {"date": "2026-11-19", "units": "mm-MPa", "test": "unnotched tension", "standard": "none",
+                    "size_from": "the public IM7/8552 check fea/checks/unnotched-im7-8552/", "team_model": "not built yet", "test_data": "none",
+                    "length": "250", "width": "25", "tab_length": "56", "overhang": "0", "hole_circumferential": "32", "hole_radial": "6",
+                    "hole_ring": "2", "hole_growth": "1.2", "material_kind": "plies", "ply_1": "45", "ply_2": "0", "ply_3": "-45", "ply_4": "90",
+                    "symmetric": "yes", "library": "im7-8552", "G13": "4688.43", "G23": "3000", "criteria": "all", "control": "displacement",
+                    "value": "1", "element_size": "2", "grips": "coupling", "region": "tabs"},
+           "plate": {"supports": [], "loads": [], "regions": []}}
 
 
 def fpf(ply: int, angle: float, mode: str, factor: float, **more) -> dict:
@@ -226,7 +234,7 @@ def test_every_candidate_refused_before_a_preview_says_each_reason():
 needs_fea = pytest.mark.skipif(shutil.which("uv") is None or not (FEA / ".venv").is_dir(),
                                reason="the fea environment is not installed (cd fea && uv sync)")
 client = TestClient(app, headers={"X-Anisotropy-Actor": "assistant"})  # no lifespan: nothing is recorded
-STAND_IN = FEA.parent / "mcp-server" / "tests" / "fixtures" / "suggestion.json"
+STAND_IN = FEA.parent / "tests" / "fixtures" / "suggestion" / "answers.json"
 
 
 @pytest.fixture(scope="module")
@@ -274,13 +282,14 @@ def test_a_held_plate_is_offered_a_change_and_says_its_lowest_margin_is_at_a_hel
 
 
 @needs_fea
-def test_the_mcp_servers_stand_in_holds_the_apis_own_answer(solving):
-    """`mcp-server/tests/fixtures/suggestion.json` is what the MCP server's tests and its questions are answered with: it must be what the
-    API answers with the kernel's own previews, but for the seconds."""
+def test_the_stand_in_answers_are_the_apis_own(solving):
+    """`tests/fixtures/suggestion/answers.json` is what the MCP server's tests and questions and the question banks' page are answered
+    with: each must be what the API answers with the kernel's own previews, but for the seconds."""
     held = json.loads(STAND_IN.read_text(encoding="utf-8"))
-    for setup, answer in (("setup", "answer"), ("travel_setup", "travel_answer")):
-        body = solving.post("/v1/workspace/suggestion", json={"content": held[setup]}).json()
-        assert {**body, "seconds": None} == {**held[answer], "seconds": None}, setup
+    assert [held[name]["content"] for name in ("forced", "travel", "plate", "example")] == [FORCED, COUPON, HELD_PLATE, EXAMPLE]
+    for name in ("forced", "travel", "plate", "example"):
+        body = solving.post("/v1/workspace/suggestion", json={"content": held[name]["content"]}).json()
+        assert {**body, "seconds": None} == {**held[name]["answer"], "seconds": None}, name
 
 
 def test_without_the_solver_no_change_is_suggested_and_no_folder_is_named(tmp_path, monkeypatch, capsys):

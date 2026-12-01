@@ -9,6 +9,7 @@ import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
 import { readQARecord, type QARecord } from "./qa";
 import { readShapeParts, type ModelDownload, type ShapeParts } from "./model-shape";
+import { readSuggestion, type Suggestion } from "./result-suggestion";
 import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS, failedText, FILE_URL_KEY, JOB_GONE, RESULTS_UNREADABLE, sentence } from "./studio-copy";
 
 export const ACTOR = "studio";
@@ -510,6 +511,14 @@ export async function readStepFile(apiBase: string, content: { form: Record<stri
   if (!file.size) throw new StudioError("This file is empty.");
   const body = JSON.stringify({ content, file_base64: base64Of(new Uint8Array(await file.arrayBuffer())) });
   return readStepRead(await call(`${base(apiBase)}/v1/imported-shapes`, { method: "POST", headers, body, signal }, "reading the file"));
+}
+
+/** One change to try after a result (ADR-0152): the setup as the page holds it is previewed with the changes written rules offer for its
+ * lowest margin, and the one that raises R the most comes back, or none with the reason. Nothing is changed: the page applies it, or not.
+ * A busy or sleeping solver refuses with words the page shows. */
+export async function suggestChange(apiBase: string, content: { form: Record<string, string>; plate: unknown }, signal?: AbortSignal): Promise<Suggestion> {
+  return readSuggestion(await call(`${base(apiBase)}/v1/workspace/suggestion`, { method: "POST", headers, body: JSON.stringify({ content }), signal },
+    "finding a change to try"));
 }
 
 /** A fibre tow record's answer (ADR-0074): the checklist and, when nothing blocks, the result in the standard's report units (N, MPa, GPa, g/m,

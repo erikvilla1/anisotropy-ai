@@ -14,11 +14,13 @@ The rules, by what fails first and how the part is loaded (`loading_of`):
 
 - Fibres fail (tension or compression along the ply's fibres): under a force or a pressure, more plies at that angle share the load.
 - The matrix fails across the fibres: under a force or a pressure, plies turned a quarter turn from the weak ply carry the load along
-  their fibres; the weak ply may also be turned to that angle.
+  their fibres; a weak ply at 0° or 90° may also be turned to that angle (one at another angle is half a ± pair, and stays).
+- With no mode to go by (an interactive criterion with no maximum stress or strain beside it at that angle), both directions are tried.
 - In-plane shear: under a force or a pressure, plies at 45° either side of the weak ply carry the shear along their fibres.
 - A force along the part's length (a coupon under a force, a plate pulled on its ends): the part made 25 % wider spreads it.
-- Under a set travel (a coupon's displacement, a plate's set move) the travel sets the strain, and a ply fails at much the same strain in
-  any laminate: no rule applies, and the answer says so and that a force compares designs.
+- Under a set travel (a coupon's displacement, a plate's set move) the travel sets the strain, and a ply fails at much the same strain
+  whatever the plies or the size: no rule applies, and the answer says so and that a force compares designs.
+- Plies added go in at the middle of the stack under a force, and on the outside under a pressure, where bending strains them most.
 - A change keeps the laminate the engineer stated in shape: a symmetric stack stays symmetric (its rows are the lower half), an angle other
   than 0° and 90° goes in as a ± pair so a balanced stack stays balanced, the form's 16 ply rows are not exceeded, the stack keeps two
   angles at least, and each of the 0°, ±45° and 90° families that held 10 % of the plies or more still does (the 10 % rule).
@@ -56,8 +58,8 @@ MAX_CANDIDATES = 3
 RISE = Decimal("0.01")  # a change is offered only when its preview raises R by more than this share
 WIDER = Decimal("1.25")
 FAMILY_SHARE = Decimal("0.1")  # the 10 % rule
-TRAVEL = ("a set travel sets the strain, and a ply fails at much the same strain in any laminate: no change of plies or size raises R "
-          "much. Load it by a force to compare designs")
+TRAVEL = ("under a set travel the strain is set, and a ply fails at much the same strain whatever the plies or the size: no change "
+          "raises R by much. Load it by a force to compare designs")
 PREVIEWS = 1 + MAX_CANDIDATES  # the most previews a suggestion asks for: the setup as it is, and each candidate
 
 
@@ -103,7 +105,7 @@ def lowest_margin(summary: dict[str, Any] | None) -> dict[str, Any] | None:
         "basis_words": BASIS_WORDS[basis], "touches_held": bool(row.get("touches_held")), "at_held_corner": bool(row.get("at_held_corner")),
         "followed": followed, "measure": "index" if followed else "factor",
         "outside": None if outside is None else {"criterion": outside.get("criterion"), "factor": outside.get("factor"), "place": outside.get("place"),
-                                                  "touches_grip": bool(outside.get("touches_grip"))},
+                                                  "touches_grip": bool(outside.get("touches_grip")), "near_tab": bool(outside.get("near_tab"))},
     }
 
 
@@ -207,9 +209,12 @@ def keeps_its_shape(before: list[Decimal], after: list[Decimal]) -> str | None:
     0°, ±45° and 90° that held 10 % of the plies or more before still does (the 10 % rule)."""
     if len(set(after)) < 2:
         return "it would leave every ply at one angle"
+
+    def share(family: str, angles: list[Decimal]) -> Decimal:
+        return Decimal(sum(_family(a) == family for a in angles)) / Decimal(len(angles))
+
     for family, words in (("0", "0°"), ("45", "±45°"), ("90", "90°")):
-        share = lambda angles: Decimal(sum(_family(a) == family for a in angles)) / Decimal(len(angles))  # noqa: E731
-        if share(before) >= FAMILY_SHARE and share(after) < FAMILY_SHARE:
+        if share(family, before) >= FAMILY_SHARE and share(family, after) < FAMILY_SHARE:
             return f"it would leave fewer than 10 % of the plies at {words}"
     return None
 

@@ -433,15 +433,16 @@ def test_a_plate_tool_needs_a_setup_with_its_rows(call):
     assert isinstance(refused, Refused) and "setup is the model as the workspace keeps it" in refused
 
 
-SUGGESTION = fixture("suggestion.json", Path(__file__).resolve().parent / "fixtures")
+SUGGESTION = fixture("answers.json", Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "suggestion")
 
 
 def test_after_a_result_one_change_is_suggested_with_r_before_and_after_from_the_apis_previews(call, fake):
-    forced, travel = call(("suggest_change", {"setup": SUGGESTION["setup"]}), ("suggest_change", {"setup": SUGGESTION["travel_setup"]}))
-    assert fake.calls[0][1:3] == ("/v1/workspace/suggestion", {"content": SUGGESTION["setup"]})
+    held, gone = SUGGESTION["forced"], SUGGESTION["travel"]
+    forced, travel = call(("suggest_change", {"setup": held["content"]}), ("suggest_change", {"setup": gone["content"]}))
+    assert fake.calls[0][1:3] == ("/v1/workspace/suggestion", {"content": held["content"]})
     assert forced["state"] == "suggested" and forced["applied"] is False and forced["suggestion"]["title"] == "Add two 0° plies"
-    assert forced["lowest"] == SUGGESTION["answer"]["lowest"] and forced["suggestion"]["after"] == SUGGESTION["answer"]["suggestion"]["after"]
+    assert forced["lowest"] == held["answer"]["lowest"] and forced["suggestion"]["after"] == held["answer"]["suggestion"]["after"]
     assert [t["title"] for t in forced["tried"]] == ["Add two 0° plies", "Turn plies 4 and 5 from 90° to 0°", "Make it 25 % wider"]
     assert forced["tried"][1]["R_after"] is None and "10 %" in forced["tried"][1]["reason"]
-    assert travel["state"] == "none" and travel["suggestion"] is None and travel["reason"].startswith("a set travel sets the strain")
+    assert travel["state"] == "none" and travel["suggestion"] is None and travel["reason"].startswith("under a set travel the strain is set")
     assert "Never suggest a change of your own" in INSTRUCTIONS and "only a change this tool previewed has a number" in INSTRUCTIONS

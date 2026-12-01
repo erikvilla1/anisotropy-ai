@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, Calculator, Check, CircleAlert, FlaskConical, Layers3, MessagesSquare, Play, RotateCcw, Sparkles, SlidersHorizontal, TableProperties } from "lucide-react";
 import { allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_REASON, offeredHere, assistantInfo, couponValues, isActive, listCoupons, proposeRows, readResultRequest, sameResults, StudioError, type AssistantInfo, type CheckAnswer, type ImportedModel, type CouponSummary, type Fields,
-  type GeneralAnswer, type JobStatus, type ProposalAnswer, type ResultAnswer, type UnreadPart, approvePlan, askPlan, noPlanner, putProject, readPlan, type Plan } from "@/lib/studio-api";
+  type GeneralAnswer, type JobStatus, type ProposalAnswer, type ResultAnswer, type UnreadPart, approvePlan, askPlan, noPlanner, putProject, readPlan, suggestChange, type Plan } from "@/lib/studio-api";
 import { planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, plyWords, type FailureAnswer } from "@/lib/result-failure";
@@ -19,7 +19,8 @@ import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
   resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
-import { ProposalCard, UnreadList, type ProposalLine } from "./proposal-card";
+import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
+import { NO_RESULT_YET, suggestionLines, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
 import {
   blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
@@ -84,11 +85,13 @@ type Entry = { stage?: boolean } & (
   // another section asked for while the coupon holds work: one tap to go, the coupon kept (ADR-0124)
   | { id: number; role: "assistant"; kind: "switch"; target: Switchable; carried: string }
   // a plan made by the API from the engineer's sentence (ADR-0144), where it stands, and the words it was made from
-  | { id: number; role: "assistant"; kind: "plan"; flow: PlanFlow; said: string });
+  | { id: number; role: "assistant"; kind: "plan"; flow: PlanFlow; said: string }
+  // one change to try after a result (ADR-0152): the API's answer, the setup it was worked out for, and whether it was applied
+  | { id: number; role: "assistant"; kind: "suggestion"; answer: Suggestion; setup: string; status: SuggestionStatus });
 /** The sections a coupon's chat opens on request (ADR-0124), and the wing's page under FEA (ADR-0118 amendment 1). */
 type Switchable = "laminate" | "cad" | "wing";
 /** The project's own cards: a question, a check, a run and its results, a proposal, a plan. Their buttons act on the project. */
-const PROJECT_KINDS = new Set(["ask", "check", "job", "result", "proposal", "plan"]);
+const PROJECT_KINDS = new Set(["ask", "check", "job", "result", "proposal", "plan", "suggestion"]);
 type Without<T> = T extends unknown ? Omit<T, "id"> : never;
 type NewEntry = Without<Entry>;
 
@@ -192,6 +195,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   // the planner (ADR-0144): off for the session once the API says it has none or today's plans are used; the sentence of a plan that
   // asked a question back, which the next message answers; and the runs approved plans started, which their cards follow
   const [planning, setPlanning] = useState(false);
+  const [suggesting, setSuggesting] = useState(false); // one change to try is being worked out after a result (ADR-0152)
   const plannerOff = useRef(false);
   const planAsking = useRef<string | null>(null);
   const planJobs = useRef(new Set<string>());
@@ -296,7 +300,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     return () => controller.abort("replaced");
   }, [apiBaseUrl]);
 
-  useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight, behavior: "smooth" }); }, [entries, checking, fields, reading, planning]);
+  useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight, behavior: "smooth" }); }, [entries, checking, fields, reading, planning, suggesting]);
 
   // a row typed on a panel answers the open question: move on, and when nothing is missing offer the check
   useEffect(() => {
@@ -464,8 +468,57 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   useEffect(() => {
     // once per job, as soon as its fields are read: the entry follows the fields themselves, not the hook's bookkeeping of first reads
     if (!fields || !job || planJobs.current.has(job.job_id)) return;
-    if (!live.current.entries.some((e) => e.role === "assistant" && e.kind === "result" && e.job === job.job_id)) add({ role: "assistant", kind: "result", job: job.job_id });
-  }, [fields, job, add]);
+    if (live.current.entries.some((e) => e.role === "assistant" && e.kind === "result" && e.job === job.job_id)) return;
+    add({ role: "assistant", kind: "result", job: job.job_id });
+    void suggestFor(null); // one change to try, under the result (ADR-0152)
+  }, [fields, job, add]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** One change to try (ADR-0152): the API previews the setup as it stands and the changes its written rules offer for the lowest
+   * margin, and the one that raises R the most comes back as a card the engineer applies or ignores, or none with the reason. After a
+   * run the card follows the result (and nothing is said when the result gives no margin to improve, or the solver is busy); asked for
+   * in words (`asked`), every answer is said. The setup it was worked out for is kept, so it is never applied to a setup changed since. */
+  async function suggestFor(asked: string | null) {
+    if (asked !== null) add({ role: "user", text: asked });
+    if (!apiBaseUrl) return;
+    if (asked !== null && !shown.fields) {
+      add({ role: "assistant", kind: "text", title: NO_RESULT_YET.heading, body: <p data-testid="suggestion-none">{NO_RESULT_YET.line}</p> });
+      return;
+    }
+    const setup = JSON.stringify({ form: formRef.current, plate: plateRef.current });
+    setSuggesting(true);
+    try {
+      const answer = await suggestChange(apiBaseUrl, { form: formRef.current, plate: plateRef.current });
+      if (JSON.stringify({ form: formRef.current, plate: plateRef.current }) !== setup) return; // changed while it was worked out: no longer its setup
+      if (asked === null && answer.state !== "suggested" && answer.state !== "none") return;
+      add({ role: "assistant", kind: "suggestion", answer, setup, status: "shown" });
+    } catch (error) {
+      if (asked !== null) add({ role: "assistant", kind: "text", tone: "problem", title: "No suggestion right now",
+        body: <p>{error instanceof StudioError ? error.message : "Try again in a minute."}</p> });
+    } finally {
+      setSuggesting(false);
+    }
+  }
+
+  const setSuggestion = (id: number, status: SuggestionStatus) =>
+    setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" && e.kind === "suggestion" ? { ...e, status } : e)));
+
+  /** The suggested change applied (ADR-0152): its rows set on the model tree, kept as a version by the assistant with the change as why,
+   * and the setup checked again, so the engineer runs it to confirm. A setup changed since it was worked out is left as it is. */
+  function applySuggestion(id: number) {
+    const entry = live.current.entries.find((e) => e.id === id);
+    if (!entry || entry.role !== "assistant" || entry.kind !== "suggestion" || entry.status !== "shown" || !entry.answer.suggestion) return;
+    if (JSON.stringify({ form: formRef.current, plate: plateRef.current }) !== entry.setup) { setSuggestion(id, "stale"); return; }
+    const change = entry.answer.suggestion;
+    const rows: StudioForm = Object.fromEntries(change.rows.map((r) => [r.key, r.value]));
+    const next = mergeRows(formRef.current, rows);
+    versions.attribute("assistant", change.title);
+    setForm(next);
+    clearRun();
+    setSuggestion(id, "applied");
+    reveal(Object.keys(rows));
+    if (next.test === PLATE_TEST) void check(next);
+    else proceed(next);
+  }
 
   /** A message that names no value: the panel on the left that asks for the next thing, and a few phrases that would be read. */
   function redirect(text: string, echoed = false) {
@@ -777,6 +830,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "plan": void planFor(text, routed.reply && asked ? `${asked.replace(/[.\s]+$/, "")}. ${text}` : text); return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live); return;
+      case "suggest": void suggestFor(text); return;
       case "why-none":
         add({ role: "user", text }, { role: "assistant", kind: "text", title: "No results to answer from yet",
           body: <p data-testid="chat-why-none">{shown.fields ? "This result cannot be explained in words. Run the analysis again, then ask."
@@ -1530,6 +1584,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       content = <PlanCard flow={entry.flow} onFlow={(update) => updateFlow(id, update)} onApprove={() => void approvePlanOf(id)}
         onEdit={() => editPlan(id, entry.flow.plan.ask)} onPlanAgain={() => void planFor(null, entry.flow.plan.ask)} onUsual={() => send(said, true)} />;
     }
+    else if (entry.kind === "suggestion") {
+      const id = entry.id;
+      content = <SuggestionCard lines={suggestionLines(entry.answer, printed)} status={entry.status}
+        onApply={() => applySuggestion(id)} onIgnore={() => setSuggestion(id, "ignored")} />;
+    }
     else if (entry.kind === "proposal") {
       content = <ProposalCard lines={proposalLines(entry.answer)} conditions={entry.answer.conditions} question={entry.answer.question}
         dropped={entry.answer.dropped.map((d) => ({ ...d, key: labelOf(d.key, unitsOf(form)).replace(/ \([^)]*\)$/, "") }))}
@@ -1562,6 +1621,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {entries.map((e) => render(e, latestCheck))}
         {reading ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing" data-testid="chat-reading">Reading your message…</p></div></div> : null}
         {planning ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing" data-testid="chat-planning">Planning the steps…</p></div></div> : null}
+        {suggesting ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing" data-testid="chat-suggesting">Looking for one change to try…</p></div></div> : null}
         {checking && !shown.readOnly ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing">Checking the setup…</p></div></div> : null}
         {/* on the tension screen the rail says an outage, once (audit fea-run-48); every other problem is said here */}
         {problem && (allTests || problem !== ANALYSIS_UNAVAILABLE) ? <p className="studio-alert" role="alert">{problem}</p> : null}
