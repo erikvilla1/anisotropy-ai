@@ -65,7 +65,7 @@ function equilibrium(fields: Fields): QaCheck {
   return { id: "equilibrium", verdict: residual <= UNBALANCED * scale ? "warning" : "stop", line };
 }
 
-type Place = { touches_grip?: boolean; near_tab?: boolean; near_corner?: boolean; factor: number };
+type Place = { touches_grip?: boolean; near_tab?: boolean; near_corner?: boolean; factor: number; criterion?: string };
 const singular = (p: Place) => !!(p.touches_grip || p.near_tab || p.near_corner);
 
 /** Where the answer is read: past the gauge section's stand-off, away from a plate's held corners, or over the whole model; an earlier
@@ -81,7 +81,9 @@ function place(fields: Fields): QaCheck | null {
   const out = verdict.outside_earlier;
   if (out) {
     const at = out.near_corner ? "a held corner" : out.touches_grip ? "a grip edge" : out.near_tab ? "a tab line" : `outside ${words}`;
-    const said = `${where}; an earlier failure at ${at}, R = ${printed(out.factor)}, is reported apart`;
+    // with nonlinear geometry the answer does not scale (ADR-0142): the failure index at the applied loading, as the package's own table holds it
+    const index = s.followed ? s.fpf[out.criterion ?? ""]?.index : undefined;
+    const said = `${where}; an earlier failure at ${at}, ${index !== undefined ? `failure index ${printed(index)}` : `R = ${printed(out.factor)}`}, is reported apart`;
     return { id: "place", verdict: singular(out) ? "pass" : "warning", line: singular(out) ? `${said}: stress there grows with a finer mesh` : said };
   }
   if (verdict.basis === "whole") {

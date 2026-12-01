@@ -99,6 +99,19 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
   };
 }
 
+/** The plan card's one line for a result whose question got no worded answer: the verdict and the number beside it, the failure index at
+ * the applied loading for a plate solved with nonlinear geometry (ADR-0142), never R as if it were a multiple of that plate's load. */
+export const statHeading = (stat: Pick<AnswerStat, "verdict" | "measure">): string => `${stat.verdict}, ${stat.measure}`;
+
+/** A failure card's table of criteria under "Details": the heading of its number column, each row's number, and the note that says what
+ * the number is. A linear answer gives the factor R on the load. A plate solved with nonlinear geometry (ADR-0142) gives the failure
+ * index at the applied loading: its answer does not scale, so a factor on the load is not shown. */
+export function criterionMeasure(a: Pick<Answer, "followed">, print: (value: number) => string): { head: string; of: (row: Pick<AnswerRow, "factor" | "index">) => string; note: string } {
+  if (a.followed) return { head: "Failure index", of: (row) => print(row.index),
+    note: "The failure index is at the applied loading, 1 or more fails; with nonlinear geometry the answer does not scale with the load, so no load factor is given." };
+  return { head: "R", of: (row) => print(row.factor), note: "R is the load factor at first-ply failure, the onset of damage." };
+}
+
 /** The largest ply stresses on the answer's basis, one row per component and sign, in the order an engineer reads them; a sign never reached
  * is left out. Each row names its ply, as the package found it over every ply. */
 export type ExtremeRow = { key: string; words: string; extreme: NonNullable<PlyExtreme> };

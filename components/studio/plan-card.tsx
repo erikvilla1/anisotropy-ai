@@ -6,7 +6,7 @@ import { answerResult, reportPlanStep, type Plan, type StepState } from "@/lib/s
 import { answerDue, planCount, planDrawing, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, readAt, whyLines } from "@/lib/result-why";
-import { answerStat } from "@/lib/studio-answer";
+import { answerStat, statHeading } from "@/lib/studio-answer";
 import { printed } from "@/lib/studio-colors";
 import { customerText } from "@/lib/studio-copy";
 import { unreadLines } from "@/lib/proposals";
@@ -98,7 +98,7 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
     given({ state: "running", heading: null, more: [], note: null });
     const facts = factsOf(run.explanation);
     const stat = answerStat(results, printed);
-    const fallback = () => (stat ? { state: "done" as const, heading: `${stat.verdict}, R = ${stat.factor}`, more: [], note: stat.facts }
+    const fallback = () => (stat ? { state: "done" as const, heading: statHeading(stat), more: [], note: stat.facts }
       : { state: "failed" as const, heading: "No answer to read in this result", more: [], note: null });
     const question = answerStep.question ?? plan.ask;
     (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))

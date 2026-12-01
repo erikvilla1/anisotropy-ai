@@ -35,7 +35,7 @@ import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
 import { ModelFileButtons } from "./model-download";
 import { printed } from "@/lib/studio-colors";
-import { answerStat, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
+import { answerStat, criterionMeasure, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
 import { panel, panelOfKey, panelOfStep, panelToFix, type PanelId } from "@/lib/workspace-panels";
 import { tab, TAB_OF_STEP, tabOfKey, tabToFix, type TabId } from "@/lib/model-tree";
 import { revealPanel, showPanel } from "@/components/workspace/panels/step-panel";
@@ -1393,6 +1393,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const corners = answer.basis === "away" ? from.summary.held_corners : null;
     const outside = answer.outside;
     const at = outside ? outsideWhere(outside, answer.basisWords) : null;
+    const measure = criterionMeasure(answer, printed); // R of a linear answer; the failure index at the applied loading with nonlinear geometry
     return (
       <div data-testid="chat-failure" data-reader={reader} data-source={preview ? "live" : "run"} data-basis={answer.basis} data-criterion={row.criterion} data-fails={row.fails}>
         {entry.confirmed && lines.confirmed ? <><h4 data-testid="chat-failure-yes">Yes</h4><p data-testid="chat-failure-loading"><strong>{lines.confirmed}</strong></p></>
@@ -1409,16 +1410,16 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         <details className="chat-details" data-testid="chat-failure-details"><summary>Details</summary>
           <div className="studio-table-scroll">
             <table className="studio-table studio-table-compact" data-testid="chat-failure-table">
-              <thead><tr><th scope="col">Criterion</th><th scope="col" className="studio-num-head">R</th><th scope="col">Ply</th><th scope="col">Verdict</th></tr></thead>
+              <thead><tr><th scope="col">Criterion</th><th scope="col" className="studio-num-head" data-testid="chat-failure-measure">{measure.head}</th><th scope="col">Ply</th><th scope="col">Verdict</th></tr></thead>
               <tbody>{answer.rows.map((r) => (
                 <tr key={r.criterion} data-criterion={r.criterion} className={r.criterion === row.criterion ? "studio-earliest" : undefined}>
-                  <th scope="row">{r.name}{r.earliest ? " (governs)" : ""}</th><td className="studio-num">{printed(r.factor)}</td>
+                  <th scope="row">{r.name}{r.earliest ? " (governs)" : ""}</th><td className="studio-num">{measure.of(r)}</td>
                   <td className="studio-text-cell">{r.ply} · {r.angle}°</td><td>{r.fails ? "fails" : "holds"}</td></tr>
               ))}</tbody>
             </table>
           </div>
           <p className="chat-note" data-testid="chat-failure-note">
-            R is the load factor at first-ply failure, the onset of damage.
+            {measure.note}
             {reading ? ` Read at least ${printed(reading.stand_off)} ${L} from each tab line.` : ""}
             {corners ? ` Read at least ${printed(corners.stand_off)} ${L} from each held corner.` : ""}
             {outside && at ? ` ${at.where} ${answer.followed && outside.index !== null ? `the ${outside.name} failure index is ${printed(outside.index)}` : `${outside.name} is reached at ${printed(outside.factor)} ×`}, in ${plyWords(outside)}${at.singular ? "; that value grows with a finer mesh, so it is not the answer" : ""}.` : ""}
