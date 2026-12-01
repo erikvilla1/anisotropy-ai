@@ -12,20 +12,25 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from anisotropy_api import access
+from anisotropy_api import live as live_module
 from anisotropy_api import setup_tools as tools
 from anisotropy_api.coupon_jobs import FEA, STUDIO
-from anisotropy_api.live import STEP_AT_ONCE, LiveSolver
+from anisotropy_api.live import STEP_AT_ONCE, STEP_ENVIRONMENT, STEP_OF_YOURS, LiveSolver, step_environment
 from anisotropy_api.main import IMPORTED_SHAPES, SHAPE_BUILDER_ABSENT, STEP_NOT_READ, app
 from anisotropy_api.schemas import FORM_LIMIT_BYTES, STEP_BODY_LIMIT, STEP_LIMIT_BYTES
-from anisotropy_api.settings import DATABASE_VARIABLE, LIVE_WORKERS_VARIABLE, RECORDING_VARIABLE
+from anisotropy_api.settings import DATABASE_VARIABLE, LIVE_WORKERS_VARIABLE, RECORDING_VARIABLE, UNPOOLED_DATABASE_VARIABLE, AccessSettings
 
+from access_tokens import AUDIENCE, TEAM, key_for, service_token, token
 from conftest import TEST_URL, needs_test_database
 from test_coupon_step_api import needs_gmsh  # the mark of a test that needs Gmsh in the fea environment: a skip, or under CI's switch a failure
 
@@ -43,8 +48,16 @@ words = pathlib.Path(args.file).read_text(encoding="utf-8").split()
 values = json.loads(pathlib.Path(args.values).read_text(encoding="utf-8"))
 out = pathlib.Path(args.out)
 out.mkdir(parents=True)
-seen = {"every": args.every_test, "root": args.root, "file": pathlib.Path(args.file).name, "folder": str(pathlib.Path(args.file).parent), "values": values}
+seen = {"every": args.every_test, "root": args.root, "file": pathlib.Path(args.file).name, "folder": str(pathlib.Path(args.file).parent), "values": values,
+        "environment": dict(os.environ)}
 say = lambda answer: (out / "step.json").write_text(json.dumps(answer), encoding="utf-8")
+if words[0] == "WAITS":  # WAITS <a file to leave this process's id in> <a file to wait for>, then the panel below
+    pathlib.Path(words[1]).write_text(str(os.getpid()), encoding="utf-8")
+    for _ in range(600):
+        if pathlib.Path(words[2]).exists():
+            break
+        time.sleep(0.05)
+    words = "PANEL 300 150 2.5 none".split()
 if words[0] == "PANEL":  # PANEL length width thickness hole|none
     length, width, thickness, hole = words[1:5]
     hole = None if hole == "none" else hole
@@ -309,6 +322,139 @@ def test_at_most_two_files_are_read_at_one_time_and_the_next_is_told_to_try_agai
     live.steps.release()
 
 
+def test_a_file_waits_a_few_seconds_for_a_reader_and_not_the_live_solves_wait(tmp_path, monkeypatch):
+    """A waiting request holds a thread of the server: with both readers busy the next file is told so after `STEP_WAIT_S`, whatever
+    the wait of the live solve it shares its settings with."""
+    assert live_module.STEP_WAIT_S == 5.0
+    monkeypatch.setattr(live_module, "STEP_WAIT_S", 0.3)
+    live = solver(tmp_path, wait_s=60.0)
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    for _ in range(STEP_AT_ONCE):
+        assert live.steps.acquire(blocking=False)
+    started = time.perf_counter()
+    busy = client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 none"))
+    assert busy.status_code == 429 and busy.json() == {"detail": "The file reader is busy. Try again in a moment."}
+    assert 0.25 < time.perf_counter() - started < 20
+    for _ in range(STEP_AT_ONCE):
+        live.steps.release()
+
+
+# --- one read at a time for each signed-in person, and a reader that holds none of the service's keys --------------------------------
+
+@pytest.fixture
+def behind_access(tmp_path, monkeypatch):
+    """The route behind Access, each request with its own token; nothing is recorded. The folder of coupons of whoever asks is a stand-in's."""
+    live = solver(tmp_path)
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    monkeypatch.setattr(app.state, "access_verifier", access.verifier(AccessSettings(TEAM, AUDIENCE), key_for=key_for), raising=False)
+    monkeypatch.setattr(app.state, "coupon_jobs", SimpleNamespace(root_of=lambda email: tmp_path / "coupons"), raising=False)
+    yield live
+    live.close()
+
+
+def reading(tmp_path, headers: dict, name: str = "first"):
+    """A read under way for whoever `headers` sign in: its thread, where its answer lands, and the file that lets its reader finish."""
+    marker, go, answers = tmp_path / f"{name}-pid.txt", tmp_path / f"{name}-go.txt", []
+    thread = threading.Thread(target=lambda: answers.append(client.post(IMPORTED_SHAPES, json=sent(f"WAITS {marker} {go}"), headers=headers)))
+    thread.start()
+    for _ in range(400):  # the reader has started: the read holds its place
+        if marker.exists():
+            break
+        time.sleep(0.05)
+    assert marker.exists(), "the stand-in reader did not start"
+    return thread, answers, go
+
+
+def test_one_person_has_one_file_read_at_a_time_and_is_told_so_at_once_while_another_person_is_read(behind_access, tmp_path):
+    """Two readers serve everyone (`STEP_AT_ONCE`). One person asking twice would hold both, so a second file of the same person is
+    answered 429 at once, in words of its own, and the second reader stays free for someone else."""
+    mine, theirs = {access.HEADER: token()}, {access.HEADER: token(email="someone-else@example.com")}
+    thread, answers, go = reading(tmp_path, mine)
+    try:
+        started = time.perf_counter()
+        second = client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 none"), headers=mine)
+        assert second.status_code == 429 and second.json() == {"detail": STEP_OF_YOURS}
+        assert STEP_OF_YOURS == "A file of yours is being read already. Wait for its answer, then read the next file."
+        assert time.perf_counter() - started < 10, "told at once, not after the wait for a free reader"
+        other = client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 none"), headers=theirs)
+        assert other.status_code == 200 and other.json()["state"] == "read", "another person's file is read meanwhile"
+    finally:
+        go.write_text("go", encoding="utf-8")
+        thread.join(timeout=60)
+    assert not thread.is_alive() and answers[0].status_code == 200 and answers[0].json()["state"] == "read"
+    after = client.post(IMPORTED_SHAPES, json=sent("REFUSED"), headers=mine)
+    assert after.status_code == 200 and after.json()["state"] == "refused", "the place is given back with the answer"
+    assert client.post(IMPORTED_SHAPES, json=sent("STOPS"), headers=mine).status_code == 503
+    assert client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 none"), headers=mine).status_code == 200, "and after a read that failed"
+    assert behind_access.reading == set() and nothing_left(tmp_path)
+
+
+def test_requests_with_no_signed_in_email_share_only_the_two_readers(behind_access, tmp_path, monkeypatch):
+    """A service token has no email (the site's own checks), and a local API has no sign-in: neither is one person, so each is held to
+    the two readers of the service alone."""
+    service = {access.HEADER: service_token()}
+    thread, answers, go = reading(tmp_path, service)
+    try:
+        assert client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 none"), headers=service).status_code == 200
+    finally:
+        go.write_text("go", encoding="utf-8")
+        thread.join(timeout=60)
+    assert answers[0].status_code == 200
+    monkeypatch.setattr(app.state, "access_verifier", None, raising=False)  # no sign-in in front of the API
+    thread, answers, go = reading(tmp_path, {}, "local")
+    try:
+        assert client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 none")).status_code == 200
+    finally:
+        go.write_text("go", encoding="utf-8")
+        thread.join(timeout=60)
+    assert answers[0].status_code == 200 and behind_access.reading == set()
+
+
+def test_a_person_refused_for_the_two_readers_being_busy_holds_no_place_of_their_own(behind_access, tmp_path):
+    behind_access.wait_s = 0.2
+    mine = {access.HEADER: token()}
+    for _ in range(STEP_AT_ONCE):
+        assert behind_access.steps.acquire(blocking=False)
+    busy = client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 none"), headers=mine)
+    assert busy.status_code == 429 and busy.json() == {"detail": "The file reader is busy. Try again in a moment."}
+    for _ in range(STEP_AT_ONCE):
+        behind_access.steps.release()
+    assert behind_access.reading == set()
+    assert client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 none"), headers=mine).status_code == 200
+
+
+SECRETS = {DATABASE_VARIABLE: "postgresql://someone:a-password@db.example/records", UNPOOLED_DATABASE_VARIABLE: "postgresql://someone:a-password@db.example/direct",
+           "ANTHROPIC_API_KEY": "a-model-key", "ANTHROPIC_AUTH_TOKEN": "a-model-token", "ANISOTROPY_R2_SECRET_ACCESS_KEY": "a-store-key",
+           "AWS_SECRET_ACCESS_KEY": "another-store-key", "HTTPS_PROXY": "http://someone:a-password@proxy.example:3128", "ANISOTROPY_NOT_ON_THE_LIST": "anything"}
+
+
+def test_the_reader_is_started_with_none_of_the_services_keys(tool, monkeypatch):
+    """The file is someone else's and the kernel that reads it is large: the process that reads it is given the few names uv and Python
+    need to find the fea environment (`STEP_ENVIRONMENT`), and nothing else the API process holds."""
+    for name, value in SECRETS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("UV_PUBLISH_TOKEN", "a-publishing-token")
+    monkeypatch.setenv("UV_FROZEN", "1")
+    seen = {}
+    read_step = LiveSolver.read_step
+
+    def spy(self, *args, **kwargs):
+        found = read_step(self, *args, **kwargs)
+        seen.update(found.head.get("seen", {}))
+        return found
+
+    monkeypatch.setattr(LiveSolver, "read_step", spy)
+    assert client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 6.35")).status_code == 200
+    given = seen["environment"]
+    for name, value in {**SECRETS, "UV_PUBLISH_TOKEN": "a-publishing-token"}.items():
+        assert name not in given and value not in given.values(), f"{name} reached the reader"
+    assert given["PYTHONIOENCODING"] == "utf-8" and given["UV_FROZEN"] == "1" and given.get("PATH") == os.environ.get("PATH")
+    kept = step_environment({**SECRETS, "PATH": "/usr/bin", "HOME": "/home/someone", "UV_NO_SYNC": "1", "UV_INDEX_URL": "https://someone:a-password@index.example"})
+    assert kept == {"PATH": "/usr/bin", "HOME": "/home/someone", "UV_NO_SYNC": "1", "PYTHONIOENCODING": "utf-8"}
+    assert not [name for name in STEP_ENVIRONMENT if any(word in name for word in ("KEY", "TOKEN", "SECRET", "PASSWORD", "URL", "PROXY", "DATABASE"))]
+
+
 # --- recorded by its digest; applied as a version like any other change -------------------------------------------------------------
 
 @pytest.fixture
@@ -349,7 +495,7 @@ def test_the_files_changes_are_applied_to_a_kept_project_as_a_version_like_any_o
     preview = recording.post(f"/v1/projects/{pid}/setup-changes", json={"changes": read["changes"]}).json()
     assert preview["ok"] and preview["done"] == read["done"] and preview["version"] is None
     assert recording.get(f"/v1/projects/{pid}").json()["content"] == kept, "reading a file and previewing its changes keep nothing"
-    apply = {"changes": read["changes"], "apply": True, "base": preview["digest"], "by": "you", "why": "Read from panel.step"}
+    apply = {"changes": read["changes"], "apply": True, "base": preview["digest"], "by": "you", "why": "Read from a CAD file"}  # the page's fixed words: no file's name
     assert recording.put(f"/v1/projects/{pid}", json={"kind": "fea", "name": "Panel", "content": with_form(kept, symmetric="no")}).status_code == 200
     changed = recording.post(f"/v1/projects/{pid}/setup-changes", json=apply)
     assert changed.status_code == 409 and "changed since" in changed.json()["detail"], "the setup the changes were worked out on is gone"
@@ -359,7 +505,7 @@ def test_the_files_changes_are_applied_to_a_kept_project_as_a_version_like_any_o
     body = applied.json()
     form = {**PLATE["form"], "length": "300", "width": "150", "hole_diameter": "6.35"}
     assert body["project"]["content"] == {**kept, "form": form}
-    assert body["version"] == {"n": 1, "at": body["version"]["at"], "by": "you", "why": "Read from panel.step", "changes": read["done"], "form": form,
+    assert body["version"] == {"n": 1, "at": body["version"]["at"], "by": "you", "why": "Read from a CAD file", "changes": read["done"], "form": form,
                                "plate": PLATE["plate"], "run": None}
     assert [v["n"] for v in recording.get(f"/v1/projects/{pid}/versions").json()] == [1]
 

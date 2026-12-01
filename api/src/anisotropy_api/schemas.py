@@ -1381,8 +1381,9 @@ class ImportedShapeRequest(Contract):
 
 
 class ImportedShapeReceipt(Contract):
-    """What the run record keeps of a STEP file read into a plate (ADR-0147): its size and digest and the digest of the setup it was
-    read for, never the file, its name or the setup."""
+    """What the run record keeps of the request for a STEP file read into a plate (ADR-0147): the file's size and digest and the digest
+    of the setup it was read for, never the file, its name or the setup. The record's answer holds what was read (`import_shape`): the
+    sizes in millimetres and the unit the file states, or the sentence a refusal gave."""
 
     bytes: int
     sha256: str

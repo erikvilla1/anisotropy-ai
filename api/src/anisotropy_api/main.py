@@ -882,9 +882,12 @@ def import_shape(actor: Actor, request: Request, response: Response,
     plate's units, or refuses with what the file holds: no solid or several, not flat, not a rectangle, several holes, a hole off the
     centre, sizes the plate's own check does not accept. The answer carries the typed changes (ADR-0143) that would set the size rows
     and the setup's digest; nothing is changed here, and the thickness is never a change, because a plate's thickness is its layup's.
-    Nothing of the file is kept and its name is not asked for: the run record holds its size and digest. 413 past the size a file may
-    have (`STEP_LIMIT_BYTES`), 422 for a setup that is not a plate's, 429 when the readers stay busy, 503 when none can run or Gmsh
-    is not installed. A read that outlasts the time allowed is stopped and answered as a refusal."""
+    The file is not kept and its name is not asked for. The run record holds the file's size and SHA-256 and the setup's digest; for
+    a file that is read, the sizes read from it in millimetres, the unit the file states, which side was taken as the length and how
+    many rows would change; for one that is refused, the sentence that says why, which can state the file's sizes. 413 past the size
+    a file may have (`STEP_LIMIT_BYTES`), 422 for a setup that is not a plate's, 429 when the readers stay busy or the signed-in
+    person has a file being read already (one at a time each, `LiveSolver.one_read_of`), 503 when none can run or Gmsh is not
+    installed. A read that outlasts the time allowed is stopped and answered as a refusal."""
     content = problem.content.model_dump()
     try:
         values = setup_tools.plate_values(content)
@@ -895,8 +898,9 @@ def import_shape(actor: Actor, request: Request, response: Response,
     live: LiveSolver = request.app.state.live
     try:
         email = _email(request)
-        found = live.read_step(data, json.dumps(values, sort_keys=True, ensure_ascii=False, indent=1).encode("utf-8"),
-                               root=None if email is None else _coupon_jobs(request).root_of(email))
+        root = None if email is None else _coupon_jobs(request).root_of(email)
+        with live.one_read_of(email):
+            found = live.read_step(data, json.dumps(values, sort_keys=True, ensure_ascii=False, indent=1).encode("utf-8"), root=root)
     except LiveBusy as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none

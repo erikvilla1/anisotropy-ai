@@ -11,7 +11,8 @@ A model brought in as an Abaqus deck (ADR-0105) is answered by the same workers,
 the rows (`read_model`): nothing of it is kept once the answer is read.
 
 A flat panel brought in as a STEP file for a plate's sizes (ADR-0147) is never read by a warm worker (`read_step`): the file is from
-outside, so a process of its own reads it, at most `STEP_AT_ONCE` at one time, and is stopped whole when it outlasts the time allowed.
+outside, so a process of its own reads it, at most `STEP_AT_ONCE` at one time and one for each signed-in person (`one_read_of`), started
+with none of the service's keys (`step_environment`), and is stopped whole when it outlasts the time allowed.
 
 A model asked for as a file for Abaqus or Ansys (ADR-0129) is written by the same workers from the rows (`model_file`): the setup check
 and the program's writer, no solve. Its shape as a STEP file for a CAD program (ADR-0146) is asked for and answered the same way.
@@ -30,6 +31,8 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,6 +42,26 @@ from .processes import OWN_GROUP, run_tool, stop_tool
 LIVE_TIMEOUT_S = 30.0  # a live solve answers in about a second; a fine Gmsh mesh in a few
 LIVE_WAIT_S = 20.0  # how long a request waits for a free worker, which covers a worker's own start
 STEP_AT_ONCE = 2  # the STEP files read at one time, each by a process of its own (ADR-0147)
+STEP_WAIT_S = 5.0  # how long a STEP file waits for one of them: a read takes about a second, and a waiting request holds a thread of the server
+STEP_OF_YOURS = "A file of yours is being read already. Wait for its answer, then read the next file."
+# The names a STEP file's reader is started with, when the API process has them (ADR-0147). The file is someone else's and the kernel
+# that reads it is large, so its process is given what uv and Python need to find the fea environment and to write their temporary
+# files, and none of the service's keys: no database address, no model key, no store key, no proxy. A name is added here only when
+# the reader cannot start without it, and never one whose value is a key or an address with a password in it.
+STEP_ENVIRONMENT = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TEMP", "TMP", "LD_LIBRARY_PATH",
+    "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_BIN_HOME",
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",  # a local API on Windows
+    "UV_CACHE_DIR", "UV_PYTHON", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE", "UV_PYTHON_DOWNLOADS", "UV_PROJECT_ENVIRONMENT",
+    "UV_NO_SYNC", "UV_FROZEN", "UV_LOCKED", "UV_OFFLINE", "UV_LINK_MODE", "UV_COMPILE_BYTECODE", "UV_NO_CACHE", "UV_NO_CONFIG",
+})
+
+
+def step_environment(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """What a STEP file's reader is started with: the names of `STEP_ENVIRONMENT` that `environ` (this process's own by default)
+    holds, and the encoding the tools write in."""
+    held = os.environ if environ is None else environ
+    return {**{name: value for name, value in held.items() if name in STEP_ENVIRONMENT}, "PYTHONIOENCODING": "utf-8"}
 
 
 class LiveTimedOut(Exception):
@@ -151,6 +174,8 @@ class LiveSolver:
         self.started = False
         self.lock = threading.Lock()
         self.steps = threading.BoundedSemaphore(STEP_AT_ONCE)
+        self.reading: set[str] = set()  # the signed-in people who have a STEP file being read
+        self.reading_lock = threading.Lock()
 
     def _start_one(self) -> None:
         """A new worker, warmed in a thread of its own; it joins the idle queue once it has said it is ready."""
@@ -259,17 +284,39 @@ class LiveSolver:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
+    @contextmanager
+    def one_read_of(self, person: str | None) -> Iterator[None]:
+        """One STEP file at a time for a signed-in person (ADR-0147): two readers serve everyone, and one person asking twice would
+        hold both. A second file of theirs is refused at once with `LiveBusy` in words of its own, before it waits for a reader, and
+        the place is given back whatever became of the read. `person` is the signed-in email, to the letter; None (no sign-in in
+        front of the API, or a service token) is nobody in particular and is held to `STEP_AT_ONCE` alone."""
+        if person is None:
+            yield
+            return
+        with self.reading_lock:
+            if person in self.reading:
+                raise LiveBusy(STEP_OF_YOURS)
+            self.reading.add(person)
+        try:
+            yield
+        finally:
+            with self.reading_lock:
+                self.reading.discard(person)
+
     def read_step(self, content: bytes, values: bytes, root: Path | None = None) -> StepRead:
         """A flat panel read from a STEP file into a plate's sizes (ADR-0147). The file is someone else's: it is written under a name of
         ours to a folder of its own, read by a fresh `studio_tool.py step` in its own process group, never by a warm worker, and the
-        folder removed whatever happens, so the file is on this machine only while it is answered. A read that outlasts the time
+        folder removed whatever happens, so the file is on this machine only while it is answered. The process is started with
+        `step_environment()`, not this process's own environment, so it holds none of the service's keys. A read that outlasts the time
         allowed is stopped whole and answered `refused` with `stopped: "time"`; a reader a signal ended (the kernel fell over on the
         file, or the machine stopped it), `refused` with `stopped: "ended"`. `values` are the plate's, as for a check; `root` as for
-        `solve`. A plate needs every test offered (ADR-0089 amendment 8), so the option is always passed."""
+        `solve`. A plate needs every test offered (ADR-0089 amendment 8), so the option is always passed. A file waits `STEP_WAIT_S`
+        at most for one of the `STEP_AT_ONCE` readers, not the live solve's longer wait, and is then refused with `LiveBusy`."""
         if self.command is None:
             raise LiveRefused("uv is not on PATH; a STEP file is read by fea/tools/studio_tool.py through `uv run --project fea`")
-        if not self.steps.acquire(timeout=self.wait_s):
-            print(f"a STEP file was not read: {STEP_AT_ONCE} were being read for {self.wait_s:g} s", flush=True)  # the cause stays in the log
+        wait_s = min(self.wait_s, STEP_WAIT_S)
+        if not self.steps.acquire(timeout=wait_s):
+            print(f"a STEP file was not read: {STEP_AT_ONCE} were being read for {wait_s:g} s", flush=True)  # the cause stays in the log
             raise LiveBusy("The file reader is busy. Try again in a moment.")
         started = time.perf_counter()
         folder = None
@@ -281,7 +328,7 @@ class LiveSolver:
             rows.write_bytes(values)
             arguments = [*([] if root is None else ["--root", str(root.resolve())]), "--every-test", "step", str(source), "--values", str(rows), "--out", str(out)]
             try:
-                done = run_tool([*self.command, *arguments], cwd=FEA, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout_s=self.timeout_s)
+                done = run_tool([*self.command, *arguments], cwd=FEA, env=step_environment(), timeout_s=self.timeout_s)
             except subprocess.TimeoutExpired:
                 return StepRead(state="refused", head={"state": "refused", "stopped": "time"}, seconds=time.perf_counter() - started)
             except OSError as exc:
