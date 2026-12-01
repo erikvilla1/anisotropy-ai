@@ -75,6 +75,9 @@ export type FirstPlyFailure = { factor: number; index: number; element: number; 
   near_tab?: boolean;
   /** ADR-0108 amendment 2: within the stand-off from a plate's held corner; absent on a result solved before it. */
   near_corner?: boolean;
+  /** ADR-0108 amendment 5: on a plate without grips, in the whole model's table, whether the element touches a node the supports hold, where
+   * its stress changes as the mesh is refined; absent on a coupon, in the tables read past a stand-off, and on a result solved before it. */
+  touches_held?: boolean;
   /** ADR-0085: whether a ply fails at the applied loading (R at or below 1), and the loading at first-ply failure, R times the applied value and the
    * reaction, as the package wrote them; absent on older jobs. */
   fails?: boolean; at_failure?: AtFailure | null };
@@ -174,7 +177,8 @@ export type Fields = {
     test_method?: TestMethod };
   quality?: QualitySummary;
 };
-export type PlyPeak = { ply: number; angle: number } & Record<"S11" | "S22" | "S12", { value: number; element: number; label: string; xy: number[]; face: string | null; touches_grip: boolean }>;
+/** Each ply's peaks; `touches_held` on a plate without grips (ADR-0108 amendment 5), as on `FirstPlyFailure`. */
+export type PlyPeak = { ply: number; angle: number } & Record<"S11" | "S22" | "S12", { value: number; element: number; label: string; xy: number[]; face: string | null; touches_grip: boolean; touches_held?: boolean }>;
 /** One mesh of the convergence study: its size, the solve's seconds, and ADR-0066's quantities on it (ADR-0068). */
 export type ConvergenceMesh = { factor: number; nx: number; ny: number; elements: number; nodes: number; solve_s: number; reaction: number; reaction_set: string;
   gauge_element: number; gauge_xy: number[]; gauge_strain: number[]; plies: { ply: number; angle: number; stress_12: number[] }[];

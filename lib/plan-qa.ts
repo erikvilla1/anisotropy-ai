@@ -6,7 +6,7 @@
  * them with a bound written below.
  */
 import type { Fields, JobStatus } from "./studio-api";
-import { BASIS_WORDS } from "./studio-answer";
+import { BASIS_WORDS, HELD_EDGE_WORDS } from "./studio-answer";
 import { printed } from "./studio-colors";
 import { customerText, verificationOf } from "./studio-copy";
 
@@ -65,8 +65,8 @@ function equilibrium(fields: Fields): QaCheck {
   return { id: "equilibrium", verdict: residual <= UNBALANCED * scale ? "warning" : "stop", line };
 }
 
-type Place = { touches_grip?: boolean; near_tab?: boolean; near_corner?: boolean; factor: number; criterion?: string };
-const singular = (p: Place) => !!(p.touches_grip || p.near_tab || p.near_corner);
+type Place = { touches_grip?: boolean; near_tab?: boolean; near_corner?: boolean; touches_held?: boolean; factor: number; criterion?: string };
+const singular = (p: Place) => !!(p.touches_grip || p.near_tab || p.near_corner || p.touches_held);
 
 /** Where the answer is read: past the gauge section's stand-off, away from a plate's held corners, or over the whole model; an earlier
  * failure outside that place is named, and is a warning unless it sits where stress is singular (a grip edge, a tab line, a held corner). */
@@ -88,6 +88,9 @@ function place(fields: Fields): QaCheck | null {
   }
   if (verdict.basis === "whole") {
     const table = s.fpf[verdict.earliest] as (Place & { place?: string }) | undefined;
+    // a plate's held edge (ADR-0108 amendment 5): finite and read low on a coarse mesh at the middle of a clamped edge under pressure,
+    // without a finite value where a clamped edge meets a free one, so the words say it changes, not how
+    if (table?.touches_held) return { id: "place", verdict: "warning", line: `${where}; the first failure is at a held edge, where ${HELD_EDGE_WORDS}` };
     if (table && singular(table)) return { id: "place", verdict: "warning", line: `${where}; the first failure is at a held edge, where stress grows with a finer mesh` };
   }
   return { id: "place", verdict: "pass", line: where };

@@ -978,6 +978,8 @@ test.describe("the model tree", () => {
     await expect(followed.getByTestId("followed-mesh")).toContainText("No mesh study is made of this run"); // the study is the linear solve's
     await expect(page.getByTestId("answer-rule")).toContainText("does not scale with the load");
     await expect(page.getByTestId("answer-table")).toContainText("not reached");
+    // its first failure is beside a clamped edge: said at a held edge, never a grip's, with what to do (ADR-0108 amendment 5)
+    await expect(page.getByTestId("answer-held-edge")).toHaveText("The first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it.");
     await followed.scrollIntoViewIfNeeded();
     await page.screenshot({ path: ".local/website/screenshots/nonlinear-curve.png" });
     // asked in the chat: from the levels of the result on the page

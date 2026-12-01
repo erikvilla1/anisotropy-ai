@@ -45,7 +45,7 @@ from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_no
 from .quality import QualityField, quality_summary
 from .recovery import (FACES, FailureField, PlyField, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises, ply_ratio_per_ply,
                        strength_ratios)
-from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups
+from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes
 from .results import ShellSolution, Solution
 from .shell import needs_shell
 from .test_quantities import MethodInputs, method_summary
@@ -401,6 +401,17 @@ def elements_touching_grips(deck: Deck, solution: Solution) -> set[int]:
     return {e for e in range(mesh.element_count) if gripped & set(mesh.connectivity[e, :4].tolist())}
 
 
+def elements_touching_held(deck: Deck, solution: Solution) -> set[int] | None:
+    """The mesh indices of a plate's elements with a held node (`report.held_nodes`, ADR-0108 amendment 5): a clamped, pinned or
+    supported edge or region, where the stress an element reads changes as the mesh is refined. None for a deck that is not a plate
+    without grips: a coupon is marked at its grips (`elements_touching_grips`) and a bending coupon not at all."""
+    held = held_nodes(deck, solution)
+    if held is None:
+        return None
+    mesh = solution.mesh
+    return {e for e in range(mesh.element_count) if held & set(mesh.connectivity[e, :4].tolist())}
+
+
 def held_in_grips(deck: Deck, solution: Solution) -> np.ndarray:
     """A flag per element: every corner is held by a grip, so the element moves as one body and its strain and stress are zero by the
     clamp, not by the solve (ADR-0063 amendment 4). The row along a tab line has free corners and is not flagged. All false for a deck
@@ -696,8 +707,14 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     flat = int(np.argmax(mises))
     summary["max_ply"]["mises"] = {"value": float(stress(mises.reshape(-1)[flat])), **place_of(flat, mises)}
     # every ply's own peaks at the element centroids (ADR-0066): the stress concentration an engineer compares across solvers ply by ply,
-    # each marked when its element touches a gripped node, the clamped edge where the value grows with the mesh
+    # each marked when its element touches a gripped node, the clamped edge where the value grows with the mesh, and on a plate without
+    # grips when it touches a held node (ADR-0108 amendment 5), where the value changes as the mesh is refined
     gripped = elements_touching_grips(deck, solution)
+    touching_held = elements_touching_held(deck, solution)
+
+    def held_mark(e: int) -> dict[str, bool]:
+        return {} if touching_held is None else {"touches_held": e in touching_held}
+
     summary["ply_peaks"] = []
     for k in range(plies):
         peak: dict[str, Any] = {"ply": k + 1, "angle": float(angles[k])}
@@ -707,7 +724,8 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
             where = np.unravel_index(flat, component.shape)
             e = int(where[0])
             peak[name] = {"value": float(stress(component.reshape(-1)[flat])), "element": e, "label": element_name(mesh.element_keys[e]),
-                          "xy": length(centroids[e]).tolist(), "face": FACES[int(where[1])] if shell else None, "touches_grip": e in gripped}
+                          "xy": length(centroids[e]).tolist(), "face": FACES[int(where[1])] if shell else None, "touches_grip": e in gripped,
+                          **held_mark(e)}
         summary["ply_peaks"].append(peak)
     summary["clt"] = classical_laminate_check(solution, applied, reaction_value, angles, units, deck)
     # where the gauge section is read (ADR-0108): at least the stand-off from each tab line, the same distance on every mesh
@@ -736,8 +754,8 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         summary["fpf"][criterion] = {"factor": float(found.factor), "index": 1.0 / float(found.factor), "element": int(e),
                                      "label": element_name(found.element), "ply": int(found.ply), "angle": float(angles[found.ply - 1]),
                                      "face": found.face, "mode": found.governing_mode, "place": place, "touches_grip": touches_grip,
-                                     "near_tab": e in near_tab and not touches_grip, "near_corner": e in near_corner, "tied_plies": list(tied),
-                                     "xy": length(centroids[e]).tolist()}
+                                     "near_tab": e in near_tab and not touches_grip, "near_corner": e in near_corner, **held_mark(e),
+                                     "tied_plies": list(tied), "xy": length(centroids[e]).tolist()}
     summary["earliest"] = min(failures, key=lambda c: failures[c].factor) if failures else None
     # the same, over the gauge section alone: the number a test is compared with, read past the stand-off from each tab line (ADR-0108)
     summary["fpf_gauge"] = {}

@@ -111,10 +111,11 @@
     "angle": 0.0,
     "face": "top",
     "mode": "transverse tension",
-    "place": "in the coupon",
+    "place": "at a held edge",
     "touches_grip": false,
     "near_tab": false,
     "near_corner": false,
+    "touches_held": true,
     "tied_plies": [
      7
     ],
@@ -145,10 +146,11 @@
     "angle": 0.0,
     "face": "top",
     "mode": "interactive",
-    "place": "in the coupon",
+    "place": "at a held edge",
     "touches_grip": false,
     "near_tab": false,
     "near_corner": false,
+    "touches_held": true,
     "tied_plies": [
      7
     ],
@@ -193,7 +195,8 @@
       137.5
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": false
     },
     "S22": {
      "value": 59.35386525404173,
@@ -204,7 +207,8 @@
       112.5
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": false
     },
     "S12": {
      "value": -20.42970963973177,
@@ -215,7 +219,8 @@
       37.50000000000001
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": false
     }
    },
    {
@@ -230,7 +235,8 @@
       37.50000000000001
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": false
     },
     "S22": {
      "value": 58.02037885102381,
@@ -241,7 +247,8 @@
       87.49999999999999
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": false
     },
     "S12": {
      "value": -14.291841842682723,
@@ -252,7 +259,8 @@
       12.5
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     }
    },
    {
@@ -267,7 +275,8 @@
       62.5
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": false
     },
     "S22": {
      "value": 53.07763001723367,
@@ -278,7 +287,8 @@
       87.49999999999999
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": false
     },
     "S12": {
      "value": -21.035857688261792,
@@ -289,7 +299,8 @@
       87.49999999999999
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     }
    },
    {
@@ -304,7 +315,8 @@
       87.49999999999999
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     },
     "S22": {
      "value": 52.10327639046667,
@@ -315,7 +327,8 @@
       37.50000000000001
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": false
     },
     "S12": {
      "value": 8.423852116475985,
@@ -326,7 +339,8 @@
       37.50000000000001
      ],
      "face": "bottom",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": false
     }
    },
    {
@@ -341,7 +355,8 @@
       87.49999999999999
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     },
     "S22": {
      "value": 58.304229927847565,
@@ -352,7 +367,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     },
     "S12": {
      "value": 7.060492241421284,
@@ -363,7 +379,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     }
    },
    {
@@ -378,7 +395,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     },
     "S22": {
      "value": 44.713618258811415,
@@ -389,7 +407,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     },
     "S12": {
      "value": 34.037027441480525,
@@ -400,7 +419,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     }
    },
    {
@@ -415,7 +435,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     },
     "S22": {
      "value": 73.09196778262131,
@@ -426,7 +447,8 @@
       87.49999999999999
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     },
     "S12": {
      "value": 17.298690398389283,
@@ -437,7 +459,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     }
    },
    {
@@ -452,7 +475,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     },
     "S22": {
      "value": 56.01739976893556,
@@ -463,7 +487,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     },
     "S12": {
      "value": -43.386192081537324,
@@ -474,7 +499,8 @@
       12.5
      ],
      "face": "top",
-     "touches_grip": false
+     "touches_grip": false,
+     "touches_held": true
     }
    }
   ],
@@ -1435,7 +1461,7 @@
   },
   "followed": {
    "solver": "CalculiX 2.21",
-   "seconds": 5.6,
+   "seconds": 5.1,
    "fractions": [
     0.1,
     0.2,

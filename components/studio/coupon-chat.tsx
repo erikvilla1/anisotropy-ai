@@ -1248,7 +1248,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
               <small>{CRITERION_NAMES[s.earliest ?? ""] ?? s.earliest}, ply {earliest.ply} · {earliest.angle}°</small></div>
           ) : <div><span>First-ply failure</span><strong>–</strong><small>no criterion selected</small></div>}
         </div>
-        {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p> : null)
+        {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
+          : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}
         {check ? <p className={check.verified ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{check.verified ? <Check size={13} /> : null} {check.line}</p> : null}
         {job && job.state !== "done" ? <p className="chat-note">{runHeadline(job)}{job.state !== "running" ? "."

@@ -64,6 +64,22 @@ test("a reference solver that differs, an earlier failure away from a grip and a
     "Read in the plate away from its held corners, at least 6.25 mm from each held corner; an earlier failure at a held corner, R = 1.013, is reported apart: stress there grows with a finer mesh");
 });
 
+test("a plate answered over the whole model in an element at a held edge is a warning again, worded as a held edge's and never a grip's (ADR-0108 amendment 5)", () => {
+  // the clamped plate solved with nonlinear geometry, its first failure beside a clamped edge: main's QA warned on it, the corner rule's branch passed it
+  const followed = readFields(read("tests/fixtures/studio-followed/fields.json"));
+  const place = readQa(done, followed).checks.find((c) => c.id === "place")!;
+  assert.equal(place.verdict, "warning");
+  assert.equal(place.line, "Read in the whole model; the first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it");
+  assert.doesNotMatch(place.line, /grip|without limit/);
+  // the same plate solved linear fails first at its middle, which touches no held node: nothing to warn of
+  const linear = readFields(read("tests/fixtures/studio-followed/linear-fields.json"));
+  assert.deepEqual(readQa(done, linear).checks.find((c) => c.id === "place"), { id: "place", verdict: "pass", line: "Read in the whole model" });
+  // the mark alone decides: the same result with its first failure's mark taken off passes
+  const earliest = followed.summary.verdict!.earliest;
+  const unmarked = withSummary(followed, { fpf: { ...followed.summary.fpf, [earliest]: { ...followed.summary.fpf[earliest], touches_held: false } } });
+  assert.equal(readQa(done, unmarked).checks.find((c) => c.id === "place")?.verdict, "pass");
+});
+
 test("the QA waits for the run to end and the mesh study it wrote; no line names a tool or a vendor", () => {
   assert.equal(qaReady({ state: "running", outputs: { fields: "f" } }, coupon), false);
   assert.equal(qaReady({ state: "done", outputs: { fields: "f" } }, null), false);

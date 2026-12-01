@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Fields } from "../lib/studio-api";
-import { answerOf, answerStat, extremeRows, outsideWhere } from "../lib/studio-answer";
+import { answerOf, answerStat, extremeRows, HELD_EDGE, outsideWhere } from "../lib/studio-answer";
 
 // The answer card reads what the package wrote (ADR-0085); the fixtures are the package's own output (`studio_tool.py fixtures`).
 const fixture = (dir: string) => JSON.parse(readFileSync(join(process.cwd(), "tests", "fixtures", dir, "fields.json"), "utf8")) as Fields;
@@ -97,6 +97,25 @@ test("the largest ply stresses come one per component and sign, a sign never rea
   assert.ok(rows[0].extreme.value > 0 && rows[1].extreme.value < 0);
   const none = extremeRows({ ...set, S22: { tension: set.S22.tension, compression: null } });
   assert.deepEqual(none.map((r) => r.key), ["S11-tension", "S11-compression", "S22-tension", "S12-largest"]);
+});
+
+test("a plate answered over the whole model at a held edge says so, as a held edge's and never a grip's, with what to do (ADR-0108 amendment 5)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const followed = fixture("studio-followed");
+  const a = answerOf(followed)!;
+  assert.equal(a.basis, "whole");
+  assert.equal(a.heldEdge, true);
+  const stat = answerStat(followed, print)!;
+  assert.equal(stat.held, "The first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it.");
+  assert.equal(stat.held, HELD_EDGE);
+  assert.doesNotMatch(HELD_EDGE, /grip|without limit/);
+  // the linear plate fails first at its middle: nothing is said; a coupon read in its gauge section is never said to be at a held edge
+  const linear = JSON.parse(readFileSync(join(process.cwd(), "tests", "fixtures", "studio-followed", "linear-fields.json"), "utf8")) as Fields;
+  assert.equal(answerOf(linear)!.heldEdge, false);
+  assert.equal(answerStat(linear, print)!.held, null);
+  assert.equal(answerStat(fixture("studio"), print)!.held, null);
+  // a plate read away from its held corners: its answer is past the stand-off, so the mark on the whole model's corner is not its own
+  assert.equal(answerOf(fixture("studio-plate-clamped"))!.heldEdge, false);
 });
 
 test("an earlier failure beside a plate's held corner is never worded as a grip's, and nothing but a grip, a tab line or a held corner is said to grow with the mesh (ADR-0108 amendment 4)", () => {

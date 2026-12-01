@@ -10,7 +10,7 @@ import { readQa } from "../lib/plan-qa";
 import { failureAnswer, failureLines, marginNote } from "../lib/result-failure";
 import { answerWords, readJobAnswer } from "../lib/run-history";
 import { summaryAnswer } from "../lib/result-summary";
-import { answerOf, answerStat, criterionMeasure, percentOf, statHeading } from "../lib/studio-answer";
+import { answerOf, answerStat, criterionMeasure, HELD_EDGE, percentOf, statHeading } from "../lib/studio-answer";
 import { printed } from "../lib/studio-colors";
 import { bannedIn, FOLLOWED_CHECK, FOLLOWED_DOCUMENTS, FOLLOWED_MESH, FOLLOWED_STAGE, followedJob, runDetail, runHeadline, runProblem, runStatus, runSteps, verificationOf } from "../lib/studio-copy";
 import { buildValues, exampleForm, FOLLOWED_KEY, FOLLOWED_LABEL, FOLLOWED_WORDS, followedRow, followsShape, formFromValues, PLATE_TEST, rowErrorsFrom, type StudioForm } from "../lib/studio-form";
@@ -73,7 +73,7 @@ test("a followed answer does not scale: the failure index at the applied load, a
   const holds = answerOf(FOLLOWED)!, fails = answerOf(FAILING)!;
   assert.ok(holds.followed && holds.appliedNow && !holds.earliest.fails && holds.earliest.applied === null && holds.earliest.fraction === null);
   assert.deepEqual(answerStat(FOLLOWED, printed), { fails: false, verdict: "Holds", factor: "7.956", measure: "failure index 0.1257", followed: true, outside: null,
-    facts: "Tsai-Hill, ply 7 · 0°, the whole model, nonlinear geometry" });
+    facts: "Tsai-Hill, ply 7 · 0°, the whole model, nonlinear geometry", held: HELD_EDGE }); // its first failure is beside a clamped edge (ADR-0108 amendment 5)
   assert.equal(answerStat(LINEAR, printed)?.measure.startsWith("R = "), true); // a linear answer keeps its factor
   assert.ok(fails.earliest.fails && fails.earliest.criterion === "max_stress");
   assert.equal(percentOf(fails.earliest.fraction!), "78.4 %");
@@ -95,17 +95,25 @@ test("a followed answer does not scale: the failure index at the applied load, a
   assert.equal(summaryAnswer(LINEAR, "displacement", printed).lines.length, 1);
 });
 
-test("the package's plate clamped on its four edges has no grips and no held corners: no entry of its fields is marked at either or placed by a tab line, and its sentences name neither", () => {
+test("the package's plate clamped on its four edges has no grips and no held corners: no entry of its fields is marked at either or placed by a tab line, its sentences name neither, and an entry on a clamped edge is placed and marked at a held edge", () => {
   // the fixture is the package's answer today: before it was written again it marked the clamped edge "at the edge of a gripped tab" and
-  // placed the linear answer "12 mm from the nearer tab line", which a plate without tab regions has neither of (ADR-0108 amendment 5)
+  // placed the linear answer "12 mm from the nearer tab line", which a plate without tab regions has neither of (ADR-0108 amendment 5);
+  // an element with a node on the clamped outline (25 mm elements: a centroid within 25 mm of an edge) is at a held edge, and only such an element
+  const onEdge = (xy: number[]) => Math.min(xy[0], 200 - xy[0], xy[1], 200 - xy[1]) < 25;
   for (const fields of [FOLLOWED, LINEAR, FAILING]) {
     const s = fields.summary;
     for (const [criterion, entry] of Object.entries(s.fpf)) {
-      assert.deepEqual([entry.place, entry.touches_grip, entry.near_tab ?? false, entry.near_corner], ["in the coupon", false, false, false], criterion);
+      const held = onEdge(entry.xy);
+      assert.deepEqual([entry.place, entry.touches_grip, entry.near_tab ?? false, entry.near_corner, entry.touches_held], [held ? "at a held edge" : "in the coupon", false, false, false, held], criterion);
     }
     assert.ok(s.held_corners === null && s.earliest_away === null && Object.keys(s.fpf_away ?? { missing: 1 }).length === 0);
-    for (const peak of s.ply_peaks ?? []) assert.deepEqual([peak.S11.touches_grip, peak.S22.touches_grip, peak.S12.touches_grip], [false, false, false], `ply ${peak.ply}`);
+    for (const peak of s.ply_peaks ?? []) {
+      assert.deepEqual([peak.S11.touches_grip, peak.S22.touches_grip, peak.S12.touches_grip], [false, false, false], `ply ${peak.ply}`);
+      assert.deepEqual([peak.S11.touches_held, peak.S22.touches_held, peak.S12.touches_held], [onEdge(peak.S11.xy), onEdge(peak.S22.xy), onEdge(peak.S12.xy)], `ply ${peak.ply}`);
+    }
   }
+  // the followed and the failing plate fail first beside a clamped edge, the linear one at its middle
+  assert.deepEqual([FOLLOWED, LINEAR, FAILING].map((f) => f.summary.fpf[f.summary.earliest!].touches_held), [true, false, true]);
   assert.ok(FOLLOWED.summary.ply_peaks?.length && FAILING.summary.ply_peaks?.length);
   for (const name of ["explanation", "linear-explanation"]) {
     const said = fixture(name) as { sentences: string[]; facts: Record<string, unknown> };

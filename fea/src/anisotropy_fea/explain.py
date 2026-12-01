@@ -108,6 +108,8 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
         facts[f"{criterion}_place"] = f["place"]
         facts[f"{criterion}_tied"] = [int(p) for p in f["tied_plies"] if int(p) != int(f["ply"])]
         facts[f"{criterion}_touches_grip"] = bool(f["touches_grip"])
+        if "touches_held" in f:  # a plate without grips, read over the whole model (ADR-0108 amendment 5)
+            facts[f"{criterion}_touches_held"] = bool(f["touches_held"])
         facts[f"{criterion}_fails"] = bool(f.get("fails", float(f["factor"]) <= 1.0))
         at = f.get("at_failure")
         if at:
@@ -249,6 +251,9 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
                     f"{where}, by {mode}, at {number(factor)} times {loads} ({at}failure index {number(facts[f'{criterion}_index'])}).")
         if facts[f"{criterion}_touches_grip"]:
             text += " That element touches a gripped tab, where the stress is not expected to settle as the mesh is refined: read it as first damage at the grip."
+        if facts.get(f"{criterion}_touches_held"):  # finite and read low at the middle of a clamped edge, unbounded where one meets a free edge
+            text += (" That element touches a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size "
+                     "before relying on it.")
         out.append(text)
     if len(ordered) > 1:
         out.append(f"The earliest of the criteria is {CRITERION.get(ordered[0], ordered[0])}.")

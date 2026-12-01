@@ -17,6 +17,12 @@ export function outsideWhere(o: OutsideEarlier, basisWords: string): { where: st
   if (o.near_tab) return { where: "Beside a tab line", singular: true };
   return { where: `Outside ${basisWords}`, singular: false };
 }
+/** Why a plate's answer read over the whole model at a held edge is not a settled number, and what to do (ADR-0108 amendment 5): its element
+ * reads the stress half an element in from where the support sets it. At the middle of a clamped edge under pressure the value is finite and
+ * read low on a coarse mesh (the review's 200 mm square clamped all round: a Tsai-Hill factor of 3.87, 3.26, 2.98 and 2.84 on 12.5, 6.25, 3.125
+ * and 1.5625 mm elements); where a clamped edge meets a free one it has no finite value. The words are true of both: it changes, not how. */
+export const HELD_EDGE_WORDS = "the stress changes as the mesh is refined: solve again with a smaller element size before relying on it";
+export const HELD_EDGE = `The first failure is at a held edge, where ${HELD_EDGE_WORDS}.`;
 /** The engine's governing modes in short words, as the explanation says them (fea/src/anisotropy_fea/explain.py MODE_WORDS). */
 export const MODE_SHORT: Record<string, string> = {
   "longitudinal tension": "tension along the fibres", "longitudinal compression": "compression along the fibres",
@@ -37,6 +43,9 @@ export type Answer = {
   /** The earlier failure outside the basis, with its failure index as the whole model's table holds it (`summary.fpf`), which a result with
    * nonlinear geometry is worded by; null where that table has none. */
   outside: (OutsideEarlier & { name: string; index: number | null }) | null;
+  /** A plate without grips answered over the whole model in an element with a held node (the package's `touches_held`, ADR-0108 amendment 5):
+   * said at a held edge (`HELD_EDGE`), never a grip's. False for an answer read in a gauge section or away from a plate's held corners. */
+  heldEdge: boolean;
   control: string; appliedUnit: string; forceUnit: string; reactionSet: string; everyLoad: boolean;
   /** The loading as it is applied, beside the loading at first-ply failure: the applied quantity and the reaction with it, as the package
    * wrote them. Null where several loads are scaled together, since no one number is "the applied load" then. */
@@ -70,6 +79,7 @@ export function answerOf(fields: Fields): Answer | null {
     index: s.fpf[verdict.outside_earlier.criterion]?.index ?? null } : null;
   return {
     basis: verdict.basis, basisWords: BASIS_WORDS[verdict.basis], rows, earliest, outside, control: s.applied.control,
+    heldEdge: verdict.basis === "whole" && Boolean(table[verdict.earliest]?.touches_held),
     appliedUnit: first?.unit ?? s.applied.unit, forceUnit: first?.reaction_unit ?? fields.labels.force ?? "", reactionSet: s.reaction.set,
     everyLoad: Boolean(first?.every_load),
     appliedNow: first?.every_load && !s.followed ? null : { applied: s.applied.value, reaction: s.reaction.value },
@@ -80,6 +90,8 @@ export function answerOf(fields: Fields): Answer | null {
 /** The first-ply stat of the chat's Results card: the answer the page and the list of past analyses lead with (ADR-0085), read where the
  * package read it, and the earlier failure outside it in one short line. Null for a result without the package's answer. */
 export type AnswerStat = { fails: boolean; verdict: "Holds" | "Fails"; factor: string; facts: string; outside: string | null;
+  /** `HELD_EDGE` for an answer at a plate's held edge (`Answer.heldEdge`), null otherwise. */
+  held: string | null;
   /** The number beside the verdict: "R = 1.033", or with nonlinear geometry "failure index 0.2143", since R is no multiple of the load then. */
   measure: string; followed: boolean };
 
@@ -95,6 +107,7 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
     fails: e.fails, verdict: e.fails ? "Fails" : "Holds", factor: print(e.factor),
     facts: `${e.name}, ply ${e.ply} · ${e.angle}°, ${a.basisWords}${a.followed ? ", nonlinear geometry" : ""}`,
     measure: a.followed ? `failure index ${print(e.index)}` : `R = ${print(e.factor)}`, followed: a.followed,
+    held: a.heldEdge ? HELD_EDGE : null,
     outside: o && at ? `${at.where} ${a.followed && o.index !== null ? `failure index ${print(o.index)}` : `R = ${print(o.factor)}`}${at.singular ? ", reported apart: stress there grows with a finer mesh." : ", reported apart."}` : null,
   };
 }
