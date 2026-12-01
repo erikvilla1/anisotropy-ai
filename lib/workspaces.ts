@@ -1,7 +1,8 @@
 /** The workspace's sections (ADR-0124): FEA, CAD and Laminate, in that order, each a tile on `/workspace` and a page of its own on the
  * shared shell. FEA opens blank and the chat or a pick sets it up for one kind of work, a coupon test today (`FEA_KINDS`). Each title is
  * the section's one name, written the same on its tile, its header, its project rows and its assistant (audit fea-screens-10). CAD is
- * a section again on the founder's word (ADR-0124, reversing decision D5 of ADR-0091 amendment 2); it is being built. */
+ * a section again on the founder's word (ADR-0124, reversing decision D5 of ADR-0091 amendment 2), and makes a coupon or a plate from a
+ * template since ADR-0149. */
 
 export type WorkspaceId = "fea" | "cad" | "laminate";
 
@@ -21,7 +22,8 @@ export const WORKSPACE_ROOT = "/workspace";
 export const WORKSPACES: readonly Workspace[] = [
   { id: "fea", title: "FEA", eyebrow: "FINITE ELEMENTS", detail: "Set up, solve and read a model ply by ply. Starts blank: say what you want to analyse.",
     href: `${WORKSPACE_ROOT}/fea` },
-  { id: "cad", title: "CAD", eyebrow: "GEOMETRY", detail: "Shapes and dimensions for a model. Being built.", href: `${WORKSPACE_ROOT}/cad`, planned: true },
+  { id: "cad", title: "CAD", eyebrow: "GEOMETRY", detail: "Make the part from a template and change its sizes by hand or by asking, then analyse it in FEA.",
+    href: `${WORKSPACE_ROOT}/cad` },
   { id: "laminate", title: "Laminate", eyebrow: "LAMINATE", detail: "ABD matrices, strains, ply stresses and first-ply failure for a laminate under loads.",
     href: `${WORKSPACE_ROOT}/laminate` },
 ];

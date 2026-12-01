@@ -15,6 +15,7 @@ const EDGE_COLOR = "#909090";
 const BOX_COLOR = "#a0a0a0";
 const TAB_COLOR = "#b9a77a"; // a glass/epoxy tab's colour; a drawing, not a result
 const GAUGE_COLOR = "#dedede"; // the neutral grey of #d9e2d3's lightness (ADR-0078)
+const GHOST_COLOR = "#8f949b"; // the part as it is, dashed under a change shown over it (ADR-0149)
 const LIFT = 1e-3;
 
 type P = [number, number, number];
@@ -66,14 +67,35 @@ function DogboneSlab({ outline, thickness }: { outline: [number, number][]; thic
   );
 }
 
+/** The part as it is, under a change shown over it (ADR-0149): its outline, its tab lines and its hole, dashed, centred on the part as
+ * changed (a coupon grows at both ends, as its centre stays where the grips centre it), so where each edge was is seen beside where it
+ * goes. */
+function Ghost({ ghost, z, at }: { ghost: Sketch; z: number; at: [number, number] }) {
+  const { width: w, length: l } = ghost;
+  const dash = { dashed: true, dashSize: Math.max(w, l) / 80, gapSize: Math.max(w, l) / 120, color: GHOST_COLOR, lineWidth: 1.5 } as const;
+  const outline: P[] = ghost.dogbone ? [...ghost.dogbone.outline, ghost.dogbone.outline[0]].map(([x, y]) => [x, y, z] as P) : frame(0, 0, w, l, z);
+  return (
+    <group name="ghost" position={[at[0], at[1], 0]}>
+      <Line points={outline} {...dash} />
+      {ghost.tabs !== null ? <><Line points={[[0, ghost.tabs, z], [w, ghost.tabs, z]]} {...dash} /><Line points={[[0, l - ghost.tabs, z], [w, l - ghost.tabs, z]]} {...dash} /></> : null}
+      {ghost.hole !== null ? <Line points={circle(w / 2, l / 2, ghost.hole / 2, z)} {...dash} /> : null}
+    </group>
+  );
+}
+
 /** The typed rows as a sketch (ADR-0062): a slab the size of the coupon or its dog-bone outline (ADR-0075), its tab bands, its hole, the
- * support and nose lines of a bending coupon and a plate's drawn boxes. Not meshed: the package's preview replaces it after the check. */
-export function SketchCanvas({ sketch }: { sketch: Sketch }) {
+ * support and nose lines of a bending coupon and a plate's drawn boxes. Not meshed: the package's preview replaces it after the check.
+ * On the CAD page a change shown over the part draws the part as changed, with the part as it is dashed (`ghost`, ADR-0149). */
+export function SketchCanvas({ sketch, ghost = null }: { sketch: Sketch; ghost?: Sketch | null }) {
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const canvas = useCanvasSlots(); // in the canvas shell the sketch is framed in the part of the window left clear, as the model is (ADR-0134 amendment 1)
   useEffect(() => { setWebgl(webglAvailable()); }, []);
   const { width: w, length: l, thickness: t } = sketch;
-  const size = Math.max(w, l, 1);
+  const size = Math.max(w, l, ghost?.width ?? 0, ghost?.length ?? 0, 1);
+  // the part as it is, centred on the part as changed; the camera frames both
+  const ghostAt: [number, number] = ghost ? [(w - ghost.width) / 2, (l - ghost.length) / 2] : [0, 0];
+  const x0 = Math.min(0, ghostAt[0]), y0 = Math.min(0, ghostAt[1]);
+  const x1 = Math.max(w, ghostAt[0] + (ghost?.width ?? 0)), y1 = Math.max(l, ghostAt[1] + (ghost?.length ?? 0));
   const top = t / 2 + LIFT * size;
   const centre = [w / 2, l / 2] as const;
   const across = sketch.dogbone?.narrowWidth ?? w; // the knife edges sit within the narrow section of a dog-bone
@@ -120,8 +142,9 @@ export function SketchCanvas({ sketch }: { sketch: Sketch }) {
           </group>
         ))}
         {sketch.boxes.map((box, i) => <Line key={`b${i}`} points={frame(box.x0, box.y0, box.x1, box.y1, top)} color={BOX_COLOR} lineWidth={2} />)}
+        {ghost ? <Ghost ghost={ghost} z={top + LIFT * size} at={ghostAt} /> : null}
         <OrbitControls makeDefault target={[centre[0], centre[1], 0]} enableDamping={false} />
-        {canvas ? <FitCamera at={`${w}x${l}x${t}`} view="home" min={[0, 0, -below]} max={[w, l, above]} free={canvas.free} /> : null}
+        {canvas ? <FitCamera at={`${x0}:${x1}x${y0}:${y1}x${t}`} view="home" min={[x0, y0, -below]} max={[x1, y1, above]} free={canvas.free} /> : null}
       </Canvas>
     </div>
       <p className="studio-scene-key">
@@ -131,6 +154,7 @@ export function SketchCanvas({ sketch }: { sketch: Sketch }) {
         {sketch.boxes.length ? <span><span className="studio-key-swatch" style={{ borderColor: BOX_COLOR }} aria-hidden="true" /> the drawn boxes</span> : null}
         {sketch.tabThickness !== null ? <span><span className="studio-key-swatch" style={{ borderColor: TAB_COLOR }} aria-hidden="true" /> the bonded tabs</span> : null}
         {sketch.strain !== null ? <span><span className="studio-key-swatch" style={{ borderColor: GAUGE_COLOR }} aria-hidden="true" /> the {sketch.strain.device}&apos;s knife edges</span> : null}
+        {ghost ? <span data-testid="sketch-ghost-key"><span className="studio-key-swatch" style={{ borderColor: GHOST_COLOR, borderStyle: "dashed" }} aria-hidden="true" /> the part as it is now</span> : null}
       </p>
     </div>
   );

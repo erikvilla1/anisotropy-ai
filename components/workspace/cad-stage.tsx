@@ -1,0 +1,124 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { ArrowRight, Check, X } from "lucide-react";
+import { applicable, classChanges, classWords, drawable, judgedWords, shownSize, sketchForm, type ShapeMap } from "@/lib/cad-shape";
+import { sketchOf, type Sketch } from "@/lib/studio-sketch";
+import { workspace } from "@/lib/workspaces";
+import { useProject } from "@/components/studio/project-context";
+import { SketchScene } from "@/components/studio/sketch";
+import { Slot, useCanvasSlots } from "./canvas-slots";
+import { useCad } from "./cad-context";
+import { TemplatePick } from "./cad-rail";
+
+/** The part as a sketch for the drawing: its rows with the chosen sizes filled in; null while it has no length and width. */
+function partSketch(form: Parameters<typeof sketchForm>[0], plate: Parameters<typeof sketchOf>[1], shape: ShapeMap | null): Sketch | null {
+  if (!drawable(shape)) return null;
+  return sketchOf(sketchForm(form, shape), shape?.template === "plate" ? plate : null);
+}
+
+/** The part in words, under it: its outline and features, and which sizes the standard chose. */
+function partWords(shape: ShapeMap): string {
+  const size = (key: string) => { const s = shape.sizes.find((x) => x.key === key); return s ? shownSize(s) : null; };
+  const length = size("length"), width = size("width"), unit = shape.units.length;
+  const parts = [`${width?.text ?? "?"} × ${length?.text ?? "?"} ${unit}`];
+  const tab = size("tab_length");
+  if (tab && Number(tab.text) > 0) parts.push(`${tab.text} ${unit} ${shape.template === "plate" ? "tabs" : "held by each grip"}`);
+  for (const f of shape.features) if (f.on && f.id !== "tabs") parts.push(f.id === "hole" ? `a ${size("hole_diameter")?.text ?? "?"} ${unit} hole` : "a dog-bone outline");
+  const bonded = shape.features.find((f) => f.id === "tabs" && f.on && shape.template === "coupon");
+  if (bonded) parts.push(`bonded tabs ${size("tab_thickness")?.text ?? "?"} ${unit} thick at ${size("tab_bevel")?.text ?? "?"}°`);
+  const chosen = shape.sizes.some((s) => shownSize(s)?.chosen);
+  return `${parts.join(", ")}.${chosen ? " Sizes in grey were chosen by the standard." : ""}`;
+}
+
+/** The centre of the CAD page (ADR-0149): the templates while no part is started, the part in 3D once it has a length and a width, and a
+ * change shown over it with the part as it is dashed; the change's card, with Apply, under it. */
+export function CadStage() {
+  const { project, form, plate } = useProject();
+  const { shape, preview, problem, reading, stage, busy } = useCad();
+  const canvas = useCanvasSlots();
+  if (project.analysis === "none") {
+    return (
+      <div className="cad-start" data-testid="cad-stage">
+        <h2>What part are you making?</h2>
+        <p className="studio-muted">Pick a template. You change its sizes here, by hand or by asking, then analyse it in FEA.</p>
+        <TemplatePick big />
+      </div>
+    );
+  }
+  const now = partSketch(form, plate, shape);
+  const after = preview ? partSketch(preview.content.form, preview.content.plate, preview.shape) : null;
+  const shown = after ?? now;
+  return (
+    <section className="studio-output" data-testid="cad-stage">
+      {shown ? (
+        <div className="studio-panel" data-testid="cad-part" data-preview={after ? "shown" : "none"}>
+          {canvas ? null : <h3>The part</h3>}
+          <SketchScene sketch={shown} ghost={after ? now : null} />
+          <Slot name="view">
+            <div className="cv-model-words" data-testid="cad-part-card">
+              <h3>The part <span className="studio-badge">{shape?.template === "plate" ? "flat plate" : "coupon"}</span></h3>
+              {shape ? <p className="studio-muted" data-testid="cad-part-words">{partWords(after && preview ? preview.shape : shape)}</p> : null}
+              {after ? <p className="studio-hint">Dashed: the part as it is now.</p> : null}
+            </div>
+          </Slot>
+        </div>
+      ) : (
+        <div className="studio-empty" data-testid="cad-empty">
+          <h3>{reading && !shape ? "Reading the part…" : "No length and width yet"}</h3>
+          {problem ? <p className="studio-alert" role="alert">{problem}</p> : null}
+          {shape && !reading ? <p>Type them under Sizes, or tell the assistant, e.g. “length 250 mm, width 25 mm”.</p> : null}
+          {shape?.standard?.classes.length ? (
+            <div className="chat-chips" data-testid="cad-empty-classes">
+              {shape.standard.classes.map((c) => (
+                <button key={c.name} type="button" disabled={busy} onClick={() => void stage(classChanges(c.sizes), "you")}>
+                  {c.name}: {classWords(c.sizes, shape.units.length)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      )}
+      <Slot name="answer"><ChangeCard /></Slot>
+    </section>
+  );
+}
+
+/** The change shown over the part (ADR-0149): one line per size it moves, as the API worked it out, what the check says of the part as
+ * changed, and Apply, which keeps it as a version; or what the last Apply did. */
+export function ChangeCard() {
+  const { preview, pending, apply, discard, busy, note, setNote } = useCad();
+  if (!preview || !pending.length) {
+    return note ? <p className={note.tone === "problem" ? "studio-alert" : "ws-step-done"} role={note.tone === "problem" ? "alert" : "status"}
+      data-testid={note.tone === "problem" ? "cad-problem" : "cad-done"}>{note.words}</p> : null;
+  }
+  const ok = applicable(preview);
+  return (
+    <div className="ws-step-card cad-change" data-state={ok ? "read" : "refused"} data-testid="cad-change">
+      <p className="ws-step-name"><strong>{pending.length === 1 ? "A change" : `${pending.length} changes`}, shown over the part</strong></p>
+      <ul className="ws-tree-lines" data-testid="cad-change-lines">{preview.done.map((line) => <li key={line}>{line}</li>)}</ul>
+      <p data-testid="cad-change-judged" data-state={preview.judged.state}>{judgedWords(preview.judged)}</p>
+      {ok ? <p className="chat-note">Nothing changes until you apply it.</p> : null}
+      <div className="chat-chips">
+        <button type="button" data-testid="cad-apply" disabled={!ok || busy} onClick={() => { setNote(null); void apply(); }}><Check size={14} aria-hidden="true" /> {busy ? "Applying…" : "Apply"}</button>
+        <button type="button" data-testid="cad-discard" disabled={busy} onClick={() => { discard(); setNote({ tone: "done", words: "Put away; nothing changed." }); }}><X size={14} aria-hidden="true" /> Discard</button>
+      </div>
+    </div>
+  );
+}
+
+/** What the part is at, under its name in the card: the check's word on it, and the way to FEA, where the same project is analysed. */
+export function CadStatus() {
+  const router = useRouter();
+  const { project } = useProject();
+  const { shape, problem } = useCad();
+  if (project.analysis === "none") return <p className="cv-status" data-testid="cad-status" data-state="blank">Pick a template to start a part.</p>;
+  return (
+    <>
+      <p className="cv-status" data-testid="cad-status" data-state={shape?.judged?.state ?? "reading"}>{problem ?? judgedWords(shape?.judged ?? null)}</p>
+      <button type="button" className="studio-text-button" data-testid="cad-open-fea" onClick={() => router.push(workspace("fea").href)}>
+        Analyse it in FEA <ArrowRight size={13} aria-hidden="true" />
+      </button>
+    </>
+  );
+}

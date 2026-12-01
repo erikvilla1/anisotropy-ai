@@ -360,3 +360,44 @@
 .wing-fe .wing-cases tr { cursor: default; }
 .wing-fe .wing-cases td { white-space: normal; } /* a pair breaks after its dot, so the root column fits the centre */
 .wing-fe .wing-cases td:first-child { min-width: 16ch; }
+/* The CAD page (ADR-0149): the templates while no part is started, then the part's sizes and features in the tree, a size a change shown
+   would move marked with where it goes, and the change's card with Apply under the part. */
+.cad-start { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 420px; padding: 24px; text-align: center; color: var(--muted); }
+.cad-start h2 { margin: 0; font-size: 20px; font-weight: 600; color: var(--text); }
+.cad-start p { margin: 0; max-width: 46ch; font-size: 14px; }
+.cv-stage .cad-start { position: absolute; inset: var(--free-t, 64px) var(--free-r, 440px) var(--free-b, 220px) var(--free-l, 96px); min-height: 0; }
+.cad-templates { display: grid; gap: 6px; margin: 6px 0 0; }
+.cad-templates-big { grid-template-columns: repeat(auto-fit, minmax(200px, 260px)); justify-content: center; gap: 12px; margin-top: 8px; }
+.cad-template { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cad-template strong { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.cad-template span { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.cad-template:hover { border-color: var(--muted); background: rgba(255, 255, 255, 0.03); }
+.cad-template:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.5); outline-offset: 2px; }
+.cad-templates-big .cad-template { padding: 16px 18px; }
+.cad-sizes { display: grid; gap: 6px; margin: 2px 0 8px; }
+.cad-size { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 8.5em) minmax(0, 5.5em); align-items: center; gap: 2px 8px; font-size: 12.5px; }
+.cad-size > label { color: var(--muted); overflow-wrap: anywhere; }
+.cad-size-input { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cad-size-input input { width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid #34363b; border-radius: 7px; background: #121316; color: var(--text); font-size: 12.5px;
+  font-variant-numeric: tabular-nums; color-scheme: dark; }
+.cad-size-input input::placeholder { color: #8a8d94; }
+.cad-size-input input:focus-visible { outline: none; border-color: #8a8d94; }
+.cad-size-input input[aria-invalid=true] { border-color: #ecad98; }
+.cad-unit { flex: none; min-width: 2.2ch; font-size: 12px; color: var(--muted); }
+.cad-size-next { font-size: 12px; font-weight: 600; color: var(--cv-load, #ffa13d); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cad-size-chosen { font-size: 11px; color: var(--muted); }
+.cad-size[data-moves=true] > label { color: var(--text); }
+.cad-size .studio-field-error { grid-column: 1 / -1; }
+.cad-standard { margin: 4px 0 0; }
+.cad-standard .chat-chips { margin: 0; }
+.cad-standard .chat-chips button { font-size: 11.5px; padding: 5px 10px; }
+.cad-feature { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+.cad-feature:first-child { border-top: 0; padding-top: 2px; }
+.cad-feature-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
+.cad-feature-head strong { font-weight: 500; }
+.cad-feature-head .studio-text-button { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.cad-feature .cad-sizes { margin: 4px 0 0; }
+.cad-change { max-width: 100%; }
+.cad-change .ws-tree-lines { margin: 0; }
+.chat-lines { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
+.chat-lines li + li { margin-top: 2px; }

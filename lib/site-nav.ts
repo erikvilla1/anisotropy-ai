@@ -51,7 +51,7 @@ const APP_PAGES: readonly string[] = [WORKSPACE_ROOT, ...WORKSPACES.map((w) => w
 
 /** The pages in layout D (ADR-0134 amendment 1): the FEA section, the wing's page and the repair's page. They have no header: the model
  * takes the whole window, under a floating logo that leads back to the projects. The repair's report is a page for paper and keeps it. */
-const CANVAS_PAGES: readonly string[] = [`${WORKSPACE_ROOT}/fea`, WING_HREF, REPAIR_HREF];
+const CANVAS_PAGES: readonly string[] = [`${WORKSPACE_ROOT}/fea`, `${WORKSPACE_ROOT}/cad`, WING_HREF, REPAIR_HREF]; // CAD in layout D since ADR-0149
 
 /** True on a page in layout D, which draws no header (ADR-0134 amendment 1). */
 export function isCanvasPath(pathname: string): boolean {
