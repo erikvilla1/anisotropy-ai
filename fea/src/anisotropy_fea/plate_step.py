@@ -20,21 +20,25 @@ What is accepted (`read_plate_step`):
   through the thickness between them;
 - a rectangular outline: four corners, square within `SIZE_TOLERANCE_MM`, each side one or more straight edges in line;
 - no hole, or one round hole from face to face whose centre is within `CENTRE_TOLERANCE_MM` of the panel's;
-- placed anywhere and turned any way in space: along the file's axes, only when its hole runs along z or along its smallest side, or else
+- placed anywhere and turned any way in space: along the file's axes, when a round hole runs through it, along whichever side, or else
   its side along z is its smallest or one side is at most `THIN` of each other side; turned off them, only when its thickness is at most
   `THIN` of each side.
 
 Which side is the thickness (`_through`): a plate's width runs along x, its length along y and its thickness along z, in the workspace and
-in the file it writes. A hole runs from face to face, so a solid whose round faces all run one way has its thickness that way: along
-the axes, when that way is z or the solid's smallest side. Else a solid whose faces are square to x, y and z has its thickness along z
-when its span along z is its smallest; else, when its span along x or y is at most `THIN` of each other span, it is a panel standing on
-its edge or its end in the file (as a CAD program with y up draws a flat panel), whose thickness is that span; else it is refused with its
-three spans: the file does not show which is the thickness. So every plate the product writes with a hole reads back as itself; one with
-no hole reads back when it is no thicker than it is wide and long, and is refused when it is thicker, unless its width or its length is
-at most a third of each other side: it then lies in its file as a panel on that edge would, and is read as one, that side and the
-thickness swapped, which the preview shows by stating the file's thickness beside the layup's. A solid turned any other way has no axis
-to go by: the flat face across its round faces, or else its largest, is one of its two faces, and it is refused unless it is clearly
-thinner than it is wide. Thirds and ties are compared within `SIZE_TOLERANCE_MM`.
+in the file it writes. A round hole through the solid (`_bored`: a round face where the two flat faces across it each open in a loop of
+round edges) runs from face to face, so its way is the thickness, whichever side that is along the axes, and the flat face across it
+when the solid is turned; holes through it two ways are refused. A round face that is no such hole (a fillet, a notch, a hole that does
+not go through, or one that slants through and opens in ellipses) tells nothing. With no hole to go by, a solid whose faces are square to
+x, y and z has its thickness along z when its span along z is its smallest; else, when its span along x or y is at most `THIN` of each
+other span, it is a panel standing on its edge or its end in the file (as a CAD program with y up draws a flat panel), whose thickness is
+that span; else it is refused with its three spans: the file does not show which is the thickness. So every plate the product writes
+with a hole reads back as itself, as does the same plate saved with y up or x up; one with no hole reads back when it is no thicker
+than it is wide and long, and is refused when it is thicker, unless its width or its length is at most a third of each other side: it
+then lies in its file as a panel on that edge would, and is read as one, that side and the thickness swapped, which the preview shows
+by stating the file's thickness beside the layup's. A solid turned any other way with no hole has no axis to go by: its largest flat
+face is one of its two faces, and it is refused unless it is clearly thinner than it is wide. A round face that does not run straight
+through the thickness is refused as that when a hole showed the thickness, and against "the side taken for its thickness", with its
+size, when the proportions or the largest face gave it. Thirds and ties are compared within `SIZE_TOLERANCE_MM`.
 
 Which side is the length (`AXES`, `LONGER`): a panel that lies as the workspace draws a plate (its thickness along z, its sides along x
 and y) keeps it: the side along y is the length, whichever is longer. A panel turned any other way, or standing on its edge, has no such
@@ -42,11 +46,15 @@ axis to go by, and its longer side is the length.
 
 Sizes are stated to `SIZE_TOLERANCE_MM`, a nanometre: the last digits a kernel's arithmetic leaves are not a size anyone drew. A file
 whose numbers are written with too few digits fails those checks by a little. By less than `COARSE_MM` it is refused as too coarse to
-read, not as a shape it does not have. By more, but no more than the rounding of numbers written as finely as the file's can make
-(`Written`: the finest place its points' and its directions' numbers are written to, the hole's own among them, in millimetres by the
-unit it states, carried across the panel), nothing in the file tells the rounding from the shape, and the refusal names both: a hole
-off the centre by no more than `Written.centre_mm` past the centre's tolerance is either off the centre or put there by the rounding.
-Further out, it is the shape. A refusal (`PlateStepRefused`) states its sizes in the unit system of the plate that asked and never a path, a
+read, not as a shape it does not have. By more, but no more than the rounding of numbers written as finely as the file's can make in
+that check, nothing in the file tells the rounding from the shape, and the refusal names both. How finely (`_finest`): the place its
+points are written to, the hole's own among them, in millimetres by the unit it states, and its directions' place, a direction's 0 or 1
+being an axis's and exact; numbers written with an exponent by the place of the largest at the most digits any shows, their zeros
+saying nothing. How far, check by check (`Written`): a check of places (the outline's sides and corners, the hole's size and centre)
+by the rounding of points alone; a check of a direction (a face that slopes, a hole that leans) by the rounding of directions over that
+check's own lever; a check of places against the two faces (a corner off them, a face at a third height, the hole's wall, the volume)
+by both, the faces' directions carried across the panel. A hole off the centre by no more than `Written.centre_mm` past the centre's
+tolerance is either off the centre or put there by the rounding. Further out, it is the shape. A refusal (`PlateStepRefused`) states its sizes in the unit system of the plate that asked and never a path, a
 module or the kernel's own message.
 """
 
@@ -278,25 +286,45 @@ def _span(plain: bytes) -> float | None:
     return float(np.sqrt(((at[:, None, :] - at[None, :, :]) ** 2).sum(axis=2).max()))
 
 
-_WRITTEN = re.compile(rb"[-+]?\d*\.(\d*)(?:[Ee]([-+]?\d{1,4}))?")  # a real as written: the digits after its point, and its exponent
+_WRITTEN = re.compile(rb"[-+]?(\d*)\.(\d*)(?:[Ee]([-+]?\d{1,4}))?")  # a real as written: its digits before and after its point, its exponent
 _DIRECTION = re.compile(rb"=\s*DIRECTION\s*\(\s*(?:'')*\s*,\s*\(([^()]*)\)\s*\)")
+TWICE_ROOT_3 = 2 * math.sqrt(3)  # a point or a direction out by half a place in each of three numbers, for each of two compared, twice over
 
 
 @dataclass(frozen=True)
 class Written:
     """How finely a file's numbers are written (`_written`): the place of the last digit of its points' coordinates, in millimetres (the
-    corners', the hole's centre and every other point's), and of its directions' components. Each is the finest place any of their
-    numbers is written to, since a whole number (`250.`) says nothing of how many digits its file keeps, and 0 where none has a digit
-    after its point: nothing then shows them rounded."""
+    corners', the hole's centre and every other point's), and of its directions' components (`_finest`). 0 where nothing shows them
+    rounded.
+
+    Each check has its own band, by what its numbers are (the fourth review: the rounding of the directions carried across the panel was
+    laid on checks no direction moves). A check of places, an outline's sides and corners or a hole's size and centre, is out by the
+    rounding of points alone, however large the panel (`points`). A check of a direction, a face that slopes or a hole that leans, is out
+    by the rounding of directions carried over that check's own lever (`turns`). A check of places against the two faces, a corner off
+    them, a face at a third height, a hole's wall or the volume, which go by the thickness between the faces, is out by both, the faces'
+    directions carried across the panel (`faces`). Each gives how far, in millimetres, and the words that name it."""
 
     point_mm: float = 0.0
     direction: float = 0.0
 
-    def out(self, reach_mm: float) -> float:
-        """How far the rounding of the file's numbers can put a check out over a panel `reach_mm` across, in millimetres: a point out by
-        half a place in each coordinate and a direction by half a place in each component, carried over the reach, for each of the two
-        things a check compares, and twice over, since a check may compare two such differences (two opposite sides)."""
-        return 2 * math.sqrt(3) * (self.point_mm + self.direction * reach_mm)
+    def points(self, say: Callable[[float], str]) -> tuple[float, str]:
+        """How far the rounding of points can put a check of places out: a point out by half a place in each coordinate, for each of the
+        two things a check compares, and twice over, since a check may compare two such differences (two opposite sides)."""
+        return TWICE_ROOT_3 * self.point_mm, f"the rounding of numbers written to {say(self.point_mm)}"
+
+    def turns(self, lever_mm: float, lever: str) -> tuple[float, str]:
+        """How far the rounding of directions can put a check of a direction out over its lever, `lever_mm` (in words, `lever`): each of
+        the two directions compared out by half a place in each component, twice over."""
+        return TWICE_ROOT_3 * self.direction * lever_mm, f"the rounding of directions written to {_place(self.direction)} over {lever}"
+
+    def faces(self, say: Callable[[float], str], reach_mm: float) -> tuple[float, str]:
+        """How far the rounding can put a check of places against the faces out: the points', and the faces' directions carried across
+        the panel, `reach_mm` corner to corner. A file whose directions are all axes (`_finest`) has the points' alone."""
+        out, words = self.points(say)
+        if not self.direction:
+            return out, words
+        return (out + TWICE_ROOT_3 * self.direction * reach_mm,
+                f"{words} and of directions written to {_place(self.direction)} over the panel's {say(reach_mm)} corner to corner")
 
     @property
     def centre_mm(self) -> float:
@@ -305,16 +333,39 @@ class Written:
         return math.sqrt(3) * self.point_mm
 
 
-def _finest(lists: list[bytes]) -> float:
-    """The finest place any number of these comma-separated lists is written to, past the units, in their unit; 0 if none is."""
-    places = []
+def _place(place: float) -> str:
+    """A direction's place in plain digits: 0.0001."""
+    return f"{place:.{max(0, round(-math.log10(place)))}f}" if place > 0 else "0"
+
+
+def _finest(lists: list[bytes], axis: bool = False) -> float:
+    """How finely the numbers of these comma-separated lists are written, in their unit: the place of the last digit their rounding
+    leaves, 0 if nothing shows one. A number written without an exponent is written to a place, the same for all of a file's numbers,
+    and a whole number (`250.`) says nothing of how many digits its file keeps: the finest place any of them shows. A number written
+    with an exponent (2.5007E+02) is written to so many significant digits, so its place grows with its size: the most digits any of them
+    shows, at the place of the largest of them; a zero (0.0000E+00) says nothing, since it is written with all its digits whatever its
+    file keeps (the fourth review: such zeros were taken as written finest). With `axis`, the lists are directions, and a component of 0
+    or 1 (0.000, -1.000) is an axis's, exact, and says nothing either. A file that writes both ways has the coarser of the two."""
+    places: list[int] = []
+    digits, largest = 0, 0.0
     for inside in lists:
         for value in inside.split(b","):
             written = _WRITTEN.fullmatch(value.strip())
-            if written is not None and len(written.group(1)) - int(written.group(2) or 0) > 0:
-                places.append(len(written.group(1)) - int(written.group(2) or 0))
-    # held under 1e-300, so no text makes the power underflow
-    return 10.0 ** -min(max(places), 300) if places else 0.0
+            if written is None:
+                continue
+            number = abs(float(written.group(0)))
+            if axis and number in (0.0, 1.0):
+                continue
+            if written.group(3) is None:
+                if written.group(2):
+                    places.append(len(written.group(2)))
+            elif number > 0.0:
+                digits = max(digits, len((written.group(1) + written.group(2)).lstrip(b"0")))
+                largest = max(largest, number)
+    # held under 1e-300, so no text makes the power underflow; the largest number is under `LARGEST_NUMBER` (`_refuse_numbers`)
+    plain = 10.0 ** -min(max(places), 300) if places else 0.0
+    exponent = 10.0 ** max(math.floor(math.log10(largest)) - (digits - 1), -300) if largest > 0.0 and digits else 0.0
+    return max(plain, exponent)
 
 
 def _written(plain: bytes, factor: float) -> Written:
@@ -324,7 +375,7 @@ def _written(plain: bytes, factor: float) -> Written:
         return [inside for inside in lists if inside.count(b",") == 2]
 
     return Written(point_mm=_finest(spatial([inside for _, inside in _POINT.findall(plain)])) * factor,
-                   direction=_finest(spatial(_DIRECTION.findall(plain))))
+                   direction=_finest(spatial(_DIRECTION.findall(plain)), axis=True))
 
 
 def _confirm_unit(plain: bytes, factor: float, file_unit: str, read: PlateRead) -> None:
@@ -371,16 +422,16 @@ def _coarse(say: Callable[[float], str], what: str) -> PlateStepRefused:
                             "Save the file with more digits and read it again")
 
 
-def _out(say: Callable[[float], str], written: Written, out_mm: float, reach_mm: float, what: str, shape: str) -> PlateStepRefused:
-    """The refusal of a check that fails by `out_mm` on a panel `reach_mm` across: under `COARSE_MM`, the file's numbers are too coarse
-    (`_coarse`, `what`); within what the rounding of the file's numbers can make (`Written.out`), the `shape` it would be or the rounding,
-    both named, since nothing in the file tells them apart; further out, the `shape`."""
+def _out(say: Callable[[float], str], out_mm: float, band: tuple[float, str], what: str, shape: str) -> PlateStepRefused:
+    """The refusal of a check that fails by `out_mm`: under `COARSE_MM`, the file's numbers are too coarse (`_coarse`, `what`); within
+    what the rounding of the file's numbers can make in this check (`band`, from `Written`: how far, and its words), the `shape` it would
+    be or the rounding, both named, since nothing in the file tells them apart; further out, the `shape`."""
     if out_mm < COARSE_MM:
         return _coarse(say, what)
-    if out_mm <= written.out(reach_mm):
-        return PlateStepRefused(f"{shape}, or the file's numbers are too coarse to tell: it is out by {say(out_mm)}, and the rounding of numbers "
-                                f"written to {say(written.point_mm)}, carried across the panel, {say(reach_mm)} corner to corner, can put it out that far. Save the "
-                                "file with more digits and read it again")
+    reach, words = band
+    if out_mm <= reach:
+        return PlateStepRefused(f"{shape}, or the file's numbers are too coarse to tell: it is out by {say(out_mm)}, and {words} can put it out "
+                                "that far. Save the file with more digits and read it again")
     return PlateStepRefused(shape)
 
 
@@ -525,36 +576,54 @@ def read_plate_step(step_path: Path | str, units: str = "mm-MPa") -> PlateRead:
             gmsh.model.remove()
 
 
-def _round_way(gmsh, walls: list[int]) -> np.ndarray | None:
-    """The one direction every round face of the solid runs along (a hole's axis, or the corners' of a rounded outline), or None when it
-    has none or they run more ways than one."""
-    ways = [_unit(gmsh.model.getEntityProperties(2, wall)[1][3:6]) for wall in walls]
-    return ways[0] if ways and all(_parallel(way, ways[0]) for way in ways) else None
+def _opens(gmsh, face: int) -> bool:
+    """Whether a flat face has a loop of round edges inside its outline: the opening of a round hole."""
+    loops = sorted(_loops(gmsh, face), key=lambda loop: -_extent(gmsh, loop))
+    return any(all(gmsh.model.getType(1, curve) == "Circle" for curve in loop) for loop in loops[1:])
+
+
+def _bored(gmsh, planes: list[int], walls: list[int], equation: dict[int, np.ndarray]) -> list[np.ndarray]:
+    """The ways round holes run through the solid: the way of a round face where two flat faces across it each open in a loop of round
+    edges, the hole's two ends. A round face that is no round hole through the solid (a fillet, a rounded edge or corner, a notch, a
+    slot, a hole that does not go through) shows no way."""
+    ways: list[np.ndarray] = []
+    for wall in walls:
+        way = _unit(gmsh.model.getEntityProperties(2, wall)[1][3:6])
+        if any(_parallel(way, seen) for seen in ways):
+            continue
+        if sum(1 for face in planes if _parallel(_unit(equation[face][:3]), way) and _opens(gmsh, face)) >= 2:
+            ways.append(way)
+    return ways
 
 
 def _through(gmsh, solid: int, planes: list[int], walls: list[int], equation: dict[int, np.ndarray], area: dict[int, float],
-             say: Callable[[float], str]) -> tuple[bool, int]:
-    """Whether the solid lies along the file's axes (every flat face square to x, y or z), and the flat face its thickness runs through.
-    A hole runs from face to face, so where the solid's round faces all run one way, that way tells the thickness: along the axes, when
-    it is z, as the workspace draws a plate, whatever the proportions, or the solid's smallest side; turned, when a flat face lies across
-    it. Else, along the axes, a block whose span along z is its smallest (or as small as another) is read as the workspace draws a plate,
-    its thickness along z; else a block whose span along x or along y is at most `THIN` of each of its other spans is a panel standing on
-    its edge or its end in the file, as a CAD program with y up draws a flat panel, and that span is its thickness; any other block is
-    refused with its three spans: the file does not show which is its thickness, and a guess would read a plate thicker than it is wide,
-    or a panel on its edge, with its width for its thickness. Turned any other way, its largest flat face is one of its two faces (and
-    `_panel` reads it only when it is clearly thinner than it is wide). Sizes and thirds are compared within `SIZE_TOLERANCE_MM`."""
+             say: Callable[[float], str]) -> tuple[bool, int, bool]:
+    """Whether the solid lies along the file's axes (every flat face square to x, y or z), the flat face its thickness runs through, and
+    whether a hole told it. A round hole through the solid (`_bored`) runs from face to face, so its way is the thickness, whichever side
+    that is: along the axes, the side it runs along, whatever the proportions (the fourth review: a plate saved with y up, thicker than
+    wide, was refused though its hole showed its thickness); turned, the flat face across it. Holes through it two ways are refused.
+    With no such hole (a round face that is a fillet, a notch or a hole that does not go through tells nothing), the proportions tell it:
+    along the axes, a block whose span along z is its smallest (or as small as another) is read as the workspace draws a plate, its
+    thickness along z; else a block whose span along x or along y is at most `THIN` of each of its other spans is a panel standing on its
+    edge or its end in the file, as a CAD program with y up draws a flat panel, and that span is its thickness; any other block is refused
+    with its three spans: the file does not show which is its thickness, and a guess would read a plate thicker than it is wide, or a
+    panel on its edge, with its width for its thickness. Turned any other way, its largest flat face is one of its two faces (and `_panel`
+    reads it only when it is clearly thinner than it is wide). Sizes and thirds are compared within `SIZE_TOLERANCE_MM`."""
     axes = np.eye(3)
     largest = max(planes, key=lambda face: area[face])
-    way = _round_way(gmsh, walls)
+    bored = _bored(gmsh, planes, walls, equation)
+    if len(bored) > 1:
+        raise PlateStepRefused(f"The panel has round holes through it in {_count(len(bored), 'direction')}. A plate here has one round hole at its "
+                               "centre, through its thickness")
+    hole = bored[0] if bored else None
     across = lambda direction: [face for face in planes if _parallel(_unit(equation[face][:3]), direction)]  # noqa: E731
     if not all(any(_parallel(_unit(equation[face][:3]), axis) for axis in axes) for face in planes):
-        facing = across(way) if way is not None else []
-        return False, max(facing, key=lambda face: area[face]) if facing else largest
+        facing = across(hole) if hole is not None else []
+        return False, max(facing, key=lambda face: area[face]) if facing else largest, hole is not None
     low, high = np.split(np.asarray(gmsh.model.getBoundingBox(3, solid), dtype=float), 2)
     span = [_stated(float(s)) for s in high - low]
-    holed = [k for k in range(3) if way is not None and _parallel(way, axes[k])]
-    if holed and (holed[0] == 2 or span[holed[0]] <= min(span) + SIZE_TOLERANCE_MM):
-        thin = holed
+    if hole is not None:
+        thin = [k for k in range(3) if _parallel(hole, axes[k])]
     elif span[2] <= min(span[0], span[1]) + SIZE_TOLERANCE_MM:
         thin = [2]
     else:
@@ -565,7 +634,7 @@ def _through(gmsh, solid: int, planes: list[int], walls: list[int], equation: di
                                "other side. Save the panel with its thickness along z and no larger than its other sides, or on its edge with its "
                                "thickness at most a third of each other side")
     facing = across(axes[thin[0]])
-    return True, max(facing, key=lambda face: area[face]) if facing else largest
+    return True, max(facing, key=lambda face: area[face]) if facing else largest, hole is not None
 
 
 def _panel(gmsh, say: Callable[[float], str], file_unit: str, written: Written = Written()) -> PlateRead:  # noqa: B008  # frozen
@@ -602,7 +671,7 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, written: Written =
 
     # the two faces: the plane the thickness runs through (`_through`), and the plane across the thickness from it
     equation = {face: np.asarray(model.getEntityProperties(2, face)[1], dtype=float) for face in planes}
-    along_axes, top = _through(gmsh, solid, planes, walls, equation, area, say)
+    along_axes, top, holed = _through(gmsh, solid, planes, walls, equation, area, say)
     normal = _unit(equation[top][:3])
     level = lambda face: -equation[face][3] * float(np.dot(equation[face][:3], normal))  # noqa: E731  # how far along the normal a plane lies
     across = [face for face in planes if _parallel(_unit(equation[face][:3]), normal)]
@@ -615,19 +684,24 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, written: Written =
     if sloped:
         # How far each of these faces leans: a side across the solid's depth, a face that is nearly one of the two across the solid's
         # reach. Under `COARSE_MM` it is the rounding of the file's numbers, not a chamfer (`_out`).
+        # Each face over its own lever, by the rounding of directions alone (`Written.turns`): one that slopes further than the rounding
+        # can make over its lever is a shape, whatever the others.
         depth = float(along_normal.max() - along_normal.min())
         leans = []
         for face in sloped:
             direction = _unit(equation[face][:3])
             across_it, with_it = abs(float(np.dot(direction, normal))), float(np.linalg.norm(np.cross(direction, normal)))
-            leans.append(depth * _tan(across_it) if across_it < with_it else reach * _tan(with_it))
-        raise _out(say, written, max(leans), reach, "its sides are not square to its two faces",
+            leans.append((depth * _tan(across_it), written.turns(depth, f"its thickness of {say(depth)}")) if across_it < with_it else
+                         (reach * _tan(with_it), written.turns(reach, f"the panel's {say(reach)} corner to corner")))
+        lean, band = max(leans, key=lambda found: (found[0] > found[1][0], found[0]))
+        raise _out(say, lean, band, "its sides are not square to its two faces",
                    f"The solid is not a flat panel of one thickness: {_count(len(sloped), 'face')} {'slopes' if len(sloped) == 1 else 'slope'} "
                    "across its thickness (a chamfer or a taper)")
     heights = _levels([level(face) for face in across])
     if len(heights) > 2:
-        two, out = _spread([level(face) for face in across], max(COARSE_MM, written.out(reach)))
-        raise _out(say, written, out if two == 2 else math.inf, reach, "its flat faces lie at more than two heights",
+        band = written.faces(say, reach)
+        two, out = _spread([level(face) for face in across], max(COARSE_MM, band[0]))
+        raise _out(say, out if two == 2 else math.inf, band, "its flat faces lie at more than two heights",
                    f"The solid is not a flat panel of one thickness: it has flat faces at {len(heights)} heights (a step, a pocket or a hole that "
                    "does not go through)")
     if len(heights) < 2:
@@ -654,13 +728,18 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, written: Written =
     for wall in walls:
         axis = _unit(model.getEntityProperties(2, wall)[1][3:6])
         if not _parallel(axis, normal):
-            raise _out(say, written, thickness * _tan(float(np.linalg.norm(np.cross(axis, normal)))), reach,
-                       "its hole does not run square through its thickness",
-                       "The solid is not a flat panel of one thickness: a round face does not run straight through its thickness")
+            # With a round hole through it, its thickness is the hole's way (`_through`), and this face runs across it. With none, it is
+            # the side its proportions give, or a turned panel's largest face, which is all that is said of it: the face may be a fillet,
+            # a notch, a hole that does not go through, or a hole that slants through the panel, whose openings are not circles.
+            taken = "its thickness" if holed else "the side taken for its thickness"
+            raise _out(say, thickness * _tan(float(np.linalg.norm(np.cross(axis, normal)))), written.turns(thickness, f"its thickness of {say(thickness)}"),
+                       f"a round face does not run square through {taken}",
+                       f"The solid is not a flat panel of one thickness: a round face does not run straight through {taken}"
+                       + ("" if holed else f", {say(_stated(thickness))}"))
     corner_levels = _levels([float(value) for value in along_normal])
     if len(corner_levels) != 2 or abs((corner_levels[1] - corner_levels[0]) - thickness) > SIZE_TOLERANCE_MM:
         out = max(min(abs(float(value) - height) for height in heights) for value in along_normal)  # how far a corner is off both faces
-        raise _out(say, written, out, reach, "its corners do not lie on its two faces",
+        raise _out(say, out, written.faces(say, reach), "its corners do not lie on its two faces",
                    "The solid is not a flat panel of one thickness: its corners do not all lie on its two faces")
 
     # the outline: the loop of the face that reaches furthest; any other loop is a hole
@@ -673,7 +752,7 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, written: Written =
     corners = _corners(gmsh, outline)
     if len(corners) != 4:
         bends = sorted(_corners(gmsh, outline, bends=True), reverse=True)  # how far each turn carries its shorter edge out of line
-        raise _out(say, written, bends[4] if len(bends) > 4 and bends[3] > max(COARSE_MM, written.out(reach)) else math.inf, reach,
+        raise _out(say, bends[4] if len(bends) > 4 and bends[3] > max(COARSE_MM, written.points(say)[0]) else math.inf, written.points(say),
                    "the edges of one of its sides are not in line",
                    f"The outline is not a rectangle: it has {len(corners)} corners, and a rectangle has 4 (a notch, a step or a cut at an edge)")
     side = [float(np.linalg.norm(corners[(k + 1) % 4] - corners[k])) for k in range(4)]
@@ -682,7 +761,7 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, written: Written =
     if unequal > SIZE_TOLERANCE_MM or askew > SIZE_TOLERANCE_MM:
         sides_said = ", ".join(say(s) for s in side)
         # a trapezoid, or any four sides that do not pair: how far, since the sides as said may look equal
-        raise _out(say, written, max(unequal, askew), reach, "its opposite sides are not equal" if unequal > SIZE_TOLERANCE_MM else "its corners are not square",
+        raise _out(say, max(unequal, askew), written.points(say), "its opposite sides are not equal" if unequal > SIZE_TOLERANCE_MM else "its corners are not square",
                    f"The outline is not a rectangle: its opposite sides differ by {say(unequal)} (its four sides are {sides_said})" if unequal > SIZE_TOLERANCE_MM
                    else f"The outline is not a rectangle: its four sides are {sides_said} and its corners are not square")
     along = [_unit(corners[1] - corners[0]), _unit(corners[2] - corners[1])]
@@ -713,11 +792,11 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, written: Written =
         uneven = max(max(abs(float(a[6]) - radius) for a in axes), max(float(np.linalg.norm(on_face(a[:3]) - hole)) for a in axes),
                      float(np.abs(from_axis - radius).max()))
         if uneven > SIZE_TOLERANCE_MM:
-            raise _out(say, written, uneven, reach, "its hole is not of one diameter about one centre",
+            raise _out(say, uneven, written.points(say), "its hole is not of one diameter about one centre",
                        "The panel's hole is not one round hole of one diameter all the way through (a counterbore, or two holes that meet)")
         wall_area = sum(area[wall] for wall in walls)
         if not math.isclose(wall_area, 2 * math.pi * radius * thickness, rel_tol=1e-6):  # the wall's height, by its area, beside the thickness
-            raise _out(say, written, abs(wall_area / (2 * math.pi * radius) - thickness), reach, "its hole's wall does not reach from one face to the other",
+            raise _out(say, abs(wall_area / (2 * math.pi * radius) - thickness), written.faces(say, reach), "its hole's wall does not reach from one face to the other",
                        "The panel's hole does not go through: its round wall does not reach from one face to the other")
         offset = hole - centre
         off = [float(np.dot(offset, direction)) for direction in along]
@@ -737,7 +816,7 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, written: Written =
     # what was read is the whole solid: its volume is the rectangle's, less the hole, times the thickness
     expected = (side[0] * side[1] - (math.pi * (diameter / 2) ** 2 if diameter else 0.0)) * thickness
     if not math.isclose(occ.getMass(3, solid), expected, rel_tol=1e-6):  # the difference, as a thickness over the outline
-        raise _out(say, written, abs(occ.getMass(3, solid) - expected) / (side[0] * side[1]), reach,
+        raise _out(say, abs(occ.getMass(3, solid) - expected) / (side[0] * side[1]), written.faces(say, reach),
                    "its volume is not its outline's area, less the hole, times its thickness",
                    "The solid is not a plain panel: its volume is not its outline's area, less the hole, times its thickness, so something in it "
                    "was not understood")

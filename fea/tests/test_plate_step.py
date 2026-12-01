@@ -363,10 +363,75 @@ def test_a_panel_along_the_axes_with_a_hole_takes_the_holes_axis_for_its_thickne
     assert (got.length, got.width, got.thickness, got.hole_diameter, got.length_from) == pytest.approx(read, abs=SIZE_MM)
 
 
-def test_a_hole_along_a_side_that_is_neither_z_nor_the_smallest_does_not_run_through_the_thickness_and_is_refused_so(drawn):
-    """A strip 25 wide and 2.5 thick drilled across its width: z is its thickness, and the hole runs across it, not through it."""
-    said = refusal(drawn.write(hole_along(0, (25.0, 250.0, 2.5), 1.0)))
+@pytest.mark.parametrize("build, read", [
+    (hole_along(1, (4.0, 12.0, 100.0), 1.0), (100.0, 4.0, 12.0, 1.0, LONGER)),
+    (hole_along(1, (5.0, 12.0, 100.0), 1.0), (100.0, 5.0, 12.0, 1.0, LONGER)),
+    (hole_along(1, (10.0, 32.0, 250.0), 4.0), (250.0, 10.0, 32.0, 4.0, LONGER)),
+    (hole_along(0, (12.0, 4.0, 100.0), 1.0), (100.0, 4.0, 12.0, 1.0, LONGER)),
+    (hole_along(1, (100.0, 10.0, 5.0), 3.0), (100.0, 5.0, 10.0, 3.0, LONGER)),
+    (hole_along(0, (25.0, 250.0, 2.5), 1.0), (250.0, 2.5, 25.0, 1.0, LONGER)),
+], ids=["y up, 4 wide and 12 thick with a 1 mm hole", "y up, 5 wide and 12 thick with a 1 mm hole", "y up, 10 wide and 32 thick with a 4 mm hole",
+        "x up, 4 wide and 12 thick with a 1 mm hole", "its side along z the smallest, its hole along y", "25 along x, 250 along y and 2.5 along z, drilled along x"])
+def test_a_panel_along_the_axes_with_a_round_hole_through_it_takes_the_holes_axis_for_its_thickness_on_any_side(drawn, build, read):
+    """The fourth review: a plate saved with y up, thicker than wide with a hole at its centre, was refused as "a round face does not run
+    straight through its thickness" (the first, third and fourth here), or as "The file does not show which side of the panel is its
+    thickness" (the second), though its hole runs from face to face along y; the same plates with z up read back. A round hole opens as
+    a circle in each of the two flat faces across it, so the side it runs along is the thickness, whichever side that is. The last, a
+    block 25 along x, 250 along y and 2.5 along z drilled along x, the third review took for a strip 2.5 thick with a hole across its
+    width and refused; its file is the same as a panel 2.5 wide and 25 thick with its hole through its thickness, and is read as one."""
+    got = read_plate_step(drawn.write(build))
+    assert (got.length, got.width, got.thickness, got.hole_diameter, got.length_from) == pytest.approx(read, abs=SIZE_MM)
+
+
+def rounded_edge_and_hole(occ):
+    """A panel 60 by 100 by 2 with its hole at the centre and one edge of its top face rounded: a round face along x beside the hole."""
+    import gmsh
+
+    box = occ.addBox(0, 0, 0, 60, 100, 2)
+    occ.synchronize()
+    edge = next(tag for _, tag in gmsh.model.getEntities(1) if all(abs(v - w) < 1e-6 for v, w in zip(
+        [gmsh.model.getBoundingBox(1, tag)[k] for k in (1, 2, 4, 5)], (0, 2, 0, 2), strict=True)))
+    occ.cut(occ.fillet([box], [edge], [0.5]), [(3, occ.addCylinder(30, 50, -1, 0, 0, 4, 5))])
+
+
+def blind_along(axis: int, box: tuple[float, float, float], diameter: float, depth: float):
+    """A block with a round hole of `diameter` at the centre of its face across `axis`, `depth` deep: it opens on that face only."""
+    def build(occ):
+        solid = occ.addBox(0.0, 0.0, 0.0, *box)
+        start = [b / 2 for b in box]
+        start[axis], reach = box[axis] - depth, [0.0, 0.0, 0.0]
+        reach[axis] = depth + 1.0
+        occ.cut([(3, solid)], [(3, occ.addCylinder(*start, *reach, diameter / 2))])
+
+    return build
+
+
+def test_a_round_face_beside_the_hole_that_does_not_run_through_the_thickness_the_hole_shows_is_refused_so(drawn):
+    said = refusal(drawn.write(rounded_edge_and_hole))
     assert said == "The solid is not a flat panel of one thickness: a round face does not run straight through its thickness", said
+
+
+@pytest.mark.parametrize("build, taken", [
+    (blind_along(1, (4.0, 12.0, 100.0), 1.0, 2.0), "4 mm"),
+    (lambda occ: occ.cut([(3, occ.addBox(0, 0, 0, 36.0, 250.0, 2.5))], [(3, occ.addCylinder(18.0, 125.0 - 0.6, -1.0, 0.0, 0.6, 4.5, 3.0))]), "2.5 mm"),
+], ids=["a block 4 by 12 by 100 with a hole 2 mm deep across y", "a panel with a hole that slants through it"])
+def test_a_round_face_with_no_round_hole_through_the_panel_to_show_its_thickness_is_refused_against_the_side_taken_for_it(drawn, build, taken):
+    """With no round hole through it, a block's thickness is told by its proportions, and a round face that does not run through the side
+    so taken is refused as that, and not as a face that does not run through the thickness, which the file does not show. A block 4 along
+    x, 12 along y and 100 along z with a hole 2 mm deep in its face across y: its side along x, a third of the others, is taken. A hole
+    that slants through a panel opens in ellipses, not circles, so it shows no thickness either; the panel's proportions give its 2.5 mm."""
+    said = refusal(drawn.write(build))
+    assert said == f"The solid is not a flat panel of one thickness: a round face does not run straight through the side taken for its thickness, {taken}", said
+
+
+def test_round_holes_through_a_block_along_two_of_its_sides_are_refused_as_holes_two_ways(drawn):
+    def build(occ):
+        solid = occ.addBox(0.0, 0.0, 0.0, 20.0, 20.0, 100.0)
+        occ.cut([(3, solid)], [(3, occ.addCylinder(-1.0, 10.0, 25.0, 22.0, 0.0, 0.0, 2.0)), (3, occ.addCylinder(10.0, -1.0, 75.0, 0.0, 22.0, 0.0, 2.0))])
+
+    said = refusal(drawn.write(build))
+    assert said == ("The panel has round holes through it in 2 directions. A plate here has one round hole at its centre, through its "
+                    "thickness"), said
 
 
 def test_a_turned_panel_thicker_than_it_is_wide_with_a_hole_is_refused_as_turned_and_not_as_a_hole_that_does_not_run_through(drawn):
@@ -973,12 +1038,15 @@ def test_what_is_not_one_flat_rectangle_with_at_most_one_hole_at_its_centre_is_r
 REAL = re.compile(r"(?<![#\w])-?\d+\.\d*(?:E[-+]?\d+)?")
 
 
-def coarser(step: Path, significant: int | None = None, decimals: int | None = None) -> Path:
-    """The file with every number of its data written with fewer digits, as a CAD program set to a coarse precision writes it."""
+def coarser(step: Path, significant: int | None = None, decimals: int | None = None, exponential: int | None = None) -> Path:
+    """The file with every number of its data written with fewer digits, as a CAD program set to a coarse precision writes it: to so
+    many `significant` digits, to so many `decimals`, or `exponential`: with an exponent and so many digits after the point (`%.4E`)."""
     head, data = step.read_text(encoding="ascii").split("DATA;", 1)
 
     def written(found: re.Match) -> str:
         value = float(found.group(0))
+        if exponential is not None:
+            return f"{value:.{exponential}E}"
         text = f"{value:.{decimals}f}" if decimals is not None else f"{value:.{significant}G}"
         if "E" in text:
             mantissa, exponent = text.split("E")
@@ -1048,6 +1116,60 @@ def test_a_real_chamfer_a_real_taper_and_a_real_step_are_still_refused_as_what_t
     assert "it has flat faces at 3 heights" in refusal(step)
 
 
+def pocket(occ):
+    """A 0.5 mm deep pocket, 20 by 20, in the top face of a 36 by 250 by 2.5 panel."""
+    occ.cut([(3, occ.addBox(0, 0, 0, 36.0, 250.0, 2.5))], [(3, occ.addBox(8.0, 115.0, 2.0, 20.0, 20.0, 1.0))])
+
+
+def wider_at_one_end(occ):
+    """A panel 36 wide at one end and 36.3 at the other, 250 long and 2.5 thick."""
+    points = [occ.addPoint(*p) for p in ((0, 0, 0), (36.0, 0, 0), (36.15, 250.0, 0), (-0.15, 250.0, 0))]
+    loop = occ.addCurveLoop([occ.addLine(points[k], points[(k + 1) % 4]) for k in range(4)])
+    occ.extrude([(2, occ.addPlaneSurface([loop]))], 0, 0, 2.5)
+
+
+@pytest.mark.parametrize("build, said", [
+    (pocket, "The solid is not a flat panel of one thickness: it has flat faces at 3 heights (a step, a pocket or a hole that does not go through)"),
+    (wider_at_one_end, "The outline is not a rectangle: its opposite sides differ by 0.3 mm (its four sides are 36 mm, 250 mm, 36.3 mm, 250 mm)"),
+], ids=["a pocket 0.5 mm deep", "0.3 mm wider at one end"])
+@pytest.mark.parametrize("decimals", [4, 3])
+def test_a_pocket_or_a_taper_hundreds_of_times_what_the_rounding_can_make_is_refused_as_the_shape_alone(drawn, build, said, decimals):
+    """The fourth review: a panel along the axes written to 0.001 mm with a pocket 0.5 mm deep, or 0.3 mm wider at one end, was refused as
+    the shape "or the file's numbers are too coarse to tell", the rounding said to put it out by 0.88 mm: the rounding of its directions'
+    place carried across the panel was laid on checks of places that no direction moves, and its directions, written 0.000 and 1.000, are
+    exact. Each check has its own band: the outline and a face's height are out by the rounding of points, a few thousandths of a mm here."""
+    assert refusal(coarser(drawn.write(build), decimals=decimals)) == said
+
+
+def test_how_finely_a_file_is_written_takes_a_directions_axis_components_as_exact_and_a_number_with_an_exponent_by_its_own_place():
+    """The fourth review. A direction's 0 or 1 (0.000, -1.000) is an axis's, not a rounded number, so it says nothing of how finely the
+    file writes. A number written with an exponent is written to so many significant digits, not to a place: 2.5007E+02 is written to
+    0.01, and a zero (0.0000E+00) is a zero whatever digits it shows; the finest place of such numbers was taken from their zeros, 0.0001."""
+    from anisotropy_fea.plate_step import Written, _finest, _written
+
+    points = b"#1 = CARTESIAN_POINT('',(0.000,250.000,2.500));"
+    axes = b"#2 = DIRECTION('',(0.000,-1.000,0.000)); #3 = DIRECTION('',(-0.000,0.000,1.000));"
+    assert _written(points + axes, 1.0) == Written(point_mm=0.001, direction=0.0)
+    assert _written(points + axes + b"#4 = DIRECTION('',(-1.000,0.001,0.000));", 1.0) == Written(point_mm=0.001, direction=0.001)
+    assert _finest([b"0.0000E+00,-2.5007E+02,2.5000E+00", b"0.0000E+00,0.0000E+00,0.0000E+00"]) == pytest.approx(0.01)
+    assert _finest([b"1.2503E+02,1.8E+01,0.0000E+00"]) == pytest.approx(0.01)  # the most digits any shows, at the largest number's place
+    assert _finest([b"7.0711E-01,7.0711E-01,0.0000E+00"]) == pytest.approx(1e-5)
+    assert _finest([b"0.0000E+00,0.0000E+00"]) == 0.0
+    assert _finest([b"250.066,36.,2.5"]) == pytest.approx(0.001)  # written without an exponent: the finest place any shows, as before
+
+
+def test_a_centred_hole_in_a_file_written_with_an_exponent_is_said_to_be_off_the_centre_or_put_there_by_the_rounding(drawn):
+    """The fourth review: a 36 by 250.066 panel with its 6 mm hole at the centre, written %.4E (five significant digits), was refused as
+    "The hole is 0.005 mm off the panel's centre": its corners 250.066 along y are written 2.5007E+02, to 0.01 mm."""
+    def centred(occ):
+        occ.cut([(3, occ.addBox(0, 0, 0, 36.0, 250.066, 2.5))], [(3, occ.addCylinder(18.0, 125.033, -1, 0, 0, 4.5, 3.0))])
+
+    step = drawn.write(centred)
+    assert read_plate_step(step).hole_diameter == pytest.approx(6.0, abs=SIZE_MM)
+    said = refusal(coarser(step, exponential=4))
+    assert said.startswith("The hole is 0.005 mm off the panel's centre (") and said.endswith(EITHER_OFF.format(place="0.01 mm")), said
+
+
 def test_the_shapes_the_first_slice_must_refuse_are_all_tried():
     """The founder's slice names them: rounded corners, slots and cut-outs, more than one hole, a hole off the centre, a hole that is
     not round or not through, an assembly, a shape that is not flat or not of one thickness."""
@@ -1108,21 +1230,28 @@ def test_a_hole_off_the_centre_by_what_the_files_numbers_cannot_tell_from_the_ce
     assert own.startswith("The hole is 0.0015 mm off the panel's centre (") and own.endswith("A plate here has its hole at the centre; a hole off the centre is not read yet"), own
 
 
-@pytest.mark.parametrize("axis, angle, feature, out", [
-    ((0.0, 0.0, 1.0), 0.3, "The outline is not a rectangle: its opposite sides differ by 0.003177 mm (its four sides are ", "0.003177 mm"),
-    ((1.0, 0.0, 0.0), 0.2, "The solid is not a flat panel of one thickness: its corners do not all lie on its two faces", None),
+# How the rounding is named: an outline's sides are places, which the rounding of points puts out; a corner off the faces is a place
+# against faces whose directions, rounded, carry across the panel (the fourth review: each check its own band).
+POINTS_ROUNDED = r"the rounding of numbers written to 0\.00254 mm"
+FACES_ROUNDED = r"the rounding of numbers written to 0\.00254 mm and of directions written to 0\.0001 over the panel's 25\d\.\d+ mm corner to corner"
+
+
+@pytest.mark.parametrize("axis, angle, feature, out, rounded", [
+    ((0.0, 0.0, 1.0), 0.3, "The outline is not a rectangle: its opposite sides differ by 0.003177 mm (its four sides are ", "0.003177 mm", POINTS_ROUNDED),
+    ((1.0, 0.0, 0.0), 0.2, "The solid is not a flat panel of one thickness: its corners do not all lie on its two faces", None, FACES_ROUNDED),
 ], ids=["turned about z", "turned about x"])
-def test_a_turned_panel_in_inches_written_to_four_decimals_is_refused_naming_the_shape_and_the_rounding_both(drawn, axis, angle, feature, out):
+def test_a_turned_panel_in_inches_written_to_four_decimals_is_refused_naming_the_shape_and_the_rounding_both(drawn, axis, angle, feature, out, rounded):
     """The third review, (c): out by more than a micrometre, these were refused as a shape they do not have; the rounding of numbers
-    written to 0.0001 in (0.00254 mm) over a panel 250 mm long can put them out that far, so the refusal names both."""
+    written to 0.0001 in (0.00254 mm), and for a corner against the faces of the directions written to 0.0001 over a panel 250 mm long,
+    can put them out that far, so the refusal names both."""
     def build(occ):
         inch_strip(occ)
         turned(occ, angle, axis, (10.0 / 25.4, 20.0 / 25.4, 30.0 / 25.4))
 
     said = refusal(coarser(restated(drawn.write(build), "inches"), decimals=4))
     assert said.startswith(feature), said
-    tail = re.search(r", or the file's numbers are too coarse to tell: it is out by ([\d.]+ mm), and the rounding of numbers written to 0\.00254 mm, "
-                     r"carried across the panel, 25\d\.\d+ mm corner to corner, can put it out that far\. Save the file with more digits and read it again$", said)
+    tail = re.search(r", or the file's numbers are too coarse to tell: it is out by ([\d.]+ mm), and " + rounded +
+                     r" can put it out that far\. Save the file with more digits and read it again$", said)
     assert tail is not None and (out is None or tail.group(1) == out), said
 
 
