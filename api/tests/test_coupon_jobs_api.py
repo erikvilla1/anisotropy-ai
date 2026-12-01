@@ -407,7 +407,8 @@ def test_a_done_job_says_its_answer_and_hands_out_its_rows(jobs):
 
 def test_a_plates_answer_read_away_from_its_held_corners_is_kept_and_any_other_basis_is_no_answer():
     """ADR-0108 amendment 2: a plate's answer has the basis `away`; the shape is checked as for the others. What is kept says `followed`
-    only for a plate solved with nonlinear geometry (ADR-0142), which is read away from its held corners too (ADR-0108 amendment 3)."""
+    only for a plate solved with nonlinear geometry (ADR-0142). The package writes no such plate the basis `away` (ADR-0108 amendment 4,
+    which takes back amendment 3); the route keeps the mark on whatever basis it is sent."""
     from anisotropy_api.coupon_jobs import answer_of_outcome
     plate = {**ANSWER, "basis": "away", "factor": 1.6812}
     kept = {key: value for key, value in plate.items() if key != "followed"}  # the route's answer adds `followed: false`; the row keeps none

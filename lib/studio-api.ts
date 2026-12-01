@@ -92,8 +92,8 @@ export type Followed = {
   curve: { node: number; label: string; xy: number[]; axis: string; unit: string; values: number[]; linear: number[] };
   reaction: number[]; index: Record<string, number[]>;
   linear: { value: number; largest: number; ratio: number | null; change_percent: number | null; change: "smaller" | "larger" | null }; fit: number; law: string };
-/** Where the answer is read (ADR-0085): the gauge section when the coupon has one, a plate away from its held corners when it has one (ADR-0108
- * amendment 2), the whole model otherwise. */
+/** Where the answer is read (ADR-0085): the gauge section when the coupon has one, a plate away from its held corners when it is pulled in its
+ * plane, square to a clamped edge that ends at a free one (ADR-0108 amendments 2 and 4), the whole model otherwise. */
 export type Basis = "gauge" | "away" | "whole";
 /** The answer's basis and earliest criterion (ADR-0085); an earlier failure outside the basis apart. */
 export type Verdict = { basis: Basis; earliest: string; factor: number; fails: boolean; outside_earlier: OutsideEarlier | null };
@@ -102,7 +102,7 @@ export type OutsideEarlier = { criterion: string; factor: number; fails: boolean
 /** Where the gauge section is read (ADR-0108): at least `stand_off` (the result's length unit) from each tab line, a `fraction` of the coupon's width
  * or of its gauge length (`of`), with the number of `Gauge` elements read and left out. */
 export type GaugeReading = { stand_off: number; fraction: number; of: "width" | "gauge length"; tab_lines: number[]; elements: number; left_out: number };
-/** Where a plate is read (ADR-0108 amendment 2): at least `stand_off` (the result's length unit) from each held corner, a point on an edge where a
+/** Where a plate the corner rule reaches is read (ADR-0108 amendments 2 and 4): at least `stand_off` (the result's length unit) from each held corner, a point on an edge where a
  * run of nodes held in the plane ends; a `fraction` of the plate's width or length (`of`), the corners, and the number of elements read and left out. */
 export type HeldCorners = { stand_off: number; fraction: number; of: "width" | "length"; corners: number[][]; elements: number; left_out: number };
 /** A ply stress at its largest of one sign (or magnitude), with where it is; `ply` and `angle` on the extremes over every ply. Null when never reached. */
@@ -117,8 +117,8 @@ export type Fields = {
     faces?: string[] | null; translations?: number;
     /** The elements the gauge section is read at (ADR-0108), null for a model without one; absent on a result solved before it. */
     gauge_elements?: number[] | null;
-    /** The elements a plate is read at, away from its held corners (ADR-0108 amendment 2); null for a model with a gauge section or no held
-     * corner; absent on a result solved before it. */
+    /** The elements a plate is read at, away from its held corners (ADR-0108 amendments 2 and 4); null for a model with a gauge section, for a plate
+     * the rule does not reach (one that bends, one solved with nonlinear geometry, one with no held corner); absent on a result solved before it. */
     away_elements?: number[] | null;
     /** The elements clamped inside a grip (ADR-0063 amendment 4): their strain and stress are the clamp's, drawn as the grip, not by value;
      * absent on a result solved before it. */

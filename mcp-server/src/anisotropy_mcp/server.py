@@ -197,8 +197,8 @@ BASIS_WORDS = {"gauge": "the gauge section", "away": "the plate away from its he
 
 def answer_of(summary: dict) -> dict:
     """The solve's answer as the package wrote it (ADR-0085): the verdict, the first ply to fail by each criterion in the gauge section
-    where the coupon has one, on a plate away from its held corners where it has one (the verdict names a criterion reached earlier
-    outside it), where that section or plate is read (ADR-0108 and its amendment 2: at least `stand_off` from each tab line or held
+    where the coupon has one, on a plate away from its held corners where the package reads it so (the verdict names a criterion reached earlier
+    outside it), where that section or plate is read (ADR-0108 and its amendments 2 and 4: at least `stand_off` from each tab line or held
     corner, the same distance on every mesh), the loading and the reaction."""
     gauge, away = summary.get("fpf_gauge"), summary.get("fpf_away")
     verdict = summary.get("verdict")
