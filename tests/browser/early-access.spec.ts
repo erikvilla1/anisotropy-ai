@@ -55,9 +55,10 @@ test("a path that does not answer is said in words, and the form stays", async (
   await expect(page.locator(".early-form")).toHaveCount(1);
 });
 
-test("the team's address passes on to the workspace", async ({ page }) => {
+test("the team's address passes on to the home page (ADR-0145 amendment 13)", async ({ page }) => {
   await page.goto("/login");
-  await expect(page).toHaveURL(/\/workspace\/?$/);
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
+  await expect(page.locator("#overview")).toBeVisible();
 });
 
 test("the page opens on the mark and the name in the middle, then its words come in, centred, over a quiet static that ends (ADR-0145 amendments 1 and 5)", async ({ page }) => {

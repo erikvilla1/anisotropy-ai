@@ -148,3 +148,13 @@ The lead on seeing it: "thats way better, but start the fade out earlier"; the t
 **Decision.** A broken line is never drawn on the rows the mark and the name stand on, nor within 16 px above or below them: one that would fall there is put above or below (`components/early-access-backdrop.tsx`, read from the logo's own place). The static thins from 2.3 s, its lines stop by 2.9 s, and its last speck is gone at 4 s; by 3.7 s, when the words start to come in, about one speck in a hundred is left. The words fade in over 2.6 s (2 s before). Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/early-access.spec.ts`, 6 of 6 on Chromium; a check read the canvas over 8 loads at 1440 px, 2 s each: 325 pictures, 43 broken lines, none on the logo's rows (358 to 502 px down). UNVERIFIED: Firefox and Safari.
+
+## Amendment 13, 2026-12-01 (set up on the hosted site; the team's way in leads to the home page)
+
+**Context.** The UI/UX lead set the page up on the hosted site on 2026-11-30 and 2026-12-01, step by step from `docs/walkthroughs/early-access.md`, and then: "after clicking sign in for dev. I want it to take the user to [the home page], not straight to anisotropy.dev/workspace".
+
+**As set up, by the lead's report and captures.** The Worker's secret `RESEND_API_KEY`; an address left on the hosted page arrived in Resend's contacts. The Access application "Anisotropy early access (public)" with the four paths and a Bypass policy for everyone: in a private window `/early-access` opened without a sign-in and another page still asked for one. The redirect rule "Signed-out visitors to early access", 302: "it works". The sign-in screen's name, logo, words and background, and the main application's name ("Anisotropy"), were changed in the dashboard; nothing of them is in the repository. The pull request (#290) was merged by the lead without the founder's review.
+
+**Decision.** `/login` passes a signed-in browser on to `/`, the home page, in place of `/workspace`. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/early-access.spec.ts`: `/login` ends on the home page. What the record's "Why" and amendments marked UNVERIFIED about Cloudflare's order of rules and the request to Resend is now seen working on the hosted site, by the lead's report; none of it was read from this session. UNVERIFIED still: Firefox and Safari by hand; a rate limit and a privacy notice are not written.
