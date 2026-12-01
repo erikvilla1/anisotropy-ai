@@ -279,10 +279,21 @@ def compliance_length(ys: np.ndarray, widths: np.ndarray) -> float:
 PLATE_EDGES = ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")  # a plate's four edges as node rows (`spec.EDGE_REGIONS`)
 
 
+PLATE_TABS = ("Tab-Bottom", "Tab-Top")  # a plate's two tab regions as node sets, when it states a tab length (`spec.area_regions`)
+
+
 def plate_without_grips(deck: Deck) -> bool:
-    """A plate (the four edge rows of ADR-0054) with no gauge section: its supports are held edges and regions, not grips. A plate has
-    grips only where it has tab regions with a `Gauge` element set between them and holds both (ADR-0108 amendment 4)."""
-    return all(name in deck.nsets for name in PLATE_EDGES) and not deck.elsets.get("Gauge")
+    """A plate (the four edge rows of ADR-0054) whose supports grip no tabs: its supports are held edges and regions, not grips. A plate
+    has grips only where it has tab regions with a `Gauge` element set between them and its supports hold every node of both tab
+    regions along its length (dof 2), as a coupon's grips hold their tabs (ADR-0108 amendments 4 and 5). A plate with tab regions held
+    along its end edges, or over one tab only, has none: what it holds is no grip, and its `Gauge` set no gauge section."""
+    if not all(name in deck.nsets for name in PLATE_EDGES):
+        return False
+    if not deck.elsets.get("Gauge") or not all(deck.nsets.get(tab) for tab in PLATE_TABS):
+        return True
+    along = {key for boundary in all_boundaries(deck) if boundary.dof_first <= 2 <= boundary.dof_last
+             for key in resolve_nodes(deck, boundary.target, boundary.line)}
+    return not all(set(deck.nsets[tab]) <= along for tab in PLATE_TABS)
 
 
 def gripped_groups(deck: Deck, solution: MembraneSolution, loaded: bool = False) -> tuple[dict[int, float], dict[int, float]]:

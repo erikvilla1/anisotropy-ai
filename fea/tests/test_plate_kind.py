@@ -452,19 +452,32 @@ def test_a_plate_held_over_one_tab_region_keeps_the_whole_model_reading(tmp_path
 GRIP_WORDS = ("grip", "tab line", "gripped tab")
 
 
+TAB_PLATE_HELD_AT_ITS_EDGES = {"tab_length": 50, "element_size": 2.5}  # tab regions and a Gauge set, held along its end edges, not over its tabs
+
+
 @pytest.mark.parametrize("case", ["clamped along two opposite edges under pressure", "clamped at one end, the far edge moved along the pull",
-                                  "a quarter model with two symmetry planes"])
+                                  "a quarter model with two symmetry planes", "with tab regions, clamped along its end edges, the far one moved along the pull",
+                                  "with tab regions, clamped along its end edges, under pressure"])
 def test_a_plate_held_along_its_edges_has_no_grips_in_its_result_or_its_sentences(tmp_path, case):
     """A plate held in y along its bottom and its top edge was taken for a coupon between two grips: its first failure was "at the edge
     of a gripped tab", to be read "as first damage at the grip", its reaction was "at the top grip" and a place was so many mm "from
-    the nearer tab line". A plate has grips only where it has a gauge section between two held tab regions."""
+    the nearer tab line". A plate has grips only where it has a gauge section between two held tab regions. A plate with tab regions
+    held along its end edges, not over its tabs, has none either (ADR-0108 amendment 5): it was read in a gauge section between two
+    "grips" that were its end edges, said "the top grip carries" its reaction, and under pressure called the whole model's first
+    failure on its clamped edge "the clamped edge of a grip, where the stress grows as the mesh is refined"."""
+    moved_far_edge = [BOTTOM, {"region": "Edge-Top", "dofs": [2], "value": 0.5}]
     changes = {"clamped along two opposite edges under pressure": LEAVES_ITS_PLANE["a pressure on a plate clamped along two opposite edges"],
-               "clamped at one end, the far edge moved along the pull": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [2], "value": 0.5}], "loads": []},
+               "clamped at one end, the far edge moved along the pull": {"supports": moved_far_edge, "loads": []},
                "a quarter model with two symmetry planes": {"length": 100, "width": 100, "element_size": 6.25, "angles": [0, 90], "loads": [{"region": "Face", "pressure": 0.02}],
                                                             "supports": [{"region": "Edge-Right", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED},
-                                                                         {"region": "Edge-Left", "dofs": X_SYMMETRY}, {"region": "Edge-Bottom", "dofs": Y_SYMMETRY}]}}[case]
+                                                                         {"region": "Edge-Left", "dofs": X_SYMMETRY}, {"region": "Edge-Bottom", "dofs": Y_SYMMETRY}]},
+               "with tab regions, clamped along its end edges, the far one moved along the pull": {
+                   **TAB_PLATE_HELD_AT_ITS_EDGES, "supports": [*moved_far_edge, {"region": "Edge-Top", "dofs": [1, 3, 4, 5, 6]}], "loads": []},
+               "with tab regions, clamped along its end edges, under pressure": {
+                   **TAB_PLATE_HELD_AT_ITS_EDGES, "supports": TWO_ENDS, "loads": [{"region": "Face", "pressure": 0.01}]}}[case]
     _, data = solved_plate(tmp_path, **changes)
     s = data["summary"]
+    assert s["gauge_reading"] is None and s["fpf_gauge"] == {} and data["mesh"]["gauge_elements"] is None and s["verdict"]["basis"] != "gauge"
     for table in (s["fpf"], s["fpf_away"]):
         assert all(not f["touches_grip"] and not f["near_tab"] and not any(word in f["place"] for word in GRIP_WORDS) for f in table.values())
     assert not any(peak[name]["touches_grip"] for peak in s["ply_peaks"] for name in ("S11", "S22", "S12")) and data["mesh"]["held_elements"] == []
