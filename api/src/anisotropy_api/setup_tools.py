@@ -201,6 +201,19 @@ def plate_values(content: dict[str, Any]) -> dict[str, Any]:
     return {**form_values(form, lists_of(content)), "input": "plate"}
 
 
+def size_changes(content: dict[str, Any], rows: dict[str, str]) -> list[dict[str, Any]]:
+    """The row changes that set a setup's rows to `rows` (each a number's text, or blank), leaving out a row that already holds that
+    number or is already blank: `change_setup` refuses a row set to what it holds, and one refusal refuses every change with it."""
+    form = form_of(content)
+    changes = []
+    for key, value in rows.items():
+        before, new = _text(form.get(key)).strip(), _text(value).strip()
+        same = before == new or (before != "" and new != "" and _decimal(before) is not None and _decimal(before) == _decimal(new))
+        if not same:
+            changes.append({"action": "row", "key": key, "value": new})
+    return changes
+
+
 def content_digest(content: dict[str, Any]) -> str:
     """The SHA-256 of a setup as stored, so a change worked out on one setup is never applied to another."""
     return hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()

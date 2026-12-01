@@ -10,6 +10,9 @@ answer in time, or stops, is killed and replaced, and the request answered 504 o
 A model brought in as an Abaqus deck (ADR-0105) is answered by the same workers, one request at a time each, with the deck in place of
 the rows (`read_model`): nothing of it is kept once the answer is read.
 
+A flat panel brought in as a STEP file for a plate's sizes (ADR-0147) is never read by a warm worker (`read_step`): the file is from
+outside, so a process of its own reads it, at most `STEP_AT_ONCE` at one time, and is stopped whole when it outlasts the time allowed.
+
 A model asked for as a file for Abaqus or Ansys (ADR-0129) is written by the same workers from the rows (`model_file`): the setup check
 and the program's writer, no solve. Its shape as a STEP file for a CAD program (ADR-0146) is asked for and answered the same way.
 
@@ -35,6 +38,7 @@ from .processes import OWN_GROUP, run_tool, stop_tool
 
 LIVE_TIMEOUT_S = 30.0  # a live solve answers in about a second; a fine Gmsh mesh in a few
 LIVE_WAIT_S = 20.0  # how long a request waits for a free worker, which covers a worker's own start
+STEP_AT_ONCE = 2  # the STEP files read at one time, each by a process of its own (ADR-0147)
 
 
 class LiveTimedOut(Exception):
@@ -82,6 +86,14 @@ class ModelFile:
     content: bytes | None  # the file, when written
     seconds: float
     warm: bool
+
+
+@dataclass
+class StepRead:
+    """A flat panel read from a STEP file for a plate's sizes (ADR-0147), as `studio_tool.py step` answered it."""
+    state: str  # read, refused (the file, or the plate's own check of its sizes), blocked (the values are not a plate's) or unavailable (no Gmsh)
+    head: dict  # step.json; for a read stopped here, the state and `stopped`: "time" (it outlasted the time allowed) or "ended" (the reader died)
+    seconds: float
 
 
 class _Worker:
@@ -138,6 +150,7 @@ class LiveSolver:
         self.stopped = False
         self.started = False
         self.lock = threading.Lock()
+        self.steps = threading.BoundedSemaphore(STEP_AT_ONCE)
 
     def _start_one(self) -> None:
         """A new worker, warmed in a thread of its own; it joins the idle queue once it has said it is ready."""
@@ -245,6 +258,49 @@ class LiveSolver:
             return ModelFile(state=state, checklist=checklist, head=head, content=content, seconds=time.perf_counter() - started, warm=warm)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+
+    def read_step(self, content: bytes, values: bytes, root: Path | None = None) -> StepRead:
+        """A flat panel read from a STEP file into a plate's sizes (ADR-0147). The file is someone else's: it is written under a name of
+        ours to a folder of its own, read by a fresh `studio_tool.py step` in its own process group, never by a warm worker, and the
+        folder removed whatever happens, so the file is on this machine only while it is answered. A read that outlasts the time
+        allowed is stopped whole and answered `refused` with `stopped: "time"`; a reader a signal ended (the kernel fell over on the
+        file, or the machine stopped it), `refused` with `stopped: "ended"`. `values` are the plate's, as for a check; `root` as for
+        `solve`. A plate needs every test offered (ADR-0089 amendment 8), so the option is always passed."""
+        if self.command is None:
+            raise LiveRefused("uv is not on PATH; a STEP file is read by fea/tools/studio_tool.py through `uv run --project fea`")
+        if not self.steps.acquire(timeout=self.wait_s):
+            print(f"a STEP file was not read: {STEP_AT_ONCE} were being read for {self.wait_s:g} s", flush=True)  # the cause stays in the log
+            raise LiveBusy("The file reader is busy. Try again in a moment.")
+        started = time.perf_counter()
+        folder = None
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            folder = Path(tempfile.mkdtemp(prefix="step-", dir=self.folder))
+            source, rows, out = folder / "shape.step", folder / "values.json", folder / "out"
+            source.write_bytes(content)
+            rows.write_bytes(values)
+            arguments = [*([] if root is None else ["--root", str(root.resolve())]), "--every-test", "step", str(source), "--values", str(rows), "--out", str(out)]
+            try:
+                done = run_tool([*self.command, *arguments], cwd=FEA, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout_s=self.timeout_s)
+            except subprocess.TimeoutExpired:
+                return StepRead(state="refused", head={"state": "refused", "stopped": "time"}, seconds=time.perf_counter() - started)
+            except OSError as exc:
+                raise LiveRefused(f"the STEP reader could not run: {exc}") from exc
+            if done.returncode < 0:  # ended by a signal: the reader did not finish this file
+                print(f"a STEP file's reader was ended by signal {-done.returncode}", flush=True)
+                return StepRead(state="refused", head={"state": "refused", "stopped": "ended"}, seconds=time.perf_counter() - started)
+            if done.returncode != 0:
+                tail = (done.stderr or done.stdout).strip().splitlines()[-3:]
+                raise LiveRefused("the STEP reader failed: " + (" | ".join(tail) or f"exit code {done.returncode}"))
+            answer = out / "step.json"
+            if not answer.is_file():
+                raise LiveRefused("the tool wrote no answer for the STEP file")
+            head = json.loads(answer.read_bytes())
+            return StepRead(state=str(head.get("state")), head=head, seconds=time.perf_counter() - started)
+        finally:
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
+            self.steps.release()
 
     def _start(self) -> None:
         """The workers, started on the first live request rather than with the API: a process that never solves live starts none."""
