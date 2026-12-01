@@ -320,9 +320,10 @@ def held_corners(deck: Deck, solution: Solution) -> dict[str, Any] | None:
     """Where a plate's answer is read (ADR-0108 amendments 2 and 4), in SI: away from every held corner, a point on its edge where a
     held run ends (`held_runs`: a clamped edge meeting a free one, the ends of a held stretch of an edge), when the plate is pulled in
     its plane, square to that edge and through its middle (`pulled_square`). There the model's stress has no finite value, as at a
-    coupon's tab line (ADR-0108), and the plate's own largest stress is elsewhere, so the elements within `stand_off` of such a point,
-    a quarter of the plate's smaller side, and the elements with that node as a corner are set apart (`near`); `elements` holds the
-    rest. None for a deck that is no plate (not the four edges) and for one with a gauge section between grips, which is read by
+    coupon's tab line (ADR-0108), so the elements within `stand_off` of such a point, a quarter of the plate's smaller side, and the
+    elements with that node as a corner are set apart (`near`); `elements` holds the rest. Where a clamped edge ends at a free one the
+    largest value left is inside the plate and settles with the mesh; beside the end of a held stretch in the middle of an edge it lies
+    on the rim of the stand-off and still moves a little (a known limit, ADR-0108 amendment 4). None for a deck that is no plate (not the four edges) and for one with a gauge section between grips, which is read by
     `gauge_reading`; a `Gauge` element set alone, which a plate with tab regions has, is no gauge section without the grips. None too,
     and the plate is read over the whole model, for one with no such point, for one loaded any other way, or when nothing would be
     left to read."""
