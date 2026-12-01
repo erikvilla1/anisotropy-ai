@@ -20,13 +20,17 @@ What is accepted (`read_plate_step`):
   through the thickness between them;
 - a rectangular outline: four corners, square within `SIZE_TOLERANCE_MM`, each side one or more straight edges in line;
 - no hole, or one round hole from face to face whose centre is within `CENTRE_TOLERANCE_MM` of the panel's;
-- placed anywhere and turned any way in space; turned off the file's axes, only when its thickness is at most `THIN` of each side.
+- placed anywhere and turned any way in space: along the file's axes, only when its side along z is its smallest or one side is at most
+  `THIN` of each other side; turned off them, only when its thickness is at most `THIN` of each side.
 
 Which side is the thickness (`_through`): a plate's width runs along x, its length along y and its thickness along z, in the workspace and
-in the file it writes. A solid whose faces are square to x, y and z is read that way, its thickness along z whatever its proportions, so a
-plate thicker than it is wide reads back as itself; unless its span along x or y is at most `THIN` of each other span, a panel standing on
-its edge or its end in the file (as a CAD program with y up draws a flat panel), whose thickness is then that span. A solid turned any
-other way has no axis to go by: its largest faces are its two faces, and it is refused unless it is clearly thinner than it is wide.
+in the file it writes. A solid whose faces are square to x, y and z is read that way when its span along z is its smallest. Else, when its
+span along x or y is at most `THIN` of each other span, it is a panel standing on its edge or its end in the file (as a CAD program with
+y up draws a flat panel), whose thickness is that span. Else it is refused with its three spans: the file does not show which is the
+thickness, so a plate the product writes thicker than it is wide is refused, not read with its width for its thickness. One whose width
+is at most a third of its thickness and of its length lies in its file as a panel on its edge would, and is read as one: the preview then
+states its thickness beside the layup's, which differs. A solid turned any other way has no axis to go by: its largest faces are its two faces, and
+it is refused unless it is clearly thinner than it is wide.
 
 Which side is the length (`AXES`, `LONGER`): a panel that lies as the workspace draws a plate (its thickness along z, its sides along x
 and y) keeps it: the side along y is the length, whichever is longer. A panel turned any other way, or standing on its edge, has no such
@@ -61,9 +65,9 @@ LARGEST_NUMBER = 1e12  # no number of a file read here is larger: a million kilo
 MOST_CORNERS = 512  # the corner points of a file whose stated unit is checked against the shape read; a panel has a few dozen at most
 DIRECTION_TOLERANCE = 1e-6  # radians: two directions closer than this are parallel, or square to each other
 # A span clearly smaller than another is at most this part of it: a panel standing on its edge in the file, along x or y, is this thin
-# beside its other sides (else it lies as a plate is drawn here, its thickness along z), and a turned panel is read only when its thickness
-# is (else it is refused). A third leaves the plates thicker than they are wide that the product writes (8 mm thick and 4 mm wide, say)
-# read with z as their thickness.
+# beside its other sides (else it is read with its thickness along z only when that is its smallest side, and refused otherwise), and a
+# turned panel is read only when its thickness is (else it is refused). A third leaves a plate the product writes 4 mm wide and 8 mm thick
+# refused rather than read on its edge; one 4 mm wide and 12 mm thick is read on its edge, its width and thickness swapped.
 THIN = 1 / 3
 SIGNIFICANT = 12  # the digits a size is written with in a row, as the workspace's lists keep a value
 SAID = 6  # significant digits of a length in a refusal's words
@@ -457,21 +461,28 @@ def read_plate_step(step_path: Path | str, units: str = "mm-MPa") -> PlateRead:
             gmsh.model.remove()
 
 
-def _through(gmsh, solid: int, planes: list[int], equation: dict[int, np.ndarray], area: dict[int, float]) -> tuple[bool, int]:
+def _through(gmsh, solid: int, planes: list[int], equation: dict[int, np.ndarray], area: dict[int, float],
+             say: Callable[[float], str]) -> tuple[bool, int]:
     """Whether the solid lies along the file's axes (every flat face square to x, y or z), and the flat face its thickness runs through.
-    Along the axes it is read as the workspace draws a plate: its thickness along z, whatever its proportions, so a plate thicker than it
-    is wide reads back as itself. A block whose span along x or along y is at most `THIN` of each of its other spans is instead a panel
-    standing on its edge or its end in the file, as a CAD program with y up draws a flat panel, and that span is its thickness. Turned
-    any other way, its largest flat face is one of its two faces (and `_panel` reads it only when it is clearly thinner than it is wide)."""
+    Along the axes, a block whose span along z is its smallest (or as small as another) is read as the workspace draws a plate, its
+    thickness along z. Else a block whose span along x or along y is at most `THIN` of each of its other spans is a panel standing on its
+    edge or its end in the file, as a CAD program with y up draws a flat panel, and that span is its thickness. Any other block is refused
+    with its three spans: the file does not show which is its thickness, and a guess would read a plate thicker than it is wide, or a
+    panel on its edge, with its width for its thickness. Turned any other way, its largest flat face is one of its two faces (and `_panel`
+    reads it only when it is clearly thinner than it is wide)."""
     axes = np.eye(3)
     largest = max(planes, key=lambda face: area[face])
     if not all(any(_parallel(_unit(equation[face][:3]), axis) for axis in axes) for face in planes):
         return False, largest
     low, high = np.split(np.asarray(gmsh.model.getBoundingBox(3, solid), dtype=float), 2)
     span = [_stated(float(s)) for s in high - low]
-    thin = [k for k in (0, 1) if all(span[k] <= THIN * span[j] for j in range(3) if j != k)]
-    axis = axes[thin[0] if thin else 2]
-    facing = [face for face in planes if _parallel(_unit(equation[face][:3]), axis)]
+    thin = [2] if span[2] <= min(span[0], span[1]) else [k for k in (0, 1) if all(span[k] <= THIN * span[j] for j in range(3) if j != k)]
+    if not thin:
+        raise PlateStepRefused(f"The file does not show which side of the panel is its thickness: its sides along x, y and z are {say(span[0])}, "
+                               f"{say(span[1])} and {say(span[2])}, the side along z is not its smallest, and no side is at most a third of each "
+                               "other side. Save the panel with its thickness along z and no larger than its other sides, or on its edge with its "
+                               "thickness at most a third of each other side")
+    facing = [face for face in planes if _parallel(_unit(equation[face][:3]), axes[thin[0]])]
     return True, max(facing, key=lambda face: area[face]) if facing else largest
 
 
@@ -510,7 +521,7 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str, rounding_mm: float
 
     # the two faces: the plane the thickness runs through (`_through`), and the plane across the thickness from it
     equation = {face: np.asarray(model.getEntityProperties(2, face)[1], dtype=float) for face in planes}
-    along_axes, top = _through(gmsh, solid, planes, equation, area)
+    along_axes, top = _through(gmsh, solid, planes, equation, area, say)
     normal = _unit(equation[top][:3])
     level = lambda face: -equation[face][3] * float(np.dot(equation[face][:3], normal))  # noqa: E731  # how far along the normal a plane lies
     across = [face for face in planes if _parallel(_unit(equation[face][:3]), normal)]

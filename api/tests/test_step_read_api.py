@@ -615,19 +615,33 @@ def test_a_plate_the_product_writes_reads_back_to_the_same_sizes_through_both_ro
     ({"length": "250", "width": "10", "ply_thickness": "2", "element_size": "1", "hole_diameter": "4"}, "16"),
     ({"length": "250", "width": "25", "ply_thickness": "3.75", "element_size": "5", "hole_diameter": "6"}, "30"),
 ], ids=["16 thick and 10 wide", "16 thick and 10 wide, with a hole", "30 thick and 25 wide, with a hole"])
-def test_a_plate_thicker_than_it_is_wide_reads_back_to_its_own_width_and_thickness_through_both_routes(real, sizes, thickness):
+def test_a_plate_thicker_than_it_is_wide_is_refused_through_both_routes_with_its_sizes_and_never_read_with_its_width_for_its_thickness(real, sizes, thickness):
     """The second review: a plate thicker than it is wide came back with its width and its thickness swapped (the width row set to the
-    thickness, with no refusal), or was refused when it had a hole. The file the product writes lies along its axes, thickness along z."""
+    thickness, with no refusal), or was refused when it had a hole. Its file lies along the axes with its thickness along z, which is
+    then not its smallest side, so the file does not show which side is the thickness: it is refused with its sizes and changes nothing."""
     content = with_form(ROWS, **sizes)
     file = written(content)
-    body = client.post(IMPORTED_SHAPES, json=sent(file, OTHER)).json()
+    said = (f"The file does not show which side of the panel is its thickness: its sides along x, y and z are {sizes['width']} mm, {sizes['length']} mm "
+            f"and {thickness} mm, the side along z is not its smallest, and no side is at most a third of each other side. Save the panel with its "
+            "thickness along z and no larger than its other sides, or on its edge with its thickness at most a third of each other side.")
+    for into in (OTHER, content):
+        body = client.post(IMPORTED_SHAPES, json=sent(file, into)).json()
+        assert body["state"] == "refused" and body["problem"] == said, body
+        assert body["changes"] == [] and body["content"] is None
+    assert not any((real / "live").iterdir())
+
+
+@needs_gmsh
+def test_a_plate_three_times_as_thick_as_it_is_wide_reads_as_a_panel_on_its_edge_and_the_preview_is_told_the_file_is_thinner_than_its_layup(real):
+    """The case a file cannot tell apart (ADR-0147 amendment 1): a plate 4 wide and 12 thick lies in its file as a panel 12 wide standing on
+    its 4 mm edge would, and is read so. Read into the plate it was written from, the answer still says the file is 8 mm thinner than the
+    layup, which the preview states in so many words, and the width row it would change shows 4 → 12."""
+    content = with_form(ROWS, length="100", width="4", ply_thickness="1.5", element_size="1")
+    body = client.post(IMPORTED_SHAPES, json=sent(written(content), content)).json()
     assert body["state"] == "read", body
-    assert body["found"] == {"length": sizes["length"], "width": sizes["width"], "thickness": thickness, "hole_diameter": sizes.get("hole_diameter")}
-    assert body["length_from"] == "axes"
-    assert body["done"][0] == f"Width (mm): 100 → {sizes['width']}"
-    again = client.post(IMPORTED_SHAPES, json=sent(file, content)).json()
-    assert again["state"] == "read" and again["changes"] == [], "read into the plate it was written from, the file changes nothing"
-    assert again["layup"] == {"thickness": thickness, "plies": 8, "difference": "0", "file_is": "the same"}
+    assert body["found"] == {"length": "100", "width": "12", "thickness": "4", "hole_diameter": None} and body["length_from"] == "longer"
+    assert body["layup"] == {"thickness": "12", "plies": 8, "difference": "8", "file_is": "thinner"}
+    assert body["done"] == ["Width (mm): 4 → 12"]
     assert not any((real / "live").iterdir())
 
 
