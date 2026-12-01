@@ -293,20 +293,21 @@ def elements_touching_held(deck: Deck, solution: Solution) -> set[int] | None:
 
 
 def held_region_corners(deck: Deck, mesh: Any) -> set[int]:
-    """The convex corners of a region held inside a plate (ADR-0108 amendment 6): nodes off the plate's four edges, held in both
-    directions in its plane, where the elements held at all four corners that meet there turn through less than half a turn, as a
-    corner of a held pad does (a quarter turn). The plate around such a corner is clamped on both sides of a wedge of three quarters of a
-    turn, where the stress has no finite value. A node along a held region's side (half a turn) and the rim of a held hole (no element
-    held at all four corners, its stress finite) are none; the plate's own edges are read by `held_runs`."""
+    """The convex corners of a region held inside a plate (ADR-0108 amendment 6): nodes off the plate's four edges, held in its plane in
+    one direction or both, where the elements held at all four corners that meet there turn through less than half a turn, as a corner
+    of a held pad does (a quarter turn). The plate around such a corner is held on both sides of a wedge of three quarters of a turn,
+    where the stress has no finite value, whether the pad holds x, y or both: no symmetry plane lies inside a plate. A node along a held
+    region's side (half a turn), the corner where two held regions overlap (three quarters of a turn) and the rim of a held hole (no
+    element held at all four corners, its stress finite) are none; the plate's own edges are read by `held_runs`."""
     held: dict[int, set[int]] = {}
     for boundary in all_boundaries(deck):
         for key in resolve_nodes(deck, boundary.target, boundary.line):
             held.setdefault(mesh.node(key), set()).update(d for d in (1, 2) if boundary.dof_first <= d <= boundary.dof_last)
-    both = {i for i, dofs in held.items() if {1, 2} <= dofs}
+    in_plane = {i for i, dofs in held.items() if dofs}
     on_edges = {mesh.node(key) for name in PLATE_EDGES for key in deck.nsets.get(name, [])}
-    turn: dict[int, float] = {}  # per node, the angle the fully held elements that meet there span
+    turn: dict[int, float] = {}  # per node, the angle the elements held at all four corners that meet there span
     for quad in mesh.connectivity[:, :4].tolist():
-        if not all(i in both for i in quad):
+        if not all(i in in_plane for i in quad):
             continue
         for k, i in enumerate(quad):
             a, b = mesh.xy[quad[k - 1]] - mesh.xy[i], mesh.xy[quad[(k + 1) % 4]] - mesh.xy[i]

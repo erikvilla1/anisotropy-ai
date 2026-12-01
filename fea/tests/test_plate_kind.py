@@ -354,6 +354,47 @@ def test_the_third_reviews_plates_are_answered_with_mains_number_and_marked_wher
     said_as_marked(data)
 
 
+PAD_ALONG_Y = {**PAD, "supports": [{"region": "Edge-Bottom", "dofs": CLAMPED}, {"region": "Pad", "dofs": [2]}]}
+PADS_X_AND_Y = {"length": 200, "width": 200, "regions": [{"name": "PadA", "x0": 90, "x1": 110, "y0": 140, "y1": 160},
+                                                         {"name": "PadB", "x0": 100, "x1": 120, "y0": 150, "y1": 170}],
+                "supports": [{"region": "Edge-Bottom", "dofs": CLAMPED}, {"region": "PadA", "dofs": [1]}, {"region": "PadB", "dofs": [2]}],
+                "loads": [{"region": "Edge-Top", "dof": 2, "total": 80000}]}
+
+
+@pytest.mark.parametrize("case, corner, mains", [
+    ("a pad held along y alone", (90.0, 160.0), (0.7565, 0.6080, 0.4843)),
+    ("a pad held along x and one over it along y", (100.0, 170.0), (0.8016, 0.6339, 0.4997)),
+])
+def test_a_region_held_inside_the_plate_in_one_direction_alone_is_held_and_its_corner_said_to_depend_on_the_mesh(tmp_path, case, corner, mains):
+    """Fifth review, M1: the 200 mm square clamped along its bottom and pulled by 80 kN, with a 20 mm pad held along y alone, or a pad held
+    along x and a second, overlapping it, along y. Its first failure is beside a corner of what is held, main's number by main's code,
+    falling by a fifth on each halving of the elements: 0.7565, 0.6080, 0.4843 and 0.8016, 0.6339, 0.4997 on 5, 2.5 and 1.25 mm. Main
+    called it "at the edge of a gripped tab"; counted held only where both directions are held, it was said to be away from what the
+    supports hold. No symmetry plane lies inside a plate, so a node off its edges held in one direction is held, and the corner of such a
+    region is where a held edge meets a free one: the number depends on the mesh."""
+    for size, main in zip((5.0, 2.5, 1.25), mains):
+        data = solved_plate(tmp_path, **{"a pad held along y alone": PAD_ALONG_Y, "a pad held along x and one over it along y": PADS_X_AND_Y}[case],
+                            element_size=size)
+        s = answered_whole(data)
+        first = s["fpf"][s["earliest"]]
+        assert s["earliest"] == "tsai_hill" and s["verdict"]["factor"] == pytest.approx(main, abs=5e-5)
+        assert first["touches_held"] and first["at_held_corner"] and not first["touches_grip"] and first["place"] == "at a held edge"
+        assert math.dist(first["xy"], corner) < size  # in an element with that corner of the held region as a node
+        assert first["element"] in data["mesh"]["at_held_corners"] and CORNER_SENTENCE in said_as_marked(data)
+
+
+def test_a_pad_held_in_one_direction_alone_has_the_four_convex_corners_of_what_is_held(tmp_path):
+    """A region held inside the plate along x or y alone ends at its corners as one held in both does (`fields.held_region_corners`): the
+    pad held along y has the four corners of the pad; the two pads held one along x and one along y have the six convex corners of the
+    outline they hold together, and neither the two corners where one pad's side crosses the other's nor any node inside."""
+    from anisotropy_fea.fields import held_region_corners
+    for changes, corners in ((PAD_ALONG_Y, [(90.0, 140.0), (90.0, 160.0), (110.0, 140.0), (110.0, 160.0)]),
+                             (PADS_X_AND_Y, [(90.0, 140.0), (90.0, 160.0), (100.0, 170.0), (110.0, 140.0), (120.0, 150.0), (120.0, 170.0)])):
+        deck, solution = plate_deck(tmp_path, **changes, element_size=5)
+        mesh = solution.mesh
+        assert sorted((round(float(mesh.xy[i, 0]) * 1e3, 6), round(float(mesh.xy[i, 1]) * 1e3, 6)) for i in held_region_corners(deck, mesh)) == corners
+
+
 TWO_ENDS = [{"region": "Edge-Bottom", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED}]
 BOTTOM = {"region": "Edge-Bottom", "dofs": CLAMPED}
 SQUARE = {"length": 200, "width": 200, "element_size": 12.5}

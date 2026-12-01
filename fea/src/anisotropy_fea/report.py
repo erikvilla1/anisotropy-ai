@@ -300,11 +300,12 @@ def held_nodes(deck: Deck, solution: Solution) -> set[int] | None:
     """The mesh nodes a plate without grips holds (`plate_without_grips`, ADR-0108 amendments 5 and 6): those held in both directions in
     the plane (dofs 1 and 2) or, on a plate solved as a shell, across it (dof 3), fixed or moved by a set amount, a clamped, pinned or
     supported edge or region. Both directions may come from the supports on one region, or from two regions over the same nodes, as an
-    edge held along y by one support and along x by another, so long as a neighbouring node is held in both too. An element with such a
-    node reads its stress half an element in from where the support sets it, so the value changes as the mesh is refined: read low at
-    the middle of a clamped edge under pressure, with no finite value where a clamped edge meets a free one. A symmetry plane holds one
-    direction in the plane and none across it, and where two meet they hold the plate's middle, each in its own direction, at that node
-    alone: neither is held. None for a deck that is not a plate without grips."""
+    edge held along y by one support and along x by another, so long as a neighbouring node is held in both too. Off the plate's four
+    edges one direction in the plane is enough, a pad or a hole held along x or y alone, since no symmetry plane lies inside a plate. An
+    element with such a node reads its stress half an element in from where the support sets it, so the value changes as the mesh is
+    refined: read low at the middle of a clamped edge under pressure, with no finite value where a clamped edge meets a free one. A
+    symmetry plane holds one direction in the plane and none across it, and where two meet they hold the plate's middle, each in its own
+    direction, at that node alone: neither is held. None for a deck that is not a plate without grips."""
     if not plate_without_grips(deck):
         return None
     across = isinstance(solution, ShellSolution)
@@ -326,7 +327,9 @@ def held_nodes(deck: Deck, solution: Solution) -> set[int] | None:
         for a, b in zip(quad, quad[1:] + quad[:1]):
             beside.setdefault(a, set()).add(b)
             beside.setdefault(b, set()).add(a)
-    held = by_one | {i for i in both if beside.get(i, set()) & both}
+    on_edges = {mesh.node(key) for name in PLATE_EDGES for key in deck.nsets[name]}
+    inside = {i for i, dofs in dofs_of.items() if i not in on_edges and dofs & {1, 2}}  # no symmetry plane lies inside a plate
+    held = by_one | inside | {i for i in both if beside.get(i, set()) & both}
     return held | {i for i, dofs in dofs_of.items() if 3 in dofs} if across else held
 
 
