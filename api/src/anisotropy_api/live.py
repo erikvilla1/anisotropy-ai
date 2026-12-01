@@ -29,6 +29,7 @@ import json
 import os
 import queue
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -60,6 +61,32 @@ STEP_ENVIRONMENT = frozenset({
     "UV_CACHE_DIR", "UV_PYTHON", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE", "UV_PYTHON_DOWNLOADS", "UV_PROJECT_ENVIRONMENT",
     "UV_NO_SYNC", "UV_FROZEN", "UV_LOCKED", "UV_OFFLINE", "UV_LINK_MODE", "UV_COMPILE_BYTECODE", "UV_NO_CACHE", "UV_NO_CONFIG",
 })
+
+
+# The signals a reader is ended by when the kernel falls over on a file (SIGSEGV, SIGBUS, SIGABRT), when it reaches its own limit
+# (`studio_tool.hold_to`: SIGALRM, SIGXCPU) or when the machine stops it (SIGKILL). Started directly, such a reader's code is minus the
+# signal's number; started through `uv run`, as the service starts it (`studio_command`), uv ends with 128 and the number. The tool
+# itself never ends with a code above 2 (`studio_tool.main`).
+STEP_ENDED_BY = frozenset(int(getattr(signal, name)) for name in ("SIGSEGV", "SIGBUS", "SIGABRT", "SIGALRM", "SIGXCPU", "SIGKILL") if hasattr(signal, name))
+
+
+def ended_by(returncode: int) -> int | None:
+    """The signal that ended a reader, from its exit code as the process or `uv run` gives it; None when no signal did."""
+    if returncode < 0:
+        return -returncode
+    return returncode - 128 if returncode - 128 in STEP_ENDED_BY else None
+
+
+def own_folder(folder: Path) -> bool:
+    """Whether a folder files are read and swept in is this process's own: not a symbolic link, and on POSIX its user's. The API's folder
+    for reads is a name in the machine's temporary folder (`/tmp/anisotropy-live`) that anyone there could take first, as a folder of
+    theirs or as a link to someone else's (the third review). A folder not made yet is this process's to make."""
+    try:
+        if folder.is_symlink():
+            return False
+        return not folder.exists() or not hasattr(os, "getuid") or folder.stat().st_uid == os.getuid()
+    except OSError:
+        return False
 
 
 def step_environment(environ: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -314,6 +341,9 @@ class LiveSolver:
         mid-read left its folder, with the file in it. Each reader ends itself `STEP_OWN_LIMIT_OVER_S` after the time allowed, so a folder
         untouched for twice that is no read's any longer, whichever process of this machine made it: it is removed when the API starts
         and before each read. One whose API never starts again stays until the machine's own clearing of its temporary folder."""
+        if not own_folder(self.folder):
+            print(f"STEP reads' folders were not swept: {self.folder} is a link or another user's", flush=True)  # the cause stays in the log
+            return
         gone = time.time() - 2 * (self.timeout_s + STEP_OWN_LIMIT_OVER_S)
         for folder in self.folder.glob("step-*"):
             try:
@@ -330,9 +360,11 @@ class LiveSolver:
         `STEP_OWN_LIMIT_OVER_S` after the time allowed, so it outlives no API process by long. The process is started with
         `step_environment()`, not this process's own environment, so it holds none of the service's keys. A read that outlasts the time
         allowed is stopped whole and answered `refused` with `stopped: "time"`; a reader a signal ended (the kernel fell over on the
-        file, or the machine stopped it), `refused` with `stopped: "ended"`. `values` are the plate's, as for a check; `root` as for
-        `solve`. A plate needs every test offered (ADR-0089 amendment 8), so the option is always passed. A file waits `STEP_WAIT_S`
-        at most for one of the `STEP_AT_ONCE` readers, not the live solve's longer wait, and is then refused with `LiveBusy`."""
+        file, or the machine stopped it, its code minus the signal's number or, through `uv run`, 128 and the number: `ended_by`), `refused`
+        with `stopped: "ended"`. A folder for reads that is a link or another user's is refused (`own_folder`), and no file is written
+        in it. `values` are the plate's, as for a check; `root` as for `solve`. A plate needs every test offered (ADR-0089 amendment 8),
+        so the option is always passed. A file waits `STEP_WAIT_S` at most for one of the `STEP_AT_ONCE` readers, not the live solve's
+        longer wait, and is then refused with `LiveBusy`."""
         if self.command is None:
             raise LiveRefused("uv is not on PATH; a STEP file is read by fea/tools/studio_tool.py through `uv run --project fea`")
         wait_s = min(self.wait_s, STEP_WAIT_S)
@@ -344,6 +376,8 @@ class LiveSolver:
         try:
             self._sweep_steps()
             self.folder.mkdir(parents=True, exist_ok=True)
+            if not own_folder(self.folder):  # no file from outside is written into a folder someone else could read, or swept from it
+                raise LiveRefused(f"the folder STEP files are read in, {self.folder}, is a link or another user's")
             folder = Path(tempfile.mkdtemp(prefix="step-", dir=self.folder))
             source, rows, out = folder / "shape.step", folder / "values.json", folder / "out"
             source.write_bytes(content)
@@ -356,8 +390,9 @@ class LiveSolver:
                 return StepRead(state="refused", head={"state": "refused", "stopped": "time"}, seconds=time.perf_counter() - started)
             except OSError as exc:
                 raise LiveRefused(f"the STEP reader could not run: {exc}") from exc
-            if done.returncode < 0:  # ended by a signal: the reader did not finish this file
-                print(f"a STEP file's reader was ended by signal {-done.returncode}", flush=True)
+            signal_number = ended_by(done.returncode)
+            if signal_number is not None:  # ended by a signal, directly or through uv: the reader did not finish this file
+                print(f"a STEP file's reader was ended by signal {signal_number}", flush=True)
                 return StepRead(state="refused", head={"state": "refused", "stopped": "ended"}, seconds=time.perf_counter() - started)
             if done.returncode != 0:
                 tail = (done.stderr or done.stdout).strip().splitlines()[-3:]

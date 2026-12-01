@@ -24,7 +24,8 @@ from fastapi.testclient import TestClient
 from anisotropy_api import access
 from anisotropy_api import live as live_module
 from anisotropy_api import setup_tools as tools
-from anisotropy_api.coupon_jobs import FEA, STUDIO
+from anisotropy_api import coupon_jobs
+from anisotropy_api.coupon_jobs import FEA, STUDIO, studio_command
 from anisotropy_api.live import STEP_AT_ONCE, STEP_ENVIRONMENT, STEP_OF_YOURS, STEP_OWN_LIMIT_OVER_S, LiveSolver, step_environment
 from anisotropy_api.main import IMPORTED_SHAPES, SHAPE_BUILDER_ABSENT, STEP_NOT_READ, app
 from anisotropy_api.schemas import FORM_LIMIT_BYTES, STEP_BODY_LIMIT, STEP_LIMIT_BYTES
@@ -79,8 +80,8 @@ elif words[0] == "BLOCKED":
 elif words[0] == "SLEEPS":  # SLEEPS <a file to leave this process's id in>
     pathlib.Path(words[1]).write_text(str(os.getpid()), encoding="utf-8")
     time.sleep(60)
-elif words[0] == "DIES":
-    os.kill(os.getpid(), signal.SIGSEGV)
+elif words[0] == "DIES":  # DIES [the signal's name]
+    os.kill(os.getpid(), getattr(signal, words[1]) if len(words) > 1 else signal.SIGSEGV)
 elif words[0] == "STOPS":  # an error of the tool's own, which names its folder
     raise OSError(36, "File name too long", str(out / ("A" * 300)))
 elif words[0] == "SILENT":
@@ -327,11 +328,62 @@ def test_a_folder_a_process_that_died_mid_read_left_is_removed_at_the_start_and_
     started.close()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="a symbolic link and a folder's owner are POSIX's here")
+def test_a_folder_to_read_in_that_is_a_link_or_another_users_is_neither_swept_nor_read_in(tmp_path, monkeypatch):
+    """The third review: the API's folder for reads is a name in the machine's temporary folder that anyone there could take first. Given
+    as a link to another folder, the sweep removed that folder's step-* entries. A folder that is a link, or is another user's, is never
+    swept, and no file is written into it: the read is the page's 503."""
+    victim = tmp_path / "victim"
+    old = time.time() - 3600
+    for name in ("step-my-notes", "step-1"):
+        (victim / name).mkdir(parents=True)
+        os.utime(victim / name, (old, old))
+    link = tmp_path / "live-link"
+    link.symlink_to(victim, target_is_directory=True)
+    stand_in = tmp_path / "studio_stand_in.py"
+    stand_in.write_text(STAND_IN, encoding="utf-8")
+    linked = LiveSolver([sys.executable, str(stand_in)], link, 0, timeout_s=20.0, wait_s=20.0)
+    assert sorted(p.name for p in victim.iterdir()) == ["step-1", "step-my-notes"], "the start swept nothing through the link"
+    monkeypatch.setattr(app.state, "live", linked, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    answer = client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 none"))
+    assert answer.status_code == 503 and answer.json() == {"detail": STEP_NOT_READ}
+    assert sorted(p.name for p in victim.iterdir()) == ["step-1", "step-my-notes"], "nothing swept, and no file written there"
+    theirs = tmp_path / "theirs"
+    (theirs / "step-old").mkdir(parents=True)
+    os.utime(theirs / "step-old", (old, old))
+    monkeypatch.setattr(os, "getuid", lambda: os.stat(theirs).st_uid + 1)  # the folder is another user's
+    LiveSolver(None, theirs, 0)
+    assert (theirs / "step-old").exists()
+
+
 @pytest.mark.skipif(os.name != "posix", reason="a signal ends a process on POSIX")
 def test_a_reader_that_dies_on_the_file_is_a_refusal_of_the_file_in_plain_words(tool, tmp_path):
     body = client.post(IMPORTED_SHAPES, json=sent("DIES")).json()
     assert body["state"] == "refused"
     assert body["problem"] == "This file could not be read: reading it stopped before it finished, and nothing was read from it."
+    assert nothing_left(tmp_path)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a signal ends a process on POSIX")
+@pytest.mark.skipif(shutil.which("uv") is None or not (FEA / ".venv").is_dir(), reason="no fea environment here, which `uv run --project fea` would build")
+@pytest.mark.parametrize("name", ["SIGSEGV", "SIGBUS", "SIGALRM", "SIGXCPU", "SIGKILL", "SIGABRT"])
+def test_a_reader_a_signal_ends_is_a_refusal_through_uv_as_the_service_starts_it(tmp_path, monkeypatch, name):
+    """The third review: the service starts the reader through `uv run` (`studio_command`), and uv answers a child a signal ended with
+    128 and the signal's number, not with a negative code: a file the kernel fell over on, or a reader its own limit ended (SIGALRM,
+    SIGXCPU), was a 503 with no record. It is the same refusal as a reader started directly."""
+    stand_in = tmp_path / "studio_stand_in.py"
+    stand_in.write_text(STAND_IN, encoding="utf-8")
+    monkeypatch.setattr(coupon_jobs, "STUDIO", stand_in)
+    monkeypatch.setenv("UV_NO_SYNC", "1")  # the fea environment as it is: the stand-in needs nothing of it
+    command = studio_command()
+    assert command is not None and command[1:4] == ["run", "--project", str(FEA)] and command[-1] == str(stand_in)
+    monkeypatch.setattr(app.state, "live", LiveSolver(command, tmp_path / "live", 0, timeout_s=60.0, wait_s=60.0), raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    answer = client.post(IMPORTED_SHAPES, json=sent(f"DIES {name}"))
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["state"] == "refused"
+    assert answer.json()["problem"] == "This file could not be read: reading it stopped before it finished, and nothing was read from it."
     assert nothing_left(tmp_path)
 
 
