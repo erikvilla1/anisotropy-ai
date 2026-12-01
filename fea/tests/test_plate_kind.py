@@ -284,3 +284,38 @@ def test_a_plate_with_a_gauge_section_keeps_the_gauge_rule(tmp_path):
     assert held_corners(deck, solution) is None  # its tabs bound a gauge section, read a quarter width from the tabs (ADR-0108)
     summary = field_data(deck, solution, "mm-MPa")["summary"]
     assert summary["held_corners"] is None and summary["verdict"]["basis"] == "gauge"
+
+
+# ---------------------------------------------------------------------------------- a symmetry plane is no held corner (ADR-0108 amendment 4)
+
+CLAMPED = [1, 2, 3, 4, 5, 6]
+X_SYMMETRY, Y_SYMMETRY = [1, 5, 6], [2, 4, 6]  # the plane x = 0 and the plane y = 0, as a finite element program names XSYMM and YSYMM
+
+
+def test_a_quarter_model_cut_at_two_symmetry_planes_gives_the_full_plates_answer(tmp_path):
+    """A 200 mm square [0/90]s plate clamped all round under 0.03 MPa, and its quarter with a symmetry plane on its left and bottom edges:
+    one plate, one answer. A clamped edge that meets a symmetry plane goes on clamped across it, and two symmetry planes that meet are
+    the plate's middle: neither is a point where the stress has no finite value, so neither is set apart."""
+    square = {"length": 200, "width": 200, "angles": [0, 90], "loads": [{"region": "Face", "pressure": 0.03}]}
+    _, full = solved_plate(tmp_path, **square, element_size=12.5, supports=[{"region": f"Edge-{side}", "dofs": CLAMPED} for side in ("Bottom", "Top", "Left", "Right")])
+    corners, quarter = solved_plate(tmp_path, **{**square, "length": 100, "width": 100}, element_size=12.5,
+                                    supports=[{"region": "Edge-Right", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED},
+                                              {"region": "Edge-Left", "dofs": X_SYMMETRY}, {"region": "Edge-Bottom", "dofs": Y_SYMMETRY}])
+    whole, cut = full["summary"], quarter["summary"]
+    assert corners is None and cut["held_corners"] is None and cut["fpf_away"] == {}
+    assert whole["verdict"]["basis"] == cut["verdict"]["basis"] == "whole" and cut["verdict"]["outside_earlier"] is None
+    assert cut["verdict"]["earliest"] == whole["verdict"]["earliest"]
+    assert cut["verdict"]["factor"] == pytest.approx(whole["verdict"]["factor"], rel=1e-9)  # 0.8143 on this mesh, at the middle of a clamped edge
+    for criterion, entry in whole["fpf"].items():
+        assert cut["fpf"][criterion]["factor"] == pytest.approx(entry["factor"], rel=1e-9) and (cut["fpf"][criterion]["ply"], cut["fpf"][criterion]["face"]) == (entry["ply"], entry["face"])
+
+
+def test_a_strip_cut_at_its_symmetry_plane_has_one_held_corner_where_the_clamp_meets_the_free_edge(tmp_path):
+    """The pulled strip's right half, a symmetry plane on its left edge: the clamped end ends at the free right edge only. The corner on
+    the symmetry plane is the middle of the whole strip's clamped end, and the plane's own far end is held across the plane alone."""
+    corners, data = solved_plate(tmp_path, width=12.5, angles=[0, 90], element_size=1.25, loads=[{"region": "Edge-Top", "dof": 2, "total": 5000}],
+                                 supports=[{"region": "Edge-Bottom", "dofs": CLAMPED}, {"region": "Edge-Left", "dofs": X_SYMMETRY}])
+    assert [tuple(point) for point in corners["points"]] == [(0.0125, 0.0)]
+    assert data["summary"]["held_corners"]["corners"] == [[12.5, 0.0]] and data["summary"]["verdict"]["basis"] == "away"
+    whole = data["summary"]["fpf"][data["summary"]["earliest"]]
+    assert whole["near_corner"] and math.dist(whole["xy"], [12.5, 0.0]) < 1.25  # the whole model's first failure is in the element at that corner

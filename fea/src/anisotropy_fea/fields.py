@@ -217,46 +217,65 @@ def gauge_elements(deck: Deck, solution: Solution) -> list[int]:
     return reading["elements"] if reading else []
 
 
-def held_corners(deck: Deck, solution: Solution) -> dict[str, Any] | None:
-    """Where a plate's answer is read (ADR-0108 amendment 2), in SI: away from every held corner. Along each of the plate's four edges, a
-    node that holds a direction in the plane (x or y, fixed or moved by a set amount) that the next node along the edge does not hold is
-    the end of a held run: a clamped edge meeting a free one, a moved edge's end, a held stretch of an edge. A run is held by two
-    neighbouring nodes or more; a node held alone, as a point that stops the plate sliding, starts none. There the model's stress has
-    no finite value, as at a coupon's tab line (ADR-0108), so the elements within `stand_off` of such a point, a quarter of the plate's
-    smaller side, and the elements with that node as a corner are set apart (`near`); `elements` holds the rest. Two held edges that meet
-    hold the corner together and set nothing apart. None for a deck that is no plate (it has a gauge section, or not the four edges), for
-    one held nowhere in the plane, or when nothing would be left to read."""
-    if deck.elsets.get("Gauge") or not all(name in deck.nsets for name in PLATE_EDGES):
-        return None
-    mesh = solution.mesh
+def held_runs(deck: Deck, mesh: Any) -> tuple[dict[str, dict[int, set[int]]], list[tuple[int, str]]]:
+    """The held runs along a plate's four edges and where they end (ADR-0108 amendments 2 and 4). A run, per edge: the nodes that hold a
+    direction in the plane (x or y, fixed or moved by a set amount) together with a neighbour along that edge, with the directions so
+    held; a node held alone, as a point that stops the plate sliding, starts none. An end, as (node, edge):
+
+    - in the middle of an edge, a node of a run whose next node along the edge does not hold a direction the run holds: a held stretch
+      of the edge stops there;
+    - at a corner of the plate, the node only where the run along one edge holds both x and y and the next node along the other edge
+      holds neither: a clamped edge that ends at a free one. A clamped edge that meets a symmetry plane (the other edge held across
+      itself) goes on clamped across the plane, an edge held in one direction that ends at a free edge is itself such a plane cut by a
+      straight free edge, and two held edges that meet hold the corner together: none of the three is an end."""
     held: dict[int, set[int]] = {}
     for boundary in all_boundaries(deck):
         dofs = {d for d in (1, 2) if boundary.dof_first <= d <= boundary.dof_last}
         if dofs:
             for key in resolve_nodes(deck, boundary.target, boundary.line):
                 held.setdefault(mesh.node(key), set()).update(dofs)
-    if not held:
-        return None
-    rows = []
+    rows: dict[str, list[int]] = {}
     for name in PLATE_EDGES:
         along = 0 if name in ("Edge-Bottom", "Edge-Top") else 1
-        rows.append(sorted({mesh.node(key) for key in deck.nsets[name]}, key=lambda i: float(mesh.xy[i, along])))
-    # a direction held along an edge, by two neighbouring nodes or more: a single node held alone (a point that stops the plate sliding)
-    # carries no load into the plate and starts no held run
-    run: dict[int, set[int]] = {}
-    for row in rows:
+        rows[name] = sorted({mesh.node(key) for key in deck.nsets[name]}, key=lambda i: float(mesh.xy[i, along]))
+    runs: dict[str, dict[int, set[int]]] = {name: {} for name in PLATE_EDGES}
+    for name, row in rows.items():
         for a, b in zip(row, row[1:]):
             both = held.get(a, set()) & held.get(b, set())
             if both:
-                run.setdefault(a, set()).update(both)
-                run.setdefault(b, set()).update(both)
-    ends: set[int] = set()
-    for row in rows:
-        for a, b in zip(row, row[1:]):
-            if run.get(a, set()) - held.get(b, set()):
-                ends.add(a)
-            if run.get(b, set()) - held.get(a, set()):
-                ends.add(b)
+                runs[name].setdefault(a, set()).update(both)
+                runs[name].setdefault(b, set()).update(both)
+    beside: dict[int, dict[str, int]] = {}  # a corner of the plate: the next node along each of the two edges that meet there
+    for name, row in rows.items():
+        if len(row) > 1:
+            beside.setdefault(row[0], {})[name] = row[1]
+            beside.setdefault(row[-1], {})[name] = row[-2]
+    ends: list[tuple[int, str]] = []
+    for name, row in rows.items():
+        for i, node in enumerate(row):
+            mine = runs[name].get(node)
+            if not mine:
+                continue
+            others = [n for edge, n in beside.get(node, {}).items() if edge != name]
+            if others:  # a corner of the plate
+                if mine >= {1, 2} and not any(held.get(n) for n in others):
+                    ends.append((node, name))
+            elif any(mine - held.get(row[j], set()) for j in (i - 1, i + 1) if 0 <= j < len(row)):
+                ends.append((node, name))
+    return runs, ends
+
+
+def held_corners(deck: Deck, solution: Solution) -> dict[str, Any] | None:
+    """Where a plate's answer is read (ADR-0108 amendment 2), in SI: away from every held corner, a point on its edge where a held run
+    ends (`held_runs`: a clamped edge meeting a free one, the ends of a held stretch of an edge). There the model's stress has no
+    finite value, as at a coupon's tab line (ADR-0108), so the elements within `stand_off` of such a point, a quarter of the plate's
+    smaller side, and the elements with that node as a corner are set apart (`near`); `elements` holds the rest. None for a deck that
+    is no plate (it has a gauge section, or not the four edges), for one with no such point, or when nothing would be left to read."""
+    if deck.elsets.get("Gauge") or not all(name in deck.nsets for name in PLATE_EDGES):
+        return None
+    mesh = solution.mesh
+    _, found = held_runs(deck, mesh)
+    ends = {node for node, _ in found}
     if not ends:
         return None
     outline = sorted({mesh.node(key) for name in PLATE_EDGES for key in deck.nsets[name]})
