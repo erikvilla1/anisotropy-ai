@@ -6,7 +6,7 @@ import { setupKey } from "@/lib/model-versions";
 import { readProjects, writeProjects } from "@/lib/project-store";
 import { readStepFile, StudioError, type StepRead } from "@/lib/studio-api";
 import { applyStepRead, rowsAfterApply } from "@/lib/step-apply";
-import { isStepName, NOT_A_STEP_NAME, STEP_ACCEPT, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_STALE, STEP_WHY, stepAnnounced, stepHolds, stepKeptWords,
+import { isStepName, NOT_A_STEP_NAME, STEP_ACCEPT, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_STALE, STEP_WHY, stepAnnounced, stepChangedWords, stepHolds, stepKeptWords,
   stepNotes, stepRefusal, stepRows, stepThen, stepThickness } from "@/lib/step-file";
 import { browserStorage, useProject } from "@/components/studio/project-context";
 
@@ -69,7 +69,11 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
       const out = await applyStepRead(apiBaseUrl, project, read, now);
       if (out.state === "applied") {
         // the service's rows, with any row edited while the change was being made kept as typed, and said so: never put back silently
-        const { kept } = rowsAfterApply(out.project.form, before.form, latest.current.form);
+        const { kept, stale: changed } = rowsAfterApply(out.project.form, before.form, latest.current.form);
+        if (changed) { // the units or the test changed meanwhile: the file's sizes are not the page's to keep, and the page's rows stand
+          setShown(null); setNote({ tone: "problem", words: stepChangedWords(changed) });
+          return;
+        }
         versions.attribute("you", STEP_WHY);
         setForm((rows) => rowsAfterApply(out.project.form, before.form, rows).rows);
         if (latest.current.plate === before.plate) setPlate(out.project.plate); // lists changed meanwhile stay as they are: the file sets rows only

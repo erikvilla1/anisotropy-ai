@@ -14,6 +14,9 @@ export const STEP_STALE = "The model changed since the file was read, so nothing
 export const STEP_MOVED = "Another project was opened before the sizes were applied, so nothing was changed. Open the plate the file was read for, and read the file again.";
 export const STEP_MOVED_APPLIED = "The sizes were applied to the plate the file was read for. Another project is open now, and nothing was changed in it.";
 export const STEP_NOT_READ = "This file could not be read into the plate.";
+/** Said after Apply when the units or the test changed while it ran (`rowsAfterApply`): the file's sizes are not kept. */
+export const stepChangedWords = (changed: "units" | "test"): string =>
+  `The ${changed} changed while the file's sizes were being applied, so they are not kept here: read the file again.`;
 /** Said after Apply when rows were edited while it ran (`rowsAfterApply`): those rows keep what was typed, laid over the file's sizes. */
 export function stepKeptWords(kept: string[], form: StudioForm): string {
   const units = unitsOf(form);

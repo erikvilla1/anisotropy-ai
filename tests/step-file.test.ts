@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { newProject } from "../lib/project-store";
 import { applyProjectChanges, base64Of, MAX_STEP_BYTES, previewProjectChanges, readStepFile, readStepRead, RECORDS_HEADER, StudioError, type StepRead } from "../lib/studio-api";
 import { bannedIn } from "../lib/studio-copy";
-import { blankForm, PLATE_TEST } from "../lib/studio-form";
+import { blankForm, exampleForm, PLATE_TEST, type StudioForm } from "../lib/studio-form";
+import { switchUnits } from "../lib/studio-chat";
 import { applyStepRead, rowsAfterApply } from "../lib/step-apply";
 import { changedRows, isStepName, NOT_A_STEP_NAME, sameLines, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_NOT_READ, STEP_ROWS, STEP_STALE, STEP_WHY,
-  stepAnnounced, stepControlShown, stepHolds, stepKeptWords, stepNotes, stepRefusal, stepRows, stepThen, stepThickness } from "../lib/step-file";
+  stepAnnounced, stepChangedWords, stepControlShown, stepHolds, stepKeptWords, stepNotes, stepRefusal, stepRows, stepThen, stepThickness } from "../lib/step-file";
 
 /** The service's answer for a panel of 300 by 150 by 2.5 mm with a 6.35 mm hole, read into a plate of 250 by 150 mm (ADR-0147). */
 const answer = (changes: Record<string, unknown> = {}) => ({
@@ -262,6 +263,27 @@ test("a row edited between Apply's requests applies nothing, and a row edited wh
   assert.equal(stepKeptWords(["width"], PLATE_FORM), "Width (mm) was edited while the sizes were applied, and keeps what you typed.");
   assert.equal(stepKeptWords(["length", "width"], PLATE_FORM), "Length (mm) and Width (mm) were edited while the sizes were applied, and keep what you typed.");
   assert.deepEqual(bannedIn(stepKeptWords(["length", "width"], PLATE_FORM)), []);
+});
+
+test("the units or the test changed while the file's sizes were being applied keep nothing of the file, and the page says to read it again", () => {
+  // the third review's units-race.ts: a new plate, its sizes blank, sized from a file of 300 by 100 mm with a 6 mm hole; "switch to
+  // inches" in the chat while the last request ran. Every row changed meanwhile, the units among them, was laid over the service's rows:
+  // a plate 300 inches long, and the page said the units "keep what you typed"
+  const before = { ...exampleForm("2026-12-01"), test: PLATE_TEST, units: "mm-MPa", length: "", width: "", hole_diameter: "" } as Record<string, string>;
+  const served = { ...before, length: "300", width: "100", hole_diameter: "6" };
+  const now = switchUnits(before as StudioForm, "in-psi").form as Record<string, string>;
+  const after = rowsAfterApply(served, before, now);
+  assert.equal(after.stale, "units");
+  assert.deepEqual(after.rows, now, "the rows as they are on the page now: none of the file's millimetres under inches");
+  assert.deepEqual([after.rows.units, after.rows.length, after.rows.width, after.rows.hole_diameter], ["in-psi", "", "", ""]);
+  assert.deepEqual(after.kept, []);
+  const tested = rowsAfterApply(served, before, { ...before, test: "unnotched tension" });
+  assert.equal(tested.stale, "test");
+  assert.deepEqual(tested.rows, { ...before, test: "unnotched tension" });
+  assert.equal(stepChangedWords("units"), "The units changed while the file's sizes were being applied, so they are not kept here: read the file again.");
+  assert.equal(stepChangedWords("test"), "The test changed while the file's sizes were being applied, so they are not kept here: read the file again.");
+  assert.deepEqual(bannedIn(stepChangedWords("units")), []);
+  assert.equal(rowsAfterApply(served, before, { ...before, width: "90" }).stale, undefined, "another row typed meanwhile is kept as typed, as before");
 });
 
 test("a preview the service no longer gives, a setup changed there, a fault and a service with no projects each come to their own end", async () => {

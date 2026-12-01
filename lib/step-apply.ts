@@ -51,8 +51,13 @@ export async function applyStepRead(apiBaseUrl: string, project: CouponProject, 
 /** The rows the page shows once the change is made on the service (`applied`): the project's as the service holds it, with each row the
  * engineer edited while the change was being made laid over it as typed. Before the second review the service's rows were put in whole,
  * and a value typed while Apply ran vanished without a word. `before` is the rows Apply started from, `now` the rows on the page when
- * the answer came; `kept` names the rows edited meanwhile, so the page can say they keep what was typed. */
-export function rowsAfterApply<T extends Record<string, string>>(served: T, before: T, now: T): { rows: T; kept: string[] } {
+ * the answer came; `kept` names the rows edited meanwhile, so the page can say they keep what was typed. When the units or the test
+ * changed meanwhile, the file's sizes are in the units, and for the test, it was read for, and nothing is converted (`switchUnits`):
+ * nothing of the service's answer is laid over the rows, which stay as they are on the page (`stale` says which changed), and the file
+ * is read again. The third review: the units switched while the last request ran gave a plate of the file's millimetres in inches. */
+export function rowsAfterApply<T extends Record<string, string>>(served: T, before: T, now: T): { rows: T; kept: string[]; stale?: "units" | "test" } {
+  const changed = (["units", "test"] as const).find((key) => (now[key] ?? "") !== (before[key] ?? ""));
+  if (changed) return { rows: now, kept: [], stale: changed };
   const kept = Object.keys(now).filter((key) => now[key] !== before[key]);
   return { rows: { ...served, ...Object.fromEntries(kept.map((key) => [key, now[key]])) }, kept };
 }
