@@ -52,6 +52,7 @@ Each read and change is recorded with the setup's digest and the typed changes (
 - The AI, the MCP server and the CAD page share one vocabulary of shape changes, and no number of a new size is computed by a model.
 - The rules stay the fea package's; the API adds only the form's own limits. A part judged `pass` was built by the same code that writes its STEP file and mesh.
 - A plate is `incomplete` until it is held and loaded, because the check builds a plate only then; judging a plate's shape alone, as the preview draws it before supports (ADR-0101 amendment 1), is left for the plate's CAD slice.
+- A hole is meshed by Gmsh. Where Gmsh is not installed (CI's api job; the hosted image has it), a plate with a hole is built only up to its mesh and is `incomplete`, waiting on the mesh.
 - A coupon made in CAD before its plies is `incomplete` until FEA states them: its outline rules (tabs shorter than the length, the form's limits) are judged, its mesh is not.
 - A size that is not a row (an off-centre hole, a second hole, a taper) needs a row, or a geometry model of its own (option 1), first.
 
