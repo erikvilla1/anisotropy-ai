@@ -32,6 +32,12 @@ def placeless(sentences: list[str]) -> list[str]:
     return [PLACE.sub("at element N", sentence) for sentence in sentences]
 
 
+def elementless(working: dict) -> dict:
+    """A working with the element each criterion names, and the words that name it, set aside: which of two level elements is named."""
+    criteria = {name: {key: value for key, value in found.items() if key not in ("element", "where")} for name, found in working["criteria"].items()}
+    return {**working, "criteria": criteria}
+
+
 def brought(path: Path, units: str = UNITS, text: str | None = None) -> dict:
     return import_model(path.read_bytes() if text is None else text.encode("utf-8"), path.name, units)
 
@@ -188,7 +194,8 @@ def test_the_warm_worker_answers_a_deck_between_live_solves(tmp_path):
 def test_the_pages_fixture_is_the_packages_answer_today():
     """tests/fixtures/studio-import is what the page's tests show of an imported model; it must be the package's answer to the public
     gripped coupon today (rewrite it with `uv run python tools/studio_tool.py import checks/decks/coupon-2x8-grips-im7-8552.inp --units
-    mm-MPa --out ../tests/fixtures/studio-import`, then remove its timings.json and summary.json)."""
+    mm-MPa --out ../tests/fixtures/studio-import`, then remove its timings.json and summary.json): every key the package writes, in the
+    fields, their mesh and each first-ply failure, the notes beside the fields and the working, as well as the numbers."""
     folder = paths.ROOT / "tests" / "fixtures" / "studio-import"
     kept = {name: json.loads((folder / f"{name}.json").read_text(encoding="utf-8")) for name in ("import", "preview", "fields", "explanation")}
     answer = brought(GRIPS)
@@ -197,6 +204,12 @@ def test_the_pages_fixture_is_the_packages_answer_today():
     for part in ("mesh", "held", "loads", "plies", "coupon"):
         assert kept["preview"][part] == answer["preview"][part], part
     assert kept["fields"]["mesh"]["quads"] == answer["fields"]["mesh"]["quads"] and set(kept["fields"]["summary"]) == set(answer["fields"]["summary"])
+    assert set(kept["fields"]) == set(answer["fields"]) and set(kept["fields"]["mesh"]) == set(answer["fields"]["mesh"])
+    for criterion, found in answer["fields"]["summary"]["fpf"].items():
+        assert set(kept["fields"]["summary"]["fpf"][criterion]) == set(found), criterion  # near_corner among them (ADR-0108 amendment 2)
+    notes = lambda fields: (fields["nodal"]["averages_note"], fields["ranges_note"])  # noqa: E731
+    assert notes(kept["fields"]) == notes(answer["fields"])
+    assert elementless(kept["fields"]["summary"]["working"]) == elementless(answer["fields"]["summary"]["working"])
     for criterion, found in answer["fields"]["summary"]["fpf"].items():
         assert kept["fields"]["summary"]["fpf"][criterion]["factor"] == pytest.approx(found["factor"], rel=1e-9)
     assert np.allclose(kept["fields"]["nodal"]["displacement"], answer["fields"]["nodal"]["displacement"], rtol=1e-9, atol=1e-12)
