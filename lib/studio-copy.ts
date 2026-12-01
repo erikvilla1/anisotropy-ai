@@ -37,6 +37,8 @@ export const FAILED_WORDS: Record<string, string> = {
   "renaming the project": "The project could not be renamed",
   "the coupons": "The coupons could not be loaded",
   "the import": "The model could not be imported",
+  "reading the file": "The file could not be read",
+  "applying the sizes": "The sizes could not be applied",
   "the coupon's values": "The coupon could not be opened",
   "the results": "The results could not be loaded",
   "the run's inputs": "The run's inputs could not be loaded",

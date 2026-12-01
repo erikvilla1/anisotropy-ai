@@ -68,6 +68,22 @@
 .ws-tree-lines { margin: 0 0 10px; padding-left: 18px; font-size: 13px; line-height: 1.5; }
 .ws-tree-defaults { margin-top: 10px; }
 .ws-tree-defaults caption { text-align: left; font-size: 11px; color: var(--muted); padding-bottom: 4px; text-transform: uppercase; letter-spacing: 0.06em; }
+/* A flat panel read from a CAD file into the plate's size rows (ADR-0147), under those rows in Geometry: the control, then a card with
+   what the file holds and what it would change, or why it was not read. The card is the rail's width; its table wraps before it scrolls. */
+.ws-step-file { display: grid; gap: 6px; margin: 10px 0 12px; }
+.ws-step-file > .studio-hint, .ws-step-file > .studio-alert { margin: 0; }
+.ws-step-done { margin: 0; font-size: 12px; color: var(--muted); }
+.ws-step-card { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); font-size: 13px; line-height: 1.45; }
+.ws-step-card[data-state="refused"] { border-color: #785347; }
+.ws-step-card p { margin: 0; overflow-wrap: anywhere; }
+.ws-step-card .chat-chips { margin: 0; }
+.ws-step-rows { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ws-step-rows th, .ws-step-rows td { padding: 4px 8px 4px 0; text-align: left; vertical-align: baseline; font-weight: 400; border-top: 1px solid var(--line); }
+.ws-step-rows thead th { border-top: 0; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.ws-step-rows td { font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.ws-step-rows th[scope="row"] { width: 46%; }
+.ws-step-rows tr[data-changes="false"] td { color: var(--muted); }
+.ws-step-rows td strong { font-weight: 600; color: var(--accent); }
 /* The Results tab (ADR-0111): the answer in three lines, then buttons that colour the model by a field, the one shown pressed. */
 .ws-tree-answer { display: grid; gap: 6px; margin: 0 0 10px; font-size: 13px; }
 .ws-tree-answer > div { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: 8px; }

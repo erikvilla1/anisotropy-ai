@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  couponProjects, isUuid, KEPT, laminateProjects, mergeProjects, newLaminateProject, newProject, newWingProject, hasWork, projectOfRecord, PROJECTS_KEY, projectTitle,
-  readProjects, reduce, reduceLaminate, reduceWing, uploadOf, upsert, wingProjects, writeProjects, type StorageLike,
+  couponProjects, isUuid, KEPT, laminateProjects, mergedNow, mergeProjects, newLaminateProject, newProject, newWingProject, hasWork, opening, projectOfRecord, PROJECTS_KEY,
+  projectTitle, readProjects, reduce, reduceLaminate, reduceWing, uploadOf, upsert, wingProjects, writeProjects, type Project, type StorageLike,
 } from "../lib/project-store";
 import { EXAMPLE_WING, withValue } from "../lib/wing";
 import type { ProjectRecord } from "../lib/studio-api";
 import { blankDraft } from "../lib/laminate-chat";
 import { blankForm, FORM_VERSION } from "../lib/studio-form";
+import { followInBrowser } from "../lib/step-apply";
 
 function memory(): StorageLike & { map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -169,4 +170,133 @@ test("a project holds work once a row is the engineer's, a plate holds a support
   assert.equal(hasWork(laminate), false);
   assert.equal(hasWork({ ...laminate, draft: { ...laminate.draft, system: "SI" } }), false); // the units alone are no work
   assert.equal(hasWork({ ...laminate, draft: { ...laminate.draft, layup: { notation: "[0/90]s" } as never } }), true);
+});
+
+test("a project opened from a list drawn before the browser's copy changed opens as the browser holds it, never as the list's older copy (ADR-0147 amendment 1)", () => {
+  // the projects page listed the plate at 250 mm; a CAD file's sizes were then applied on the server and put in the browser's copy, after
+  // the engineer had left the plate's page. The third review: opening the row put the list's copy back, and the page sent it over the server's
+  const listed = reduce(newProject(blankForm(), "2026-12-01T10:00:00.000Z", "4f1c2e3d-5a6b-4c7d-8e9f-0a1b2c3d4e5f"), { type: "form", form: { ...blankForm(), length: "250" } }, "2026-12-01T10:01:00.000Z");
+  const other = newLaminateProject(blankDraft(), "2026-12-01T10:02:00.000Z", "5f1c2e3d-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+  const held = { ...listed, form: { ...listed.form, length: "300" }, updated: "2026-12-01T10:05:00.000Z" };
+  const opened = opening([other, held], listed);
+  assert.deepEqual(opened.map((p) => p.id), [listed.id, other.id], "put first");
+  assert.equal(opened[0].kind === "fea" && opened[0].form.length, "300", "the browser's later copy, not the list's");
+  // the browser's copy as the list drew it, or a project the browser does not hold, opens as the list has it
+  assert.equal(opening([other, listed], listed)[0], listed);
+  assert.deepEqual(opening([other], listed).map((p) => p.id), [listed.id, other.id]);
+  // a browser's copy that is not the one the list drew was written since, whatever its stamp says (the fifth review: stamps from two
+  // clocks): before, a list's copy renamed and stamped as the browser's opened as the list had it
+  assert.equal(opening([other, listed], { ...listed, name: "renamed" })[0].name, "");
+  assert.equal(opening([other, { ...listed, updated: "2026-12-01T09:00:00.000Z" }], listed)[0].updated, "2026-12-01T09:00:00.000Z");
+});
+
+test("the projects list merges with this browser's copies as they are when the service answers, not as they were when the page was drawn (fourth review, S4)", () => {
+  // the projects page was drawn with the plate at 250 mm and asked the service for the list, which read it before a CAD file's sizes were
+  // applied there; Apply's answer then put the service's copy, 300 mm, in this browser; the list answered last. The fourth review: the
+  // page merged the copy it had read as it was drawn and wrote it over the browser's, and the project opened, and was sent, at 250 mm
+  const store = memory();
+  const listed = reduce(newProject(blankForm(), "2026-12-01T10:00:00.000Z", "4f1c2e3d-5a6b-4c7d-8e9f-0a1b2c3d4e5f"), { type: "form", form: { ...blankForm(), length: "250" } }, "2026-12-01T10:01:00.000Z");
+  writeProjects([listed], store);
+  const drawn = readProjects(store); // what the page read as it was drawn
+  writeProjects([{ ...listed, form: { ...listed.form, length: "300" }, updated: "2026-12-01T10:05:00.000Z" }], store); // Apply's answer
+  const merged = mergedNow(store, [listed]); // the service's list, read before the change
+  assert.equal(merged[0].kind === "fea" && merged[0].form.length, "300", "the browser's later copy");
+  assert.equal(couponProjects(readProjects(store))[0].form.length, "300", "and stored so");
+  assert.equal(couponProjects(mergeProjects(drawn, [listed]))[0].form.length, "250", "what merging the copy read as the page was drawn gave");
+});
+
+test("a project that never used a CAD file is listed and opens exactly as on main (fourth review, S3 and S4)", () => {
+  // main: the page read this browser's list as it was drawn, merged the service's list into that copy when it answered, and opening a row
+  // put the row's copy first (`upsert`). Now the list merges into the browser's list as it is when the service answers (`mergedNow`),
+  // and opening keeps the browser's copy where that one is later (`opening`). In one tab, with no CAD file applied, nothing writes the
+  // browser's list between the page drawn and the service's answer, nor between the answer and the open: each case lists, stores and
+  // opens the same project the same way.
+  const id = "4f1c2e3d-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+  const coupon = (length: string, updated: string, name = "Coupon"): Project => ({ ...newProject({ ...blankForm(), length }, "2026-12-01T09:00:00.000Z", id), name, updated });
+  const laminate = newLaminateProject(blankDraft(), "2026-12-01T09:30:00.000Z", "5f1c2e3d-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+  const cases: [string, Project[], Project[], string][] = [
+    ["in this browser only", [coupon("250", "2026-12-01T10:00:00.000Z"), laminate], [], id],
+    ["on the service only", [laminate], [coupon("250", "2026-12-01T10:00:00.000Z")], id],
+    ["the browser's later", [coupon("300", "2026-12-01T11:00:00.000Z"), laminate], [coupon("250", "2026-12-01T10:00:00.000Z")], id],
+    ["the service's later", [coupon("250", "2026-12-01T10:00:00.000Z"), laminate], [coupon("300", "2026-12-01T11:00:00.000Z")], id],
+    ["the same time", [coupon("250", "2026-12-01T10:00:00.000Z", "here")], [coupon("250", "2026-12-01T10:00:00.000Z", "there")], id],
+    ["an unreadable time in the browser", [coupon("250", "not a date"), laminate], [coupon("300", "2026-12-01T10:00:00.000Z")], id],
+    ["a laminate opened", [coupon("250", "2026-12-01T10:00:00.000Z"), laminate], [coupon("300", "2026-12-01T11:00:00.000Z")], laminate.id],
+    ["a new project opened", [laminate], [], "new"],
+  ];
+  for (const [name, browser, service, opened] of cases) {
+    const fresh = newProject(blankForm(), "2026-12-01T12:00:00.000Z", "6f1c2e3d-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+    const pick = (list: Project[]) => (opened === "new" ? fresh : list.find((p) => p.id === opened)!);
+    const onMain = memory();
+    writeProjects(browser, onMain);
+    const drawn = readProjects(onMain);
+    const listedOnMain = mergeProjects(drawn, service);
+    writeProjects(listedOnMain, onMain);
+    writeProjects(upsert(readProjects(onMain), pick(listedOnMain)), onMain);
+    const now = memory();
+    writeProjects(browser, now);
+    readProjects(now);
+    const listedNow = mergedNow(now, service);
+    writeProjects(opening(readProjects(now), pick(listedNow)), now);
+    assert.deepEqual(listedNow, listedOnMain, `${name}: listed`);
+    assert.equal(now.map.get(PROJECTS_KEY), onMain.map.get(PROJECTS_KEY), `${name}: stored`);
+    assert.deepEqual(couponProjects(readProjects(now))[0], couponProjects(readProjects(onMain))[0], `${name}: the FEA page opens the same project`);
+  }
+});
+
+test("a project whose CAD file's sizes were applied after its list answered opens with the file's sizes, whichever clock is ahead (fifth review)", () => {
+  // the third review's order: Apply saves the plate to the service, the engineer goes to the projects page, whose list answers before the
+  // change is made; the change's answer then puts the service's copy in this browser, and the engineer opens the row. This browser
+  // stamps its copies by its clock, the service by its own. The fifth review: with this browser 30 s or 10 minutes ahead, the row's copy,
+  // stamped here, was taken as later than the service's answer, and the project opened, and was sent, at 250 mm
+  const id = "7c1a2b3c-4d5e-4f60-8a7b-000000000001";
+  const real = Date.parse("2026-12-01T12:00:00.000Z");
+  for (const ahead of [0, 30_000, 10 * 60_000, -10 * 60_000]) {
+    const said = `this browser ${ahead / 1000} s ahead of the service`;
+    const store = memory();
+    const plate = { ...newProject({ ...blankForm(), test: "plate", length: "250", width: "150" }, new Date(real - 20_000 + ahead).toISOString(), id), name: "Panel" };
+    writeProjects([plate], store);
+    const record = (length: string, at: number) => ({ id, ...uploadOf({ ...plate, form: { ...plate.form, length } }), designation: null, last_check_run_id: null,
+      created_at: new Date(real - 60_000).toISOString(), updated_at: new Date(at).toISOString(), jobs: [] }) as unknown as ProjectRecord;
+    const listed = mergedNow(store, [projectOfRecord(record("250", real + 200))!]);
+    const kept = projectOfRecord(record("300", real + 3_000));
+    assert.ok(kept && kept.kind === "fea" && followInBrowser(kept, plate, store), `${said}: the answer is put in this browser`);
+    writeProjects(opening(readProjects(store), listed.find((p) => p.id === id)!), store);
+    assert.equal(couponProjects(readProjects(store))[0].form.length, "300", said);
+  }
+});
+
+test("in one tab, generated lists of projects are listed, stored and opened exactly as on main (fifth review)", () => {
+  // main: the projects page merged the service's list into the browser's as it was drawn and stored it, and opening a row put that row's
+  // copy first (`upsert`). Now the list merges into the browser's as it is when the service answers (`mergedNow`), and opening takes the
+  // browser's copy where it is not the row's (`opening`). In one tab nothing writes the browser's list between the two unless a CAD
+  // file's sizes are applied: every case lists, stores and opens as main does. Seeded, so each run tries the same cases.
+  let seed = 3;
+  const random = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = <T,>(of: T[]): T => of[Math.floor(random() * of.length)];
+  const start = Date.parse("2026-12-01T10:00:00.000Z");
+  const stamps = Array.from({ length: 12 }, (_, k) => new Date(start + k * 60_000).toISOString()); // few, so that copies tie
+  const stamp = () => (random() < 0.03 ? "not a date" : pick(stamps));
+  const uuid = (k: number) => `4f1c2e3d-5a6b-4c7d-8e9f-${String(k).padStart(12, "0")}`;
+  for (let n = 0; n < 20_000; n++) {
+    const ids = Array.from({ length: 1 + Math.floor(random() * 12) }, (_, k) => uuid(k));
+    const local: Project[] = ids.filter(() => random() < 0.7).map((id) => random() < 0.8
+      ? { ...newProject({ ...blankForm(), length: pick(["", "250", "300"]) }, stamps[0], id), name: pick(["", "Panel", "Coupon"]), updated: stamp() }
+      : { ...newLaminateProject(blankDraft(), stamps[0], id), name: pick(["", "Laminate"]), updated: stamp() });
+    const remote = ids.filter(() => random() < 0.6).map((id) => projectOfRecord({ id, kind: "fea", name: pick(["", "Panel", "From the server"]),
+      content: { form: { ...blankForm(), length: pick(["250", "300"]) }, plate: {} }, form_version: FORM_VERSION, units: null, designation: null,
+      last_check_run_id: null, created_at: stamps[0], updated_at: pick(stamps), jobs: [] } as unknown as ProjectRecord)!);
+    const raw = JSON.stringify(local);
+    const onMain = memory(), now = memory();
+    onMain.setItem(PROJECTS_KEY, raw);
+    now.setItem(PROJECTS_KEY, raw);
+    const listedOnMain = mergeProjects(readProjects(onMain), remote);
+    writeProjects(listedOnMain, onMain);
+    const listedNow = mergedNow(now, remote);
+    assert.deepEqual(listedNow, listedOnMain, `case ${n}: listed`);
+    const opened = random() < 0.1 || !listedNow.length ? newProject(blankForm(), stamps[11], uuid(99)) : pick(listedNow);
+    writeProjects(upsert(readProjects(onMain), opened), onMain);
+    writeProjects(opening(readProjects(now), opened), now);
+    assert.equal(now.map.get(PROJECTS_KEY), onMain.map.get(PROJECTS_KEY), `case ${n}: stored and opened`);
+  }
 });

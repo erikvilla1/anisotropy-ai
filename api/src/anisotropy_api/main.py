@@ -46,7 +46,7 @@ from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
 from .result_questions import model_view, question_guard, question_schema
 from .theory import find as find_theory, repair_sections, wing_sections
-from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut
+from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
 from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
@@ -66,7 +66,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingCheckOutput, WingCheckRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingCheckOutput, WingCheckRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -74,7 +74,8 @@ from .schemas import (
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
     QACheckOutput, QARecordOutput,
     GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
-    VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, VersionRun,
+    VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, VersionRun,
+    STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
 )
 from . import planner, planner_kinds, setup_tools
@@ -103,6 +104,9 @@ PROJECTS = "/v1/projects"
 IMPORTED_MODELS = "/v1/imported-models"  # a model brought in as an Abaqus deck, answered and not kept (ADR-0105)
 MODEL_NAME_HEADER = "X-Anisotropy-Model-Name"  # the file's name, percent-encoded: a header, so it stays out of the address
 MAX_MODEL_BYTES = 20_000_000  # the deck as sent; the fea package's own limit (`imported.MAX_BYTES`)
+IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP file for a plate's sizes, answered and not kept (ADR-0147)
+STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
+STEP_WORDS_LIMIT = 600  # the most characters of a refusal passed on: the reader's own are under 300
 UPLOADS = "/v1/abaqus-uploads"  # the uploads from Abaqus, each its owner's alone (ADR-0094 part 6)
 UPLOAD_TOKENS = "/v1/upload-tokens"  # what the connector sends with
 PAIRING_CODES = "/v1/pairing-codes"  # a one-time code that a signed-in page hands to the user's machine (ADR-0094 amendment 1)
@@ -834,6 +838,106 @@ def import_model(actor: Actor, request: Request, data: Annotated[bytes, Depends(
     for part in ("preview", "fields", "explanation"):
         parts.append(f'"{part}":'.encode("utf-8") + (found.raw[part].strip() if part in found.raw else b"null"))
     return Response(content=b"{" + b",".join(parts) + b"}", media_type="application/json", headers=_run_header(run_id))
+
+
+async def _read_shape(request: Request) -> ImportedShapeRequest:
+    """The request of a STEP file read into a plate (ADR-0147), refused past the size it may have before more of it is read, and
+    only then parsed: the file's bytes are someone else's, and the limit holds whatever the request declares."""
+    too_large = HTTPException(status_code=413, detail=f"A STEP file read here is at most {STEP_LIMIT_BYTES} bytes")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > STEP_BODY_LIMIT:
+        raise too_large
+    received = bytearray()
+    async for chunk in request.stream():
+        received += chunk
+        if len(received) > STEP_BODY_LIMIT:
+            raise too_large
+    try:
+        problem = ImportedShapeRequest.model_validate_json(bytes(received))
+    except ValidationError as exc:
+        if any(error.get("type") == "string_too_long" and error.get("loc") == ("file_base64",) for error in exc.errors()):
+            raise too_large from exc
+        raise RequestValidationError(exc.errors(include_url=False, include_context=False, include_input=False)) from exc
+    if len(problem.file_bytes()) > STEP_LIMIT_BYTES:
+        raise too_large
+    return problem
+
+
+def _step_words(found: StepRead, timeout_s: float) -> str:
+    """Why a file was refused, as the page shows it: the reader's own sentence, which names what the file holds and never a folder of
+    this machine or the kernel's error, or what stopped the read here."""
+    if found.head.get("stopped") == "time":
+        return f"Reading this file took longer than {timeout_s:g} seconds, so it was stopped and nothing was read from it."
+    if found.head.get("stopped") == "ended":
+        return "This file could not be read: reading it stopped before it finished, and nothing was read from it."
+    words = str(found.head.get("problem") or "The file was not read").strip()[:STEP_WORDS_LIMIT].rstrip(".")
+    return words + "."
+
+
+@app.post(IMPORTED_SHAPES, response_model=ImportedShapeResponse)
+def import_shape(actor: Actor, request: Request, response: Response,
+                 problem: Annotated[ImportedShapeRequest, Depends(_read_shape)]) -> ImportedShapeResponse:
+    """A flat panel brought in as a STEP file, read into the sizes of a plate (ADR-0147). The body is JSON: `content`, the plate's setup
+    as the page keeps it (`form` and `plate`), and `file_base64`, the file. The fea package reads the file with its geometry kernel in a
+    process of its own and answers the panel's length, width and thickness and the diameter of one round hole at its centre, in the
+    plate's units, or refuses with what the file holds: no solid or several, not flat, not a rectangle, several holes, a hole off the
+    centre, sizes the plate's own check does not accept. The answer carries the typed changes (ADR-0143) that would set the size rows
+    and the setup's digest; nothing is changed here, and the thickness is never a change, because a plate's thickness is its layup's.
+    The file is not kept and its name is not asked for. The run record holds the file's size and SHA-256 and the setup's digest; for
+    a file that is read, the sizes read from it in millimetres, the unit the file states, which side was taken as the length and how
+    many rows would change; for one that is refused, the sentence that says why, which can state the file's sizes. 413 past the size
+    a file may have (`STEP_LIMIT_BYTES`), 422 for a setup that is not a plate's, 429 when the readers stay busy or the signed-in
+    person has a file being read already (one at a time each, `LiveSolver.one_read_of`), 503 when none can run or Gmsh is not
+    installed. A read that outlasts the time allowed is stopped and answered as a refusal."""
+    content = problem.content.model_dump()
+    try:
+        values = setup_tools.plate_values(content)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"A flat panel is read into a plate: {exc}") from exc
+    data = problem.file_bytes()
+    receipt = ImportedShapeReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest(), setup_sha256=setup_tools.content_digest(content))
+    live: LiveSolver = request.app.state.live
+    try:
+        email = _email(request)
+        root = None if email is None else _coupon_jobs(request).root_of(email)
+        with live.one_read_of(email):
+            found = live.read_step(data, json.dumps(values, sort_keys=True, ensure_ascii=False, indent=1).encode("utf-8"), root=root)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a STEP file was not read: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=STEP_NOT_READ) from exc
+    if found.state == "unavailable":  # Gmsh is not installed with the fea package here: the tool's own words stay in the log
+        print(f"a STEP file was not read: {found.head.get('problem', 'no reason given')}", flush=True)
+        run_id = _record(request, actor, receipt, error="the shape builder is not installed")
+        raise HTTPException(status_code=503, detail=SHAPE_BUILDER_ABSENT, headers=_run_header(run_id))
+    if found.state == "blocked":
+        detail = f"This plate's rows could not be read, so no file was read into it: {str(found.head.get('problem', 'no reason given'))[:STEP_WORDS_LIMIT]}"
+        run_id = _record(request, actor, receipt, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id))
+    head = found.head
+    seconds = round(found.seconds, 3)
+
+    def answered(run_id: uuid.UUID | None, **fields: Any) -> ImportedShapeResponse:
+        if run_id is not None:
+            response.headers[RUN_ID_HEADER] = str(run_id)
+        return ImportedShapeResponse(run_id=None if run_id is None else str(run_id), seconds=seconds, **fields)
+
+    if found.state != "read":
+        words = _step_words(found, live.timeout_s)
+        check = head.get("check") if isinstance(head.get("check"), dict) else None
+        return answered(_record(request, actor, receipt, error=words), state="refused", problem=words, check=check)
+    changes = setup_tools.size_changes(content, {key: str(value) for key, value in dict(head.get("rows") or {}).items()})
+    out = _changes_output(content, [SetupChange(**change) for change in changes]) if changes else None
+    if out is not None and not out.ok:  # a row of the form that does not take the size: every reason, and nothing to apply
+        words = "The file's sizes cannot be set on this plate: " + "; ".join(str(refused["reason"]) for refused in out.refused) + "."
+        return answered(_record(request, actor, receipt, error=words), state="refused", problem=words)
+    run_id = _record(request, actor, receipt, response={
+        "state": "read", "units": head.get("units"), "found_mm": head.get("found_mm"), "file_unit": head.get("file_unit"),
+        "length_from": head.get("length_from"), "changes": len(changes), "seconds": seconds})
+    return answered(run_id, state="read", units=head.get("units"), unit=head.get("unit"), found=head.get("found"), file_unit=head.get("file_unit"),
+                    length_from=head.get("length_from"), layup=head.get("layup"), then=head.get("then"), changes=changes,
+                    done=[] if out is None else out.done, digest=setup_tools.content_digest(content), content=content if out is None else out.content)
 
 
 @app.post("/v1/tow-tests", response_model=TowTestResponse)

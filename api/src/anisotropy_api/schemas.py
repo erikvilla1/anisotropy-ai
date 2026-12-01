@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, Tag, model_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, PrivateAttr, Tag, model_validator
 
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.library import LibraryMaterial, library_material
@@ -1376,6 +1376,71 @@ class SetupChangesOutput(Contract):
     values: dict[str, Any] | None = None
     project: "ProjectOutput | None" = None
     version: "ModelVersionOutput | None" = None
+
+
+STEP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a STEP file read into a plate (ADR-0147): the limit of the other file that travels as base64 in JSON
+STEP_BASE64_LIMIT = 4 * ((STEP_LIMIT_BYTES + 2) // 3)  # those bytes as base64
+STEP_BODY_LIMIT = STEP_BASE64_LIMIT + 2 * VALUES_LIMIT_BYTES  # the request as sent: the file, the plate's setup, and the JSON around them
+
+
+class ImportedShapeRequest(Contract):
+    """A flat panel as a STEP file, read into the sizes of the plate the request carries (ADR-0147): the plate's setup as the page
+    keeps it, and the file as base64. The file's name is not sent: nothing here uses it."""
+
+    content: SetupContent
+    file_base64: Annotated[str, Field(min_length=1, max_length=STEP_BASE64_LIMIT)]
+    _file: bytes = PrivateAttr(default=b"")
+
+    @model_validator(mode="after")
+    def a_file(self) -> Self:
+        try:
+            self._file = base64.b64decode(self.file_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError(f"file_base64 is not base64: {exc}") from None
+        return self
+
+    def file_bytes(self) -> bytes:
+        """The file as sent, decoded once. Its size is the route's to refuse (413), not a field's (422)."""
+        return self._file
+
+
+class ImportedShapeReceipt(Contract):
+    """What the run record keeps of the request for a STEP file read into a plate (ADR-0147): the file's size and digest and the digest
+    of the setup it was read for, never the file, its name or the setup. The record's answer holds what was read (`import_shape`): the
+    sizes in millimetres and the unit the file states, or the sentence a refusal gave."""
+
+    bytes: int
+    sha256: str
+    setup_sha256: str
+
+
+class ImportedShapeResponse(Contract):
+    """A flat panel read from a STEP file, as the fea package answered it, and what it would change (ADR-0147). `state` is `read` or
+    `refused`; a refusal's `problem` says what the file holds, and `check` carries the plate's own check's words when it is the sizes
+    that are refused. Read: `found` are the sizes in the plate's units (`units`, with the length's label `unit`), the hole's null for
+    a panel with none; `file_unit` the unit the file states, in words; `length_from` how the length was told from the width (`axes`:
+    the panel lies as the workspace draws a plate; `longer`: the longer side); `layup` the layup's thickness beside the file's, null
+    while the material or the layup is not set; `then` what the plate's check would stop at with these sizes on a row that is not a
+    size's. `changes` are the typed changes (ADR-0143) that set the size rows, a row that already holds the size left out, and `done`
+    their lines; `digest` is the setup's they were worked out on and `content` the setup as it would then read. Nothing is changed
+    here: the page applies the changes, or does not."""
+
+    run_id: str | None
+    state: Literal["read", "refused"]
+    problem: str | None = None
+    check: dict[str, Any] | None = None
+    units: str | None = None
+    unit: str | None = None
+    found: dict[str, str | None] | None = None
+    file_unit: str | None = None
+    length_from: Literal["axes", "longer"] | None = None
+    layup: dict[str, Any] | None = None
+    then: dict[str, Any] | None = None
+    changes: list[dict[str, Any]] = []
+    done: list[str] = []
+    digest: str | None = None
+    content: dict[str, Any] | None = None
+    seconds: float
 
 
 class VersionResult(Contract):

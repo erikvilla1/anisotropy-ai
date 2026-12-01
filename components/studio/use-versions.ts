@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mergeVersions, readServerVersions, readVersions, sendToServer, setupKey, versionUpload, withResult, withRun, withVersion, writeVersions,
-  type ModelVersion } from "@/lib/model-versions";
+import { afterTurn, mergeVersions, readServerVersions, readVersions, saidFor, seenChanged, sendToServer, setupKey, versionUpload, withResult, withRun, withVersion, writeVersions,
+  type ModelVersion, type SaidChange } from "@/lib/model-versions";
 import { isUuid } from "@/lib/project-store";
 import { addVersion, listVersions, markVersionRun, noProjectStore, StudioError } from "@/lib/studio-api";
 import { answerStat } from "@/lib/studio-answer";
@@ -35,7 +35,8 @@ export function useVersions(apiBaseUrl: string, project: string, form: StudioFor
   setPlate: (next: PlateLists) => void, storage: () => Storage | null): VersionsState {
   const [list, setList] = useState<ModelVersion[]>([]);
   const loaded = useRef<string | null>(null);
-  const next = useRef<{ by: ModelVersion["by"]; why: string | null; at: number } | null>(null);
+  const next = useRef<SaidChange | null>(null);
+  const [turn, setTurn] = useState(0); // one more for every word said: the page is drawn again, with whatever its caller set in the same turn
   const setup = useRef({ form, plate });
   setup.current = { form, plate };
   const shown = useRef<ModelVersion[]>([]);
@@ -111,18 +112,25 @@ export function useVersions(apiBaseUrl: string, project: string, form: StudioFor
 
   const settle = useCallback(() => {
     // a word on who made the change holds for the change it was said for, not for one made long after
-    const said = next.current && Date.now() - next.current.at < 5 * SETTLE_MS ? next.current : null;
-    const by = said?.by ?? "you", why = said?.why ?? null;
-    next.current = null;
+    // and it is for the change made with it: a settle of the setup as it stood then (typing's timer, still running) leaves it there
+    // until the page is drawn again, for one settling time at most; any later settle of that setup drops it
+    const { by, why, keep } = saidFor(next.current, setupKey(setup.current.form, setup.current.plate), Date.now(), 5 * SETTLE_MS, SETTLE_MS);
+    if (!keep) next.current = null;
     setList((l) => withVersion(l, setup.current.form, setup.current.plate, by, why, new Date().toISOString()));
   }, []);
   // a change becomes a version once it has settled
   const key = setupKey(form, plate);
   useEffect(() => {
     if (loaded.current !== project) return;
+    next.current = seenChanged(next.current, key, Date.now()); // the change the word was said for is made now, whenever it settles
     const timer = setTimeout(settle, SETTLE_MS);
     return () => clearTimeout(timer);
   }, [key, project, settle]);
+  // the page drawn after a word was said shows what its caller set in the same turn: its change, or no change, and then the word is
+  // for none and is dropped, so that an edit made afterwards is the engineer's (ADR-0113 amendment 1)
+  useEffect(() => {
+    next.current = afterTurn(next.current, setupKey(setup.current.form, setup.current.plate), Date.now());
+  }, [turn]);
 
   // a run is made from the setup as it stands: settled at once, and marked
   const job = run.job?.job_id ?? null;
@@ -143,16 +151,20 @@ export function useVersions(apiBaseUrl: string, project: string, form: StudioFor
   }, [run.loadedJob]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a change still settling is kept as it stands first, so the engineer's typing is never put down to the assistant's message
-  const attribute = useCallback((by: ModelVersion["by"], why: string | null) => { settle(); next.current = { by, why, at: Date.now() }; }, [settle]);
+  const said = useCallback((by: ModelVersion["by"], why: string | null) => {
+    next.current = { by, why, at: Date.now(), key: setupKey(setup.current.form, setup.current.plate) };
+    setTurn((n) => n + 1);
+  }, []);
+  const attribute = useCallback((by: ModelVersion["by"], why: string | null) => { settle(); said(by, why); }, [settle, said]);
   const restore = useCallback((n: number) => {
     const version = list.find((v) => v.n === n);
     if (!version || setupKey(version.form, version.plate) === setupKey(setup.current.form, setup.current.plate)) return;
     settle();
-    next.current = { by: "you", why: `Back to version ${n}`, at: Date.now() };
+    said("you", `Back to version ${n}`);
     setForm(version.form);
     setPlate(version.plate);
     run.clearChecked(); // the check and the results shown were of another setup; the live solve answers this one again
     run.clearResults();
-  }, [list, setForm, setPlate, settle, run]);
+  }, [list, setForm, setPlate, settle, said, run]);
   return useMemo(() => ({ list, attribute, restore }), [list, attribute, restore]);
 }

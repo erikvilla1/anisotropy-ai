@@ -220,6 +220,30 @@ export function upsert(list: Project[], project: Project): Project[] {
   return [project, ...list.filter((p) => p.id !== project.id)].slice(0, KEPT);
 }
 
+/** The browser's list with `project`, the copy a page drew, opened and put first: the copy the browser holds where it is not the one the
+ * page drew, else `project`. The browser's list is the drawn list as the page stored it, so a copy that differs was written since (a CAD
+ * file's sizes applied after the engineer left its page for the projects page, ADR-0147 amendment 1), and opening the row never puts the
+ * drawn copy back, to be sent over the server's when the project opens. No stamps are compared: this browser stamps its copies by its
+ * clock and the server by its own (the fifth review: with this browser 30 s ahead, the drawn copy, stamped here, was taken as the later). */
+export function opening(list: Project[], project: Project): Project[] {
+  const held = list.find((p) => p.id === project.id);
+  return upsert(list, held && (held.updated !== project.updated || !sameCopy(held, project)) ? held : project);
+}
+
+/** A value as JSON with each object's keys in one order: the service's database keeps a project's rows in an order of its own. */
+const ordered = (value: unknown): string => JSON.stringify(value, (_key, inner: unknown) => (inner && typeof inner === "object" && !Array.isArray(inner)
+  ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : inner));
+
+/** Whether two copies of a project are one copy: the same project, as the service would be sent it (`uploadOf`: its name and its
+ * setup), whenever each was stamped. The service's own copy of it, put in this browser by the projects list, is the same copy as the one
+ * sent; a copy renamed or with any row changed is another (ADR-0147 amendment 1, `followInBrowser`). */
+export const sameCopy = (a: Project, b: Project): boolean => a.id === b.id && a.kind === b.kind && ordered(uploadOf(a)) === ordered(uploadOf(b));
+
+/** The project a page has open now (`useOpenNow`), for a request that answers after later draws (a CAD file's sizes applied, ADR-0147
+ * amendment 1): the project as it stands, and how many times its units and its test have changed while the page was open, so that a
+ * change there and back is still a change. */
+export type OpenNow = { project: CouponProject; units: number; test: number };
+
 // ------------------------------------------------------------------------------------- the server's copy (ADR-0062, part 6)
 
 export const isUuid = (id: string): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -265,4 +289,13 @@ export function mergeProjects(local: Project[], remote: Project[]): Project[] {
     if (!kept || Date.parse(project.updated) > Date.parse(kept.updated)) byId.set(project.id, project);
   }
   return [...byId.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)).slice(0, KEPT);
+}
+
+/** The server's list (`remote`) merged into this browser's as storage holds it when the server answers, and stored (the projects page).
+ * Merging the copy read as the page was drawn wrote it back over any copy changed since: the fourth review's CAD file's sizes, applied
+ * after the page was drawn and before the list answered, were put back to the copy from before and sent over the server's. */
+export function mergedNow(store: StorageLike | null | undefined, remote: Project[]): Project[] {
+  const merged = mergeProjects(readProjects(store), remote);
+  writeProjects(merged, store);
+  return merged;
 }
