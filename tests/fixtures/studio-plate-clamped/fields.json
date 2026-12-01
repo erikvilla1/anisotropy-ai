@@ -2685,7 +2685,17 @@
    45.0
   ],
   "faces": null,
-  "translations": 2
+  "translations": 2,
+  "touching_held": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "at_held_corners": [
+   0,
+   3
+  ]
  },
  "nodal": {
   "displacement": [

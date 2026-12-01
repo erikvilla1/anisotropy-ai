@@ -998,6 +998,16 @@ test.describe("the model tree", () => {
     await expect(failure.getByTestId("chat-failure-table").locator("tbody tr").first()).toContainText("0.1257");
     await expect(failure.getByTestId("chat-failure-note")).toContainText("The failure index is at the applied loading");
     await expect(failure.getByTestId("chat-failure-note")).not.toContainText("load factor at first-ply failure");
+    // where a stress is largest and where an element sits are said by the package's held marks, never at a grip, though the plate's model
+    // names Grip- node sets (ADR-0108 amendment 6, the fourth review)
+    await message.fill("max sigma 1");
+    await message.press("Enter");
+    const peak = page.getByTestId("chat-extremes").last();
+    await expect(peak.getByTestId("chat-extremes-held")).toHaveText("At a held edge, so it changes as the mesh is refined: solve again with a smaller element size before relying on it.");
+    await expect(peak.getByTestId("chat-extremes-grip")).toHaveCount(0);
+    await message.fill("where is element 32");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-element").last().getByTestId("chat-element-where")).toContainText("at a held edge, where the stress changes as the mesh is refined");
     const shown = (await page.locator("body").innerText()).toLowerCase();
     for (const word of ["calculix", "abaqus", "× the applied", "times the applied"]) expect(shown, word).not.toContain(word);
     expect(browserErrors).toEqual([]);

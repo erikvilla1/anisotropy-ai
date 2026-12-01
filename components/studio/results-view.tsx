@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, PROBE_COLUMNS, probeCsv, probeTable, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
-import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
+import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
@@ -214,12 +214,14 @@ function ValidationTable({ s, cx, lab }: { s: Fields["summary"]; cx: CalculixBes
 }
 
 /** The stress concentration at the clamped edge (ADR-0066): every ply's peak in every column, apart from the validation table because the
- *  free-edge corner where a gripped tab ends is singular: each number grows as the mesh is refined and depends on where it is read. */
+ *  free-edge corner where a gripped tab ends is singular: each number grows as the mesh is refined and depends on where it is read. On a
+ *  plate held by its supports each peak is marked as the package marked it, beside a held corner or at a held edge (ADR-0108 amendment 6). */
 function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; cx: CalculixBeside | null; lab: Fields["labels"]; criterion: string;
   onShow: (element: number, ply: number, criterion: string, face?: string | null) => void }) {
   const peaks = s.ply_peaks ?? [];
   const frdPlies = cx?.frd?.plies ?? null;
   const clamped = peaks.some((p) => p.S11.touches_grip);
+  const note = peaksNote(peaks); // a plate held by its supports: its peaks beside a held corner or at a held edge (ADR-0108 amendment 6)
   return (
     <details className="studio-details" data-testid="peaks">
       <summary><h4>{clamped ? "Peak stresses at the grips" : "Peak stresses"} (not converged)</h4></summary>
@@ -234,7 +236,7 @@ function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; c
               return (
                 <tr key={p.ply} data-ply={p.ply}>
                   <th scope="row">{p.ply} · {p.angle}°</th>
-                  <td><span className="studio-num">{three([p.S11.value, p.S22.value, p.S12.value])}</span> at element {p.S11.label.split(".").pop()}{p.S11.face ? `, ${p.S11.face} face` : ""}{p.S11.touches_grip ? ", grip edge" : ""}
+                  <td><span className="studio-num">{three([p.S11.value, p.S22.value, p.S12.value])}</span> at element {p.S11.label.split(".").pop()}{p.S11.face ? `, ${p.S11.face} face` : ""}{peakWhere(p.S11)}
                     {" "}<button type="button" className="studio-text-button" onClick={() => onShow(p.S11.element, p.ply, criterion, p.S11.face)}>Show</button></td>
                   {/* one definition in both columns, each component at its largest magnitude with its sign (ADR-0066); a record written
                       before the reference solver's side had it shows a dash, never a different quantity in the same row */}
@@ -245,7 +247,7 @@ function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; c
           </tbody>
         </table>
       </div>
-      <p className="studio-muted">{clamped ? "At a grip's free edge the stress is singular: it grows as the mesh is refined, so these values are not compared. " : ""}
+      <p className="studio-muted">{note ? `${note} ` : ""}
         The reference solver reports values extrapolated to corner nodes, so its peaks sit above the element centroids.</p>
     </details>
   );

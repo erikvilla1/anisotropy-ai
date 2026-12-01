@@ -1,4 +1,4 @@
-import type { ExtremeSet, Fields, FirstPlyFailure, OutsideEarlier, PlyExtreme } from "./studio-api";
+import type { ExtremeSet, Fields, FirstPlyFailure, OutsideEarlier, PlyExtreme, PlyPeak } from "./studio-api";
 
 /** The answer a coupon's result gives (ADR-0085), as the package wrote it: per criterion, whether a ply fails at the applied loading, the
  * loading at first-ply failure, which ply, by which mode and where, read in the gauge section when the coupon has one. The page computes
@@ -37,6 +37,9 @@ export type AnswerRow = {
   /** With nonlinear geometry (ADR-0142), for a ply that reaches its limit before the applied loading: the share of that loading where it
    * does, and the two load levels it lies between. Null otherwise. */
   fraction: number | null; between: [number, number] | null;
+  /** On a plate held by its supports, this criterion's own first failure at a held edge or region in one sentence (`heldOf`), null
+   * otherwise: a failure card of any criterion says it, the governing one or not (ADR-0108 amendment 6). */
+  held: string | null;
 };
 export type Answer = {
   basis: "gauge" | "whole"; basisWords: string; rows: AnswerRow[]; earliest: AnswerRow;
@@ -53,6 +56,8 @@ export type Answer = {
   /** The plate was solved with nonlinear geometry (ADR-0142): the answer does not scale with the load, so R is one over the failure index
    * at the applied loading and no multiple of it, and a load at failure is given only for a ply that reached its limit on the way. */
   followed: boolean;
+  /** What the verdict is said of: "plate" for a plate's result (`coupon.kind`), "coupon" for any other. */
+  noun: "coupon" | "plate";
 };
 
 function rowOf(criterion: string, f: FirstPlyFailure, earliest: string): AnswerRow | null {
@@ -61,7 +66,7 @@ function rowOf(criterion: string, f: FirstPlyFailure, earliest: string): AnswerR
     criterion, name: CRITERION_NAMES[criterion] ?? criterion, fails: f.fails, factor: f.factor, index: f.index, ply: f.ply, angle: f.angle,
     face: f.face ?? null, tied: f.tied_plies.filter((p) => p !== f.ply), mode: f.mode, element: f.element, label: f.label, xy: f.xy, place: f.place,
     applied: f.at_failure ? f.at_failure.applied : null, reaction: f.at_failure ? f.at_failure.reaction : null, earliest: criterion === earliest,
-    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null,
+    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null, held: heldOf(f),
   };
 }
 
@@ -79,11 +84,11 @@ export function answerOf(fields: Fields): Answer | null {
     index: s.fpf[verdict.outside_earlier.criterion]?.index ?? null } : null;
   return {
     basis: verdict.basis, basisWords: BASIS_WORDS[verdict.basis], rows, earliest, outside, control: s.applied.control,
-    held: heldOf(table[verdict.earliest]),
+    held: earliest.held,
     appliedUnit: first?.unit ?? s.applied.unit, forceUnit: first?.reaction_unit ?? fields.labels.force ?? "", reactionSet: s.reaction.set,
     everyLoad: Boolean(first?.every_load),
     appliedNow: first?.every_load && !s.followed ? null : { applied: s.applied.value, reaction: s.reaction.value },
-    followed: Boolean(s.followed),
+    followed: Boolean(s.followed), noun: fields.coupon?.kind === "plate" ? "plate" : "coupon",
   };
 }
 
@@ -140,4 +145,18 @@ export function extremeRows(set: ExtremeSet): ExtremeRow[] {
     if (extreme) out.push({ key: `${name}-${pick}`, words, extreme });
   }
   return out;
+}
+
+/** Where a ply's peak sits, as the peaks table says it after its element: at a grip edge, or on a plate held by its supports beside a held
+ * corner or at a held edge, as the package marked it (ADR-0066; ADR-0108 amendment 6); nothing elsewhere. */
+export function peakWhere(peak: PlyPeak["S11"]): string {
+  return peak.touches_grip ? ", grip edge" : peak.at_held_corner ? ", held corner" : peak.touches_held ? ", held edge" : "";
+}
+
+/** The peaks table's line on why its values are not compared, by the most singular place a peak sits; null where none sits at one. */
+export function peaksNote(peaks: PlyPeak[]): string | null {
+  if (peaks.some((p) => p.S11.touches_grip)) return "At a grip's free edge the stress is singular: it grows as the mesh is refined, so these values are not compared.";
+  if (peaks.some((p) => p.S11.at_held_corner)) return "Where a held edge meets a free one the stress has no single value: it keeps changing with the mesh, so these values are not compared.";
+  if (peaks.some((p) => p.S11.touches_held)) return "At a held edge the stress changes as the mesh is refined, so these values are not compared.";
+  return null;
 }

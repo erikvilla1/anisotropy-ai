@@ -1482,7 +1482,7 @@
   },
   "followed": {
    "solver": "CalculiX 2.21",
-   "seconds": 5.2,
+   "seconds": 5.8,
    "fractions": [
     0.1,
     0.2,

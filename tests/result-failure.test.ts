@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { appliedLoading, asksFailure, confirmsFailure, failureAnswer, failureLines, failureLoading } from "../lib/result-failure";
+import { appliedLoading, asksFailure, confirmsFailure, failureAnswer, failureLines, failureLoading, failureVerdict } from "../lib/result-failure";
 import { readResultQuestion, questionFrom } from "../lib/result-question";
 import { asksWhy } from "../lib/result-why";
 import { asksWorking } from "../lib/result-working";
@@ -131,4 +131,21 @@ test("a message that states the answer back gets a yes only when every number it
   }
   // with several loads scaled together there is no applied state to check a statement against
   assert.equal(confirmsFailure(`so it fails at ${nF} N`, { ...found, answer: { ...found.answer, appliedNow: null } }, print), false);
+});
+
+test("a plate's failure card says the plate holds or fails, never the coupon, and says where each criterion's own first failure is held (ADR-0108 amendment 6)", () => {
+  const clamped = JSON.parse(readFileSync("tests/fixtures/studio-plate-clamped/fields.json", "utf8")) as Fields;
+  const governing = failureAnswer(clamped, "which ply fails first")!;
+  assert.match(failureLines(governing, print).loading, /\. The plate holds\.$/);
+  assert.equal(failureVerdict("does the plate fail?", governing), "No, the plate holds");
+  assert.equal(failureVerdict("will it hold?", governing), "Yes, the plate holds");
+  assert.equal(failureVerdict("is it safe to fly?", governing), "The plate holds at the applied load");
+  // the maximum stress criterion does not govern here, but its first failure is beside the same clamped corner: its card says so too
+  const other = failureAnswer(clamped, "which ply fails first by max stress")!;
+  assert.deepEqual([other.row.criterion, other.row.earliest], ["max_stress", false]);
+  assert.equal(other.row.held, "The first failure is where a held edge meets a free one: the stress there has no single value and keeps changing with the mesh, so this number depends on the mesh and the real support decides.");
+  // a coupon keeps its word, and no held sentence
+  const coupon = failureAnswer(fields, "which ply fails first by max stress")!;
+  assert.match(failureLines(coupon, print).loading, /\. The coupon (?:holds|fails)\.$/);
+  assert.ok(coupon.answer.rows.every((row) => row.held === null));
 });

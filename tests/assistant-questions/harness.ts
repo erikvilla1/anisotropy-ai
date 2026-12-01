@@ -9,7 +9,7 @@ import { ASKING, asksUnread, modelAsksResults, routeMessage, ROUTES, type ChatRo
 import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
 import { modelFileAnswer } from "../../lib/model-file";
 import { MODEL_FILE_LABELS } from "../../lib/studio-api";
-import { answerResultQuestion, comparisonNote, describeElement, extremeLines, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
+import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote } from "../../lib/result-failure";
 import { summaryAnswer } from "../../lib/result-summary";
 import { isConditionOrLoad, termLines } from "../../lib/fea-terms";
@@ -22,7 +22,7 @@ import { couponOffer, plateLines, plateOffer, unreadLines } from "../../lib/prop
 import { factsOf, generalLines, headed, readAt, whyLines } from "../../lib/result-why";
 import { emptyPlate, plateValues } from "../../lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "../../lib/plate-edits";
-import { bannedIn, customerText } from "../../lib/studio-copy";
+import { bannedIn, customerText, setWords } from "../../lib/studio-copy";
 import { routeStart, START_ROUTES, TARGET_TITLES, type StartRoute } from "../../lib/work-intent";
 import { privateAnswerOnStart } from "../../lib/chat-private";
 import { ASKED_KINDS } from "../../lib/workspaces";
@@ -257,9 +257,11 @@ function valueOnly(s: Scene, question: ResultQuestion): Said {
     return said("values", `${symbols.join(", ")} at element ${answer.label}`, [...rows, ...(caution ? [caution] : [])], data);
   }
   const blocks = answer.blocks.map((block) => extremeLines(block, answer.region, resultUnit(s.fields!, block.column), printed));
-  const data = { columns: answer.blocks.map((b) => b.column), region: answer.region, plies: answer.blocks.map((b) => b.rows[b.best].ply), atGrip: answer.atGrip };
-  return blocks.length === 1 ? said("extremes", blocks[0].headline, [blocks[0].facts.join(" · ")], data)
-    : said("extremes", `Largest in ${answer.region}`, blocks.map((b) => `${b.headline} · ${b.facts.join(" · ")}`), data);
+  const data = { columns: answer.blocks.map((b) => b.column), region: answer.region, plies: answer.blocks.map((b) => b.rows[b.best].ply), atGrip: answer.atGrip, atHeld: answer.atHeld };
+  // as extremesMessage in coupon-chat.tsx: the line on an extreme the mesh sets, at a grip edge or a plate's held corner or edge, under the facts
+  const note = extremesNote(answer);
+  return blocks.length === 1 ? said("extremes", blocks[0].headline, [blocks[0].facts.join(" · "), ...(note ? [note] : [])], data)
+    : said("extremes", `Largest in ${answer.region}`, [...blocks.map((b) => `${b.headline} · ${b.facts.join(" · ")}`), ...(note ? [note] : [])], data);
 }
 
 /** The page's own answer to a message on a scene, and the route it took: no model writes any of it. */
@@ -308,8 +310,9 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       const data = { criterion: found.row.criterion, confirmed, element: found.row.label.split(".").pop(), plies: [found.row.ply] };
       const margin = marginNote(text, found, printed);
       const decides = decidesNote(text);
-      // as the failure card in coupon-chat.tsx: a plate's first failure at a held edge or region is said so (ADR-0108 amendment 6)
-      const held = found.row.earliest && found.answer.held ? [found.answer.held] : [];
+      // as the failure card in coupon-chat.tsx: a plate's first failure at a held edge or region is said so, by whichever criterion was
+      // asked for (ADR-0108 amendment 6)
+      const held = found.row.held ? [found.row.held] : [];
       const facts = [...held, lines.facts.join(" · "), ...(margin ? [margin] : []), ...(decides ? [decides] : [])];
       if (confirmed) return said("failure", "Yes", [lines.confirmed!, ...facts], data);
       // as failureMessage in coupon-chat.tsx: a loading stated back wrongly is answered No, "does it fail?" opens with Yes or No
@@ -322,7 +325,10 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       const answer = describeElement(s.fields!, routed.element === "last" ? s.state.about : routed.element, s.picked);
       if (answer.kind === "refused") return said("refused", "Not in this model", [answer.text]);
       const number = answer.label?.split(".").pop() ?? null;
-      return said("element", number ? `Element ${number}` : "An element", [`One of the ${answer.count} small four-sided pieces the model is divided into.`],
+      // as elementMessage in coupon-chat.tsx: where it sits, by the package's gauge section and what a plate's supports hold
+      const sets = answer.sets.map((name) => setWords(name)).filter((words, i) => words !== answer.sets[i]);
+      const where = number && answer.centroid ? [`It sits at (${printed(answer.centroid[0])}, ${printed(answer.centroid[1])} ${s.fields!.labels.length}), ${elementWhere(answer, sets)}.`] : [];
+      return said("element", number ? `Element ${number}` : "An element", [`One of the ${answer.count} small four-sided pieces the model is divided into.`, ...where],
         { element: number, where: answer.where });
     }
     case "read-only": return s.past ? said("said", "A past run is shown as it was solved") : said("said", "An imported model is read as it stands");

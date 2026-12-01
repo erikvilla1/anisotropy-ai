@@ -17,7 +17,7 @@ import { couponOffer, couponRowsFrom, plateLines, plateOffer, plateWith, unreadL
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
-import { answerResultQuestion, comparisonNote, describeElement, extremeLines, extremeWords, questionFrom, RESULT_COLUMNS,
+import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
   resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
 import { ProposalCard, UnreadList, type ProposalLine } from "./proposal-card";
 import { CheckIssues } from "./check-fix";
@@ -1352,15 +1352,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** What an element is and where one sits (ADR-0099 amendment 3): the count, the number and the centre are the fields' own, and where it
-   * lies is by the package's own reading of the gauge section. */
+   * lies is by the package's own reading of the gauge section, and on a plate held by its supports of what they hold (`elementWhere`). */
   function elementMessage(entry: Extract<Entry, { kind: "element" }>): ReactNode {
     const { answer, from } = entry;
     const current = sameResults(shown.fields, from);
     const number = answer.label?.split(".").pop() ?? null;
     const sets = answer.sets.map((name) => setWords(name)).filter((words, i) => words !== answer.sets[i]);
-    const where = answer.where === "gauge" ? "in the gauge section, where the answer is read"
-      : answer.where === "grip" ? "at a grip's clamped edge, where values grow with a finer mesh and are not relied on"
-      : sets.length ? `in ${sets[0]}` : "outside the gauge section";
+    const where = elementWhere(answer, sets);
     return (
       <div data-testid="chat-element" data-element={answer.label ?? ""} data-where={answer.where ?? ""}>
         <h4>{number ? `Element ${number}` : "An element"}</h4>
@@ -1403,7 +1401,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
             {lines.applied ? <p className="chat-note" data-testid="chat-failure-applied">{lines.applied}</p> : null}</>
           : <><h4 data-testid="chat-failure-ply">{lines.headline}</h4><p data-testid="chat-failure-loading"><strong>{lines.loading}</strong></p>
             {lines.applied ? <p className="chat-note" data-testid="chat-failure-applied">{lines.applied}</p> : null}</>}
-        {row.earliest && answer.held ? <p className="chat-note" data-testid="chat-failure-held">{answer.held}</p> : null}
+        {row.held ? <p className="chat-note" data-testid="chat-failure-held">{row.held}</p> : null}
         {margin ? <p className="chat-note" data-testid="chat-failure-margin">{margin}</p> : null}
         {decides ? <p className="chat-note" data-testid="chat-failure-decides">{decides}</p> : null}
         <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? " · preview, run the analysis to verify" : ""}</p>
@@ -1436,7 +1434,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
 
   /** Where a quantity is largest (ADR-0100), kept short (ADR-0099 amendment 2): one quantity as the heading with its value and a line of
    * labels; several as one row each. Each ply's own extreme, the elements and how the values are taken are folded under "Details"; a
-   * largest value at a grip edge is flagged in one line, since it is not a value to rely on. */
+   * largest value at a grip edge, or on a plate beside a held corner or at a held edge, is flagged in one line (`extremesNote`), since the
+   * mesh sets it. */
   function extremesMessage(entry: Extract<Entry, { kind: "extremes" }>): ReactNode {
     const { answer, from, preview, reader } = entry;
     const current = sameResults(shown.fields, from);
@@ -1468,7 +1467,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           </div>
         )}
         {glance.length ? <p className="chat-note" data-testid="chat-extreme-facts">{glance.join(" · ")}</p> : null}
-        {answer.atGrip ? <p className="chat-note" data-testid="chat-extremes-grip">At a grip edge, so it grows with a finer mesh. Ask for the gauge section.</p> : null}
+        {extremesNote(answer) ? <p className="chat-note" data-testid={answer.atGrip ? "chat-extremes-grip" : "chat-extremes-held"}>{extremesNote(answer)}</p> : null}
         {extremeCaution ? <p className="chat-note" data-testid="chat-extremes-caution">{extremeCaution}</p> : null}
         <details className="chat-details" data-testid="chat-extremes-details"><summary>Details</summary>
           <div className="studio-table-scroll">

@@ -116,7 +116,11 @@ export type Fields = {
     gauge_elements?: number[] | null;
     /** The elements clamped inside a grip (ADR-0063 amendment 4): their strain and stress are the clamp's, drawn as the grip, not by value;
      * absent on a result solved before it. */
-    held_elements?: number[] };
+    held_elements?: number[];
+    /** A plate held by its supports, with no grips (ADR-0108 amendment 6): the elements with a node its supports hold, and those beside a
+     * point where a held edge meets a free one on a plate loaded in its plane, as the package marked them. Written for such a plate only,
+     * so a reader tells it from a coupon by this mark, never by a set's name; absent on a coupon and on a result solved before it. */
+    touching_held?: number[]; at_held_corners?: number[] };
   nodal: { displacement: number[][]; magnitude: number[]; reaction: number[][]; rotation?: number[][]; moment_reaction?: number[][];
     averages: { strain: (number | null)[][]; section_force: (number | null)[][]; laminate_stress?: (number | null)[][]; ply_stress_12: Faced<(number | null)[]>[][]; ply_mises: Faced<number | null>[][];
       failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][] };

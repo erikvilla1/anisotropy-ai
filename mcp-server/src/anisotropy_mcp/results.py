@@ -73,10 +73,36 @@ def sets_of(fields: dict, element: int) -> list[str]:
     return [name for name, members in fields["mesh"].get("element_sets", {}).items() if element in members]
 
 
+def held_plate(fields: dict) -> bool:
+    """Whether the package marked these results as a plate held by its supports, with no grips (`mesh.touching_held`, the rule of
+    `report.plate_without_grips`, ADR-0108 amendment 6): such a plate's Grip- node sets name no grips."""
+    return "touching_held" in fields["mesh"]
+
+
 def at_grips(fields: dict) -> set[int]:
-    """The elements with a gripped node: the row along each tab line, the clamped edge, where stress grows as the mesh is refined (ADR-0066)."""
+    """The elements with a gripped node: the row along each tab line, the clamped edge, where stress grows as the mesh is refined (ADR-0066).
+    Empty for a plate held by its supports (`held_plate`), whatever its node sets are named."""
+    if held_plate(fields):
+        return set()
     gripped = {node for name, nodes in fields["mesh"].get("node_sets", {}).items() if name.startswith("Grip-") for node in nodes}
     return {e for e, quad in enumerate(fields["mesh"]["quads"]) if gripped and any(node in gripped for node in quad[:4])}
+
+
+def held_at(fields: dict, element: int) -> str | None:
+    """Where an element of a plate held by its supports sits against what they hold, as the package marked it: "corner" beside a point
+    where a held edge meets a free one on a plate loaded in its plane, "edge" at any other held node, None elsewhere and on any other
+    model."""
+    if element in fields["mesh"].get("at_held_corners", []):
+        return "corner"
+    return "edge" if element in fields["mesh"].get("touching_held", []) else None
+
+
+HELD_NOTES = {
+    "corner": ("An extreme marked at_held \"corner\" sits where a held edge meets a free one: the stress there has no single value and keeps "
+               "changing with the mesh, so report it apart and say the real support decides it."),
+    "edge": ("An extreme marked at_held \"edge\" sits at a held edge, where the stress changes as the mesh is refined: report it apart and say "
+             "to solve again with a smaller element size before relying on it."),
+}
 
 
 def gauge_section(fields: dict) -> list[int] | None:
@@ -148,7 +174,8 @@ def values_at(fields: dict, element: int, plies: list[int] | None = None, quanti
     centroid = fields["element"]["centroids"][at]
     return {"element": number_of(fields["mesh"]["element_labels"][at]), "label": fields["mesh"]["element_labels"][at],
             "centroid": [centroid[0], centroid[1]], "length_unit": fields.get("labels", {}).get("length", ""), "regions": sets_of(fields, at),
-            "at_a_grip": at in at_grips(fields), "units": {column: unit_of(fields, column) for column in columns}, "rows": rows,
+            "at_a_grip": at in at_grips(fields), **({"at_held": held_at(fields, at)} if held_plate(fields) else {}),
+            "units": {column: unit_of(fields, column) for column in columns}, "rows": rows,
             "note": NOTE + (" Bottom and top face of each ply." if has_faces(fields) else " The same through each ply's thickness.")
             + (" R is the multiple of the applied loading at which the ply fails here by that criterion; index is the failure index." if rows and "failure" in rows[0] else "")}
 
@@ -204,6 +231,7 @@ def extremes(fields: dict, quantities: list[str], sense: str = "magnitude", regi
             "quantity": column, "what": WORDS[column], "sense": read_as, "unit": unit_of(fields, column), "value": top["value"],
             "ply": top["ply"], "angle": top["angle"], "face": top["face"], "element": number_of(labels[top["at"]]),
             "centroid": [centroid[0], centroid[1]], "regions": sets_of(fields, top["at"]), "at_a_grip": top["at"] in grips,
+            **({"at_held": held_at(fields, top["at"])} if held_plate(fields) else {}),
             "tied_plies": [row["ply"] for i, row in enumerate(rows) if i != best and score(row["value"]) == score(top["value"])],
             "per_ply": [{"ply": row["ply"], "angle": row["angle"], "face": row["face"], "value": row["value"], "element": number_of(labels[row["at"]])}
                         for row in rows],
@@ -214,6 +242,9 @@ def extremes(fields: dict, quantities: list[str], sense: str = "magnitude", regi
     if any(block["at_a_grip"] for block in found):
         out["grip_note"] = ("An extreme marked at_a_grip sits at the clamped edge of a grip, where the stress grows as the mesh is refined: "
                             "report it apart from the gauge section's values.")
+    held = [block.get("at_held") for block in found]
+    if any(held):
+        out["held_note"] = " ".join(HELD_NOTES[kind] for kind in ("corner", "edge") if kind in held)
     return out
 
 
