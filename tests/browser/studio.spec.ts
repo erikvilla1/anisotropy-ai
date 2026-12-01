@@ -963,6 +963,9 @@ test.describe("the model tree", () => {
     await expect(page.getByTestId("answer-short-followed")).toContainText("largest displacement 1.855 mm against 3.633 mm linear");
     await page.screenshot({ path: ".local/website/screenshots/nonlinear-result.png" });
     await openDetails(page);
+    // a plate clamped on its four edges has no grips and no tab lines, and its summary, peaks and failure tables name none (ADR-0108
+    // amendment 5: the fixture, the package's answer today, no longer marks its clamped edge a grip's)
+    await expect(page.getByTestId("summary")).not.toContainText(/grip|tab line/i);
     const followed = page.getByTestId("followed");
     await expect(followed).toBeVisible();
     await expect(page.getByTestId("followed-line")).toContainText("Largest displacement 1.855 mm; a linear solve of the same plate gives 3.633 mm, so following the shape makes it 48.93 % smaller");
