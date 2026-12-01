@@ -51,3 +51,13 @@
 - An engineer looks for a version on another device, or loses versions they relied on.
 - A change is put down to the wrong author, or one edit shows as several versions.
 - The History is not opened, or "Undo the last change" is asked for in the chat instead.
+
+## Amendment 1, 2026-12-01 (the reason said for a change is timed when the change is seen, and is kept for that change; drafted, not yet confirmed by the founder)
+
+**Context.** A version's "by" and "why" are said just before the change is made (`attribute`) and taken when the change settles, 1.2 s after the last edit, if said less than 6 s before. The browser scenario of [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) lost the reason two ways on a busy machine. The page drew the changed plate for 5 to 7 s before the timer ran (logged: the change seen 14 to 26 ms after the word, the settle 5.2 to 7.2 s after it), so the word had expired. And a timer still running from a value typed just before could fire between the word and the change, and take the word for no change.
+
+**Options.** A longer window: any length is wrong on a slower machine, and a longer one puts more of the engineer's later typing down to the assistant. Take the word at once and make the version without waiting to settle: the typing that follows within the 1.2 s would be a second version. Time the word when the change is first seen and keep it past a settle of the setup it was said on: chosen.
+
+**Decision.** The word carries the setup it was said on. The moment the page first shows another setup is when its change was made, and the 6 s are counted to then. A settle of the setup as it was said on leaves the word in place while it is fresh. The rule is `saidFor` and `seenChanged` in `lib/model-versions.ts`; the hook (`components/studio/use-versions.ts`) asks them. It holds for the assistant's changes and for going back to a version, which use the same word. A wing's versions (`use-wing-versions.ts`) are not changed.
+
+**Evidence.** `tests/model-versions.test.ts` ("the word on who makes a change is for the first change after it..."), which failed before with `saidFor is not a function`. The scenario "a plate's sizes are read from a CAD file in the Geometry step" in `tests/browser/studio.spec.ts` failed 3 runs of 4 with two workers on a loaded machine before the change (the newest version said "you" and no reason). After it every version carried its reason; 1 run of 4 still ran out of the scenario's own 10 s wait for the History, and with that wait at 30 s 4 of 4 passed. UNVERIFIED: not seen on the hosted site.
