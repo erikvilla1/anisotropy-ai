@@ -148,6 +148,12 @@ class FakeApi:
             if change == {"action": "add_plies", "part": "skin", "angle": 0, "count": 2, "start": 0, "end": 0.4, "placement": "beside"}:
                 return httpx.Response(200, json=fixture("skin-preview.json", WING))
             return httpx.Response(422, json={"detail": "not in this stand-in"})
+        if path == "/v1/workspace/suggestion":  # the API's own answers for a coupon under a force and one under its set travel (ADR-0152)
+            held = fixture("suggestion.json", FIXTURES)
+            for setup, answer in (("setup", "answer"), ("travel_setup", "travel_answer")):
+                if body["content"] == held[setup]:
+                    return httpx.Response(200, json=held[answer])
+            return httpx.Response(422, json={"detail": "not in this stand-in"})
         return httpx.Response(404, json={"detail": "Not Found"})
 
 

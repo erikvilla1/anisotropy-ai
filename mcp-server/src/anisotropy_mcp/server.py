@@ -72,7 +72,8 @@ A plate: a setup whose test is plate is held and loaded on named regions, as the
 
 A coupon's or a plate's shape, as CAD makes it: its sizes are rows of its setup, and the analysis judges every shape.
 23. Read the shape with read_shape before changing it: each size with the names it is asked by, its unit and its value, or, where it is blank, the size the standard or the software chose and why; the features it may have (tabs, a hole, a dog-bone outline) and which it has. The thickness is no size here: it comes from the plies.
-24. A shape change is previewed with preview_shape_change, every change or none, never applied: set a size to a value, scale it by a factor ("20 % longer" is 1.2, "half as wide" 0.5), add a signed amount to it ("2 mm shorter" is -2 with mm), or turn a feature on or off. Never work out a new size yourself: pass the factor or the amount as the engineer said it, with the unit they wrote. A feature is turned on only with each size it needs stated by the engineer; when one is missing, ask. Report the lines of what changed as written (each says its arithmetic), then what `judged` says: fail means the part cannot be drawn, with its reason; incomplete means nothing is wrong with the sizes and the whole part is checked once the plies or the supports are set; pass that it can be drawn. The engineer applies a change on the workspace page."""
+24. A shape change is previewed with preview_shape_change, every change or none, never applied: set a size to a value, scale it by a factor ("20 % longer" is 1.2, "half as wide" 0.5), add a signed amount to it ("2 mm shorter" is -2 with mm), or turn a feature on or off. Never work out a new size yourself: pass the factor or the amount as the engineer said it, with the unit they wrote. A feature is turned on only with each size it needs stated by the engineer; when one is missing, ask. Report the lines of what changed as written (each says its arithmetic), then what `judged` says: fail means the part cannot be drawn, with its reason; incomplete means nothing is wrong with the sizes and the whole part is checked once the plies or the supports are set; pass that it can be drawn. The engineer applies a change on the workspace page.
+29. After a result, suggest_change gives the setup's lowest margin and one change to try next, both from preview solves of the analysis. Lead with the change's title, then R before and after as the tool gives them (four significant figures at most), then in one line the ply, angle, criterion and place of the lowest margin and the change's reason. Never suggest a change of your own or say what a change would do to R: only a change this tool previewed has a number. With state none, give the tool's reason in one line. Nothing is applied: the engineer applies it on the workspace page."""
 
 PLATE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" "
                "(\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; "
@@ -812,6 +813,23 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
                      "criteria": {chosen: {**chain, "steps": found}},
                      "whole_working": "show_working without step", "note": f"The {step} step alone, of {chosen}"
                      + (", the criterion that fails first" if criterion is None else "") + ". " + note})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def suggest_change(setup: Annotated[dict[str, Any], Field(description=SHAPE_SETUP)]) -> str:
+        """After a result: the lowest margin of a coupon's or a plate's setup (the criterion that fails first, its R, the ply, its angle and
+        mode, where) and one change to try next, which written rules offer and preview solves judge: plies added at the angle that carries
+        the load, a weak ply turned, or the part made wider. Each candidate is solved as a preview on a copy, and the one that raises R the
+        most is offered, or none with the reason. Nothing is applied."""
+        found = ask(api.post, "/v1/workspace/suggestion", {"content": setup_sent(setup)})
+        picked = found.get("suggestion")
+        return said({"state": found.get("state"), "lowest": found.get("lowest"),
+                     "suggestion": None if not picked else {key: picked.get(key) for key in ("title", "why", "kind", "changes", "done", "layup", "after", "sizes_moved")},
+                     "tried": [{"title": t.get("title"), "state": t.get("state"), "R_after": (t.get("after") or {}).get("factor"), "reason": t.get("reason")}
+                               for t in found.get("tried") or []],
+                     "reason": found.get("reason"), "loading": found.get("loading"), "applied": False, "kind": PREVIEW,
+                     "note": "R is the load factor at first-ply failure, read from preview solves of the setup and of the setup as changed, at the "
+                             "same mesh. Give the title, R before and after, and the reason; with state none, the reason. Nothing is applied: the "
+                             "engineer applies the change on the workspace page."})
 
     return server
 

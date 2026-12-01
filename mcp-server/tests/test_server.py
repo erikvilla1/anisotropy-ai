@@ -22,7 +22,7 @@ EXPLANATION = fixture("explanation.json")
 TOOLS = ["list_materials", "material_values", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
          "solve_coupon", "result_values", "result_extreme", "explain_result",
          "read_wing", "wing_results", "wing_rules", "wing_strengths", "search_wing_references", "preview_wing_change",
-         "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "search_repair_references", "show_working"]
+         "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "search_repair_references", "show_working", "suggest_change"]
 EXAMPLE_WING = (Path(__file__).resolve().parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
 
 
@@ -431,3 +431,17 @@ def test_a_shape_change_names_its_action_and_a_known_feature():
 def test_a_plate_tool_needs_a_setup_with_its_rows(call):
     refused, = call(("read_plate", {"setup": {"plate": {}}}))
     assert isinstance(refused, Refused) and "setup is the model as the workspace keeps it" in refused
+
+
+SUGGESTION = fixture("suggestion.json", Path(__file__).resolve().parent / "fixtures")
+
+
+def test_after_a_result_one_change_is_suggested_with_r_before_and_after_from_the_apis_previews(call, fake):
+    forced, travel = call(("suggest_change", {"setup": SUGGESTION["setup"]}), ("suggest_change", {"setup": SUGGESTION["travel_setup"]}))
+    assert fake.calls[0][1:3] == ("/v1/workspace/suggestion", {"content": SUGGESTION["setup"]})
+    assert forced["state"] == "suggested" and forced["applied"] is False and forced["suggestion"]["title"] == "Add two 0° plies"
+    assert forced["lowest"] == SUGGESTION["answer"]["lowest"] and forced["suggestion"]["after"] == SUGGESTION["answer"]["suggestion"]["after"]
+    assert [t["title"] for t in forced["tried"]] == ["Add two 0° plies", "Turn plies 4 and 5 from 90° to 0°", "Make it 25 % wider"]
+    assert forced["tried"][1]["R_after"] is None and "10 %" in forced["tried"][1]["reason"]
+    assert travel["state"] == "none" and travel["suggestion"] is None and travel["reason"].startswith("a set travel sets the strain")
+    assert "Never suggest a change of your own" in INSTRUCTIONS and "only a change this tool previewed has a number" in INSTRUCTIONS

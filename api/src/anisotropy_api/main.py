@@ -75,11 +75,11 @@ from .schemas import (
     QACheckOutput, QARecordOutput,
     GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
     VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, ProjectShapeChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, ShapeChange,
-    ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, VersionRun,
+    ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
 )
-from . import planner, planner_kinds, setup_tools, shape_tools
+from . import planner, planner_kinds, setup_tools, shape_tools, suggestions
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
 # What a request's calls to the model cost, on the answer to a request with no signed-in email only: the site check's service token (ADR-0138)
@@ -1240,6 +1240,56 @@ def change_project_shape(project_id: uuid.UUID, problem: ProjectShapeChangesRequ
         raise HTTPException(status_code=409, detail="The model changed since this change was worked out. Look at it again and redo the change.")
     project, version = kept
     return out.model_copy(update={"project": ProjectOutput.of(project), "version": ModelVersionOutput.of(version)})
+
+
+# ----------------------------------------------------------------------------- one suggestion after a result (ADR-0152)
+
+SUGGESTION = "/v1/workspace/suggestion"
+
+
+def _previewer(request: Request) -> Callable[[dict[str, Any]], suggestions.Previewed]:
+    """A preview solve of a setup as the page would send it (`planner.run_values`), through the live solver's warm workers: the answer a
+    suggestion reads its lowest margins from. 429, 504 and 503 as the live solve; a setup the values contract refuses is said by its row."""
+    live: LiveSolver = request.app.state.live
+    every = _every_test(request)
+    email = _email(request)
+    root = None if email is None else _coupon_jobs(request).root_of(email)
+
+    def preview(content: dict[str, Any]) -> suggestions.Previewed:
+        try:
+            values = CouponCheckRequest(values=planner.run_values(content, every)).values_bytes()
+        except (ValidationError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=f"the setup cannot be sent to the solver: {str(exc).splitlines()[0]}") from exc
+        try:
+            found = live.solve(values, every=_every_for(request, values), root=root)
+        except LiveBusy as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except LiveTimedOut as exc:
+            raise HTTPException(status_code=504, detail=str(exc)) from exc
+        except LiveRefused as exc:
+            print(f"a suggestion's preview was not solved: {exc}", flush=True)  # the cause may name a folder of this machine
+            raise HTTPException(status_code=503, detail="The preview could not run here, so no change is suggested. Try again in a minute.") from exc
+        return suggestions.Previewed(summary=found.summary, checklist=found.checklist)
+
+    return preview
+
+
+@app.post(SUGGESTION, response_model=SuggestionOutput)
+def suggest_change(problem: SuggestionRequest, actor: Actor, request: Request, response: Response) -> SuggestionOutput:
+    """The lowest margin of a coupon's or a plate's setup and one change to try next (ADR-0152). The setup is previewed as it stands; the
+    written rules of `suggestions` offer a few typed changes for what fails first (plies added or turned, the part made wider); each is
+    previewed on a copy, and the one whose preview raises R the most, by more than 1 %, is offered, or none with the reason. No model is
+    asked and nothing is kept: the page applies the change on the engineer's tap. Recorded with the setup's digest (ADR-0026)."""
+    content = problem.content.model_dump()
+    live: LiveSolver = request.app.state.live
+    found = suggestions.suggest(content, _previewer(request), every=_every_test(request), parallel=max(1, live.workers))
+    picked = found.get("suggestion") or {}
+    run_id = _record(request, actor, SuggestionReceipt(setup_sha256=found["digest"]), response={
+        "state": found["state"], "rule": picked.get("rule"), "before": (found.get("lowest") or {}).get("factor"),
+        "after": (picked.get("after") or {}).get("factor"), "previews": found["previews"], "seconds": found["seconds"]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return SuggestionOutput(**found)
 
 
 @app.get(PROJECTS + "/{project_id}/versions", response_model=list[ModelVersionOutput])

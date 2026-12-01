@@ -1442,6 +1442,35 @@ class ShapeChangesOutput(Contract):
     version: "ModelVersionOutput | None" = None
 
 
+class SuggestionRequest(Contract):
+    """One suggestion after a result (ADR-0152): the setup as it stands, whose result the page shows."""
+
+    content: SetupContent
+
+
+class SuggestionReceipt(Contract):
+    """What the run record keeps of a suggestion (ADR-0152): the setup's digest; its answer holds the state, the rule offered and both R."""
+
+    setup_sha256: str
+
+
+class SuggestionOutput(Contract):
+    """The lowest margin of a setup and one change to try (ADR-0152), every number from a preview solve (`suggestions.suggest`): `state`
+    (suggested, none, no_answer or unsolved), the lowest margin (`lowest`), the change offered with its typed changes, the row changes they
+    compile into, the lines of what changes and its own lowest margin (`suggestion`), every candidate tried (`tried`), why there is none
+    (`reason`), how the part is loaded, the setup's digest, the previews it took and the seconds at the API."""
+
+    state: Literal["suggested", "none", "no_answer", "unsolved"]
+    lowest: dict[str, Any] | None
+    suggestion: dict[str, Any] | None
+    tried: list[dict[str, Any]]
+    reason: str | None
+    loading: str | None
+    digest: str
+    previews: int
+    seconds: float
+
+
 STEP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a STEP file read into a plate (ADR-0147): the limit of the other file that travels as base64 in JSON
 STEP_BASE64_LIMIT = 4 * ((STEP_LIMIT_BYTES + 2) // 3)  # those bytes as base64
 STEP_BODY_LIMIT = STEP_BASE64_LIMIT + 2 * VALUES_LIMIT_BYTES  # the request as sent: the file, the plate's setup, and the JSON around them
