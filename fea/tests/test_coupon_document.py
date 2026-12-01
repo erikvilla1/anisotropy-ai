@@ -588,3 +588,62 @@ def test_a_source_formula_keeps_its_operators(coupon):
     assert coupon.manual.inline("nu21 = 0.27*10.3/147*2") == "nu21 = 0.27*10.3/147*2"  # inline() made '0.27\emph{10.3/147}2' of it
     assert coupon.manual.inline("a *stated* choice") == r"a \emph{stated} choice"  # emphasis outside a word stays
 
+
+
+# ---------------------------------------------------------------- the report reads a plate where the page reads it (ADR-0108 amendments 2 and 4)
+
+STRIP = {"test": "plate", "library": "im7-8552", "angles": [45, 0, -45, 90], "symmetric": "yes", "length": 250, "width": 25, "units": "mm-MPa",
+         "filled_by": "a test", "date": "2026-12-01", "size_from": "a test", "element_size": 4.2, "G13": 4688.43, "G23": 2987.73, "criteria": "all",
+         "supports": [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}], "loads": [{"region": "Edge-Top", "dof": 2, "total": 10000}]}
+
+
+def plate_chapter(coupon, tmp_path, **changes):
+    """A plate from the page's rows: the page's summary of it and the report's Results chapter of the same solve."""
+    from anisotropy_fea.abaqus_reader import read_deck
+    from anisotropy_fea.fields import field_data
+    from anisotropy_fea.intake import FORM_VERSION, check_form, designation_for, read_values, spec_from_values
+    from anisotropy_fea.kernel import solve_deck
+    (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **STRIP, **changes}), encoding="utf-8")
+    values = check_form(read_values(tmp_path / "values.json"))
+    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    (tmp_path / "plate.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "plate.inp", spec.units)
+    solution = solve_deck(deck)
+    text, summary = coupon.results_chapter(spec, deck, solution, "mm-MPa", tmp_path)
+    return field_data(deck, solution, "mm-MPa")["summary"], text, summary
+
+
+def test_the_report_of_a_plate_read_away_from_its_held_corners_gives_the_pages_answer_and_sets_the_corner_apart(coupon, tmp_path):
+    """The page answered the pulled strip away from its two clamped corners (Tsai-Hill 1.6769 on this mesh) while its report knew only the
+    gauge section or the whole model, and stated the corner's 1.6121 as the answer "over the whole model"."""
+    page, text, summary = plate_chapter(coupon, tmp_path)
+    verdict = page["verdict"]
+    assert verdict["basis"] == "away" and summary["fpf_basis"] == "the plate away from its held corners"
+    criterion, factor, ply, angle = summary["fpf"]
+    answer = page["fpf_away"][verdict["earliest"]]
+    assert (criterion, ply, angle) == (verdict["earliest"], answer["ply"], answer["angle"]) and factor == pytest.approx(verdict["factor"], rel=1e-12)
+    assert factor == pytest.approx(1.6769, abs=5e-5)
+    for name, other, _, _ in summary["fpf_others"]:
+        assert other == pytest.approx(page["fpf_away"][name]["factor"], rel=1e-12)
+    # the corner's own, earlier, is beside the answer and never it
+    assert set(summary["fpf_clamped"]) == set(page["fpf"]) and summary["fpf_apart"] == "beside a held corner of the plate"
+    assert summary["fpf_clamped"]["tsai_hill"][0] == pytest.approx(page["fpf"]["tsai_hill"]["factor"], rel=1e-12) == pytest.approx(1.6121, abs=5e-5)
+    notes = " | ".join(summary["fpf_notes"])
+    assert "By Tsai-Hill, over the plate away from its held corners: ply 4 (90 deg) at 1.68 of the applied loading" in notes
+    assert "By Tsai-Hill, earlier beside a held corner, not the answer: ply 4 (90 deg) at 1.61 of the applied loading" in notes
+    assert "over the whole model" not in notes and "clamped edge" not in notes
+    assert "The answer is read away from the plate's held corners, the two points where a held edge meets a free one: over the elements at least 6.25 mm (a quarter of its width) from each" in text
+    section = text[text.index(r"\section{First-ply failure}"):]  # the chapter's figure caption is one text for every model and is not read here
+    assert "no gauge section, so the answer is read over the whole model" not in section and "grip" not in section and "tab line" not in section
+    assert "Beside the answer, not as it: a ply beside a held corner of the plate" in section
+
+
+def test_the_report_of_a_plate_that_bends_reads_the_whole_model_as_the_page_does(coupon, tmp_path):
+    """A plate clamped along two opposite edges under pressure is read over the whole model on the page (ADR-0108 amendment 4) and in the
+    report, with nothing set apart and nothing said to grow with the mesh."""
+    page, text, summary = plate_chapter(coupon, tmp_path, length=200, width=200, element_size=25, loads=[{"region": "Face", "pressure": 0.03}],
+                                        supports=[{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top")])
+    assert page["verdict"]["basis"] == "whole" and summary["fpf_basis"] == "the whole model" and summary["fpf_clamped"] == {}
+    assert summary["fpf"][1] == pytest.approx(page["verdict"]["factor"], rel=1e-12) and summary["fpf"][0] == page["verdict"]["earliest"]
+    assert "The coupon has no gauge section, so the answer is read over the whole model." in text
+    assert "held corner" not in text and "Beside the answer" not in text and "grows as the mesh is refined" not in text

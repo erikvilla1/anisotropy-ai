@@ -75,7 +75,7 @@ from anisotropy_fea.convergence import convergence_study  # noqa: E402
 from anisotropy_fea.every_output import write_ours as write_every_output  # noqa: E402
 from anisotropy_fea.compare import load_record, sha256_of  # noqa: E402
 from anisotropy_fea.femodel import build_model  # noqa: E402
-from anisotropy_fea.fields import field_data, gauge_failures, gauge_reading  # noqa: E402
+from anisotropy_fea.fields import field_data, gauge_failures, gauge_reading, held_corners  # noqa: E402
 from anisotropy_fea.hand_calculation import hand_calculation  # noqa: E402
 from anisotropy_fea.results import ShellSolution  # noqa: E402
 from anisotropy_fea.kernel import solve_deck  # noqa: E402
@@ -805,14 +805,21 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
         angles = full_angles(spec)
         # The answer is read over the gauge section, the elements of its Gauge set at least a quarter of the width from each tab line
         # (ADR-0108, `fields.gauge_reading`), since a test coupon is accepted when it breaks there; a failure that comes earlier at the
-        # clamped edge of a grip is reported beside it, never as the answer (fea/docs/theory.md, Section 7). A coupon without a gauge
-        # section is answered over the whole model.
+        # clamped edge of a grip is reported beside it, never as the answer (fea/docs/theory.md, Section 7). A plate pulled in its plane,
+        # square to a clamped edge that ends at a free one, is read away from those corners, as the page reads it (ADR-0108 amendments 2
+        # and 4, `fields.held_corners`), the corner's own failure beside the answer. Any other model is answered over the whole model.
         wholes = {criterion: strength_ratios(solution, criterion, deck_f12_star(deck)) for criterion in criteria}
         reading = gauge_reading(deck, solution)
         gauges = gauge_failures(deck, solution, wholes, isinstance(solution, ShellSolution), reading)
-        basis = "the gauge section" if gauges else "the whole model"
+        corners = held_corners(deck, solution) if reading is None else None
+        aways = gauge_failures(deck, solution, wholes, isinstance(solution, ShellSolution), corners) if corners else {}
+        read = gauges or aways  # the answer's own table where it is not the whole model's
+        basis = "the gauge section" if gauges else "the plate away from its held corners" if aways else "the whole model"
+        apart = "beside a held corner of the plate" if aways else "at the clamped edge of a gripped tab"  # where an earlier failure is set apart
         stand_off_words = (f"{from_si(reading['stand_off'], 'length', units):.4g} {escape(labels['length'])} (a quarter of the {reading['of']})"
-                           if reading else "")
+                           if reading else
+                           f"{from_si(corners['stand_off'], 'length', units):.4g} {escape(labels['length'])} (a quarter of its {corners['of']})"
+                           if corners else "")
         rows, clamped_rows, found, places, notes, clamped, trends = [], [], [], {}, [], {}, {}
 
         def table_row(name: str, field) -> tuple[str, str, list[int]]:
@@ -825,13 +832,13 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
 
         for criterion in criteria:
             whole = wholes[criterion]
-            field = gauges.get(criterion, whole) if gauges else whole
+            field = read.get(criterion, whole) if read else whole
             name = CRITERION.get(criterion, criterion)
             row, place, tied = table_row(name, field)
             rows.append(row)
             found.append((criterion, field.factor, field.ply, angles[field.ply - 1]))
             places[criterion] = (place, tied)
-            trends[criterion] = fpf_trend(study, criterion, gauge=bool(gauges))
+            trends[criterion] = None if aways else fpf_trend(study, criterion, gauge=bool(gauges))  # the study reads no plate away from its corners
             notes.append(f"By {name}, over {basis}: ply {field.ply} ({angles[field.ply - 1]:g} deg) at {field.factor:.3g} of the applied loading, "
                          f"element {field.element[1]}, {place}"
                          + (f"; plies {', '.join(map(str, tied))} tie there, and the bottom-most is named" if len(tied) > 1 else ""))
@@ -839,11 +846,11 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
                 row, wplace, _ = table_row(name, whole)
                 clamped_rows.append(row)
                 clamped[criterion] = (whole.factor, whole.ply, angles[whole.ply - 1], wplace, fpf_trend(study, criterion, gauge=False))
-                notes.append(f"By {name}, earlier at the clamped edge, not the answer: ply {whole.ply} ({angles[whole.ply - 1]:g} deg) at "
+                notes.append(f"By {name}, earlier {'beside a held corner' if aways else 'at the clamped edge'}, not the answer: ply {whole.ply} ({angles[whole.ply - 1]:g} deg) at "
                              f"{whole.factor:.3g} of the applied loading, element {whole.element[1]}, {wplace}")
         found.sort(key=lambda f: f[1])  # the earliest first: the cover and row C7 lead with it
         summary["fpf"], summary["fpf_others"], summary["fpf_places"], summary["fpf_notes"] = found[0], tuple(found[1:]), places, tuple(notes)
-        summary["fpf_basis"], summary["fpf_clamped"], summary["fpf_trends"] = basis, clamped, trends
+        summary["fpf_basis"], summary["fpf_clamped"], summary["fpf_trends"], summary["fpf_apart"] = basis, clamped, trends, apart
         moving = [(CRITERION.get(c, c), t) for c, t in trends.items() if t is not None]
         trend = ("; ".join(f"by {name}, {trend_words(t, study)}" for name, t in moving) + ".") if moving else ""
         out += [r"\needspace{16\baselineskip}" + r"\section{First-ply failure}",  # the section with its table
@@ -855,16 +862,25 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
                 r"can); the table names the bottom-most and lists the others. The mode "
                 r"``interactive'' means the criterion combines the stress components, so no single one governs. "
                 + (r"The answer is read over the gauge section, the elements between the grips at least " + stand_off_words
-                   + r" from each tab line, the same distance on every mesh, since a test coupon is accepted when it breaks there. " if gauges else r"The coupon has no gauge section, so the answer is read over the whole model. ")
+                   + r" from each tab line, the same distance on every mesh, since a test coupon is accepted when it breaks there. " if gauges else
+                   r"The answer is read away from the plate's held corners, the " + {1: "one point", 2: "two points"}.get(len(corners["points"]), f"{len(corners['points'])} points")
+                   + r" where a held edge meets a free one: over the elements at least " + stand_off_words
+                   + r" from each, the same distance on every mesh. The stress at such a point has no finite value in the model, so a factor "
+                   r"read beside it falls as the mesh is refined. The rule is used for a plate pulled in its plane and square to that edge, "
+                   r"and for no other. " if aways else
+                   r"The coupon has no gauge section, so the answer is read over the whole model. ")
                 + (cited("Over the gauge section, " + trend) if trend and gauges else cited(trend[:1].upper() + trend[1:]) if trend else ""),
                 documents.long_table(["Criterion", "Factor", "Loading at failure", "Ply (angle)", f"Element (x, y in {escape(labels['length'])}), where", "Mode"],
                                      rows, r">{\raggedright\arraybackslash}p{2.1cm}rr>{\raggedright\arraybackslash}p{2cm}Y>{\raggedright\arraybackslash}p{1.9cm}")]
         if clamped_rows:
             edge = [(CRITERION.get(c, c), v[4]) for c, v in clamped.items() if v[4] is not None]
             out += [r"\needspace{10\baselineskip}"
-                    + r"Beside the answer, not as it: a ply at the clamped edge of a gripped tab, where the rigid tab meets the coupon, reaches the "
-                    r"criterion earlier. The stress there grows as the mesh is refined, so its factor is first damage at the grip, not a converged "
-                    r"number" + (cited(": " + "; ".join(f"by {name} it moved by {moved_by(t)} at the last refinement" for name, t in edge)
+                    + (r"Beside the answer, not as it: a ply beside a held corner of the plate, where a held edge meets a free one, reaches "
+                       r"the criterion earlier. The stress there grows as the mesh is refined, so its factor is not a converged "
+                       r"number" if aways else
+                       r"Beside the answer, not as it: a ply at the clamped edge of a gripped tab, where the rigid tab meets the coupon, reaches the "
+                       r"criterion earlier. The stress there grows as the mesh is refined, so its factor is first damage at the grip, not a converged "
+                       r"number") + (cited(": " + "; ".join(f"by {name} it moved by {moved_by(t)} at the last refinement" for name, t in edge)
                                        + f" ({CONVERGENCE}).") if edge else "."),
                     documents.long_table(["Criterion", "Factor", "Loading at failure", "Ply (angle)", f"Element (x, y in {escape(labels['length'])}), where", "Mode"],
                                          clamped_rows, r">{\raggedright\arraybackslash}p{2.1cm}rr>{\raggedright\arraybackslash}p{2cm}Y>{\raggedright\arraybackslash}p{1.9cm}")]
@@ -1367,7 +1383,7 @@ def title_page(card: dict[str, str], record: dict, rows, summary: dict, c, units
             clamped = summary.get("fpf_clamped", {})
             if clamped:
                 c2, (f2, p2, a2, _, t2) = min(clamped.items(), key=lambda item: item[1][0])
-                text += (rf" Beside the answer, not as it: at the clamped edge of a gripped tab ply {p2} ({a2:g}°) reaches "
+                text += (rf" Beside the answer, not as it: {escape(summary.get('fpf_apart', 'at the clamped edge of a gripped tab'))} ply {p2} ({a2:g}°) reaches "
                          rf"{escape(CRITERION.get(c2, c2))} earlier, at {number(f2, 3)}, where the stress grows as the mesh is refined"
                          + (cited(f" ({moved_by(t2)} at the last refinement, {CONVERGENCE})") if t2 is not None else "") + ".")
             text += r" No other solver has checked first-ply failure"
