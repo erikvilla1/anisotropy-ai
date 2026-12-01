@@ -265,6 +265,27 @@ def _span(plain: bytes) -> float | None:
     return float(np.sqrt(((at[:, None, :] - at[None, :, :]) ** 2).sum(axis=2).max()))
 
 
+_WRITTEN = re.compile(rb"[-+]?\d*\.(\d*)(?:[Ee]([-+]?\d{1,4}))?")  # a real as written: the digits after its point, and its exponent
+
+
+def _written_step(plain: bytes) -> float | None:
+    """The place of the last digit the file's corner points are written to, in the file's unit: 1e-4 for a file written to four decimals.
+    The finest place any of their numbers is written to, since a whole number (`250.`) says nothing of how many digits its file keeps.
+    None when the text states fewer than two corner points or more than `MOST_CORNERS`, as `_span`."""
+    wanted = {number.lstrip(b"0") for number in _VERTEX.findall(plain)}
+    if not 2 <= len(wanted) <= MOST_CORNERS:
+        return None
+    places: list[int] = []
+    for number, inside in _POINT.findall(plain):
+        if number.lstrip(b"0") in wanted:
+            for value in inside.split(b","):
+                written = _WRITTEN.fullmatch(value.strip())
+                if written is not None:
+                    places.append(len(written.group(1)) - int(written.group(2) or 0))
+    # held between 1e-300 and 1e12 of the file's unit, the largest number a file may hold, so no text makes the power overflow
+    return 10.0 ** -min(max(max(places), -12), 300) if places else None
+
+
 def _confirm_unit(plain: bytes, factor: float, file_unit: str, read: PlateRead) -> None:
     """Refuses a panel whose sizes, read by the kernel, are not the file's own numbers in the unit the file's text states. The unit's name
     comes from the text and the sizes from the kernel, which converts by what it made of the file: where the two differ (a unit stated
@@ -393,6 +414,8 @@ def read_plate_step(step_path: Path | str, units: str = "mm-MPa") -> PlateRead:
     if not whole:  # it ends inside a name or a comment: cut short or damaged, and not the kernel's to guess at
         raise PlateStepRefused(NOT_READ)
     _refuse_numbers(plain)
+    step = _written_step(plain)
+    rounding_mm = 0.0 if step is None else step * factor  # how far a coordinate the file states may be from the one drawn, twice over
     if path.suffix.lower() not in (".step", ".stp"):
         raise ShapeError("A STEP file's name ends in .step or .stp")
 
@@ -418,7 +441,7 @@ def read_plate_step(step_path: Path | str, units: str = "mm-MPa") -> PlateRead:
         except Exception as exc:  # the kernel's own failure: a plain refusal, the cause chained for the log
             raise PlateStepRefused(NOT_READ) from exc
         try:
-            read = _panel(gmsh, say, file_unit)
+            read = _panel(gmsh, say, file_unit, rounding_mm)
         except PlateStepRefused:
             raise
         except Exception as exc:  # as above: none of the kernel's words reach a refusal
@@ -452,8 +475,10 @@ def _through(gmsh, solid: int, planes: list[int], equation: dict[int, np.ndarray
     return True, max(facing, key=lambda face: area[face]) if facing else largest
 
 
-def _panel(gmsh, say: Callable[[float], str], file_unit: str) -> PlateRead:
-    """The panel of the model the kernel holds, or the refusal that says what it holds instead."""
+def _panel(gmsh, say: Callable[[float], str], file_unit: str, rounding_mm: float = 0.0) -> PlateRead:
+    """The panel of the model the kernel holds, or the refusal that says what it holds instead. `rounding_mm` is the place of the last
+    digit the file's corner points are written to (`_written_step`), in millimetres: how far a hole's centre may be put off the panel's by
+    the rounding of the file's own numbers."""
     model, occ = gmsh.model, gmsh.model.occ
     solids = [tag for _, tag in model.getEntities(3)]
     surfaces = [tag for _, tag in model.getEntities(2)]
@@ -607,7 +632,13 @@ def _panel(gmsh, say: Callable[[float], str], file_unit: str) -> PlateRead:
             raise PlateStepRefused("The panel's hole does not go through: its round wall does not reach from one face to the other")
         offset = hole - centre
         off = [float(np.dot(offset, direction)) for direction in along]
-        if float(np.linalg.norm(offset)) > CENTRE_TOLERANCE_MM:
+        away = float(np.linalg.norm(offset))
+        # Off the centre by less than `COARSE_MM` past its tolerance, and by no more than the rounding of the numbers the file is written
+        # with (each of the hole's and the corners' three coordinates out by up to half a place): the rounding, as the checks above call it.
+        if CENTRE_TOLERANCE_MM < away < CENTRE_TOLERANCE_MM + COARSE_MM and away <= math.sqrt(3) * rounding_mm:
+            raise PlateStepRefused(f"The file's numbers are too coarse to read the panel: its hole is {say(away)} off the panel's centre, within the "
+                                   "rounding of the numbers it is written with. Save the file with more digits and read it again")
+        if away > CENTRE_TOLERANCE_MM:
             raise PlateStepRefused(f"The hole is {say(float(np.linalg.norm(offset)))} off the panel's centre ({say(abs(off[0]))} along its "
                                    f"{say(side[0])} side and {say(abs(off[1]))} along its {say(side[1])} side). A plate here has its hole at the "
                                    "centre; a hole off the centre is not read yet")

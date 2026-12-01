@@ -916,6 +916,22 @@ def test_a_hole_within_a_micrometre_of_the_centre_is_at_the_centre_and_one_furth
         assert f"The hole is {off_mm:g} mm off the panel's centre" in refusal(step)
 
 
+def inch_strip(occ) -> None:
+    """250 by 36 by 2.5 mm with a 6 mm hole at its centre, drawn in inches as the second review drew it: 9.84251968503937 in long."""
+    panel(occ, 250.0 / 25.4, 36.0 / 25.4, 2.5 / 25.4, ((18.0 / 25.4, 125.0 / 25.4, 6.0 / 25.4),))
+
+
+def test_a_hole_off_the_centre_by_the_rounding_of_a_coarse_file_is_refused_as_too_coarse_and_not_as_a_hole_off_the_centre(drawn):
+    """The second review: the panel above stated in inches and written to four decimals, along the axes, was refused as "The hole is
+    0.001796 mm off the panel's centre"; every other check calls the rounding of a file's numbers too coarse. The hole is off by less than
+    the place of the last digit the file's corners are written to, and by less than `COARSE_MM` past the centre's tolerance."""
+    step = restated(drawn.write(inch_strip), "inches")
+    assert read_plate_step(step).hole_diameter == pytest.approx(6.0, abs=SIZE_MM), "written with all its digits, the hole is at the centre"
+    said = refusal(coarser(step, decimals=4))
+    assert said == ("The file's numbers are too coarse to read the panel: its hole is 0.001796 mm off the panel's centre, within the rounding of "
+                    "the numbers it is written with. Save the file with more digits and read it again"), said
+
+
 def test_a_refusal_states_its_sizes_in_the_units_of_the_plate_that_asked(drawn):
     step = drawn.write(lambda occ: panel(occ, length=254.0, width=127.0, holes=((63.5, 152.4, 12.7),)))
     said = refusal(step, "in-psi")
