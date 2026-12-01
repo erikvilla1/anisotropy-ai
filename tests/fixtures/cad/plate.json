@@ -1,0 +1,313 @@
+{
+ "about": "Answers of the API (ADR-0148) for the CAD page's tests (ADR-0149), every test not offered; written by scripts/make-cad-fixtures.py from a running API; write them again when the API's answers change",
+ "setup": {
+  "form": {
+   "units": "mm-MPa",
+   "test": "plate",
+   "length": "300",
+   "width": "200",
+   "hole_diameter": "",
+   "library": "im7-8552",
+   "ply_1": "0",
+   "ply_2": "90",
+   "symmetric": "yes"
+  },
+  "plate": {
+   "supports": [],
+   "loads": [],
+   "regions": []
+  }
+ },
+ "read": {
+  "template": "plate",
+  "test": "plate",
+  "units": {
+   "system": "mm-MPa",
+   "length": "mm"
+  },
+  "sizes": [
+   {
+    "key": "length",
+    "label": "Length (mm)",
+    "names": [
+     "length",
+     "long",
+     "longer",
+     "shorter",
+     "overall length"
+    ],
+    "value": "300",
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": null
+   },
+   {
+    "key": "width",
+    "label": "Width (mm)",
+    "names": [
+     "width",
+     "wide",
+     "wider",
+     "narrower"
+    ],
+    "value": "200",
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": null
+   },
+   {
+    "key": "tab_length",
+    "label": "Tab length (mm)",
+    "names": [
+     "tab length",
+     "grip length",
+     "gripped length"
+    ],
+    "value": null,
+    "chosen": null,
+    "unit": "mm",
+    "rule": "at least 0",
+    "feature": "tabs"
+   },
+   {
+    "key": "hole_diameter",
+    "label": "Hole diameter (mm)",
+    "names": [
+     "hole diameter",
+     "hole size",
+     "hole"
+    ],
+    "value": null,
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": "hole"
+   }
+  ],
+  "features": [
+   {
+    "id": "tabs",
+    "title": "Tabs",
+    "on": false,
+    "sizes": [
+     "tab_length"
+    ],
+    "needs": [
+     "tab_length"
+    ],
+    "fixed": null
+   },
+   {
+    "id": "hole",
+    "title": "Hole",
+    "on": false,
+    "sizes": [
+     "hole_diameter"
+    ],
+    "needs": [
+     "hole_diameter"
+    ],
+    "fixed": null
+   }
+  ],
+  "zones": [
+   "Laminate"
+  ],
+  "standard_sizes": null,
+  "notes": [
+   "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+   "The hole stays at the centre of the part: it moves with the length and the width."
+  ],
+  "digest": "b791946164a8397e335c8b0874a5c3d421478729809c5aebbba62af46889289c",
+  "regions": [
+   "Edge-Bottom",
+   "Edge-Top",
+   "Edge-Left",
+   "Edge-Right",
+   "Face"
+  ],
+  "judged": {
+   "state": "incomplete",
+   "problems": [],
+   "waiting_on": [
+    {
+     "item": "Constraints defined",
+     "message": "Supports: required for a plate (at least one); a plate is stated from the studio, which sends its supports and loads"
+    }
+   ]
+  }
+ },
+ "previews": [
+  {
+   "changes": [
+    {
+     "action": "feature",
+     "feature": "hole",
+     "on": true,
+     "sizes": {
+      "hole_diameter": "20"
+     }
+    }
+   ],
+   "preview": {
+    "ok": true,
+    "done": [
+     "Hole diameter (mm): blank → 20"
+    ],
+    "refused": [],
+    "rows": [
+     {
+      "action": "row",
+      "key": "hole_diameter",
+      "value": "20"
+     }
+    ],
+    "digest": "b791946164a8397e335c8b0874a5c3d421478729809c5aebbba62af46889289c",
+    "shape": {
+     "template": "plate",
+     "test": "plate",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": "300",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": "200",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": "tabs"
+      },
+      {
+       "key": "hole_diameter",
+       "label": "Hole diameter (mm)",
+       "names": [
+        "hole diameter",
+        "hole size",
+        "hole"
+       ],
+       "value": "20",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "hole"
+      }
+     ],
+     "features": [
+      {
+       "id": "tabs",
+       "title": "Tabs",
+       "on": false,
+       "sizes": [
+        "tab_length"
+       ],
+       "needs": [
+        "tab_length"
+       ],
+       "fixed": null
+      },
+      {
+       "id": "hole",
+       "title": "Hole",
+       "on": true,
+       "sizes": [
+        "hole_diameter"
+       ],
+       "needs": [
+        "hole_diameter"
+       ],
+       "fixed": null
+      }
+     ],
+     "zones": [
+      "Laminate"
+     ],
+     "standard_sizes": null,
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "The hole stays at the centre of the part: it moves with the length and the width."
+     ],
+     "digest": "dab9f61a1d655a477df2885252c3d2af3925e1b915015e8241b30c03ecfa66f3",
+     "regions": [
+      "Edge-Bottom",
+      "Edge-Top",
+      "Edge-Left",
+      "Edge-Right",
+      "Hole",
+      "Face"
+     ]
+    },
+    "judged": {
+     "state": "incomplete",
+     "problems": [],
+     "waiting_on": [
+      {
+       "item": "Constraints defined",
+       "message": "Supports: required for a plate (at least one); a plate is stated from the studio, which sends its supports and loads"
+      }
+     ]
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "test": "plate",
+      "length": "300",
+      "width": "200",
+      "hole_diameter": "20",
+      "library": "im7-8552",
+      "ply_1": "0",
+      "ply_2": "90",
+      "symmetric": "yes"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  }
+ ]
+}

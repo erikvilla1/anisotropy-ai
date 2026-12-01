@@ -1,0 +1,1202 @@
+{
+ "about": "Answers of the API (ADR-0148) for the CAD page's tests (ADR-0149), every test offered; written by scripts/make-cad-fixtures.py from a running API; write them again when the API's answers change",
+ "setup": {
+  "form": {
+   "units": "mm-MPa",
+   "test": "unnotched tension",
+   "length": "250",
+   "width": "15",
+   "tab_length": "56",
+   "tab_thickness": "1.5",
+   "tab_bevel": "7",
+   "library": "im7-8552",
+   "ply_1": "0",
+   "ply_2": "90",
+   "symmetric": "yes"
+  },
+  "plate": {
+   "supports": [],
+   "loads": [],
+   "regions": []
+  }
+ },
+ "read": {
+  "template": "coupon",
+  "test": "unnotched tension",
+  "units": {
+   "system": "mm-MPa",
+   "length": "mm"
+  },
+  "sizes": [
+   {
+    "key": "length",
+    "label": "Length (mm)",
+    "names": [
+     "length",
+     "long",
+     "longer",
+     "shorter",
+     "overall length"
+    ],
+    "value": "250",
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": null
+   },
+   {
+    "key": "width",
+    "label": "Width (mm)",
+    "names": [
+     "width",
+     "wide",
+     "wider",
+     "narrower"
+    ],
+    "value": "15",
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": null
+   },
+   {
+    "key": "tab_length",
+    "label": "Tab length (mm)",
+    "names": [
+     "tab length",
+     "grip length",
+     "gripped length"
+    ],
+    "value": "56",
+    "chosen": null,
+    "unit": "mm",
+    "rule": "at least 0",
+    "feature": null
+   },
+   {
+    "key": "narrow_width",
+    "label": "Narrow width (mm)",
+    "names": [
+     "narrow width",
+     "neck width",
+     "narrow section's width"
+    ],
+    "value": null,
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": "dog_bone"
+   },
+   {
+    "key": "narrow_length",
+    "label": "Narrow length (mm)",
+    "names": [
+     "narrow length",
+     "neck length",
+     "narrow section's length"
+    ],
+    "value": null,
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": "dog_bone"
+   },
+   {
+    "key": "radius",
+    "label": "Fillet radius (mm)",
+    "names": [
+     "fillet radius",
+     "radius"
+    ],
+    "value": null,
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": "dog_bone"
+   },
+   {
+    "key": "outer_radius",
+    "label": "Outer radius (mm)",
+    "names": [
+     "outer radius"
+    ],
+    "value": null,
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": "dog_bone"
+   },
+   {
+    "key": "tab_thickness",
+    "label": "Tab thickness (mm)",
+    "names": [
+     "tab thickness"
+    ],
+    "value": "1.5",
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": "tabs"
+   },
+   {
+    "key": "tab_bevel",
+    "label": "Tab bevel angle (deg)",
+    "names": [
+     "tab bevel",
+     "bevel angle",
+     "bevel"
+    ],
+    "value": "7",
+    "chosen": null,
+    "unit": "deg",
+    "rule": "above 0",
+    "feature": "tabs"
+   }
+  ],
+  "features": [
+   {
+    "id": "tabs",
+    "title": "Tabs",
+    "on": true,
+    "sizes": [
+     "tab_thickness",
+     "tab_bevel"
+    ],
+    "needs": [
+     "tab_thickness",
+     "tab_bevel"
+    ],
+    "fixed": null
+   },
+   {
+    "id": "dog_bone",
+    "title": "Dog-bone outline",
+    "on": false,
+    "sizes": [
+     "narrow_width",
+     "narrow_length",
+     "radius",
+     "outer_radius"
+    ],
+    "needs": [
+     "narrow_width",
+     "narrow_length",
+     "radius"
+    ],
+    "fixed": null
+   }
+  ],
+  "zones": [
+   "Laminate",
+   "Bottom tab, top face",
+   "Bottom tab, bottom face",
+   "Top tab, top face",
+   "Top tab, bottom face"
+  ],
+  "standard_sizes": null,
+  "notes": [
+   "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+   "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+  ],
+  "digest": "74310c1b851916702f6b6da209a77247f1487cfa58eb01561a0b80b1c913709e",
+  "judged": {
+   "state": "incomplete",
+   "problems": [],
+   "waiting_on": [
+    {
+     "item": "Coupon",
+     "message": "Filled in by: required; Date: required; Where the size comes from: required"
+    },
+    {
+     "item": "Material defined",
+     "message": "G13 (MPa): required; G23 (MPa): required"
+    },
+    {
+     "item": "Load applied",
+     "message": "Loading type: required; one of displacement, force; Value (mm or N): required"
+    },
+    {
+     "item": "Mesh quality acceptable",
+     "message": "Element size (mm): required unless you give your Abaqus mesh"
+    }
+   ]
+  }
+ },
+ "previews": [
+  {
+   "changes": [
+    {
+     "action": "feature",
+     "feature": "tabs",
+     "on": false
+    }
+   ],
+   "preview": {
+    "ok": true,
+    "done": [
+     "Tab thickness (mm): 1.5 → blank",
+     "Tab bevel angle (deg): 7 → blank"
+    ],
+    "refused": [],
+    "rows": [
+     {
+      "action": "row",
+      "key": "tab_thickness",
+      "value": ""
+     },
+     {
+      "action": "row",
+      "key": "tab_bevel",
+      "value": ""
+     }
+    ],
+    "digest": "74310c1b851916702f6b6da209a77247f1487cfa58eb01561a0b80b1c913709e",
+    "shape": {
+     "template": "coupon",
+     "test": "unnotched tension",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": "250",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": "15",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": "56",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": null
+      },
+      {
+       "key": "narrow_width",
+       "label": "Narrow width (mm)",
+       "names": [
+        "narrow width",
+        "neck width",
+        "narrow section's width"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "narrow_length",
+       "label": "Narrow length (mm)",
+       "names": [
+        "narrow length",
+        "neck length",
+        "narrow section's length"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "radius",
+       "label": "Fillet radius (mm)",
+       "names": [
+        "fillet radius",
+        "radius"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "outer_radius",
+       "label": "Outer radius (mm)",
+       "names": [
+        "outer radius"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "tab_thickness",
+       "label": "Tab thickness (mm)",
+       "names": [
+        "tab thickness"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "tabs"
+      },
+      {
+       "key": "tab_bevel",
+       "label": "Tab bevel angle (deg)",
+       "names": [
+        "tab bevel",
+        "bevel angle",
+        "bevel"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "deg",
+       "rule": "above 0",
+       "feature": "tabs"
+      }
+     ],
+     "features": [
+      {
+       "id": "tabs",
+       "title": "Tabs",
+       "on": false,
+       "sizes": [
+        "tab_thickness",
+        "tab_bevel"
+       ],
+       "needs": [
+        "tab_thickness",
+        "tab_bevel"
+       ],
+       "fixed": null
+      },
+      {
+       "id": "dog_bone",
+       "title": "Dog-bone outline",
+       "on": false,
+       "sizes": [
+        "narrow_width",
+        "narrow_length",
+        "radius",
+        "outer_radius"
+       ],
+       "needs": [
+        "narrow_width",
+        "narrow_length",
+        "radius"
+       ],
+       "fixed": null
+      }
+     ],
+     "zones": [
+      "Laminate"
+     ],
+     "standard_sizes": null,
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+     ],
+     "digest": "7cf781835b3f10b5092386e8b561eafe9569fa8d52e938b6c3c257ed688de2b2"
+    },
+    "judged": {
+     "state": "incomplete",
+     "problems": [],
+     "waiting_on": [
+      {
+       "item": "Coupon",
+       "message": "Filled in by: required; Date: required; Where the size comes from: required"
+      },
+      {
+       "item": "Material defined",
+       "message": "G13 (MPa): required; G23 (MPa): required"
+      },
+      {
+       "item": "Load applied",
+       "message": "Loading type: required; one of displacement, force; Value (mm or N): required"
+      },
+      {
+       "item": "Mesh quality acceptable",
+       "message": "Element size (mm): required unless you give your Abaqus mesh"
+      }
+     ]
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "test": "unnotched tension",
+      "length": "250",
+      "width": "15",
+      "tab_length": "56",
+      "tab_thickness": "",
+      "tab_bevel": "",
+      "library": "im7-8552",
+      "ply_1": "0",
+      "ply_2": "90",
+      "symmetric": "yes"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  },
+  {
+   "changes": [
+    {
+     "action": "add",
+     "size": "width",
+     "value": "10",
+     "unit": "mm"
+    }
+   ],
+   "preview": {
+    "ok": true,
+    "done": [
+     "Width (mm): 15 → 25 (15 + 10)"
+    ],
+    "refused": [],
+    "rows": [
+     {
+      "action": "row",
+      "key": "width",
+      "value": "25"
+     }
+    ],
+    "digest": "74310c1b851916702f6b6da209a77247f1487cfa58eb01561a0b80b1c913709e",
+    "shape": {
+     "template": "coupon",
+     "test": "unnotched tension",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": "250",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": "25",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": "56",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": null
+      },
+      {
+       "key": "narrow_width",
+       "label": "Narrow width (mm)",
+       "names": [
+        "narrow width",
+        "neck width",
+        "narrow section's width"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "narrow_length",
+       "label": "Narrow length (mm)",
+       "names": [
+        "narrow length",
+        "neck length",
+        "narrow section's length"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "radius",
+       "label": "Fillet radius (mm)",
+       "names": [
+        "fillet radius",
+        "radius"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "outer_radius",
+       "label": "Outer radius (mm)",
+       "names": [
+        "outer radius"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "tab_thickness",
+       "label": "Tab thickness (mm)",
+       "names": [
+        "tab thickness"
+       ],
+       "value": "1.5",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "tabs"
+      },
+      {
+       "key": "tab_bevel",
+       "label": "Tab bevel angle (deg)",
+       "names": [
+        "tab bevel",
+        "bevel angle",
+        "bevel"
+       ],
+       "value": "7",
+       "chosen": null,
+       "unit": "deg",
+       "rule": "above 0",
+       "feature": "tabs"
+      }
+     ],
+     "features": [
+      {
+       "id": "tabs",
+       "title": "Tabs",
+       "on": true,
+       "sizes": [
+        "tab_thickness",
+        "tab_bevel"
+       ],
+       "needs": [
+        "tab_thickness",
+        "tab_bevel"
+       ],
+       "fixed": null
+      },
+      {
+       "id": "dog_bone",
+       "title": "Dog-bone outline",
+       "on": false,
+       "sizes": [
+        "narrow_width",
+        "narrow_length",
+        "radius",
+        "outer_radius"
+       ],
+       "needs": [
+        "narrow_width",
+        "narrow_length",
+        "radius"
+       ],
+       "fixed": null
+      }
+     ],
+     "zones": [
+      "Laminate",
+      "Bottom tab, top face",
+      "Bottom tab, bottom face",
+      "Top tab, top face",
+      "Top tab, bottom face"
+     ],
+     "standard_sizes": null,
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+     ],
+     "digest": "a04b39ac5703ebaf1b545e0dac597e1086c3491b50d51a30017bf7a36d3188b6"
+    },
+    "judged": {
+     "state": "incomplete",
+     "problems": [],
+     "waiting_on": [
+      {
+       "item": "Coupon",
+       "message": "Filled in by: required; Date: required; Where the size comes from: required"
+      },
+      {
+       "item": "Material defined",
+       "message": "G13 (MPa): required; G23 (MPa): required"
+      },
+      {
+       "item": "Load applied",
+       "message": "Loading type: required; one of displacement, force; Value (mm or N): required"
+      },
+      {
+       "item": "Mesh quality acceptable",
+       "message": "Element size (mm): required unless you give your Abaqus mesh"
+      }
+     ]
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "test": "unnotched tension",
+      "length": "250",
+      "width": "25",
+      "tab_length": "56",
+      "tab_thickness": "1.5",
+      "tab_bevel": "7",
+      "library": "im7-8552",
+      "ply_1": "0",
+      "ply_2": "90",
+      "symmetric": "yes"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  },
+  {
+   "changes": [
+    {
+     "action": "set",
+     "size": "width",
+     "value": "25"
+    }
+   ],
+   "preview": {
+    "ok": true,
+    "done": [
+     "Width (mm): 15 → 25"
+    ],
+    "refused": [],
+    "rows": [
+     {
+      "action": "row",
+      "key": "width",
+      "value": "25"
+     }
+    ],
+    "digest": "74310c1b851916702f6b6da209a77247f1487cfa58eb01561a0b80b1c913709e",
+    "shape": {
+     "template": "coupon",
+     "test": "unnotched tension",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": "250",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": "25",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": "56",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": null
+      },
+      {
+       "key": "narrow_width",
+       "label": "Narrow width (mm)",
+       "names": [
+        "narrow width",
+        "neck width",
+        "narrow section's width"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "narrow_length",
+       "label": "Narrow length (mm)",
+       "names": [
+        "narrow length",
+        "neck length",
+        "narrow section's length"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "radius",
+       "label": "Fillet radius (mm)",
+       "names": [
+        "fillet radius",
+        "radius"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "outer_radius",
+       "label": "Outer radius (mm)",
+       "names": [
+        "outer radius"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "tab_thickness",
+       "label": "Tab thickness (mm)",
+       "names": [
+        "tab thickness"
+       ],
+       "value": "1.5",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "tabs"
+      },
+      {
+       "key": "tab_bevel",
+       "label": "Tab bevel angle (deg)",
+       "names": [
+        "tab bevel",
+        "bevel angle",
+        "bevel"
+       ],
+       "value": "7",
+       "chosen": null,
+       "unit": "deg",
+       "rule": "above 0",
+       "feature": "tabs"
+      }
+     ],
+     "features": [
+      {
+       "id": "tabs",
+       "title": "Tabs",
+       "on": true,
+       "sizes": [
+        "tab_thickness",
+        "tab_bevel"
+       ],
+       "needs": [
+        "tab_thickness",
+        "tab_bevel"
+       ],
+       "fixed": null
+      },
+      {
+       "id": "dog_bone",
+       "title": "Dog-bone outline",
+       "on": false,
+       "sizes": [
+        "narrow_width",
+        "narrow_length",
+        "radius",
+        "outer_radius"
+       ],
+       "needs": [
+        "narrow_width",
+        "narrow_length",
+        "radius"
+       ],
+       "fixed": null
+      }
+     ],
+     "zones": [
+      "Laminate",
+      "Bottom tab, top face",
+      "Bottom tab, bottom face",
+      "Top tab, top face",
+      "Top tab, bottom face"
+     ],
+     "standard_sizes": null,
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+     ],
+     "digest": "a04b39ac5703ebaf1b545e0dac597e1086c3491b50d51a30017bf7a36d3188b6"
+    },
+    "judged": {
+     "state": "incomplete",
+     "problems": [],
+     "waiting_on": [
+      {
+       "item": "Coupon",
+       "message": "Filled in by: required; Date: required; Where the size comes from: required"
+      },
+      {
+       "item": "Material defined",
+       "message": "G13 (MPa): required; G23 (MPa): required"
+      },
+      {
+       "item": "Load applied",
+       "message": "Loading type: required; one of displacement, force; Value (mm or N): required"
+      },
+      {
+       "item": "Mesh quality acceptable",
+       "message": "Element size (mm): required unless you give your Abaqus mesh"
+      }
+     ]
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "test": "unnotched tension",
+      "length": "250",
+      "width": "25",
+      "tab_length": "56",
+      "tab_thickness": "1.5",
+      "tab_bevel": "7",
+      "library": "im7-8552",
+      "ply_1": "0",
+      "ply_2": "90",
+      "symmetric": "yes"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  },
+  {
+   "changes": [
+    {
+     "action": "set",
+     "size": "width",
+     "value": "0"
+    }
+   ],
+   "preview": {
+    "ok": false,
+    "done": [],
+    "refused": [
+     {
+      "change": 1,
+      "reason": "Width (mm) must be above 0; it would be 0"
+     }
+    ],
+    "rows": [],
+    "digest": "74310c1b851916702f6b6da209a77247f1487cfa58eb01561a0b80b1c913709e",
+    "shape": {
+     "template": "coupon",
+     "test": "unnotched tension",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": "250",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": "15",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": "56",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": null
+      },
+      {
+       "key": "narrow_width",
+       "label": "Narrow width (mm)",
+       "names": [
+        "narrow width",
+        "neck width",
+        "narrow section's width"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "narrow_length",
+       "label": "Narrow length (mm)",
+       "names": [
+        "narrow length",
+        "neck length",
+        "narrow section's length"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "radius",
+       "label": "Fillet radius (mm)",
+       "names": [
+        "fillet radius",
+        "radius"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "outer_radius",
+       "label": "Outer radius (mm)",
+       "names": [
+        "outer radius"
+       ],
+       "value": null,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "dog_bone"
+      },
+      {
+       "key": "tab_thickness",
+       "label": "Tab thickness (mm)",
+       "names": [
+        "tab thickness"
+       ],
+       "value": "1.5",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "tabs"
+      },
+      {
+       "key": "tab_bevel",
+       "label": "Tab bevel angle (deg)",
+       "names": [
+        "tab bevel",
+        "bevel angle",
+        "bevel"
+       ],
+       "value": "7",
+       "chosen": null,
+       "unit": "deg",
+       "rule": "above 0",
+       "feature": "tabs"
+      }
+     ],
+     "features": [
+      {
+       "id": "tabs",
+       "title": "Tabs",
+       "on": true,
+       "sizes": [
+        "tab_thickness",
+        "tab_bevel"
+       ],
+       "needs": [
+        "tab_thickness",
+        "tab_bevel"
+       ],
+       "fixed": null
+      },
+      {
+       "id": "dog_bone",
+       "title": "Dog-bone outline",
+       "on": false,
+       "sizes": [
+        "narrow_width",
+        "narrow_length",
+        "radius",
+        "outer_radius"
+       ],
+       "needs": [
+        "narrow_width",
+        "narrow_length",
+        "radius"
+       ],
+       "fixed": null
+      }
+     ],
+     "zones": [
+      "Laminate",
+      "Bottom tab, top face",
+      "Bottom tab, bottom face",
+      "Top tab, top face",
+      "Top tab, bottom face"
+     ],
+     "standard_sizes": null,
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+     ],
+     "digest": "74310c1b851916702f6b6da209a77247f1487cfa58eb01561a0b80b1c913709e"
+    },
+    "judged": {
+     "state": "unchecked",
+     "problems": [],
+     "waiting_on": []
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "test": "unnotched tension",
+      "length": "250",
+      "width": "15",
+      "tab_length": "56",
+      "tab_thickness": "1.5",
+      "tab_bevel": "7",
+      "library": "im7-8552",
+      "ply_1": "0",
+      "ply_2": "90",
+      "symmetric": "yes"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  }
+ ]
+}

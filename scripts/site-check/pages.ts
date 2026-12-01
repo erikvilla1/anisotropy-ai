@@ -97,6 +97,12 @@ const SETUPS: Record<string, Setup> = {
     await page.getByTestId("repair-bond-here").click();
     await expect(page.getByTestId("repair-bond-short"), "the bond followed").toContainText("Bond followed:", { timeout: 240_000 });
   },
+  "cad-new": (page) => fresh(page, "/workspace/cad", "Message the CAD assistant"), // a fresh browser opens a blank project: no part yet (ADR-0149)
+  cad: async (page) => { // a coupon just started from its template, with no sizes
+    await SETUPS["cad-new"](page);
+    await page.getByTestId("cad-template-coupon").first().click();
+    await expect(page.getByTestId("cad-status"), "the coupon's shape read").not.toHaveAttribute("data-state", /^(blank|reading)$/, { timeout: 60_000 });
+  },
   "repair-external": async (page) => {
     await SETUPS.repair(page);
     const button = page.getByTestId("repair-example-external");
@@ -122,12 +128,14 @@ export async function stillOn(page: Page, which: BankPage): Promise<boolean> {
   const path = new URL(page.url()).pathname.replace(/\/$/, "");
   const where: Record<string, string> = { start: "/workspace/fea", blank: "/workspace/fea", setup: "/workspace/fea", ready: "/workspace/fea", results: "/workspace/fea",
     past: "/workspace/fea/view", wing: "/workspace/wing", "wing-caps": "/workspace/wing", repair: "/workspace/repair", "repair-solved": "/workspace/repair", "repair-external": "/workspace/repair",
-    "repair-bond": "/workspace/repair" };
+    "repair-bond": "/workspace/repair", "cad-new": "/workspace/cad", cad: "/workspace/cad" };
   if (where[which] && path !== where[which]) return false;
   const box = page.locator(BOX).filter({ visible: true });
   if (!(await box.count())) return false;
   const label = await box.first().getAttribute("aria-label");
   if (which === "start") return label === "Message the FEA assistant";
+  if (which === "cad-new" || which === "cad") return label === "Message the CAD assistant"
+    && (await page.getByTestId("cad-status").getAttribute("data-state")) === (which === "cad-new" ? "blank" : "fail");
   if (["blank", "setup", "ready", "results", "past"].includes(which) && label !== "Message the coupon assistant") return false;
   if (which === "results") return page.getByTestId("results").isVisible();
   if (which === "past") return page.getByTestId("chat-past").isVisible();

@@ -85,9 +85,9 @@
   background: radial-gradient(ellipse 70% 60% at 46% 42%, #15171b 0%, #0c0d10 55%, var(--cv-ground) 100%); }
 .cv-stage::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse 85% 80% at 46% 44%, transparent 55%, rgba(0, 0, 0, 0.42) 100%); }
 .cv-stage > .studio-output, .cv-stage .studio-results, .cv-stage .studio-scene-block, .cv-stage .studio-scene-wrap,
-.cv-stage .studio-panel[data-testid=preview], .cv-stage .studio-panel[data-testid=sketch] { display: block; height: 100%; min-height: 0; }
+.cv-stage .studio-panel[data-testid=preview], .cv-stage .studio-panel[data-testid=sketch], .cv-stage .studio-panel[data-testid=cad-part] { display: block; height: 100%; min-height: 0; }
 .cv-stage .studio-results, .cv-stage .studio-scene-wrap { position: relative; }
-.cv-stage .studio-panel[data-testid=preview], .cv-stage .studio-panel[data-testid=sketch] { padding: 0; border: 0; border-radius: 0; background: transparent; }
+.cv-stage .studio-panel[data-testid=preview], .cv-stage .studio-panel[data-testid=sketch], .cv-stage .studio-panel[data-testid=cad-part] { padding: 0; border: 0; border-radius: 0; background: transparent; }
 .cv-stage .studio-canvas { height: 100%; border: 0; border-radius: 0; background: transparent; }
 .cv-stage .studio-scene-loading, .cv-stage .studio-webgl-missing { height: 100%; border: 0; border-radius: 0; background: transparent; }
 .cv-stage .studio-triad { left: calc(var(--free-l, 96px) - 10px); bottom: calc(var(--free-b, 220px) - 6px); z-index: 2; }
