@@ -45,38 +45,34 @@ test("a result whose forces do not balance stops the plan; a slight imbalance is
   assert.equal(unloaded.checks.find((c) => c.id === "equilibrium")?.line, "Equilibrium: no reaction to balance the loads against");
 });
 
-test("a reference solver that differs, an earlier failure away from a grip and a plate read away from its held corners are each named", () => {
+test("a reference solver that differs, an earlier failure away from a grip and a first failure at a held edge are each named", () => {
   const differs = readQa({ result: "50 of 57 recorded values agree with the reference" }, coupon);
   assert.equal(differs.checks[0].verdict, "warning");
   assert.equal(differs.checks[0].line, "Reference solver check: 50 of 57 values agree");
   const verdict = coupon.summary.verdict!;
   const elsewhere = readQa(done, withSummary(coupon, { verdict: { ...verdict, outside_earlier: { ...verdict.outside_earlier!, touches_grip: false, near_tab: false } } }));
   assert.equal(elsewhere.checks.find((c) => c.id === "place")?.verdict, "warning");
-  // a plate read away from its held corners (ADR-0108 amendment 2), as a later package writes it
-  const away = readQa(done, withSummary(coupon, { verdict: { ...verdict, basis: "away", outside_earlier: null }, held_corners: { stand_off: 5, fraction: 0.1, of: "width", corners: [], elements: 90, left_out: 10 } }));
-  assert.equal(away.checks.find((c) => c.id === "place")?.line, "Read in the plate away from its held corners, at least 5 mm from each held corner");
   const corner = readQa(done, withSummary(coupon, { verdict: { ...verdict, basis: "whole", outside_earlier: null }, fpf: { ...coupon.summary.fpf, [verdict.earliest]: { ...coupon.summary.fpf[verdict.earliest], touches_grip: true } } }));
   assert.equal(corner.checks.find((c) => c.id === "place")?.verdict, "warning");
-  // an earlier failure beside a plate's held corner is said so, never as a grip's, whatever else the result marks on it (ADR-0108 amendment 4)
-  const beside = readQa(done, withSummary(coupon, { verdict: { ...verdict, basis: "away", outside_earlier: { ...verdict.outside_earlier!, touches_grip: true, near_corner: true } },
-    held_corners: { stand_off: 6.25, fraction: 0.25, of: "width", corners: [[0, 0]], elements: 90, left_out: 10 } }));
-  assert.equal(beside.checks.find((c) => c.id === "place")?.line,
-    "Read in the plate away from its held corners, at least 6.25 mm from each held corner; an earlier failure at a held corner, R = 1.013, is reported apart: stress there grows with a finer mesh");
 });
 
-test("a plate answered over the whole model in an element at a held edge is a warning again, worded as a held edge's and never a grip's (ADR-0108 amendment 5)", () => {
-  // the clamped plate solved with nonlinear geometry, its first failure beside a clamped edge: main's QA warned on it, the corner rule's branch passed it
+test("a plate's first failure where a held edge meets a free one, or at a held edge, is a warning in the words of the answer card (ADR-0108 amendment 6)", () => {
+  // the strip clamped at one end and pulled: answered over its whole model, as on main, its first failure in the element at a clamped corner
+  const strip = readFields(read("tests/fixtures/studio-plate-clamped/fields.json"));
+  assert.deepEqual(readQa(done, strip).checks.find((c) => c.id === "place"), { id: "place", verdict: "warning",
+    line: "Read in the whole model; the first failure is where a held edge meets a free one: the stress there has no single value and keeps changing with the mesh, so this number depends on the mesh and the real support decides" });
+  // the clamped plate under pressure, its shape followed, fails first beside a clamped edge: it bends, so the stress there is finite
   const followed = readFields(read("tests/fixtures/studio-followed/fields.json"));
-  const place = readQa(done, followed).checks.find((c) => c.id === "place")!;
-  assert.equal(place.verdict, "warning");
-  assert.equal(place.line, "Read in the whole model; the first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it");
-  assert.doesNotMatch(place.line, /grip|without limit/);
+  const edge = readQa(done, followed).checks.find((c) => c.id === "place")!;
+  assert.deepEqual(edge, { id: "place", verdict: "warning",
+    line: "Read in the whole model; the first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it" });
+  for (const line of [edge.line, readQa(done, strip).checks.find((c) => c.id === "place")!.line]) assert.doesNotMatch(line, /grip|without limit|grows|away from/);
   // the same plate solved linear fails first at its middle, which touches no held node: nothing to warn of
   const linear = readFields(read("tests/fixtures/studio-followed/linear-fields.json"));
   assert.deepEqual(readQa(done, linear).checks.find((c) => c.id === "place"), { id: "place", verdict: "pass", line: "Read in the whole model" });
-  // the mark alone decides: the same result with its first failure's mark taken off passes
-  const earliest = followed.summary.verdict!.earliest;
-  const unmarked = withSummary(followed, { fpf: { ...followed.summary.fpf, [earliest]: { ...followed.summary.fpf[earliest], touches_held: false } } });
+  // the marks alone decide: the first failure's marks taken off, it passes
+  const earliest = strip.summary.verdict!.earliest;
+  const unmarked = withSummary(strip, { fpf: { ...strip.summary.fpf, [earliest]: { ...strip.summary.fpf[earliest], touches_held: false, at_held_corner: false } } });
   assert.equal(readQa(done, unmarked).checks.find((c) => c.id === "place")?.verdict, "pass");
 });
 

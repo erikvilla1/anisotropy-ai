@@ -10,7 +10,7 @@ import { readQa } from "../lib/plan-qa";
 import { failureAnswer, failureLines, marginNote } from "../lib/result-failure";
 import { answerWords, readJobAnswer } from "../lib/run-history";
 import { summaryAnswer } from "../lib/result-summary";
-import { answerOf, answerStat, criterionMeasure, HELD_EDGE, percentOf, statHeading } from "../lib/studio-answer";
+import { answerOf, answerStat, criterionMeasure, heldSentence, percentOf, statHeading } from "../lib/studio-answer";
 import { printed } from "../lib/studio-colors";
 import { bannedIn, FOLLOWED_CHECK, FOLLOWED_DOCUMENTS, FOLLOWED_MESH, FOLLOWED_STAGE, followedJob, runDetail, runHeadline, runProblem, runStatus, runSteps, verificationOf } from "../lib/studio-copy";
 import { buildValues, exampleForm, FOLLOWED_KEY, FOLLOWED_LABEL, FOLLOWED_WORDS, followedRow, followsShape, formFromValues, PLATE_TEST, rowErrorsFrom, type StudioForm } from "../lib/studio-form";
@@ -73,7 +73,7 @@ test("a followed answer does not scale: the failure index at the applied load, a
   const holds = answerOf(FOLLOWED)!, fails = answerOf(FAILING)!;
   assert.ok(holds.followed && holds.appliedNow && !holds.earliest.fails && holds.earliest.applied === null && holds.earliest.fraction === null);
   assert.deepEqual(answerStat(FOLLOWED, printed), { fails: false, verdict: "Holds", factor: "7.956", measure: "failure index 0.1257", followed: true, outside: null,
-    facts: "Tsai-Hill, ply 7 · 0°, the whole model, nonlinear geometry", held: HELD_EDGE }); // its first failure is beside a clamped edge (ADR-0108 amendment 5)
+    facts: "Tsai-Hill, ply 7 · 0°, the whole model, nonlinear geometry", held: heldSentence(false) }); // its first failure is beside a clamped edge (ADR-0108 amendment 5)
   assert.equal(answerStat(LINEAR, printed)?.measure.startsWith("R = "), true); // a linear answer keeps its factor
   assert.ok(fails.earliest.fails && fails.earliest.criterion === "max_stress");
   assert.equal(percentOf(fails.earliest.fraction!), "78.4 %");
@@ -95,7 +95,7 @@ test("a followed answer does not scale: the failure index at the applied load, a
   assert.equal(summaryAnswer(LINEAR, "displacement", printed).lines.length, 1);
 });
 
-test("the package's plate clamped on its four edges has no grips and no held corners: no entry of its fields is marked at either or placed by a tab line, its sentences name neither, and an entry on a clamped edge is placed and marked at a held edge", () => {
+test("the package's plate clamped on its four edges has no grips and no point where a held edge meets a free one: no entry of its fields is marked at either or placed by a tab line, its sentences name neither, and an entry on a clamped edge is placed and marked at a held edge", () => {
   // the fixture is the package's answer today: before it was written again it marked the clamped edge "at the edge of a gripped tab" and
   // placed the linear answer "12 mm from the nearer tab line", which a plate without tab regions has neither of (ADR-0108 amendment 5);
   // an element with a node on the clamped outline (25 mm elements: a centroid within 25 mm of an edge) is at a held edge, and only such an element
@@ -104,12 +104,13 @@ test("the package's plate clamped on its four edges has no grips and no held cor
     const s = fields.summary;
     for (const [criterion, entry] of Object.entries(s.fpf)) {
       const held = onEdge(entry.xy);
-      assert.deepEqual([entry.place, entry.touches_grip, entry.near_tab ?? false, entry.near_corner, entry.touches_held], [held ? "at a held edge" : "in the coupon", false, false, false, held], criterion);
+      assert.deepEqual([entry.place, entry.touches_grip, entry.near_tab ?? false, entry.at_held_corner, entry.touches_held], [held ? "at a held edge" : "in the coupon", false, false, false, held], criterion);
     }
-    assert.ok(s.held_corners === null && s.earliest_away === null && Object.keys(s.fpf_away ?? { missing: 1 }).length === 0);
+    assert.ok(s.verdict?.basis === "whole" && !["held_corners", "earliest_away", "fpf_away"].some((key) => key in s)); // nothing left of a reading away from corners (ADR-0108 amendment 6)
     for (const peak of s.ply_peaks ?? []) {
       assert.deepEqual([peak.S11.touches_grip, peak.S22.touches_grip, peak.S12.touches_grip], [false, false, false], `ply ${peak.ply}`);
       assert.deepEqual([peak.S11.touches_held, peak.S22.touches_held, peak.S12.touches_held], [onEdge(peak.S11.xy), onEdge(peak.S22.xy), onEdge(peak.S12.xy)], `ply ${peak.ply}`);
+      assert.deepEqual([peak.S11.at_held_corner, peak.S22.at_held_corner, peak.S12.at_held_corner], [false, false, false], `ply ${peak.ply}`);
     }
   }
   // the followed and the failing plate fail first beside a clamped edge, the linear one at its middle
@@ -122,9 +123,8 @@ test("the package's plate clamped on its four edges has no grips and no held cor
   }
 });
 
-test("a followed plate with a gauge section says the grip edge's failure index, never a multiple of the load, on every card (ADR-0108 amendment 4)", () => {
-  // A followed plate is never read away from its held corners (ADR-0108 amendment 4, which takes back amendment 3): its answer is the gauge
-  // section's when it has one and the whole model's otherwise. No fixture holds a followed plate with a gauge section (the package's test
+test("a followed plate with a gauge section says the grip edge's failure index, never a multiple of the load, on every card (ADR-0142)", () => {
+  // A followed plate is answered in its gauge section when it has one and over the whole model otherwise. No fixture holds a followed plate with a gauge section (the package's test
   // solves one, fea/tests/test_followed_plate.py). The wording is tried here on the package's tension coupon (tests/fixtures/studio), its
   // answer marked as a followed one, so every number the wording prints is the package's. The answer in the list of past analyses is typed.
   const coupon = JSON.parse(readFileSync("tests/fixtures/studio/fields.json", "utf8")) as Fields;

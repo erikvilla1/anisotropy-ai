@@ -978,7 +978,7 @@ test.describe("the model tree", () => {
     await expect(followed.getByTestId("followed-mesh")).toContainText("No mesh study is made of this run"); // the study is the linear solve's
     await expect(page.getByTestId("answer-rule")).toContainText("does not scale with the load");
     await expect(page.getByTestId("answer-table")).toContainText("not reached");
-    // its first failure is beside a clamped edge: said at a held edge, never a grip's, with what to do (ADR-0108 amendment 5)
+    // its first failure is beside a clamped edge: said at a held edge, never a grip's, with what to do (ADR-0108 amendments 5 and 6)
     await expect(page.getByTestId("answer-held-edge")).toHaveText("The first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it.");
     await followed.scrollIntoViewIfNeeded();
     await page.screenshot({ path: ".local/website/screenshots/nonlinear-curve.png" });
@@ -991,6 +991,8 @@ test.describe("the model tree", () => {
     await expect(page.getByTestId("coupon-chat")).toContainText("No ply fails: ply 7 (0°), top face is the closest");
     // under Details the card's table holds each criterion's failure index, and its note names no load factor (ADR-0108 amendment 4, review finding 7)
     const failure = page.getByTestId("chat-failure").last();
+    // the card says where that failure is in the answer card's own words: beside a clamped edge of a plate that bends (ADR-0108 amendment 6)
+    await expect(failure.getByTestId("chat-failure-held")).toHaveText("The first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it.");
     await failure.getByText("Details", { exact: true }).click();
     await expect(failure.getByTestId("chat-failure-measure")).toHaveText("Failure index");
     await expect(failure.getByTestId("chat-failure-table").locator("tbody tr").first()).toContainText("0.1257");

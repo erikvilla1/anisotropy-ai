@@ -494,12 +494,12 @@ class CouponJobRequest(Contract):
 
 
 class JobAnswer(Contract):
-    """A done run's answer in a few values (ADR-0109), as the fea package wrote it: on the gauge section, a plate away from its held
-    corners (ADR-0108 amendment 2) or the whole model, by the criterion that governs, whether a ply fails at the applied loading, the
-    factor on that loading at first-ply failure, and the ply. `followed` marks a plate solved with nonlinear geometry (ADR-0142): its
-    factor is one over the failure index at the applied loading and no multiple of it."""
+    """A done run's answer in a few values (ADR-0109), as the fea package wrote it: on the gauge section or the whole model, by the
+    criterion that governs, whether a ply fails at the applied loading, the factor on that loading at first-ply failure, and the ply.
+    `followed` marks a plate solved with nonlinear geometry (ADR-0142): its factor is one over the failure index at the applied loading
+    and no multiple of it."""
 
-    basis: Literal["gauge", "away", "whole"]
+    basis: Literal["gauge", "whole"]
     criterion: str
     fails: bool
     factor: float

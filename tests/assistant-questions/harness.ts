@@ -189,7 +189,8 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
 };
 const RESULTS = { fields: studio("fields.json") as Fields, facts: !!studio("explanation.json").facts, explanation: studio("explanation.json") };
 const IMPORTED = { fields: imported("fields.json") as Fields, facts: !!imported("explanation.json").facts, explanation: imported("explanation.json") };
-/** A plate's results (page "plate-results"): a strip clamped at its bottom end and pulled along its top, read away from its held corners (ADR-0108 amendment 2). */
+/** A plate's results (page "plate-results"): a strip clamped at its bottom end and pulled along its top, answered over its whole model, its first
+ * failure where the clamped end meets a free side (ADR-0108 amendment 6). */
 const clamped = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-plate-clamped/${name}`, "utf8"));
 const PLATE_RESULTS = { fields: clamped("fields.json") as Fields, facts: !!clamped("explanation.json").facts, explanation: clamped("explanation.json") };
 /** A clamped plate under pressure (ADR-0142): solved linear, where it leaves its plane by more than twice its thickness ("plate-linear"),
@@ -307,7 +308,9 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       const data = { criterion: found.row.criterion, confirmed, element: found.row.label.split(".").pop(), plies: [found.row.ply] };
       const margin = marginNote(text, found, printed);
       const decides = decidesNote(text);
-      const facts = [lines.facts.join(" · "), ...(margin ? [margin] : []), ...(decides ? [decides] : [])];
+      // as the failure card in coupon-chat.tsx: a plate's first failure at a held edge or region is said so (ADR-0108 amendment 6)
+      const held = found.row.earliest && found.answer.held ? [found.answer.held] : [];
+      const facts = [...held, lines.facts.join(" · "), ...(margin ? [margin] : []), ...(decides ? [decides] : [])];
       if (confirmed) return said("failure", "Yes", [lines.confirmed!, ...facts], data);
       // as failureMessage in coupon-chat.tsx: a loading stated back wrongly is answered No, "does it fail?" opens with Yes or No
       if (lines.confirmed !== null && contradictsFailure(text, found, printed)) return said("failure", "No", [lines.confirmed, ...facts], data);

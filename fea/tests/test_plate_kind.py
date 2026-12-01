@@ -212,12 +212,20 @@ def test_a_values_file_without_lists_is_still_the_form(tmp_path):
         read_values(path)
 
 
-# ---------------------------------------------------------------------------------- a plate read away from its held corners (ADR-0108 amendment 2)
+# ------------------------------------------ a plate is answered over its whole model, main's number on every mesh (ADR-0108 amendment 6)
 
 PULLED_PLATE = {"form_version": FORM_VERSION, "test": "plate", "library": "im7-8552", "angles": [45, 0, -45, 90], "symmetric": "yes", "length": 250,
                 "width": 25, "units": "mm-MPa", "filled_by": "a test", "date": "2026-11-26", "size_from": "a test", "element_size": 4.2, "G13": 4688.43,
                 "G23": 2987.73, "criteria": "all", "supports": [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}],
                 "loads": [{"region": "Edge-Top", "dof": 2, "total": 10000}]}
+CLAMPED = [1, 2, 3, 4, 5, 6]
+X_SYMMETRY, Y_SYMMETRY = [1, 5, 6], [2, 4, 6]  # the plane x = 0 and the plane y = 0, as a finite element program names XSYMM and YSYMM
+GRIP_WORDS = ("grip", "tab line", "gripped tab")
+CORNER_SENTENCE = ("That element is where a held edge meets a free one: the stress there has no single value and keeps changing with the mesh, "
+                   "so this number depends on the mesh and the real support decides.")
+HELD_EDGE_SENTENCE = ("That element is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size "
+                      "before relying on it.")
+WITHDRAWN = ("fpf_away", "earliest_away", "held_corners")  # the summary's keys of the reading away from the held corners (ADR-0108 amendments 2 to 5)
 
 
 def plate_deck(tmp_path, **changes):
@@ -233,105 +241,112 @@ def plate_deck(tmp_path, **changes):
 
 
 def solved_plate(tmp_path, **changes):
-    from anisotropy_fea.fields import field_data, held_corners
+    """The plate's fields, as the page reads them."""
+    from anisotropy_fea.fields import field_data
     deck, solution = plate_deck(tmp_path, **changes)
-    return held_corners(deck, solution), field_data(deck, solution, "mm-MPa")
+    return field_data(deck, solution, "mm-MPa")
 
 
-def test_a_plate_clamped_at_one_end_is_read_away_from_the_two_corners_where_the_clamp_meets_a_free_edge(tmp_path):
-    corners, data = solved_plate(tmp_path)
-    assert sorted(map(tuple, corners["points"])) == [(0.0, 0.0), (0.025, 0.0)]  # SI: the clamped end's two corners, not the loaded end's
-    assert corners["stand_off"] == pytest.approx(0.25 * 0.025) and corners["of"] == "width"
+def ends_of(tmp_path, **changes):
+    """Where a held edge of the plate meets a free one (`held_runs`), as (x, y) in mm, whatever loads it."""
+    from anisotropy_fea.fields import held_runs
+    deck, solution = plate_deck(tmp_path, **changes)
+    mesh = solution.mesh
+    return sorted((round(float(mesh.xy[node, 0]) * 1e3, 9), round(float(mesh.xy[node, 1]) * 1e3, 9)) for node, _ in held_runs(deck, mesh)[1])
+
+
+def answered_whole(data) -> dict:
+    """The plate's summary, once its answer is checked to be the whole model's, as main gives it: the smallest factor of every criterion,
+    nothing reported apart, and nothing left of the reading away from its held corners."""
     s = data["summary"]
-    assert s["gauge_reading"] is None and s["held_corners"]["corners"] == [[0.0, 0.0], [25.0, 0.0]] and s["held_corners"]["stand_off"] == pytest.approx(6.25)
-    assert s["held_corners"]["elements"] + s["held_corners"]["left_out"] == data["mesh"]["element_count"]
-    verdict = s["verdict"]
-    assert verdict["basis"] == "away" and verdict["earliest"] == s["earliest_away"] and verdict["factor"] == s["fpf_away"][verdict["earliest"]]["factor"]
-    # the whole model's earliest failure is at a clamped corner, earlier than the answer, and reported apart
-    whole = s["fpf"][s["earliest"]]
-    assert whole["near_corner"] and whole["factor"] < verdict["factor"]
-    assert verdict["outside_earlier"]["near_corner"] and verdict["outside_earlier"]["factor"] == whole["factor"]
-    assert all(not f["near_corner"] for f in s["fpf_away"].values()) and s["ply_extremes"]["basis"] == "away"
-    assert all(min(math.dist(f["xy"], c) for c in s["held_corners"]["corners"]) >= 6.25 for f in s["fpf_away"].values())
-    assert s["working"]["basis"] == "away"
-    sentences = explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])["sentences"]
-    assert any("in the plate away from its held corners" in t for t in sentences)
-    assert any("beside a held corner, where a held edge meets a free one" in t for t in sentences)
-    assert any(t.startswith("The plate is read at least 6.25 mm from each held corner, a quarter of its width") for t in sentences)
-    assert run_answer(s)["basis"] == "away" and run_answer(s)["factor"] == verdict["factor"]
+    assert s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None and s["verdict"]["earliest"] == s["earliest"]
+    assert s["verdict"]["factor"] == min(f["factor"] for f in s["fpf"].values())
+    assert not any(key in s for key in WITHDRAWN) and "away_elements" not in data["mesh"]
+    assert s["ply_extremes"]["basis"] == s["working"]["basis"] == run_answer(s)["basis"] == "whole"
+    return s
 
 
-def test_two_held_edges_that_meet_hold_their_corner_together_and_a_plate_held_all_round_is_read_whole(tmp_path):
-    meeting = [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Edge-Left", "dofs": [1, 2, 3, 4, 5, 6]}]
-    assert ends_of(tmp_path, supports=meeting) == [(0.0, 250.0), (25.0, 0.0)]  # the left edge's top end and the bottom edge's right end
-    # the pull runs along the clamped left edge, so this plate is read whole (ADR-0108 amendment 4): no corner is set apart
-    assert solved_plate(tmp_path, supports=meeting)[0] is None
-    # held the same way on all four edges, a plate has no end to a held run: read whole, as before
-    none, data = solved_plate(tmp_path, supports=[{"region": edge, "dofs": [1, 2, 3]} for edge in ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")],
-                              loads=[{"region": "Face", "pressure": 0.01}])
-    assert none is None and data["summary"]["held_corners"] is None and data["summary"]["fpf_away"] == {}
-    assert data["summary"]["verdict"]["basis"] == "whole" and data["summary"]["verdict"]["outside_earlier"] is None
-    # nor has a plate held in its plane at single points only, to stop it sliding (the public plate under pressure)
-    values = check_form(read_values(PLATE_VALUES))
-    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
-    deck_path = tmp_path / "points.inp"
-    deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
-    deck = read_deck(deck_path, spec.units)
-    from anisotropy_fea.fields import held_corners
-    assert held_corners(deck, solve_deck(deck)) is None
+def said_as_marked(data) -> str:
+    """The plate's explanation, once it is checked to say each first failure at a held edge or where a held edge meets a free one as the
+    package marked it, once each, and nothing of grips or of a stress that grows."""
+    s = data["summary"]
+    words = " ".join(explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])["sentences"])
+    assert words.count(CORNER_SENTENCE) == sum(f["at_held_corner"] for f in s["fpf"].values()), words
+    assert words.count(HELD_EDGE_SENTENCE) == sum(f["touches_held"] and not f["at_held_corner"] for f in s["fpf"].values()), words
+    assert "grow" not in words and "held corner" not in words and not any(word in words for word in GRIP_WORDS), words
+    return words
 
 
-def test_a_plate_with_a_gauge_section_keeps_the_gauge_rule(tmp_path):
-    spec = to_si(parse_spec(unt_as_plate(), "plate-unt.toml"))
-    deck_path = tmp_path / "plate.inp"
-    deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
-    deck = read_deck(deck_path, spec.units)
-    from anisotropy_fea.fields import field_data, held_corners
-    solution = solve_deck(deck)
-    assert held_corners(deck, solution) is None  # its tabs bound a gauge section, read a quarter width from the tabs (ADR-0108)
-    summary = field_data(deck, solution, "mm-MPa")["summary"]
-    assert summary["held_corners"] is None and summary["verdict"]["basis"] == "gauge"
+def marked(s) -> list[dict]:
+    """Every entry the package marks at a held edge: each criterion's first failure and each ply's peaks."""
+    return [*s["fpf"].values(), *(peak[name] for peak in s["ply_peaks"] for name in ("S11", "S22", "S12"))]
 
 
-# ---------------------------------------------------------------------------------- a symmetry plane is no held corner (ADR-0108 amendment 4)
-
-CLAMPED = [1, 2, 3, 4, 5, 6]
-X_SYMMETRY, Y_SYMMETRY = [1, 5, 6], [2, 4, 6]  # the plane x = 0 and the plane y = 0, as a finite element program names XSYMM and YSYMM
+FLIP = {"width": 200, "length": 179, "loads": [{"region": "Edge-Top", "dof": 2, "total": 110000}]}
 
 
-def test_a_quarter_model_cut_at_two_symmetry_planes_gives_the_full_plates_answer(tmp_path):
-    """A 200 mm square [0/90]s plate clamped all round under 0.03 MPa, and its quarter with a symmetry plane on its left and bottom edges:
-    one plate, one answer. A clamped edge that meets a symmetry plane goes on clamped across it, and two symmetry planes that meet are
-    the plate's middle: neither is a point where the stress has no finite value, so neither is set apart."""
-    square = {"length": 200, "width": 200, "angles": [0, 90], "loads": [{"region": "Face", "pressure": 0.03}]}
-    _, full = solved_plate(tmp_path, **square, element_size=12.5, supports=[{"region": f"Edge-{side}", "dofs": CLAMPED} for side in ("Bottom", "Top", "Left", "Right")])
-    cut_at_two_planes = {**square, "length": 100, "width": 100, "element_size": 12.5,
-                         "supports": [{"region": "Edge-Right", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED},
-                                      {"region": "Edge-Left", "dofs": X_SYMMETRY}, {"region": "Edge-Bottom", "dofs": Y_SYMMETRY}]}
-    # no held run ends anywhere on the quarter, whatever loads it: the pressure alone would keep the corner rule away from this plate
-    assert ends_of(tmp_path, **cut_at_two_planes) == []
-    corners, quarter = solved_plate(tmp_path, **cut_at_two_planes)
-    whole, cut = full["summary"], quarter["summary"]
-    assert corners is None and cut["held_corners"] is None and cut["fpf_away"] == {}
-    assert whole["verdict"]["basis"] == cut["verdict"]["basis"] == "whole" and cut["verdict"]["outside_earlier"] is None
-    assert cut["verdict"]["earliest"] == whole["verdict"]["earliest"]
-    assert cut["verdict"]["factor"] == pytest.approx(whole["verdict"]["factor"], rel=1e-9)  # 0.8143 on this mesh, at the middle of a clamped edge
-    for criterion, entry in whole["fpf"].items():
-        assert cut["fpf"][criterion]["factor"] == pytest.approx(entry["factor"], rel=1e-9) and (cut["fpf"][criterion]["ply"], cut["fpf"][criterion]["face"]) == (entry["ply"], entry["face"])
+def test_the_third_reviews_plate_is_answered_with_mains_number_on_either_mesh_and_said_to_depend_on_the_mesh(tmp_path):
+    """200 mm wide and 179 mm long, clamped along its bottom, 110 kN on its top (third review, M1). Read away from its held corners it held
+    at 1.224 on 2.5 mm elements and failed at 0.6688 on 2 mm, the check that chose the reading passing on the one mesh and not the other.
+    Its answer is the whole model's on both (ADR-0108 amendment 6), main's number by main's code: Tsai-Hill 0.7056 and 0.6688, in the
+    element at a clamped corner, which is marked where a held edge meets a free one and said so: the number depends on the mesh."""
+    for size, main in ((2.5, 0.7056), (2.0, 0.6688)):
+        data = solved_plate(tmp_path, **FLIP, element_size=size)
+        s = answered_whole(data)
+        first = s["fpf"]["tsai_hill"]
+        assert s["verdict"]["earliest"] == "tsai_hill" and s["verdict"]["factor"] == pytest.approx(main, abs=5e-5) and s["verdict"]["fails"]
+        assert min(math.dist(first["xy"], corner) for corner in ([0, 0], [200, 0])) < size
+        assert first["touches_held"] and first["at_held_corner"] and not first["touches_grip"] and first["place"] == "at a held edge"
+        assert CORNER_SENTENCE in said_as_marked(data)
 
 
-def test_a_strip_cut_at_its_symmetry_plane_has_one_held_corner_where_the_clamp_meets_the_free_edge(tmp_path):
-    """The pulled strip's right half, a symmetry plane on its left edge: the clamped end ends at the free right edge only. The corner on
-    the symmetry plane is the middle of the whole strip's clamped end, and the plane's own far end is held across the plane alone."""
-    corners, data = solved_plate(tmp_path, width=12.5, angles=[0, 90], element_size=1.25, loads=[{"region": "Edge-Top", "dof": 2, "total": 5000}],
-                                 supports=[{"region": "Edge-Bottom", "dofs": CLAMPED}, {"region": "Edge-Left", "dofs": X_SYMMETRY}])
-    assert [tuple(point) for point in corners["points"]] == [(0.0125, 0.0)]
-    assert data["summary"]["held_corners"]["corners"] == [[12.5, 0.0]] and data["summary"]["verdict"]["basis"] == "away"
-    whole = data["summary"]["fpf"][data["summary"]["earliest"]]
-    assert whole["near_corner"] and math.dist(whole["xy"], [12.5, 0.0]) < 1.25  # the whole model's first failure is in the element at that corner
+PAD = {"length": 200, "width": 200, "regions": [{"name": "Pad", "x0": 90, "x1": 110, "y0": 140, "y1": 160}],
+       "supports": [{"region": "Edge-Bottom", "dofs": CLAMPED}, {"region": "Pad", "dofs": CLAMPED}], "loads": [{"region": "Edge-Top", "dof": 2, "total": 80000}]}
+HELD_RING = {"length": 200, "width": 200, "hole_diameter": 20, "supports": [{"region": "Edge-Bottom", "dofs": CLAMPED}, {"region": "Hole", "dofs": CLAMPED}],
+             "loads": [{"region": "Edge-Top", "dof": 2, "total": 80000}]}
 
 
-# ------------------------------------------- the corner rule is for a plate pulled in its plane, square to its clamped edge (ADR-0108 amendment 4)
+@pytest.mark.parametrize("case, size, main", [("pad", 10, 0.9392), ("pad", 5, 0.7653), ("held hole ring", 5, 0.6147)])
+def test_a_first_failure_beside_a_region_held_inside_the_plate_is_marked_and_said_to_be_at_a_held_edge(tmp_path, case, size, main):
+    """Third review, M3: a 200 mm square clamped along its bottom and held over a 20 mm pad (or round a 20 mm hole), pulled by 80 kN. Its
+    first failure is beside the held region, main's number by main's code (0.9392 and 0.7653 by the pad on 10 and 5 mm elements, 0.6147 by
+    the ring), and it falls with the mesh. Main called it "at the edge of a gripped tab"; read away from the bottom corners it was unmarked
+    and passed the QA. It is marked at a held edge and said so, as a stress that changes with the mesh, not one without a single value."""
+    data = solved_plate(tmp_path, **{"pad": PAD, "held hole ring": HELD_RING}[case], element_size=size)
+    s = answered_whole(data)
+    first = s["fpf"][s["earliest"]]
+    assert s["verdict"]["factor"] == pytest.approx(main, abs=5e-5)
+    assert first["touches_held"] and not first["at_held_corner"] and not first["touches_grip"] and first["place"] == "at a held edge"
+    assert math.dist(first["xy"], [100.0, 150.0] if case == "pad" else [100.0, 100.0]) < 15.0 + size  # beside the held region, not the clamped bottom
+    words = said_as_marked(data)
+    assert HELD_EDGE_SENTENCE in words and "no single value" not in words
+
+
+REVIEWS_PLATES = {  # the third review's other plates, each on the mesh it named: (the plate, the element size, main's Tsai-Hill factor by main's code)
+    "200 by 180 mm": ({"width": 200, "length": 180, "loads": [{"region": "Edge-Top", "dof": 2, "total": 110000}]}, 4, 0.7886),
+    "the strip in [0/45/-45/0]s": ({"angles": [0, 45, -45, 0]}, 4.2, 2.8093),
+    "the strip in [0]s": ({"angles": [0]}, 6.25, 2.1183),
+    "the square in [0]s": ({"width": 200, "length": 200, "angles": [0], "loads": [{"region": "Edge-Top", "dof": 2, "total": 80000}]}, 12.5, 1.8991),
+    "200 by 50 mm": ({"width": 200, "length": 50, "loads": [{"region": "Edge-Top", "dof": 2, "total": 80000}]}, 12.5, 1.4028),
+    "the strip clamped along its long side": ({"supports": [{"region": "Edge-Left", "dofs": CLAMPED}], "loads": [{"region": "Edge-Right", "dof": 1, "total": 10000}]}, 6.25, 13.7959),
+    "a held stretch of 100 by 200 mm": ({"length": 200, "width": 100, "regions": [{"name": "Held", "x0": 25, "x1": 75, "y0": 0, "y1": 0.1}],
+                                         "supports": [{"region": "Held", "dofs": CLAMPED}], "loads": [{"region": "Edge-Top", "dof": 2, "total": 40000}]}, 25, 1.3019),
+}
+
+
+@pytest.mark.parametrize("case", REVIEWS_PLATES)
+def test_the_third_reviews_plates_are_answered_with_mains_number_and_marked_where_they_fail(tmp_path, case):
+    """Each of these was read away from its held corners on some mesh, by a check that passed by chance where both readings left out the
+    same elements (third review, M1 and M2). Each is answered over its whole model, main's number by main's code, and its first failure is
+    said where it is: where a held edge meets a free one, or at a held edge further in, as the strip in [0]s whose first failure on 6.25 mm
+    elements is the second element along its clamped end (third review, S1)."""
+    changes, size, main = REVIEWS_PLATES[case]
+    data = solved_plate(tmp_path, **changes, element_size=size)
+    s = answered_whole(data)
+    assert s["verdict"]["earliest"] == "tsai_hill" and s["verdict"]["factor"] == pytest.approx(main, abs=5e-5)
+    assert s["fpf"]["tsai_hill"]["touches_held"]
+    said_as_marked(data)
+
 
 TWO_ENDS = [{"region": "Edge-Bottom", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED}]
 BOTTOM = {"region": "Edge-Bottom", "dofs": CLAMPED}
@@ -345,59 +360,140 @@ LEAVES_ITS_PLANE = {
     "a set rotation": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [4], "value": 0.05}], "loads": []},
     "a pull on a layup that is not symmetric, which bends as it stretches": {"angles": [0, 90, 0, 90], "symmetric": "no"},
 }
-NOT_A_SQUARE_PULL = {
+IN_ITS_PLANE = {
     "pushed along its clamped edge": {"loads": [{"region": "Edge-Top", "dof": 1, "total": 200}]},
     "its far edge moved along its clamped edge": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [1], "value": 0.5}], "loads": []},
     "pulled and pushed at once": {"loads": [{"region": "Edge-Top", "dof": 2, "total": 10000}, {"region": "Edge-Top", "dof": 1, "total": 200}]},
     "pulled along one side, off its middle": {"loads": [{"region": "Edge-Right", "dof": 2, "total": 10000}]},
     "pulled over half its far edge": {"regions": [{"name": "Half", "x0": 0.0, "x1": 12.5, "y0": 245.0, "y1": 250.0}], "loads": [{"region": "Half", "dof": 2, "total": 5000}]},
     "clamped along two edges that meet, the pull along one of them": {"supports": [BOTTOM, {"region": "Edge-Left", "dofs": CLAMPED}]},
+    "its far edge moved along the pull and held across it": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [2], "value": 0.5},
+                                                                          {"region": "Edge-Top", "dofs": [1, 3, 4, 5, 6]}], "loads": []},
 }
 
 
-def ends_of(tmp_path, **changes):
-    """Where the plate's held runs end, as (x, y) in mm, whatever loads it."""
-    from anisotropy_fea.fields import held_runs
-    path = tmp_path / "ends.json"
-    path.write_text(json.dumps({**PULLED_PLATE, **changes}), encoding="utf-8")
-    values = check_form(read_values(path))
-    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
-    deck_path = tmp_path / "ends.inp"
-    deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
-    deck = read_deck(deck_path, spec.units)
-    mesh = solve_deck(deck).mesh
-    return sorted((round(float(mesh.xy[node, 0]) * 1e3, 9), round(float(mesh.xy[node, 1]) * 1e3, 9)) for node, _ in held_runs(deck, mesh)[1])
-
-
-@pytest.mark.parametrize("case", [*LEAVES_ITS_PLANE, *NOT_A_SQUARE_PULL])
-def test_a_plate_that_bends_or_is_not_pulled_square_to_its_clamped_edge_keeps_the_whole_model_reading(tmp_path, case):
-    """Each plate has a clamped edge that ends at a free one, and each keeps the reading it had before the corner rule: over the whole
-    model, the element at the clamped edge in it. Where a plate bends, the largest stress is on the clamped edge and settles with the
-    mesh; where it is pushed along the clamped edge or pulled off its middle, the largest stress of the plate is at the corner the rule
-    would set apart. Nothing is reported apart, and nothing is said to grow with the mesh. The first failure, in an element with a node
-    on the clamped edge, is said to be at a held edge, where the stress changes as the mesh is refined (amendment 5): true of a value
-    that settles and of one that does not."""
-    changes = {**LEAVES_ITS_PLANE, **NOT_A_SQUARE_PULL}[case]
-    corners, data = solved_plate(tmp_path, **changes)
-    assert ends_of(tmp_path, **changes)  # a clamped edge does end at a free one here: it is the loading that keeps the rule away
-    s = data["summary"]
-    assert corners is None and s["held_corners"] is None and s["fpf_away"] == {} and s["earliest_away"] is None and data["mesh"]["away_elements"] is None
-    assert s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None
-    assert s["verdict"]["factor"] == min(f["factor"] for f in s["fpf"].values()) and not any(f["near_corner"] for f in s["fpf"].values())
-    assert s["ply_extremes"]["basis"] == s["working"]["basis"] == "whole" and run_answer(s)["basis"] == "whole"
-    words = " ".join(explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])["sentences"])
-    assert "in the whole model" in words and "held corner" not in words and "reported apart" not in words
-    assert "grow" not in words and "grip" not in words and "tab line" not in words
+@pytest.mark.parametrize("case", LEAVES_ITS_PLANE)
+def test_a_plate_that_bends_is_never_said_to_have_no_single_value_at_its_held_edge(tmp_path, case):
+    """Each plate has a clamped edge that ends at a free one, but it bends: the stress at that point is finite, and no element is marked
+    where a held edge meets a free one. Its first failure, in an element on the clamped edge, is said to be at a held edge, where the
+    stress changes as the mesh is refined: true of a value that settles, as on the middle of a clamped edge, never "no single value"."""
+    changes = LEAVES_ITS_PLANE[case]
+    assert ends_of(tmp_path, **changes)  # a held edge does meet a free one here: it is the bending that keeps the mark away
+    data = solved_plate(tmp_path, **changes)
+    s = answered_whole(data)
+    assert not any(entry["at_held_corner"] for entry in marked(s))
     first = s["fpf"][s["earliest"]]
     assert first["touches_held"] is True and first["place"] == "at a held edge"
-    assert words.count("mesh is refined") == words.count(HELD_EDGE_SENTENCE) == sum(f["touches_held"] for f in s["fpf"].values())
+    words = said_as_marked(data)
+    assert HELD_EDGE_SENTENCE in words and "no single value" not in words
+
+
+@pytest.mark.parametrize("case", IN_ITS_PLANE)
+def test_a_plate_loaded_in_its_plane_is_marked_where_a_held_edge_meets_a_free_one_and_nowhere_else(tmp_path, case):
+    """Each plate stays in its plane: an element with a node where a held edge meets a free one, and only such an element, is marked so,
+    whatever pulls or pushes the plate, and its first failure there is said to have no single value."""
+    changes = IN_ITS_PLANE[case]
+    ends = ends_of(tmp_path, **changes)
+    assert ends
+    data = solved_plate(tmp_path, **changes)
+    s = answered_whole(data)
+    for entry in marked(s):  # 4.17 mm elements: a centroid within one element of the point is in an element with it as a node
+        assert entry["at_held_corner"] == (min(math.dist(entry["xy"], end) for end in ends) < 4.2) and (entry["touches_held"] or not entry["at_held_corner"])
+    said_as_marked(data)
+
+
+def test_the_pulled_strips_answer_is_mains_on_three_meshes_and_said_to_depend_on_the_mesh(tmp_path):
+    """The strip the reading away from the corners was made for (25 by 250 mm, clamped at one end, 10 kN on the other). Its answer is the
+    whole model's, main's, in the element at a clamped corner: Tsai-Hill 1.6781, 1.5531 and 1.3833 on 6.25, 3.125 and 1.5625 mm elements,
+    falling faster on each finer mesh as a stress without a single value does, and each is said to depend on the mesh."""
+    whole = []
+    for size in (6.25, 3.125, 1.5625):
+        data = solved_plate(tmp_path, element_size=size)
+        s = answered_whole(data)
+        first = s["fpf"]["tsai_hill"]
+        assert first["at_held_corner"] and min(math.dist(first["xy"], corner) for corner in ([0, 0], [25, 0])) < size
+        assert CORNER_SENTENCE in said_as_marked(data)
+        whole.append(first["factor"])
+    assert whole == pytest.approx([1.6781, 1.5531, 1.3833], abs=5e-5)
+    assert whole[1] < 0.93 * whole[0] and whole[2] < 0.90 * whole[1]
+
+
+# ------------------------------------------------ where a held edge meets a free one, and where it does not (ADR-0108 amendments 4 and 6)
+
+MOVED_FAR_EDGE = {"region": "Edge-Top", "dofs": [2], "value": 0.5}
+
+
+@pytest.mark.parametrize("changes, ends", [
+    ({}, [(0.0, 0.0), (25.0, 0.0)]),  # clamped at one end: the clamped end's two corners, not the loaded end's
+    ({"supports": [BOTTOM, {"region": "Edge-Left", "dofs": CLAMPED}]}, [(0.0, 250.0), (25.0, 0.0)]),  # two held edges that meet hold their corner together
+    ({"supports": [{"region": edge, "dofs": [1, 2, 3]} for edge in ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")],
+      "loads": [{"region": "Face", "pressure": 0.01}]}, []),  # held all round
+    ({"supports": [BOTTOM, MOVED_FAR_EDGE], "loads": []}, [(0.0, 0.0), (25.0, 0.0)]),  # a far edge moved along the pull alone ends as a symmetry plane does
+    ({"supports": [BOTTOM, MOVED_FAR_EDGE, {"region": "Edge-Top", "dofs": [1, 3, 4, 5, 6]}], "loads": []},
+     [(0.0, 0.0), (0.0, 250.0), (25.0, 0.0), (25.0, 250.0)]),  # held across the pull as well, it is a clamped edge
+    ({"supports": [BOTTOM, {"region": "Edge-Left", "dofs": X_SYMMETRY}]}, [(25.0, 0.0)]),  # a clamped edge goes on clamped across a symmetry plane
+    ({"regions": [{"name": "Pin", "x0": 0, "x1": 0.1, "y0": 0, "y1": 0.1}], "loads": [],
+      "supports": [{"region": "Edge-Bottom", "dofs": [2]}, {"region": "Pin", "dofs": [1]}, MOVED_FAR_EDGE]}, []),  # on rollers
+    ({"tab_length": 50, "element_size": 5, "supports": [{"region": "Tab-Bottom", "dofs": CLAMPED}]}, [(0.0, 50.0), (25.0, 50.0)]),  # held over one tab region
+])
+def test_a_held_edge_meets_a_free_one_only_where_a_clamped_edge_ends_at_a_free_edge_or_a_held_stretch_stops(tmp_path, changes, ends):
+    assert ends_of(tmp_path, **changes) == ends
+
+
+def test_a_plate_held_in_its_plane_at_points_alone_has_no_point_where_a_held_edge_meets_a_free_one(tmp_path):
+    """The public plate under pressure: held in its plane at single points, to stop it sliding."""
+    from anisotropy_fea.fields import elements_at_held_corners, held_runs
+    values = check_form(read_values(PLATE_VALUES))
+    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    deck_path = tmp_path / "points.inp"
+    deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(deck_path, spec.units)
+    solution = solve_deck(deck)
+    assert held_runs(deck, solution.mesh)[1] == [] and elements_at_held_corners(deck, solution) == set()
+
+
+def test_a_plate_with_a_gauge_section_between_two_held_tab_regions_keeps_its_grips(tmp_path):
+    """The unnotched coupon stated as a plate: tab regions held at both ends are grips, with a gauge section between them (ADR-0108). It is
+    read in its gauge section and marked at its grips alone, as before: no held edge and no held corner of a plate, so a coupon with grips
+    keeps every value, word and mark it had."""
+    spec = to_si(parse_spec(unt_as_plate(), "plate-unt.toml"))
+    deck_path = tmp_path / "plate.inp"
+    deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(deck_path, spec.units)
+    from anisotropy_fea.fields import elements_at_held_corners, elements_touching_held, field_data
+    solution = solve_deck(deck)
+    assert elements_touching_held(deck, solution) is None and elements_at_held_corners(deck, solution) == set()
+    data = field_data(deck, solution, "mm-MPa")
+    s = data["summary"]
+    assert s["verdict"]["basis"] == "gauge" and s["reaction"]["set"] == "the top grip" and data["mesh"]["held_elements"]
+    assert s["fpf"][s["earliest"]]["touches_grip"] and s["fpf"][s["earliest"]]["place"] == "at the edge of a gripped tab"
+    assert not any(key in entry for table in (s["fpf"], s["fpf_gauge"]) for entry in table.values() for key in ("touches_held", "at_held_corner"))
+    assert not any(key in peak[name] for peak in s["ply_peaks"] for name in ("S11", "S22", "S12") for key in ("touches_held", "at_held_corner"))
+    assert not any(key in s for key in WITHDRAWN) and "away_elements" not in data["mesh"]
+
+
+def test_a_quarter_model_cut_at_two_symmetry_planes_gives_the_full_plates_answer(tmp_path):
+    """A 200 mm square [0/90]s plate clamped all round under 0.03 MPa, and its quarter with a symmetry plane on its left and bottom edges:
+    one plate, one answer. A clamped edge that meets a symmetry plane goes on clamped across it, and two symmetry planes that meet are
+    the plate's middle: neither is where a held edge meets a free one."""
+    square = {"length": 200, "width": 200, "angles": [0, 90], "loads": [{"region": "Face", "pressure": 0.03}]}
+    full = solved_plate(tmp_path, **square, element_size=12.5, supports=[{"region": f"Edge-{side}", "dofs": CLAMPED} for side in ("Bottom", "Top", "Left", "Right")])
+    cut_at_two_planes = {**square, "length": 100, "width": 100, "element_size": 12.5,
+                         "supports": [{"region": "Edge-Right", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED},
+                                      {"region": "Edge-Left", "dofs": X_SYMMETRY}, {"region": "Edge-Bottom", "dofs": Y_SYMMETRY}]}
+    assert ends_of(tmp_path, **cut_at_two_planes) == []
+    quarter = solved_plate(tmp_path, **cut_at_two_planes)
+    whole, cut = answered_whole(full), answered_whole(quarter)
+    assert cut["verdict"]["earliest"] == whole["verdict"]["earliest"]
+    assert cut["verdict"]["factor"] == pytest.approx(whole["verdict"]["factor"], rel=1e-9)  # 0.8143 on this mesh, at the middle of a clamped edge
+    for criterion, entry in whole["fpf"].items():
+        assert cut["fpf"][criterion]["factor"] == pytest.approx(entry["factor"], rel=1e-9) and (cut["fpf"][criterion]["ply"], cut["fpf"][criterion]["face"]) == (entry["ply"], entry["face"])
 
 
 def test_the_plate_clamped_along_two_opposite_edges_under_pressure_reads_the_element_on_its_clamped_edge(tmp_path):
-    """The review's plate: the whole model's first failure is on the clamped edge, some way in from the free edge and not in the corner
-    element, and it is the answer. The reading away from the corners, which this plate had for a while, was about a quarter under it."""
-    _, data = solved_plate(tmp_path, **LEAVES_ITS_PLANE["a pressure on a plate clamped along two opposite edges"])
-    s = data["summary"]
+    """The second review's plate: the whole model's first failure is on the clamped edge, some way in from the free edge and not in the
+    corner element, and it is the answer."""
+    s = answered_whole(solved_plate(tmp_path, **LEAVES_ITS_PLANE["a pressure on a plate clamped along two opposite edges"]))
     first = s["fpf"]["tsai_hill"]
     assert s["verdict"]["earliest"] == "tsai_hill" and s["verdict"]["factor"] == first["factor"]
     assert first["index"] == pytest.approx(0.4085, abs=5e-5)  # 16 elements a side; 0.3256, 0.4085, 0.4864, 0.5226, 0.5416, 0.5511 on 8 to 200
@@ -405,64 +501,62 @@ def test_the_plate_clamped_along_two_opposite_edges_under_pressure_reads_the_ele
     assert min(y, 200 - y) == pytest.approx(6.25) and min(x, 200 - x) == pytest.approx(18.75)  # the row on a clamped edge, the second element in
 
 
-@pytest.mark.parametrize("case, corners", [
-    ("pulled by a force", [[0.0, 0.0], [25.0, 0.0]]),
-    ("pulled by its far edge, moved along the pull and free across it", [[0.0, 0.0], [25.0, 0.0]]),
-    ("pulled by its far edge, moved along the pull and held across it", [[0.0, 0.0], [25.0, 0.0], [0.0, 250.0], [25.0, 250.0]]),
-])
-def test_a_plate_pulled_square_to_its_clamped_edge_and_through_its_middle_is_read_away_from_its_held_corners(tmp_path, case, corners):
-    """The rule's own plate, three ways. A far edge moved along the pull and free across it ends at the free edges as a symmetry plane
-    does, and is no held corner; held across the pull as well, it is a clamped edge, and its two ends are."""
-    moved = {"region": "Edge-Top", "dofs": [2], "value": 0.5}
-    changes = {"pulled by a force": {}, "pulled by its far edge, moved along the pull and free across it": {"supports": [BOTTOM, moved], "loads": []},
-               "pulled by its far edge, moved along the pull and held across it": {"supports": [BOTTOM, moved, {"region": "Edge-Top", "dofs": [1, 3, 4, 5, 6]}], "loads": []}}[case]
-    found, data = solved_plate(tmp_path, **changes)
-    s = data["summary"]
-    assert s["held_corners"]["corners"] == corners and s["verdict"]["basis"] == "away"
-    assert [list(point) for point in ends_of(tmp_path, **changes)] == sorted(corners)
-    assert all(not f["near_corner"] and min(math.dist(f["xy"], c) for c in corners) >= 6.25 for f in s["fpf_away"].values())
-    outside = s["verdict"]["outside_earlier"]
-    assert outside["near_corner"] and outside["factor"] < s["verdict"]["factor"]
+STRETCH = {"length": 200, "width": 100, "regions": [{"name": "Held", "x0": 25, "x1": 75, "y0": 0, "y1": 0.1}],  # the nodes of the bottom edge from x = 25 to 75 mm
+           "supports": [{"region": "Held", "dofs": CLAMPED}], "loads": [{"region": "Edge-Top", "dof": 2, "total": 40000}]}
 
 
-# ------------------------------------------------------------------ a plate with tab regions and no grips is still a plate (ADR-0108 amendment 4)
+def test_a_held_stretch_in_the_middle_of_an_edge_ends_twice_and_its_answer_there_is_said_to_depend_on_the_mesh(tmp_path):
+    """A plate held over the middle half of one edge and pulled square to it: the held stretch ends twice in the middle of that edge, and
+    the first failure is in the element at an end, main's number on each mesh, 1.0541, 0.8048 and 0.5487 on 12.5, 6.25 and 3.125 mm."""
+    assert ends_of(tmp_path, **STRETCH, element_size=12.5) == [(25.0, 0.0), (75.0, 0.0)]
+    whole = []
+    for size in (12.5, 6.25, 3.125):
+        data = solved_plate(tmp_path, **STRETCH, element_size=size)
+        s = answered_whole(data)
+        first = s["fpf"]["tsai_hill"]
+        assert min(math.dist(first["xy"], end) for end in ([25.0, 0.0], [75.0, 0.0])) < size and first["at_held_corner"]
+        assert CORNER_SENTENCE in said_as_marked(data)
+        whole.append(first["factor"])
+    assert whole == pytest.approx([1.0541, 0.8048, 0.5487], abs=5e-5)  # main's answer on each mesh, by main's own code
 
-def test_a_plate_with_tab_regions_that_is_clamped_along_one_edge_is_read_away_from_its_held_corners(tmp_path):
-    """A tab length gives a plate two tab regions and a `Gauge` element set between them. Held along its bottom edge and pulled at its
-    top, it has no grips and so no gauge section to read: it is the pulled strip, and is read as the pulled strip is. Before, the
-    `Gauge` set alone kept the corner rule away, and the answer was the clamped corner's and fell with every finer mesh."""
-    read = []
+
+def test_a_strip_on_rollers_stretched_by_a_moved_edge_has_no_held_edge_and_one_factor_on_every_mesh(tmp_path):
+    """A roller edge and an edge moved along the pull alone end at the free edges as a symmetry plane does: the stress there is finite, and
+    nothing is marked. The strip stretches evenly, and the whole model's Tsai-Hill factor is 3.8383 on 5 mm elements and on 2.5 mm."""
+    rollers = {"regions": [{"name": "Pin", "x0": 0, "x1": 0.1, "y0": 0, "y1": 0.1}], "loads": [],
+               "supports": [{"region": "Edge-Bottom", "dofs": [2]}, {"region": "Pin", "dofs": [1]}, MOVED_FAR_EDGE]}
     for size in (5, 2.5):
-        corners, data = solved_plate(tmp_path, tab_length=50, element_size=size)
-        s = data["summary"]
-        assert "Gauge" in data["mesh"]["element_sets"] and s["gauge_reading"] is None and s["fpf_gauge"] == {} and data["mesh"]["gauge_elements"] is None
-        assert s["held_corners"]["corners"] == [[0.0, 0.0], [25.0, 0.0]] and s["verdict"]["basis"] == "away"
-        assert s["verdict"]["outside_earlier"]["near_corner"] and corners["stand_off"] == pytest.approx(0.00625)
-        read.append((s["verdict"]["factor"], s["fpf"][s["earliest"]]["factor"]))
-    (away, whole), (away_finer, whole_finer) = read
-    assert away == pytest.approx(1.6738, abs=5e-5) and abs(away_finer / away - 1) < 0.002  # settled: 1.6738, 1.6755, 1.6751 on 5, 2.5 and 1.25 mm
-    assert whole_finer < 0.93 * whole  # the clamped corner's own, 1.644 and 1.502 here, 1.324 on 1.25 mm
+        data = solved_plate(tmp_path, **rollers, element_size=size)
+        s = answered_whole(data)
+        assert s["fpf"]["tsai_hill"]["factor"] == pytest.approx(3.8383, abs=5e-5)
+        assert not any(entry["touches_held"] or entry["at_held_corner"] for entry in marked(s))
+        words = said_as_marked(data)
+        assert "held edge" not in words and "single value" not in words
 
 
-def test_a_plate_held_over_one_tab_region_keeps_the_whole_model_reading(tmp_path):
-    """Held over the whole of one tab region, the held region ends on the plate's two sides, along the pull, where the rule is not shown
-    (a tab line of a plate with one grip): it is read whole. A known limit of the rule, pinned here so that it is changed on purpose."""
-    corners, data = solved_plate(tmp_path, tab_length=50, element_size=5, supports=[{"region": "Tab-Bottom", "dofs": CLAMPED}])
-    assert ends_of(tmp_path, tab_length=50, element_size=5, supports=[{"region": "Tab-Bottom", "dofs": CLAMPED}]) == [(0.0, 50.0), (25.0, 50.0)]
-    assert corners is None and data["summary"]["verdict"]["basis"] == "whole" and data["summary"]["gauge_reading"] is None
+HOLED = {"length": 200, "width": 100, "element_size": 5, "hole_diameter": 20, "hole_circumferential": 32, "hole_radial": 6,
+         "loads": [{"region": "Edge-Top", "dof": 2, "total": 40000}]}
+
+
+def test_a_pulled_plate_with_a_hole_is_answered_at_the_hole_with_nothing_said_of_its_held_edge(tmp_path):
+    """A 100 by 200 mm plate with a 20 mm hole, clamped at one end and pulled at the other: its first failure is at the edge of the hole,
+    the plate's own stress concentration with a finite value its ring of elements resolves, far from the clamped end: no mark, nothing said."""
+    data = solved_plate(tmp_path, **HOLED)
+    s = answered_whole(data)
+    first = s["fpf"]["tsai_hill"]
+    assert first["factor"] == pytest.approx(0.6239, abs=5e-5) and 10.0 < math.dist(first["xy"], [50.0, 100.0]) < 11.0  # the first ring round the hole
+    assert not first["touches_held"] and not first["at_held_corner"]
+    said_as_marked(data)
 
 
 # ---------------------------------------------------------------------------- a plate with no grips is not described with grips (ADR-0108 amendment 4)
-
-GRIP_WORDS = ("grip", "tab line", "gripped tab")
-
 
 TAB_PLATE_HELD_AT_ITS_EDGES = {"tab_length": 50, "element_size": 2.5}  # tab regions and a Gauge set, held along its end edges, not over its tabs
 
 
 @pytest.mark.parametrize("case", ["clamped along two opposite edges under pressure", "clamped at one end, the far edge moved along the pull",
                                   "a quarter model with two symmetry planes", "with tab regions, clamped along its end edges, the far one moved along the pull",
-                                  "with tab regions, clamped along its end edges, under pressure"])
+                                  "with tab regions, clamped along its end edges, under pressure", "with tab regions, clamped along one edge and pulled"])
 def test_a_plate_held_along_its_edges_has_no_grips_in_its_result_or_its_sentences(tmp_path, case):
     """A plate held in y along its bottom and its top edge was taken for a coupon between two grips: its first failure was "at the edge
     of a gripped tab", to be read "as first damage at the grip", its reaction was "at the top grip" and a place was so many mm "from
@@ -479,49 +573,21 @@ def test_a_plate_held_along_its_edges_has_no_grips_in_its_result_or_its_sentence
                "with tab regions, clamped along its end edges, the far one moved along the pull": {
                    **TAB_PLATE_HELD_AT_ITS_EDGES, "supports": [*moved_far_edge, {"region": "Edge-Top", "dofs": [1, 3, 4, 5, 6]}], "loads": []},
                "with tab regions, clamped along its end edges, under pressure": {
-                   **TAB_PLATE_HELD_AT_ITS_EDGES, "supports": TWO_ENDS, "loads": [{"region": "Face", "pressure": 0.01}]}}[case]
-    _, data = solved_plate(tmp_path, **changes)
-    s = data["summary"]
-    assert s["gauge_reading"] is None and s["fpf_gauge"] == {} and data["mesh"]["gauge_elements"] is None and s["verdict"]["basis"] != "gauge"
-    for table in (s["fpf"], s["fpf_away"]):
-        assert all(not f["touches_grip"] and not f["near_tab"] and not any(word in f["place"] for word in GRIP_WORDS) for f in table.values())
+                   **TAB_PLATE_HELD_AT_ITS_EDGES, "supports": TWO_ENDS, "loads": [{"region": "Face", "pressure": 0.01}]},
+               "with tab regions, clamped along one edge and pulled": {"tab_length": 50, "element_size": 5}}[case]  # the pulled strip
+    data = solved_plate(tmp_path, **changes)
+    s = answered_whole(data)
+    assert s["gauge_reading"] is None and s["fpf_gauge"] == {} and data["mesh"]["gauge_elements"] is None
+    assert all(not f["touches_grip"] and not f["near_tab"] and not any(word in f["place"] for word in GRIP_WORDS) for f in s["fpf"].values())
     assert not any(peak[name]["touches_grip"] for peak in s["ply_peaks"] for name in ("S11", "S22", "S12")) and data["mesh"]["held_elements"] == []
     assert s["reaction"]["set"] in ("the supports", "the moved region") and s["clt"] is None
-    outside = s["verdict"]["outside_earlier"]
-    assert outside is None or (outside["near_corner"] and not outside["touches_grip"])
-    told = explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])
-    words = " ".join(told["sentences"])
-    assert not any(word in words for word in GRIP_WORDS), words
-    if s["verdict"]["basis"] == "whole":  # nothing is set apart on a plate that bends; a first failure at a held edge is said so, as a held edge's
-        assert "held corner" not in words
-        assert words.count("mesh is refined") == sum(bool(f["touches_held"]) for f in s["fpf"].values())
-        assert words.count("mesh is refined") == words.count(HELD_EDGE_SENTENCE)
-    else:  # the pulled strip: the corner, and only the corner, is said so
-        assert words.count("mesh is refined") == 1 and "beside a held corner, where a held edge meets a free one and the stress grows as the mesh is refined" in words
-
-
-def test_a_plate_with_a_gauge_section_between_two_held_tab_regions_keeps_its_grips(tmp_path):
-    """The other side of the line: tab regions held at both ends are grips, with a gauge section between them (ADR-0108)."""
-    spec = to_si(parse_spec(unt_as_plate(), "plate-unt.toml"))
-    deck_path = tmp_path / "plate.inp"
-    deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
-    deck = read_deck(deck_path, spec.units)
-    from anisotropy_fea.fields import field_data
-    data = field_data(deck, solve_deck(deck), "mm-MPa")
-    s = data["summary"]
-    assert s["verdict"]["basis"] == "gauge" and s["reaction"]["set"] == "the top grip" and data["mesh"]["held_elements"]
-    assert s["fpf"][s["earliest"]]["touches_grip"] and s["fpf"][s["earliest"]]["place"] == "at the edge of a gripped tab"
-    # a coupon with grips is marked at its grips alone, as before: no held edge of a plate (ADR-0108 amendment 5)
-    assert not any("touches_held" in entry for table in (s["fpf"], s["fpf_gauge"]) for entry in table.values())
-    assert not any("touches_held" in peak[name] for peak in s["ply_peaks"] for name in ("S11", "S22", "S12"))
+    said_as_marked(data)
 
 
 # ------------------------------------------------- a plate's first failure at a held edge is said so, never as a grip's (ADR-0108 amendment 5)
 
 CLAMPED_ALL_ROUND = {"length": 200, "width": 200, "loads": [{"region": "Face", "pressure": 0.03}],
                      "supports": [{"region": f"Edge-{side}", "dofs": CLAMPED} for side in ("Bottom", "Top", "Left", "Right")]}
-HELD_EDGE_SENTENCE = ("That element touches a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size "
-                      "before relying on it.")
 
 
 def on_an_edge(xy, size, length=200.0, width=200.0):
@@ -530,29 +596,26 @@ def on_an_edge(xy, size, length=200.0, width=200.0):
 
 
 def test_a_plates_first_failure_at_a_held_edge_is_marked_and_said_so(tmp_path):
-    """The review's 200 mm square [45/0/-45/90]s plate clamped all round under 0.03 MPa. On 12.5 mm elements its first failure is in an
-    element on a clamped edge, away from the corners: main called it "at the edge of a gripped tab" and its QA warned, the corner rule's
-    branch called it "in the coupon" and marked nothing, and the warning was lost. The stress there is finite but the element reads it
-    half an element in, so the Tsai-Hill factor falls as the mesh is refined: 3.8691, 3.2575, 2.9826 and 2.8449 on 12.5, 6.25, 3.125 and
-    1.5625 mm, each step about half the one before. It is marked `touches_held`, its place is "at a held edge", never a grip's, and its
-    sentence says the stress there changes as the mesh is refined. Each ply peak is marked where its element touches the clamped edge."""
-    _, data = solved_plate(tmp_path, **CLAMPED_ALL_ROUND, element_size=12.5)
-    s = data["summary"]
+    """The second review's 200 mm square [45/0/-45/90]s plate clamped all round under 0.03 MPa. On 12.5 mm elements its first failure is in
+    an element on a clamped edge, away from the corners: main called it "at the edge of a gripped tab". The stress there is finite but the
+    element reads it half an element in, so the Tsai-Hill factor falls as the mesh is refined: 3.8691, 3.2575, 2.9826 and 2.8449 on 12.5,
+    6.25, 3.125 and 1.5625 mm, each step about half the one before. It is marked `touches_held`, its place is "at a held edge", never a
+    grip's, and its sentence says the stress there changes as the mesh is refined. Each ply peak is marked where its element touches the
+    clamped edge. No edge meets a free one, so nothing is said to have no single value."""
+    data = solved_plate(tmp_path, **CLAMPED_ALL_ROUND, element_size=12.5)
+    s = answered_whole(data)
     first = s["fpf"][s["earliest"]]
-    assert s["verdict"]["basis"] == "whole" and s["verdict"]["factor"] == pytest.approx(3.8691, abs=1e-4)
+    assert s["verdict"]["factor"] == pytest.approx(3.8691, abs=1e-4)
     assert first["touches_held"] is True and first["touches_grip"] is False and first["place"] == "at a held edge"
     assert on_an_edge(first["xy"], 12.5) and min(math.dist(first["xy"], corner) for corner in ([0, 0], [200, 0], [0, 200], [200, 200])) > 50
-    assert all(entry["touches_held"] == on_an_edge(entry["xy"], 12.5) for entry in s["fpf"].values())
-    assert all(peak[name]["touches_held"] == on_an_edge(peak[name]["xy"], 12.5) for peak in s["ply_peaks"] for name in ("S11", "S22", "S12"))
-    told = explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])
-    words = " ".join(told["sentences"])
-    assert words.count(HELD_EDGE_SENTENCE) == len(s["fpf"]) and "at a held edge" in words, words
-    assert not any(word in words for word in GRIP_WORDS) and "without limit" not in words, words
+    assert all(entry["touches_held"] == on_an_edge(entry["xy"], 12.5) and not entry["at_held_corner"] for entry in marked(s))
+    words = said_as_marked(data)
+    assert words.count(HELD_EDGE_SENTENCE) == len(s["fpf"]) and "at a held edge" in words and "no single value" not in words, words
     # on 25 mm elements the first failure is at the plate's middle (5.2905), which touches no held node: no mark, and nothing said
-    _, coarse = solved_plate(tmp_path, **CLAMPED_ALL_ROUND, element_size=25)
-    c = coarse["summary"]
+    coarse = solved_plate(tmp_path, **CLAMPED_ALL_ROUND, element_size=25)
+    c = answered_whole(coarse)
     assert c["fpf"][c["earliest"]]["touches_held"] is False and c["fpf"][c["earliest"]]["place"] == "in the coupon"
-    words = " ".join(explanation(c, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", coarse["labels"])["sentences"])
+    words = said_as_marked(coarse)
     assert "mesh is refined" not in words and "held edge" not in words
 
 
@@ -563,158 +626,8 @@ def test_a_symmetry_plane_is_no_held_edge(tmp_path):
     quarter = {"length": 100, "width": 100, "element_size": 12.5, "angles": [0, 90], "loads": [{"region": "Face", "pressure": 0.03}],
                "supports": [{"region": "Edge-Right", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED},
                             {"region": "Edge-Left", "dofs": X_SYMMETRY}, {"region": "Edge-Bottom", "dofs": Y_SYMMETRY}]}
-    _, data = solved_plate(tmp_path, **quarter)
-    s = data["summary"]
+    s = solved_plate(tmp_path, **quarter)["summary"]
     clamped = lambda xy: max(xy) > 100 - 12.5  # noqa: E731  a node on x = 100 or y = 100
-    marked = [(peak[name]["touches_held"], clamped(peak[name]["xy"])) for peak in s["ply_peaks"] for name in ("S11", "S22", "S12")]
-    assert all(held == on_clamp for held, on_clamp in marked) and (True, True) in marked and (False, False) in marked
-    assert all(entry["touches_held"] == clamped(entry["xy"]) for entry in s["fpf"].values())
-
-
-def test_a_plate_read_away_from_its_held_corners_marks_its_whole_models_corner_and_not_its_answer(tmp_path):
-    """The pulled strip (25 by 250 mm, clamped at one end) on 6.25 mm elements: the whole model's first failure is in the element at a
-    clamped corner, marked `near_corner` and `touches_held`, reported apart; the answer is read past the stand-off, in a table that
-    carries no such mark, and its element touches no held node."""
-    _, data = solved_plate(tmp_path, element_size=6.25)
-    s = data["summary"]
-    assert s["verdict"]["basis"] == "away" and s["verdict"]["outside_earlier"]["near_corner"]
-    corner = s["fpf"][s["verdict"]["outside_earlier"]["criterion"]]
-    assert corner["touches_held"] is True and corner["near_corner"] is True and corner["place"] == "at a held edge"
-    for entry in s["fpf_away"].values():
-        assert "touches_held" not in entry and entry["place"] == "in the coupon" and entry["xy"][1] > 6.25
-
-
-# ----------------------------------------------------------------- the answer on three meshes, and where the rule ends (ADR-0108 amendment 4)
-
-def test_the_pulled_strips_answer_settles_on_three_meshes_while_its_clamped_corners_keeps_falling(tmp_path):
-    """The strip the rule was made for (25 by 250 mm, clamped at one end, 10 kN on the other), each element split in two and in four.
-    Read away from its two held corners the Tsai-Hill factor is 1.6812, 1.6759, 1.6751: the last refinement moves it by a twentieth
-    of a percent. The whole model's, in the element at a clamped corner, is 1.6781, 1.5531, 1.3833 and still falling by a tenth."""
-    away, whole = [], []
-    for size in (6.25, 3.125, 1.5625):
-        corners, data = solved_plate(tmp_path, element_size=size)
-        s = data["summary"]
-        assert s["verdict"]["basis"] == "away" and s["held_corners"]["corners"] == [[0.0, 0.0], [25.0, 0.0]] and s["held_corners"]["stand_off"] == pytest.approx(6.25)
-        assert s["fpf"]["tsai_hill"]["near_corner"] and math.dist(s["fpf"]["tsai_hill"]["xy"], [0.0, 0.0]) < size
-        nearest = min(math.dist(s["fpf_away"]["tsai_hill"]["xy"], corner) for corner in s["held_corners"]["corners"])
-        assert nearest >= s["held_corners"]["stand_off"] + size  # inside the plate, past the first ring beyond the stand-off from either corner
-        away.append(s["fpf_away"]["tsai_hill"]["factor"])
-        whole.append(s["fpf"]["tsai_hill"]["factor"])
-    assert away == pytest.approx([1.6812, 1.6759, 1.6751], abs=5e-5) and whole == pytest.approx([1.6781, 1.5531, 1.3833], abs=5e-5)
-    assert abs(away[2] / away[1] - 1.0) < 1e-3 and abs(away[1] / away[0] - 1.0) < 5e-3  # settled
-    assert whole[1] < 0.93 * whole[0] and whole[2] < 0.90 * whole[1]  # falling faster on each finer mesh
-
-
-STRETCH = {"length": 200, "width": 100, "regions": [{"name": "Held", "x0": 25, "x1": 75, "y0": 0, "y1": 0.1}],  # the nodes of the bottom edge from x = 25 to 75 mm
-           "supports": [{"region": "Held", "dofs": CLAMPED}], "loads": [{"region": "Edge-Top", "dof": 2, "total": 40000}]}
-
-
-def test_a_held_stretch_in_the_middle_of_an_edge_is_read_over_the_whole_model_since_the_stand_off_would_set_its_answer(tmp_path):
-    """A plate held over the middle half of one edge and pulled square to it: the held stretch ends twice in the middle of that edge.
-    Read a quarter of the width from those ends, the Tsai-Hill factor on 12.5, 6.25 and 3.125 mm elements was 1.2541, 1.2127, 1.1898,
-    each time in the first element past the stand-off, and three eighths of the width away 1.3874, 1.2782, 1.2300: the stand-off chose
-    the number, so the plate keeps the whole model's answer (ADR-0108 amendment 5), main's own on each mesh: 1.0541, 0.8048, 0.5487, in
-    the element at an end of the stretch. That answer falls with the mesh, as amendment 4's first known limit says of every plate the
-    rule leaves whole; it is not said to."""
-    assert ends_of(tmp_path, **STRETCH, element_size=12.5) == [(25.0, 0.0), (75.0, 0.0)]
-    whole = []
-    for size in (12.5, 6.25, 3.125):
-        corners, data = solved_plate(tmp_path, **STRETCH, element_size=size)
-        s = data["summary"]
-        assert corners is None and s["held_corners"] is None and s["fpf_away"] == {} and data["mesh"]["away_elements"] is None
-        assert s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None
-        assert s["verdict"]["factor"] == min(f["factor"] for f in s["fpf"].values()) and not any(f["near_corner"] for f in s["fpf"].values())
-        assert min(math.dist(s["fpf"]["tsai_hill"]["xy"], end) for end in ([25.0, 0.0], [75.0, 0.0])) < size  # at an end of the stretch
-        whole.append(s["fpf"]["tsai_hill"]["factor"])
-    assert whole == pytest.approx([1.0541, 0.8048, 0.5487], abs=5e-5)  # main's answer on each mesh, by main's own code
-
-
-WIDE_PULL = {"region": "Edge-Top", "dof": 2, "total": 80000}
-SET_BY_THE_STAND_OFF = {  # each pulled in its plane, square to its clamped edge and through its middle: inside the founder's chosen reach
-    # case: (the plate, main's Tsai-Hill factor on this mesh, and the answer read a quarter and three eighths of the smaller side away)
-    "200 mm wide and 50 mm long, clamped along a long edge": ({"length": 50, "width": 200, "element_size": 6.25, "loads": [WIDE_PULL]}, 1.2224, (1.4885, 1.6016)),
-    "200 mm wide and 100 mm long, clamped along a long edge": ({"length": 100, "width": 200, "element_size": 6.25, "loads": [WIDE_PULL]}, 1.1865, (1.5950, 1.6514)),
-    "the strip clamped along its long side and pulled across": ({"supports": [{"region": "Edge-Left", "dofs": CLAMPED}],
-                                                                "loads": [{"region": "Edge-Right", "dof": 1, "total": 10000}]}, 12.7246, (15.0070, 15.9604)),
-    "the half of a pulled square, a symmetry plane on its left": ({"length": 200, "width": 100, "element_size": 12.5, "loads": [{**WIDE_PULL, "total": 40000}],
-                                                                  "supports": [BOTTOM, {"region": "Edge-Left", "dofs": X_SYMMETRY}]}, 1.3833, (1.6166, 1.6799)),
-}
-
-
-@pytest.mark.parametrize("case", SET_BY_THE_STAND_OFF)
-def test_a_pulled_plate_whose_answer_away_from_its_corners_moves_with_the_stand_off_is_read_over_the_whole_model(tmp_path, case):
-    """The second review's plates (ADR-0108 amendment 5). Each is pulled square to a clamped edge that ends at a free one, but its
-    answer away from the corners lies on the rim of whatever stand-off is chosen: the plate's own field rises toward the corner over a
-    distance the stand-off cuts into. Read a quarter and three eighths of the smaller side away, the answer differs by 3.5 to 7.6 %
-    here, where the strip and the square read the same to the last figure. The plate is read whole, as before the corner rule, so a
-    plate that fails on main (200 by 50 mm on 1.5625 mm elements, 0.8879) is not said to hold (1.49 read away)."""
-    changes, main, (near, far) = SET_BY_THE_STAND_OFF[case]
-    from anisotropy_fea.fields import field_data, held_corners, held_runs, pulled_square
-    deck, solution = plate_deck(tmp_path, **changes)
-    runs, ends = held_runs(deck, solution.mesh)
-    assert ends and pulled_square(deck, solution.mesh, runs, ends)  # loaded as the rule asks: only the stand-off's test keeps it away
-    data = field_data(deck, solution, "mm-MPa")
-    s = data["summary"]
-    assert held_corners(deck, solution) is None and s["held_corners"] is None and s["fpf_away"] == {} and data["mesh"]["away_elements"] is None
-    assert s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None and s["ply_extremes"]["basis"] == "whole"
-    assert s["verdict"]["factor"] == min(f["factor"] for f in s["fpf"].values()) and run_answer(s)["basis"] == "whole"
-    assert s["fpf"]["tsai_hill"]["factor"] == pytest.approx(main, abs=5e-5)  # main's answer on this mesh, by main's own code
-    words = " ".join(explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])["sentences"])
-    assert "in the whole model" in words and "held corner" not in words and "reported apart" not in words
-    # why: the answer read at the two stand-offs, as `held_corners` reads it
-    from anisotropy_fea.fields import CORNER_AGREEMENT, CORNER_CHECK, CORNER_STAND_OFF, corner_reading, failures_of, gauge_failures
-    from anisotropy_fea.recovery import element_ply_states
-    failures = failures_of(deck, solution, element_ply_states(solution))
-    read = [gauge_failures(deck, solution, failures, False, corner_reading(deck, solution, f))["tsai_hill"].factor for f in (CORNER_STAND_OFF, CORNER_CHECK)]
-    assert read == pytest.approx([near, far], abs=5e-5) and read[1] > (1 + CORNER_AGREEMENT) * read[0]
-
-
-@pytest.mark.parametrize("pull", ["along y", "along x"])
-def test_a_square_pulled_square_to_its_clamped_edge_reads_the_same_answer_a_quarter_and_three_eighths_of_its_side_from_the_corners(tmp_path, pull):
-    """The 200 mm square clamped along one edge and pulled square to it by 80 kN, along y and turned along x: its answer away from the
-    corners is inside the plate, 1.6799 on 12.5 mm elements either way, the same read a quarter and three eighths of the side away, so
-    it is read away from its two held corners (ADR-0108 amendment 5); the corner's own, 1.3833, is reported apart."""
-    changes = {**SQUARE, "loads": [WIDE_PULL]} if pull == "along y" else \
-        {**SQUARE, "supports": [{"region": "Edge-Left", "dofs": CLAMPED}], "loads": [{"region": "Edge-Right", "dof": 1, "total": 80000}]}
-    corners, data = solved_plate(tmp_path, **changes)
-    s = data["summary"]
-    assert s["verdict"]["basis"] == "away" and s["held_corners"]["corners"] == ([[0.0, 0.0], [200.0, 0.0]] if pull == "along y" else [[0.0, 0.0], [0.0, 200.0]])
-    assert s["fpf_away"]["tsai_hill"]["factor"] == pytest.approx(1.6799, abs=5e-5) and s["fpf"]["tsai_hill"]["factor"] == pytest.approx(1.3833, abs=5e-5)
-    assert min(math.dist(s["fpf_away"]["tsai_hill"]["xy"], c) for c in s["held_corners"]["corners"]) > s["held_corners"]["stand_off"] + 12.5  # not on the rim
-    assert corners["check"]["stand_off"] == pytest.approx(0.375 * 0.2) and s["verdict"]["outside_earlier"]["near_corner"]
-
-
-HOLED = {"length": 200, "width": 100, "element_size": 5, "hole_diameter": 20, "hole_circumferential": 32, "hole_radial": 6,
-         "loads": [{"region": "Edge-Top", "dof": 2, "total": 40000}]}
-
-
-def test_a_pulled_plate_with_a_hole_is_answered_at_the_hole_whether_or_not_its_corners_are_set_apart(tmp_path):
-    """A 100 by 200 mm plate with a 20 mm hole, clamped at one end and pulled at the other: its first failure is at the edge of the
-    hole, far from the two held corners, so the answer read away from them is the whole model's own and nothing is reported apart. The
-    hole is the plate's own stress concentration, with a finite value its ring of elements resolves, and it is never left out."""
-    corners, data = solved_plate(tmp_path, **HOLED)
-    s = data["summary"]
-    assert s["verdict"]["basis"] == "away" and s["held_corners"]["corners"] == [[0.0, 0.0], [100.0, 0.0]] and s["held_corners"]["stand_off"] == pytest.approx(25.0)
-    answer, whole = s["fpf_away"]["tsai_hill"], s["fpf"]["tsai_hill"]
-    assert answer["factor"] == whole["factor"] == pytest.approx(0.6239, abs=5e-5) and answer["element"] == whole["element"]
-    assert 10.0 < math.dist(answer["xy"], [50.0, 100.0]) < 11.0 and not whole["near_corner"]  # in the first ring of elements round the hole
-    assert s["verdict"]["outside_earlier"] is None
-    words = " ".join(explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])["sentences"])
-    assert "mesh is refined" not in words and "grip" not in words
-    # held round its hole and pulled, a plate has no held run on an edge: read whole
-    none, held = solved_plate(tmp_path, **{**HOLED, "supports": [{"region": "Hole", "dofs": CLAMPED}]})
-    assert none is None and held["summary"]["verdict"]["basis"] == "whole" and held["summary"]["held_corners"] is None
-
-
-def test_a_strip_on_rollers_stretched_by_a_moved_edge_has_no_held_corner_and_one_factor_on_every_mesh(tmp_path):
-    """A roller edge and an edge moved along the pull alone end at the free edges as a symmetry plane does: the stress there is finite,
-    so neither end is a held corner (the theory said it had no finite value there, and amendment 2 set these four ends apart). The
-    strip stretches evenly, and the whole model's Tsai-Hill factor is 3.8383 on 5 mm elements and on 2.5 mm."""
-    rollers = {"regions": [{"name": "Pin", "x0": 0, "x1": 0.1, "y0": 0, "y1": 0.1}], "loads": [],
-               "supports": [{"region": "Edge-Bottom", "dofs": [2]}, {"region": "Pin", "dofs": [1]}, {"region": "Edge-Top", "dofs": [2], "value": 0.5}]}
-    assert ends_of(tmp_path, **rollers) == []
-    for size in (5, 2.5):
-        corners, data = solved_plate(tmp_path, **rollers, element_size=size)
-        s = data["summary"]
-        assert corners is None and s["held_corners"] is None and s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None
-        assert s["fpf"]["tsai_hill"]["factor"] == pytest.approx(3.8383, abs=5e-5)
+    pairs = [(entry["touches_held"], clamped(entry["xy"])) for entry in marked(s)]
+    assert all(held == on_clamp for held, on_clamp in pairs) and (True, True) in pairs and (False, False) in pairs
+    assert not any(entry["at_held_corner"] for entry in marked(s))

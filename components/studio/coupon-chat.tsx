@@ -1391,7 +1391,6 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const margin = marginNote(asked, found, printed);
     const decides = decidesNote(asked); // "is it safe?": the verdict, and that the decision is the engineer's (ADR-0139)
     const reading = answer.basis === "gauge" ? from.summary.gauge_reading : null;
-    const corners = answer.basis === "away" ? from.summary.held_corners : null;
     const outside = answer.outside;
     const at = outside ? outsideWhere(outside, answer.basisWords) : null;
     const measure = criterionMeasure(answer, printed); // R of a linear answer; the failure index at the applied loading with nonlinear geometry
@@ -1404,6 +1403,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
             {lines.applied ? <p className="chat-note" data-testid="chat-failure-applied">{lines.applied}</p> : null}</>
           : <><h4 data-testid="chat-failure-ply">{lines.headline}</h4><p data-testid="chat-failure-loading"><strong>{lines.loading}</strong></p>
             {lines.applied ? <p className="chat-note" data-testid="chat-failure-applied">{lines.applied}</p> : null}</>}
+        {row.earliest && answer.held ? <p className="chat-note" data-testid="chat-failure-held">{answer.held}</p> : null}
         {margin ? <p className="chat-note" data-testid="chat-failure-margin">{margin}</p> : null}
         {decides ? <p className="chat-note" data-testid="chat-failure-decides">{decides}</p> : null}
         <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? " · preview, run the analysis to verify" : ""}</p>
@@ -1422,7 +1422,6 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           <p className="chat-note" data-testid="chat-failure-note">
             {measure.note}
             {reading ? ` Read at least ${printed(reading.stand_off)} ${L} from each tab line.` : ""}
-            {corners ? ` Read at least ${printed(corners.stand_off)} ${L} from each held corner.` : ""}
             {outside && at ? ` ${at.where} ${answer.followed && outside.index !== null ? `the ${outside.name} failure index is ${printed(outside.index)}` : `${outside.name} is reached at ${printed(outside.factor)} ×`}, in ${plyWords(outside)}${at.singular ? "; that value grows with a finer mesh, so it is not the answer" : ""}.` : ""}
           </p>
         </details>

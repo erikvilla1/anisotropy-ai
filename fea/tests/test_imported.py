@@ -206,7 +206,7 @@ def test_the_pages_fixture_is_the_packages_answer_today():
     assert kept["fields"]["mesh"]["quads"] == answer["fields"]["mesh"]["quads"] and set(kept["fields"]["summary"]) == set(answer["fields"]["summary"])
     assert set(kept["fields"]) == set(answer["fields"]) and set(kept["fields"]["mesh"]) == set(answer["fields"]["mesh"])
     for criterion, found in answer["fields"]["summary"]["fpf"].items():
-        assert set(kept["fields"]["summary"]["fpf"][criterion]) == set(found), criterion  # near_corner among them (ADR-0108 amendment 2)
+        assert set(kept["fields"]["summary"]["fpf"][criterion]) == set(found), criterion
     notes = lambda fields: (fields["nodal"]["averages_note"], fields["ranges_note"])  # noqa: E731
     assert notes(kept["fields"]) == notes(answer["fields"])
     assert elementless(kept["fields"]["summary"]["working"]) == elementless(answer["fields"]["summary"]["working"])

@@ -2670,166 +2670,6 @@
    ]
   },
   "gauge_elements": null,
-  "away_elements": [
-   1,
-   2,
-   4,
-   5,
-   6,
-   7,
-   8,
-   9,
-   10,
-   11,
-   12,
-   13,
-   14,
-   15,
-   16,
-   17,
-   18,
-   19,
-   20,
-   21,
-   22,
-   23,
-   24,
-   25,
-   26,
-   27,
-   28,
-   29,
-   30,
-   31,
-   32,
-   33,
-   34,
-   35,
-   36,
-   37,
-   38,
-   39,
-   40,
-   41,
-   42,
-   43,
-   44,
-   45,
-   46,
-   47,
-   48,
-   49,
-   50,
-   51,
-   52,
-   53,
-   54,
-   55,
-   56,
-   57,
-   58,
-   59,
-   60,
-   61,
-   62,
-   63,
-   64,
-   65,
-   66,
-   67,
-   68,
-   69,
-   70,
-   71,
-   72,
-   73,
-   74,
-   75,
-   76,
-   77,
-   78,
-   79,
-   80,
-   81,
-   82,
-   83,
-   84,
-   85,
-   86,
-   87,
-   88,
-   89,
-   90,
-   91,
-   92,
-   93,
-   94,
-   95,
-   96,
-   97,
-   98,
-   99,
-   100,
-   101,
-   102,
-   103,
-   104,
-   105,
-   106,
-   107,
-   108,
-   109,
-   110,
-   111,
-   112,
-   113,
-   114,
-   115,
-   116,
-   117,
-   118,
-   119,
-   120,
-   121,
-   122,
-   123,
-   124,
-   125,
-   126,
-   127,
-   128,
-   129,
-   130,
-   131,
-   132,
-   133,
-   134,
-   135,
-   136,
-   137,
-   138,
-   139,
-   140,
-   141,
-   142,
-   143,
-   144,
-   145,
-   146,
-   147,
-   148,
-   149,
-   150,
-   151,
-   152,
-   153,
-   154,
-   155,
-   156,
-   157,
-   158,
-   159
-  ],
   "held_elements": [],
   "node_count": 205,
   "element_count": 160,
@@ -62729,8 +62569,8 @@
     "place": "at a held edge",
     "touches_grip": false,
     "near_tab": false,
-    "near_corner": true,
     "touches_held": true,
+    "at_held_corner": true,
     "tied_plies": [
      4,
      5
@@ -62760,8 +62600,8 @@
     "place": "at a held edge",
     "touches_grip": false,
     "near_tab": false,
-    "near_corner": true,
     "touches_held": true,
+    "at_held_corner": true,
     "tied_plies": [
      4,
      5
@@ -62797,7 +62637,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S22": {
      "value": 25.994624181100907,
@@ -62809,7 +62650,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S12": {
      "value": -28.130160681599882,
@@ -62821,7 +62663,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": false
+     "touches_held": false,
+     "at_held_corner": false
     }
    },
    {
@@ -62837,7 +62680,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": false
+     "touches_held": false,
+     "at_held_corner": false
     },
     "S22": {
      "value": 7.394534885687155,
@@ -62849,7 +62693,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": false
     },
     "S12": {
      "value": -5.980567406945278,
@@ -62861,7 +62706,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     }
    },
    {
@@ -62877,7 +62723,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S22": {
      "value": 25.994624181101113,
@@ -62889,7 +62736,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S12": {
      "value": 28.130160681599882,
@@ -62901,7 +62749,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": false
+     "touches_held": false,
+     "at_held_corner": false
     }
    },
    {
@@ -62917,7 +62766,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": false
+     "touches_held": false,
+     "at_held_corner": false
     },
     "S22": {
      "value": 37.69877033089101,
@@ -62929,7 +62779,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S12": {
      "value": 5.980567406945282,
@@ -62941,7 +62792,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     }
    },
    {
@@ -62957,7 +62809,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": false
+     "touches_held": false,
+     "at_held_corner": false
     },
     "S22": {
      "value": 37.69877033089101,
@@ -62969,7 +62822,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S12": {
      "value": 5.980567406945282,
@@ -62981,7 +62835,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     }
    },
    {
@@ -62997,7 +62852,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S22": {
      "value": 25.994624181101113,
@@ -63009,7 +62865,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S12": {
      "value": 28.130160681599882,
@@ -63021,7 +62878,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": false
+     "touches_held": false,
+     "at_held_corner": false
     }
    },
    {
@@ -63037,7 +62895,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": false
+     "touches_held": false,
+     "at_held_corner": false
     },
     "S22": {
      "value": 7.394534885687155,
@@ -63049,7 +62908,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": false
     },
     "S12": {
      "value": -5.980567406945278,
@@ -63061,7 +62921,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     }
    },
    {
@@ -63077,7 +62938,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S22": {
      "value": 25.994624181100907,
@@ -63089,7 +62951,8 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": true
+     "touches_held": true,
+     "at_held_corner": true
     },
     "S12": {
      "value": -28.130160681599882,
@@ -63101,120 +62964,23 @@
      ],
      "face": null,
      "touches_grip": false,
-     "touches_held": false
+     "touches_held": false,
+     "at_held_corner": false
     }
    }
   ],
   "clt": null,
   "gauge_reading": null,
-  "held_corners": {
-   "stand_off": 6.25,
-   "fraction": 0.25,
-   "of": "width",
-   "corners": [
-    [
-     0.0,
-     0.0
-    ],
-    [
-     25.0,
-     0.0
-    ]
-   ],
-   "elements": 158,
-   "left_out": 2
-  },
   "gauge_centre": null,
   "earliest": "tsai_hill",
   "fpf_gauge": {},
   "earliest_gauge": null,
-  "fpf_away": {
-   "max_stress": {
-    "factor": 1.7208777098275534,
-    "index": 0.5810988161966538,
-    "element": 6,
-    "label": "Coupon-1.7",
-    "ply": 4,
-    "angle": 90.0,
-    "face": null,
-    "mode": "transverse tension",
-    "place": "in the coupon",
-    "touches_grip": false,
-    "near_tab": false,
-    "near_corner": false,
-    "tied_plies": [
-     4,
-     5
-    ],
-    "xy": [
-     15.625,
-     9.375000000000002
-    ],
-    "fails": false,
-    "at_failure": {
-     "applied": 17208.777098275536,
-     "unit": "N",
-     "reaction": -17208.77709827481,
-     "reaction_unit": "N",
-     "every_load": true
-    }
-   },
-   "tsai_hill": {
-    "factor": 1.6812317789125502,
-    "index": 0.5948019853912215,
-    "element": 10,
-    "label": "Coupon-1.11",
-    "ply": 4,
-    "angle": 90.0,
-    "face": null,
-    "mode": "interactive",
-    "place": "in the coupon",
-    "touches_grip": false,
-    "near_tab": false,
-    "near_corner": false,
-    "tied_plies": [
-     4,
-     5
-    ],
-    "xy": [
-     15.625,
-     15.625
-    ],
-    "fails": false,
-    "at_failure": {
-     "applied": 16812.3177891255,
-     "unit": "N",
-     "reaction": -16812.317789124794,
-     "reaction_unit": "N",
-     "every_load": true
-    }
-   }
-  },
-  "earliest_away": "tsai_hill",
   "verdict": {
-   "basis": "away",
+   "basis": "whole",
    "earliest": "tsai_hill",
-   "factor": 1.6812317789125502,
+   "factor": 1.6780714331603626,
    "fails": false,
-   "outside_earlier": {
-    "criterion": "tsai_hill",
-    "factor": 1.6780714331603626,
-    "fails": false,
-    "element": 0,
-    "label": "Coupon-1.1",
-    "ply": 4,
-    "angle": 90.0,
-    "face": null,
-    "mode": "interactive",
-    "place": "at a held edge",
-    "touches_grip": false,
-    "near_tab": false,
-    "near_corner": true,
-    "xy": [
-     3.125,
-     3.125
-    ]
-   }
+   "outside_earlier": null
   },
   "ply_extremes": {
    "plies": [
@@ -63223,11 +62989,11 @@
      "angle": 45.0,
      "S11": {
       "tension": {
-       "value": 333.58502656193156,
-       "element": 2,
-       "label": "Coupon-1.3",
+       "value": 410.6276146908059,
+       "element": 3,
+       "label": "Coupon-1.4",
        "xy": [
-        15.625,
+        21.875,
         3.125
        ],
        "face": null
@@ -63236,11 +63002,11 @@
      },
      "S22": {
       "tension": {
-       "value": 22.684894897764668,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": 25.994624181100907,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63261,11 +63027,11 @@
      },
      "mises": {
       "largest": {
-       "value": 326.1399103769031,
-       "element": 2,
-       "label": "Coupon-1.3",
+       "value": 403.9748104682948,
+       "element": 3,
+       "label": "Coupon-1.4",
        "xy": [
-        15.625,
+        21.875,
         3.125
        ],
        "face": null
@@ -63312,11 +63078,11 @@
      },
      "S12": {
       "largest": {
-       "value": -2.079494013696413,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": -5.980567406945278,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63340,11 +63106,11 @@
      "angle": -45.0,
      "S11": {
       "tension": {
-       "value": 333.5850265619317,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": 410.6276146908026,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63353,11 +63119,11 @@
      },
      "S22": {
       "tension": {
-       "value": 22.684894897764696,
-       "element": 2,
-       "label": "Coupon-1.3",
+       "value": 25.994624181101113,
+       "element": 3,
+       "label": "Coupon-1.4",
        "xy": [
-        15.625,
+        21.875,
         3.125
        ],
        "face": null
@@ -63378,11 +63144,11 @@
      },
      "mises": {
       "largest": {
-       "value": 326.1399103769034,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": 403.9748104682915,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63407,12 +63173,12 @@
      },
      "S22": {
       "tension": {
-       "value": 37.22071294445355,
-       "element": 6,
-       "label": "Coupon-1.7",
+       "value": 37.69877033089101,
+       "element": 3,
+       "label": "Coupon-1.4",
        "xy": [
-        15.625,
-        9.375000000000002
+        21.875,
+        3.125
        ],
        "face": null
       },
@@ -63420,11 +63186,11 @@
      },
      "S12": {
       "largest": {
-       "value": 2.079494013696416,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": 5.980567406945282,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63461,12 +63227,12 @@
      },
      "S22": {
       "tension": {
-       "value": 37.22071294445355,
-       "element": 6,
-       "label": "Coupon-1.7",
+       "value": 37.69877033089101,
+       "element": 3,
+       "label": "Coupon-1.4",
        "xy": [
-        15.625,
-        9.375000000000002
+        21.875,
+        3.125
        ],
        "face": null
       },
@@ -63474,11 +63240,11 @@
      },
      "S12": {
       "largest": {
-       "value": 2.079494013696416,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": 5.980567406945282,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63502,11 +63268,11 @@
      "angle": -45.0,
      "S11": {
       "tension": {
-       "value": 333.5850265619317,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": 410.6276146908026,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63515,11 +63281,11 @@
      },
      "S22": {
       "tension": {
-       "value": 22.684894897764696,
-       "element": 2,
-       "label": "Coupon-1.3",
+       "value": 25.994624181101113,
+       "element": 3,
+       "label": "Coupon-1.4",
        "xy": [
-        15.625,
+        21.875,
         3.125
        ],
        "face": null
@@ -63540,11 +63306,11 @@
      },
      "mises": {
       "largest": {
-       "value": 326.1399103769034,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": 403.9748104682915,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63591,11 +63357,11 @@
      },
      "S12": {
       "largest": {
-       "value": -2.079494013696413,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": -5.980567406945278,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63619,11 +63385,11 @@
      "angle": 45.0,
      "S11": {
       "tension": {
-       "value": 333.58502656193156,
-       "element": 2,
-       "label": "Coupon-1.3",
+       "value": 410.6276146908059,
+       "element": 3,
+       "label": "Coupon-1.4",
        "xy": [
-        15.625,
+        21.875,
         3.125
        ],
        "face": null
@@ -63632,11 +63398,11 @@
      },
      "S22": {
       "tension": {
-       "value": 22.684894897764668,
-       "element": 1,
-       "label": "Coupon-1.2",
+       "value": 25.994624181100907,
+       "element": 0,
+       "label": "Coupon-1.1",
        "xy": [
-        9.375,
+        3.125,
         3.125
        ],
        "face": null
@@ -63657,11 +63423,11 @@
      },
      "mises": {
       "largest": {
-       "value": 326.1399103769031,
-       "element": 2,
-       "label": "Coupon-1.3",
+       "value": 403.9748104682948,
+       "element": 3,
+       "label": "Coupon-1.4",
        "xy": [
-        15.625,
+        21.875,
         3.125
        ],
        "face": null
@@ -63698,12 +63464,12 @@
     },
     "S22": {
      "tension": {
-      "value": 37.22071294445355,
-      "element": 6,
-      "label": "Coupon-1.7",
+      "value": 37.69877033089101,
+      "element": 3,
+      "label": "Coupon-1.4",
       "xy": [
-       15.625,
-       9.375000000000002
+       21.875,
+       3.125
       ],
       "ply": 4,
       "angle": 90.0,
@@ -63751,10 +63517,10 @@
      }
     }
    },
-   "basis": "away"
+   "basis": "whole"
   },
   "working": {
-   "basis": "away",
+   "basis": "whole",
    "digits": {
     "given": 6,
     "result": 4
@@ -63763,32 +63529,32 @@
     "max_stress": {
      "ply": 4,
      "angle": 90.0,
-     "element": "7",
+     "element": "1",
      "face": null,
-     "where": "ply 4 (90°), element 7",
-     "factor": 1.721,
+     "where": "ply 4 (90°), element 1",
+     "factor": 1.699,
      "steps": [
       {
        "id": "strain",
        "title": "The ply's strain in its fibre axes",
        "source": "Finite element theory, 6. Ply stresses in material axes",
-       "text": "The solve's strain at ply 4 (90°), element 7, turned into the ply's fibre axes. The probe table shows the same three values.",
+       "text": "The solve's strain at ply 4 (90°), element 1, turned into the ply's fibre axes. The probe table shows the same three values.",
        "given": [
         {
          "symbol": "\\varepsilon_1",
-         "value": -0.0011633,
+         "value": -0.00067623,
          "unit": "-",
          "what": "strain along the fibres"
         },
         {
          "symbol": "\\varepsilon_2",
-         "value": 0.0044973,
+         "value": 0.00439642,
          "unit": "-",
          "what": "strain across the fibres"
         },
         {
          "symbol": "\\gamma_{12}",
-         "value": -0.00014987,
+         "value": 0.0012756,
          "unit": "-",
          "what": "engineering shear strain"
         }
@@ -63829,28 +63595,28 @@
        "equations": [
         {
          "formula": "\\sigma_1 = Q_{11}\\,\\varepsilon_1 + Q_{12}\\,\\varepsilon_2",
-         "substituted": "\\sigma_1 = 162996 \\times (-0.0011633) + 2848.09 \\times 0.0044973 = -176.8",
+         "substituted": "\\sigma_1 = 162996 \\times (-0.00067623) + 2848.09 \\times 0.00439642 = -97.7",
          "result": {
           "symbol": "\\sigma_1",
-          "value": -176.8,
+          "value": -97.7,
           "unit": "MPa"
          }
         },
         {
          "formula": "\\sigma_2 = Q_{12}\\,\\varepsilon_1 + Q_{22}\\,\\varepsilon_2",
-         "substituted": "\\sigma_2 = 2848.09 \\times (-0.0011633) + 9012.95 \\times 0.0044973 = 37.22",
+         "substituted": "\\sigma_2 = 2848.09 \\times (-0.00067623) + 9012.95 \\times 0.00439642 = 37.7",
          "result": {
           "symbol": "\\sigma_2",
-          "value": 37.22,
+          "value": 37.7,
           "unit": "MPa"
          }
         },
         {
          "formula": "\\tau_{12} = G_{12}\\,\\gamma_{12}",
-         "substituted": "\\tau_{12} = 4688.43 \\times (-0.00014987) = -0.7027",
+         "substituted": "\\tau_{12} = 4688.43 \\times 0.0012756 = 5.981",
          "result": {
           "symbol": "\\tau_{12}",
-          "value": -0.7027,
+          "value": 5.981,
           "unit": "MPa"
          }
         }
@@ -63884,46 +63650,46 @@
        "equations": [
         {
          "formula": "R_1 = \\frac{F_{1c}}{-\\sigma_1}",
-         "substituted": "R_1 = \\frac{1731.48}{176.805} = 9.793",
+         "substituted": "R_1 = \\frac{1731.48}{97.7013} = 17.72",
          "result": {
           "symbol": "R_1",
-          "value": 9.793,
+          "value": 17.72,
           "unit": "-"
          }
         },
         {
          "formula": "R_2 = \\frac{F_{2t}}{\\sigma_2}",
-         "substituted": "R_2 = \\frac{64.0523}{37.2207} = 1.721",
+         "substituted": "R_2 = \\frac{64.0523}{37.6988} = 1.699",
          "result": {
           "symbol": "R_2",
-          "value": 1.721,
+          "value": 1.699,
           "unit": "-"
          }
         },
         {
          "formula": "R_6 = \\frac{F_6}{|\\tau_{12}|}",
-         "substituted": "R_6 = \\frac{91.1487}{0.702655} = 129.7",
+         "substituted": "R_6 = \\frac{91.1487}{5.98057} = 15.24",
          "result": {
           "symbol": "R_6",
-          "value": 129.7,
+          "value": 15.24,
           "unit": "-"
          }
         },
         {
          "formula": "R = \\min(R_1, R_2, R_6)",
-         "substituted": "R = 1.721",
+         "substituted": "R = 1.699",
          "result": {
           "symbol": "R",
-          "value": 1.721,
+          "value": 1.699,
           "unit": "-"
          }
         },
         {
          "formula": "\\frac{1}{R}",
-         "substituted": "\\frac{1}{R} = \\frac{1}{1.72088} = 0.5811",
+         "substituted": "\\frac{1}{R} = \\frac{1}{1.69906} = 0.5886",
          "result": {
           "symbol": "1/R",
-          "value": 0.5811,
+          "value": 0.5886,
           "unit": "-"
          }
         }
@@ -63937,7 +63703,7 @@
        "given": [
         {
          "symbol": "R",
-         "value": 1.72088,
+         "value": 1.69906,
          "unit": "-",
          "what": "the factor at first-ply failure"
         },
@@ -63951,10 +63717,10 @@
        "equations": [
         {
          "formula": "F_{\\mathrm{FPF}} = R\\,F",
-         "substituted": "F_{\\mathrm{FPF}} = 1.72088 \\times 10000 = 17210",
+         "substituted": "F_{\\mathrm{FPF}} = 1.69906 \\times 10000 = 16990",
          "result": {
           "symbol": "F_{\\mathrm{FPF}}",
-          "value": 17210.0,
+          "value": 16990.0,
           "unit": "N"
          }
         }
@@ -63965,32 +63731,32 @@
     "tsai_hill": {
      "ply": 4,
      "angle": 90.0,
-     "element": "11",
+     "element": "1",
      "face": null,
-     "where": "ply 4 (90°), element 11",
-     "factor": 1.681,
+     "where": "ply 4 (90°), element 1",
+     "factor": 1.678,
      "steps": [
       {
        "id": "strain",
        "title": "The ply's strain in its fibre axes",
        "source": "Finite element theory, 6. Ply stresses in material axes",
-       "text": "The solve's strain at ply 4 (90°), element 11, turned into the ply's fibre axes. The probe table shows the same three values.",
+       "text": "The solve's strain at ply 4 (90°), element 1, turned into the ply's fibre axes. The probe table shows the same three values.",
        "given": [
         {
          "symbol": "\\varepsilon_1",
-         "value": -0.00143464,
+         "value": -0.00067623,
          "unit": "-",
          "what": "strain along the fibres"
         },
         {
          "symbol": "\\varepsilon_2",
-         "value": 0.00456527,
+         "value": 0.00439642,
          "unit": "-",
          "what": "strain across the fibres"
         },
         {
          "symbol": "\\gamma_{12}",
-         "value": 7.78762e-05,
+         "value": 0.0012756,
          "unit": "-",
          "what": "engineering shear strain"
         }
@@ -64031,28 +63797,28 @@
        "equations": [
         {
          "formula": "\\sigma_1 = Q_{11}\\,\\varepsilon_1 + Q_{12}\\,\\varepsilon_2",
-         "substituted": "\\sigma_1 = 162996 \\times (-0.00143464) + 2848.09 \\times 0.00456527 = -220.8",
+         "substituted": "\\sigma_1 = 162996 \\times (-0.00067623) + 2848.09 \\times 0.00439642 = -97.7",
          "result": {
           "symbol": "\\sigma_1",
-          "value": -220.8,
+          "value": -97.7,
           "unit": "MPa"
          }
         },
         {
          "formula": "\\sigma_2 = Q_{12}\\,\\varepsilon_1 + Q_{22}\\,\\varepsilon_2",
-         "substituted": "\\sigma_2 = 2848.09 \\times (-0.00143464) + 9012.95 \\times 0.00456527 = 37.06",
+         "substituted": "\\sigma_2 = 2848.09 \\times (-0.00067623) + 9012.95 \\times 0.00439642 = 37.7",
          "result": {
           "symbol": "\\sigma_2",
-          "value": 37.06,
+          "value": 37.7,
           "unit": "MPa"
          }
         },
         {
          "formula": "\\tau_{12} = G_{12}\\,\\gamma_{12}",
-         "substituted": "\\tau_{12} = 4688.43 \\times 7.78762 \\times 10^{-5} = 0.3651",
+         "substituted": "\\tau_{12} = 4688.43 \\times 0.0012756 = 5.981",
          "result": {
           "symbol": "\\tau_{12}",
-          "value": 0.3651,
+          "value": 5.981,
           "unit": "MPa"
          }
         }
@@ -64086,33 +63852,33 @@
        "equations": [
         {
          "formula": "\\mathrm{FI} = \\left(\\frac{\\sigma_1}{X}\\right)^2 - \\frac{\\sigma_1\\,\\sigma_2}{X^2} + \\left(\\frac{\\sigma_2}{Y}\\right)^2 + \\left(\\frac{\\tau_{12}}{F_6}\\right)^2",
-         "substituted": "\\mathrm{FI} = \\left(\\frac{-220.837}{1731.48}\\right)^2 - \\frac{(-220.837) \\times 37.0606}{1731.48^2} + \\left(\\frac{37.0606}{64.0523}\\right)^2 + \\left(\\frac{0.365118}{91.1487}\\right)^2",
+         "substituted": "\\mathrm{FI} = \\left(\\frac{-97.7013}{1731.48}\\right)^2 - \\frac{(-97.7013) \\times 37.6988}{1731.48^2} + \\left(\\frac{37.6988}{64.0523}\\right)^2 + \\left(\\frac{5.98057}{91.1487}\\right)^2",
          "result": null
         },
         {
          "formula": null,
-         "substituted": "\\mathrm{FI} = 0.01627 + 0.00273 + 0.3348 + 1.605 \\times 10^{-5} = 0.3538",
+         "substituted": "\\mathrm{FI} = 0.003184 + 0.001229 + 0.3464 + 0.004305 = 0.3551",
          "result": {
           "symbol": "\\mathrm{FI}",
-          "value": 0.3538,
+          "value": 0.3551,
           "unit": "-"
          }
         },
         {
          "formula": "R = \\frac{1}{\\sqrt{\\mathrm{FI}}}",
-         "substituted": "R = \\frac{1}{\\sqrt{0.353789}} = 1.681",
+         "substituted": "R = \\frac{1}{\\sqrt{0.355123}} = 1.678",
          "result": {
           "symbol": "R",
-          "value": 1.681,
+          "value": 1.678,
           "unit": "-"
          }
         },
         {
          "formula": "\\frac{1}{R} = \\sqrt{\\mathrm{FI}}",
-         "substituted": "\\frac{1}{R} = \\sqrt{0.353789} = 0.5948",
+         "substituted": "\\frac{1}{R} = \\sqrt{0.355123} = 0.5959",
          "result": {
           "symbol": "1/R",
-          "value": 0.5948,
+          "value": 0.5959,
           "unit": "-"
          }
         }
@@ -64127,7 +63893,7 @@
        "given": [
         {
          "symbol": "R",
-         "value": 1.68123,
+         "value": 1.67807,
          "unit": "-",
          "what": "the factor at first-ply failure"
         },
@@ -64141,10 +63907,10 @@
        "equations": [
         {
          "formula": "F_{\\mathrm{FPF}} = R\\,F",
-         "substituted": "F_{\\mathrm{FPF}} = 1.68123 \\times 10000 = 16810",
+         "substituted": "F_{\\mathrm{FPF}} = 1.67807 \\times 10000 = 16780",
          "result": {
           "symbol": "F_{\\mathrm{FPF}}",
-          "value": 16810.0,
+          "value": 16780.0,
           "unit": "N"
          }
         }

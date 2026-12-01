@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, PROBE_COLUMNS, probeCsv, probeTable, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
-import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, HELD_EDGE, modeWords, outsideWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
+import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
@@ -111,7 +111,7 @@ export function SummaryPanel({ fields, onShow }: { fields: Fields; onShow: (elem
       )}
       <p className="studio-muted">{s.followed ? "R is one over the failure index at the applied load; with nonlinear geometry it is no multiple of the load." : "R is the load factor at first-ply failure; R below 1 fails at the applied load."}
         {s.earliest && s.fpf[s.earliest]?.touches_grip ? " The critical element is at a grip's clamped edge, where stress does not converge."
-          : s.earliest && s.fpf[s.earliest]?.touches_held ? ` ${HELD_EDGE}` : ""}</p>
+          : s.earliest && heldOf(s.fpf[s.earliest]) ? ` ${heldOf(s.fpf[s.earliest])}` : ""}</p>
       {s.fpf_gauge && Object.keys(s.fpf_gauge).length ? (
         <>
           <h4>Gauge section</h4>
@@ -407,7 +407,6 @@ export function AnswerCard({ fields, onShow }: { fields: Fields; onShow: (elemen
     ? `at about ${percentOf(r.fraction)} of the applied loading, between the load levels at ${percentOf(r.between[0])} and ${percentOf(r.between[1])}` : null;
   const extremes = fields.summary.ply_extremes;
   const reading = fields.summary.gauge_reading;
-  const corners = fields.summary.held_corners;
   const outside = a.outside ? outsideWhere(a.outside, a.basisWords) : null;
   return (
     <div className="studio-panel studio-answer" data-testid="answer" data-basis={a.basis} data-fails={e.fails}>
@@ -440,15 +439,10 @@ export function AnswerCard({ fields, onShow }: { fields: Fields; onShow: (elemen
       <p className="studio-muted" data-testid="answer-rule">{a.followed
         ? "Nonlinear geometry: the answer does not scale with the load, so the failure index is read at the applied loading (1 or more fails), and a load at failure is given only for a ply that reaches its limit on the way."
         : "R is the load factor at first-ply failure; R ≤ 1 fails at the applied loading."} First-ply failure is the onset of damage, not ultimate strength.</p>
-      {a.heldEdge ? <p className="studio-muted" data-testid="answer-held-edge">{HELD_EDGE}</p> : null}
+      {a.held ? <p className="studio-muted" data-testid="answer-held-edge">{a.held}</p> : null}
       {a.basis === "gauge" && reading ? (
         <p className="studio-muted" data-testid="answer-gauge-reading">
           The gauge section is read at least {printed(reading.stand_off)} {L} from each tab line, a quarter of the {reading.of}, the same distance on every mesh.
-        </p>
-      ) : null}
-      {a.basis === "away" && corners ? (
-        <p className="studio-muted" data-testid="answer-corner-reading">
-          The plate is read at least {printed(corners.stand_off)} {L} from each held corner, where a held edge meets a free one, a quarter of its {corners.of}, the same distance on every mesh.
         </p>
       ) : null}
       {a.outside && outside ? (

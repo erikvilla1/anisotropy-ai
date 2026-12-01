@@ -13,9 +13,7 @@ Lagrangian strain at every integration point. From those strains, and nothing el
 The result is written as the fields file the page reads for any solve (`fields.field_data`), with what only a followed solve has under
 `summary["followed"]`: the load against the largest displacement, level by level, beside the straight line our linear kernel gives; the
 failure index at each level; and, for a criterion a ply reaches before the full load, the share of the load at which it is reached.
-Every level is read where the answer is: over the gauge section of a plate that has one (ADR-0108), over the whole model otherwise,
-whatever its corners. The rule that reads a linear plate away from its held corners (`fields.held_corners`) is for a plate pulled in
-its plane and is not applied here (ADR-0108 amendment 4, which takes back amendment 3).
+Every level is read where the answer is: over the gauge section of a plate that has one (ADR-0108), over the whole model otherwise.
 
 A followed answer does not scale. The factor R of a ply is still one over its failure index at the loads applied, but R times the loads
 is no longer where the ply fails, so no loading at first-ply failure is written unless the solve itself passed it.
@@ -422,9 +420,7 @@ def followed_fields(followed: Followed) -> dict[str, Any]:
     set right for an answer that does not scale, and `summary["followed"]`: the levels, the load against the largest displacement beside
     the linear answer of our kernel on the same model, and the failure index at each level. Every level is read where the answer is:
     over the gauge section when the plate has one (ADR-0108), over the whole model otherwise, so the last level's index is the answer's
-    own, and a table's loading at failure is placed on its own levels (`fpf` on the whole model's, `fpf_gauge` on the gauge section's).
-    The corner rule of a linear plate is switched off (`corner_rule=False`, ADR-0108 amendment 4), so `fpf_away` is empty and the basis
-    is never "away"."""
+    own, and a table's loading at failure is placed on its own levels (`fpf` on the whole model's, `fpf_gauge` on the gauge section's)."""
     frame, spec, units = followed.frame, followed.frame.spec, followed.frame.units
     last = shell_solution(frame, followed.levels[-1])
     f12 = deck_f12_star(frame.deck)
@@ -439,7 +435,7 @@ def followed_fields(followed: Followed) -> dict[str, Any]:
     coupon = {"designation": spec.coupon.designation if spec.coupon else None, "title": spec.title, "kind": spec.kind, "test": TEST_CODES[spec.kind][1],
               "layup": layup_text(spec)}
     data = field_data(frame.deck, last, units, criteria=tuple(criteria), quality=element_quality(frame.model.mesh.xy, frame.model.mesh.corners),
-                      coupon=coupon, corner_rule=False)
+                      coupon=coupon)
     summary = data["summary"]
     lab = UNIT_LABEL[units]
     fractions = [level.fraction for level in followed.levels]
@@ -475,7 +471,7 @@ def followed_fields(followed: Followed) -> dict[str, Any]:
             index[criterion] = whole[criterion]
         elif criterion in summary["fpf_gauge"]:
             index[criterion] = inside
-    for table, levels in ((summary["fpf"], whole), (summary["fpf_gauge"], index), (summary["fpf_away"], {})):  # `fpf_away` is empty here
+    for table, levels in ((summary["fpf"], whole), (summary["fpf_gauge"], index)):
         for criterion, entry in table.items():  # no entry may keep a linear load: the answer of a followed plate does not scale
             found = crossing(fractions, levels[criterion]) if criterion in levels else None
             entry["at_failure"] = None
