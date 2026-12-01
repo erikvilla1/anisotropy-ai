@@ -14,6 +14,13 @@ export const STEP_STALE = "The model changed since the file was read, so nothing
 export const STEP_MOVED = "Another project was opened before the sizes were applied, so nothing was changed. Open the plate the file was read for, and read the file again.";
 export const STEP_MOVED_APPLIED = "The sizes were applied to the plate the file was read for. Another project is open now, and nothing was changed in it.";
 export const STEP_NOT_READ = "This file could not be read into the plate.";
+/** Said after Apply when rows were edited while it ran (`rowsAfterApply`): those rows keep what was typed, laid over the file's sizes. */
+export function stepKeptWords(kept: string[], form: StudioForm): string {
+  const units = unitsOf(form);
+  const names = kept.map((key) => (fieldByKey[key] ? labelFor(fieldByKey[key], units) : key));
+  const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] ?? "";
+  return `${listed} ${names.length > 1 ? "were" : "was"} edited while the sizes were applied, and ${names.length > 1 ? "keep" : "keeps"} what you typed.`;
+}
 /** The rows a file sets, in the order the Geometry step shows them. The thickness is never one: a plate's thickness is its layup's. */
 export const STEP_ROWS = ["length", "width", "hole_diameter"] as const;
 

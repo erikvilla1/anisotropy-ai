@@ -5,9 +5,9 @@ import { Check, FileUp, X } from "lucide-react";
 import { setupKey } from "@/lib/model-versions";
 import { readProjects, writeProjects } from "@/lib/project-store";
 import { readStepFile, StudioError, type StepRead } from "@/lib/studio-api";
-import { applyStepRead } from "@/lib/step-apply";
-import { isStepName, NOT_A_STEP_NAME, STEP_ACCEPT, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_STALE, STEP_WHY, stepAnnounced, stepHolds, stepNotes,
-  stepRefusal, stepRows, stepThen, stepThickness } from "@/lib/step-file";
+import { applyStepRead, rowsAfterApply } from "@/lib/step-apply";
+import { isStepName, NOT_A_STEP_NAME, STEP_ACCEPT, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_STALE, STEP_WHY, stepAnnounced, stepHolds, stepKeptWords,
+  stepNotes, stepRefusal, stepRows, stepThen, stepThickness } from "@/lib/step-file";
 import { browserStorage, useProject } from "@/components/studio/project-context";
 
 /** A flat panel read from a CAD file (STEP) into the plate's size rows (ADR-0147), with the rows it sets in the Geometry step. The file
@@ -28,6 +28,8 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
   // what the page shows now, for a request that answers later: the open project and its setup as of the last draw
   const open = useRef({ project: project.id, key });
   open.current = { project: project.id, key };
+  const latest = useRef({ form, plate }); // the rows and lists as of the last draw: an edit made while Apply runs is kept over its answer
+  latest.current = { form, plate };
   const underWay = useRef(false); // Apply is one at a time, whatever the button's state says between two draws
   // a preview is of the plate the file was read for: after any other change to the setup, or with another project open, it is put
   // away, never applied
@@ -56,20 +58,26 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
     if (underWay.current || !shown || shown.read.state !== "read" || stale || !shown.read.changes.length) return;
     const { name, read } = shown;
     const made = { project: project.id, key: shown.key };
+    const before = { form, plate }; // the setup Apply starts from, and sends
     const now = () => (open.current.project !== made.project ? "other" : open.current.key !== made.key ? "edited" : "same");
-    const done = () => { setShown(null); setNote({ tone: "done", words: `Applied from ${name}: ${read.done.join("; ")}.` }); onApplied(); };
+    const done = (kept: string) => {
+      setShown(null); setNote({ tone: "done", words: `Applied from ${name}: ${read.done.join("; ")}.${kept ? ` ${kept}` : ""}` }); onApplied();
+    };
     underWay.current = true;
     setApplying(true);
     try {
       const out = await applyStepRead(apiBaseUrl, project, read, now);
       if (out.state === "applied") {
+        // the service's rows, with any row edited while the change was being made kept as typed, and said so: never put back silently
+        const { kept } = rowsAfterApply(out.project.form, before.form, latest.current.form);
         versions.attribute("you", STEP_WHY);
-        setForm(out.project.form); setPlate(out.project.plate);
-        done();
+        setForm((rows) => rowsAfterApply(out.project.form, before.form, rows).rows);
+        if (latest.current.plate === before.plate) setPlate(out.project.plate); // lists changed meanwhile stay as they are: the file sets rows only
+        done(kept.length ? stepKeptWords(kept, latest.current.form) : "");
       } else if (out.state === "local") {
         versions.attribute("you", STEP_WHY);
         setForm((rows) => ({ ...rows, ...out.rows }));
-        done();
+        done("");
       } else if (out.state === "stale") {
         setShown(null); setNote({ tone: "problem", words: STEP_STALE });
       } else if (out.state === "moved") {

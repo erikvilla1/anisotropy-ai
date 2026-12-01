@@ -835,3 +835,66 @@ test("a CAD file's sizes are applied to a kept project on the server, as a versi
   await expect(length).toHaveValue("270");
   expect(browserErrors).toEqual([]);
 });
+
+test("a row typed while a CAD file's sizes are being applied keeps what was typed, and the page says so: the service's answer never puts it back silently (ADR-0147, second review)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const store: Record<string, Record<string, unknown>> = {};
+  await quietApi(page, store);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let applying = false;
+  await page.route(API, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+    if (path === "/v1/coupon-jobs/live" || path === "/v1/wake") return;
+    if (path === "/v1/imported-shapes") {
+      const form = (request.postDataJSON() as { content: { form: Record<string, string> } }).content.form;
+      return json({ run_id: null, state: "read", problem: null, check: null, units: "mm-MPa", unit: "mm",
+        found: { length: "300", width: "150", thickness: "2.5", hole_diameter: null }, file_unit: "millimetres", length_from: "axes", layup: null, then: null,
+        changes: [{ action: "row", key: "length", value: "300" }], done: [`Length (mm): ${form.length} → 300`], digest: "d".repeat(64), content: null, seconds: 0.8 });
+    }
+    const changes = /^\/v1\/projects\/([^/]+)\/setup-changes$/.exec(path);
+    if (!changes) return route.fallback();
+    const body = request.postDataJSON() as { apply?: boolean };
+    const project = store[changes[1]] as { content: { form: Record<string, string>; plate: unknown } };
+    const answer = { ok: true, done: [`Length (mm): ${project.content.form.length} → 300`], refused: [], digest: "p".repeat(64), setup: {}, content: project.content };
+    if (!body.apply) return json(answer);
+    // the service makes the change on the setup it holds when the request comes, and its answer is held until the engineer has typed
+    const content = { ...project.content, form: { ...project.content.form, length: "300" } };
+    const record = { ...store[changes[1]], content };
+    store[changes[1]] = record;
+    applying = true;
+    await held;
+    return json({ ...answer, content, project: record, version: { n: 2, at: new Date().toISOString(), by: "you", why: "Read from a CAD file",
+      changes: answer.done, form: content.form, plate: content.plate, run: null } });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByTestId("panel-test").locator("summary").click();
+  await page.getByTestId("tension-screen").getByRole("radio", { name: "Plate", exact: true }).check();
+  const geometry = page.getByTestId("panel-geometry");
+  await geometry.evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  const length = page.locator("#studio-length"), width = page.locator("#studio-width");
+  await length.fill("250");
+  await width.fill("150");
+  const control = geometry.getByTestId("step-file");
+  await control.getByTestId("step-file-input").setInputFiles({ name: "panel.step", mimeType: "application/octet-stream", buffer: Buffer.from("ISO-10303-21;") });
+  const preview = control.getByTestId("step-preview");
+  await expect(preview.locator("tr[data-key=length] td")).toHaveText(["250", "300"], { timeout: 15_000 });
+  await preview.getByTestId("step-apply").click();
+  await expect.poll(() => applying, { timeout: 15_000 }).toBe(true);
+  // typed while the service is making the change: a row the file does not set
+  await width.fill("140");
+  await expect(width).toHaveValue("140");
+  release();
+  await expect(control.getByTestId("step-done")).toBeVisible({ timeout: 15_000 });
+  await expect(length).toHaveValue("300");
+  await expect(width).toHaveValue("140"); // before the second review's fix the service's 150 was put back, and nothing said so
+  await expect(control.getByTestId("step-done")).toHaveText(
+    "Applied from panel.step: Length (mm): 250 → 300. Width (mm) was edited while the sizes were applied, and keeps what you typed.");
+  await page.waitForTimeout(1_000);
+  await expect(width).toHaveValue("140");
+  expect(browserErrors).toEqual([]);
+});

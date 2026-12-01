@@ -4,9 +4,9 @@ import { newProject } from "../lib/project-store";
 import { applyProjectChanges, base64Of, MAX_STEP_BYTES, previewProjectChanges, readStepFile, readStepRead, RECORDS_HEADER, StudioError, type StepRead } from "../lib/studio-api";
 import { bannedIn } from "../lib/studio-copy";
 import { blankForm, PLATE_TEST } from "../lib/studio-form";
-import { applyStepRead } from "../lib/step-apply";
+import { applyStepRead, rowsAfterApply } from "../lib/step-apply";
 import { changedRows, isStepName, NOT_A_STEP_NAME, sameLines, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_NOT_READ, STEP_ROWS, STEP_STALE, STEP_WHY,
-  stepAnnounced, stepControlShown, stepHolds, stepNotes, stepRefusal, stepRows, stepThen, stepThickness } from "../lib/step-file";
+  stepAnnounced, stepControlShown, stepHolds, stepKeptWords, stepNotes, stepRefusal, stepRows, stepThen, stepThickness } from "../lib/step-file";
 
 /** The service's answer for a panel of 300 by 150 by 2.5 mm with a 6.35 mm hole, read into a plate of 250 by 150 mm (ADR-0147). */
 const answer = (changes: Record<string, unknown> = {}) => ({
@@ -242,7 +242,7 @@ test("another project opened between Apply's requests gets nothing of this one, 
   assert.equal(late.calls.length, 3);
 });
 
-test("a row edited between Apply's requests applies nothing, and an edit while the change is being made takes the service's answer", async () => {
+test("a row edited between Apply's requests applies nothing, and a row edited while the change is being made keeps what was typed over the service's answer", async () => {
   const read = readStepRead(answer());
   for (const [nth, requests] of [[1, 0], [2, 1], [3, 2]] as const) {
     const { out, calls } = await played(SERVED, () => applyStepRead("http://api.test", project(), read, from(nth, "edited")));
@@ -251,6 +251,17 @@ test("a row edited between Apply's requests applies nothing, and an edit while t
   }
   const late = await played(SERVED, () => applyStepRead("http://api.test", project(), read, from(4, "edited")));
   assert.equal(late.out.state, "applied", "the version is kept on the service: its setup is the project's");
+  // the second review: the page put the service's rows in whole, and a value typed while the change was being made vanished. The rows
+  // edited meanwhile keep what was typed, a row the file set among them; every other row is the service's
+  const served: Record<string, string> = late.out.state === "applied" ? late.out.project.form : {};
+  const typed = { ...PLATE_FORM, width: "140", length: "280" };
+  const after = rowsAfterApply<Record<string, string>>(served, PLATE_FORM, typed);
+  assert.deepEqual(after.kept.sort(), ["length", "width"]);
+  assert.deepEqual([after.rows.length, after.rows.width, after.rows.hole_diameter], ["280", "140", "6.35"], "typed, typed, and the file's");
+  assert.deepEqual(rowsAfterApply<Record<string, string>>(served, PLATE_FORM, PLATE_FORM), { rows: served, kept: [] }, "nothing typed: the service's rows as they are");
+  assert.equal(stepKeptWords(["width"], PLATE_FORM), "Width (mm) was edited while the sizes were applied, and keeps what you typed.");
+  assert.equal(stepKeptWords(["length", "width"], PLATE_FORM), "Length (mm) and Width (mm) were edited while the sizes were applied, and keep what you typed.");
+  assert.deepEqual(bannedIn(stepKeptWords(["length", "width"], PLATE_FORM)), []);
 });
 
 test("a preview the service no longer gives, a setup changed there, a fault and a service with no projects each come to their own end", async () => {
