@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -300,6 +301,316 @@ def test_the_unit_is_read_from_the_files_unit_context_and_not_from_a_name_that_s
     assert stated_length_unit(data) == (25.4, "inches")  # 2.54 of a centimetre
 
 
+# --- a unit defined as so many of another: read when the other is a metric unit, refused by name when it is itself defined -------
+
+def with_unit(step: Path, lines: str, name: str) -> Path:
+    """The file with the statement of its length unit written over by `lines`, in which `{n}` stands for that statement's number: its
+    numbers stand, and now count in the unit the lines state."""
+    text = step.read_text(encoding="ascii")
+    (found,) = UNIT_LINE.finditer(text)
+    out = step.with_name(f"{step.stem}-{name}.step")
+    out.write_text(text.replace(found.group(0), lines.replace("{n}", found.group(1))), encoding="ascii")
+    return out
+
+
+EXPONENTS = "#900002 = DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);\n"
+
+
+def so_many(word: str, of: str, prefix: str, measure: str = "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE({of}),#900003)") -> str:
+    """The statements of a unit defined as `of` of the metric unit with `prefix`: an inch as 25.4 of a millimetre."""
+    return (f"#{{n}} = ( CONVERSION_BASED_UNIT('{word}',#900001) LENGTH_UNIT() NAMED_UNIT(#900002) );\n#900001 = {measure.format(of=of)};\n"
+            f"{EXPONENTS}#900003 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT({prefix},.METRE.) );")
+
+
+def inch_panel(occ) -> None:
+    """A panel whose numbers are 12 by 5 by 0.125 with a hole of 0.25 at its centre: a panel drawn in inches."""
+    panel(occ, length=12.0, width=5.0, thickness=0.125, holes=((2.5, 6.0, 0.25),))
+
+
+# A unit defined through another defined unit, each a valid STEP file. The kernel does not follow the second definition and reads the
+# numbers as millimetres, so 12 ft would be offered as 12 mm: the review of the first build read each of these as (12, 5, 0.125, 0.25).
+CHAINED = {
+    "a foot as 12 inches, the inch as 25.4 mm": (
+        "#{n} = ( CONVERSION_BASED_UNIT('FOOT',#900001) LENGTH_UNIT() NAMED_UNIT(#900002) );\n"
+        "#900001 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(12.),#900004);\n" + EXPONENTS
+        + "#900003 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n"
+        "#900004 = ( CONVERSION_BASED_UNIT('INCH',#900005) LENGTH_UNIT() NAMED_UNIT(#900002) );\n"
+        "#900005 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#900003);"),
+    "an inch as 25.4 of a millimetre that is itself defined as 0.001 m": (
+        "#{n} = ( CONVERSION_BASED_UNIT('INCH',#900001) LENGTH_UNIT() NAMED_UNIT(#900002) );\n"
+        "#900001 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#900004);\n" + EXPONENTS
+        + "#900003 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.) );\n"
+        "#900004 = ( CONVERSION_BASED_UNIT('MILLIMETRE',#900005) LENGTH_UNIT() NAMED_UNIT(#900002) );\n"
+        "#900005 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.001),#900003);"),
+    "a millimetre as so many inches, the inch as 25.4 mm": (
+        "#{n} = ( CONVERSION_BASED_UNIT('MM',#900001) LENGTH_UNIT() NAMED_UNIT(#900002) );\n"
+        "#900001 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.0393700787401575),#900004);\n" + EXPONENTS
+        + "#900003 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n"
+        "#900004 = ( CONVERSION_BASED_UNIT('INCH',#900005) LENGTH_UNIT() NAMED_UNIT(#900002) );\n"
+        "#900005 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#900003);"),
+}
+
+
+@pytest.mark.parametrize("name", list(CHAINED))
+@pytest.mark.parametrize("pose", ["as drawn", "turned"])
+def test_a_unit_defined_through_another_defined_unit_is_refused_by_name_and_never_read_on_trust(drawn, name, pose):
+    """Read with the real kernel behind the reader: a file whose foot is 12 of an inch, or whose inch counts a millimetre that is itself
+    a defined unit, is refused before the kernel is trusted with it, whichever way the panel lies."""
+    def build(occ):
+        inch_panel(occ)
+        if pose == "turned":
+            turned(occ, move=(1.0, 2.0, 3.0))
+
+    step = with_unit(drawn.write(build), CHAINED[name], "chained")
+    said = refusal(step)
+    assert said == ("The file defines its length unit as so many of another defined unit, not of a metric one (a foot as 12 inches, say). Such a "
+                    "unit is not read: a unit is read when it is metric, or defined as so many of a metric unit"), said
+    with pytest.raises(PlateStepRefused):
+        stated_length_unit(step.read_bytes())
+
+
+@pytest.mark.parametrize("word, of, prefix, unit, mm", [
+    ("INCH", "25.4", ".MILLI.", "inches", 25.4), ("INCH", "2.54", ".CENTI.", "inches", 25.4), ("INCH", "0.254", ".DECI.", "inches", 25.4),
+    ("INCH", "25400.", ".MICRO.", "inches", 25.4), ("INCH", "0.0254", "$", "inches", 25.4), ("INCH", "2.54E+01", ".MILLI.", "inches", 25.4),
+    ("FOOT", "304.8", ".MILLI.", "feet", 304.8), ("FOOT", "0.3048", "$", "feet", 304.8), ("FOOT", "0.0003048", ".KILO.", "feet", 304.8),
+    ("CENTIMETRE", "10.", ".MILLI.", "centimetres", 10.0), ("METRE", "1000.", ".MILLI.", "metres", 1000.0), ("MILLIMETRE", "0.001", "$", "millimetres", 1.0),
+])
+def test_a_unit_defined_as_so_many_of_a_metric_unit_is_read_whichever_metric_unit_it_counts(drawn, word, of, prefix, unit, mm):
+    """One level, through the real kernel: an inch as 25.4 mm, 2.54 cm, 0.254 dm, 25400 micrometres or 0.0254 m; a foot as 0.3048 m or
+    0.0003048 km. The numbers 12, 5, 0.125 and 0.25 are read as that many of the unit."""
+    read = read_plate_step(with_unit(drawn.write(inch_panel), so_many(word, of, prefix), "of-metric"))
+    assert read.file_unit == unit
+    assert (read.length, read.width, read.thickness, read.hole_diameter) == pytest.approx((12 * mm, 5 * mm, 0.125 * mm, 0.25 * mm), abs=SIZE_MM)
+
+
+def test_a_unit_whose_measure_is_written_as_a_plain_measure_with_unit_is_read(drawn):
+    """`MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#n)` is the same statement by its supertype's name, and the kernel reads it the same."""
+    step = with_unit(drawn.write(inch_panel), so_many("INCH", "25.4", ".MILLI.", "MEASURE_WITH_UNIT(LENGTH_MEASURE({of}),#900003)"), "measure")
+    read = read_plate_step(step)
+    assert read.file_unit == "inches"
+    assert (read.length, read.width, read.thickness, read.hole_diameter) == pytest.approx((304.8, 127.0, 3.175, 6.35), abs=SIZE_MM)
+
+
+@pytest.mark.parametrize("measure", [
+    "( LENGTH_MEASURE_WITH_UNIT() MEASURE_WITH_UNIT(LENGTH_MEASURE({of}),#900003) )",  # the kernel reads this one's numbers as millimetres
+    "LENGTH_MEASURE_WITH_UNIT(POSITIVE_LENGTH_MEASURE({of}),#900003)", "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE({of}),#900003,#900002)",
+], ids=["the measure as a list of its types", "a positive length measure", "a measure with a third value"])
+def test_a_measure_written_any_other_way_is_not_read_on_trust(drawn, measure):
+    said = refusal(with_unit(drawn.write(inch_panel), so_many("INCH", "25.4", ".MILLI.", measure), "other-measure"))
+    assert said.startswith("The file states a length unit that could not be read."), said
+
+
+# Files no CAD program writes, each made by hand: what its text states for a unit is not what the kernel reads its numbers in. The first
+# build answered each with the kernel's sizes under the other unit's name.
+def twice(text: str, found: re.Match) -> str:
+    """The unit's statement number stated twice: as millimetres, then as inches."""
+    return text.replace(found.group(0), found.group(0) + "\n" + so_many("INCH", "25.4", ".MILLI.").replace("{n}", found.group(1)))
+
+
+def after_the_end(text: str, found: re.Match) -> str:
+    """No unit in the file's data, and centimetres stated after the file's end."""
+    return text.replace(found.group(0), "") + f"#{found.group(1)} = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.CENTI.,.METRE.) );\n"
+
+
+def in_the_header(text: str, found: re.Match) -> str:
+    """No unit in the file's data, and centimetres stated in its header."""
+    return text.replace(found.group(0), "").replace("ENDSEC;", f"#{found.group(1)} = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.CENTI.,.METRE.) );\nENDSEC;", 1)
+
+
+def two_prefixes(text: str, found: re.Match) -> str:
+    """One unit statement with two metric units in it."""
+    return text.replace(found.group(0), f"#{found.group(1)} = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.CENTI.,.METRE.) SI_UNIT(.MILLI.,.METRE.) );")
+
+
+UNCHECKED = "The file's sizes could not be checked against the unit it states ({unit}): the corner points in its text and the shape read from it do not agree, so nothing was read from it"
+
+
+@pytest.mark.parametrize("change, said", [
+    (twice, UNCHECKED.format(unit="inches")), (after_the_end, UNCHECKED.format(unit="centimetres")), (in_the_header, UNCHECKED.format(unit="centimetres")),
+    (two_prefixes, "The file states a length unit that could not be read. Lengths in millimetres, centimetres, metres, inches and feet are read"),
+], ids=["twice", "after_the_end", "in_the_header", "two_prefixes"])
+def test_a_file_whose_text_states_one_unit_and_whose_shape_is_read_in_another_is_refused(drawn, change, said):
+    """The sizes are the kernel's and the unit's name is the text's: where the two do not agree nothing is read. The corners the file's
+    text states, in the unit it states, must span the panel the kernel read."""
+    step = drawn.write(inch_panel)
+    text = step.read_text(encoding="ascii")
+    (found,) = UNIT_LINE.finditer(text)
+    step.write_text(change(text, found), encoding="ascii")
+    assert refusal(step) == said
+
+
+def test_the_check_of_the_stated_unit_passes_every_unit_read_and_refuses_a_file_with_no_corner_points_to_go_by(drawn, monkeypatch):
+    """What the text states is what the kernel read for every panel in this file that is read at all (each goes through the check); a
+    file whose text states no corner point, or too many to be a panel's, cannot be checked and is not read."""
+    import anisotropy_fea.plate_step as plate_step
+
+    step = drawn.write(inch_panel)
+    assert read_plate_step(restated(step, "inches")).length == pytest.approx(304.8, abs=SIZE_MM)
+    monkeypatch.setattr(plate_step, "MOST_CORNERS", 4)
+    assert refusal(step) == UNCHECKED.format(unit="millimetres")
+
+
+# --- a file's text is someone else's: read in one pass, and no number the kernel cannot take reaches it -------------------------
+
+GATE = """
+import sys, time
+from anisotropy_fea.plate_step import PlateStepRefused, stated_length_unit
+data = eval(sys.argv[1])
+started = time.perf_counter()
+try:
+    print("read", stated_length_unit(data))
+except PlateStepRefused as refused:
+    print("refused", refused)
+print(f"seconds {time.perf_counter() - started:.3f}")
+"""
+HOSTILE_TEXT = {
+    "90 quotes after a statement's start and no semicolon": "b'ISO-10303-21;\\nDATA;\\n#1=UNIT' + b\"'\" * 90 + b'\\n'",
+    "a statement's start and five million spaces": "b'ISO-10303-21;\\nDATA;\\n#1=' + b' ' * 5_000_000",
+    "a million statement starts and no semicolon": "b'ISO-10303-21;\\nDATA;\\n' + b'#1=UNIT ' * 600_000",
+    "a million comments left open": "b'ISO-10303-21;\\nDATA;\\n' + b'/* UNIT ' * 600_000",
+    "a million empty names": "b'ISO-10303-21;\\nDATA;\\n#1=UNIT(' + b\"''\" * 1_000_000 + b');\\n'",
+    "one unit named a million times by one context": ("b'ISO-10303-21;\\nDATA;\\n#1=(GLOBAL_UNIT_ASSIGNED_CONTEXT((' + b'#2,' * 1_000_000 + b'#2)) UNIT);"
+                                                      "#2=( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MICRO.,.METRE.) );'"),
+    "a statement number of a million digits": "b'ISO-10303-21;\\nDATA;\\n#' + b'7' * 1_000_000 + b' = UNIT(#' + b'7' * 1_000_000 + b');\\n'",
+    "five million semicolons": "b'ISO-10303-21;\\nDATA;\\n' + b';' * 5_000_000",
+}
+GATE_SECONDS = 5.0  # each is a few hundredths of a second on a laptop; the first build's statement pattern took minutes to years
+
+
+@pytest.mark.parametrize("name", list(HOSTILE_TEXT))
+def test_text_made_to_stall_the_unit_reader_is_answered_in_a_moment(name):
+    """The file's text is read in one pass. Each of these is run in a process of its own, stopped after a minute, so a reader that
+    stalls fails this test and does not hang the suite."""
+    done = subprocess.run([sys.executable, "-c", GATE, HOSTILE_TEXT[name]], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    said, seconds = done.stdout.strip().rsplit("\n", 1)
+    assert said.startswith(("refused The file states no length unit", "refused The file states its lengths in a unit of 0.001 mm")), said[:300]
+    assert float(seconds.split()[1]) < GATE_SECONDS, seconds
+
+
+def test_a_name_that_holds_a_comments_start_hides_nothing_of_the_file():
+    """`/*` inside a name is the name's own text; the unit stated after it is the file's."""
+    data = (b"ISO-10303-21;\nDATA;\n#1 = PRODUCT('/*','',(#2));\n#3 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.CENTI.,.METRE.) );\n"
+            b"#4 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#3)) REPRESENTATION_CONTEXT('*/','') );\n"
+            b"/* a comment's own ' quote */ #5 = PRODUCT('it''s','',(#2));\nENDSEC;\nEND-ISO-10303-21;\n")
+    assert stated_length_unit(data) == (10.0, "centimetres")
+
+
+def kernel_not_asked(monkeypatch) -> None:
+    import anisotropy_fea.plate_step as plate_step
+
+    monkeypatch.setattr(plate_step, "_gmsh", lambda: pytest.fail("the kernel was asked to read a file its text gate should have refused"))
+
+
+NOT_A_SIZE = "The file holds a number that cannot be a size: it is not a number, is infinite, or is larger than 1e12. Nothing was read from it"
+
+
+@pytest.mark.parametrize("number", ["NAN", "nan", "-NAN", "INF", "-INF", "+Infinity", "1.#INF", "1.#QNAN", "-1.#IND", "1.E400", "-1.E400", "1.E309", "1" + "0" * 400 + ".",
+                                    "1.E300", "2.E12", "-1.0000001E+12"])
+def test_a_number_that_cannot_be_a_size_is_refused_before_the_kernel_sees_the_file(drawn, monkeypatch, number):
+    """One coordinate of a 15 kB panel set to NAN or 1.E400 kept the kernel busy past the time allowed, or ended it with a signal: the
+    file's numbers are checked in its text first."""
+    step = drawn.write(panel)
+    text = step.read_text(encoding="ascii")
+    point = list(re.finditer(r"CARTESIAN_POINT\('',\(([^)]*)\)\)", text))[8]
+    step.write_text(text[: point.start(1)] + f"{number},0.,0." + text[point.end(1):], encoding="ascii")
+    kernel_not_asked(monkeypatch)
+    assert refusal(step) == NOT_A_SIZE
+
+
+def test_numbers_as_large_as_a_size_can_be_and_names_that_spell_a_bad_number_are_read(drawn):
+    """1e12 itself is allowed (a million kilometres in millimetres), and a part named NAN, INF or 1.E400 is a name."""
+    step = drawn.write(lambda occ: panel(occ, holes=()))
+    text = step.read_text(encoding="ascii")
+    product = re.search(r"PRODUCT\('[^']*',\s*'[^']*'", text)
+    named = text.replace(product.group(0), "PRODUCT('NAN 1.E400 -INF','1.#QNAN'") + "/* NAN INF 1.E999 */\n"
+    assert named != text
+    step.write_text(named.replace("ENDSEC;\nEND-ISO", "#900900 = CARTESIAN_POINT('',(1.E12,-1.E+12,1000000000000.));\nENDSEC;\nEND-ISO"), encoding="ascii")
+    assert read_plate_step(step) == PlateRead(100.0, 60.0, 2.0, None, "millimetres", AXES)
+
+
+@needs_gmsh
+def test_a_file_that_ends_inside_a_name_or_a_comment_is_refused_before_the_kernel_sees_it(drawn, monkeypatch):
+    whole = drawn.write(panel).read_text(encoding="ascii")
+    kernel_not_asked(monkeypatch)
+    for cut in (whole + "#900900 = PRODUCT('a name left open\n", whole + "/* a comment left open\n"):
+        path = drawn.folder / "open.step"
+        path.write_text(cut, encoding="ascii")
+        assert refusal(path) == "The file could not be read as a STEP file: it begins as one, and its shape could not be read"
+
+
+# --- another file the upload names is never opened -------------------------------------------------------------------------------
+
+def naming(text: str, other: str) -> str:
+    """The file with its part given a document held in another file, `other`: the external reference of an assembly's STEP file."""
+    (definition,) = re.finditer(r"#(\d+) = PRODUCT_DEFINITION\('([^']*)','([^']*)',(#\d+),(#\d+)\);", text)
+    n, a, b, formation, context = definition.groups()
+    text = text.replace(definition.group(0), f"#{n} = PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS('{a}','{b}',{formation},{context},(#800001));")
+    extra = (f"#800001 = DOCUMENT_FILE('{other}','',$,#800002,'',$);\n#800002 = DOCUMENT_TYPE('');\n"
+             f"#800003 = APPLIED_EXTERNAL_IDENTIFICATION_ASSIGNMENT('{other}',#800004,#800005,(#800001));\n"
+             "#800004 = IDENTIFICATION_ROLE('external document id and location',$);\n#800005 = EXTERNAL_SOURCE(IDENTIFIER(''));\n"
+             f"#800006 = APPLIED_DOCUMENT_REFERENCE(#800001,'',(#{n}));\n#800007 = OBJECT_ROLE('mandatory',$);\n#800008 = ROLE_ASSOCIATION(#800007,#800006);\n"
+             "#800009 = DOCUMENT_REPRESENTATION_TYPE('digital',#800001);\n#800010 = PROPERTY_DEFINITION('external definition','',#800001);\n"
+             "#800011 = PROPERTY_DEFINITION_REPRESENTATION(#800010,#800012);\n#800012 = REPRESENTATION('',(#800013),#800014);\n"
+             "#800013 = DESCRIPTIVE_REPRESENTATION_ITEM('data format','STEP AP214');\n#800014 = REPRESENTATION_CONTEXT('','');\n")
+    at = text.rindex("ENDSEC;")
+    return text[:at] + extra + text[at:]
+
+
+READ_ONE = """
+import sys
+from anisotropy_fea.plate_step import read_plate_step
+print(read_plate_step(sys.argv[1]))
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a named pipe tells whether a file was opened, and this system has none")
+def test_another_file_the_upload_names_is_not_opened(drawn):
+    """An uploaded file may name another file as its part's document, by any path. The kernel followed that name and opened the file
+    (seen with strace in the review of the first build). Here the name is a named pipe: whoever opens it to read lets this test open it
+    to write, and nobody does, while the panel is read as ever."""
+    pipe = drawn.folder / "elsewhere.step"
+    os.mkfifo(pipe)
+    step = drawn.write(lambda occ: panel(occ, holes=()))
+    step.write_text(naming(step.read_text(encoding="ascii"), str(pipe)), encoding="ascii")
+    reader = subprocess.Popen([sys.executable, "-c", READ_ONE, str(step)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    opened = False
+    try:
+        started = time.monotonic()
+        while reader.poll() is None and time.monotonic() - started < 60 and not opened:
+            try:
+                os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK))  # succeeds only while a reader holds the pipe open; closing it ends that read
+                opened = True
+            except OSError:
+                time.sleep(0.01)
+        out, err = reader.communicate(timeout=60)
+    finally:
+        if reader.poll() is None:
+            reader.kill()
+    assert not opened, "the reader opened the file the upload names"
+    assert reader.returncode == 0 and "PlateRead(length=100.0, width=60.0, thickness=2.0, hole_diameter=None" in out, out + err[-2000:]
+
+
+@needs_gmsh
+def test_the_kernel_is_told_to_follow_no_name_to_another_file_and_is_left_as_it_was(drawn, monkeypatch):
+    """`Geometry.OCCImportLabels` is what makes the kernel read a file's documents and the files they name: it is off while a file is
+    read, and put back after."""
+    import gmsh
+
+    step = drawn.write(lambda occ: panel(occ, holes=()))
+    seen = []
+    gmsh.initialize()
+    try:
+        assert gmsh.option.getNumber("Geometry.OCCImportLabels") == 1, "the kernel's own default follows them"
+        imported = gmsh.model.occ.importShapes
+        monkeypatch.setattr(gmsh.model.occ, "importShapes", lambda *a, **k: (seen.append(gmsh.option.getNumber("Geometry.OCCImportLabels")), imported(*a, **k))[1])
+        assert read_plate_step(step) == PlateRead(100.0, 60.0, 2.0, None, "millimetres", AXES)
+        assert seen == [0]
+        assert gmsh.option.getNumber("Geometry.OCCImportLabels") == 1
+    finally:
+        gmsh.finalize()
+
+
 # --- refused, each with what was found -------------------------------------------------------------------------------------------
 
 def fillet(occ):
@@ -406,6 +717,84 @@ def test_what_is_not_one_flat_rectangle_with_at_most_one_hole_at_its_centre_is_r
 
     found = refusal(drawn.write(posed))
     assert said in found, found
+
+
+REAL = re.compile(r"(?<![#\w])-?\d+\.\d*(?:E[-+]?\d+)?")
+
+
+def coarser(step: Path, significant: int | None = None, decimals: int | None = None) -> Path:
+    """The file with every number of its data written with fewer digits, as a CAD program set to a coarse precision writes it."""
+    head, data = step.read_text(encoding="ascii").split("DATA;", 1)
+
+    def written(found: re.Match) -> str:
+        value = float(found.group(0))
+        text = f"{value:.{decimals}f}" if decimals is not None else f"{value:.{significant}G}"
+        if "E" in text:
+            mantissa, exponent = text.split("E")
+            return (mantissa if "." in mantissa else mantissa + ".") + "E" + exponent
+        return text if "." in text else text + "."
+
+    out = step.with_name(f"{step.stem}-coarser.step")
+    out.write_text(head + "DATA;" + REAL.sub(written, data), encoding="ascii")
+    return out
+
+
+def turned_strip(occ) -> None:
+    panel(occ, 250.0, 36.0, 2.5, ((18.0, 125.0, 6.0),))
+    turned(occ)
+
+
+TOO_COARSE = "The file's numbers are too coarse to read the panel: "
+
+
+@pytest.mark.parametrize("digits", [{"significant": 8}, {"significant": 7}, {"decimals": 7}, {"decimals": 6}, {"decimals": 5}, {"decimals": 4}],
+                         ids=lambda digits: " ".join(f"{count} {kind}" for kind, count in digits.items()))
+def test_a_turned_panel_written_with_few_digits_is_refused_as_too_coarse_and_not_for_a_chamfer_it_does_not_have(drawn, digits):
+    """A 250 by 36 by 2.5 panel turned in space and written with 8 significant digits or fewer was refused as "its corners do not all lie
+    on its two faces" or as having "a chamfer or a taper". What is out is under a micrometre, the rounding of the file's own numbers."""
+    said = refusal(coarser(drawn.write(turned_strip), **digits))
+    assert said.startswith(TOO_COARSE) and said.endswith("by less than 0.001 mm. Save the file with more digits and read it again"), said
+    assert not re.search(r"chamfer|taper|do not all lie|not a rectangle|not a flat panel", said), said
+
+
+def test_a_turned_panel_written_with_ten_digits_is_read_and_a_coarse_file_states_its_micrometre_in_the_plates_unit(drawn):
+    step = drawn.write(turned_strip)
+    read = read_plate_step(coarser(step, significant=10))
+    assert (read.length, read.width, read.thickness, read.hole_diameter) == pytest.approx((250.0, 36.0, 2.5, 6.0), abs=SIZE_MM)
+    assert refusal(coarser(step, decimals=5), "in-psi").endswith("by less than 0.0000393701 in. Save the file with more digits and read it again")
+
+
+def trapezoid(shorter: float):
+    """A four-sided panel whose top side is `shorter` than its bottom side."""
+    def build(occ):
+        points = [occ.addPoint(x, y, 0) for x, y in ((0, 0), (60, 0), (60 - shorter, 100), (0, 100))]
+        loop = occ.addCurveLoop([occ.addLine(points[k], points[(k + 1) % 4]) for k in range(4)])
+        occ.extrude([(2, occ.addPlaneSurface([loop]))], 0, 0, 2)
+
+    return build
+
+
+def test_a_trapezoid_is_refused_by_how_far_its_sides_differ_and_one_a_hundredth_of_a_micrometre_out_as_too_coarse(drawn):
+    """The first build said of a trapezoid 0.00001 mm out: "its four sides are 60 mm, 100 mm, 60 mm, 100 mm and its corners are not
+    square", four sides that read as a rectangle's."""
+    assert refusal(drawn.write(trapezoid(0.5))) == ("The outline is not a rectangle: its opposite sides differ by 0.5 mm (its four sides are 60 mm, "
+                                                    "100.001 mm, 59.5 mm, 100 mm)")
+    assert refusal(drawn.write(trapezoid(0.002))).startswith("The outline is not a rectangle: its opposite sides differ by 0.002 mm (its four sides are 60 mm, ")
+    said = refusal(drawn.write(trapezoid(0.00001)))
+    assert said == TOO_COARSE + "its opposite sides are not equal, by less than 0.001 mm. Save the file with more digits and read it again", said
+
+
+def test_a_real_chamfer_a_real_taper_and_a_real_step_are_still_refused_as_what_they_are(drawn):
+    """What is out by a micrometre or more is a shape, not rounding: a taper of 0.002 mm across the thickness is said as one."""
+    def taper(occ):
+        points = [occ.addPoint(x, 0, z) for x, z in ((0, 0), (60, 0), (59.998, 2), (0, 2))]
+        loop = occ.addCurveLoop([occ.addLine(points[k], points[(k + 1) % 4]) for k in range(4)])
+        occ.extrude([(2, occ.addPlaneSurface([loop]))], 0, 100, 0)
+
+    assert "1 face slopes across its thickness (a chamfer or a taper)" in refusal(drawn.write(taper))
+    assert "1 face slopes across its thickness (a chamfer or a taper)" in refusal(drawn.write(chamfer))
+    step = drawn.write(lambda occ: occ.fuse([(3, occ.addBox(0, 0, 0, 60, 100, 2))], [(3, occ.addBox(0, 0, 2, 60, 50, 0.002))]))
+    assert "it has flat faces at 3 heights" in refusal(step)
 
 
 def test_the_shapes_the_first_slice_must_refuse_are_all_tried():
