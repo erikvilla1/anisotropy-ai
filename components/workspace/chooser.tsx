@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, FolderOpen, History, Plus } from "lucide-react";
-import { mergeProjects, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
+import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
 import { listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
@@ -94,8 +94,9 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
     if (!apiBaseUrl) return;
     const controller = new AbortController();
     listProjects(apiBaseUrl, controller.signal).then((records) => {
-      const merged = mergeProjects(local, records.map(projectOfRecord).filter((p): p is Project => p !== null));
-      writeProjects(merged, browserStorage());
+      // merged with this browser's list as it is now, never the copy read as the page was drawn, which a CAD file's sizes applied since
+      // may have changed (ADR-0147 amendment 1)
+      const merged = mergedNow(browserStorage(), records.map(projectOfRecord).filter((p): p is Project => p !== null));
       setProjects(merged);
       setSource("server");
     }).catch((error) => {

@@ -229,6 +229,14 @@ export function opening(list: Project[], project: Project): Project[] {
   return upsert(list, held && Date.parse(held.updated) > Date.parse(project.updated) ? held : project);
 }
 
+/** Whether two copies of a project are one copy, as this browser keeps them (read back whole). */
+export const sameCopy = (a: Project, b: Project): boolean => JSON.stringify(whole(a)) === JSON.stringify(whole(b));
+
+/** The project a page has open now (`useOpenNow`), for a request that answers after later draws (a CAD file's sizes applied, ADR-0147
+ * amendment 1): the project as it stands, and how many times its units and its test have changed while the page was open, so that a
+ * change there and back is still a change. */
+export type OpenNow = { project: CouponProject; units: number; test: number };
+
 // ------------------------------------------------------------------------------------- the server's copy (ADR-0062, part 6)
 
 export const isUuid = (id: string): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -274,4 +282,13 @@ export function mergeProjects(local: Project[], remote: Project[]): Project[] {
     if (!kept || Date.parse(project.updated) > Date.parse(kept.updated)) byId.set(project.id, project);
   }
   return [...byId.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)).slice(0, KEPT);
+}
+
+/** The server's list (`remote`) merged into this browser's as storage holds it when the server answers, and stored (the projects page).
+ * Merging the copy read as the page was drawn wrote it back over any copy changed since: the fourth review's CAD file's sizes, applied
+ * after the page was drawn and before the list answered, were put back to the copy from before and sent over the server's. */
+export function mergedNow(store: StorageLike | null | undefined, remote: Project[]): Project[] {
+  const merged = mergeProjects(readProjects(store), remote);
+  writeProjects(merged, store);
+  return merged;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { couponProjects, isUuid, newFeaProject, newProject, readProjects, reduce, upsert, writeProjects, type CouponProject, type ProjectAction } from "@/lib/project-store";
+import { couponProjects, isUuid, newFeaProject, newProject, readProjects, reduce, upsert, writeProjects, type CouponProject, type OpenNow, type ProjectAction } from "@/lib/project-store";
 import type { FeaAnalysis } from "@/lib/workspaces";
 import { takeRunToOpen } from "@/lib/run-history";
 import { offeredHere, type Offered, type TowAnswer } from "@/lib/studio-api";
@@ -70,6 +70,8 @@ export type ProjectContextValue = {
   setShownField(next: { id: string; ply: number } | null): void;
   /** The versions of the setup (ADR-0113): each settled change, who made it and why, and the run made from it; any can be gone back to. */
   versions: VersionsState;
+  /** The project open now, for a request that answers after later draws (`useOpenNow`); null once the page is gone. */
+  openNow(): OpenNow | null;
 };
 
 /** A field to colour the results by; `at` tells one request from the next, so the same field can be asked twice. */
@@ -95,6 +97,30 @@ export function browserStorage(): Storage | null {
 /** This tab's session storage, or null where it is blocked. */
 export function tabStorage(): Storage | null {
   try { return typeof window === "undefined" ? null : window.sessionStorage; } catch { return null; }
+}
+
+/** The project the page has open now (`OpenNow`), for a request that answers after later draws (a CAD file's sizes applied, ADR-0147
+ * amendment 1): kept with the provider, so that it answers for the page whichever control asked, and null once the page is gone. The
+ * fourth review: the control that asked, drawn only on a plate, answered "another project" once the test was changed and it was gone,
+ * though the project stayed open. Each draw with the units or the test changed counts, so a change there and back is still a change.
+ * It reads the project and stores nothing. */
+export function useOpenNow(project: CouponProject): () => OpenNow | null {
+  const open = useRef({ alive: true, project, units: 0, test: 0 });
+  const was = open.current.project;
+  if (was !== project) {
+    if (was.form.units !== project.form.units) open.current.units += 1;
+    if (was.form.test !== project.form.test) open.current.test += 1;
+    open.current.project = project;
+  }
+  useEffect(() => {
+    const shown = open.current;
+    shown.alive = true;
+    return () => { shown.alive = false; };
+  }, []);
+  return useCallback(() => {
+    const { alive, project: now, units, test } = open.current;
+    return alive ? { project: now, units, test } : null;
+  }, []);
 }
 
 /** The kind of work the address asks the FEA page to be set up for (ADR-0124): `?for=coupon`, or a library material sent from its page
@@ -160,6 +186,7 @@ export function ProjectProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
   const [shownField, setShownField] = useState<{ id: string; ply: number } | null>(null);
   const versions = useVersions(apiBaseUrl, project.id, project.form, project.plate, run, setForm, setPlate, browserStorage);
   useProjectSync(apiBaseUrl, project); // the server's copy follows this browser's (ADR-0062 part 6)
+  const openNow = useOpenNow(project);
   const offersAll = allTests || (plates && project.form.test === PLATE_TEST); // a founder's plate is offered every row (ADR-0089 amendment 7)
   useLiveSolve(apiBaseUrl, project.form, project.plate, run, allTests, offersAll); // our kernel answers each settled edit (ADR-0086)
   const asked = useRef<FeaAnalysis | null | undefined>(undefined);
@@ -170,9 +197,9 @@ export function ProjectProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
   const value = useMemo<ProjectContextValue>(() => ({
     apiBaseUrl, allTests, imports, plates, ansysModel, offersAll, project, form: project.form, plate: project.plate, specimens: project.specimens, towAnswer, restored: start.current?.restored ?? false,
     setForm, setPlate, setSpecimens, setAnalysis, setTowAnswer, rename, replace, run, imported, past, picked, setPicked, place, showPlace, proposed, setProposed,
-    emphasis, setEmphasis, view, showField, shownField, setShownField, versions,
+    emphasis, setEmphasis, view, showField, shownField, setShownField, versions, openNow,
   }), [apiBaseUrl, allTests, imports, plates, ansysModel, offersAll, project, towAnswer, setForm, setPlate, setSpecimens, setAnalysis, rename, replace, run, imported, past, picked, place, showPlace, proposed,
-    emphasis, view, showField, shownField, versions]);
+    emphasis, view, showField, shownField, versions, openNow]);
   return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
 }
 

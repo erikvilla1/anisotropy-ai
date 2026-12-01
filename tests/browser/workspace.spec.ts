@@ -972,3 +972,124 @@ test("a CAD file's sizes applied while the engineer went to the projects page st
   expect((store[id].content as { form: Record<string, string> }).form.length).toBe("300"); // never the copy from before, sent back over the service's
   expect(browserErrors).toEqual([]);
 });
+
+/** The fourth review's scenarios: a plate kept on the service, a CAD file's length read into it, and Apply's last request held until the
+ * scenario releases it. `made` is "first" when the service makes the change as the request arrives, as a real one does on the preview's
+ * digest, and "last" when it makes it as it answers. `holdList` holds the projects list too, once set: read when it is asked for, and
+ * answered when `releaseList` is called. */
+async function heldStepApply(page: import("@playwright/test").Page, made: "first" | "last") {
+  const store: Record<string, Record<string, unknown>> = {};
+  await quietApi(page, store);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let releaseList: () => void = () => {};
+  const listHeld = new Promise<void>((resolve) => { releaseList = resolve; });
+  const state = { applying: false, answered: false, holdList: false, listed: false };
+  await page.route(API, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+    if (path === "/v1/coupon-jobs/live" || path === "/v1/wake") return;
+    if (path === "/v1/projects" && request.method() === "GET" && state.holdList) {
+      const listed = JSON.parse(JSON.stringify(Object.values(store).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))));
+      state.listed = true;
+      await listHeld;
+      return json(listed);
+    }
+    if (path === "/v1/imported-shapes") {
+      const form = (request.postDataJSON() as { content: { form: Record<string, string> } }).content.form;
+      return json({ run_id: null, state: "read", problem: null, check: null, units: "mm-MPa", unit: "mm",
+        found: { length: "300", width: "150", thickness: "2.5", hole_diameter: null }, file_unit: "millimetres", length_from: "axes", layup: null, then: null,
+        changes: [{ action: "row", key: "length", value: "300" }], done: [`Length (mm): ${form.length} → 300`], digest: "d".repeat(64), content: null, seconds: 0.8 });
+    }
+    const changes = /^\/v1\/projects\/([^/]+)\/setup-changes$/.exec(path);
+    if (!changes) return route.fallback();
+    const body = request.postDataJSON() as { apply?: boolean };
+    const project = store[changes[1]] as { content: { form: Record<string, string>; plate: unknown } };
+    const answer = { ok: true, done: [`Length (mm): ${project.content.form.length} → 300`], refused: [], digest: "p".repeat(64), setup: {}, content: project.content };
+    if (!body.apply) return json(answer);
+    const change = () => {
+      const content = { ...project.content, form: { ...project.content.form, length: "300" } };
+      store[changes[1]] = { ...store[changes[1]], content, updated_at: new Date().toISOString() };
+      return store[changes[1]] as { content: { form: Record<string, string>; plate: unknown } };
+    };
+    const first = made === "first" ? change() : null;
+    state.applying = true;
+    await held;
+    const record = first ?? change();
+    state.answered = true;
+    return json({ ...answer, content: record.content, project: record, version: { n: 2, at: new Date().toISOString(), by: "you", why: "Read from a CAD file",
+      changes: answer.done, form: record.content.form, plate: record.content.plate, run: null } });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByTestId("project-name").fill("Panel from a file");
+  await page.getByTestId("panel-test").locator("summary").click();
+  await page.getByTestId("tension-screen").getByRole("radio", { name: "Plate", exact: true }).check();
+  const geometry = page.getByTestId("panel-geometry");
+  await geometry.evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  await page.locator("#studio-length").fill("250");
+  await page.locator("#studio-width").fill("150");
+  const control = geometry.getByTestId("step-file");
+  await control.getByTestId("step-file-input").setInputFiles({ name: "panel.step", mimeType: "application/octet-stream", buffer: Buffer.from("ISO-10303-21;") });
+  const preview = control.getByTestId("step-preview");
+  await expect(preview.locator("tr[data-key=length] td")).toHaveText(["250", "300"], { timeout: 15_000 });
+  await page.waitForTimeout(2_000); // the page has kept the plate on the service
+  await preview.getByTestId("step-apply").click();
+  await expect.poll(() => state.applying, { timeout: 15_000 }).toBe(true);
+  const id = Object.keys(store).find((key) => store[key].name === "Panel from a file") as string;
+  const browserCopy = () => page.evaluate((key) => {
+    const form = (JSON.parse(window.localStorage.getItem("anisotropy.projects.v1") ?? "[]") as { id: string; form: Record<string, string> }[]).find((p) => p.id === key)?.form;
+    return form ? { test: form.test, length: form.length } : null;
+  }, id);
+  const served = () => { const form = (store[id].content as { form: Record<string, string> }).form; return { test: form.test, length: form.length }; };
+  return { store, state, id, release, releaseList, browserCopy, served };
+}
+
+test("the test changed while a CAD file's sizes are being applied keeps the engineer's change, in this browser and on the service: the late answer is not written over it (ADR-0147, fourth review)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const { state, release, browserCopy, served } = await heldStepApply(page, "first");
+  const tension = { test: "unnotched tension", length: "250" };
+  await page.getByTestId("tension-screen").getByRole("radio", { name: "Tension coupon", exact: true }).check();
+  await expect(page.getByTestId("step-file")).toHaveCount(0); // the control is drawn on a plate only; the project is still open
+  await expect.poll(browserCopy, { timeout: 15_000 }).toEqual(tension);
+  const answered = page.waitForResponse((response) => /\/setup-changes$/.test(response.url()) && Boolean((response.request().postDataJSON() as { apply?: boolean }).apply));
+  release();
+  await answered; // the answer has reached the page
+  await page.waitForTimeout(5_000); // and the page has done with it what it does: on this machine the 35cf498 build wrote it within about a second
+  expect(await browserCopy()).toEqual(tension); // before the fourth review's fix the service's plate, 300 mm long, was written here
+  expect(state.answered).toBe(true);
+  await expect.poll(served, { timeout: 15_000 }).toEqual(tension);
+  await page.reload();
+  await expect(page.getByTestId("project-name")).toHaveValue("Panel from a file");
+  await page.getByTestId("panel-test").locator("summary").click();
+  await expect(page.getByTestId("tension-screen").getByRole("radio", { name: "Tension coupon", exact: true })).toBeChecked();
+  await page.waitForTimeout(3_000); // the page keeps the project on the service a moment after it opens
+  expect(served()).toEqual(tension); // never the plate from the answer, sent over the service's
+  expect(browserErrors).toEqual([]);
+});
+
+test("a projects list read by the service before a CAD file's sizes were applied, and answering after them, does not put the copy from before back (ADR-0147, fourth review)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const { state, release, releaseList, browserCopy, served } = await heldStepApply(page, "last");
+  state.holdList = true;
+  await page.getByRole("link", { name: "All projects" }).click(); // the page that held the control is gone while the change is being made
+  await expect(page).toHaveURL(/\/workspace\/?$/);
+  await expect.poll(() => state.listed, { timeout: 15_000 }).toBe(true); // the service has read the list, before the change
+  release();
+  await expect.poll(() => state.answered, { timeout: 15_000 }).toBe(true);
+  await expect.poll(browserCopy, { timeout: 15_000 }).toEqual({ test: "plate", length: "300" }); // Apply's answer, in this browser
+  releaseList();
+  await expect(page.getByTestId("projects-source")).toHaveText("Saved to your account and in this browser.", { timeout: 15_000 });
+  await page.waitForTimeout(1_000); // the list's answer is drawn, and stored as it is drawn
+  expect(await browserCopy()).toEqual({ test: "plate", length: "300" }); // before the fourth review's fix the list put 250 back
+  await page.getByTestId("workspace-projects").locator("tbody tr", { hasText: "Panel from a file" }).getByRole("button", { name: "Open" }).click();
+  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  await expect(page.locator("#studio-length")).toHaveValue("300");
+  await page.waitForTimeout(3_000); // the page keeps the project on the service a moment after it opens
+  expect(served().length).toBe("300");
+  expect(browserErrors).toEqual([]);
+});

@@ -286,6 +286,19 @@ test("the units or the test changed while the file's sizes were being applied ke
   assert.equal(rowsAfterApply(served, before, { ...before, width: "90" }).stale, undefined, "another row typed meanwhile is kept as typed, as before");
 });
 
+test("the units switched there and back while the file's sizes were being applied keep nothing of the file, and lay no blank over them (fourth review, m1)", () => {
+  // the fourth review's units-race.ts: millimetres, inches and millimetres again while the last request ran. The units began and ended
+  // the same, so the rows the switch blanked were laid over the service's 300 and 100 as typed, and the page said "keep what you typed"
+  const sized = { ...exampleForm("2026-12-01"), test: PLATE_TEST, units: "mm-MPa", length: "250", width: "36", hole_diameter: "" } as Record<string, string>;
+  const served = { ...sized, length: "300", width: "100", hole_diameter: "6" };
+  const back = switchUnits(switchUnits(sized as StudioForm, "in-psi").form, "mm-MPa").form as Record<string, string>;
+  assert.equal(back.units, sized.units);
+  const after = rowsAfterApply(served, sized, back, "units"); // the page says the units changed meanwhile (`switchedSince`)
+  assert.equal(after.stale, "units");
+  assert.deepEqual([after.rows, after.kept], [back, []], "the rows as they are on the page: none of the file's, and nothing said to be typed");
+  assert.equal(rowsAfterApply(served, sized, sized, "test").stale, "test");
+});
+
 test("a preview the service no longer gives, a setup changed there, a fault and a service with no projects each come to their own end", async () => {
   const read = readStepRead(answer());
   const run = (answers: Parameters<typeof played>[0], which = project()) => played(answers, () => applyStepRead("http://api.test", which, read, () => "same"));

@@ -1,27 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Check, FileUp, X } from "lucide-react";
 import { setupKey } from "@/lib/model-versions";
 import { readStepFile, StudioError, type StepRead } from "@/lib/studio-api";
-import { applyStepRead, followInBrowser, rowsAfterApply, shownNow } from "@/lib/step-apply";
+import { applyStepRead, followInBrowser, rowsAfterApply, shownNow, switchedSince } from "@/lib/step-apply";
 import { isStepName, NOT_A_STEP_NAME, STEP_ACCEPT, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_STALE, STEP_WHY, stepAnnounced, stepChangedWords, stepHolds, stepKeptWords,
   stepNotes, stepRefusal, stepRows, stepThen, stepThickness } from "@/lib/step-file";
 import { browserStorage, useProject } from "@/components/studio/project-context";
-
-/** What the page shows now (`shownNow`), for a request that answers after a later draw: the project and setup as of the last draw, and
- * another project once the control is no longer on a page (the projects page opened, or the page left while Apply ran). */
-export function useShownNow(project: string, key: string): (made: { project: string; key: string }) => "same" | "edited" | "other" {
-  const page = useRef({ alive: true, project, key });
-  page.current.project = project;
-  page.current.key = key;
-  useEffect(() => {
-    const shown = page.current;
-    shown.alive = true;
-    return () => { shown.alive = false; };
-  }, []);
-  return (made) => shownNow(page.current, made);
-}
 
 /** A flat panel read from a CAD file (STEP) into the plate's size rows (ADR-0147), with the rows it sets in the Geometry step. The file
  * goes to the service, which reads it and does not keep it; what comes back is shown as a preview (each size row, what it holds now
@@ -31,16 +17,13 @@ export function useShownNow(project: string, key: string): (made: { project: str
  * is, and goes nowhere else: no request carries it and no version names it. A preview is of one project's one setup: after an edit,
  * or with another project open, it is put away, and Apply stops between its requests when either happens. */
 export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: string; disabled: boolean; onApplied(): void }) {
-  const { project, form, plate, setForm, setPlate, versions } = useProject();
+  const { project, form, plate, setForm, setPlate, versions, openNow } = useProject();
   const input = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState(false);
   const [applying, setApplying] = useState(false);
   const [shown, setShown] = useState<{ name: string; read: StepRead; key: string; project: string } | null>(null);
   const [note, setNote] = useState<{ tone: "problem" | "done"; words: string } | null>(null);
   const key = setupKey(form, plate);
-  const shownAt = useShownNow(project.id, key); // what the page shows now, for a request that answers later
-  const latest = useRef({ form, plate }); // the rows and lists as of the last draw: an edit made while Apply runs is kept over its answer
-  latest.current = { form, plate };
   const underWay = useRef(false); // Apply is one at a time, whatever the button's state says between two draws
   // a preview is of the plate the file was read for: after any other change to the setup, or with another project open, it is put
   // away, never applied
@@ -64,13 +47,17 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
 
   /** The file's sizes applied (`applyStepRead`): on the server where the project is kept there, as a version by the engineer on the
    * setup the changes were worked out on (a setup changed since applies nothing); in this browser where no project is kept, as any
-   * edit of the rows. Another project opened meanwhile is left as it is. */
+   * edit of the rows. Another project opened meanwhile is left as it is. What the page has open is the provider's to say (`openNow`),
+   * and this control may be gone when the answer comes (another test chosen, a model brought in or a past run opened in its place):
+   * whatever it does then is done to the project, never to this control's last draw. */
   async function apply() {
-    if (underWay.current || !shown || shown.read.state !== "read" || stale || !shown.read.changes.length) return;
+    const start = openNow();
+    if (underWay.current || !start || !shown || shown.read.state !== "read" || stale || !shown.read.changes.length) return;
     const { name, read } = shown;
-    const made = { project: project.id, key: shown.key };
+    const made = { project: project.id, key: shown.key, units: start.units, test: start.test };
     const before = { form, plate }; // the setup Apply starts from, and sends
-    const now = () => shownAt(made);
+    const from = project; // this browser's copy as Apply starts: the service's answer is put in its place only over it (`followInBrowser`)
+    const now = () => shownNow(openNow(), made);
     const done = (kept: string) => {
       setShown(null); setNote({ tone: "done", words: `Applied from ${name}: ${read.done.join("; ")}.${kept ? ` ${kept}` : ""}` }); onApplied();
     };
@@ -80,15 +67,16 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
       const out = await applyStepRead(apiBaseUrl, project, read, now);
       if (out.state === "applied") {
         // the service's rows, with any row edited while the change was being made kept as typed, and said so: never put back silently
-        const { kept, stale: changed } = rowsAfterApply(out.project.form, before.form, latest.current.form);
-        if (changed) { // the units or the test changed meanwhile: the file's sizes are not the page's to keep, and the page's rows stand
-          setShown(null); setNote({ tone: "problem", words: stepChangedWords(changed) });
+        const open = openNow() ?? start; // the project as the page has it now (not another: that answer is `moved`)
+        const { kept, stale: changed } = rowsAfterApply(out.project.form, before.form, open.project.form, switchedSince(open, made));
+        if (changed) { // the units or the test changed meanwhile, even there and back: the file's sizes are not the page's to keep
+          setShown(null); setNote({ tone: "problem", words: stepChangedWords(changed) }); // said where this control is still drawn
           return;
         }
         versions.attribute("you", STEP_WHY);
         setForm((rows) => rowsAfterApply(out.project.form, before.form, rows).rows);
-        if (latest.current.plate === before.plate) setPlate(out.project.plate); // lists changed meanwhile stay as they are: the file sets rows only
-        done(kept.length ? stepKeptWords(kept, latest.current.form) : "");
+        if (open.project.plate === before.plate) setPlate(out.project.plate); // lists changed meanwhile stay as they are: the file sets rows only
+        done(kept.length ? stepKeptWords(kept, open.project.form) : "");
       } else if (out.state === "local") {
         versions.attribute("you", STEP_WHY);
         setForm((rows) => ({ ...rows, ...out.rows }));
@@ -98,7 +86,7 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
       } else if (out.state === "moved") {
         // made on the server for the project the file was read for: this browser's copy of that project follows, in its place, whether
         // another project is open here or none (the page was left while Apply ran)
-        if (out.kept) followInBrowser(out.kept, browserStorage());
+        if (out.kept) followInBrowser(out.kept, from, browserStorage());
         setShown(null); setNote({ tone: "problem", words: out.kept ? STEP_MOVED_APPLIED : STEP_MOVED });
       } else {
         setNote({ tone: "problem", words: out.words });

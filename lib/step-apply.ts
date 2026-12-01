@@ -1,7 +1,8 @@
 /** Apply for a flat panel read from a CAD file (ADR-0147): the requests that make the file's changes on the kept project, in order, and
  * what stops them. It is apart from the page so that it can be played without one: what is sent, and what a project opened or a row
  * edited between two requests comes to. */
-import { isUuid, projectOfRecord, readProjects, uploadOf, writeProjects, type CouponProject, type StorageLike } from "./project-store";
+import { setupKey } from "./model-versions";
+import { isUuid, projectOfRecord, readProjects, sameCopy, uploadOf, writeProjects, type CouponProject, type OpenNow, type StorageLike } from "./project-store";
 import { applyProjectChanges, noPlanner, previewProjectChanges, putProject, StudioError, type StepRead } from "./studio-api";
 import { changedRows, sameLines, STEP_WHY } from "./step-file";
 
@@ -17,20 +18,35 @@ export type StepApplied =
   | { state: "moved"; kept: CouponProject | null }
   | { state: "problem"; words: string };
 
-/** What the page shows now, for Apply's `open()`: "same", "edited" or "other" for the project and setup Apply was `made` on. `page` is the
- * project and setup as of the page's last draw, and `alive` whether the control is still on a page: once it is not (the projects page
- * opened, or the page left), the page shows no project of its own, and the answer is "other". The third review: the page kept answering
- * "same" after it was gone, so a late answer was taken as applied on a page that no longer was, this browser's copy of the project
- * stayed as it stood before Apply, and the page sent that copy back over the service's when the project was opened again. */
-export const shownNow = (page: { alive: boolean; project: string; key: string }, made: { project: string; key: string }): "same" | "edited" | "other" =>
-  !page.alive || page.project !== made.project ? "other" : page.key !== made.key ? "edited" : "same";
+/** What Apply was made on: the project, the setup the file was read for, and how many times the page's units and test had changed as
+ * it started (`OpenNow`). */
+export type ApplyMade = { project: string; key: string; units: number; test: number };
+
+/** What the page shows now, for Apply's `open()`: "same", "edited" or "other" for the project and setup Apply was `made` on. `now` is the
+ * project the page has open (`useOpenNow`, the project provider's, whatever control asked), or null once the page is gone: the page
+ * then shows no project of its own, and the answer is "other". The setup changed, or the units or the test changed even there and
+ * back, is "edited". The third review: the control kept answering "same" after it was gone. The fourth review: the control, drawn only
+ * on a plate, answered "other" once the test was changed and it was gone, though the project stayed open; a units switch there and back
+ * was no change. */
+export function shownNow(now: OpenNow | null, made: ApplyMade): "same" | "edited" | "other" {
+  if (!now || now.project.id !== made.project) return "other";
+  return now.units !== made.units || now.test !== made.test || setupKey(now.project.form, now.project.plate) !== made.key ? "edited" : "same";
+}
+
+/** Which of the units and the test changed since Apply started, even there and back; the test first, since a page of another test does
+ * not hold the plate's rows at all. */
+export const switchedSince = (now: OpenNow | null, made: ApplyMade): "units" | "test" | undefined =>
+  !now ? undefined : now.test !== made.test ? "test" : now.units !== made.units ? "units" : undefined;
 
 /** This browser's copy of a project the service changed while another project, or no page, was open (`moved` with `kept`): put in its
  * place, so that the copy the page sends to the service when the project is opened again (`useProjectSync`) is the service's own and
- * never one from before the change. A project this browser does not hold is not added; false when nothing was written. */
-export function followInBrowser(kept: CouponProject, store: StorageLike | null | undefined): boolean {
+ * never one from before the change. Only over `from`, the copy Apply started from: a copy changed since (an edit made before the
+ * page was left, or in another tab) is newer than the service's answer and stays (the fourth review: the answer was written over the
+ * engineer's newer change). A project this browser does not hold is not added; false when nothing was written. */
+export function followInBrowser(kept: CouponProject, from: CouponProject, store: StorageLike | null | undefined): boolean {
   const list = readProjects(store);
-  if (!list.some((p) => p.id === kept.id)) return false;
+  const held = list.find((p) => p.id === kept.id);
+  if (!held || !sameCopy(held, from)) return false;
   return writeProjects(list.map((p) => (p.id === kept.id ? kept : p)), store);
 }
 
@@ -69,11 +85,13 @@ export async function applyStepRead(apiBaseUrl: string, project: CouponProject, 
  * engineer edited while the change was being made laid over it as typed. Before the second review the service's rows were put in whole,
  * and a value typed while Apply ran vanished without a word. `before` is the rows Apply started from, `now` the rows on the page when
  * the answer came; `kept` names the rows edited meanwhile, so the page can say they keep what was typed. When the units or the test
- * changed meanwhile, the file's sizes are in the units, and for the test, it was read for, and nothing is converted (`switchUnits`):
- * nothing of the service's answer is laid over the rows, which stay as they are on the page (`stale` says which changed), and the file
- * is read again. The third review: the units switched while the last request ran gave a plate of the file's millimetres in inches. */
-export function rowsAfterApply<T extends Record<string, string>>(served: T, before: T, now: T): { rows: T; kept: string[]; stale?: "units" | "test" } {
-  const changed = (["units", "test"] as const).find((key) => (now[key] ?? "") !== (before[key] ?? ""));
+ * changed meanwhile, `switched` (`switchedSince`, which sees a change there and back) or between `before` and `now`, the file's sizes
+ * are in the units, and for the test, it was read for, and nothing is converted (`switchUnits`): nothing of the service's answer is
+ * laid over the rows, which stay as they are on the page (`stale` says which changed), and the file is read again. The third review:
+ * the units switched while the last request ran gave a plate of the file's millimetres in inches; the fourth, switched there and back,
+ * laid the rows the switch blanked over the file's sizes as typed. */
+export function rowsAfterApply<T extends Record<string, string>>(served: T, before: T, now: T, switched?: "units" | "test"): { rows: T; kept: string[]; stale?: "units" | "test" } {
+  const changed = switched ?? (["units", "test"] as const).find((key) => (now[key] ?? "") !== (before[key] ?? ""));
   if (changed) return { rows: now, kept: [], stale: changed };
   const kept = Object.keys(now).filter((key) => now[key] !== before[key]);
   return { rows: { ...served, ...Object.fromEntries(kept.map((key) => [key, now[key]])) }, kept };
