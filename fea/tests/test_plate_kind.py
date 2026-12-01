@@ -220,8 +220,8 @@ PULLED_PLATE = {"form_version": FORM_VERSION, "test": "plate", "library": "im7-8
                 "loads": [{"region": "Edge-Top", "dof": 2, "total": 10000}]}
 
 
-def solved_plate(tmp_path, **changes):
-    from anisotropy_fea.fields import field_data, held_corners
+def plate_deck(tmp_path, **changes):
+    """The pulled strip's values with `changes`, as a deck and its linear solve."""
     path = tmp_path / "values.json"
     path.write_text(json.dumps({**PULLED_PLATE, **changes}), encoding="utf-8")
     values = check_form(read_values(path))
@@ -229,7 +229,12 @@ def solved_plate(tmp_path, **changes):
     deck_path = tmp_path / "plate.inp"
     deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
     deck = read_deck(deck_path, spec.units)
-    solution = solve_deck(deck)
+    return deck, solve_deck(deck)
+
+
+def solved_plate(tmp_path, **changes):
+    from anisotropy_fea.fields import field_data, held_corners
+    deck, solution = plate_deck(tmp_path, **changes)
     return held_corners(deck, solution), field_data(deck, solution, "mm-MPa")
 
 
@@ -509,27 +514,79 @@ STRETCH = {"length": 200, "width": 100, "regions": [{"name": "Held", "x0": 25, "
            "supports": [{"region": "Held", "dofs": CLAMPED}], "loads": [{"region": "Edge-Top", "dof": 2, "total": 40000}]}
 
 
-def test_a_held_stretch_in_the_middle_of_an_edge_is_read_away_from_its_two_ends_and_its_answer_moves_far_less_than_the_whole_models(tmp_path):
-    """A plate held over the middle half of one edge and pulled square to it: the held stretch ends twice in the middle of that edge,
-    and the rule sets both ends apart, as before amendment 4. On 12.5, 6.25 and 3.125 mm elements the whole model's Tsai-Hill factor,
-    in the element at an end, is 1.0541, 0.8048, 0.5487, falling by a quarter and then a third; read a quarter of the width away it is
-    1.2541, 1.2127, 1.1898, falling by 3.3 % and then 1.9 % (1.1741 and 1.1667 on the two meshes finer still). A known limit, recorded
-    in the amendment: here the largest value left lies on the rim of the stand-off, so the stand-off chosen sets part of the number,
-    and it is slower to settle than the strip's."""
+def test_a_held_stretch_in_the_middle_of_an_edge_is_read_over_the_whole_model_since_the_stand_off_would_set_its_answer(tmp_path):
+    """A plate held over the middle half of one edge and pulled square to it: the held stretch ends twice in the middle of that edge.
+    Read a quarter of the width from those ends, the Tsai-Hill factor on 12.5, 6.25 and 3.125 mm elements was 1.2541, 1.2127, 1.1898,
+    each time in the first element past the stand-off, and three eighths of the width away 1.3874, 1.2782, 1.2300: the stand-off chose
+    the number, so the plate keeps the whole model's answer (ADR-0108 amendment 5), main's own on each mesh: 1.0541, 0.8048, 0.5487, in
+    the element at an end of the stretch. That answer falls with the mesh, as amendment 4's first known limit says of every plate the
+    rule leaves whole; it is not said to."""
     assert ends_of(tmp_path, **STRETCH, element_size=12.5) == [(25.0, 0.0), (75.0, 0.0)]
-    away, whole = [], []
+    whole = []
     for size in (12.5, 6.25, 3.125):
         corners, data = solved_plate(tmp_path, **STRETCH, element_size=size)
         s = data["summary"]
-        assert s["verdict"]["basis"] == "away" and s["held_corners"]["corners"] == [[25.0, 0.0], [75.0, 0.0]] and s["held_corners"]["stand_off"] == pytest.approx(25.0)
-        assert s["verdict"]["outside_earlier"]["near_corner"] and min(math.dist(s["fpf"]["tsai_hill"]["xy"], end) for end in ([25.0, 0.0], [75.0, 0.0])) < size
-        rim = min(math.dist(s["fpf_away"]["tsai_hill"]["xy"], end) for end in ([25.0, 0.0], [75.0, 0.0]))
-        assert 25.0 <= rim < 25.0 + size  # the known limit: the answer's element is the first past the stand-off
-        away.append(s["fpf_away"]["tsai_hill"]["factor"])
+        assert corners is None and s["held_corners"] is None and s["fpf_away"] == {} and data["mesh"]["away_elements"] is None
+        assert s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None
+        assert s["verdict"]["factor"] == min(f["factor"] for f in s["fpf"].values()) and not any(f["near_corner"] for f in s["fpf"].values())
+        assert min(math.dist(s["fpf"]["tsai_hill"]["xy"], end) for end in ([25.0, 0.0], [75.0, 0.0])) < size  # at an end of the stretch
         whole.append(s["fpf"]["tsai_hill"]["factor"])
-    assert away == pytest.approx([1.2541, 1.2127, 1.1898], abs=5e-5) and whole == pytest.approx([1.0541, 0.8048, 0.5487], abs=5e-5)
-    assert whole[1] < 0.8 * whole[0] and whole[2] < 0.7 * whole[1]
-    assert 0.96 < away[1] / away[0] < 1.0 and 0.98 < away[2] / away[1] < 1.0 and away[0] - away[1] > away[1] - away[2]  # each step smaller
+    assert whole == pytest.approx([1.0541, 0.8048, 0.5487], abs=5e-5)  # main's answer on each mesh, by main's own code
+
+
+WIDE_PULL = {"region": "Edge-Top", "dof": 2, "total": 80000}
+SET_BY_THE_STAND_OFF = {  # each pulled in its plane, square to its clamped edge and through its middle: inside the founder's chosen reach
+    # case: (the plate, main's Tsai-Hill factor on this mesh, and the answer read a quarter and three eighths of the smaller side away)
+    "200 mm wide and 50 mm long, clamped along a long edge": ({"length": 50, "width": 200, "element_size": 6.25, "loads": [WIDE_PULL]}, 1.2224, (1.4885, 1.6016)),
+    "200 mm wide and 100 mm long, clamped along a long edge": ({"length": 100, "width": 200, "element_size": 6.25, "loads": [WIDE_PULL]}, 1.1865, (1.5950, 1.6514)),
+    "the strip clamped along its long side and pulled across": ({"supports": [{"region": "Edge-Left", "dofs": CLAMPED}],
+                                                                "loads": [{"region": "Edge-Right", "dof": 1, "total": 10000}]}, 12.7246, (15.0070, 15.9604)),
+    "the half of a pulled square, a symmetry plane on its left": ({"length": 200, "width": 100, "element_size": 12.5, "loads": [{**WIDE_PULL, "total": 40000}],
+                                                                  "supports": [BOTTOM, {"region": "Edge-Left", "dofs": X_SYMMETRY}]}, 1.3833, (1.6166, 1.6799)),
+}
+
+
+@pytest.mark.parametrize("case", SET_BY_THE_STAND_OFF)
+def test_a_pulled_plate_whose_answer_away_from_its_corners_moves_with_the_stand_off_is_read_over_the_whole_model(tmp_path, case):
+    """The second review's plates (ADR-0108 amendment 5). Each is pulled square to a clamped edge that ends at a free one, but its
+    answer away from the corners lies on the rim of whatever stand-off is chosen: the plate's own field rises toward the corner over a
+    distance the stand-off cuts into. Read a quarter and three eighths of the smaller side away, the answer differs by 3.5 to 7.6 %
+    here, where the strip and the square read the same to the last figure. The plate is read whole, as before the corner rule, so a
+    plate that fails on main (200 by 50 mm on 1.5625 mm elements, 0.8879) is not said to hold (1.49 read away)."""
+    changes, main, (near, far) = SET_BY_THE_STAND_OFF[case]
+    from anisotropy_fea.fields import field_data, held_corners, held_runs, pulled_square
+    deck, solution = plate_deck(tmp_path, **changes)
+    runs, ends = held_runs(deck, solution.mesh)
+    assert ends and pulled_square(deck, solution.mesh, runs, ends)  # loaded as the rule asks: only the stand-off's test keeps it away
+    data = field_data(deck, solution, "mm-MPa")
+    s = data["summary"]
+    assert held_corners(deck, solution) is None and s["held_corners"] is None and s["fpf_away"] == {} and data["mesh"]["away_elements"] is None
+    assert s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None and s["ply_extremes"]["basis"] == "whole"
+    assert s["verdict"]["factor"] == min(f["factor"] for f in s["fpf"].values()) and run_answer(s)["basis"] == "whole"
+    assert s["fpf"]["tsai_hill"]["factor"] == pytest.approx(main, abs=5e-5)  # main's answer on this mesh, by main's own code
+    words = " ".join(explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])["sentences"])
+    assert "in the whole model" in words and "held corner" not in words and "reported apart" not in words
+    # why: the answer read at the two stand-offs, as `held_corners` reads it
+    from anisotropy_fea.fields import CORNER_AGREEMENT, CORNER_CHECK, CORNER_STAND_OFF, corner_reading, failures_of, gauge_failures
+    from anisotropy_fea.recovery import element_ply_states
+    failures = failures_of(deck, solution, element_ply_states(solution))
+    read = [gauge_failures(deck, solution, failures, False, corner_reading(deck, solution, f))["tsai_hill"].factor for f in (CORNER_STAND_OFF, CORNER_CHECK)]
+    assert read == pytest.approx([near, far], abs=5e-5) and read[1] > (1 + CORNER_AGREEMENT) * read[0]
+
+
+@pytest.mark.parametrize("pull", ["along y", "along x"])
+def test_a_square_pulled_square_to_its_clamped_edge_reads_the_same_answer_a_quarter_and_three_eighths_of_its_side_from_the_corners(tmp_path, pull):
+    """The 200 mm square clamped along one edge and pulled square to it by 80 kN, along y and turned along x: its answer away from the
+    corners is inside the plate, 1.6799 on 12.5 mm elements either way, the same read a quarter and three eighths of the side away, so
+    it is read away from its two held corners (ADR-0108 amendment 5); the corner's own, 1.3833, is reported apart."""
+    changes = {**SQUARE, "loads": [WIDE_PULL]} if pull == "along y" else \
+        {**SQUARE, "supports": [{"region": "Edge-Left", "dofs": CLAMPED}], "loads": [{"region": "Edge-Right", "dof": 1, "total": 80000}]}
+    corners, data = solved_plate(tmp_path, **changes)
+    s = data["summary"]
+    assert s["verdict"]["basis"] == "away" and s["held_corners"]["corners"] == ([[0.0, 0.0], [200.0, 0.0]] if pull == "along y" else [[0.0, 0.0], [0.0, 200.0]])
+    assert s["fpf_away"]["tsai_hill"]["factor"] == pytest.approx(1.6799, abs=5e-5) and s["fpf"]["tsai_hill"]["factor"] == pytest.approx(1.3833, abs=5e-5)
+    assert min(math.dist(s["fpf_away"]["tsai_hill"]["xy"], c) for c in s["held_corners"]["corners"]) > s["held_corners"]["stand_off"] + 12.5  # not on the rim
+    assert corners["check"]["stand_off"] == pytest.approx(0.375 * 0.2) and s["verdict"]["outside_earlier"]["near_corner"]
 
 
 HOLED = {"length": 200, "width": 100, "element_size": 5, "hole_diameter": 20, "hole_circumferential": 32, "hole_radial": 6,

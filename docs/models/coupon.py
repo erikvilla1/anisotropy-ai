@@ -806,8 +806,9 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
         # The answer is read over the gauge section, the elements of its Gauge set at least a quarter of the width from each tab line
         # (ADR-0108, `fields.gauge_reading`), since a test coupon is accepted when it breaks there; a failure that comes earlier at the
         # clamped edge of a grip is reported beside it, never as the answer (fea/docs/theory.md, Section 7). A plate pulled in its plane,
-        # square to a clamped edge that ends at a free one, is read away from those corners, as the page reads it (ADR-0108 amendments 2
-        # and 4, `fields.held_corners`), the corner's own failure beside the answer. Any other model is answered over the whole model.
+        # square to a clamped edge that ends at a free one, is read away from those corners, as the page reads it (ADR-0108 amendments 2,
+        # 4 and 5, `fields.held_corners`, which reads by every criterion the deck allows, as the page does, whether its answer moves with
+        # the stand-off), the corner's own failure beside the answer. Any other model is answered over the whole model.
         wholes = {criterion: strength_ratios(solution, criterion, deck_f12_star(deck)) for criterion in criteria}
         reading = gauge_reading(deck, solution)
         gauges = gauge_failures(deck, solution, wholes, isinstance(solution, ShellSolution), reading)
