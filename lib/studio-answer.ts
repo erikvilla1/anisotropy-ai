@@ -9,11 +9,12 @@ export const CRITERION_NAMES: Record<string, string> = { max_stress: "Maximum st
 export const BASIS_WORDS: Record<Basis, string> = { gauge: "the gauge section", away: "the plate away from its held corners", whole: "the whole model" };
 /** The summary's table each basis is read from, as the package names them (fea/src/anisotropy_fea/fields.py BASIS_TABLES). */
 const BASIS_TABLES: Record<Basis, "fpf_gauge" | "fpf_away" | "fpf"> = { gauge: "fpf_gauge", away: "fpf_away", whole: "fpf" };
-/** Where an earlier failure outside the basis is, first word capitalised, and whether its value grows with a finer mesh (ADR-0108). */
+/** Where an earlier failure outside the basis is, first word capitalised, and whether its value grows with a finer mesh (ADR-0108). A plate's
+ * held corner is read first: a plate has no grips (ADR-0108 amendment 4), whatever else a result marks on the same failure. */
 export function outsideWhere(o: OutsideEarlier, basisWords: string): { where: string; singular: boolean } {
+  if (o.near_corner) return { where: "Beside a held corner", singular: true };
   if (o.touches_grip) return { where: "At a grip edge", singular: true };
   if (o.near_tab) return { where: "Beside a tab line", singular: true };
-  if (o.near_corner) return { where: "Beside a held corner", singular: true };
   return { where: `Outside ${basisWords}`, singular: false };
 }
 /** The engine's governing modes in short words, as the explanation says them (fea/src/anisotropy_fea/explain.py MODE_WORDS). */

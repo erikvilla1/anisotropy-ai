@@ -57,6 +57,11 @@ test("a reference solver that differs, an earlier failure away from a grip and a
   assert.equal(away.checks.find((c) => c.id === "place")?.line, "Read in the plate away from its held corners, at least 5 mm from each held corner");
   const corner = readQa(done, withSummary(coupon, { verdict: { ...verdict, basis: "whole", outside_earlier: null }, fpf: { ...coupon.summary.fpf, [verdict.earliest]: { ...coupon.summary.fpf[verdict.earliest], touches_grip: true } } }));
   assert.equal(corner.checks.find((c) => c.id === "place")?.verdict, "warning");
+  // an earlier failure beside a plate's held corner is said so, never as a grip's, whatever else the result marks on it (ADR-0108 amendment 4)
+  const beside = readQa(done, withSummary(coupon, { verdict: { ...verdict, basis: "away", outside_earlier: { ...verdict.outside_earlier!, touches_grip: true, near_corner: true } },
+    held_corners: { stand_off: 6.25, fraction: 0.25, of: "width", corners: [[0, 0]], elements: 90, left_out: 10 } }));
+  assert.equal(beside.checks.find((c) => c.id === "place")?.line,
+    "Read in the plate away from its held corners, at least 6.25 mm from each held corner; an earlier failure at a held corner, R = 1.013, is reported apart: stress there grows with a finer mesh");
 });
 
 test("the QA waits for the run to end and the mesh study it wrote; no line names a tool or a vendor", () => {

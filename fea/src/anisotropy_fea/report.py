@@ -276,11 +276,23 @@ def compliance_length(ys: np.ndarray, widths: np.ndarray) -> float:
     return float(np.sum(dy * ratio))
 
 
+PLATE_EDGES = ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")  # a plate's four edges as node rows (`spec.EDGE_REGIONS`)
+
+
+def plate_without_grips(deck: Deck) -> bool:
+    """A plate (the four edge rows of ADR-0054) with no gauge section: its supports are held edges and regions, not grips. A plate has
+    grips only where it has tab regions with a `Gauge` element set between them and holds both (ADR-0108 amendment 4)."""
+    return all(name in deck.nsets for name in PLATE_EDGES) and not deck.elsets.get("Gauge")
+
+
 def gripped_groups(deck: Deck, solution: MembraneSolution, loaded: bool = False) -> tuple[dict[int, float], dict[int, float]]:
     """Mesh node index -> prescribed dof-2 value, for the bottom and the top gripped group. With `loaded`, a grip driven by a force along
     y through a coupling joins too, its value NaN since nothing is prescribed there: a coupling moves its nodes as one body whether its
     reference node is held or pushed, which is what the gauge reading and the drawing of the clamped tabs need (ADR-0108 amendment 1).
-    The pull, the reaction and the hand check read the prescribed groups only."""
+    The pull, the reaction and the hand check read the prescribed groups only. A plate with no gauge section has no grips, however its
+    edges are held (`plate_without_grips`): KernelError, as for any deck without the two groups."""
+    if plate_without_grips(deck):
+        raise KernelError("a plate held along its edges has no gripped groups")
     held: dict[int, float] = {}
     mesh = solution.mesh
     for boundary in all_boundaries(deck):

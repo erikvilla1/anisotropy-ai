@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Fields } from "../lib/studio-api";
-import { answerOf, answerStat, extremeRows } from "../lib/studio-answer";
+import { answerOf, answerStat, extremeRows, outsideWhere } from "../lib/studio-answer";
 
 // The answer card reads what the package wrote (ADR-0085); the fixtures are the package's own output (`studio_tool.py fixtures`).
 const fixture = (dir: string) => JSON.parse(readFileSync(join(process.cwd(), "tests", "fixtures", dir, "fields.json"), "utf8")) as Fields;
@@ -97,4 +97,16 @@ test("the largest ply stresses come one per component and sign, a sign never rea
   assert.ok(rows[0].extreme.value > 0 && rows[1].extreme.value < 0);
   const none = extremeRows({ ...set, S22: { tension: set.S22.tension, compression: null } });
   assert.deepEqual(none.map((r) => r.key), ["S11-tension", "S11-compression", "S22-tension", "S12-largest"]);
+});
+
+test("an earlier failure beside a plate's held corner is never worded as a grip's, and nothing but a grip, a tab line or a held corner is said to grow with the mesh (ADR-0108 amendment 4)", () => {
+  const outside = answerOf(fixture("studio-plate-clamped"))!.outside!;
+  assert.ok(outside.near_corner && !outside.touches_grip, "the package marks no grip on a plate");
+  assert.deepEqual(outsideWhere(outside, "the plate away from its held corners"), { where: "Beside a held corner", singular: true });
+  // a result that marks both, as the package did before the amendment for a plate held along two opposite edges: the corner is read first
+  assert.deepEqual(outsideWhere({ ...outside, touches_grip: true }, "the plate away from its held corners"), { where: "Beside a held corner", singular: true });
+  const grip = answerOf(fixture("studio"))!.outside!;
+  assert.deepEqual(outsideWhere(grip, "the gauge section"), { where: "At a grip edge", singular: true });
+  assert.deepEqual(outsideWhere({ ...grip, touches_grip: false, near_tab: true }, "the gauge section"), { where: "Beside a tab line", singular: true });
+  assert.deepEqual(outsideWhere({ ...grip, touches_grip: false, near_tab: false }, "the gauge section"), { where: "Outside the gauge section", singular: false });
 });

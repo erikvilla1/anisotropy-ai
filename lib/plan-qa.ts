@@ -80,7 +80,7 @@ function place(fields: Fields): QaCheck | null {
   const where = `Read in ${words}${stand !== undefined && stand !== null ? `, at least ${printed(stand)} ${length} from ${verdict.basis === "gauge" ? "each tab line" : "each held corner"}` : ""}`;
   const out = verdict.outside_earlier;
   if (out) {
-    const at = out.touches_grip ? "a grip edge" : out.near_tab ? "a tab line" : out.near_corner ? "a held corner" : `outside ${words}`;
+    const at = out.near_corner ? "a held corner" : out.touches_grip ? "a grip edge" : out.near_tab ? "a tab line" : `outside ${words}`;
     const said = `${where}; an earlier failure at ${at}, R = ${printed(out.factor)}, is reported apart`;
     return { id: "place", verdict: singular(out) ? "pass" : "warning", line: singular(out) ? `${said}: stress there grows with a finer mesh` : said };
   }

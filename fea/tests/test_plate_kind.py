@@ -377,6 +377,7 @@ def test_a_plate_that_bends_or_is_not_pulled_square_to_its_clamped_edge_keeps_th
     assert s["ply_extremes"]["basis"] == s["working"]["basis"] == "whole" and run_answer(s)["basis"] == "whole"
     words = " ".join(explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])["sentences"])
     assert "in the whole model" in words and "held corner" not in words and "reported apart" not in words
+    assert "mesh is refined" not in words and "grip" not in words and "tab line" not in words
 
 
 def test_the_plate_clamped_along_two_opposite_edges_under_pressure_reads_the_element_on_its_clamped_edge(tmp_path):
@@ -436,3 +437,50 @@ def test_a_plate_held_over_one_tab_region_keeps_the_whole_model_reading(tmp_path
     corners, data = solved_plate(tmp_path, tab_length=50, element_size=5, supports=[{"region": "Tab-Bottom", "dofs": CLAMPED}])
     assert ends_of(tmp_path, tab_length=50, element_size=5, supports=[{"region": "Tab-Bottom", "dofs": CLAMPED}]) == [(0.0, 50.0), (25.0, 50.0)]
     assert corners is None and data["summary"]["verdict"]["basis"] == "whole" and data["summary"]["gauge_reading"] is None
+
+
+# ---------------------------------------------------------------------------- a plate with no grips is not described with grips (ADR-0108 amendment 4)
+
+GRIP_WORDS = ("grip", "tab line", "gripped tab")
+
+
+@pytest.mark.parametrize("case", ["clamped along two opposite edges under pressure", "clamped at one end, the far edge moved along the pull",
+                                  "a quarter model with two symmetry planes"])
+def test_a_plate_held_along_its_edges_has_no_grips_in_its_result_or_its_sentences(tmp_path, case):
+    """A plate held in y along its bottom and its top edge was taken for a coupon between two grips: its first failure was "at the edge
+    of a gripped tab", to be read "as first damage at the grip", its reaction was "at the top grip" and a place was so many mm "from
+    the nearer tab line". A plate has grips only where it has a gauge section between two held tab regions."""
+    changes = {"clamped along two opposite edges under pressure": LEAVES_ITS_PLANE["a pressure on a plate clamped along two opposite edges"],
+               "clamped at one end, the far edge moved along the pull": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [2], "value": 0.5}], "loads": []},
+               "a quarter model with two symmetry planes": {"length": 100, "width": 100, "element_size": 6.25, "angles": [0, 90], "loads": [{"region": "Face", "pressure": 0.02}],
+                                                            "supports": [{"region": "Edge-Right", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED},
+                                                                         {"region": "Edge-Left", "dofs": X_SYMMETRY}, {"region": "Edge-Bottom", "dofs": Y_SYMMETRY}]}}[case]
+    _, data = solved_plate(tmp_path, **changes)
+    s = data["summary"]
+    for table in (s["fpf"], s["fpf_away"]):
+        assert all(not f["touches_grip"] and not f["near_tab"] and not any(word in f["place"] for word in GRIP_WORDS) for f in table.values())
+    assert not any(peak[name]["touches_grip"] for peak in s["ply_peaks"] for name in ("S11", "S22", "S12")) and data["mesh"]["held_elements"] == []
+    assert s["reaction"]["set"] in ("the supports", "the moved region") and s["clt"] is None
+    outside = s["verdict"]["outside_earlier"]
+    assert outside is None or (outside["near_corner"] and not outside["touches_grip"])
+    told = explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])
+    words = " ".join(told["sentences"])
+    assert not any(word in words for word in GRIP_WORDS), words
+    if s["verdict"]["basis"] == "whole":  # nothing is set apart on a plate that bends, and nothing is said to grow with the mesh
+        assert "mesh is refined" not in words and "held corner" not in words
+    else:  # the pulled strip: the corner, and only the corner, is said so
+        assert words.count("mesh is refined") == 1 and "beside a held corner, where a held edge meets a free one and the stress grows as the mesh is refined" in words
+
+
+def test_a_plate_with_a_gauge_section_between_two_held_tab_regions_keeps_its_grips(tmp_path):
+    """The other side of the line: tab regions held at both ends are grips, with a gauge section between them (ADR-0108)."""
+    spec = to_si(parse_spec(unt_as_plate(), "plate-unt.toml"))
+    deck_path = tmp_path / "plate.inp"
+    deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(deck_path, spec.units)
+    from anisotropy_fea.fields import field_data
+    data = field_data(deck, solve_deck(deck), "mm-MPa")
+    s = data["summary"]
+    assert s["verdict"]["basis"] == "gauge" and s["reaction"]["set"] == "the top grip" and data["mesh"]["held_elements"]
+    assert s["fpf"][s["earliest"]]["touches_grip"] and s["fpf"][s["earliest"]]["place"] == "at the edge of a gripped tab"
+

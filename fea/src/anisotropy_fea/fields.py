@@ -44,7 +44,7 @@ from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_no
 from .quality import QualityField, quality_summary
 from .recovery import (FACES, FailureField, PlyField, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises, ply_ratio_per_ply,
                        strength_ratios)
-from .report import edge_widths, fpf_place, gauge_element, gripped_groups
+from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups
 from .results import ShellSolution, Solution
 from .shell import needs_shell
 from .test_quantities import MethodInputs, method_summary
@@ -58,7 +58,6 @@ DIGITS = 9  # significant digits written for the arrays; the summary keeps full 
 SENSE = {2: ("in tension", "in compression"), 3: ("lifting the coupon", "pressing the coupon down")}  # by the sign of the reaction, positive first
 GAUGE_STAND_OFF = 0.25  # of the smaller of the coupon's width and its gauge length: how far from a tab line the gauge section is read (ADR-0108)
 CORNER_STAND_OFF = 0.25  # of the smaller of a plate's width and length: how far from a held corner a plate's answer is read (ADR-0108 amendment 2)
-PLATE_EDGES = ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")  # a plate's four edges as node rows (`spec.EDGE_REGIONS`)
 SUPPORT_SENSE = {1: ("pushing along +x", "pushing along -x"), 2: ("pushing along +y", "pushing along -y"), 3: ("pushing the plate up", "holding the plate down")}
 
 

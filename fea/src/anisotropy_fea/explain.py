@@ -258,12 +258,13 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
                     if "outside_index" in facts else
                     f"Outside {facts['basis']}, {outside_name} is reached earlier, at {number(facts['outside_factor'])} times {loads}")
                    + f", at element {facts['outside_element']}, {facts['outside_place']}"
-                   + (": the clamped edge of a grip, where the stress grows as the mesh is refined, so it is reported apart from the answer."
+                   # a plate's held corner is said first: a plate has no grips (ADR-0108 amendment 4), whatever an older result marked
+                   + (": beside a held corner, where a held edge meets a free one and the stress grows as the mesh is refined, so it is reported "
+                      "apart from the answer." if facts.get("outside_near_corner") else
+                      ": the clamped edge of a grip, where the stress grows as the mesh is refined, so it is reported apart from the answer."
                       if facts["outside_touches_grip"] else
                       ": inside the stand-off from a tab line, where the corner of the grip sets the stress and it grows as the mesh is refined, "
-                      "so it is reported apart from the answer." if facts.get("outside_near_tab") else
-                      ": beside a held corner, where a held edge meets a free one and the stress grows as the mesh is refined, so it is reported "
-                      "apart from the answer." if facts.get("outside_near_corner") else "."))
+                      "so it is reported apart from the answer." if facts.get("outside_near_tab") else "."))
     if "gauge_stand_off" in facts:
         out.append(f"The gauge section is read at least {number(facts['gauge_stand_off'])} {facts['length_unit']} from each tab line, a quarter of the "
                    f"{facts['gauge_stand_off_of']}, the same distance on every mesh.")
