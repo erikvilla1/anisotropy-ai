@@ -613,8 +613,9 @@ def plate_chapter(coupon, tmp_path, **changes):
     deck = read_deck(tmp_path / "plate.inp", spec.units)
     solution = solve_deck(deck)
     text, summary = coupon.results_chapter(spec, deck, solution, "mm-MPa", tmp_path)
+    # the title page from the summary exactly as the Results chapter returns it: a plate's has no grip's reaction (fourth review, M1)
     cover = coupon.title_page({"Coupon": "IM7-PLT-L1", "Test": "plate", "Test data": "none"}, {"solver": {"version": "-", "element_type": "-"},
-                              "expected": {"tolerance": 0.01}}, [], {**summary, "reaction": 1.0}, None, "mm-MPa", [], "-")
+                              "expected": {"tolerance": 0.01}}, [], summary, None, "mm-MPa", [], "-")
     return field_data(deck, solution, "mm-MPa")["summary"], text, summary, cover
 
 
@@ -651,3 +652,63 @@ def test_the_report_of_a_plate_whose_first_failure_touches_no_held_node_says_not
     section = text[text.index(r"\section{First-ply failure}"):]
     assert "The answer is read over the whole model. " in section and "held edge" not in section and "mesh is refined" not in section
     assert "held edge" not in cover
+
+
+PAD_PLATE = {"length": 200, "width": 200, "element_size": 10, "regions": [{"name": "Pad", "x0": 90, "x1": 110, "y0": 140, "y1": 160}],
+             "supports": [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Pad", "dofs": [1, 2, 3, 4, 5, 6]}],
+             "loads": [{"region": "Edge-Top", "dof": 2, "total": 80000}]}
+
+
+def test_the_cover_of_a_plate_held_by_its_supports_gives_its_answer_and_its_warning(coupon, tmp_path):
+    """Fourth review, M1: a plate has no grip whose reaction the Results chapter could name, and the title page wrote its "Our engine"
+    verdict only beside that reaction, so a plate's report lost the answer main's had. The 200 mm square clamped along its bottom and
+    held over a 20 mm pad under 80 kN: the cover leads with the whole model's first ply to fail, 0.939 of the applied loading as main's,
+    with the sentence the page shows, and names no grip and no force it does not know."""
+    page, text, summary, cover = plate_chapter(coupon, tmp_path, **PAD_PLATE)
+    assert "reaction" not in summary and page["verdict"]["factor"] == pytest.approx(0.9392, abs=5e-5)
+    lead = cover[cover.index(r"\textbf{Our engine.}"):]
+    lead = lead[:lead.index("No other solver has checked first-ply failure")]
+    assert lead.startswith(r"\textbf{Our engine.} Over the whole model the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Hill, at 0.939 of the applied loading, at a held edge, so the loading of this model is past first-ply failure.")
+    assert CORNER in lead and "carries" not in lead and "grip" not in cover and "tab line" not in cover
+
+
+def test_a_plates_hand_calculation_and_model_chapters_name_no_grip_and_say_why_no_closed_form(coupon, tmp_path):
+    """Fourth review, S4 and S5: the hand calculation of a plate held by its supports stops at the laminate's stiffness because no closed
+    form gives its strain, not because it is loaded out of its plane (the pad plate is loaded in its plane), and the chapters that say
+    how the model works speak of its supports, not of grips, tab lines or a gauge section."""
+    from anisotropy_fea.abaqus_reader import read_deck
+    from anisotropy_fea.intake import FORM_VERSION, check_form, designation_for, read_values, spec_from_values
+    from anisotropy_fea.kernel import solve_deck
+    (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **STRIP, **PAD_PLATE}), encoding="utf-8")
+    values = check_form(read_values(tmp_path / "values.json"))
+    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    (tmp_path / "plate.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "plate.inp", spec.units)
+    solution = solve_deck(deck)
+    hand, calculation, _ = coupon.hand_section(spec, deck, solution, "mm-MPa")
+    assert "not loaded in its plane" not in hand and "no closed form" in hand and "held by its supports" in hand
+    # the same square clamped all round under a pressure is held by its supports and loaded out of its plane: the sentence says both
+    pressed = {**PAD_PLATE, "element_size": 25, "regions": [], "loads": [{"region": "Face", "pressure": 0.03}],
+               "supports": [{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top", "Left", "Right")]}
+    (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **STRIP, **pressed}), encoding="utf-8")
+    values = check_form(read_values(tmp_path / "values.json"))
+    bent = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    (tmp_path / "bent.inp").write_text(write_abaqus(build_model(bent)), encoding="utf-8")
+    bent_deck = read_deck(tmp_path / "bent.inp", bent.units)
+    bent_hand = coupon.hand_section(bent, bent_deck, solve_deck(bent_deck), "mm-MPa")[0]
+    assert "held by its supports, not by grips at its ends, and is not loaded in its plane alone, so" in bent_hand and "no closed form" in bent_hand
+    physics = coupon.finite_element_physics(spec, deck, solution, "mm-MPa")
+    text, _ = coupon.results_chapter(spec, deck, solution, "mm-MPa", tmp_path)
+    for words in (physics, text[:text.index(r"\section{First-ply failure}")]):
+        assert not any(word in words for word in ("grip", "tab line", "gauge")), words
+    # a plate whose supports hold both its tab regions along the pull has grips and a gauge section (amendment 5): a coupon's words
+    gripped = {"tab_length": 50, "element_size": 5, "loads": [], "supports": [{"region": "Tab-Bottom", "dofs": [1, 2, 3, 4, 5, 6]},
+               {"region": "Tab-Top", "dofs": [2], "value": 0.5}, {"region": "Tab-Top", "dofs": [1, 3, 4, 5, 6]}]}
+    (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **STRIP, **gripped}), encoding="utf-8")
+    values = check_form(read_values(tmp_path / "values.json"))
+    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    (tmp_path / "plate.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "plate.inp", spec.units)
+    physics = coupon.finite_element_physics(spec, deck, solve_deck(deck), "mm-MPa")
+    assert "between the grips" in physics and "gauge section" in physics and "divides the plate" not in physics and "over the whole plate" not in physics
+

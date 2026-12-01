@@ -297,12 +297,14 @@ def plate_without_grips(deck: Deck) -> bool:
 
 
 def held_nodes(deck: Deck, solution: Solution) -> set[int] | None:
-    """The mesh nodes a plate without grips holds (`plate_without_grips`, ADR-0108 amendment 5): those the supports on one region hold
-    in both directions in the plane (dofs 1 and 2) or, on a plate solved as a shell, across it (dof 3), fixed or moved by a set amount,
-    a clamped, pinned or supported edge or region. An element with such a node reads its stress half an element in from where the
-    support sets it, so the value changes as the mesh is refined: read low at the middle of a clamped edge under pressure, with no finite
-    value where a clamped edge meets a free one. A symmetry plane holds one direction in the plane and none across it, and where two
-    meet they hold the plate's middle, each in its own direction: neither is held. None for a deck that is not a plate without grips."""
+    """The mesh nodes a plate without grips holds (`plate_without_grips`, ADR-0108 amendments 5 and 6): those held in both directions in
+    the plane (dofs 1 and 2) or, on a plate solved as a shell, across it (dof 3), fixed or moved by a set amount, a clamped, pinned or
+    supported edge or region. Both directions may come from the supports on one region, or from two regions over the same nodes, as an
+    edge held along y by one support and along x by another, so long as a neighbouring node is held in both too. An element with such a
+    node reads its stress half an element in from where the support sets it, so the value changes as the mesh is refined: read low at
+    the middle of a clamped edge under pressure, with no finite value where a clamped edge meets a free one. A symmetry plane holds one
+    direction in the plane and none across it, and where two meet they hold the plate's middle, each in its own direction, at that node
+    alone: neither is held. None for a deck that is not a plate without grips."""
     if not plate_without_grips(deck):
         return None
     across = isinstance(solution, ShellSolution)
@@ -310,8 +312,22 @@ def held_nodes(deck: Deck, solution: Solution) -> set[int] | None:
     for boundary in all_boundaries(deck):
         regions.setdefault(boundary.target, (boundary.line, set()))[1].update(range(boundary.dof_first, boundary.dof_last + 1))
     mesh = solution.mesh
-    return {mesh.node(key) for target, (line, dofs) in regions.items() if {1, 2} <= dofs or (across and 3 in dofs)
-            for key in resolve_nodes(deck, target, line)}
+    by_one: set[int] = set()  # held in both directions in the plane by the supports on one region
+    dofs_of: dict[int, set[int]] = {}  # every direction each node is held in, over every region
+    for target, (line, dofs) in regions.items():
+        nodes = {mesh.node(key) for key in resolve_nodes(deck, target, line)}
+        for i in nodes:
+            dofs_of.setdefault(i, set()).update(dofs)
+        if {1, 2} <= dofs:
+            by_one |= nodes
+    both = {i for i, dofs in dofs_of.items() if {1, 2} <= dofs}
+    beside: dict[int, set[int]] = {}  # the nodes along an element's side from each node
+    for quad in mesh.connectivity[:, :4].tolist():
+        for a, b in zip(quad, quad[1:] + quad[:1]):
+            beside.setdefault(a, set()).add(b)
+            beside.setdefault(b, set()).add(a)
+    held = by_one | {i for i in both if beside.get(i, set()) & both}
+    return held | {i for i, dofs in dofs_of.items() if 3 in dofs} if across else held
 
 
 def gripped_groups(deck: Deck, solution: MembraneSolution, loaded: bool = False) -> tuple[dict[int, float], dict[int, float]]:
@@ -321,7 +337,7 @@ def gripped_groups(deck: Deck, solution: MembraneSolution, loaded: bool = False)
     The pull, the reaction and the hand check read the prescribed groups only. A plate with no gauge section has no grips, however its
     edges are held (`plate_without_grips`): KernelError, as for any deck without the two groups."""
     if plate_without_grips(deck):
-        raise KernelError("a plate held along its edges has no gripped groups")
+        raise KernelError("a plate held by its supports has no grips, so no gauge element and no uniform strain between grips")
     held: dict[int, float] = {}
     mesh = solution.mesh
     for boundary in all_boundaries(deck):
