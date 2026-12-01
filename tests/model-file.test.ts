@@ -3,6 +3,7 @@ import test from "node:test";
 import { aboutAnswer, aboutAsked } from "../lib/chat-about";
 import { routeMessage, type ChatState } from "../lib/chat-route";
 import { modelFileAnswer, modelFileAsked, programNamed } from "../lib/model-file";
+import { STEP_CONTROL } from "../lib/step-file";
 import { bannedIn } from "../lib/studio-copy";
 import { MODEL_FILE_LABELS, MODEL_FILE_OPENING } from "../lib/studio-api";
 import { exampleForm } from "../lib/studio-form";
@@ -124,5 +125,36 @@ test("what a model file is, where the report is and a model brought in from anot
     const said = aboutAnswer(topic, "import an ansys model", { form, results: true, readOnly: false });
     for (const line of [said.title, ...said.lines]) assert.deepEqual(bannedIn(line), [], line); // the customer's words (ADR-0091)
     assert.ok(![said.title, ...said.lines].some((line) => /nastran/i.test(line)), topic); // another program is not named back
+  }
+});
+
+test("on a plate a flat panel's CAD file is pointed to the Geometry step in fixed words, and a file asked for is not (ADR-0147)", () => {
+  const brought = ["import a step file", "can I import a CAD file?", "inport a step fiel", "can i upload a .stp", "where do I load a CAD file",
+    "use my cad file for the plate size", "read the geometry from panel.step", "does it read step files", "load my solidworks part", "can I import an iges file",
+    "is my step file stored"];
+  for (const text of brought) {
+    assert.equal(aboutAsked(text, false, true), "step-in", text);
+    assert.notEqual(aboutAsked(text), "step-in", `${text}: a coupon's page has no such control`);
+    assert.notEqual(aboutAsked(text, true, true), "step-in", `${text}: an imported model or a past run is not changed`);
+    assert.equal(modelFileAsked(text), null, text);
+  }
+  // a file asked for, another section, a plate's own words and a model of a program that is not read are read as before
+  for (const text of ["download the cad", "export a step file", "can I get a STEP file of this plate?", "open CAD", "step file", "is it ready to run?",
+    "load the top edge with 10 kN", "what is an analysis step", "import a model"]) assert.notEqual(aboutAsked(text, false, true), "step-in", text);
+  assert.equal(aboutAsked("import an ansys model", false, true), "bring-in");
+  const c = { form: exampleForm("2026-12-01"), results: false, readOnly: false };
+  const control = "“Read from a CAD file (STEP)”";
+  assert.equal(aboutAnswer("step-in", "import a step file", c).title, `Under Geometry: ${control}`);
+  assert.equal(aboutAnswer("step-in", "can I import a CAD file?", c).title, `Yes: under Geometry, ${control}`);
+  assert.equal(aboutAnswer("step-in", "load my solidworks part", c).title, "Save it as a STEP file, then read it under Geometry");
+  assert.equal(aboutAnswer("step-in", "can I import an iges file", c).title, "No, but a STEP file of it is read under Geometry");
+  assert.equal(aboutAnswer("step-in", "does it read the thickness from the step file too", c).title, "No: the thickness stays the layup's");
+  assert.equal(aboutAnswer("step-in", "is my step file stored", c).title, "No: the file is read and not stored");
+  assert.equal(STEP_CONTROL, "Read from a CAD file (STEP)", "the answer names the control by the words the Geometry step shows");
+  for (const text of brought) {
+    const said = aboutAnswer("step-in", text, c);
+    for (const line of [said.title, ...said.lines]) assert.deepEqual(bannedIn(line), [], line); // the customer's words (ADR-0091)
+    assert.ok(![said.title, ...said.lines].some((line) => /solidworks|iges/i.test(line)), text); // another program or format is not named back
+    if (text !== "is my step file stored") assert.ok(said.lines.some((line) => line.includes("changes nothing until you apply it")), text);
   }
 });

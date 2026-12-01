@@ -86,6 +86,26 @@ export function withVersion(list: ModelVersion[], form: StudioForm, plate: Plate
   return [...list, version].slice(-MAX_VERSIONS);
 }
 
+/** The word on who makes the next change and why: when it was said, the setup it was said on (`setupKey`), and when the page first showed
+ * another setup after it (`seen`), which is the change it was said for. */
+export type SaidChange = { by: ModelVersion["by"]; why: string | null; at: number; key: string; seen?: number };
+
+/** The word, marked with the moment the setup was first seen changed from the one it was said on. */
+export const seenChanged = (said: SaidChange | null, key: string, now: number): SaidChange | null =>
+  (said !== null && said.seen === undefined && said.key !== key ? { ...said, seen: now } : said);
+
+/** Whose change a settling setup is. A word is for the first change after it, made less than `holdsMs` after it was said: the time is
+ * taken when the change is seen, not when it settles, so a page slow to draw the changed model still says where the change came from.
+ * A settle of the setup as it stood when the word was said (the timer of typing just before it, a run's start) makes no version and
+ * leaves the word for the change (`keep`); a word said long before is not for a change made now, and is dropped. Without a word the
+ * change is the engineer's. */
+export function saidFor(said: SaidChange | null, key: string, now: number, holdsMs: number): { by: ModelVersion["by"]; why: string | null; keep: boolean } {
+  const mine = { by: "you" as const, why: null };
+  if (said === null) return { ...mine, keep: false };
+  if (said.key === key) return { ...mine, keep: now - said.at < holdsMs };
+  return (said.seen ?? now) - said.at < holdsMs ? { by: said.by, why: said.why, keep: false } : { ...mine, keep: false };
+}
+
 /** The version a run was made from: the last one, marked with the job. */
 export function withRun(list: ModelVersion[], job: string): ModelVersion[] {
   if (!list.length || list.some((v) => v.run?.job === job)) return list;

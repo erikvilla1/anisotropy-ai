@@ -1096,6 +1096,134 @@ test.describe("the model tree", () => {
     await expect(page.getByTestId("own-conditions")).toHaveCount(0);
     await expect(page.getByTestId("chat-spec")).toHaveCount(0); // the tree says the setup: no summary strip above the model (ADR-0111)
   });
+
+  test("a plate's sizes are read from a CAD file in the Geometry step: previewed, changed only on Apply, and a file that is no flat panel is refused with what it holds (ADR-0147)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false, plates: true }); // the product's view; no project is kept on this server, so Apply sets the rows here
+    // the service's answer played from the file's own words: "PANEL length width thickness hole", anything else a panel with two holes
+    const sent: { content: { form: Record<string, string>; plate: unknown }; file_base64: string }[] = [];
+    await page.route(API, async (route) => {
+      const request = route.request();
+      if (new URL(request.url()).pathname !== "/v1/imported-shapes" || request.method() !== "POST") return route.fallback();
+      const body = request.postDataJSON() as (typeof sent)[number];
+      sent.push(body);
+      const json = (answer: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) });
+      const words = Buffer.from(body.file_base64, "base64").toString("utf8").split(/\s+/);
+      if (words[0] !== "PANEL") {
+        return json({ run_id: null, state: "refused", problem: "The panel has 2 holes or cut-outs. A plate here has one round hole at its centre; several holes are not read yet.",
+          check: null, changes: [], done: [], digest: null, content: null, seconds: 0.7 });
+      }
+      const [length, width, thickness, hole] = words.slice(1);
+      const rows: Record<string, string> = { length, width, hole_diameter: hole === "none" ? "" : hole };
+      const labels: Record<string, string> = { length: "Length (mm)", width: "Width (mm)", hole_diameter: "Hole diameter (mm)" };
+      const form = body.content.form;
+      const changed = Object.keys(rows).filter((key) => (form[key] ?? "").trim() !== rows[key]);
+      return json({ run_id: null, state: "read", problem: null, check: null, units: "mm-MPa", unit: "mm",
+        found: { length, width, thickness, hole_diameter: hole === "none" ? null : hole }, file_unit: "inches", length_from: "longer",
+        layup: { thickness: "1.46304", plies: 8, difference: "1.03696", file_is: "thicker" }, then: null,
+        changes: changed.map((key) => ({ action: "row", key, value: rows[key] })),
+        done: changed.map((key) => `${labels[key]}: ${(form[key] ?? "").trim() || "blank"} → ${rows[key] || "blank"}`),
+        digest: "d".repeat(64), content: { form: { ...form, ...rows }, plate: body.content.plate }, seconds: 0.8 });
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const screen = page.getByTestId("tension-screen");
+    await page.getByTestId("panel-test").locator("summary").click();
+    await screen.getByRole("radio", { name: "Plate", exact: true }).check();
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+    const geometry = page.getByTestId("panel-geometry");
+    await geometry.evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+    const length = page.locator("#studio-length"), width = page.locator("#studio-width"), hole = page.locator("#studio-hole_diameter");
+    await length.fill("250");
+    await width.fill("150");
+    // the control sits with the size rows it sets, and says what it reads and that the file is not kept
+    const control = geometry.getByTestId("step-file");
+    await expect(control.getByTestId("step-file-open")).toHaveText("Read from a CAD file (STEP)");
+    await expect(control).toContainText("A flat panel, alone in its file, with no hole or one round hole at its centre.");
+    await expect(control).toContainText("The file is not stored.");
+    await expect(control.getByTestId("step-file-input")).toHaveAttribute("accept", ".step,.stp");
+    await geometry.screenshot({ path: ".local/website/screenshots/step-in-control.png" });
+    const choose = (name: string, text: string) => control.getByTestId("step-file-input").setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text) });
+    // a file of another kind is told by its name, and nothing is sent
+    await choose("panel.stl", "solid panel");
+    await expect(control.getByTestId("step-problem")).toHaveText("Choose a STEP file: its name ends in .step or .stp.");
+    expect(sent).toHaveLength(0);
+    // a flat panel: what the file holds, each size row as it is and as the file would set it, and the thickness beside the layup's
+    await choose("wing panel rev B.step", "PANEL 300 150 2.5 6.35");
+    const preview = control.getByTestId("step-preview");
+    await expect(preview).toBeVisible({ timeout: 15_000 }); // the file read: the scenario's renderer is slow on a shared machine
+    await expect(control.getByTestId("step-problem")).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+    expect([sent[0].content.form.test, sent[0].content.form.length, sent[0].content.form.width]).toEqual(["plate", "250", "150"]);
+    expect(Buffer.from(sent[0].file_base64, "base64").toString("utf8")).toBe("PANEL 300 150 2.5 6.35");
+    expect(JSON.stringify(sent[0])).not.toContain("wing panel"); // the file's name is not sent
+    await expect(preview.getByTestId("step-holds")).toHaveText("A flat panel 300 by 150 mm, 2.5 mm thick, with one round hole of 6.35 mm at its centre.");
+    await expect(preview.locator("tr[data-key=length] td")).toHaveText(["250", "300"]);
+    await expect(preview.locator("tr[data-key=width] td")).toHaveText(["150", "the same"]);
+    await expect(preview.locator("tr[data-key=hole_diameter] td")).toHaveText(["blank", "6.35"]);
+    await expect(preview.getByTestId("step-thickness")).toHaveText("The file is 2.5 mm thick and the layup is 1.46304 mm (8 plies): the file is 1.03696 mm thicker. "
+      + "The thickness is not changed: a plate's thickness is the sum of its plies, set under Layup.");
+    await expect(preview).toContainText("The panel is turned in the file, so its longer side is read as the length.");
+    await expect(preview).toContainText("The file states its sizes in inches; they are shown here in mm, the plate's unit.");
+    await expect(preview).toContainText("Nothing changes until you apply it.");
+    // nothing has changed
+    await expect(length).toHaveValue("250");
+    await expect(hole).toHaveValue("");
+    await geometry.screenshot({ path: ".local/website/screenshots/step-in-preview.png" });
+    // a preview is of the plate the file was read for: another change to the setup puts it away, and the file is read again
+    await width.fill("151");
+    await expect(control.getByTestId("step-stale")).toContainText("The model changed since wing panel rev B.step was read");
+    await expect(preview).toHaveCount(0);
+    await choose("wing panel rev B.step", "PANEL 300 150 2.5 6.35");
+    await expect(preview.locator("tr[data-key=width] td")).toHaveText(["151", "150"], { timeout: 15_000 });
+    // Apply sets the three rows, and the version says where they came from
+    await preview.getByTestId("step-apply").click();
+    await expect(length).toHaveValue("300");
+    await expect(width).toHaveValue("150");
+    await expect(hole).toHaveValue("6.35");
+    await expect(preview).toHaveCount(0);
+    await expect(control.getByTestId("step-done")).toHaveText("Applied from wing panel rev B.step: Length (mm): 250 → 300; Width (mm): 151 → 150; Hole diameter (mm): blank → 6.35.");
+    await page.getByTestId("panel-history").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+    const newest = page.getByTestId("tree-history").locator("li[data-testid^=version-]").first();
+    await expect(newest).toContainText("“Read from wing panel rev B.step”", { timeout: 30_000 }); // the plate with its hole is drawn first, then the change settles
+    await expect(newest).toHaveAttribute("data-by", "you");
+    await expect(newest).toContainText("Length (mm): 250 → 300");
+    await geometry.screenshot({ path: ".local/website/screenshots/step-in-applied.png" });
+    // the same file read into the plate it made: nothing to apply
+    await choose("wing panel rev B.step", "PANEL 300 150 2.5 6.35");
+    await expect(preview.getByTestId("step-nothing")).toHaveText("The plate already has these sizes, so there is nothing to apply.", { timeout: 15_000 });
+    await expect(preview.getByTestId("step-apply")).toHaveCount(0);
+    await preview.getByTestId("step-close").click();
+    // Ignore changes nothing
+    await choose("smaller.stp", "PANEL 200 100 2.5 none");
+    await expect(preview.locator("tr[data-key=hole_diameter] td")).toHaveText(["6.35", "blank"], { timeout: 15_000 });
+    await preview.getByTestId("step-ignore").click();
+    await expect(control.getByTestId("step-done")).toHaveText("Ignored; nothing changed.");
+    await expect(length).toHaveValue("300");
+    await expect(hole).toHaveValue("6.35");
+    // a file that is not one flat panel with at most one hole at its centre: what it holds, and nothing changes
+    await choose("two holes.step", "HOLES");
+    const refused = control.getByTestId("step-refused");
+    await expect(refused).toContainText("two holes.step was not read, and nothing changed.", { timeout: 15_000 });
+    await expect(refused).toContainText("The panel has 2 holes or cut-outs. A plate here has one round hole at its centre; several holes are not read yet.");
+    await expect(control.getByTestId("step-apply")).toHaveCount(0);
+    await expect(length).toHaveValue("300");
+    await geometry.screenshot({ path: ".local/website/screenshots/step-in-refused.png" });
+    expect(bannedIn(await control.innerText())).toEqual([]); // no tool, record or address is named
+    expect(calls.solves).toHaveLength(0);
+    // asked in the chat, the control is pointed to in fixed words
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await message.fill("can I import a CAD file?");
+    await message.press("Enter");
+    const about = page.locator("[data-testid=chat-about][data-topic=step-in]").last();
+    await expect(about).toContainText("reads a flat panel's length, width and one round hole at its centre from a .step or .stp file");
+    await expect(page.getByTestId("coupon-chat")).toContainText("Yes: under Geometry, “Read from a CAD file (STEP)”");
+    await expect(page.getByTestId("switch-go")).toHaveCount(0); // the CAD section is not offered for it any more
+    expect(browserErrors).toEqual([]);
+  });
 });
 
 test("a run ends without its PDF; Report (PDF) writes it when asked, says so, and downloads it when it is ready (ADR-0064 amendment 3)", async ({ page, browserName }) => {

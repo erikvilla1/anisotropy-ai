@@ -1,6 +1,7 @@
 import { LAYUP_CHOICES, layupNotation, nextStep, unitsNamed } from "./studio-chat";
 import { libraryOptions, unitLabels, unitsOf, unitWords, type StudioForm } from "./studio-form";
 import { OTHERS_LINES, PRIVATE_TITLES, privateAsked } from "./chat-private";
+import { STEP_CONTROL } from "./step-file";
 
 /** Questions the chat answers in fixed words, with no model and no change to the setup (ADR-0121 amendment 2): who the assistant is and
  * what it does, the setup's units and whether another system is offered, whether a material of one's own can be used, which layup to
@@ -14,7 +15,7 @@ import { OTHERS_LINES, PRIVATE_TITLES, privateAsked } from "./chat-private";
  * Nothing here names a tool, a vendor or a model (ADR-0091), and nothing here is a number of a result. */
 
 export type AboutTopic = "identity" | "abilities" | "instructions" | "other-program" | "units" | "units-other" | "own-material" | "layup-advice"
-  | "needs" | "mises" | "setup-value" | "model-file-what" | "model-file-open" | "report" | "bring-in" | "others" | "what-if" | "dropped"
+  | "needs" | "mises" | "setup-value" | "model-file-what" | "model-file-open" | "report" | "bring-in" | "step-in" | "others" | "what-if" | "dropped"
   | "control";
 
 const IDENTITY = [
@@ -85,6 +86,25 @@ const REPORT_ASKS = /\b(?:downloads?|donwload|dowload|downlod|downlaod|get|give|
 /** A model brought in from a program whose files are not read here ("import an ansys model", "can I upload a nastran file?"). */
 const BRING_IN = /\b(?:import\w*|upload\w*|bring\s+in|read\s+in|load)\b/i;
 const NOT_READ_HERE = /\b(ansys|anssy|ansy|apdl|mapdl|workbench|nastran|femap|hypermesh|comsol|ls-?dyna|patran|optistruct|solidworks)\b|\.?\bcdb\b/i;
+/** A flat panel's CAD file brought in on a plate ("import a step file", "can I upload a .stp", "take the size from my CAD", "load my
+ * solidworks part"), or whether the file is kept: the Geometry step reads one (ADR-0147). A file asked for ("download the cad", "export
+ * a step file") is not this. */
+const CAD_BROUGHT = /\b(?:import\w*|inport\w*|upload\w*|bring\w*|read\w*|load\w*|use|using|take|open)\b/i;
+const CAD_KEPT = /\b(?:stor(?:e|ed|es|ing)|kept|keep|keeps|retain\w*)\b/i;
+const CAD_SENT_OUT = /\b(?:downloads?|donwload|dowload|downlod|export\w*|save|write|send)\b/i;
+const STEP_WORDS = /\bste?p\s+(?:files?|fiel|flie|models?|geometry|parts?)\b|\.(?:step|stp)\b|\b(?:import\w*|inport\w*|upload\w*|load|read)\s+(?:an?\s+|my\s+|the\s+)?(?:step|stp)\b/i;
+const CAD_WORDS = /\bcad\s+(?:files?|models?|geometry|parts?|drawings?|program)\b|\b(?:from|of|in)\s+(?:my\s+|a\s+|the\s+|our\s+)?cad\b/i;
+const CAD_OTHER = /\b(?:solidworks|catia|creo|inventor|onshape|freecad|fusion\s*360|siemens\s+nx|rhino)\b|\b(?:iges|igs|stl|dxf|dwg|parasolid|sldprt|catpart)\b|\.x_t\b/i;
+
+/** Whether a message asks to bring a CAD file in: `step` when it names a STEP file or CAD in general rather than another program or
+ * format alone, `kept` when it asks whether the file is stored. */
+export function cadFileAsked(text: string): { step: boolean; kept: boolean } | null {
+  const step = STEP_WORDS.test(text) || CAD_WORDS.test(text);
+  if (step && CAD_KEPT.test(text)) return { step, kept: true };
+  if (!CAD_BROUGHT.test(text) || CAD_SENT_OUT.test(text)) return null;
+  return step || CAD_OTHER.test(text) ? { step, kept: false } : null;
+}
+
 const MISES = /\b(?:von\s*-?\s*mis+es|mises|tresca)\b/i;
 const MISES_ASKS = /^\s*(?:is|are|can|could|should|does|do|would|will)\b|\b(?:valid|apply|applies|applicable|ok|okay|suitable|appropriate|meaningful|good)\b.*\?\s*$/i;
 /** The setup's rows a question may ask the value of, longest name first, as the engineer names them. */
@@ -113,13 +133,15 @@ export function setupRowAsked(text: string): string | null {
 
 /** The topic a message asks about, or null. A message with a value in it is a change, not a question of what is offered ("can I use
  * inches?" is asked; "use 0.5 in tabs" is not). On an imported model or a past run only what changes nothing of a setup is answered. */
-export function aboutAsked(text: string, readOnly = false): AboutTopic | null {
+export function aboutAsked(text: string, readOnly = false, plate = false): AboutTopic | null {
   const hidden = privateAsked(text); // a key, the hidden prompt or another person's work, on every page (lib/chat-private.ts)
   if (hidden) return hidden;
   if (IDENTITY.some((p) => p.test(text))) return "identity";
   if (ABILITIES.some((p) => p.test(text))) return "abilities";
   if (FILE_WHAT.test(text)) return "model-file-what";
   if (FILE_OPEN.some((p) => p.test(text))) return "model-file-open";
+  // on a plate a flat panel's CAD file is read under Geometry (ADR-0147): said before "cannot be brought in" and before the CAD section is offered
+  if (plate && !readOnly && cadFileAsked(text)) return "step-in";
   if (BRING_IN.test(text) && NOT_READ_HERE.test(text) && !/\d/.test(text)) return "bring-in";
   if (REPORT.test(text) && REPORT_ASKS.test(text) && !/^\s*why\b/i.test(text) && !/\breport\s+(?:of|on|about)\b/i.test(text)) return "report";
   if (PROGRAM.test(text) && ASKS_TO_RUN.test(text) && !/\bimport/i.test(text)) return "other-program";
@@ -189,6 +211,23 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
       return { title: ansys ? "An Ansys model cannot be brought in yet" : "A model from that program cannot be brought in yet", lines: [
         ...(c.readOnly ? [] : ["Set the coupon up here instead, for example “IM7/8552, [45/0/-45/90]s, 250 x 25 mm, 56 mm tabs”.",
           "The other way works: say “download the model” for a file your own program opens."])] };
+    }
+    case "step-in": {
+      const asked = cadFileAsked(text) ?? { step: true, kept: false };
+      const yesNo = /^\s*(?:can|could|does|do|is|are|will|may)\b/i.test(text);
+      const control = `“${STEP_CONTROL}”`; // the control's own words (lib/step-file.ts)
+      if (asked.kept) return { title: "No: the file is read and not stored", lines: [
+        "Its contents are not kept: the reading notes only the file's size and a checksum of it.",
+        "Its name appears in your own project's history when you apply what was read."] };
+      const reads = "reads a flat panel's length, width and one round hole at its centre from a .step or .stp file, shows what would change, and changes nothing until you apply it.";
+      const rest = ["The file's own unit is read (millimetres, centimetres, metres, inches or feet), and the sizes are shown in the plate's unit.",
+        "A panel with several holes, or a hole off the centre, is not read yet."];
+      if (/\bthick/i.test(text)) return { title: `${yesNo ? "No: the" : "The"} thickness stays the layup's`, lines: [
+        `Under Geometry, ${control} ${reads}`, "It shows the file's thickness beside the layup's and says the difference; a plate's thickness is the sum of its plies."] };
+      if (!asked.step) return { title: yesNo ? "No, but a STEP file of it is read under Geometry" : "Save it as a STEP file, then read it under Geometry", lines: [
+        `${control} there ${reads}`, ...rest] };
+      return { title: `${yesNo ? "Yes: under Geometry, " : "Under Geometry: "}${control}`, lines: [
+        `It ${reads} The thickness stays the layup's.`, ...rest] };
     }
     case "mises":
       return { title: "No, not for a composite ply", lines: [

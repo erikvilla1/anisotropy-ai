@@ -21,6 +21,7 @@ import { remembered, RUN_BY_KEY } from "@/components/studio/local";
 import { useProject } from "@/components/studio/project-context";
 import { shownResults } from "@/components/studio/use-coupon-run";
 import { StepPanel } from "./panels/step-panel";
+import { StepFile } from "./step-file";
 import { ResultsTab } from "./results-tab";
 import { HistoryTab } from "./history-tab";
 
@@ -207,6 +208,8 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
           <>
             <p className="studio-hint">Length along y, bottom to top; width along x, left to right. A hole is drilled at the centre; tabs, when given, are regions at both ends.</p>
             <FieldGrid form={form} keys={PLATE_SIZE_KEYS} errors={errors} disabled={busy} onChange={(key, value) => edit({ [key]: value })} />
+            {/* the same rows from a flat panel's CAD file (ADR-0147): read, previewed here, and set only on Apply */}
+            {apiBaseUrl ? <StepFile apiBaseUrl={apiBaseUrl} disabled={busy} onApplied={() => { runner.clearChecked(); setMessage(""); setErrors({}); }} /> : null}
             <p className="studio-hint">Its regions: the four edges, the face, the hole&apos;s ring and the tabs, and any box you draw here.</p>
             <PlatePanel form={form} lists={plate} errors={errors} disabled={busy} onChange={editPlate} part="regions" />
           </>

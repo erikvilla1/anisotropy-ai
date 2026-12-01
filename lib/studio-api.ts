@@ -447,6 +447,56 @@ export async function importModel(apiBase: string, file: Blob, name: string, uni
   return readImportedModel(payload);
 }
 
+/** The largest STEP file read into a plate (ADR-0147): the service's own limit (`STEP_LIMIT_BYTES`). */
+export const MAX_STEP_BYTES = 5_000_000;
+export type StepSizes = { length: string; width: string; thickness: string; hole_diameter: string | null };
+export type StepLayup = { thickness: string; plies: number; difference: string; file_is: "the same" | "thicker" | "thinner" };
+/** A flat panel read from a STEP file, as the service answered it (ADR-0147): the sizes found in the plate's units, every one the fea
+ * package's, the typed changes that would set the size rows with their lines, and the layup's thickness beside the file's. A refusal
+ * carries what the file holds and, when the plate's own check refused the sizes, the check's item. Nothing is changed by reading. */
+export type StepRead = {
+  state: "read" | "refused"; problem: string | null; check: { state: string; message: string; rows: string[] } | null;
+  units: string | null; unit: string | null; found: StepSizes | null; file_unit: string | null; length_from: "axes" | "longer" | null;
+  layup: StepLayup | null; then: { message: string; rows: string[] } | null; changes: PlanChange[]; done: string[];
+};
+
+const stringList = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+
+export function readStepRead(payload: unknown): StepRead {
+  if (!isObject(payload) || (payload.state !== "read" && payload.state !== "refused")) throw unreadable("the file's answer: no state");
+  const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);
+  const item = (value: unknown) => (isObject(value) && typeof value.message === "string" ? { state: text(value.state) ?? "fail", message: value.message, rows: stringList(value.rows) } : null);
+  const refused = payload.state === "refused";
+  const found = payload.found;
+  if (!refused && (!isObject(found) || !text(found.length) || !text(found.width) || !text(found.thickness))) throw unreadable("the file's answer: no sizes");
+  const layup = payload.layup;
+  const lies = layup !== null && isObject(layup) && typeof layup.plies === "number" && text(layup.thickness) && text(layup.difference)
+    && (layup.file_is === "the same" || layup.file_is === "thicker" || layup.file_is === "thinner");
+  const changes = Array.isArray(payload.changes) ? payload.changes.filter((c): c is PlanChange => isObject(c) && c.action === "row" && typeof c.key === "string" && typeof c.value === "string") : [];
+  return {
+    state: payload.state, problem: text(payload.problem), check: item(payload.check), units: text(payload.units), unit: text(payload.unit),
+    found: refused || !isObject(found) ? null : { length: String(found.length), width: String(found.width), thickness: String(found.thickness), hole_diameter: text(found.hole_diameter) },
+    file_unit: text(payload.file_unit), length_from: payload.length_from === "axes" || payload.length_from === "longer" ? payload.length_from : null,
+    layup: lies ? (layup as StepLayup) : null, then: item(payload.then), changes: refused ? [] : changes, done: refused ? [] : stringList(payload.done),
+  };
+}
+
+/** A file's bytes as base64, in pieces a browser's `btoa` takes. */
+export function base64Of(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** Send a STEP file to be read into the sizes of the plate as it stands (ADR-0147): the plate's rows and lists, and the file. Its name
+ * is not sent. Nothing of the file is kept by the service, and nothing is changed: the answer's changes are applied, or not, by the page. */
+export async function readStepFile(apiBase: string, content: { form: Record<string, string>; plate: unknown }, file: Blob, signal?: AbortSignal): Promise<StepRead> {
+  if (file.size > MAX_STEP_BYTES) throw new StudioError(`This file is larger than ${MAX_STEP_BYTES / 1e6} MB, the largest CAD file read.`);
+  if (!file.size) throw new StudioError("This file is empty.");
+  const body = JSON.stringify({ content, file_base64: base64Of(new Uint8Array(await file.arrayBuffer())) });
+  return readStepRead(await call(`${base(apiBase)}/v1/imported-shapes`, { method: "POST", headers, body, signal }, "reading the file"));
+}
+
 /** A fibre tow record's answer (ADR-0074): the checklist and, when nothing blocks, the result in the standard's report units (N, MPa, GPa, g/m,
  * g/cm³, mm², microstrain). Every number is the engine's; the page shows them as they come. */
 export type TowStats = { n: number; mean: number; sd: number; cv: number };
@@ -574,6 +624,26 @@ export async function markVersionRun(apiBase: string, id: string, n: number, run
 
 export async function renameProject(apiBase: string, id: string, name: string, signal?: AbortSignal): Promise<ProjectRecord> {
   return readProjectRecord(await call(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}`, { method: "PATCH", headers, body: JSON.stringify({ name }), signal }, "renaming the project"));
+}
+
+/** Typed changes to a kept project's setup, previewed (ADR-0143): whether every one can be made, their lines, and the digest of the
+ * setup they were worked out on, which an applied change names. */
+export type ChangesPreview = { ok: boolean; done: string[]; digest: string; refused: string[] };
+const changesOf = (apiBase: string, id: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/setup-changes`;
+
+export async function previewProjectChanges(apiBase: string, id: string, changes: PlanChange[], signal?: AbortSignal): Promise<ChangesPreview> {
+  const payload = await call(changesOf(apiBase, id), { method: "POST", headers, body: JSON.stringify({ changes }), signal }, "applying the sizes");
+  if (!isObject(payload) || typeof payload.ok !== "boolean" || typeof payload.digest !== "string") throw unreadable("the change: no digest");
+  const refused = Array.isArray(payload.refused) ? payload.refused.flatMap((r) => (isObject(r) && typeof r.reason === "string" ? [r.reason] : [])) : [];
+  return { ok: payload.ok, done: Array.isArray(payload.done) ? payload.done.filter((d): d is string => typeof d === "string") : [], digest: payload.digest, refused };
+}
+
+/** The same changes made and kept as a version by the engineer, for `why`, on the setup the preview's digest names: the project as it
+ * then stands. A setup changed since is refused with 409, and nothing is applied. */
+export async function applyProjectChanges(apiBase: string, id: string, changes: PlanChange[], digest: string, why: string, signal?: AbortSignal): Promise<ProjectRecord> {
+  const payload = await call(changesOf(apiBase, id), { method: "POST", headers, body: JSON.stringify({ changes, apply: true, base: digest, by: "you", why }), signal }, "applying the sizes");
+  if (!isObject(payload)) throw unreadable("the change: no project");
+  return readProjectRecord(payload.project);
 }
 
 /** True when the API keeps no projects: it said so on its 503 (`RECORDS_HEADER`). An outage, a network error or any other 5xx is not

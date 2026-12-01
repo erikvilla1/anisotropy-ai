@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import * as modelVersions from "../lib/model-versions";
-import { changesBetween, comparison, MAX_VERSIONS, readVersions, setupKey, withResult, withRun, withVersion, writeVersions, type ModelVersion } from "../lib/model-versions";
+import { changesBetween, comparison, MAX_VERSIONS, readVersions, saidFor, seenChanged, setupKey, withResult, withRun, withVersion, writeVersions, type ModelVersion } from "../lib/model-versions";
 import { blankForm, fieldByKey } from "../lib/studio-form";
 import { emptyPlate } from "../lib/studio-plate";
 
@@ -23,6 +23,30 @@ test("a settled change is a version, numbered, saying what changed in the rows' 
   const plate = { ...emptyPlate(), supports: [{ region: "Edge-Left", dofs: [1, 2, 3], value: "" }] };
   const changes = changesBetween({ form, plate: emptyPlate() }, { form: { ...form, ply_1: "0", ply_2: "90", ply_3: "", ply_4: "" }, plate });
   assert.deepEqual(changes, ["Layup: [45/0/-45/90]s → [0/90]s", "Added: Edge-Left holds x, y, z"]);
+});
+
+test("the word on who makes a change is for the first change after it, timed when the change is seen: typing's timer does not take it, and a slow page keeps it (ADR-0113, ADR-0147)", () => {
+  const before = setupKey({ ...form, width: "151" }, emptyPlate()), after = setupKey({ ...form, width: "150", length: "300" }, emptyPlate());
+  const said = { by: "you" as const, why: "Read from panel.step", at: 1000, key: before };
+  // the timer of the width typed just before fires on the setup the word was said on: no change of its own, and the word stays
+  assert.deepEqual(saidFor(said, before, 1005, 6000), { by: "you", why: null, keep: true });
+  assert.equal(seenChanged(said, before, 1005), said, "the setup it was said on is not its change");
+  // the change it was said for is seen a moment after, and settles whenever the page has drawn it: seven seconds here
+  const seen = seenChanged(said, after, 1020);
+  assert.deepEqual(seen, { ...said, seen: 1020 });
+  assert.equal(seenChanged(seen, setupKey({ ...form, width: "152" }, emptyPlate()), 5000), seen, "seen once");
+  assert.deepEqual(saidFor(seen, after, 8200, 6000), { by: "you", why: "Read from panel.step", keep: false });
+  assert.deepEqual(saidFor({ ...seen!, by: "assistant", why: "make it 300 long" }, after, 8200, 6000), { by: "assistant", why: "make it 300 long", keep: false });
+  // a word said long before the change is not for it, on either setup; and with no word the change is the engineer's
+  assert.deepEqual(saidFor(seenChanged(said, after, 7000), after, 8200, 6000), { by: "you", why: null, keep: false });
+  assert.deepEqual(saidFor(said, after, 7000, 6000), { by: "you", why: null, keep: false });
+  assert.deepEqual(saidFor(said, before, 7000, 6000), { by: "you", why: null, keep: false });
+  assert.deepEqual(saidFor(null, after, 2300, 6000), { by: "you", why: null, keep: false });
+  assert.equal(seenChanged(null, after, 2300), null);
+  // the hook marks the change as the page shows it, and asks at every settle with the setup as it stands
+  const hook = readFileSync(new URL("../components/studio/use-versions.ts", import.meta.url), "utf8");
+  assert.match(hook, /next\.current = seenChanged\(next\.current, key, Date\.now\(\)\)/);
+  assert.match(hook, /saidFor\(next\.current, setupKey\(setup\.current\.form, setup\.current\.plate\), Date\.now\(\), 5 \* SETTLE_MS\)/);
 });
 
 test("going back is a new version, nothing is overwritten, and the oldest go past the limit (ADR-0113)", () => {

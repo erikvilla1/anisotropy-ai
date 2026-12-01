@@ -751,3 +751,86 @@ test("a version the server says it holds is sent once, a setup another client ke
   await page.waitForTimeout(4_000);
   expect(sent).toBe(settled);
 });
+
+test("a CAD file's sizes are applied to a kept project on the server, as a version by the engineer on the setup they were worked out on; a model changed since applies nothing (ADR-0147)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const store: Record<string, Record<string, unknown>> = {};
+  await quietApi(page, store);
+  const asked: { what: string; body: Record<string, unknown> }[] = [];
+  let stale = false, moved = false;
+  await page.route(API, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+    if (path === "/v1/coupon-jobs/live" || path === "/v1/wake") return;
+    if (/^\/v1\/projects\/[^/]+$/.test(path) && request.method() === "PUT") { asked.push({ what: "save", body: request.postDataJSON() }); return route.fallback(); }
+    if (path === "/v1/imported-shapes") { // the service's answer for a panel of 300 by 150 mm, read into the plate the page sent
+      const form = (request.postDataJSON() as { content: { form: Record<string, string> } }).content.form;
+      const done = [`Length (mm): ${form.length} → 300`];
+      return json({ run_id: null, state: "read", problem: null, check: null, units: "mm-MPa", unit: "mm",
+        found: { length: "300", width: "150", thickness: "2.5", hole_diameter: null }, file_unit: "millimetres", length_from: "axes", layup: null, then: null,
+        changes: [{ action: "row", key: "length", value: "300" }], done, digest: "d".repeat(64), content: null, seconds: 0.8 });
+    }
+    const changes = /^\/v1\/projects\/([^/]+)\/setup-changes$/.exec(path);
+    if (!changes) return route.fallback();
+    const body = request.postDataJSON() as { changes: { key: string; value: string }[]; apply?: boolean };
+    const project = store[changes[1]] as { content: { form: Record<string, string>; plate: unknown } };
+    const done = moved ? ["Length (mm): 260 → 300"] : [`Length (mm): ${project.content.form.length} → 300`];
+    const answer = { ok: true, done, refused: [], digest: "p".repeat(64), setup: {}, content: project.content };
+    if (!body.apply) { asked.push({ what: "preview", body }); return json(answer); }
+    asked.push({ what: "apply", body });
+    if (stale) return json({ detail: "The model changed since this change was worked out. Look at it again and redo the change." }, 409);
+    project.content = { ...project.content, form: { ...project.content.form, length: "300" } };
+    return json({ ...answer, content: project.content, project: store[changes[1]], version: { n: 2, at: new Date().toISOString(), by: "you", why: "Read from panel.step", changes: done,
+      form: project.content.form, plate: project.content.plate, run: null } });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByTestId("panel-test").locator("summary").click();
+  await page.getByTestId("tension-screen").getByRole("radio", { name: "Plate", exact: true }).check();
+  const geometry = page.getByTestId("panel-geometry");
+  await geometry.evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  const length = page.locator("#studio-length");
+  await length.fill("250");
+  await page.locator("#studio-width").fill("150");
+  const control = geometry.getByTestId("step-file");
+  const choose = () => control.getByTestId("step-file-input").setInputFiles({ name: "panel.step", mimeType: "application/octet-stream", buffer: Buffer.from("ISO-10303-21;") });
+  await choose();
+  const preview = control.getByTestId("step-preview");
+  await expect(preview.locator("tr[data-key=length] td")).toHaveText(["250", "300"], { timeout: 15_000 });
+  await expect(preview.getByTestId("step-thickness")).toContainText("its layup, which is not set yet"); // no layup yet: the two are not compared
+  asked.length = 0;
+  await preview.getByTestId("step-apply").click();
+  await expect(control.getByTestId("step-done")).toHaveText("Applied from panel.step: Length (mm): 250 → 300.", { timeout: 15_000 });
+  await expect(length).toHaveValue("300");
+  // the project as it stands is saved, the changes previewed on it, then applied on that preview's digest, by the engineer, with the reason
+  // (the page's own keeping of the project may save it once more beside this one: only saves come before the preview)
+  const applied = asked.findIndex((a) => a.what === "apply");
+  expect(asked.slice(0, applied + 1).map((a) => a.what).filter((what, i, all) => what !== "save" || all[i + 1] !== "save")).toEqual(["save", "preview", "apply"]);
+  const three = asked.slice(applied - 2, applied + 1);
+  expect((three[0].body.content as { form: Record<string, string> }).form.length).toBe("250");
+  expect(three[1].body).toEqual({ changes: [{ action: "row", key: "length", value: "300" }] });
+  expect(three[2].body).toEqual({ changes: [{ action: "row", key: "length", value: "300" }], apply: true, base: "p".repeat(64), by: "you", why: "Read from panel.step" });
+  // the server refuses a setup that changed since (409): nothing is applied, and the page says to read the file again
+  await length.fill("260");
+  await choose();
+  await expect(preview.locator("tr[data-key=length] td")).toHaveText(["260", "300"], { timeout: 15_000 });
+  stale = true;
+  await preview.getByTestId("step-apply").click();
+  await expect(control.getByTestId("step-problem")).toHaveText("The model changed since the file was read, so nothing was applied. Read the file again.", { timeout: 15_000 });
+  await expect(length).toHaveValue("260");
+  await expect(preview).toHaveCount(0);
+  // so does a preview on the server that no longer says what the page showed: it is never applied
+  stale = false;
+  await length.fill("270");
+  await choose();
+  await expect(preview.locator("tr[data-key=length] td")).toHaveText(["270", "300"], { timeout: 15_000 });
+  moved = true;
+  asked.length = 0;
+  await preview.getByTestId("step-apply").click();
+  await expect(control.getByTestId("step-problem")).toHaveText("The model changed since the file was read, so nothing was applied. Read the file again.", { timeout: 15_000 });
+  expect(asked.map((a) => a.what)).not.toContain("apply");
+  await expect(length).toHaveValue("270");
+  expect(browserErrors).toEqual([]);
+});

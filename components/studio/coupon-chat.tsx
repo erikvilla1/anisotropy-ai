@@ -589,6 +589,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   function answerAbout(text: string, topic: AboutTopic) {
     const said = aboutAnswer(topic, text, { form: formRef.current, results: !!shown.fields, readOnly: shown.readOnly });
     const named = topic === "units-other" ? unitsNamed(text) : null;
+    if (topic === "step-in") reveal(["length"]); // the Geometry step opens, where the file is read (ADR-0147)
     add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
       <div data-testid="chat-about" data-topic={topic}>
         {said.lines.map((line) => <p key={line}>{line}</p>)}
