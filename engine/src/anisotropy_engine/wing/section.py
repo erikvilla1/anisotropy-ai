@@ -191,6 +191,7 @@ class BoxSection:
     mass_spars_kg_m: float
     mass_core_kg_m: float
     first_bending_frequency_Hz: float  # of a uniform cantilever of this section from root to tip
+    buckling_bay_m: float | None = None  # the rib bay the two buckling loads above are worked for; None without ribs
 
     @property
     def mass_per_length_kg_m(self) -> float:
@@ -204,6 +205,8 @@ class BoxSection:
     def bay_buckling_loads(self, bay_m: float | None, half_span_m: float) -> tuple[tuple[float, float], tuple[float, float]]:
         """Each skin panel's buckling load and each web's buckling shear flow, N/m, in a rib bay `bay_m` long (ADR-0150): without ribs
         (None) a long skin panel and a web bay as long as the half span."""
+        if bay_m is not None and bay_m == self.buckling_bay_m:  # the section's own bay: worked already
+            return self.skin_buckling_loads, self.web_buckling_loads
         skins = tuple(skin_buckling_load(self.skin.D, width, bay_m) for width in self.skin_panel_widths_m)
         webs = tuple(web_shear_buckling_load(self.spar.D, half_span_m if bay_m is None else bay_m, h) for h in self.spar_heights_m)
         return skins, webs
@@ -411,4 +414,4 @@ def box_section(wing: Wing, segment: SpanSegment | None = None) -> BoxSection:
         EI_product=EI_xz, GJ=GJ, shear_shares=shares, shear_center_m=shear_center, flow_per_torque=-1 / (2 * enclosed), skins=skins,
         webs=webs, point_sets=tuple(sets), skin_buckling_loads=skin_buckling, web_buckling_loads=web_buckling,
         mass_skins_kg_m=mass_skins, mass_caps_kg_m=mass_caps, mass_spars_kg_m=mass_spars, mass_core_kg_m=mass_core,
-        first_bending_frequency_Hz=frequency)
+        first_bending_frequency_Hz=frequency, buckling_bay_m=None if bays is None else bay)
