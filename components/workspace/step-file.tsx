@@ -1,14 +1,27 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, FileUp, X } from "lucide-react";
 import { setupKey } from "@/lib/model-versions";
-import { readProjects, writeProjects } from "@/lib/project-store";
 import { readStepFile, StudioError, type StepRead } from "@/lib/studio-api";
-import { applyStepRead, rowsAfterApply } from "@/lib/step-apply";
+import { applyStepRead, followInBrowser, rowsAfterApply, shownNow } from "@/lib/step-apply";
 import { isStepName, NOT_A_STEP_NAME, STEP_ACCEPT, STEP_CONTROL, STEP_HINT, STEP_MOVED, STEP_MOVED_APPLIED, STEP_STALE, STEP_WHY, stepAnnounced, stepChangedWords, stepHolds, stepKeptWords,
   stepNotes, stepRefusal, stepRows, stepThen, stepThickness } from "@/lib/step-file";
 import { browserStorage, useProject } from "@/components/studio/project-context";
+
+/** What the page shows now (`shownNow`), for a request that answers after a later draw: the project and setup as of the last draw, and
+ * another project once the control is no longer on a page (the projects page opened, or the page left while Apply ran). */
+export function useShownNow(project: string, key: string): (made: { project: string; key: string }) => "same" | "edited" | "other" {
+  const page = useRef({ alive: true, project, key });
+  page.current.project = project;
+  page.current.key = key;
+  useEffect(() => {
+    const shown = page.current;
+    shown.alive = true;
+    return () => { shown.alive = false; };
+  }, []);
+  return (made) => shownNow(page.current, made);
+}
 
 /** A flat panel read from a CAD file (STEP) into the plate's size rows (ADR-0147), with the rows it sets in the Geometry step. The file
  * goes to the service, which reads it and does not keep it; what comes back is shown as a preview (each size row, what it holds now
@@ -25,9 +38,7 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
   const [shown, setShown] = useState<{ name: string; read: StepRead; key: string; project: string } | null>(null);
   const [note, setNote] = useState<{ tone: "problem" | "done"; words: string } | null>(null);
   const key = setupKey(form, plate);
-  // what the page shows now, for a request that answers later: the open project and its setup as of the last draw
-  const open = useRef({ project: project.id, key });
-  open.current = { project: project.id, key };
+  const shownAt = useShownNow(project.id, key); // what the page shows now, for a request that answers later
   const latest = useRef({ form, plate }); // the rows and lists as of the last draw: an edit made while Apply runs is kept over its answer
   latest.current = { form, plate };
   const underWay = useRef(false); // Apply is one at a time, whatever the button's state says between two draws
@@ -59,7 +70,7 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
     const { name, read } = shown;
     const made = { project: project.id, key: shown.key };
     const before = { form, plate }; // the setup Apply starts from, and sends
-    const now = () => (open.current.project !== made.project ? "other" : open.current.key !== made.key ? "edited" : "same");
+    const now = () => shownAt(made);
     const done = (kept: string) => {
       setShown(null); setNote({ tone: "done", words: `Applied from ${name}: ${read.done.join("; ")}.${kept ? ` ${kept}` : ""}` }); onApplied();
     };
@@ -85,13 +96,10 @@ export function StepFile({ apiBaseUrl, disabled, onApplied }: { apiBaseUrl: stri
       } else if (out.state === "stale") {
         setShown(null); setNote({ tone: "problem", words: STEP_STALE });
       } else if (out.state === "moved") {
-        const kept = out.kept;
-        if (kept) { // made on the server for the project the file was read for: this browser's copy of that project follows, in its place
-          const store = browserStorage();
-          const list = readProjects(store);
-          if (list.some((p) => p.id === kept.id)) writeProjects(list.map((p) => (p.id === kept.id ? kept : p)), store);
-        }
-        setShown(null); setNote({ tone: "problem", words: kept ? STEP_MOVED_APPLIED : STEP_MOVED });
+        // made on the server for the project the file was read for: this browser's copy of that project follows, in its place, whether
+        // another project is open here or none (the page was left while Apply ran)
+        if (out.kept) followInBrowser(out.kept, browserStorage());
+        setShown(null); setNote({ tone: "problem", words: out.kept ? STEP_MOVED_APPLIED : STEP_MOVED });
       } else {
         setNote({ tone: "problem", words: out.words });
       }

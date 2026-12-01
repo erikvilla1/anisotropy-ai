@@ -903,3 +903,70 @@ test("a row typed while a CAD file's sizes are being applied keeps what was type
   await expect(width).toHaveValue("140");
   expect(browserErrors).toEqual([]);
 });
+
+test("a CAD file's sizes applied while the engineer went to the projects page stay applied: the browser's copy follows the service's, and opening the project again never sends back the copy from before (ADR-0147, third review)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const store: Record<string, Record<string, unknown>> = {};
+  await quietApi(page, store);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let applying = false;
+  await page.route(API, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+    if (path === "/v1/coupon-jobs/live" || path === "/v1/wake") return;
+    if (path === "/v1/imported-shapes") {
+      const form = (request.postDataJSON() as { content: { form: Record<string, string> } }).content.form;
+      return json({ run_id: null, state: "read", problem: null, check: null, units: "mm-MPa", unit: "mm",
+        found: { length: "300", width: "150", thickness: "2.5", hole_diameter: null }, file_unit: "millimetres", length_from: "axes", layup: null, then: null,
+        changes: [{ action: "row", key: "length", value: "300" }], done: [`Length (mm): ${form.length} → 300`], digest: "d".repeat(64), content: null, seconds: 0.8 });
+    }
+    const changes = /^\/v1\/projects\/([^/]+)\/setup-changes$/.exec(path);
+    if (!changes) return route.fallback();
+    const body = request.postDataJSON() as { apply?: boolean };
+    const project = store[changes[1]] as { content: { form: Record<string, string>; plate: unknown } };
+    const answer = { ok: true, done: [`Length (mm): ${project.content.form.length} → 300`], refused: [], digest: "p".repeat(64), setup: {}, content: project.content };
+    if (!body.apply) return json(answer);
+    // the service makes the change, and its answer is held until the engineer has gone to the projects page
+    const content = { ...project.content, form: { ...project.content.form, length: "300" } };
+    const record = { ...store[changes[1]], content, updated_at: new Date().toISOString() };
+    store[changes[1]] = record;
+    applying = true;
+    await held;
+    return json({ ...answer, content, project: record, version: { n: 2, at: new Date().toISOString(), by: "you", why: "Read from a CAD file",
+      changes: answer.done, form: content.form, plate: content.plate, run: null } });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByTestId("project-name").fill("Panel from a file");
+  await page.getByTestId("panel-test").locator("summary").click();
+  await page.getByTestId("tension-screen").getByRole("radio", { name: "Plate", exact: true }).check();
+  const geometry = page.getByTestId("panel-geometry");
+  await geometry.evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  await page.locator("#studio-length").fill("250");
+  await page.locator("#studio-width").fill("150");
+  const control = geometry.getByTestId("step-file");
+  await control.getByTestId("step-file-input").setInputFiles({ name: "panel.step", mimeType: "application/octet-stream", buffer: Buffer.from("ISO-10303-21;") });
+  const preview = control.getByTestId("step-preview");
+  await expect(preview.locator("tr[data-key=length] td")).toHaveText(["250", "300"], { timeout: 15_000 });
+  await preview.getByTestId("step-apply").click();
+  await expect.poll(() => applying, { timeout: 15_000 }).toBe(true);
+  const id = Object.keys(store).find((key) => store[key].name === "Panel from a file") as string;
+  await page.getByRole("link", { name: "All projects" }).click(); // the page that held the control is gone while the change is being made
+  await expect(page).toHaveURL(/\/workspace\/?$/);
+  release();
+  // the answer comes to no page: this browser's copy of the project is the service's, with the file's length
+  const kept = () => page.evaluate((key) => (JSON.parse(window.localStorage.getItem("anisotropy.projects.v1") ?? "[]") as { id: string; form: Record<string, string> }[])
+    .find((p) => p.id === key)?.form.length, id);
+  await expect.poll(kept, { timeout: 15_000 }).toBe("300"); // before the third review's fix it stayed 250
+  await page.getByTestId("workspace-projects").locator("tbody tr", { hasText: "Panel from a file" }).getByRole("button", { name: "Open" }).click();
+  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await expect(page.getByTestId("project-name")).toHaveValue("Panel from a file");
+  await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  await expect(page.locator("#studio-length")).toHaveValue("300");
+  await page.waitForTimeout(3_000); // the page keeps the project on the service a moment after it opens
+  expect((store[id].content as { form: Record<string, string> }).form.length).toBe("300"); // never the copy from before, sent back over the service's
+  expect(browserErrors).toEqual([]);
+});

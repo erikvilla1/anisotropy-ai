@@ -1,7 +1,7 @@
 /** Apply for a flat panel read from a CAD file (ADR-0147): the requests that make the file's changes on the kept project, in order, and
  * what stops them. It is apart from the page so that it can be played without one: what is sent, and what a project opened or a row
  * edited between two requests comes to. */
-import { isUuid, projectOfRecord, uploadOf, type CouponProject } from "./project-store";
+import { isUuid, projectOfRecord, readProjects, uploadOf, writeProjects, type CouponProject, type StorageLike } from "./project-store";
 import { applyProjectChanges, noPlanner, previewProjectChanges, putProject, StudioError, type StepRead } from "./studio-api";
 import { changedRows, sameLines, STEP_WHY } from "./step-file";
 
@@ -16,6 +16,23 @@ export type StepApplied =
   | { state: "stale" }
   | { state: "moved"; kept: CouponProject | null }
   | { state: "problem"; words: string };
+
+/** What the page shows now, for Apply's `open()`: "same", "edited" or "other" for the project and setup Apply was `made` on. `page` is the
+ * project and setup as of the page's last draw, and `alive` whether the control is still on a page: once it is not (the projects page
+ * opened, or the page left), the page shows no project of its own, and the answer is "other". The third review: the page kept answering
+ * "same" after it was gone, so a late answer was taken as applied on a page that no longer was, this browser's copy of the project
+ * stayed as it stood before Apply, and the page sent that copy back over the service's when the project was opened again. */
+export const shownNow = (page: { alive: boolean; project: string; key: string }, made: { project: string; key: string }): "same" | "edited" | "other" =>
+  !page.alive || page.project !== made.project ? "other" : page.key !== made.key ? "edited" : "same";
+
+/** This browser's copy of a project the service changed while another project, or no page, was open (`moved` with `kept`): put in its
+ * place, so that the copy the page sends to the service when the project is opened again (`useProjectSync`) is the service's own and
+ * never one from before the change. A project this browser does not hold is not added; false when nothing was written. */
+export function followInBrowser(kept: CouponProject, store: StorageLike | null | undefined): boolean {
+  const list = readProjects(store);
+  if (!list.some((p) => p.id === kept.id)) return false;
+  return writeProjects(list.map((p) => (p.id === kept.id ? kept : p)), store);
+}
 
 /** Apply, for the project the file was read for. Where the service keeps the project: it is saved, the changes previewed there, and
  * applied on that preview's digest by the engineer with `STEP_WHY`; the file's name is no part of any request. `open()` says what the
