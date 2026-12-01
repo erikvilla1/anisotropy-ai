@@ -1,0 +1,416 @@
+{
+  "feature": "cad-repair-shape",
+  "title": "Changing a repair's shape by talking (CAD)",
+  "records": [
+    "ADR-0151"
+  ],
+  "watches": [
+    "api/src/anisotropy_api/repair_shape_tools.py"
+  ],
+  "questions": [
+    {
+      "ask": "what sizes does the repair have?",
+      "kind": "what-is",
+      "style": "plain",
+      "page": "repair",
+      "route": "repair-reference",
+      "answer": {
+        "kind": "result"
+      },
+      "gap": "1: the repair's sizes are answered from the reference pages, not read from the repair; the repair's CAD page comes after slice 2 of the CAD plan; until then the shape tools answer it (ADR-0151)",
+      "mcp": {
+        "tool": "read_repair_shape",
+        "args": {
+          "repair": "example"
+        },
+        "says": [
+          "\"key\":\"panel_length\"",
+          "\"key\":\"step_length\",\"label\":\"Step length\"",
+          "\"value\":12.5",
+          "\"state\":\"pass\""
+        ],
+        "context": "repair"
+      }
+    },
+    {
+      "ask": "how wide is the whole repair?",
+      "kind": "value",
+      "style": "plain",
+      "page": "repair",
+      "route": "repair-result",
+      "answer": {
+        "says": [
+          "125 mm across"
+        ]
+      },
+      "mcp": {
+        "tool": "read_repair_shape",
+        "args": {
+          "repair": "example"
+        },
+        "says": [
+          "Repair, across (to the cover plies' edge)\",\"value\":125.0"
+        ],
+        "context": "repair"
+      }
+    },
+    {
+      "ask": "how deep is the cut?",
+      "kind": "value",
+      "style": "plain",
+      "page": "repair",
+      "route": "repair-result",
+      "answer": {
+        "never": [
+          "125 mm across"
+        ]
+      },
+      "gap": "1: the repair's chat heads its answer with the repair's width, 125 mm across; the cut's depth is only in its first line",
+      "mcp": {
+        "tool": "read_repair_shape",
+        "args": {
+          "repair": "example"
+        },
+        "says": [
+          "Depth of the cut\",\"value\":0.7315",
+          "Laminate plies left under the patch\",\"value\":4"
+        ],
+        "context": "repair"
+      }
+    },
+    {
+      "ask": "make the panel 400 mm long",
+      "kind": "change",
+      "style": "units",
+      "page": "repair",
+      "route": "repair-change",
+      "answer": {
+        "kind": "preview"
+      },
+      "gap": "1: the repair's chat does not change the panel's size; the repair's CAD page comes after slice 2 of the CAD plan; until then the shape tools answer it (ADR-0151)",
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example",
+          "changes": [
+            {
+              "action": "set",
+              "size": "panel_length",
+              "value": 400,
+              "unit": "mm"
+            }
+          ]
+        },
+        "says": [
+          "Panel length (mm): 300 → 400",
+          "\"state\":\"pass\"",
+          "\"applied\":false"
+        ],
+        "context": "repair"
+      },
+      "source": "the founder, 2026-12-01 (\"we also need an AI that is able to easily configure the geometry say i chagne the length or width of something or add an extra feature\")"
+    },
+    {
+      "ask": "make each step 20% longer",
+      "kind": "change",
+      "style": "loose",
+      "page": "repair",
+      "route": "repair-change",
+      "answer": {
+        "kind": "preview"
+      },
+      "gap": "1: the repair's chat asks for a value when the change is relative; the shape tools work the new length out (ADR-0151)",
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example",
+          "changes": [
+            {
+              "action": "scale",
+              "size": "step_length",
+              "factor": 1.2
+            }
+          ]
+        },
+        "says": [
+          "Step length (mm): 12.5 → 15 (12.5 × 1.2)",
+          "\"state\":\"pass\""
+        ],
+        "context": "repair"
+      }
+    },
+    {
+      "ask": "make the hole 5 mm biger",
+      "kind": "change",
+      "style": "typo",
+      "page": "repair",
+      "route": "repair-change",
+      "answer": {
+        "never": [
+          "set to 5 mm"
+        ]
+      },
+      "gap": "1: the repair's chat reads “5 mm bigger” as the damage's diameter set to 5 mm, not 5 mm added to it",
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example",
+          "changes": [
+            {
+              "action": "add",
+              "size": "damage",
+              "value": 5,
+              "unit": "mm"
+            }
+          ]
+        },
+        "says": [
+          "Deepest cut, diameter (mm): 25 → 30 (25 + 5)",
+          "\"state\":\"pass\""
+        ],
+        "context": "repair"
+      },
+      "source": "the founder, 2026-12-01 (\"we also need an AI that is able to easily configure the geometry say i chagne the length or width of something or add an extra feature\")"
+    },
+    {
+      "ask": "add two steps",
+      "kind": "change",
+      "style": "plain",
+      "page": "repair",
+      "route": "repair-change",
+      "answer": {
+        "kind": "preview",
+        "change": {
+          "action": "add_steps",
+          "count": 2
+        }
+      },
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example",
+          "changes": [
+            {
+              "action": "add_steps",
+              "count": 2
+            }
+          ]
+        },
+        "says": [
+          "Steps: 4 → 6; the patch takes the angles of the plies the new steps cut",
+          "Laminate plies left under the patch\",\"value\":2",
+          "\"state\":\"pass\""
+        ],
+        "context": "repair"
+      }
+    },
+    {
+      "ask": "make the steps 40 mm long",
+      "kind": "change",
+      "style": "units",
+      "page": "repair",
+      "route": "repair-change",
+      "answer": {
+        "change": {
+          "action": "set",
+          "quantity": "step_length",
+          "value": 40,
+          "unit": "mm"
+        }
+      },
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example",
+          "changes": [
+            {
+              "action": "set",
+              "size": "step_length",
+              "value": 40,
+              "unit": "mm"
+            }
+          ]
+        },
+        "says": [
+          "Step length (mm): 12.5 → 40",
+          "\"state\":\"fail\"",
+          "The repair is 290 mm across, so the panel must be longer and wider than that"
+        ],
+        "context": "repair"
+      }
+    },
+    {
+      "ask": "use a 0.2 mm bondline",
+      "kind": "change",
+      "style": "units",
+      "page": "repair",
+      "route": "repair-change",
+      "answer": {
+        "change": {
+          "action": "set",
+          "quantity": "bondline",
+          "value": 0.2,
+          "unit": "mm"
+        }
+      },
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example",
+          "changes": [
+            {
+              "action": "set",
+              "size": "bondline",
+              "value": 0.2,
+              "unit": "mm"
+            }
+          ]
+        },
+        "says": [
+          "Bondline thickness (mm): 0.1 → 0.2",
+          "\"state\":\"fail\"",
+          "must be thinner than the plies of one step"
+        ],
+        "context": "repair"
+      }
+    },
+    {
+      "ask": "take the cover ply off",
+      "kind": "change",
+      "style": "loose",
+      "page": "repair",
+      "route": "repair-unread",
+      "answer": {
+        "kind": "preview"
+      },
+      "gap": "1: the repair's chat cannot take the cover plies off; the repair's CAD page comes after slice 2 of the CAD plan; until then the shape tools answer it (ADR-0151)",
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example",
+          "changes": [
+            {
+              "action": "feature",
+              "feature": "cover",
+              "on": false
+            }
+          ]
+        },
+        "says": [
+          "Cover plies: on → off",
+          "\"state\":\"pass\""
+        ],
+        "context": "repair"
+      },
+      "source": "the founder, 2026-12-01 (\"we also need an AI that is able to easily configure the geometry say i chagne the length or width of something or add an extra feature\")"
+    },
+    {
+      "ask": "panel 2 in wider",
+      "kind": "change",
+      "style": "terse",
+      "page": "repair",
+      "route": "repair-unread",
+      "answer": {
+        "kind": "preview"
+      },
+      "gap": "1: the repair's chat does not read a change of the panel's size; the repair's CAD page comes after slice 2 of the CAD plan; until then the shape tools answer it (ADR-0151)",
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example",
+          "changes": [
+            {
+              "action": "add",
+              "size": "panel_width",
+              "value": 2,
+              "unit": "in"
+            }
+          ]
+        },
+        "says": [
+          "Panel width (mm): 200 → 250.8 (200 + 50.8; 2 in as written)"
+        ],
+        "context": "repair"
+      }
+    },
+    {
+      "ask": "can the steps have different lengths?",
+      "kind": "yes-no",
+      "style": "plain",
+      "page": "repair",
+      "route": "repair-reference",
+      "mcp": {
+        "tool": "read_repair_shape",
+        "args": {
+          "repair": "example"
+        },
+        "says": [
+          "steps of different lengths: every step has the one step length"
+        ],
+        "context": "repair"
+      }
+    },
+    {
+      "ask": "make the patch a strip across the panel",
+      "kind": "change",
+      "style": "plain",
+      "page": "repair-external",
+      "route": "repair-change",
+      "answer": {
+        "kind": "preview"
+      },
+      "gap": "1: the repair's chat does not change the patch's outline; the repair's CAD page comes after slice 2 of the CAD plan; until then the shape tools answer it (ADR-0151)",
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example-external",
+          "changes": [
+            {
+              "action": "feature",
+              "feature": "strip",
+              "on": true
+            }
+          ]
+        },
+        "says": [
+          "Patch outline: round → strip across the panel's width",
+          "Patch length, along the load",
+          "\"state\":\"pass\""
+        ],
+        "context": "repair"
+      },
+      "source": "the founder, 2026-12-01 (\"we also need an AI that is able to easily configure the geometry say i chagne the length or width of something or add an extra feature\")"
+    },
+    {
+      "ask": "add a step",
+      "kind": "change",
+      "style": "plain",
+      "page": "repair-external",
+      "route": "repair-change",
+      "answer": {
+        "change": {
+          "action": "add_steps",
+          "count": 1
+        }
+      },
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example-external",
+          "changes": [
+            {
+              "action": "add_steps",
+              "count": 1
+            }
+          ]
+        },
+        "says": [
+          "\"ok\":false",
+          "One new step needs the angles of 2 plies",
+          "no angle is guessed"
+        ],
+        "context": "repair"
+      }
+    }
+  ]
+}

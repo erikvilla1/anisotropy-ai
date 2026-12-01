@@ -72,7 +72,11 @@ A plate: a setup whose test is plate is held and loaded on named regions, as the
 
 A coupon's or a plate's shape, as CAD makes it: its sizes are rows of its setup, and the analysis judges every shape.
 23. Read the shape with read_shape before changing it: each size with the names it is asked by, its unit and its value, or, where it is blank, the size the standard or the software chose and why; the features it may have (tabs, a hole, a dog-bone outline) and which it has. The thickness is no size here: it comes from the plies.
-24. A shape change is previewed with preview_shape_change, every change or none, never applied: set a size to a value, scale it by a factor ("20 % longer" is 1.2, "half as wide" 0.5), add a signed amount to it ("2 mm shorter" is -2 with mm), or turn a feature on or off. Never work out a new size yourself: pass the factor or the amount as the engineer said it, with the unit they wrote. A feature is turned on only with each size it needs stated by the engineer; when one is missing, ask. Report the lines of what changed as written (each says its arithmetic), then what `judged` says: fail means the part cannot be drawn, with its reason; incomplete means nothing is wrong with the sizes and the whole part is checked once the plies or the supports are set; pass that it can be drawn. The engineer applies a change on the workspace page."""
+24. A shape change is previewed with preview_shape_change, every change or none, never applied: set a size to a value, scale it by a factor ("20 % longer" is 1.2, "half as wide" 0.5), add a signed amount to it ("2 mm shorter" is -2 with mm), or turn a feature on or off. Never work out a new size yourself: pass the factor or the amount as the engineer said it, with the unit they wrote. A feature is turned on only with each size it needs stated by the engineer; when one is missing, ask. Report the lines of what changed as written (each says its arithmetic), then what `judged` says: fail means the part cannot be drawn, with its reason; incomplete means nothing is wrong with the sizes and the whole part is checked once the plies or the supports are set; pass that it can be drawn. The engineer applies a change on the workspace page.
+
+A repair's shape, as CAD makes it: its sizes are numbers of its repair file, and the engine judges every shape.
+27. Read a repair's shape with read_repair_shape before changing it: each size with the names it is asked by, its unit and its value; the counts (steps, plies in each step) and the step changes that change them; the features its kind may have (cover plies on a flush repair, a strip patch on one bonded on top); and in worked_out what the sizes come to (the widest cut and the repair across, the cut's depth, the plies cut and left), each as the engine gives it. A width, a depth or a radius you are asked for comes from worked_out or steps, never from your own arithmetic. The thickness and the plies' angles are no sizes here: they come from the plies. What the repair cannot have is in cannot_state: say so in one line.
+28. A change of a repair's shape is previewed with preview_repair_shape_change, every change or none, never applied: set a size, scale it by a factor ("20 % longer" is 1.2), add a signed amount to it ("5 mm bigger" is 5 with mm), add, remove or regroup steps, or turn a feature on or off. Never work out a new size yourself: pass the factor or the amount as the engineer said it, with the unit they wrote. New plies' angles and a cover's overlap are the engineer's: when one is missing, ask. Report the lines of what changed as written, then what judged says: fail means the repair cannot be made as changed, with the engine's reason; incomplete that nothing is wrong with the shape and the repair waits on what waiting_on names; pass that it can be made. The load and the bondline's numbers come from preview_repair_change and repair_results, never from this tool."""
 
 PLATE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" "
                "(\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; "
@@ -101,6 +105,28 @@ SHAPE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form'
                "\"ply_1\": \"0\", ...; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], "
                "\"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came")
 
+
+
+class RepairShapeChange(BaseModel):
+    """One change to a repair's shape (ADR-0151), as the API's repair shape tools take it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["set", "scale", "add", "feature", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps"] = Field(description=(
+        "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. add_steps, remove_steps: count "
+        "steps more or fewer. set_steps: the number of steps is count. regroup: the same plies in steps of count plies each. regroup_steps: "
+        "the same plies in count steps. feature: the feature turned on or off"))
+    size: str | None = Field(default=None, max_length=40, description="For set, scale and add: a size's key as read_repair_shape names it (panel_length, step_length, damage, ...)")
+    value: float | None = Field(default=None, description="For set: the new size; for add: the amount, negative to take away. As the engineer wrote it")
+    unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (mm, in, ...); leave out for the repair file's own. Never convert")
+    factor: float | None = Field(default=None, description="For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)")
+    count: int | None = Field(default=None, ge=1, le=40, description="For the steps' actions: how many steps, or plies in each step for regroup")
+    angles: list[float] | None = Field(default=None, min_length=1, max_length=40, description=(
+        "The angles of new plies, in degrees, as the engineer stated them: a new step's where the patch's plies are listed, or the cover "
+        "plies' (lowest first) when they are turned on"))
+    feature: Literal["cover", "strip"] | None = Field(default=None, description="For feature: cover (a flush repair's cover plies) or strip (a patch bonded on top made a band across the panel)")
+    on: bool | None = Field(default=None, description="For feature: true to turn it on, false to turn it off")
+    sizes: dict[str, float] | None = Field(default=None, max_length=4, description="For the cover turned on: {\"cover_overlap\": how far they reach past the widest cut}, as the engineer stated it")
 
 class ShapeChange(BaseModel):
     """One change to a coupon's or a plate's shape (ADR-0148), as the API's shape tools take it."""
@@ -812,6 +838,30 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
                      "criteria": {chosen: {**chain, "steps": found}},
                      "whole_working": "show_working without step", "note": f"The {step} step alone, of {chosen}"
                      + (", the criterion that fails first" if criterion is None else "") + ". " + note})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def read_repair_shape(repair: Annotated[str, Field(description=REPAIR)]) -> str:
+        """Read a repair's shape as CAD makes it: each size with the names it is asked by, its unit and its value; the counts (steps, plies
+        in each step) and the changes that change them; the features its kind may have and which it has; the plies; what the sizes work
+        out to by the engine (the widest cut and the repair across, the cut's depth, the plies cut and left, each step's radius); what the
+        repair cannot have; and what the engine says of the shape (judged). Nothing is computed by you or kept."""
+        found = ask(api.post, "/v1/repairs/shape-map", repair_sent(repair))
+        return said({**found, "worked_out": four(found.get("worked_out")), "steps": four(found.get("steps"))})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def preview_repair_shape_change(repair: Annotated[str, Field(description=REPAIR)],
+                                    changes: Annotated[list[RepairShapeChange], Field(min_length=1, max_length=24, description="The changes, made in order")]) -> str:
+        """Preview changes to a repair's shape, never applied: a size set, scaled or added to (the engine works the new size out), steps
+        added, removed or regrouped, or a feature turned on or off, every change made on a copy or none, with the reason for each refused
+        one. Returns the lines of what changed, what the engine says of the shape after (judged) and the shape after."""
+        sent = [change.model_dump(exclude_none=True) for change in changes]
+        found = ask(api.post, "/v1/repairs/shape-changes", {**repair_sent(repair), "changes": sent})
+        shape = found.get("shape") or {}
+        return said({"ok": found.get("ok"), "done": found.get("done"), "refused": found.get("refused"), "applied": False, "judged": found.get("judged"),
+                     "shape_after": {**shape, "worked_out": four(shape.get("worked_out")), "steps": four(shape.get("steps"))},
+                     "note": "Nothing is applied. With ok false nothing was changed: say each refusal's reason. judged fail: the repair cannot be "
+                             "made as changed, say its reason; incomplete: nothing is wrong with the shape and the repair waits on what "
+                             "waiting_on names. The engineer applies a change on the repair's page, or in the repair file."})
 
     return server
 

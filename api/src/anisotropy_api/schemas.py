@@ -2032,6 +2032,47 @@ class RepairChangePreview(Contract):
     units: dict[str, Any]
 
 
+class RepairShapeChange(Contract):
+    """One typed change to a repair's shape (ADR-0151), as `repair_shape_tools.change_repair_shape` takes it: a size set, scaled or added
+    to; steps added, removed or regrouped (the engine's changes of steps, ADR-0136); or a feature turned on or off. A value is in the
+    repair file's own units unless `unit` names another, which the engine converts."""
+
+    action: Literal["set", "scale", "add", "feature", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps"]
+    size: Annotated[str, Field(max_length=40)] | None = None
+    value: int | float | None = None
+    unit: Annotated[str, Field(max_length=20)] | None = None
+    factor: int | float | None = None
+    count: Annotated[int, Field(ge=1, le=40)] | None = None
+    angles: Annotated[list[int | float], Field(min_length=1, max_length=40)] | None = None
+    feature: Annotated[str, Field(max_length=40)] | None = None
+    on: bool | None = None
+    sizes: Annotated[dict[Annotated[str, Field(max_length=40)], int | float], Field(max_length=4)] | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return self.model_dump(exclude_none=True)
+
+
+class RepairShapeChangesRequest(RepairRequest):
+    """Shape changes previewed on a repair (ADR-0151): the repair as for its hand calculation, and the changes, made in order. The repair
+    sent is never kept or changed: the engineer applies the description after on the page, or not."""
+
+    changes: Annotated[list[RepairShapeChange], Field(min_length=1, max_length=24)]
+
+
+class RepairShapeChangesOutput(Contract):
+    """What shape changes make of a repair (ADR-0151): `ok` when every one can be made (none is made otherwise), one line per change, the
+    refused changes by their place in the list (from 1) with the reason, the digest of the description as sent, the shape after (or as it
+    was) as `repair_shape_tools.repair_shape_map` reads it, what the engine says of it (`judged`), and the description after."""
+
+    ok: bool
+    done: list[str]
+    refused: list[dict[str, Any]]
+    digest: str
+    shape: dict[str, Any]
+    judged: dict[str, Any]
+    repair: dict[str, Any]
+
+
 class RepairSweepRequest(RepairRequest):
     """One quantity of a repair to sweep (ADR-0136): the repair as for its hand calculation, the sweep (the quantity, optionally its
     range and a load the adhesive is to stay elastic at), whether a pick is then solved as a slice (`confirm`), and how that slice's
