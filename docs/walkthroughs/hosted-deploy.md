@@ -76,13 +76,13 @@ To serve the Worker at another hostname without a moment unguarded (as amendment
 
 ### The check after a deploy
 
-The Deploy workflow's `check` job runs after each production deploy (ADR-0114): `scripts/check-hosted.py` loads the home page, waits up to 10 minutes for `GET /api/version` to name the commit just deployed (the first request after a deploy restarts the API's container, ADR-0056 amendment 10), then runs the public IM7/8552 coupon through the queue to its result, with no PDF. It fails the run with the step that failed. Access must let it in:
+The Deploy workflow's `check` job runs after each production deploy (ADR-0114): `scripts/check-hosted.py` loads the home page, waits up to 10 minutes for `GET /api/version` to name the commit just deployed (the first request after a deploy restarts the API's container, ADR-0056 amendment 10), then runs the public IM7/8552 coupon through the queue to its result, with no PDF. It fails the run with the step that failed. With the early-access redirect on (`early-access.md`), the home page first answers the check with that redirect: the check then reads `/early-access` as a visitor, takes Access's cookie from `GET /api/version` and reads the home page with it (ADR-0114 amendment 5). On anisotropy.dev Access gives the token no cookie (2026-12-01), so the check warns that the home page was not read and goes on to the job (amendment 6); the exception in `early-access.md` lets it read the home page again. Access must let it in:
 
 1. Zero Trust → Access controls → Service credentials → Service tokens → **Create Service Token**, named for the check; copy its Client ID and Client Secret (the secret is shown once).
 2. In the `anisotropy.dev` application, add a policy with the action **Service Auth** that includes that service token.
 3. In the repository, Settings → Secrets and variables → Actions → **New repository secret**: `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
 
-Without the two secrets the job warns that it did not run and passes. A run of the check counts against the daily cap of the jobs with no signed-in email; a refusal by the cap is a warning. To check the site by hand: `CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... python3 scripts/check-hosted.py --site https://anisotropy.dev --values tests/fixtures/studio/values.json`.
+Without the two secrets the job warns that it did not run and passes. A run of the check counts against the daily cap of the jobs with no signed-in email; a refusal by the cap is a warning. A refusal because an earlier job of the check is still running is waited out for up to 15 minutes, and fails the check if that job never ends: a solver is then holding a job without finishing it. To check the site by hand: `CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... python3 scripts/check-hosted.py --site https://anisotropy.dev --values tests/fixtures/studio/values.json`.
 
 ## Limits per person
 

@@ -52,8 +52,8 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from .processes import OWN_GROUP, run_tool, stop_tool
-from .records import (EVERYONE, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, jobs_started_since, list_jobs, naming_lock, queue_position, running_job_of,
-                      sweep_stale, update_job)
+from .records import (EVERYONE, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs, naming_lock,
+                      qa_rows, queue_position, running_job_of, sweep_stale, update_job)
 from .storage import ObjectStore, content_type, input_key, job_output_key, owner_key, store_file, store_folder, store_job, sync
 
 REPO = Path(__file__).resolve().parents[3]
@@ -66,6 +66,7 @@ RUNNER = FEA / "tools" / "run_coupon.py"
 STUDIO = FEA / "tools" / "studio_tool.py"
 STATES = ("running", "done", "stopped", "refused")  # what the tool and this process know; the jobs table adds `queued` (migration 0008)
 LOG_TAIL = 40  # lines of the job's console a status shows
+MAX_QA_BYTES = 3_000_000  # a QA file larger than the record could keep (200 checks of 3 x 4000 characters) is not read (ADR-0137)
 CHECK_TIMEOUT_S = 120.0  # a check is one `uv run` start and a model build; a Gmsh mesh takes longest
 PROGRESS = "progress.json"
 GATE = "gate"  # the file the tool waits for once it has named the coupon (--gate)
@@ -409,15 +410,22 @@ class CouponJobs:
         self.on_end: Callable[..., object] | None = None
 
     def get(self, job_id: uuid.UUID) -> Job | None:
-        """A job of this process, or of an earlier one from the jobs table."""
+        """A job of this process, or of an earlier one from the jobs table. A job read from its row takes its report's state as it was
+        before the row was read: `_write_document` lets a report go only once the row lists its document, so a read never finds the
+        report neither being written nor written (ADR-0064 amendment 3)."""
         job = self.jobs.get(job_id)
         if job is None and self.table is not None:
+            with self.lock:
+                report = self.reports.get(job_id)
             self.sweep()
             row = fetch_job(self.table, job_id)
             job = None if row is None else Job.from_row(row)
             if row is not None and row.state == "queued" and not row.message:
                 ahead = queue_position(self.table, row.id, row.started_at)
                 job.snapshot["message"] = f"queued; {ahead} ahead" if ahead else "queued"  # the words a customer reads (ADR-0091)
+            if job is not None:
+                job.report = report  # this read's own job; one of this process gains its document under the lock before the report goes
+            return job
         if job is not None:
             with self.lock:
                 job.report = self.reports.get(job.id)
@@ -492,12 +500,16 @@ class CouponJobs:
         owner's (ADR-0104)."""
         self.sweep()
         with self.lock:
-            jobs = {key: job for key, job in self.jobs.items() if user_email == EVERYONE or job.user_email == user_email}
+            here = {key: job for key, job in self.jobs.items() if user_email == EVERYONE or job.user_email == user_email}
+            reports = dict(self.reports)  # before the rows, as in `get`
+        jobs = dict(here)
         if self.table is not None:
             for row in list_jobs(self.table, user_email=user_email):
-                jobs.setdefault(row.id, Job.from_row(row))
+                if row.id not in jobs:
+                    jobs[row.id] = Job.from_row(row)
+                    jobs[row.id].report = reports.get(row.id)
         with self.lock:
-            for job in jobs.values():
+            for job in here.values():
                 job.report = self.reports.get(job.id)
         return sorted(jobs.values(), key=lambda job: job.started_at, reverse=True)
 
@@ -739,10 +751,43 @@ class CouponJobs:
                            timings=job.all_timings(), claimed_at=job.claimed_at, answer=answer_of_outcome(outcome) if state == "done" else None, **row)
             except (SQLAlchemyError, LookupError) as exc:
                 outcome = {**outcome, "message": f"{outcome.get('message')}; its row in the jobs table could not be updated: {str(exc).splitlines()[0]}"}
+            else:
+                if state == "done" and not is_tool_job(job):  # a coupon run's checks; a wing's check or a repair's ply run writes none
+                    self._record_qa(job, outcome, finished_at)
         with self.lock:
             job.outcome, job.run_id, job.finished_at = outcome, run_id, finished_at
             job.state = state
         self._ended(job.id, state)
+
+    def qa_file(self, job: Job, outcome: dict | None = None) -> dict | None:
+        """The QA file a done run's tool wrote (ADR-0137): only from the job's own folder or the coupons' folder of the job's owner
+        (ADR-0106), never from another person's or anywhere else, and only a file of a QA record's size; None when the run wrote none
+        or it cannot be read."""
+        try:
+            outputs = ((outcome if outcome is not None else job.outcome) or {}).get("outputs") or {}
+            text = outputs.get("qa") if isinstance(outputs, dict) else None
+            if not isinstance(text, str):
+                return None
+            path = repository_path(text).resolve()
+            roots = [self.root_of(job.user_email).resolve(), *([job.folder.resolve()] if job.folder is not None else [])]
+            if not any(path.is_relative_to(root) for root in roots) or not path.is_file() or path.stat().st_size > MAX_QA_BYTES:
+                return None
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:  # a path or a file that is not one, however it fails: no checks, never a job left running
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _record_qa(self, job: Job, outcome: dict, recorded_at: dt.datetime) -> None:
+        """A done job's checks into the QA record, once (ADR-0137). A record that cannot be written leaves the job as it ended, with no
+        checks, which the page reads as not checked; the reason goes to the log. Nothing here may keep the job from ending."""
+        try:
+            qa = self.qa_file(job, outcome)
+            if qa is None:
+                print(f"coupon job {job.id}: no QA file to record", flush=True)
+                return
+            insert_qa_checks(self.table, job.id, qa_rows(qa), recorded_at)
+        except Exception as exc:  # the record's own refusals, the database's, or anything else: logged, and the job ends as it did
+            print(f"coupon job {job.id}: its QA record was not written: {type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}", flush=True)
 
     def _store(self, job: Job, outcome: dict) -> dict[str, str]:
         """An ended job's files into the store: every reported file by key, the package zip when there is one, and the coupon's folder,

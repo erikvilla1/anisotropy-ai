@@ -422,6 +422,11 @@ test.describe("the planner (ADR-0144)", () => {
         if (path === `/v1/coupon-jobs/${JOB}/files/explanation`) return json(stored("explanation", "studio-plate"));
         if (path === "/v1/workspace/result-answers") { // the answer step's question, answered from the result's fact sheet (ADR-0102)
           answered.push(request.postDataJSON() as { question: string });
+          // An answer takes a model a moment, and in it the page draws the step running and reports its start. Given at once, it can reach the
+          // page before that drawing: the step then goes from planned to done in one drawing, and the start is never reported (WebKit, run
+          // 46560042852, twice). The server takes a step's end without its start, so the stand-in waits for the start as a real answer would.
+          const answerStep = (proposed.steps as { n: number; tool: string }[]).find((s) => s.tool === "answer")!.n;
+          while (!reported.some((r) => r.n === answerStep && r.state === "running")) await new Promise((done) => setTimeout(done, 20));
           return json({ run_id: "run-a", writer: "anthropic", model: "claude-stand-in", prose: ["Yes, it holds at 2 kN.", "No ply reaches its strength under this load."],
             sources: [], covered: false, withheld: false, reason: null });
         }

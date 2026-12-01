@@ -24,9 +24,10 @@ import { fixedChecks } from "./grade";
 import { NumberPool, untraced } from "./numbers";
 import { setUp, stillOn } from "./pages";
 import { moves, NOT_OFFERED, plan, type Mode, type Planned } from "./plan";
-import { sameCommit, type PageResult, type QuestionResult } from "./record";
+import { nothingSetUp, sameCommit, type PageResult, type QuestionResult } from "./record";
 import { MODEL_PATHS, NO_APPROVAL, NO_PROJECTS, PLAN_PATHS, planOutcome, PROJECT_PATHS, refusal } from "./routes";
 import { runSecrets, scrub, scrubbed } from "./scrub";
+import { accessSession, tokenHeaders } from "./session";
 
 type Args = { site: string; mode: Mode; features: string[]; cap: number; store: string; work: string; dryRun: boolean; expect: string };
 
@@ -63,15 +64,17 @@ type How = { quick: boolean; keep: boolean; refused: Refusals };
  * routes or one that starts an analysis is answered "unavailable" here and never reaches the site, so a quick run spends nothing there
  * whatever the banks say (2026-11-25: the second run spent $0.37 on questions its banks say the page answers itself) and leaves the
  * day's analyses to the deploy check. An approval of a plan never reaches the site, in any run. */
+const NO_SESSION = { said: false };
+
 async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, site: string, how?: How): Promise<BrowserContext> {
   const ctx = await browser.newContext({ baseURL: site, viewport: { width: 1440, height: 900 }, acceptDownloads: true });
-  const id = process.env.CF_ACCESS_CLIENT_ID?.trim(), secret = process.env.CF_ACCESS_CLIENT_SECRET?.trim();
+  const token = tokenHeaders(process.env.CF_ACCESS_CLIENT_ID, process.env.CF_ACCESS_CLIENT_SECRET);
   const origin = new URL(site).origin;
   const FILE = /\/v1\/coupon-jobs\/[^/]+\/files\/[^/]+$/;
   await ctx.route((url) => url.origin === origin, async (route) => {
     try {
       const sent = route.request().headers();
-      const headers: Record<string, string> = { ...sent, ...(id && secret ? { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": secret } : {}) };
+      const headers: Record<string, string> = { ...sent, ...token };
       if (sent["x-anisotropy-actor"]) headers["x-anisotropy-actor"] = "test";
       const path = new URL(route.request().url()).pathname;
       const refused = refusal(route.request().method(), path, !!how?.quick, !!how?.keep);
@@ -95,6 +98,12 @@ async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, sit
       await route.abort().catch(() => undefined);
     }
   });
+  // The redirect rule in front of Access reads Access's cookie only (ADR-0145): without it every page is answered with the early-access
+  // page and no question can be asked (run 46569698391, 2026-12-01: ten pages not set up, and the run still ended green).
+  if (Object.keys(token).length > 0 && !(await accessSession(ctx, origin, token)) && !NO_SESSION.said) {
+    NO_SESSION.said = true;
+    console.log("::warning::Access gave the service token no session cookie: behind the early-access redirect (ADR-0145) the site's pages will not open");
+  }
   return ctx;
 }
 
@@ -351,6 +360,11 @@ async function main(): Promise<number> {
     siteSpent: budget.site, stopped, void: voided };
   writeFileSync(join(a.work, "asked.json"), JSON.stringify(scrubbed({ run, pages, questions: results }, secrets), null, 1));
   console.log(`Asked ${results.filter((r) => r.asked).length}; the site's model cost $${budget.site.toFixed(3)}.`);
+  const nothing = voided ? null : nothingSetUp(pages, results);
+  if (nothing) { // the run checked nothing: it ends in failure, with what it read kept for whoever looks
+    console.log(`::error::no page could be set up: ${nothing}`);
+    return 1;
+  }
   return 0;
 }
 
