@@ -16,7 +16,9 @@ else
   sudo apt-get update
   # Dir::Cache::Archives puts every package this install downloads, the ones the image lacks, in the folder the cache saves.
   # APT::Sandbox::User=root: apt's own download user cannot write into the runner's home folder.
-  sudo apt-get install -y -o Dir::Cache::Archives="$debs" -o APT::Sandbox::User=root "$@"
+  # -f: a cached set that no longer installs (on 2026-12-01 libfabric1 wanted librdmacm1t64, which the set lacked) leaves its
+  # packages half installed, and apt refuses any install until they are finished; -f finishes them with this one.
+  sudo apt-get install -y -f -o Dir::Cache::Archives="$debs" -o APT::Sandbox::User=root "$@"
   sudo chown -R "$(id -u):$(id -g)" "$debs"
   echo "installed $* from Ubuntu's archive ($(ls "$debs"/*.deb | wc -l) packages kept for the cache)"
 fi
