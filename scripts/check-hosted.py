@@ -10,7 +10,9 @@ does not admit, Access answers with its sign-in and the check says so.
 
 In front of Access a redirect rule may send every request that carries no Access cookie to the public early-access page (ADR-0145),
 whatever its headers: the check then reads that page as a visitor, takes Access's cookie from its calls under /api/, which the rule
-leaves alone, and reads the home page with it once the API answers, as a signed-in browser does (ADR-0114 amendment 5).
+leaves alone, and reads the home page with it once the API answers, as a signed-in browser does (ADR-0114 amendment 5). When Access
+gives the token no cookie, the check says so as a warning, with the names of the cookies the site did set, and goes on: the job runs
+through /api/, which the rule leaves alone (amendment 6).
 
 The values are the public IM7/8552 coupon's form rows, as the studio sends them (tests/fixtures/studio/values.json; never a team
 coupon, ADR-0042). The job is started with the actor `test` and no PDF; it keeps its coupon under the service token's owner (none) and
@@ -59,14 +61,24 @@ def headers() -> dict[str, str]:
     return {"CF-Access-Client-Id": client_id, "CF-Access-Client-Secret": secret} if client_id and secret else {}
 
 
+GIVEN: set[str] = set()  # the names of the cookies the site set, never their values: what Access gives the token is not documented here
+
+
+def _given(answer) -> None:
+    for line in answer.get_all("Set-Cookie") or []:
+        GIVEN.add(line.split("=", 1)[0].strip())
+
+
 def call(url: str, body: dict | None = None, timeout: float = 60.0) -> tuple[int, bytes, dict[str, str]]:
     data = None if body is None else json.dumps(body).encode("utf-8")
     request = urllib.request.Request(url, data=data, method="GET" if body is None else "POST",
                                      headers={"Content-Type": "application/json", "User-Agent": AGENT, "X-Anisotropy-Actor": ACTOR, **headers()})
     try:
         with OPENER.open(request, timeout=timeout) as response:
+            _given(response.headers)
             return response.status, response.read(), dict(response.headers)
     except urllib.error.HTTPError as exc:
+        _given(exc.headers)
         return exc.code, exc.read(), dict(exc.headers)
 
 
@@ -166,14 +178,18 @@ def main() -> int:
         return fail(f"after {args.wait:.0f} s the API still does not answer with {args.commit}: {seen}")
     step(f"The API answers after {time.monotonic() - t0:.0f} s; {seen}.")
 
-    if behind:  # 1, read now: right after a rollout the API can answer 503 for minutes, and Access may give its cookie only once it answers
-        if not has_session():
-            return fail(f"{site}/ sends a request without Access's {SESSION} cookie to {EARLY_ACCESS} (the redirect rule of ADR-0145), and "
-                        f"Access gave the service token no such cookie on GET /api/version, so the pages behind the sign-in were not read. "
-                        "This is not by itself an outage: the API answered with the deployed commit, and the site may be answering people "
-                        "who are signed in. Likely causes, neither verified: Access is set to give service tokens no cookie (Zero Trust > "
-                        "Access controls > Access settings), or the rule should also let through a request that carries the "
-                        "CF-Access-Client-Id header (docs/walkthroughs/early-access.md)")
+    if behind and not has_session():
+        # Seen on anisotropy.dev on 2026-12-01 (ADR-0114 amendment 6): Access admits the token and gives it no cookie, so the pages behind
+        # the rule cannot be read. The early-access page answered from the deployed assets and the API from the deployed commit, and
+        # the coupon job below goes through /api/, which the rule leaves alone, so the check goes on and says what it could not read.
+        given = ", ".join(sorted(GIVEN)) or "none"
+        print(f"::warning::{site}/ sends a request without Access's {SESSION} cookie to {EARLY_ACCESS} (the redirect rule of ADR-0145), and "
+              f"Access gave the service token no such cookie (cookies the site set: {given}), so the home page behind the sign-in was not "
+              "read. Likely causes, neither verified: Access is set to give service tokens no cookie (Zero Trust > Access controls > "
+              "Access settings), or the rule needs an exception for a request that carries the CF-Access-Client-Id header "
+              "(docs/walkthroughs/early-access.md)", flush=True)
+        step(f"The home page behind the sign-in was not read: Access gave the service token no {SESSION} cookie (cookies set: {given}).")
+    elif behind:  # 1, read now: right after a rollout the API can answer 503 for minutes, and Access may give its cookie only once it answers
         status, body, answer = call(site + "/")
         if sent_to_early_access(site, status, answer):
             return fail(f"{site}/ still sends the check to {EARLY_ACCESS} with Access's {SESSION} cookie: the redirect rule does not read "
