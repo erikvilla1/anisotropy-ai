@@ -187,15 +187,28 @@ test("an analysis step's words are not a CAD file's: “load step” and “read
     ["take the first step", { route: "model" }],
     ["use a static step", { route: "model" }],
     ["open the analysis step", { route: "model" }],
+    // found after the first fix, each caught by "step" after import or upload, or by "a step part": the routes of a6c8f29 again
+    ["import the step from my abaqus file", { route: "model" }],
+    ["import the step with nlgeom on", { route: "followed", ask: "on" }],
+    ["can I import the step from abaqus", { route: "model" }],
+    ["how do I import the step", { route: "model" }],
+    ["import a step load", { route: "model" }],
+    ["import a step of 10 kN", { route: "model" }],
+    ["upload the step from the old run", { route: "model" }],
+    ["load a step part with 10 kN", { route: "model" }],
+    ["load a step geometry", { route: "model" }],
+    ["can I use a step model", { route: "model" }],
   ];
   for (const [text, route] of asBefore) {
     assert.equal(cadFileAsked(text), null, text);
     assert.notEqual(aboutAsked(text, false, true), "step-in", text);
     assert.deepEqual(routeMessage(text, onPlate()), route, text);
   }
-  // a file's word beside "step" is still a file: after load and read too
-  for (const text of ["load a step file", "read my .stp", "load panel.step", "read the STEP file of the panel", "import a step", "upload my stp", "can I use a step model",
-    "load my CAD file", "read the size from my cad"]) assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+  // a file's word beside "step" is still a file: after load and read too; and "step" as the last word after import or upload
+  for (const text of ["load a step file", "read my .stp", "load panel.step", "read the STEP file of the panel", "import a step", "upload my stp", "can I import a STEP?",
+    "import my step", "can I import STEP files", "load my CAD file", "read the size from my cad"]) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+  }
 });
 
 test("what a CAD file is not read for is said so: a curved panel, a wing, the layup, the material, several holes (ADR-0147)", () => {

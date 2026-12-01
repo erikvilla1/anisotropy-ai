@@ -92,12 +92,13 @@ const NOT_READ_HERE = /\b(ansys|anssy|ansy|apdl|mapdl|workbench|nastran|femap|hy
 const CAD_BROUGHT = /\b(?:import\w*|inport\w*|upload\w*|bring\w*|read\w*|load\w*|use|using|take|open)\b/i;
 const CAD_KEPT = /\b(?:stor(?:e|ed|es|ing)|kept|keep|keeps|retain\w*)\b/i;
 const CAD_SENT_OUT = /\b(?:downloads?|donwload|dowload|downlod|export\w*|save|write|send)\b/i;
-/** A STEP file named. "step" alone is an analysis step's word here ("load step", "read the step time", "add a second load step"), so
- * it names a file only with a file's word beside it: "step file", a name ending in .step or .stp, "a step model", or "step" straight
- * after import or upload, which no analysis step follows ("import a step", never "import the step time" or "upload step 2"). */
+/** A STEP file named. "step" alone is an analysis step's word here ("load step", "read the step time", "import the step from my abaqus
+ * file", "load a step part with 10 kN"), so it names a file only with a file's word: "step file", a name ending in .step or .stp, or
+ * "step" or "stp" as the message's last word after import or upload ("can I import a STEP?", "upload my stp"), where nothing of an
+ * analysis follows it and no "the" makes it the model's own step. "a step model" or "a step part" is not enough: it may be a model
+ * with a step in it (ADR-0147). */
 const STEP_WORDS = new RegExp(String.raw`\bste?p\s+(?:files?|fiel|flie)\b|\.(?:step|stp)\b`
-  + String.raw`|\b(?:import\w*|inport\w*|upload\w*)\s+(?:an?\s+|my\s+|the\s+|our\s+|this\s+)?(?:step|stp)\b(?!\s+(?:\d|times?\b|increments?\b|definitions?\b|settings?\b|results?\b|outputs?\b|data\b|numbers?\b))`
-  + String.raw`|\b(?:an?|my|our)\s+ste?p\s+(?:models?|geometry|parts?)\b`, "i");
+  + String.raw`|\b(?:import\w*|inport\w*|upload\w*)\s+(?:an?\s+|my\s+|our\s+)?(?:step|stp)\s*[?.!]*\s*$`, "i");
 const CAD_WORDS = /\bcad\s+(?:files?|models?|geometry|parts?|drawings?|program)\b|\b(?:from|of|in)\s+(?:my\s+|a\s+|the\s+|our\s+)?cad\b/i;
 const CAD_OTHER = /\b(?:solidworks|catia|creo|inventor|onshape|freecad|fusion\s*360|siemens\s+nx|rhino)\b|\b(?:iges|igs|stl|dxf|dwg|parasolid|sldprt|catpart)\b|\.x_t\b/i;
 

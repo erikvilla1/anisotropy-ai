@@ -33,6 +33,9 @@
     {"ask": "read the step time", "kind": "command", "style": "jargon", "page": "plate", "route": "model", "answer": {"never": ["Read from a CAD file", "STEP file"]}},
     {"ask": "load the step part with 10 kN", "kind": "change", "style": "loose", "page": "plate", "route": "model", "answer": {"never": ["Read from a CAD file", "STEP file"]}},
     {"ask": "in the analysis step model the load as a pressure", "kind": "change", "style": "jargon", "page": "plate", "route": "model", "answer": {"never": ["Read from a CAD file", "STEP file"]}},
+    {"ask": "import the step from my abaqus file", "kind": "command", "style": "jargon", "page": "plate", "route": "model", "answer": {"never": ["Read from a CAD file", "STEP file"]}},
+    {"ask": "load a step part with 10 kN", "kind": "change", "style": "loose", "page": "plate", "route": "model", "answer": {"never": ["Read from a CAD file", "STEP file"]}},
+    {"ask": "import a step load", "kind": "change", "style": "terse", "page": "plate", "route": "model", "answer": {"never": ["Read from a CAD file", "STEP file"]}},
     {"ask": "and a panel with two holes?", "kind": "yes-no", "style": "fragment", "page": "plate", "route": "about", "answer": {"kind": "about", "says": ["several holes", "is not read yet"]}, "after": ["can I import a CAD file?"], "gap": "3: the fragment loses the file it asks about; it is read as a change to the plate or left unread, where a good answer says a panel with several holes is not read yet"},
     {"ask": "can I get a STEP file of this plate?", "kind": "yes-no", "style": "plain", "page": "plate", "route": "model-file", "answer": {"says": ["CAD (STEP)"], "never": ["Read from a CAD file", "Open CAD"]}, "gap": "1: a STEP file asked for is offered the CAD section; the Download model menu holds CAD (STEP) (ADR-0146)"}
   ]
