@@ -186,7 +186,8 @@ def region_of(fields: dict, region: str) -> tuple[list[int], str]:
     gauge = gauge_section(fields)
     if region == "gauge":
         if not gauge:
-            raise NotInResult("This model has no gauge section between grips. Ask for the whole model, or name an element.")
+            raise NotInResult(("A plate held by its supports has no gauge section." if held_plate(fields) else "This model has no gauge section between grips.")
+                              + " Ask for the whole model, or name an element.")
         return gauge, "the gauge section"
     if region == "default":
         return (gauge, "the gauge section") if gauge else (list(range(len(fields["mesh"]["element_labels"]))), "the whole model")

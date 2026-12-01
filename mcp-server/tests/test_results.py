@@ -180,3 +180,15 @@ def test_a_plate_held_by_its_supports_has_no_grips_whatever_its_node_sets_are_na
     away = results.extremes(CLAMPED, ["S11"], "largest")
     assert away["extremes"][0]["at_held"] is None and "held_note" not in away and "grip_note" not in away
     assert "at_held" not in results.values_at(FIELDS, 183, [4], ["S11"]) and "held_note" not in results.extremes(FIELDS, ["S22"], "largest", "whole")
+
+
+def test_a_question_about_the_gauge_section_of_a_plate_held_by_its_supports_is_refused_in_a_plates_words():
+    """Fifth review, m3: a plate held by its supports has no gauge section, and is told so in its own words; a model without grips that is
+    no such plate, the bending coupon, keeps the coupon's."""
+    for plate in (CLAMPED, FOLLOWED):
+        with pytest.raises(results.NotInResult) as refused:
+            results.extremes(plate, ["S22"], "largest", "gauge")
+        assert str(refused.value) == "A plate held by its supports has no gauge section. Ask for the whole model, or name an element."
+    with pytest.raises(results.NotInResult) as refused:
+        results.extremes(BENDING, ["S22"], "largest", "gauge")
+    assert str(refused.value) == "This model has no gauge section between grips. Ask for the whole model, or name an element."

@@ -365,6 +365,11 @@ export function gaugeSection(fields: Fields): number[] | null {
   return gauge?.length && grips.size ? gauge.filter((e) => !grips.has(e)) : null;
 }
 
+/** The refusal of a question about the gauge section on a model without one: a plate held by its supports (`heldPlate`) is told so, as
+ * it has neither grips nor a gauge section; any other model, a coupon among them, has no gauge section between grips. */
+const noGauge = (fields: Fields): string =>
+  `${heldPlate(fields) ? "A plate held by its supports" : "This model"} has no gauge section${heldPlate(fields) ? "" : " between grips"}. Ask for the whole model, or name an element.`;
+
 /** Each ply's extreme of each quantity over a region (ADR-0100): the values are the fields' own, per element and ply (and face), and one of
  * them is picked; nothing is summed, averaged or derived. The first element in the mesh's order holds a tie between elements. */
 function extremesOf(fields: Fields, question: Extract<ResultQuestion, { kind: "extreme" }>, asked: number[] | null): ResultAnswer {
@@ -375,7 +380,7 @@ function extremesOf(fields: Fields, question: Extract<ResultQuestion, { kind: "e
     const name = question.region.set;
     if (!sets[name]) return { kind: "refused", text: `This model has no region “${name}”.${Object.keys(sets).length ? ` Its regions are ${Object.keys(sets).join(", ")}.` : ""}` };
     [members, region] = [sets[name], `the region ${name}`];
-  } else if (question.region === "gauge" && !gauge) return { kind: "refused", text: "This model has no gauge section between grips. Ask for the whole model, or name an element." };
+  } else if (question.region === "gauge" && !gauge) return { kind: "refused", text: noGauge(fields) };
   else if (question.region !== "whole" && gauge) [members, region] = [gauge, "the gauge section"];
   else [members, region] = [fields.mesh.element_labels.map((_, i) => i), "the whole model"];
   const faces = fields.mesh.faces?.length ? fields.mesh.faces : [null];

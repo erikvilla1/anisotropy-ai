@@ -358,6 +358,18 @@ test("a plate held by its supports has no grips whatever its node sets are named
   for (const words of [elementWhere(facts(1), []), elementWhere(facts(2), []), extremesNote(sigma2)!, extremesNote(sigma1)!]) assert.doesNotMatch(words, /grip|gauge/);
 });
 
+test("a question about the gauge section of a plate held by its supports is refused in a plate's words, a coupon's as before (fifth review, m3)", () => {
+  const clamped = JSON.parse(readFileSync("tests/fixtures/studio-plate-clamped/fields.json", "utf8")) as Fields;
+  const followed = JSON.parse(readFileSync("tests/fixtures/studio-followed/fields.json", "utf8")) as Fields;
+  for (const plate of [clamped, followed]) {
+    assert.deepEqual(answerResultQuestion(plate, readResultQuestion("max sigma 2 in the gauge section")!, null),
+      { kind: "refused", text: "A plate held by its supports has no gauge section. Ask for the whole model, or name an element." });
+  }
+  const bending = JSON.parse(readFileSync("tests/fixtures/studio-bending/fields.json", "utf8")) as Fields; // a coupon without grips keeps its words
+  assert.deepEqual(answerResultQuestion(bending, readResultQuestion("max sigma 2 in the gauge section")!, null),
+    { kind: "refused", text: "This model has no gauge section between grips. Ask for the whole model, or name an element." });
+});
+
 test("a quantity that is no failure measure of a composite ply is given with one line that says so", () => {
   const note = comparisonNote(["Mises"]);
   assert.match(note!, /not composite failure criteria/);
