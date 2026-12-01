@@ -585,13 +585,24 @@ def _opens(gmsh, face: int) -> bool:
 def _bored(gmsh, planes: list[int], walls: list[int], equation: dict[int, np.ndarray]) -> list[np.ndarray]:
     """The ways round holes run through the solid: the way of a round face where two flat faces across it each open in a loop of round
     edges, the hole's two ends. A round face that is no round hole through the solid (a fillet, a rounded edge or corner, a notch, a
-    slot, a hole that does not go through) shows no way."""
+    slot, a hole that does not go through) shows no way. Each way is looked at once, through a hole or not, and each face for an opening
+    once at most (the fifth review: a way that was no hole through was looked at again for every round face along it, and every face
+    across it again for an opening, so 400 blind holes took 15 s)."""
     ways: list[np.ndarray] = []
+    seen: list[np.ndarray] = []
+    opening: dict[int, bool] = {}
+
+    def opens(face: int) -> bool:
+        if face not in opening:
+            opening[face] = _opens(gmsh, face)
+        return opening[face]
+
     for wall in walls:
         way = _unit(gmsh.model.getEntityProperties(2, wall)[1][3:6])
-        if any(_parallel(way, seen) for seen in ways):
+        if any(_parallel(way, other) for other in seen):
             continue
-        if sum(1 for face in planes if _parallel(_unit(equation[face][:3]), way) and _opens(gmsh, face)) >= 2:
+        seen.append(way)
+        if sum(1 for face in planes if _parallel(_unit(equation[face][:3]), way) and opens(face)) >= 2:
             ways.append(way)
     return ways
 

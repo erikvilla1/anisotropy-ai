@@ -434,6 +434,29 @@ def test_round_holes_through_a_block_along_two_of_its_sides_are_refused_as_holes
                     "thickness"), said
 
 
+def test_a_panel_with_many_blind_holes_looks_at_each_way_and_each_face_for_a_holes_opening_once(drawn, monkeypatch):
+    """The fifth review: looking for round holes through the panel (`_bored`) took every round face's way again when it was no hole
+    through, and looked again at every flat face across it for an opening, so 400 blind holes along z looked 160,800 times and took 15 s
+    to refuse where they had taken 1.1 s before the fourth review's change; a file of some 2.5 MB could reach the reader's time limit.
+    Each way is looked at once, and each face for an opening once at most."""
+    from anisotropy_fea import plate_step
+
+    side = 21
+
+    def build(occ):
+        box = occ.addBox(0.0, 0.0, 0.0, 10.0 * side + 10.0, 10.0 * side + 10.0, 5.0)
+        occ.cut([(3, box)], [(3, occ.addCylinder(10.0 + 10.0 * (k % side), 10.0 + 10.0 * (k // side), 2.0, 0.0, 0.0, 4.0, 1.5)) for k in range(400)])
+
+    step = drawn.write(build)
+    looked: list[int] = []
+    opens = plate_step._opens
+    monkeypatch.setattr(plate_step, "_opens", lambda gmsh, face: looked.append(face) or opens(gmsh, face))
+    said = refusal(step)
+    assert said.startswith("The solid is not a flat panel of one thickness"), said
+    assert len(looked) == len(set(looked)), f"{len(looked)} looks at {len(set(looked))} faces"
+    assert len(looked) <= 402, len(looked)  # the panel's top and bottom and the 400 holes' floors, each once at most
+
+
 def test_a_turned_panel_thicker_than_it_is_wide_with_a_hole_is_refused_as_turned_and_not_as_a_hole_that_does_not_run_through(drawn):
     """The third review: turned, the product's plate 4 wide and 12 thick with a 1 mm hole was refused as "a round face does not run
     straight through its thickness"; its largest faces are its sides. The hole's axis gives the thickness, and the panel is turned and
