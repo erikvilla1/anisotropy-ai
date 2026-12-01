@@ -28,8 +28,9 @@ PUBLIC = b"<!DOCTYPE html><html><body>early access</body></html>"
 class Site:
     """What the stand-in does, and what it was asked."""
 
-    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0):
+    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0, other=None):
         self.rule, self.cookie, self.public, self.refusals = rule, cookie, public, list(refusals)
+        self.other = other  # a cookie of another name the site sets on every answer of the API, as a load balancer's
         self.cold = cold  # how many calls of the API are answered 503 with no cookie first: its container right after a rollout
         self.asked: list[tuple[str, str, bool]] = []  # method, path, whether Access's cookie came with it
         self.jobs = 0
@@ -67,6 +68,8 @@ def _handler(site: Site):
                 site.cold -= 1
                 return self._json(503, {"detail": "There is no Container instance available at this time"})
             given = [("Set-Cookie", "CF_Authorization=a.b.c; Path=/; HttpOnly")] if site.cookie and token and not session else []
+            if api and site.other:
+                given = [*given, ("Set-Cookie", f"{site.other}=secret-value; Path=/")]
             if self.path == "/":
                 return self._answer(200, HOME, extra=given)
             if self.path == "/api/version":
@@ -108,6 +111,7 @@ def run(monkeypatch, tmp_path, capsys):
         monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
         monkeypatch.setattr(check, "SUMMARY", None)
         monkeypatch.setattr(check, "OPENER", check.opener())  # a fresh visitor: no cookie of an earlier test
+        monkeypatch.setattr(check, "GIVEN", set())
         monkeypatch.setattr(check.time, "sleep", lambda seconds: None)
         monkeypatch.setattr(sys, "argv", ["check-hosted.py", "--site", f"http://127.0.0.1:{server.server_address[1]}", "--commit", COMMIT,
                                           "--values", str(values), "--timeout", timeout])
@@ -147,13 +151,23 @@ def test_an_api_that_answers_503_after_a_rollout_is_waited_for_before_the_cookie
     assert site.jobs == 1
 
 
-def test_no_cookie_from_access_fails_in_words_that_name_the_redirect_and_not_an_outage(run):
-    code, out, site = run(Site(rule=True, cookie=False))
-    assert code == 1
-    assert "::error::" in out and "early-access" in out and "CF_Authorization" in out and "ADR-0145" in out
-    assert "not by itself an outage" in out and "Access settings" in out and "CF-Access-Client-Id" in out
-    assert "the API runs" in out, "the API was still checked first"
-    assert site.jobs == 0
+def test_no_cookie_from_access_is_a_warning_that_names_the_cookies_set_and_the_coupon_job_still_runs(run):
+    # anisotropy.dev on 2026-12-01 (Deploy run 46591085095): Access admitted the token and gave it no cookie (ADR-0114 amendment 6)
+    code, out, site = run(Site(rule=True, cookie=False, other="__cflb"))
+    assert code == 0, out
+    assert "::warning::" in out and "::error::" not in out
+    assert "early-access" in out and "CF_Authorization" in out and "ADR-0145" in out
+    assert "Access settings" in out and "CF-Access-Client-Id" in out
+    assert "cookies the site set: __cflb" in out and "secret-value" not in out, "names only, never a value"
+    assert ("GET", "/", True) not in site.asked, "the home page is not asked again with no cookie to send"
+    assert "the API runs" in out and "One public coupon job ran through the queue" in out
+    assert site.jobs == 1
+
+
+def test_no_cookie_and_no_other_cookie_says_none(run):
+    code, out, _ = run(Site(rule=True, cookie=False))
+    assert code == 0, out
+    assert "cookies the site set: none" in out
 
 
 def test_an_early_access_page_that_does_not_answer_fails(run):
