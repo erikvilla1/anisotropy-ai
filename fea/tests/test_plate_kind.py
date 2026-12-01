@@ -305,9 +305,12 @@ def test_a_quarter_model_cut_at_two_symmetry_planes_gives_the_full_plates_answer
     the plate's middle: neither is a point where the stress has no finite value, so neither is set apart."""
     square = {"length": 200, "width": 200, "angles": [0, 90], "loads": [{"region": "Face", "pressure": 0.03}]}
     _, full = solved_plate(tmp_path, **square, element_size=12.5, supports=[{"region": f"Edge-{side}", "dofs": CLAMPED} for side in ("Bottom", "Top", "Left", "Right")])
-    corners, quarter = solved_plate(tmp_path, **{**square, "length": 100, "width": 100}, element_size=12.5,
-                                    supports=[{"region": "Edge-Right", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED},
-                                              {"region": "Edge-Left", "dofs": X_SYMMETRY}, {"region": "Edge-Bottom", "dofs": Y_SYMMETRY}])
+    cut_at_two_planes = {**square, "length": 100, "width": 100, "element_size": 12.5,
+                         "supports": [{"region": "Edge-Right", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED},
+                                      {"region": "Edge-Left", "dofs": X_SYMMETRY}, {"region": "Edge-Bottom", "dofs": Y_SYMMETRY}]}
+    # no held run ends anywhere on the quarter, whatever loads it: the pressure alone would keep the corner rule away from this plate
+    assert ends_of(tmp_path, **cut_at_two_planes) == []
+    corners, quarter = solved_plate(tmp_path, **cut_at_two_planes)
     whole, cut = full["summary"], quarter["summary"]
     assert corners is None and cut["held_corners"] is None and cut["fpf_away"] == {}
     assert whole["verdict"]["basis"] == cut["verdict"]["basis"] == "whole" and cut["verdict"]["outside_earlier"] is None
@@ -502,7 +505,8 @@ def test_the_pulled_strips_answer_settles_on_three_meshes_while_its_clamped_corn
         s = data["summary"]
         assert s["verdict"]["basis"] == "away" and s["held_corners"]["corners"] == [[0.0, 0.0], [25.0, 0.0]] and s["held_corners"]["stand_off"] == pytest.approx(6.25)
         assert s["fpf"]["tsai_hill"]["near_corner"] and math.dist(s["fpf"]["tsai_hill"]["xy"], [0.0, 0.0]) < size
-        assert math.dist(s["fpf_away"]["tsai_hill"]["xy"], [12.5, 0.0]) > 2 * 6.25  # inside the plate, not on the rim of the stand-off
+        nearest = min(math.dist(s["fpf_away"]["tsai_hill"]["xy"], corner) for corner in s["held_corners"]["corners"])
+        assert nearest >= s["held_corners"]["stand_off"] + size  # inside the plate, past the first ring beyond the stand-off from either corner
         away.append(s["fpf_away"]["tsai_hill"]["factor"])
         whole.append(s["fpf"]["tsai_hill"]["factor"])
     assert away == pytest.approx([1.6812, 1.6759, 1.6751], abs=5e-5) and whole == pytest.approx([1.6781, 1.5531, 1.3833], abs=5e-5)
