@@ -459,6 +459,16 @@ test("each stand-in picture and the hero's clip says it is a placeholder (ADR-00
   const clip = await hero.locator(".home-hero-video").count();
   await expect(hero.locator(".home-media-note")).toHaveText(clip ? "This video is a placeholder" : "This photo is a placeholder");
   for (const id of ["mission", "platform"]) await expect(page.locator(`#${id} .home-split-picture .home-media-note`)).toHaveText("This photo is a placeholder");
+  // Under the hero's line, a second one says that what the site shows is to be changed (amendment 80): the same chip,
+  // on the same margin, clear of the first and of the statement.
+  const site = hero.locator(".home-site-note");
+  await expect(site).toHaveText("All content and values displayed to be changed");
+  const stacked = await page.evaluate(() => {
+    const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+    const [first, second, words] = [box("#overview .home-hero-standin"), box("#overview .home-site-note"), box("#overview h1")];
+    return [Math.round(second.left - first.left), second.top >= first.bottom, second.bottom <= words.top];
+  });
+  expect(stacked).toEqual([0, true, true]);
   // The demo's animation says so too (amendment 79), in the demo's box.
   await expect(page.locator("#demo .product-demo-box > .home-media-note")).toHaveText("This animation is a placeholder");
   await expect(page.locator(".home-media-note")).toHaveCount(4);

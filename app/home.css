@@ -600,7 +600,8 @@
  * words only and takes no pointer, so the lens under it still follows the mouse. In a picture it stands in the bottom
  * left corner, over the lens; in the hero, under the header at the left, on the page's margin, clear of the cohort's line,
  * "Scroll to explore" and the clip's pause button at every width. */
-.home-media-note {
+.home-media-note,
+.home-site-note {
   position: absolute;
   z-index: 3;
   margin: 0;
@@ -622,6 +623,14 @@
 .home-hero-standin {
   top: calc(var(--hero-top) + 16px);
   left: var(--hero-margin);
+}
+/* The line under it (amendment 80): the same chip, one chip's height and a 4 px gap lower. */
+.home-site-note {
+  top: calc(var(--hero-top) + 16px + 25px + 4px);
+  left: var(--hero-margin);
+  /* On a narrow phone it may take two lines; it never runs past the window's margin. */
+  max-width: calc(100% - 2 * var(--hero-margin));
+  white-space: normal;
 }
 /* The photograph, in black and white, and the same photograph again inside the lens, drawn through the demo's colours. */
 .home-split-photo,
