@@ -1,0 +1,156 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowUp, Check, MessagesSquare, X } from "lucide-react";
+import { cadAnswer, cadExamples, routeCadAsk, type CadSaid } from "@/lib/cad-chat";
+import { applicable, judgedWords, type ShapePreview } from "@/lib/cad-shape";
+import { putHandoff, takeHandoff } from "@/lib/handoff";
+import { PLATE_TEST } from "@/lib/studio-form";
+import { workspace } from "@/lib/workspaces";
+import { tabStorage, useProject } from "@/components/studio/project-context";
+import { goTo } from "./go-to";
+import { useCad } from "./cad-context";
+
+type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
+
+function Said({ said }: { said: CadSaid }) {
+  return <>{said.lines.length ? <ul className="chat-lines">{said.lines.map((l) => <li key={l}>{l}</li>)}</ul> : null}</>;
+}
+
+/** The CAD assistant (ADR-0149): it reads short sentences about the part's sizes and features into typed shape changes (`lib/cad-chat.ts`),
+ * shows them over the part, and applies them on "apply" or a tap, as the change's card does. It answers what the sizes are and whether
+ * the part can be made, refuses what the template has not got, and opens FEA or Laminate when asked. No model reads a message here yet. */
+export function CadChat() {
+  const router = useRouter();
+  const { project, plates } = useProject();
+  const cad = useCad();
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [input, setInput] = useState("");
+  const nextId = useRef(1);
+  const latest = useRef(cad);
+  latest.current = cad;
+  const add = (entry: Omit<Extract<Entry, { role: "assistant" }>, "id"> | Omit<Extract<Entry, { role: "user" }>, "id">) =>
+    setEntries((list) => [...list, { ...entry, id: nextId.current++ } as Entry]);
+  const reply = (title: string, body: ReactNode = null, testid = "cad-reply") => add({ role: "assistant", title, body, testid });
+  const blank = project.analysis === "none";
+
+  async function applyNow() {
+    const done = await latest.current.apply();
+    reply(done.tone === "done" ? "Applied" : "Not applied", <p>{done.words}</p>);
+  }
+
+  function changeBody(preview: ShapePreview): ReactNode {
+    return (
+      <>
+        <ul className="chat-lines" data-testid="cad-reply-lines">{preview.done.map((l) => <li key={l}>{l}</li>)}</ul>
+        <p>{judgedWords(preview.judged)}</p>
+        {applicable(preview) ? <ChangeChips preview={preview} onApply={() => void applyNow()} /> : null}
+      </>
+    );
+  }
+
+  // a message that needs the part, sent before it is read, is answered once it is
+  const waiting = useRef<string | null>(null);
+  useEffect(() => {
+    if (!cad.shape || waiting.current === null) return;
+    const text = waiting.current;
+    waiting.current = null;
+    void answer(text);
+  }, [cad.shape]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function send(value = input) {
+    const text = value.trim();
+    if (!text) return;
+    setInput("");
+    add({ role: "user", text });
+    await answer(text);
+  }
+
+  async function answer(text: string) {
+    const { shape, pending } = latest.current;
+    const ask = routeCadAsk(text, shape, { blank, pending: pending.length > 0, plates });
+    if (ask.route === "cad-unread" && !shape && !blank && latest.current.problem === null) { waiting.current = text; return; }
+    switch (ask.route) {
+      case "cad-apply": void applyNow(); return;
+      case "cad-ignore": { latest.current.discard(); const said = cadAnswer(ask, shape); reply(said.heading, <p>{said.lines.join(" ")}</p>, "cad-reply-action"); return; }
+      case "cad-template": {
+        toldTemplate.current = true;
+        latest.current.startTemplate(ask.template);
+        const said = cadAnswer(ask, shape);
+        reply(said.heading, <p>{said.lines.join(" ")}</p>, "cad-reply-action");
+        return;
+      }
+      case "cad-section":
+        if (ask.target === "fea") { putHandoff(tabStorage(), { prompt: text }); router.push(workspace("fea").href); return; } // the same part, analysed there
+        goTo(ask.target, { prompt: text }, router.push);
+        return;
+      case "cad-change": {
+        const out = await latest.current.stage(ask.changes, "assistant", text);
+        if (out.ok) reply("Shown over the part", changeBody(out.preview), "cad-reply-change");
+        else reply("That change can't be made", <ul className="chat-lines">{out.reasons.map((r) => <li key={r}>{r}</li>)}</ul>, "cad-reply-refused");
+        return;
+      }
+      default: {
+        const said = cadAnswer(ask, shape);
+        reply(said.heading, <Said said={said} />, `cad-reply-${said.kind}`);
+      }
+    }
+  }
+
+  // a template picked on the page, not in the chat, is said here too, so the greeting's question is answered
+  const wasBlank = useRef(blank);
+  const toldTemplate = useRef(false);
+  useEffect(() => {
+    if (wasBlank.current && !blank && !toldTemplate.current) {
+      const said = cadAnswer({ route: "cad-template", template: project.form.test === PLATE_TEST ? "plate" : "coupon" }, null);
+      reply(said.heading, <p>{said.lines.join(" ")}</p>, "cad-reply-action");
+    }
+    wasBlank.current = blank;
+  }, [blank]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (blank) reply("What part are you making?", <p>Pick a template, or say “a coupon”{plates ? " or “a flat plate”" : ""}.</p>, "cad-hello");
+    else reply("Change the part by asking", <ul className="chat-lines">{cadExamples(null).map((l) => <li key={l}>{l}</li>)}</ul>, "cad-hello");
+    const carried = takeHandoff(tabStorage());
+    if (carried.prompt) void send(carried.prompt);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <section className="chat-pane" aria-label="CAD assistant" data-testid="cad-chat">
+      <div className="chat-pane-top"><span><span className="status-dot" /> CAD assistant</span></div>
+      <div className="chat-scroll" aria-live="polite" aria-relevant="additions">
+        {entries.map((e) => e.role === "user" ? <div className="chat-user" key={e.id}>{e.text}</div> : (
+          <div className="chat-assistant" key={e.id} data-testid={e.testid}>
+            <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
+            <div>{e.title ? <h4>{e.title}</h4> : null}{e.body}</div>
+          </div>
+        ))}
+      </div>
+      <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+          placeholder={blank ? "Say what part to start, e.g. “a coupon”" : "Change the part, e.g. “make it 20 % longer”"}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+        <div className="composer-footer">
+          <span className="chat-note">Enter to send</span>
+          <button className="send-button" type="submit" disabled={!input.trim() || cad.busy} aria-label="Send message"><ArrowUp size={18} /></button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+/** Apply and Ignore under a change the assistant showed, while that change is still the one shown. */
+function ChangeChips({ preview, onApply }: { preview: ShapePreview; onApply(): void }) {
+  const { preview: shown, discard, busy } = useCad();
+  if (shown !== preview) return null;
+  return (
+    <div className="chat-chips">
+      <button type="button" data-testid="cad-chat-apply" disabled={busy} onClick={onApply}><Check size={14} aria-hidden="true" /> Apply</button>
+      <button type="button" data-testid="cad-chat-ignore" disabled={busy} onClick={discard}><X size={14} aria-hidden="true" /> Ignore</button>
+    </div>
+  );
+}

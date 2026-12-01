@@ -1,0 +1,311 @@
+{
+ "about": "Answers of the API (ADR-0148) for the CAD page's tests (ADR-0149), every test not offered; written by scripts/make-cad-fixtures.py from a running API; write them again when the API's answers change",
+ "setup": {
+  "form": {
+   "units": "mm-MPa"
+  },
+  "plate": {
+   "supports": [],
+   "loads": [],
+   "regions": []
+  }
+ },
+ "read": {
+  "template": "coupon",
+  "test": null,
+  "units": {
+   "system": "mm-MPa",
+   "length": "mm"
+  },
+  "sizes": [
+   {
+    "key": "length",
+    "label": "Length (mm)",
+    "names": [
+     "length",
+     "long",
+     "longer",
+     "shorter",
+     "overall length"
+    ],
+    "value": null,
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": null
+   },
+   {
+    "key": "width",
+    "label": "Width (mm)",
+    "names": [
+     "width",
+     "wide",
+     "wider",
+     "narrower"
+    ],
+    "value": null,
+    "chosen": null,
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": null
+   },
+   {
+    "key": "tab_length",
+    "label": "Tab length (mm)",
+    "names": [
+     "tab length",
+     "grip length",
+     "gripped length"
+    ],
+    "value": null,
+    "chosen": null,
+    "unit": "mm",
+    "rule": "at least 0",
+    "feature": null
+   }
+  ],
+  "features": [],
+  "zones": [
+   "Laminate"
+  ],
+  "standard_sizes": {
+   "standard": "ASTM D3039/D3039M-17",
+   "classes": [
+    {
+     "class": "0° unidirectional",
+     "clause": "Table 2",
+     "note": "bonded tabs with a 7° or a 90° bevel",
+     "sizes": {
+      "width": 15.0,
+      "length": 250.0,
+      "tab_length": 56.0
+     }
+    },
+    {
+     "class": "90° unidirectional",
+     "clause": "Table 2",
+     "note": "bonded tabs with a 90° bevel",
+     "sizes": {
+      "width": 25.0,
+      "length": 175.0,
+      "tab_length": 25.0
+     }
+    },
+    {
+     "class": "balanced and symmetric",
+     "clause": "Table 2",
+     "note": "gripped through emery cloth without bonded tabs; Table 2 gives no grip length, so the tab length stays yours to state",
+     "sizes": {
+      "width": 25.0,
+      "length": 250.0
+     }
+    }
+   ]
+  },
+  "notes": [
+   "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+   "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+  ],
+  "digest": "26a888cdd009e88c5ef724751b94413c0974d3193f27a95470deb6e7f3481a3a",
+  "judged": {
+   "state": "fail",
+   "problems": [
+    {
+     "item": "Geometry defined",
+     "state": "missing",
+     "rows": [
+      "Length (mm)",
+      "Width (mm)",
+      "Tab length (mm)"
+     ],
+     "message": "Length (mm): required; Width (mm): required; Tab length (mm): required for the pulled and pushed tests (0 for no tabs)"
+    }
+   ],
+   "waiting_on": [
+    {
+     "item": "Material defined",
+     "message": "Library material or Own material: one of the two is needed; G13 (MPa): required; G23 (MPa): required"
+    },
+    {
+     "item": "Laminate assigned",
+     "message": "Ply 1 (bottom): at least one ply is needed; Symmetric: required; one of yes, no"
+    }
+   ]
+  }
+ },
+ "previews": [
+  {
+   "changes": [
+    {
+     "action": "set",
+     "size": "length",
+     "value": "250"
+    },
+    {
+     "action": "set",
+     "size": "width",
+     "value": "15"
+    },
+    {
+     "action": "set",
+     "size": "tab_length",
+     "value": "56"
+    }
+   ],
+   "preview": {
+    "ok": true,
+    "done": [
+     "Length (mm): blank → 250",
+     "Width (mm): blank → 15",
+     "Tab length (mm): blank → 56"
+    ],
+    "refused": [],
+    "rows": [
+     {
+      "action": "row",
+      "key": "length",
+      "value": "250"
+     },
+     {
+      "action": "row",
+      "key": "width",
+      "value": "15"
+     },
+     {
+      "action": "row",
+      "key": "tab_length",
+      "value": "56"
+     }
+    ],
+    "digest": "26a888cdd009e88c5ef724751b94413c0974d3193f27a95470deb6e7f3481a3a",
+    "shape": {
+     "template": "coupon",
+     "test": null,
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": "250",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": "15",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": "56",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": null
+      }
+     ],
+     "features": [],
+     "zones": [
+      "Laminate"
+     ],
+     "standard_sizes": {
+      "standard": "ASTM D3039/D3039M-17",
+      "classes": [
+       {
+        "class": "0° unidirectional",
+        "clause": "Table 2",
+        "note": "bonded tabs with a 7° or a 90° bevel",
+        "sizes": {
+         "width": 15.0,
+         "length": 250.0,
+         "tab_length": 56.0
+        }
+       },
+       {
+        "class": "90° unidirectional",
+        "clause": "Table 2",
+        "note": "bonded tabs with a 90° bevel",
+        "sizes": {
+         "width": 25.0,
+         "length": 175.0,
+         "tab_length": 25.0
+        }
+       },
+       {
+        "class": "balanced and symmetric",
+        "clause": "Table 2",
+        "note": "gripped through emery cloth without bonded tabs; Table 2 gives no grip length, so the tab length stays yours to state",
+        "sizes": {
+         "width": 25.0,
+         "length": 250.0
+        }
+       }
+      ]
+     },
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+     ],
+     "digest": "d92c2c04cd505729d5523fb97a2ab506f1f427c376519090c034ded618b09e9e"
+    },
+    "judged": {
+     "state": "incomplete",
+     "problems": [],
+     "waiting_on": [
+      {
+       "item": "Material defined",
+       "message": "Library material or Own material: one of the two is needed; G13 (MPa): required; G23 (MPa): required"
+      },
+      {
+       "item": "Laminate assigned",
+       "message": "Ply 1 (bottom): at least one ply is needed; Symmetric: required; one of yes, no"
+      }
+     ]
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "length": "250",
+      "width": "15",
+      "tab_length": "56"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  }
+ ]
+}

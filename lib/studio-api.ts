@@ -667,6 +667,31 @@ export async function applyProjectChanges(apiBase: string, id: string, changes: 
   return readProjectRecord(payload.project);
 }
 
+// ------------------------------------------------------------------------------------------- the part's shape (ADR-0148, ADR-0149)
+
+/** A coupon's or a plate's shape as CAD reads it, unchecked: `readShapeMap` in `lib/cad-shape.ts` reads it. */
+export async function readShape(apiBase: string, content: { form: Record<string, string>; plate: unknown }, signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBase)}/v1/workspace/shape`, { method: "POST", headers, body: JSON.stringify({ content }), signal }, "reading the shape");
+}
+
+/** Typed shape changes previewed on the setup the page holds, nothing kept; unchecked: `readShapePreview` reads it. */
+export async function previewShapeChanges(apiBase: string, content: { form: Record<string, string>; plate: unknown }, changes: unknown[],
+  signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBase)}/v1/workspace/shape-changes`, { method: "POST", headers, body: JSON.stringify({ content, changes }), signal }, "previewing the shape");
+}
+
+/** Typed shape changes to a kept project: previewed, or with `apply` (the preview's digest as `base`) made and kept as a version by
+ * `by`, for `why`. A setup changed since the preview is refused with 409, and nothing is applied. */
+export async function projectShapeChanges(apiBase: string, id: string, changes: unknown[], apply?: { base: string; by: "you" | "assistant"; why: string },
+  signal?: AbortSignal): Promise<{ ok: boolean; done: string[]; digest: string; project: ProjectRecord | null }> {
+  const body = apply ? { changes, apply: true, base: apply.base, by: apply.by, why: apply.why } : { changes };
+  const payload = await call(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/shape-changes`, { method: "POST", headers, body: JSON.stringify(body), signal },
+    apply ? "applying the shape" : "previewing the shape");
+  if (!isObject(payload) || typeof payload.ok !== "boolean" || typeof payload.digest !== "string") throw unreadable("the shape change: no digest");
+  return { ok: payload.ok, done: Array.isArray(payload.done) ? payload.done.filter((d): d is string => typeof d === "string") : [], digest: payload.digest,
+    project: isObject(payload.project) ? readProjectRecord(payload.project) : null };
+}
+
 /** True when the API keeps no projects: it said so on its 503 (`RECORDS_HEADER`). An outage, a network error or any other 5xx is not
  * this: the page then says the saved projects could not be loaded (audit fea-screens-3). */
 export const noProjectStore = (error: unknown): boolean => error instanceof StudioError && error.code === RECORDS_OFF;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import Link from "next/link";
 import {
   Anchor, ArrowDownToLine, Bandage, Blend, Box, ChartColumn, Check, CircleDashed, ClipboardCheck, Droplet, FileText, FlaskConical, Footprints, Grid3x3,
-  History, House, Layers, ListTree, MessagesSquare, PanelRightClose, PanelTop, Plane, Play, Ruler, Shapes, SlidersHorizontal, SquareDashed, Tag, Wind, X,
+  History, House, Layers, LayoutGrid, LayoutTemplate, ListTree, MessagesSquare, Puzzle, PanelRightClose, PanelTop, Plane, Play, Ruler, Shapes, SlidersHorizontal, SquareDashed, Tag, Wind, X,
 } from "lucide-react";
 import { WORKSPACE_ROOT } from "@/lib/workspaces";
 import { CanvasSlotsProvider, type CanvasSlots, type FreeArea, type SlotName } from "./canvas-slots";
@@ -17,6 +17,7 @@ const TAB_ICONS: Record<string, ComponentType<{ size?: number; "aria-hidden"?: b
   mesh: Grid3x3, validate: ClipboardCheck, run: Play, solve: Play, outputs: ChartColumn, results: ChartColumn, history: History, advanced: SlidersHorizontal,
   wing: Plane, aero: Wind, supports: Anchor, fe: Grid3x3, shape: Box,
   repair: Bandage, laminate: Layers, damage: CircleDashed, patch: Blend, cover: PanelTop, adhesive: Droplet, report: FileText,
+  template: LayoutTemplate, sizes: Ruler, features: Puzzle, zones: LayoutGrid, // the CAD page's tree (ADR-0149)
 };
 const iconOf = (id: string) => TAB_ICONS[id] ?? TAB_ICONS[id.replace(/^(wing|repair)-/, "")] ?? SquareDashed;
 

@@ -19,13 +19,17 @@ export type Skipped = { id: string; feature: string; ask: string; page: Page; re
 
 /** The pages a customer's sign-in reaches, in the order a run sets them up: each group of questions is asked on one page. A service token
  * is a customer's view (no founder's features), so the founder's pages are left out with the reason. */
-export const PAGES_IN_ORDER: readonly Page[] = ["start", "blank", "setup", "ready", "results", "past", "wing", "wing-caps", "repair", "repair-solved", "repair-external"];
+export const PAGES_IN_ORDER: readonly Page[] = ["start", "blank", "setup", "ready", "results", "past", "wing", "wing-caps", "repair", "repair-solved", "repair-external",
+  "cad-new", "cad"];
 export const NOT_OFFERED: Partial<Record<Page, string>> = {
   plate: "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "plate-results": "a plate is set up and run on a founder's sign-in only, and the check signs in as a customer",
   imported: "a model is imported on a founder's sign-in only, and the check signs in as a customer",
   "plate-linear": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "plate-followed": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
+  "cad-sized": "a coupon is given its plies in FEA first, and the check sets up the CAD page from a coupon just started",
+  "cad-plate": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
+  "cad-tabs": "a coupon with bonded tabs is a founder's test only, and the check signs in as a customer",
   "repair-plies": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
 };
 
@@ -35,7 +39,8 @@ export const PLANS_PER_RUN = 3;
 export const PLAN_PAGES: readonly Page[] = ["setup", "ready"];
 
 /** Routes that move the page on (a new coupon, a run, another page opened): asked last on their page, after which the page is set up again. */
-const MOVES: ReadonlySet<string> = new Set(["start-over", "run", "check", "full-form", "set-up", "open", "section", "wing-command", "repair-command"]);
+const MOVES: ReadonlySet<string> = new Set(["start-over", "run", "check", "full-form", "set-up", "open", "section", "wing-command", "repair-command",
+  "cad-template", "cad-section", "cad-apply"]);
 
 /** The questions of a run. In a full run the questions the site reads with a model take turns: at most `slots` of them, those asked
  * longest ago first (`lastAsked`, by id, an ISO time), so a cap too small for all of them still reaches each within a few runs. */
@@ -100,7 +105,7 @@ export function plan(mode: Mode, features: readonly string[] = [], from: readonl
 /** Routes whose answer changes the page's rows at once ("switch to inches", a name): a later question would be asked of another coupon
  * than its bank's, so the page is set up again after it (the second run asked "what units are you using?" after "work in metres"). A plan
  * changes nothing until it is approved, but its question back would take the next message as its answer, and its card draws on the model. */
-const CHANGES: ReadonlySet<string> = new Set(["patterns", "name", "plan"]);
+const CHANGES: ReadonlySet<string> = new Set(["patterns", "name", "plan", "cad-change"]); // a CAD change is shown over the part, waiting for Apply
 
 /** Whether a question's route may move the page on or change its rows, so the page is checked and set up again after it. */
 export const moves = (question: Question): boolean => MOVES.has(question.route) || CHANGES.has(question.route);
