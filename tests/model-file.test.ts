@@ -252,3 +252,111 @@ test("the chat points to the CAD-file control only where the control is on the p
   assert.notDeepEqual(routeMessage("import a step file", state(false)), { route: "about", topic: "step-in" }, "a coupon has no such control");
   assert.notDeepEqual(routeMessage("import a step file", onPlate({ readOnly: true })), { route: "about", topic: "step-in" }, "an imported model or a past run");
 });
+
+const CAD_SECTION = { route: "section", target: "cad" } as const;
+
+test("the CAD-file answer needs a file's word: a program named alone, a solver's load step file and a solver's words are answered as before the file was read (ADR-0147, second review)", () => {
+  // the second review: each of these took the CAD-file answer, and the first five said "No" or opened the Geometry step for nothing.
+  // The routes are those of the commit before the file was read (a6c8f29), run on the same plate
+  const asBefore: [string, ReturnType<typeof routeMessage>][] = [
+    ["can I use solidworks simulation instead", { route: "about", topic: "other-program" }],
+    ["can I import my ansys load step files", { route: "about", topic: "bring-in" }],
+    ["should I use fusion 360 for this", { route: "model" }],
+    ["use rhino", { route: "model" }],
+    ["can I use inventor", { route: "model" }],
+    ["can I use catia instead", { route: "model" }],
+    ["use solidworks", CAD_SECTION],
+    // a solver's file of one load step, or a step file of a solver's model: never this plate's CAD file
+    ["import ansys load step files", { route: "about", topic: "bring-in" }],
+    ["can I upload a load step file from ansys", { route: "about", topic: "bring-in" }],
+    ["import a step file from ansys workbench", { route: "about", topic: "bring-in" }],
+    ["can i use a nastran step file", { route: "about", topic: "other-program" }],
+    ["read the load step file", CAD_SECTION],
+    ["load step file", CAD_SECTION],
+    ["load the step file from abaqus", CAD_SECTION],
+    ["import the inp and its step file", CAD_SECTION],
+    // a CAD program, with no file: the CAD section, as before
+    ["can I use my cad program", CAD_SECTION],
+    ["read the results in my cad program", CAD_SECTION],
+    ["use my cad program to check the mesh", CAD_SECTION],
+  ];
+  for (const [text, route] of asBefore) {
+    assert.equal(cadFileAsked(text), null, text);
+    assert.notEqual(aboutAsked(text, false, true), "step-in", text);
+    assert.deepEqual(routeMessage(text, onPlate()), route, text);
+  }
+  // a program's or a format's file, plainly a file: a STEP file of it is what is read
+  const c = { form: { ...exampleForm("2026-12-01"), test: PLATE_TEST }, results: false, readOnly: false };
+  for (const [text, title] of [
+    ["load my solidworks part", "Save it as a STEP file, then read it under Geometry"],
+    ["can I take my creo model", "No, but a STEP file of it is read under Geometry"],
+    ["can I bring in a panel from CATIA?", "No, but a STEP file of it is read under Geometry"],
+    ["can you open an stl", "No, but a STEP file of it is read under Geometry"],
+    ["can I bring in a dxf", "No, but a STEP file of it is read under Geometry"],
+    ["can i import a parasolid file", "No, but a STEP file of it is read under Geometry"],
+    ["upload an stl of my panel", "Save it as a STEP file, then read it under Geometry"],
+    ["can I import an iges file", "No, but a STEP file of it is read under Geometry"],
+  ]) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+    assert.equal(cadAnswerKind(text), "other-file", text);
+    assert.equal(aboutAnswer("step-in", text, c).title, title, text);
+  }
+  // a STEP file loaded or read, with "a", "my" or "the" before it, is still one
+  for (const text of ["load a step file", "load my step file", "read the step file", "import a step file with 2 holes", "can I import a step file of a 300 x 100 mm panel?",
+    "load my step file of a 250 mm panel", "import a step file of a 300 x 100 mm panel"]) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+  }
+});
+
+test("the plate's own STEP file asked of in a CAD program is pointed to “Download model”, then “CAD (STEP)”, and never answered No (ADR-0146, second review)", () => {
+  const c = { form: { ...exampleForm("2026-12-01"), test: PLATE_TEST }, results: false, readOnly: false };
+  const ours = ["can I open the STEP file in my CAD program?", "how do I open the downloaded step file in solidworks", "can I open it in onshape",
+    "open the step file in catia", "can I open the exported step file in catia", "use the step file you made in my cad program", "open the step file you exported",
+    "can I open this plate in fusion 360"];
+  for (const text of ours) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+    assert.equal(cadAnswerKind(text), "ours", text);
+    const said = aboutAnswer("step-in", text, c);
+    const yesNo = /^(?:can|could)\b/i.test(text);
+    assert.equal(said.title, `${yesNo ? "Yes: save" : "Save"} it with “Download model”, then “${MODEL_FILE_LABELS.step}”`, text);
+    assert.ok(!/^no\b/i.test(said.title), `${text}: the product writes the file, so the answer is not No`);
+    assert.ok(said.lines.some((line) => line.includes("for your own CAD program")), text);
+    assert.ok(said.lines.some((line) => line.includes("The plate is one solid at its thickness, in millimetres")), text);
+    assert.ok(said.lines.some((line) => line.includes("in the file's first lines")), `${text}: where the layup the file cannot hold is`);
+    for (const line of [said.title, ...said.lines]) assert.deepEqual(bannedIn(line), [], line);
+    assert.ok(![said.title, ...said.lines].some((line) => /solidworks|onshape|catia|fusion/i.test(line)), `${text}: the program is not named back`);
+    assert.equal(cadAnswerPoints("ours"), false, "the Geometry step is not opened: nothing is read there");
+  }
+  // a file of the engineer's own, brought in here, is not the plate's own file
+  for (const text of ["import a step file made in solidworks", "load the step file I made in catia", "import the step file from onshape",
+    "use the plate with my cad model"]) {
+    assert.notEqual(cadAnswerKind(text), "ours", text);
+  }
+});
+
+test("a change with its value that names a CAD file is read as that change, never dropped for the CAD-file answer or the CAD section (second review)", () => {
+  // the second review: each was answered "A flat rectangular panel's size is read under Geometry", and the commit before the file was
+  // read offered the CAD section (a6c8f29); either way the value was dropped. Each now goes where the same change with no file named goes
+  const pairs: [string, string][] = [
+    ["use a 6 mm hole as in the cad file", "use a 6 mm hole"],
+    ["load the top edge with 10 kN as in my cad model", "load the top edge with 10 kN"],
+    ["use a 6 mm hole like in my cad model", "use a 6 mm hole"],
+    ["use the width 36 mm from my cad model", "use the width 36 mm"],
+    ["use length 300 and width 100 from the cad model", "use length 300 and width 100"],
+    ["take the length from the cad drawing: 300 mm", "take the length 300 mm"],
+    ["use 4 mm elements as in my cad model", "use 4 mm elements"],
+    ["set the hole to 6 mm as in the cad file", "set the hole to 6 mm"],
+    ["make the width 36 mm like in my cad file", "make the width 36 mm"],
+    ["use width 36 mm from the cad drawing", "use width 36 mm"],
+    ["fix the bottom edge and load the top with 5 kN like in the cad model", "fix the bottom edge and load the top with 5 kN"],
+    ["load my cad file with 10 kN on the top edge", "load the top edge with 10 kN"],
+  ];
+  for (const [named, plain] of pairs) {
+    for (const reads of [true, false]) {
+      const route = routeMessage(named, onPlate({ modelReads: reads }));
+      assert.notDeepEqual(route, { route: "about", topic: "step-in" }, named);
+      assert.notDeepEqual(route, CAD_SECTION, named);
+      assert.deepEqual(route, routeMessage(plain, onPlate({ modelReads: reads })), `${named}: as “${plain}”, ${reads ? "with" : "without"} a model`);
+    }
+  }
+});

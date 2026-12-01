@@ -1,4 +1,4 @@
-import { aboutAsked, type AboutTopic } from "./chat-about";
+import { aboutAsked, cadValueEdit, type AboutTopic } from "./chat-about";
 import { asksFailure, namesCriterion } from "./result-failure";
 import { summaryAsked, type SummaryQuantity } from "./result-summary";
 import { asksElement, readFollowUp, readResultQuestion, type ResultQuestion } from "./result-question";
@@ -239,7 +239,10 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // another section, or a wing, asked for by the words every chat reads (ADR-0124): "open the laminate calculator", "CAD please",
   // "I want to start a wing analysis", where one can be opened; a wing opens its own page under FEA (ADR-0118 amendment 1)
   const wanted = readIntent(text);
-  if (wanted?.start && s.sections && (wanted.target === "wing" || wanted.target === "laminate" || wanted.target === "cad")) {
+  // on a plate, a change with its value that names a CAD file ("use a 6 mm hole as in the cad file") is that change, not the CAD
+  // section asked for: the offer drops the value (the second review)
+  const valueOfCad = wanted?.target === "cad" && stepControlShown(s.form, s.api) && cadValueEdit(text);
+  if (wanted?.start && s.sections && !valueOfCad && (wanted.target === "wing" || wanted.target === "laminate" || wanted.target === "cad")) {
     return { route: "section", target: wanted.target };
   }
   // an answer to "Who is running it?" is a name, unless the message is an edit: one the page's patterns read ("finer mesh", "make it

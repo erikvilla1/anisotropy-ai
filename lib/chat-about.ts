@@ -2,6 +2,8 @@ import { LAYUP_CHOICES, layupNotation, nextStep, unitsNamed } from "./studio-cha
 import { libraryOptions, unitLabels, unitsOf, unitWords, type StudioForm } from "./studio-form";
 import { OTHERS_LINES, PRIVATE_TITLES, privateAsked } from "./chat-private";
 import { STEP_CONTROL } from "./step-file";
+import { isQuestion } from "./ask-words";
+import { MODEL_FILE_LABELS } from "./studio-api";
 
 /** Questions the chat answers in fixed words, with no model and no change to the setup (ADR-0121 amendment 2): who the assistant is and
  * what it does, the setup's units and whether another system is offered, whether a material of one's own can be used, which layup to
@@ -96,20 +98,64 @@ const CAD_SENT_OUT = /\b(?:downloads?|donwload|dowload|downlod|export\w*|save|wr
  * file", "load a step part with 10 kN"), so it names a file only with a file's word: "step file", a name ending in .step or .stp, or
  * "step" or "stp" as the message's last word after import or upload ("can I import a STEP?", "upload my stp"), where nothing of an
  * analysis follows it and no "the" makes it the model's own step. "a step model" or "a step part" is not enough: it may be a model
- * with a step in it (ADR-0147). */
-const STEP_WORDS = new RegExp(String.raw`\bste?p\s+(?:files?|fiel|flie)\b|\.(?:step|stp)\b`
+ * with a step in it (ADR-0147). "load step file" is not one either: a solver writes a file of one load step under that name (the
+ * second review), so "step file" straight after "load" is that file. */
+const STEP_WORDS = new RegExp(String.raw`(?<!\bload\s+)\bste?p\s+(?:files?|fiel|flie)\b|\.(?:step|stp)\b`
   + String.raw`|\b(?:import\w*|inport\w*|upload\w*)\s+(?:an?\s+|my\s+|our\s+)?(?:step|stp)\s*[?.!]*\s*$`, "i");
-const CAD_WORDS = /\bcad\s+(?:files?|models?|geometry|parts?|drawings?|program)\b|\b(?:from|of|in)\s+(?:my\s+|a\s+|the\s+|our\s+)?cad\b/i;
-const CAD_OTHER = /\b(?:solidworks|catia|creo|inventor|onshape|freecad|fusion\s*360|siemens\s+nx|rhino)\b|\b(?:iges|igs|stl|dxf|dwg|parasolid|sldprt|catpart)\b|\.x_t\b/i;
+/** CAD named as a file, or as where a size is taken from ("from my cad"). "my cad program" alone names a program, not a file ("can I use
+ * my cad program", "read the results in my cad program"): it is read as before the file was read (the second review). */
+const CAD_WORDS = /\bcad\s+(?:files?|fiel|flie|models?|geometry|parts?|drawings?)\b|\b(?:from|of)\s+(?:my\s+|a\s+|the\s+|our\s+)?cad\b/i;
+/** A finite element program or its files: a step of these is a load or an analysis step, and their models are answered as before the
+ * CAD file was read ("can I import my ansys load step files" cannot be brought in, "can I use solidworks simulation instead" is solved
+ * here; the second review). */
+const FE_WORDS = /\b(?:abaqus|abqus|abacus|ansys|anssy|ansy|apdl|mapdl|workbench|nastran|femap|hypermesh|patran|optistruct|comsol|ls-?dyna|calculix|solidworks\s+simulation)\b|\.?\b(?:inp|cdb)\b/i;
+/** Another CAD program, named. Alone it names a program, not a file ("should I use fusion 360 for this", "use rhino"): it is a file
+ * only beside a file's word ("load my solidworks part", "can I take my creo model") or as where something is brought in from ("can I
+ * bring in a panel from CATIA?"). */
+const CAD_PROGRAMS = String.raw`solidworks|catia|creo|inventor|onshape|freecad|fusion\s*360|siemens\s+nx|rhino`;
+const CAD_PROGRAM = new RegExp(String.raw`\b(?:${CAD_PROGRAMS})\b`, "i");
+const FILE_WORD = /\b(?:files?|fiel|flie|parts?|models?|geometry|drawings?|assembl(?:y|ies)|panels?|plates?|sketch(?:es)?|designs?)\b/i;
+const FROM_PROGRAM = new RegExp(String.raw`\b(?:from|of)\s+(?:my\s+|our\s+)?(?:${CAD_PROGRAMS})\b`, "i");
+/** Another format, where it is plainly a file: with "a", "an", "the" or "my" before it, a file's word after it, written as a name's
+ * ending, or as the last word after import or upload ("can I bring in a dxf", "upload an stl of my panel", "a parasolid file"). */
+const CAD_FORMATS = String.raw`iges|igs|stl|dxf|dwg|parasolid`;
+const CAD_FORMAT_FILE = new RegExp(String.raw`\b(?:an?|the|my|our|this|that|your)\s+(?:${CAD_FORMATS})\b|\b(?:${CAD_FORMATS})\s+(?:files?|fiel|flie|models?|parts?|geometry|drawings?|exports?)\b`
+  + String.raw`|\.(?:${CAD_FORMATS}|x_t|x_b|sldprt|catpart)\b|\b(?:sldprt|catpart)\b|\b(?:import\w*|inport\w*|upload\w*)\s+(?:${CAD_FORMATS})s?\s*[?.!]*\s*$`, "i");
+/** The product's own STEP file, opened in a CAD program (ADR-0146): "can I open the STEP file in my CAD program?", "how do I open the
+ * downloaded step file in solidworks", "can I open it in onshape", "open the step file you exported". Its answer is "Download model",
+ * then "CAD (STEP)", never "No" (the second review). A file of the engineer's own taken in here ("import a step file made in
+ * solidworks") is not this: what is opened is "it", "this", "that" or "the" file, model or plate, and where is a CAD program. */
+const CAD_PLACE = String.raw`(?:(?:my|our|your|a|the)\s+(?:own\s+)?)?(?:cad(?:\s+(?:programs?|software|tools?|apps?|packages?|systems?))?|${CAD_PROGRAMS})`
+  + String.raw`(?!\s+(?:files?|fiel|flie|models?|geometry|parts?|drawings?)\b)`; // "with my cad model" is the engineer's file, not a program
+const OURS_THING = String.raw`(?:it|this|that|(?:the|this|that|your|its)\s+(?:(?:downloaded|exported|saved)\s+)?(?:(?:cad|ste?p|stp)\s+)?`
+  + String.raw`(?:files?|models?|plate|panel|shape|geometry|part|coupon|download)|(?:the|this|that|your|its)\s+(?:(?:downloaded|exported|saved)\s+)?(?:ste?p|stp))`;
+const MADE_BY_US = String.raw`(?:that\s+)?(?:you|it|this\s+page|the\s+page)\s+(?:made|exported|wrote|saved|gave(?:\s+me)?|generated|created|downloaded)`;
+const OURS = new RegExp(String.raw`\b(?:open\w*|view\w*|edit\w*|check|inspect|us(?:e|ing)|take|get|put|bring|load|import|send)\s+${OURS_THING}(?:\s+${MADE_BY_US})?`
+  + String.raw`\s+(?:in|into|with|to|on)\s+${CAD_PLACE}\b|\b(?:ste?p|stp|cad)\s+files?\s+${MADE_BY_US}\b`, "i");
 
-/** Whether a message asks to bring a CAD file in: `step` when it names a STEP file or CAD in general rather than another program or
- * format alone, `kept` when it asks whether the file is stored. */
-export function cadFileAsked(text: string): { step: boolean; kept: boolean } | null {
+/** Whether a message asks to bring a CAD file in: `step` when it names a STEP file or CAD in general rather than another program's or
+ * format's file, `kept` when it asks whether the file is stored, `ours` when it asks how this plate's own STEP file opens in a CAD
+ * program. A finite element program's words are none of these. */
+export function cadFileAsked(text: string): { step: boolean; kept: boolean; ours?: true } | null {
+  if (FE_WORDS.test(text)) return null;
+  if (OURS.test(text)) return { step: true, kept: false, ours: true };
   const step = STEP_WORDS.test(text) || CAD_WORDS.test(text);
   if (step && CAD_KEPT.test(text)) return { step, kept: true };
   if (!CAD_BROUGHT.test(text) || CAD_SENT_OUT.test(text)) return null;
-  return step || CAD_OTHER.test(text) ? { step, kept: false } : null;
+  const other = CAD_FORMAT_FILE.test(text) || (CAD_PROGRAM.test(text) && (FILE_WORD.test(text) || FROM_PROGRAM.test(text)));
+  return step || other ? { step, kept: false } : null;
 }
+
+/** A change with its value that names a CAD file as where the value comes from ("use a 6 mm hole as in the cad file", "load the top edge
+ * with 10 kN as in my cad model"): the value is the change, read as the same change with no file named would be, never the CAD-file
+ * answer or the CAD section's offer, which drop it (the second review). A question, and a file brought in with a size ("import a step
+ * file of a 300 x 100 mm panel", "load my step file of a 250 mm panel"), are not this. */
+const CAD_TAKEN_IN = /\b(?:import\w*|inport\w*|upload\w*|bring\s+in|read\s+in)\b|\.(?:step|stp)\b/i;
+const CAD_OPENED = /\b(?:load|read|open)\w*\s+(?:(?:the|my|a|an|our|this|that)\s+)?(?:cad|ste?p|stp)\b/i;
+const FORCE_GIVEN = /\bwith\s+[-+]?\d[\d.,]*\s*(?:k?n|mn|lbf|kips?|mpa|kpa|pa|psi|ksi)\b/i; // "load my cad file with 10 kN": a load, not a file
+export const cadValueEdit = (text: string): boolean =>
+  /\d/.test(text.replace(new RegExp(CAD_PROGRAM.source, "gi"), "")) // "fusion 360" is no value
+  && !isQuestion(text) && !CAD_TAKEN_IN.test(text) && (!CAD_OPENED.test(text) || FORCE_GIVEN.test(text)) && !OURS.test(text);
 
 /** What a CAD file is asked for that it does not give here: a STEP file holds a shape, and one shape is read from it. */
 const CAD_LAYUP = /\b(?:lay-?ups?|pl(?:y|ies)|stacking\s+sequences?|fib(?:re|er)\s+(?:angles?|directions?|orientations?))\b/i;
@@ -125,13 +171,15 @@ const CAD_PLAIN = new RegExp(String.raw`^\s*(?:can|could|may|do|does|is|are|will
   + String.raw`(?:cad|ste?p|\.ste?p)(?:\s+(?:files?|fiel|flie|models?|geometry|parts?))?(?:\s+(?:here|too|as\s+well|(?:into|for|on)\s+(?:it|this|the\s+plate|my\s+plate)))?`
   + String.raw`(?:\s+(?:that\s+is\s+|that'?s\s+|drawn\s+|stated\s+)?in\s+${CAD_UNIT})?\s*\??\s*$`, "i");
 
-/** Which answer a question about a CAD file gets on a plate (ADR-0147), first match first: whether the file is `kept`; something a CAD
- * file is not read for here (the `layup`, the `material`, the mesh or the boundary conditions as `setup`); a `shape` that is not a flat
- * rectangular panel, or several `holes` or one off the centre; the `thickness`; a file of another program or format (`other-file`);
- * the plain question (`yes`); anything else (`read`), which is told what is read. */
-export type CadAnswer = "kept" | "layup" | "material" | "setup" | "shape" | "holes" | "thickness" | "other-file" | "yes" | "read";
+/** Which answer a question about a CAD file gets on a plate (ADR-0147), first match first: this plate's own STEP file opened in a CAD
+ * program (`ours`, ADR-0146); whether the file is `kept`; something a CAD file is not read for here (the `layup`, the `material`, the
+ * mesh or the boundary conditions as `setup`); a `shape` that is not a flat rectangular panel, or several `holes` or one off the centre;
+ * the `thickness`; a file of another program or format (`other-file`); the plain question (`yes`); anything else (`read`), which is
+ * told what is read. */
+export type CadAnswer = "ours" | "kept" | "layup" | "material" | "setup" | "shape" | "holes" | "thickness" | "other-file" | "yes" | "read";
 export function cadAnswerKind(text: string): CadAnswer {
   const asked = cadFileAsked(text) ?? { step: true, kept: false };
+  if (asked.ours) return "ours";
   if (CAD_LAYUP.test(text)) return "layup";
   if (CAD_MATERIAL.test(text)) return "material";
   if (CAD_SETUP.test(text)) return "setup";
@@ -143,8 +191,8 @@ export function cadAnswerKind(text: string): CadAnswer {
   return CAD_PLAIN.test(text) ? "yes" : "read";
 }
 /** Whether that answer sends the engineer to the control under Geometry: the step is opened for these, and left as it is for a
- * question of what is kept or of something a CAD file does not hold. */
-export const cadAnswerPoints = (kind: CadAnswer): boolean => !["kept", "layup", "material", "setup"].includes(kind);
+ * question of what is kept, of something a CAD file does not hold, or of the plate's own file, which "Download model" saves. */
+export const cadAnswerPoints = (kind: CadAnswer): boolean => !["ours", "kept", "layup", "material", "setup"].includes(kind);
 
 const MISES = /\b(?:von\s*-?\s*mis+es|mises|tresca)\b/i;
 const MISES_ASKS = /^\s*(?:is|are|can|could|should|does|do|would|will)\b|\b(?:valid|apply|applies|applicable|ok|okay|suitable|appropriate|meaningful|good)\b.*\?\s*$/i;
@@ -182,7 +230,8 @@ export function aboutAsked(text: string, readOnly = false, plate = false): About
   if (FILE_WHAT.test(text)) return "model-file-what";
   if (FILE_OPEN.some((p) => p.test(text))) return "model-file-open";
   // on a plate a flat panel's CAD file is read under Geometry (ADR-0147): said before "cannot be brought in" and before the CAD section is offered
-  if (plate && !readOnly && cadFileAsked(text)) return "step-in";
+  // a change with its value that names a CAD file is read as that change (the second review)
+  if (plate && !readOnly && cadFileAsked(text) && !cadValueEdit(text)) return "step-in";
   if (BRING_IN.test(text) && NOT_READ_HERE.test(text) && !/\d/.test(text)) return "bring-in";
   if (REPORT.test(text) && REPORT_ASKS.test(text) && !/^\s*why\b/i.test(text) && !/\breport\s+(?:of|on|about)\b/i.test(text)) return "report";
   if (PROGRAM.test(text) && ASKS_TO_RUN.test(text) && !/\bimport/i.test(text)) return "other-program";
@@ -263,6 +312,10 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
         "A panel with several holes, or a hole off the centre, is not read yet."];
       const no = (words: string) => (yesNo ? `No: ${words}` : words[0].toUpperCase() + words.slice(1));
       switch (kind) {
+        case "ours": // this plate's own STEP file, for the engineer's CAD program (ADR-0146): the menu's own words
+          return { title: `${yesNo ? "Yes: save" : "Save"} it with “Download model”, then “${MODEL_FILE_LABELS.step}”`, lines: [
+            "“Download model” is over the model once it is drawn. The file holds the plate as it is set up now, for your own CAD program.",
+            "The plate is one solid at its thickness, in millimetres. A STEP file holds no plies, so the layup is listed on the page when the file is saved, and in the file's first lines."] };
         case "kept":
           return { title: "No: the file is read and not stored", lines: [
             "The file is not kept, and its name is not sent: the name is shown on this page only.",
