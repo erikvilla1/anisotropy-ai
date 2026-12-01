@@ -114,11 +114,27 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
             facts[f"{criterion}_applied_at_failure"] = printed(abs(float(at["applied"])))
             facts[f"{criterion}_reaction_at_failure"] = printed(abs(float(at["reaction"])))
             facts["every_load"] = bool(at.get("every_load", False))
+            if "fraction" in at:  # a followed plate: the share of the load at which the ply's limit was reached, between two levels (ADR-0142)
+                facts.update({f"{criterion}_percent_at_failure": printed(100.0 * float(at["fraction"])),
+                              f"{criterion}_percent_before": printed(100.0 * float(at["between"][0])),
+                              f"{criterion}_percent_after": printed(100.0 * float(at["between"][1]))})
+    deflection = summary.get("deflection")
+    if deflection and facts["test"] == "plate" and not summary.get("followed") and deflection["past_linear"]:
+        # a linear plate that leaves its plane by more than about half its thickness: said, with the switch that follows its shape (ADR-0142)
+        facts.update(deflection_ratio=printed(float(deflection["ratio"])), deflection_thickness=printed(float(deflection["thickness"])))
+    followed = summary.get("followed")
+    if followed:  # the shape followed as the load rose (ADR-0142): what a linear solve of the same plate gives, and how far the two are apart
+        linear = abs(float(followed["linear"]["largest"]))
+        facts.update(followed=True, followed_levels=len(followed["fractions"]), followed_linear_displacement=printed(linear))
+        if followed["linear"].get("change_percent") is not None:
+            facts.update(followed_change_percent=printed(float(followed["linear"]["change_percent"])), followed_change=followed["linear"]["change"])
     outside = verdict.get("outside_earlier") if verdict else None
     if outside:  # earlier than the gauge section's answer, at the clamped edge of a grip or inside the stand-off (ADR-0108): reported apart
         facts.update(outside_criterion=outside["criterion"], outside_factor=printed(float(outside["factor"])),
                      outside_element=outside["label"].rsplit(".", 1)[-1], outside_place=outside["place"], outside_touches_grip=bool(outside["touches_grip"]),
                      outside_near_tab=bool(outside.get("near_tab", False)), outside_near_corner=bool(outside.get("near_corner", False)))
+        if followed:  # a followed answer does not scale (ADR-0142): the failure index there at the loads applied, no multiple of them
+            facts["outside_index"] = printed(1.0 / float(outside["factor"]))
     reading = summary.get("gauge_reading")
     if gauge and reading:  # where the gauge section is read (ADR-0108): the stand-off from each tab line, in the result's length unit
         facts.update(gauge_stand_off=printed(float(reading["stand_off"])), gauge_stand_off_of=reading["of"])
@@ -181,6 +197,12 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
                f"({number(facts['max_displacement_x'])}, {number(facts['max_displacement_y'])} {facts['length_unit']}), mostly "
                f"{AXIS_WORDS.get(facts['max_displacement_axis'], facts['max_displacement_axis'])}.",
                ply_stress_sentence(facts)]
+    if "deflection_ratio" in facts:
+        context.insert(2, f"That is {number(facts['deflection_ratio'])} times the plate's thickness of {number(facts['deflection_thickness'])} "
+                          f"{facts['length_unit']}. Past about half the thickness a linear solve overstates the deflection: nonlinear geometry, in "
+                          "the Analysis step, follows the shape as the load rises.")
+    if facts.get("followed"):
+        context = followed_sentences(facts) + context
     if facts["isotropic"]:
         return ["The material is isotropic: its yield and failure are not modelled yet, so no failure is reported.", *context, *method_sentences(facts)]
     if not facts["criteria"]:
@@ -204,7 +226,21 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
             if facts["control"] != "force":
                 at += f", {number(facts[f'{criterion}_reaction_at_failure'])} {facts['force_unit']} at {facts['reaction_set']}"
             at += "; "
-        if facts[f"{criterion}_fails"]:
+        if facts.get("followed"):  # the answer does not scale: the failure index at the loads applied, and the share of them at failure when reached
+            index = number(facts[f"{criterion}_index"])
+            if f"{criterion}_percent_at_failure" in facts:
+                text = (f"By the {name} criterion the laminate fails before the applied loading is reached, in {facts['basis']}: {who} reaches its "
+                        f"limit first, at {where}, by {mode}, at about {number(facts[f'{criterion}_percent_at_failure'])} % of the applied loading "
+                        f"(between the levels at {number(facts[f'{criterion}_percent_before'])} % and {number(facts[f'{criterion}_percent_after'])} %); "
+                        f"its failure index at the applied loading is {index}. No ply damage is modelled, so the stresses shown at the applied "
+                        "loading are those of a laminate with every ply whole.")
+            elif facts[f"{criterion}_fails"]:
+                text = (f"By the {name} criterion the laminate fails at the applied loading, in {facts['basis']}: {who}, at {where}, by {mode}, has a "
+                        f"failure index of {index}.")
+            else:
+                text = (f"By the {name} criterion the laminate holds at the applied loading, in {facts['basis']}: the failure index is {index}, largest "
+                        f"in {who}, at {where}, by {mode}.")
+        elif facts[f"{criterion}_fails"]:
             text = (f"By the {name} criterion the laminate fails at the applied loading, in {facts['basis']}: {who} fails first, at {where}, by {mode}, "
                     f"at {number(factor)} of {loads} ({at}failure index {number(facts[f'{criterion}_index'])}); the stresses shown are those of a "
                     "linear model past that point.")
@@ -217,8 +253,11 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
     if len(ordered) > 1:
         out.append(f"The earliest of the criteria is {CRITERION.get(ordered[0], ordered[0])}.")
     if "outside_criterion" in facts:
-        out.append(f"Outside {facts['basis']}, {CRITERION.get(facts['outside_criterion'], facts['outside_criterion'])} is reached earlier, at "
-                   f"{number(facts['outside_factor'])} times {loads}, at element {facts['outside_element']}, {facts['outside_place']}"
+        outside_name = CRITERION.get(facts["outside_criterion"], facts["outside_criterion"])
+        out.append((f"Outside {facts['basis']}, the {outside_name} failure index is higher, {number(facts['outside_index'])} at the applied loading"
+                    if "outside_index" in facts else
+                    f"Outside {facts['basis']}, {outside_name} is reached earlier, at {number(facts['outside_factor'])} times {loads}")
+                   + f", at element {facts['outside_element']}, {facts['outside_place']}"
                    + (": the clamped edge of a grip, where the stress grows as the mesh is refined, so it is reported apart from the answer."
                       if facts["outside_touches_grip"] else
                       ": inside the stand-off from a tab line, where the corner of the grip sets the stress and it grows as the mesh is refined, "
@@ -232,6 +271,20 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
         out.append(f"The plate is read at least {number(facts['corner_stand_off'])} {facts['length_unit']} from each held corner, a quarter of its "
                    f"{facts['corner_stand_off_of']}, the same distance on every mesh.")
     return out + context + method_sentences(facts)
+
+
+def followed_sentences(facts: dict[str, Any]) -> list[str]:
+    """What a followed plate's result says of how it was solved (ADR-0142): by which solver and in how many levels, that its answer does not
+    scale with the load, and what a linear solve of the same plate gives beside it. The page shows these sentences, so the solver is the
+    reference solver, as the page names it everywhere (ADR-0091)."""
+    out = [f"The plate's shape was followed as the load rose (nonlinear geometry), in {facts['followed_levels']} levels of the load, by the "
+           "reference solver alone: no second solver checks this answer. Each ply's stress and failure index come from the strains it found, by "
+           "the same ply law as a linear solve.",
+           "Such an answer does not scale with the load: the loading at first-ply failure is found by raising the loads, not by a factor."]
+    if "followed_change_percent" in facts:
+        out.append(f"A linear solve of the same plate gives a largest displacement of {number(facts['followed_linear_displacement'])} "
+                   f"{facts['length_unit']}: following the shape makes it {number(facts['followed_change_percent'])} % {facts['followed_change']}.")
+    return out
 
 
 def ply_stress_sentence(facts: dict[str, Any]) -> str:

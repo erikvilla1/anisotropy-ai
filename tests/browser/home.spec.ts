@@ -233,43 +233,27 @@ test("after the demo the page is white, and Mission and Services are two short b
   // head alone, saying so, and no list. It is not a news feed: no card, no "What is new".
   const changelog = page.locator("#changelog");
   await expect(changelog).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  // Its words stand in white on a card that is the pictures' lens at the card's size (amendment 77; until then the demo's
-  // colours blurred into one another over a dark blue, under a wider grid): the material photograph, a little lighter, and
-  // over it the same photograph drawn through the lens's own filter and laid on as colour alone, both pictures only.
+  // Its words stand in white on a card of the demo's colours run into one another as a gradient (amendment 79; until then
+  // the material photograph drawn through those colours, amendment 77): no photograph and no filter in the card, a
+  // gradient of blue with red, yellow, green and cyan from a corner as its ground.
   const card = changelog.locator(".home-feed-card");
   await expect(changelog.getByRole("heading", { level: 2 })).toHaveCSS("color", "rgb(255, 255, 255)");
   const inset = await card.evaluate((element) => { const box = element.getBoundingClientRect(); return [box.left, document.documentElement.clientWidth - box.right]; });
   expect(inset).toEqual([32, 32]);
-  const [cardViews, lensViews] = await page.evaluate(() => {
-    const read = (selector: string) => [...document.querySelectorAll(selector)].map((view) => {
-      const style = getComputedStyle(view);
-      return { photo: /carbon-weave\.jpg/.test(style.backgroundImage), filter: style.filter, blend: style.mixBlendMode };
-    });
-    return [read("#changelog .home-feed-view"), read("#mission .home-split-lens-view")];
-  });
-  expect(cardViews).toEqual([
-    { photo: true, filter: "grayscale(1) brightness(1.45) contrast(0.85)", blend: "normal" },
-    { photo: true, filter: 'url("#home-fea")', blend: "color" },
-  ]);
-  expect(cardViews).toEqual(lensViews); // the card's two views are drawn exactly as the lens's two
-  await expect(page.locator("#home-fea")).toHaveCount(1);
-  const views = await card.evaluate((element) => [...element.querySelectorAll(".home-feed-view")].map((view) => {
-    const [box, outer, style] = [view.getBoundingClientRect(), element.getBoundingClientRect(), getComputedStyle(view)];
-    return { hidden: view.getAttribute("aria-hidden"), press: style.pointerEvents, whole: Math.round(box.width) === Math.round(outer.width) && Math.round(box.height) === Math.round(outer.height) };
-  }));
-  expect(views).toEqual([{ hidden: "true", press: "none", whole: true }, { hidden: "true", press: "none", whole: true }]);
-  // Over the picture lies the lens's fine mesh: hairlines 18 px apart both ways, the same as the lens draws, over the whole
-  // card, taking no press. And one thing the lens has not: a shade under the words, so white reads on every colour.
+  await expect(card.locator(".home-feed-view")).toHaveCount(0);
   const layers = await page.evaluate(() => {
     const card = document.querySelector("#changelog .home-feed-card")!;
-    const [mesh, shade, lens] = [getComputedStyle(card, "::before"), getComputedStyle(card, "::after"), getComputedStyle(document.querySelector("#mission .home-split-lens")!, "::after")];
-    return { mesh: mesh.backgroundImage, lens: lens.backgroundImage, press: [mesh.pointerEvents, shade.pointerEvents], shade: shade.backgroundImage, own: getComputedStyle(card).isolation, ground: getComputedStyle(card).backgroundColor };
+    const [ground, mesh, lens] = [getComputedStyle(card), getComputedStyle(card, "::before"), getComputedStyle(document.querySelector("#mission .home-split-lens")!, "::after")];
+    return { ground: ground.backgroundImage, mesh: mesh.backgroundImage, lens: lens.backgroundImage, press: mesh.pointerEvents, mask: mesh.maskImage || mesh.webkitMaskImage, own: ground.isolation, shade: getComputedStyle(card, "::after").content };
   });
+  expect(layers.ground).not.toMatch(/url\(/);
+  expect(layers.ground).toMatch(/^radial-gradient\(.*linear-gradient\(/);
+  for (const colour of ["rgb(255, 42, 18)", "rgb(255, 217, 26)", "rgb(63, 220, 90)", "rgb(18, 196, 240)", "rgb(20, 24, 240)"]) expect(layers.ground, colour).toContain(colour);
+  // Some of the lens's mesh lies on it: the same hairlines 18 px apart, masked so they fade out towards the words, taking
+  // no press. There is no shade under the words any more: they stand on the blue.
   expect(layers.mesh).toBe(layers.lens);
-  // (A production build writes "to right" as 90deg; it is the same line.)
-  expect(layers.mesh).toMatch(/^repeating-linear-gradient\((to right|90deg), rgba\(255, 255, 255, 0\.18\) 0px, rgba\(255, 255, 255, 0\.18\) 1px, rgba\(0, 0, 0, 0\) 1px, rgba\(0, 0, 0, 0\) 18px\), repeating-linear-gradient\((to bottom, )?rgba\(255, 255, 255, 0\.18\) 0px,/);
-  expect(layers).toMatchObject({ press: ["none", "none"], own: "isolate", ground: "rgb(0, 0, 0)" });
-  expect(layers.shade).toMatch(/^radial-gradient\(/);
+  expect(layers.mask).toMatch(/^radial-gradient\(/);
+  expect(layers).toMatchObject({ press: "none", own: "isolate", shade: "none" });
   // The closing band under it is dark grey (amendment 54, which ended amendment 49's light grey; lighter since
   // amendments 56, 58 and 59): lighter than the black footer under it, with light words and a white button with black words. Every text on it clears
   // WCAG AA's 4.5 to 1.
@@ -318,16 +302,14 @@ test("after the demo the page is white, and Mission and Services are two short b
   });
   for (const off of set.off) expect(Math.abs(off)).toBeLessThanOrEqual(2);
   expect(set).toMatchObject({ inOrder: true, weight: "500", align: "center" });
-  // Across the box's foot lie the plies: seven hairlines, a picture only, inside the box and under its words.
-  const plies = await closing.locator(".closing-band-plies").evaluate((element) => {
-    const [box, outer, style] = [element.getBoundingClientRect(), element.parentElement!.getBoundingClientRect(), getComputedStyle(element)];
-    return {
-      hidden: element.getAttribute("aria-hidden"), press: style.pointerEvents, under: style.zIndex, lines: style.backgroundImage.split("linear-gradient").length - 1,
-      inset: [Math.round(box.left - outer.left), Math.round(outer.right - box.right), Math.round(outer.bottom - box.bottom)], tall: Math.round(box.height),
-      clearOfWords: box.top > element.parentElement!.querySelector(".closing-band-actions")!.getBoundingClientRect().bottom,
-    };
+  // Nothing lies across the box's foot since amendment 79: the plies' hairlines are gone, and the words stand as far
+  // from the box's foot as from its top.
+  await expect(closing.locator(".closing-band-plies")).toHaveCount(0);
+  const room = await closing.evaluate((band) => {
+    const [outer, label, action] = [band.getBoundingClientRect(), band.querySelector(".closing-band-label")!.getBoundingClientRect(), band.querySelector(".closing-band-actions")!.getBoundingClientRect()];
+    return [Math.round(label.top - outer.top), Math.round(outer.bottom - 32 - action.bottom)];
   });
-  expect(plies).toEqual({ hidden: "true", press: "none", under: "-1", lines: 7, inset: [32, 32, 32], tall: 84, clearOfWords: true });
+  expect(room).toEqual([96, 96]);
   const tones = await closing.evaluate((band) => {
     const of = (selector: string, property: "color" | "backgroundColor") => getComputedStyle(band.querySelector(selector)!)[property];
     return {
@@ -468,4 +450,34 @@ test("the home page fits a phone without horizontal scroll", async ({ page }) =>
   await expect(page.locator("#overview h1")).toBeVisible();
   await page.locator("#mission").scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("each stand-in picture and the hero's clip says it is a placeholder (ADR-0077 amendment 78)", async ({ page }) => {
+  await page.goto("/");
+  // The hero's line names what stands there: the clip where the build has it, the still otherwise.
+  const hero = page.locator("#overview");
+  const clip = await hero.locator(".home-hero-video").count();
+  await expect(hero.locator(".home-media-note")).toHaveText(clip ? "This video is a placeholder" : "This photo is a placeholder");
+  for (const id of ["mission", "platform"]) await expect(page.locator(`#${id} .home-split-picture .home-media-note`)).toHaveText("This photo is a placeholder");
+  // The demo's animation says so too (amendment 79), in the demo's box.
+  await expect(page.locator("#demo .product-demo-box > .home-media-note")).toHaveText("This animation is a placeholder");
+  await expect(page.locator(".home-media-note")).toHaveCount(4);
+  // Each line lies inside its picture, and takes no pointer, so the lens under it still follows the mouse.
+  for (const [note, frame] of [["#overview .home-media-note", "#overview"], ["#mission .home-media-note", "#mission .home-split-picture"], ["#platform .home-media-note", "#platform .home-split-picture"]]) {
+    await page.locator(note).scrollIntoViewIfNeeded();
+    const [inner, outer] = await page.evaluate(([a, b]) => [a, b].map((q) => { const r = document.querySelector(q)!.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }), [note, frame]);
+    expect(inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3], note).toBe(true);
+    await expect(page.locator(note)).toHaveCSS("pointer-events", "none");
+  }
+  // In the hero it is clear of the header's logo above it and of the statement, the cohort's line and "Scroll to explore" below.
+  // Back at the page's top, at once: the page scrolls smoothly by default, and read on the way up the note is still
+  // above the window while the header's bar is in it (seen on WebKit in CI).
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  const clear = await page.evaluate(() => {
+    const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+    const note = box("#overview .home-media-note");
+    return [box(".site-header .wordmark").bottom <= note.top, ...["#overview h1", "#overview .home-hero-backed", "#overview .home-hero-explore"].map((q) => note.bottom <= box(q).top)];
+  });
+  expect(clear).toEqual([true, true, true, true]);
 });

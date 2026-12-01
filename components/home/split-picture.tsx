@@ -40,6 +40,9 @@ export function SplitPicture() {
         <span className="home-split-lens-view is-photo" />
         <span className="home-split-lens-view is-field" />
       </span>
+      {/* The photograph stands in for a picture still to come, and says so (ADR-0077 amendment 78); over the lens, so it is
+          always read. */}
+      <span className="home-media-note home-split-note">This photo is a placeholder</span>
     </div>
   );
 }

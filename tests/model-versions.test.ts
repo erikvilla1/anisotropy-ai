@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changesBetween, comparison, MAX_VERSIONS, readVersions, withResult, withRun, withVersion, writeVersions } from "../lib/model-versions";
+import { readFileSync } from "node:fs";
+import * as modelVersions from "../lib/model-versions";
+import { changesBetween, comparison, MAX_VERSIONS, readVersions, setupKey, withResult, withRun, withVersion, writeVersions, type ModelVersion } from "../lib/model-versions";
 import { blankForm, fieldByKey } from "../lib/studio-form";
 import { emptyPlate } from "../lib/studio-plate";
 
@@ -57,4 +59,142 @@ test("versions are kept per project in this browser, and a blocked or odd store 
   held.set("anisotropy.versions.p3", "{not json");
   assert.deepEqual(readVersions(storage, "p3"), []);
   assert.deepEqual(readVersions(null, "p1"), []);
+});
+
+test("the server's versions are read in their shape only, and this browser's newer ones follow them, numbered after (ADR-0143)", async () => {
+  const { mergeVersions, readServerVersions, runsToSend, unsent, versionUpload } = await import("../lib/model-versions");
+  let local = withVersion([], form, emptyPlate(), "you", null, at);
+  local = withVersion(local, { ...form, element_size: "4" }, emptyPlate(), "you", null, at);
+  local = withRun(local, "job-4");
+  const server = readServerVersions([
+    { n: 7, at, by: "assistant", why: "clamp the bottom edge", changes: ["Added: Edge-Bottom holds x, y, z, rx, ry, rz"], form, plate: emptyPlate(), run: null },
+    { n: 8, at, by: "you", why: null, changes: ["Element size (mm): 2 → 4"], form: { ...form, element_size: "4" }, plate: emptyPlate() },
+    { n: "9", at, by: "you", why: null, changes: [], form, plate: emptyPlate() }, // not a version: left out
+    { n: 10, at, by: "robot", why: null, changes: [], form, plate: emptyPlate() },
+  ]);
+  assert.deepEqual(server.map((v) => v.n), [7, 8]);
+  assert.deepEqual(readServerVersions({ detail: "no" }), []);
+  // the server holds this browser's last setup: nothing to send, and the run marked here is kept on the server's version until it hears of it
+  assert.deepEqual(unsent(local, server), []);
+  const merged = mergeVersions(server, local);
+  assert.deepEqual(merged.map((v) => [v.n, v.by, v.run?.job ?? null]), [[7, "assistant", null], [8, "you", "job-4"]]);
+  assert.deepEqual(runsToSend(server, merged), [{ n: 8, job: "job-4", result: null }]);
+  // a change made here after the server's last is sent, and shown numbered after it
+  local = withVersion(local, { ...form, element_size: "1" }, emptyPlate(), "you", null, at);
+  assert.deepEqual(unsent(local, server).map((v) => v.form.element_size), ["1"]);
+  assert.deepEqual(mergeVersions(server, local).map((v) => v.n), [7, 8, 9]);
+  // a server with none takes every version this browser holds; a server whose last this browser never held takes the current setup only
+  assert.equal(unsent(local, []).length, 3);
+  assert.deepEqual(unsent(local, [{ ...server[0], form: { ...form, element_size: "9" } }]).map((v) => v.form.element_size), ["1"]);
+  assert.deepEqual(Object.keys(versionUpload(local[0])).sort(), ["by", "changes", "form", "plate", "why"]);
+});
+
+test("a setup read back from the server, its keys in the database's order, is the same setup: nothing is sent again (ADR-0143)", async () => {
+  const { mergeVersions, readServerVersions, unsent } = await import("../lib/model-versions");
+  // the page writes a plate's lists as supports, loads, regions; the server keeps them as JSON and answers with its own order of keys
+  const mine = { supports: [{ region: "Edge-Bottom", dofs: [1, 2, 3, 4, 5, 6], value: "" }], loads: [{ region: "Edge-Top", kind: "force" as const, dof: 2, total: "2000" }], regions: [] };
+  const theirs = { loads: [{ dof: 2, kind: "force", total: "2000", region: "Edge-Top" }], regions: [], supports: [{ dofs: [1, 2, 3, 4, 5, 6], value: "", region: "Edge-Bottom" }] };
+  assert.equal(setupKey(form, mine), setupKey(form, theirs as never));
+  // a coupon's project too: its three empty lists come back in the database's order
+  assert.equal(setupKey(form, { supports: [], loads: [], regions: [] }), setupKey(form, { loads: [], regions: [], supports: [] } as never));
+  assert.notEqual(setupKey(form, mine), setupKey(form, { ...mine, supports: [] })); // a list that differs is still another setup
+  assert.notEqual(setupKey(form, { ...mine, supports: [{ ...mine.supports[0], dofs: [2, 1, 3, 4, 5, 6] }] }), setupKey(form, mine)); // a list's own order is the setup's
+  const local = withVersion([], form, mine, "assistant", "clamp the bottom edge", at);
+  const server = readServerVersions([{ n: 3, at, by: "assistant", why: "clamp the bottom edge", changes: ["Edge-Bottom: fixed (encastre)"], form, plate: theirs }]);
+  assert.deepEqual(unsent(local, server), []); // the server holds it: before, the last version was sent again without end
+  assert.deepEqual(mergeVersions(server, local).map((v) => v.n), [3]);
+  assert.equal(withVersion(server, form, mine, "you", null, at), server); // and the page's own copy of it is no new version
+});
+
+test("the page counts as one setup what the server does, a missing list read as empty: the shared fixture (ADR-0143)", () => {
+  // api/tests/test_setup_tools.py holds the server's setup_key to the same file
+  type Group = { name: string; setups: { form: Record<string, string>; plate?: unknown }[] };
+  const held = JSON.parse(readFileSync("tests/fixtures/setup-tools/setup-keys.json", "utf8")) as { same: Group[]; different: Group[] };
+  const keys = (group: Group) => new Set(group.setups.map((s) => setupKey(s.form, s.plate as never)));
+  for (const group of held.same) assert.equal(keys(group).size, 1, group.name);
+  for (const group of held.different) assert.equal(keys(group).size, group.setups.length, group.name);
+  assert.deepEqual([held.same.length, held.different.length], [5, 3]);
+  // the reviewer's case: another client kept the setup with no list of regions
+  assert.equal(setupKey(form, { supports: [], loads: [] } as never), setupKey(form, emptyPlate()));
+});
+
+// The sending as components/studio/use-versions.ts makes it: each time the list it shows changes it sends again, and a sending that made
+// a request sets the list anew from what the server holds. `rounds` is far more than any honest exchange needs.
+async function sendings(shown: ModelVersion[], side: { list: ModelVersion[]; answered: Set<string> },
+  api: { add(v: ModelVersion): Promise<unknown>; mark(run: { n: number; job: string }): Promise<unknown> }, rounds = 8): Promise<ModelVersion[]> {
+  for (let round = 0; round < rounds; round++) {
+    const sent = await modelVersions.sendToServer(shown, side, api);
+    if (!sent) break;
+    shown = modelVersions.mergeVersions(side.list, shown, side.answered);
+  }
+  return shown;
+}
+const kept = (n: number, setup: Record<string, string>, more: Partial<ModelVersion> = {}): ModelVersion =>
+  ({ n, at: "2026-11-20T09:00:00.000Z", by: "you", why: null, changes: ["The setup as it started"], form: setup, plate: emptyPlate(), ...more });
+
+test("an answer of the server's last again ends the send, whatever the page's own key makes of the two setups (ADR-0143)", async () => {
+  // a key that disagrees on purpose: the server holds one width and says the page's other width is the same setup
+  const theirs = kept(1, { ...form, width: "21" });
+  const mine = withVersion([], { ...form, width: "20" }, emptyPlate(), "you", null, at);
+  assert.notEqual(setupKey(mine[0].form, mine[0].plate), setupKey(theirs.form, theirs.plate));
+  let posts = 0;
+  const same = { add: async () => { posts += 1; return theirs; }, mark: async () => null };
+  const side = { list: [theirs], answered: new Set<string>() };
+  const shown = await sendings(mine, side, same);
+  assert.equal(posts, 1, "sent once, and never again");
+  assert.deepEqual(shown, [theirs]); // the server's last is the version: the history shows what the server holds
+  assert.deepEqual(side.list, [theirs]);
+  assert.deepEqual(modelVersions.unsent(mine, [theirs], side.answered), []);
+  assert.deepEqual(modelVersions.unsent(mine, [theirs]), mine); // by the keys alone it would be sent again: the answer is what ends it
+
+  // an answer that cannot be read ends the send too, with the server holding versions or none; it says nothing of what the server
+  // holds, so the version stays in this browser (it was dropped from the history, and so from the browser's own copy, and never sent
+  // again), is not sent again while the project is open, and is sent once more when the project is next opened
+  for (const held of [[theirs], []]) {
+    let unread = 0;
+    const odd = { add: async () => { unread += 1; return { detail: "kept" }; }, mark: async () => null };
+    const open = { list: held, answered: new Set<string>() };
+    const still = await sendings(mine, open, odd);
+    assert.equal(unread, 1);
+    assert.deepEqual(still.map((v) => v.form.width), [...held.map((v) => v.form.width), "20"], "the version is still in the history");
+    assert.equal(await modelVersions.sendToServer(still, open, odd), 0, "and is not sent again while the project is open");
+    await sendings(still, { list: held, answered: new Set<string>() }, odd); // the project opened again
+    assert.equal(unread, 2);
+  }
+
+  // a version made after it is another version and is sent, the same setup made again later included; each once
+  const later = withVersion(shown, { ...form, width: "20" }, emptyPlate(), "you", null, "2026-11-21T08:00:00.000Z");
+  assert.equal(later.length, 2);
+  const again = await sendings(later, side, same);
+  assert.equal(posts, 2);
+  assert.deepEqual(again, [theirs]);
+
+  // a send that fails is no answer: it is sent again by the next sending, and what was answered before the failure is kept
+  const two = withVersion(withVersion([], form, emptyPlate(), "you", null, at), { ...form, element_size: "4" }, emptyPlate(), "you", null, at);
+  const fresh = { list: [] as ModelVersion[], answered: new Set<string>() };
+  let calls = 0;
+  const failing = { add: async (v: ModelVersion) => { calls += 1; if (calls === 2) throw new Error("the network dropped"); return { ...v, n: fresh.list.length + 1 }; },
+    mark: async () => null };
+  await assert.rejects(modelVersions.sendToServer(two, fresh, failing), /the network dropped/);
+  assert.deepEqual([fresh.list.length, fresh.answered.size], [1, 1]);
+  assert.equal(await modelVersions.sendToServer(two, fresh, failing), 1); // the second alone
+  assert.deepEqual([calls, fresh.list.map((v) => v.n)], [3, [1, 2]]);
+  assert.equal(await modelVersions.sendToServer(two, fresh, failing), 0);
+});
+
+test("a run marked on a version is sent once, whatever the server answers (ADR-0143)", async () => {
+  const theirs = kept(1, form);
+  const mine = withRun(withVersion([], form, emptyPlate(), "you", null, at), "job-1");
+  let marks = 0;
+  const side = { list: [theirs], answered: new Set<string>() };
+  await sendings(mine, side, { add: async () => theirs, mark: async () => { marks += 1; return { detail: "noted" }; } }); // an answer nobody reads
+  assert.equal(marks, 1);
+  // its answer, read later, is another thing to say and is sent once too
+  const answered = withResult(mine, "job-1", { reaction: "1 N", displacement: "1 mm", failure: "holds" });
+  await sendings(answered, side, { add: async () => theirs, mark: async () => { marks += 1; return { detail: "noted" }; } });
+  assert.equal(marks, 2);
+  // an answer that is read is kept on the server's list, as before
+  const read = { list: [theirs], answered: new Set<string>() };
+  await sendings(mine, read, { add: async () => theirs, mark: async (run) => ({ ...theirs, run: { job: run.job, result: null } }) });
+  assert.equal(read.list[0].run?.job, "job-1");
 });
