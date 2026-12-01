@@ -146,7 +146,9 @@ function projectReducer(project: CouponProject, action: ProjectAction | { type: 
   return reduce(project, action);
 }
 
-export function ProjectProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
+/** `live`: whether our kernel answers each settled edit (ADR-0086). FEA's page does; CAD's does not (ADR-0149), for a shape change there
+ * is previewed and applied by its own requests, and the run is FEA's. */
+export function ProjectProvider({ apiBaseUrl, live = true, children }: { apiBaseUrl: string; live?: boolean; children: ReactNode }) {
   const start = useRef<{ project: CouponProject; restored: boolean } | null>(null);
   if (start.current === null) start.current = initial();
   const [project, dispatch] = useReducer(projectReducer, start.current.project);
@@ -188,7 +190,7 @@ export function ProjectProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
   useProjectSync(apiBaseUrl, project); // the server's copy follows this browser's (ADR-0062 part 6)
   const openNow = useOpenNow(project);
   const offersAll = allTests || (plates && project.form.test === PLATE_TEST); // a founder's plate is offered every row (ADR-0089 amendment 7)
-  useLiveSolve(apiBaseUrl, project.form, project.plate, run, allTests, offersAll); // our kernel answers each settled edit (ADR-0086)
+  useLiveSolve(live ? apiBaseUrl : "", project.form, project.plate, run, allTests, offersAll); // our kernel answers each settled edit (ADR-0086)
   const asked = useRef<FeaAnalysis | null | undefined>(undefined);
   if (asked.current === undefined) asked.current = askedFor();
   useNewestFromServer(apiBaseUrl, "fea", !start.current.restored && project.updated === project.created,

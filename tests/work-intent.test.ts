@@ -10,7 +10,7 @@ import { ASKED_KINDS, COUPON_HREF, FEA_KINDS, WORKSPACES, workspace } from "../l
 test("the workspace has three sections, FEA, CAD and Laminate, in that order, and FEA is set up for a coupon test or a wing", () => {
   assert.deepEqual(WORKSPACES.map((w) => w.title), ["FEA", "CAD", "Laminate"]);
   assert.deepEqual(WORKSPACES.map((w) => w.href), ["/workspace/fea", "/workspace/cad", "/workspace/laminate"]);
-  assert.equal(workspace("cad").planned, true);
+  assert.equal("planned" in workspace("cad"), false); // built: the part made from a template (ADR-0149)
   assert.deepEqual(FEA_KINDS.map((k) => k.id), ["coupon", "wing", "repair"]); // the wing and the repair on their own pages under FEA (ADR-0118 amendment 1, ADR-0135)
   assert.deepEqual(FEA_KINDS.map((k) => k.href), [undefined, "/workspace/wing", "/workspace/repair"]);
   assert.deepEqual(ASKED_KINDS, ["coupon", "wing"]); // a model is offered only the kinds whose page it has been taught
