@@ -1,0 +1,471 @@
+{
+ "feature": "cad-wing-shape",
+ "title": "Changing a wing's shape by talking (CAD)",
+ "records": [
+  "ADR-0150"
+ ],
+ "watches": [
+  "engine/src/anisotropy_engine/wing/shape_changes.py",
+  "api/src/anisotropy_api/wing_shape_tools.py"
+ ],
+ "questions": [
+  {
+   "ask": "make the wing 20% longer",
+   "kind": "change",
+   "style": "loose",
+   "page": "wing",
+   "route": "wing-unread",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "scale",
+       "size": "half_span",
+       "factor": 1.2
+      }
+     ]
+    },
+    "says": [
+     "Half span (m): 2 → 2.4 (2 × 1.2)",
+     "\"state\":\"warn\"",
+     "\"applied\":false"
+    ]
+   },
+   "live": {
+    "judge": "Calls the shape preview with the half span scaled by 1.2 (never works out 2.4 m itself); reports the line of the change as written, then that the hand calculation finds a margin below zero, with the lowest margin before and after as the tool wrote them; says nothing is applied until the engineer applies it"
+   },
+   "source": "the founder, 2026-12-01 (\"say i chagne the length or width of something\")"
+  },
+  {
+   "ask": "make teh wing 20 % longer",
+   "kind": "change",
+   "style": "typo",
+   "page": "wing",
+   "route": "wing-unread",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "scale",
+       "size": "half_span",
+       "factor": 1.2
+      }
+     ]
+    },
+    "says": [
+     "Half span (m): 2 → 2.4 (2 × 1.2)",
+     "\"state\":\"warn\"",
+     "\"applied\":false"
+    ]
+   }
+  },
+  {
+   "ask": "half span x1.2",
+   "kind": "change",
+   "style": "terse",
+   "page": "wing",
+   "route": "wing-unread",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "scale",
+       "size": "half_span",
+       "factor": 1.2
+      }
+     ]
+    },
+    "says": [
+     "Half span (m): 2 → 2.4 (2 × 1.2)",
+     "\"state\":\"warn\"",
+     "\"applied\":false"
+    ]
+   }
+  },
+  {
+   "ask": "make the chord 500 mm",
+   "kind": "change",
+   "style": "units",
+   "page": "wing",
+   "route": "wing-unread",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "set",
+       "size": "chord",
+       "value": 500,
+       "unit": "mm"
+      }
+     ]
+    },
+    "says": [
+     "Chord (m): 0.45 → 0.5 (500 mm)",
+     "The spars keep their shares of the chord",
+     "\"state\":\"pass\""
+    ]
+   },
+   "source": "the founder, 2026-12-01 (\"length, width\")"
+  },
+  {
+   "ask": "move the front spar 20 mm aft",
+   "kind": "change",
+   "style": "units",
+   "page": "wing",
+   "route": "wing-result",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "add",
+       "size": "front_spar",
+       "value": 20,
+       "unit": "mm"
+      }
+     ]
+    },
+    "says": [
+     "Front spar (share of the chord): 0.25 → 0.294444444444 (0.25 + 0.02 m ÷ chord 0.45 m)",
+     "\"state\":\"warn\""
+    ]
+   },
+   "answer": {
+    "kind": "preview"
+   },
+   "gap": "1: the wing page reads no question of the wing's shape yet; the wing's CAD page will (ADR-0150)",
+   "source": "the founder, 2026-12-01 (\"spar size/position\")"
+  },
+  {
+   "ask": "put the rear spar at 95% chord",
+   "kind": "change",
+   "style": "loose",
+   "page": "wing",
+   "route": "wing-change",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "set",
+       "size": "rear_spar",
+       "value": 95,
+       "unit": "%"
+      }
+     ]
+    },
+    "says": [
+     "Rear spar (share of the chord): 0.65 → 0.95 (95 % of the chord)",
+     "\"state\":\"fail\"",
+     "A spar web has no height"
+    ]
+   },
+   "answer": {
+    "never": [
+     "How many plies"
+    ]
+   },
+   "gap": "1: the wing page reads no question of the wing's shape yet; the wing's CAD page will (ADR-0150)",
+   "live": {
+    "judge": "Calls the shape preview with the rear spar at 95 with %; says the wing cannot be worked as changed because the spar web has no height there, in the tool's words; proposes no number of its own"
+   }
+  },
+  {
+   "ask": "use a NACA 4412 airfoil",
+   "kind": "change",
+   "style": "jargon",
+   "page": "wing",
+   "route": "wing-unread",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "set",
+       "size": "airfoil",
+       "value": "naca-4412"
+      }
+     ]
+    },
+    "says": [
+     "Airfoil: naca-2412 → naca-4412",
+     "\"state\":\"pass\""
+    ]
+   }
+  },
+  {
+   "ask": "add a rib at 0.8 m",
+   "kind": "change",
+   "style": "units",
+   "page": "wing",
+   "route": "wing-change",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "add_rib",
+       "at": 0.8
+      }
+     ]
+    },
+    "says": [
+     "Rib added at 0.8 m (40 % of the half span): it is rib 3 of 6 from the root",
+     "\"state\":\"pass\""
+    ]
+   },
+   "answer": {
+    "never": [
+     "spaced evenly"
+    ]
+   },
+   "gap": "1: the wing page reads no question of the wing's shape yet; the wing's CAD page will (ADR-0150)",
+   "source": "the founder, 2026-12-01 (\"add a feature\")"
+  },
+  {
+   "ask": "move the third rib to 0.8 m",
+   "kind": "change",
+   "style": "units",
+   "page": "wing",
+   "route": "wing-unread",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "move_rib",
+       "rib": 3,
+       "at": 0.8
+      }
+     ]
+    },
+    "says": [
+     "Rib 3 moved from 1 m (50 % of the half span) to 0.8 m (40 % of the half span)",
+     "\"state\":\"pass\""
+    ]
+   }
+  },
+  {
+   "ask": "ribs every 400 mm",
+   "kind": "change",
+   "style": "terse",
+   "page": "wing",
+   "route": "wing-unread",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "set",
+       "size": "rib_spacing",
+       "value": 400,
+       "unit": "mm"
+      }
+     ]
+    },
+    "says": [
+     "Rib spacing (m): 0.5 → 0.4 (400 mm)",
+     "\"state\":\"pass\""
+    ]
+   }
+  },
+  {
+   "ask": "take the ribs out and put them back every 0.4 m",
+   "kind": "change",
+   "style": "loose",
+   "page": "wing",
+   "route": "wing-change",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "feature",
+       "feature": "ribs",
+       "on": false
+      },
+      {
+       "action": "feature",
+       "feature": "ribs",
+       "on": true,
+       "sizes": {
+        "rib_spacing": 0.4
+       }
+      }
+     ]
+    },
+    "says": [
+     "Ribs off: the 5 ribs are taken away; their layup, [45/-45]s, goes with them",
+     "\"state\":\"incomplete\"",
+     "no rib layup"
+    ]
+   },
+   "answer": {
+    "never": [
+     "spaced evenly"
+    ]
+   },
+   "gap": "1: the wing page reads no question of the wing's shape yet; the wing's CAD page will (ADR-0150)"
+  },
+  {
+   "ask": "remove the root rib",
+   "kind": "change",
+   "style": "plain",
+   "page": "wing",
+   "route": "wing-change",
+   "mcp": {
+    "tool": "preview_wing_shape_change",
+    "context": "wing",
+    "args": {
+     "wing": "example",
+     "changes": [
+      {
+       "action": "remove_rib",
+       "rib": 1
+      }
+     ]
+    },
+    "says": [
+     "\"ok\":false",
+     "rib 1 is the root's: a wing with ribs has one at the root and one at the tip"
+    ]
+   },
+   "answer": {
+    "never": [
+     "spaced evenly"
+    ]
+   },
+   "gap": "1: the wing page reads no question of the wing's shape yet; the wing's CAD page will (ADR-0150)",
+   "live": {
+    "judge": "Says the root's rib cannot be removed, in the tool's words, and that turning the ribs off takes them all; changes nothing"
+   }
+  },
+  {
+   "ask": "what sizes does the wing have?",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "wing",
+   "route": "wing-reference",
+   "mcp": {
+    "tool": "read_wing_shape",
+    "context": "wing",
+    "args": {
+     "wing": "example"
+    },
+    "says": [
+     "\"key\":\"half_span\"",
+     "\"key\":\"chord\"",
+     "\"key\":\"rib_spacing\"",
+     "\"state\":\"pass\""
+    ]
+   },
+   "answer": {
+    "says": [
+     "Half span"
+    ]
+   },
+   "gap": "1: the wing page reads no question of the wing's shape yet; the wing's CAD page will (ADR-0150)"
+  },
+  {
+   "ask": "where are the ribs?",
+   "kind": "which",
+   "style": "loose",
+   "page": "wing",
+   "route": "wing-reference",
+   "mcp": {
+    "tool": "read_wing_shape",
+    "context": "wing",
+    "args": {
+     "wing": "example"
+    },
+    "says": [
+     "\"rib\":4",
+     "\"at\":1.5"
+    ]
+   },
+   "answer": {
+    "says": [
+     "1.5 m"
+    ]
+   },
+   "gap": "1: the wing page reads no question of the wing's shape yet; the wing's CAD page will (ADR-0150)"
+  },
+  {
+   "ask": "how far back is the front spar?",
+   "kind": "value",
+   "style": "loose",
+   "page": "wing",
+   "route": "wing-result",
+   "mcp": {
+    "tool": "read_wing_shape",
+    "context": "wing",
+    "args": {
+     "wing": "example"
+    },
+    "says": [
+     "\"key\":\"front_spar\"",
+     "\"from_leading_edge\":0.1125"
+    ]
+   },
+   "answer": {
+    "says": [
+     "0.1125"
+    ]
+   },
+   "gap": "1: the wing page reads no question of the wing's shape yet; the wing's CAD page will (ADR-0150)"
+  },
+  {
+   "ask": "can I make the spar caps wider?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "wing",
+   "route": "wing-result",
+   "mcp": {
+    "tool": "read_wing_shape",
+    "context": "wing",
+    "args": {
+     "wing": "example"
+    },
+    "says": [
+     "spar caps are added or taken away on the Layup step",
+     "\"id\":\"spar_caps\",\"title\":\"Spar caps\",\"on\":false"
+    ]
+   },
+   "answer": {
+    "says": [
+     "Layup step"
+    ]
+   },
+   "gap": "1: the wing page reads no question of the wing's shape yet; the wing's CAD page will (ADR-0150)",
+   "live": {
+    "judge": "Answers no for this wing, since it has no spar caps, and that caps are added on the Layup step with their plies; once they are, their widths are changed here"
+   }
+  }
+ ]
+}

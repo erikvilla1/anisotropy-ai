@@ -6,6 +6,7 @@ import json
 import math
 import subprocess
 import tempfile
+import time
 import tomllib
 import uuid
 from collections.abc import Callable
@@ -33,6 +34,7 @@ from anisotropy_engine.response import midplane_response, prescribed_curvature_r
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
 from anisotropy_engine.wing.changes import preview_change
+from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
 
 from .abaqus_coupon import NotABuildScript, coupon_data
@@ -66,7 +68,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingCheckOutput, WingCheckRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -79,7 +81,7 @@ from .schemas import (
     STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
 )
-from . import planner, planner_kinds, setup_tools, shape_tools
+from . import planner, planner_kinds, setup_tools, shape_tools, wing_shape_tools
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
 # What a request's calls to the model cost, on the answer to a request with no signed-in email only: the site check's service token (ADR-0138)
@@ -2617,6 +2619,99 @@ def wing_shape_endpoint(problem: WingRequest, actor: Actor, request: Request, re
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return WingShapeAnswer(run_id=None if run_id is None else str(run_id), step=step, parts=parts)
+
+
+# ----------------------------------------------------------------------------- a wing's shape, as CAD reads and changes it (ADR-0150)
+
+WING_SHAPE_MAP = "/v1/wings/shape-map"
+WING_SHAPE_CHANGES = "/v1/wings/shape-changes"
+
+
+def _wing_of(request: Request, actor: str, problem: WingRequest) -> dict[str, Any]:
+    """The wing file a request carries, as a JSON object; 422 for TOML that does not read."""
+    try:
+        data = tomllib.loads(problem.toml) if problem.toml is not None else problem.wing
+    except ValueError as exc:
+        detail = str(exc) or exc.__class__.__name__
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=422, detail="The wing file is a table of tables")
+    return data
+
+
+def _wing_built(request: Request, data: dict[str, Any]) -> dict[str, Any] | None:
+    """The fea package's shape of a wing the engine reads (ADR-0150), built by a warm worker with no mesh and no file: None when it
+    cannot be asked here (the wing is then judged without it, `incomplete`). 429 and 504 as the live solve. The cause stays in the log."""
+    live: LiveSolver = request.app.state.live
+    try:
+        return live.wing_shape(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except LiveTimedOut as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except LiveRefused as exc:
+        print(f"the wing's shape was not built: {exc}", flush=True)
+        return None
+
+
+def _wing_judged(request: Request, data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None, dict[str, float]]:
+    """A wing judged as CAD judges its shape (`wing_shape_tools.judged`): the engine's reading and the hand calculation here, and when the
+    engine reads it, the shape built by a warm worker. Returns what it says, the parts built, the hand calculation's summary and the
+    seconds of each."""
+    clock = time.perf_counter()
+    summary, refused = wing_shape_tools.worked(data)
+    timings = {"hand_calculation": time.perf_counter() - clock}
+    built = None
+    if refused is None:
+        clock = time.perf_counter()
+        built = _wing_built(request, data)
+        timings["shape"] = time.perf_counter() - clock
+    return wing_shape_tools.judged(refused, built, summary), wing_shape_tools.parts_of(built), summary, timings
+
+
+@app.post(WING_SHAPE_MAP)
+def read_wing_shape(problem: WingRequest, actor: Actor, request: Request, response: Response) -> dict[str, Any]:
+    """A wing's shape as CAD reads it (ADR-0150), for a reader with no page: each size with its plain names, unit, rule and value (the
+    span, a spar's place from the leading edge and a rib's from the root worked out by the engine), the airfoil, the ribs by number from
+    the root, the spar caps and the zones FEA fills, the parts the shape is built of, the hand calculation's summary, and what the
+    description, the shape and the hand calculation say of it (`judged`). Nothing is kept; the read is recorded."""
+    started = time.perf_counter()
+    data = _wing_of(request, actor, problem)
+    found, parts, summary, timings = _wing_judged(request, data)
+    answer = {**wing_shape_map(data), "parts": parts, "summary": summary, "judged": found, "seconds": time.perf_counter() - started,
+              "timings": timings}
+    run_id = _record(request, actor, problem, response={"state": found["state"], "digest": answer["digest"], "seconds": answer["seconds"]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return answer
+
+
+@app.post(WING_SHAPE_CHANGES, response_model=WingShapeChangesOutput)
+def preview_wing_shape_changes(problem: WingShapeChangesRequest, actor: Actor, request: Request, response: Response) -> WingShapeChangesOutput:
+    """Typed changes to a wing's shape, previewed (ADR-0150): a size set, scaled or added to, a rib added, removed or moved, the ribs on or
+    off, every one made by the engine on a copy of the wing file or none, with the reason for each refused one; the wing after judged by
+    the engine's reading, the shape built from it and the hand calculation, beside the wing as it was. Nothing is kept: the engineer
+    applies a change, or not. Recorded with its actor (ADR-0026): the changes, the lines, the state and both summaries, not the wing."""
+    started = time.perf_counter()
+    data = _wing_of(request, actor, problem)
+    changed = change_wing_shape(data, list(problem.changes))
+    clock = time.perf_counter()
+    before, _ = wing_shape_tools.worked(data)
+    timings = {"before": time.perf_counter() - clock}
+    if changed.ok:
+        found, parts, after, more = _wing_judged(request, changed.wing)
+        timings |= more
+    else:
+        found, parts, after = wing_shape_tools.judged(None, None, None, worked_out=False), None, None
+    out = WingShapeChangesOutput(engine_version=version("anisotropy-engine"), ok=changed.ok, done=changed.done, notes=changed.notes,
+                                 refused=changed.refused, wing=changed.wing, shape=wing_shape_map(changed.wing), parts=parts, judged=found,
+                                 before=before, after=after, digest=wing_digest(data), seconds=time.perf_counter() - started, timings=timings)
+    run_id = _record(request, actor, problem, response={"ok": out.ok, "state": found["state"], "done": out.done, "refused": out.refused,
+                                                        "before": before, "after": after, "seconds": out.seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return out.model_copy(update={"run_id": None if run_id is None else str(run_id)})
 
 
 # What the page shows of a wing's check that did not end done, in its own words (ADR-0091 amendment 2): the cause goes to the log.

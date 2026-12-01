@@ -321,6 +321,23 @@ def bending_frequency(stretches: tuple[Stretch, ...], half_span_m: float) -> flo
     return math.sqrt(lowest) / (2 * math.pi)
 
 
+BAY_DIGITS = 12  # two rib bays whose lengths agree to this many decimals of a metre buckle alike: their loads are worked once
+
+
+def _bay_buckling(section, bays: np.ndarray | None, half_span_m: float) -> tuple[np.ndarray, np.ndarray]:
+    """Each skin panel's buckling load and each web's buckling shear flow at every station of one stretch, arrays (2, stations), from
+    the length of the rib bay each station lies in (ADR-0150); without ribs, the section's own (a long panel, the half span's bay)."""
+    if bays is None:  # one column, which every station of the stretch reads
+        return np.array(section.skin_buckling_loads)[:, None], np.array(section.web_buckling_loads)[:, None]
+    skins, webs = np.empty((2, bays.size)), np.empty((2, bays.size))
+    rounded = np.round(bays, BAY_DIGITS)
+    for length in np.unique(rounded):
+        at = rounded == length
+        skin, web = section.bay_buckling_loads(float(length), half_span_m)
+        skins[:, at], webs[:, at] = np.array(skin)[:, None], np.array(web)[:, None]
+    return skins, webs
+
+
 def stations_of(stretches: tuple[Stretch, ...], half_span_m: float, stations: int) -> tuple[np.ndarray, np.ndarray]:
     """The stations, `stations` of them equally spaced from root to tip, and every change of layup twice: the y of each and the
     stretch it is worked with, inboard of a change first. A wing without changes has exactly the equally spaced ones."""
@@ -378,6 +395,7 @@ def analyze_wing(wing: Wing, envelope: FlightEnvelope, stations: int = 51) -> Wi
     web_flow = np.empty((2, n_cases, n_stations))
     skin_buckling = np.empty((2, n_cases, n_stations))
     web_buckling_ratio = np.empty((2, n_cases, n_stations))
+    bays = g.rib_bays_at(y)  # the length of each station's rib bay; None without ribs
     for k, stretch in enumerate(stretches):
         cols = which == k
         s = stretch.section
@@ -387,16 +405,18 @@ def analyze_wing(wing: Wing, envelope: FlightEnvelope, stations: int = 51) -> Wi
             found = _wall_weakest(s, wall, *distinct, criterion, f12_star)
             for name in ("ratio", "label", "angle", "mode", "x", "z"):
                 getattr(walls[wall], name)[:, cols] = getattr(found, name)[again]
+        # The buckling loads at each station: of the rib bay it lies in (ADR-0150), worked once for each bay length of the stretch.
+        skin_cr, web_cr = _bay_buckling(s, None if bays is None else bays[cols], g.half_span_m)
         # Skin buckling: each skin panel's buckling load over its mean compression across the panel.
         load = s.skins.mean_load_per_moment[:, None, None] * loads.moment[:, cols]
         skin_load[:, :, cols] = load
         with np.errstate(divide="ignore"):
-            skin_buckling[:, :, cols] = np.where(load < 0, np.array(s.skin_buckling_loads)[:, None, None] / -np.minimum(load, 0), math.inf)
+            skin_buckling[:, :, cols] = np.where(load < 0, skin_cr[:, None, :] / -np.minimum(load, 0), math.inf)
         # Webs in shear buckling: the bay's buckling shear flow over the size of the web's mean shear flow.
         flow = np.abs(s.webs.mean_flow_per_shear[:, None, None] * loads.shear[:, cols] + shear_flow[:, cols])
         web_flow[:, :, cols] = flow
         with np.errstate(divide="ignore"):
-            web_buckling_ratio[:, :, cols] = np.where(flow > 0, np.array(s.web_buckling_loads)[:, None, None] / flow, math.inf)
+            web_buckling_ratio[:, :, cols] = np.where(flow > 0, web_cr[:, None, :] / flow, math.inf)
     skin_ratio = np.array([walls[0].ratio, walls[1].ratio])
     spar_ratio = np.array([walls[2].ratio, walls[3].ratio])
     buckling_ratio = skin_buckling.min(axis=0)

@@ -8,6 +8,7 @@ or a key the format does not know is refused by name.
 | quantity | SI | US |
 | --- | --- | --- |
 | span, chord, rib spacing, aileron stations, deflection | m | in |
+| each rib's place (`ribs`) | a fraction of the half span from the root | the same |
 | ply and core thickness | mm | in |
 | weight, shear | N | lb |
 | moduli / strengths | GPa / MPa | Msi / ksi |
@@ -42,7 +43,7 @@ from .airfoil import Airfoil, naca4
 from .analysis import WingResult
 from .description import (
     Aerodynamics, Aileron, CoreMaterial, FlightEnvelope, GustLoadFactors, GustSpeeds, Layup, SparCaps, Speeds, StrengthSource, Wing,
-    WingGeometry, WingMaterial, Zone,
+    WingGeometry, WingMaterial, Zone, even_rib_stations,
 )
 
 KNOT = 1852 / 3600  # m/s, exact
@@ -268,6 +269,31 @@ def _design_rules(table: dict) -> RuleLimits:
     return RuleLimits(**limits)
 
 
+def _rib_stations(geometry: dict, si) -> tuple[float, ...]:
+    """[geometry] rib_spacing (ribs at the root, every spacing outboard and at the tip) or ribs (each rib's place as a fraction of the half
+    span, root 0 to tip 1, in order), metres from the root; none without either (ADR-0150)."""
+    if "rib_spacing" in geometry and "ribs" in geometry:
+        raise ValueError("[geometry]: give rib_spacing or ribs, not both: a spacing places the ribs evenly, ribs lists them one by one")
+    half_span = si(geometry["half_span"], "length")
+    if not half_span > 0:
+        return ()  # the geometry refuses the half span in its own words
+    if "rib_spacing" in geometry:
+        spacing = si(geometry["rib_spacing"], "length")
+        if not spacing > 0:
+            raise ValueError("[geometry] rib_spacing must be greater than 0")
+        return even_rib_stations(half_span, spacing)
+    if "ribs" not in geometry:
+        return ()
+    ribs = geometry["ribs"]
+    if not isinstance(ribs, list) or any(isinstance(f, bool) or not isinstance(f, (int, float)) for f in ribs):
+        raise ValueError("[geometry] ribs is a list of fractions of the half span, each rib's place from the root (0) to the tip (1)")
+    if len(ribs) < 2 or ribs[0] != 0 or ribs[-1] != 1:
+        raise ValueError("[geometry] ribs start at the root (0) and end at the tip (1), with any others between; leave ribs out for none")
+    if any(not inner < outer for inner, outer in zip(ribs, ribs[1:])):
+        raise ValueError("[geometry] ribs are listed from the root to the tip, each a larger fraction of the half span than the one before")
+    return tuple(float(f) * half_span for f in ribs)
+
+
 def wing_from_dict(data: dict) -> tuple[Wing, FlightEnvelope]:
     """The wing and its envelope in SI from a wing file's contents. What the file does not allow is refused in an engineer's words
     (`plain_refusal`), whichever record refuses it."""
@@ -287,7 +313,7 @@ def _wing_from_dict(data: dict) -> tuple[Wing, FlightEnvelope]:
             raise ValueError(f"Expected a number, got {value!r}")
         return float(value) * system[kind][0]
 
-    geometry = _table(data, "geometry", {"half_span", "chord", "airfoil", "front_spar", "rear_spar"}, {"rib_spacing"})
+    geometry = _table(data, "geometry", {"half_span", "chord", "airfoil", "front_spar", "rear_spar"}, {"rib_spacing", "ribs"})
     if not isinstance(data["material"], dict):
         raise ValueError("[material] must be a table")
     material = _material(data["material"], si)
@@ -296,7 +322,7 @@ def _wing_from_dict(data: dict) -> tuple[Wing, FlightEnvelope]:
         name=data["title"],
         geometry=WingGeometry(half_span_m=si(geometry["half_span"], "length"), chord_m=si(geometry["chord"], "length"),
                               airfoil=_airfoil(geometry["airfoil"]), front_spar=geometry["front_spar"], rear_spar=geometry["rear_spar"],
-                              rib_spacing_m=si(geometry["rib_spacing"], "length") if "rib_spacing" in geometry else None),
+                              rib_stations_m=_rib_stations(geometry, si)),
         skin=_layup(_table(data, "skin", {"half_stack"}, LAYUP_KEYS), material, si, "skin"),
         spar=_layup(_table(data, "spar", {"half_stack"}, LAYUP_KEYS), material, si, "spar"),
         aerodynamics=Aerodynamics(aerodynamic_center=aero["aerodynamic_center"],

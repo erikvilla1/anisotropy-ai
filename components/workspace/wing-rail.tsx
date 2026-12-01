@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AERO_FIELDS, AILERON_FIELDS, DESIGN_RULE_FIELDS, ENVELOPE_FIELDS, EXAMPLE_WING, GEOMETRY_FIELDS, GUST_FACTOR_FIELDS, GUST_SPEED_FIELDS, OWN_MATERIAL_FIELDS, OWN_MATERIAL_KEYS,
-  feProgress, newSparCaps, newZone, readNumber, readNumbers, ruleTitle, shown, SPAR_CAP_FIELDS, spanWords, SPEED_FIELDS, unitLabel, unitsOf, unitText, valueAt,
+  feProgress, hasRibs, newSparCaps, newZone, readNumber, readNumbers, ruleTitle, shown, SPAR_CAP_FIELDS, spanWords, SPEED_FIELDS, unitLabel, unitsOf, unitText, valueAt,
   WING_CORES, WING_MATERIALS, wingFileName, wingToml, withZones, zonesOf, type WingDescription, type WingField, type WingPart, type WingRule, type WingShape,
   type WingValue, type WingZone, type ZonedPart, STRENGTH_LABELS, strengthWords, type WingMaterialShown,
 } from "@/lib/wing";
@@ -551,7 +551,7 @@ export function WingRail() {
   const rules = useRulesState();
   const status = problem ? "" : working || stale ? "Working the wing…"
     : answer ? `Worked ${answer.report.cases.length} case${answer.report.cases.length === 1 ? "" : "s"} in ${Math.max(answer.report.seconds, 0.001).toFixed(3)} s.` : "";
-  const ribs = valueAt(wing, "geometry.rib_spacing") !== undefined;
+  const ribs = hasRibs(wing);
   return (
     <div className="studio-form ws-rail-panels" data-testid="wing-rail">
       <WingFilePanel />

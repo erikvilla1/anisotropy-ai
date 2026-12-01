@@ -16,6 +16,7 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, NonNegativeFloat, PositiveFloat, field_validator, model_validator
 
 from ..failure import Criterion
@@ -176,10 +177,32 @@ class Layup(BaseModel):
 
 MOST_RIBS = 1_000  # ADR-0118 amendment 2: every rib is a station of the hand calculation, a part of the shape and a row of the mesh;
 # a spacing typed in the wrong unit asks for millions of them, which no wing has and no answer comes back from
+RIB_TOLERANCE = 1e-6  # two ribs, or a rib and the root or the tip, closer than this share of the half span are one place
+
+
+def even_rib_stations(half_span_m: float, spacing_m: float) -> tuple[float, ...]:
+    """Ribs at the root, every `spacing_m` outboard of it, and at the tip, metres from the root: what a wing file's `rib_spacing`
+    states (ADR-0150). A last bay shorter than the tolerance is joined to the one before it, so the tip has one rib."""
+    if spacing_m > half_span_m:
+        raise ValueError("The rib spacing is longer than the half span")
+    if half_span_m / spacing_m > MOST_RIBS:
+        raise ValueError(f"The half span is {half_span_m / spacing_m:,.0f} rib spacings long; a wing takes at most "
+                         f"{MOST_RIBS:,} ribs: use a longer rib spacing, and check the units of both")
+    count = math.floor(half_span_m / spacing_m + 1e-9)
+    stations = [k * spacing_m for k in range(count + 1)]
+    if half_span_m - stations[-1] > RIB_TOLERANCE * half_span_m:
+        stations.append(half_span_m)
+    else:
+        stations[-1] = half_span_m
+    return tuple(stations)
 
 
 class WingGeometry(BaseModel):
-    """A straight wing of constant chord, one side, with two spars. Spar positions are fractions of the chord."""
+    """A straight wing of constant chord, one side, with two spars. Spar positions are fractions of the chord.
+
+    The ribs are a list of stations, metres from the root (ADR-0150): none, or the root, the tip and any between, each a rib the
+    shape draws and a bay edge the hand calculation's buckling reads. A wing file states them as a spacing (`even_rib_stations`) or
+    one by one, as fractions of the half span."""
 
     model_config = _FROZEN
 
@@ -188,7 +211,7 @@ class WingGeometry(BaseModel):
     airfoil: Airfoil
     front_spar: PositiveFloat
     rear_spar: PositiveFloat
-    rib_spacing_m: PositiveFloat | None = None  # no ribs: the skin between the spars is one long panel
+    rib_stations_m: tuple[float, ...] = ()  # none: the skin between the spars is one long panel
 
     @model_validator(mode="after")
     def _checked(self) -> "WingGeometry":
@@ -198,26 +221,36 @@ class WingGeometry(BaseModel):
             upper, lower = self.airfoil.surface_heights(position)
             if upper <= lower:
                 raise ValueError(f"The airfoil has no height at {position} of the chord")
-        if self.rib_spacing_m is not None and self.rib_spacing_m > self.half_span_m:
-            raise ValueError("The rib spacing is longer than the half span")
-        if self.rib_spacing_m is not None and self.half_span_m / self.rib_spacing_m > MOST_RIBS:
-            raise ValueError(f"The half span is {self.half_span_m / self.rib_spacing_m:,.0f} rib spacings long; a wing takes at most "
-                             f"{MOST_RIBS:,} ribs: use a longer rib spacing, and check the units of both")
+        stations, gap = self.rib_stations_m, RIB_TOLERANCE * self.half_span_m
+        if stations:
+            if len(stations) < 2 or abs(stations[0]) > gap or abs(stations[-1] - self.half_span_m) > gap:
+                raise ValueError("The ribs start at the root and end at the tip: a wing with ribs has one at each, and any others between")
+            if any(outer - inner <= gap for inner, outer in zip(stations, stations[1:])):
+                raise ValueError("The ribs must be listed from the root to the tip, each outboard of the one before")
+            if len(stations) - 1 > MOST_RIBS:
+                raise ValueError(f"The wing has {len(stations) - 1:,} rib bays; a wing takes at most {MOST_RIBS:,}")
         return self
 
     @property
-    def rib_stations_m(self) -> tuple[float, ...]:
-        """Where the ribs stand, metres from the root: the root, every rib spacing outboard, and the tip; none without a spacing.
-        The shape, the finite element model and the page draw them here."""
-        if self.rib_spacing_m is None:
-            return ()
-        count = math.floor(self.half_span_m / self.rib_spacing_m + 1e-9)
-        stations = [k * self.rib_spacing_m for k in range(count + 1)]
-        if self.half_span_m - stations[-1] > 1e-6 * self.half_span_m:
-            stations.append(self.half_span_m)
-        else:
-            stations[-1] = self.half_span_m
-        return tuple(stations)
+    def rib_bays_m(self) -> tuple[float, ...]:
+        """The length of each bay between two ribs, root to tip; none without ribs."""
+        return tuple(outer - inner for inner, outer in zip(self.rib_stations_m, self.rib_stations_m[1:]))
+
+    def rib_bays_at(self, y_m) -> "np.ndarray | None":
+        """The length of the rib bay each station `y_m` (metres from the root) lies in: at a rib between two bays the longer of them,
+        the bay that buckles first (ADR-0150). None without ribs."""
+        bays = np.array(self.rib_bays_m)
+        if bays.size == 0:
+            return None
+        stations = np.array(self.rib_stations_m)
+        y = np.asarray(y_m, dtype=float)
+        inside = np.clip(np.searchsorted(stations, y, side="right") - 1, 0, bays.size - 1)
+        found = bays[inside]
+        gap = RIB_TOLERANCE * self.half_span_m
+        for k in range(1, bays.size):  # an inner rib: its two bays meet there
+            on = np.abs(y - stations[k]) <= gap
+            found = np.where(on, max(bays[k - 1], bays[k]), found)
+        return found
 
 
 class Aerodynamics(BaseModel):
@@ -269,8 +302,8 @@ class Wing(BaseModel):
 
     @model_validator(mode="after")
     def _checked(self) -> "Wing":
-        if self.rib is not None and self.geometry.rib_spacing_m is None:
-            raise ValueError("A rib layup was given but no rib spacing")
+        if self.rib is not None and not self.geometry.rib_stations_m:
+            raise ValueError("A rib layup was given but no ribs: give a rib spacing, or the ribs one by one")
         if self.rib is not None and self.rib.zones:
             raise ValueError("A rib stands at one station: it has no zones along the span")
         caps = self.spar_caps
