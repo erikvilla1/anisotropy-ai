@@ -220,13 +220,14 @@ export function upsert(list: Project[], project: Project): Project[] {
   return [project, ...list.filter((p) => p.id !== project.id)].slice(0, KEPT);
 }
 
-/** The browser's list with `project` opened, put first: the copy the list already holds where that one is the later, else `project`. A
- * page that listed the projects before the browser's copy changed (a CAD file's sizes applied after the engineer left its page for
- * the projects page, ADR-0147 amendment 1) holds the older copy, and opening its row never puts that copy back, to be sent over the
- * server's when the project opens. */
+/** The browser's list with `project`, the copy a page drew, opened and put first: the copy the browser holds where it is not the one the
+ * page drew, else `project`. The browser's list is the drawn list as the page stored it, so a copy that differs was written since (a CAD
+ * file's sizes applied after the engineer left its page for the projects page, ADR-0147 amendment 1), and opening the row never puts the
+ * drawn copy back, to be sent over the server's when the project opens. No stamps are compared: this browser stamps its copies by its
+ * clock and the server by its own (the fifth review: with this browser 30 s ahead, the drawn copy, stamped here, was taken as the later). */
 export function opening(list: Project[], project: Project): Project[] {
   const held = list.find((p) => p.id === project.id);
-  return upsert(list, held && Date.parse(held.updated) > Date.parse(project.updated) ? held : project);
+  return upsert(list, held && (held.updated !== project.updated || !sameCopy(held, project)) ? held : project);
 }
 
 /** A value as JSON with each object's keys in one order: the service's database keeps a project's rows in an order of its own. */

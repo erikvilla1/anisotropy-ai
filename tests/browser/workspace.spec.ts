@@ -13,7 +13,7 @@ const SERVER_PROJECT = {
  * setup check and the jobs are the studio scenarios' business. `store` holds what the page PUT. */
 type Kept = Record<string, unknown> & { n: number; form: Record<string, string>; plate: unknown };
 async function quietApi(page: import("@playwright/test").Page, store: Record<string, Record<string, unknown>> = {}, questions: unknown[] = [],
-  versions: Record<string, Kept[]> = {}) {
+  versions: Record<string, Kept[]> = {}, behindMs = 0) { // `behindMs`: how far the played service's clock is behind this browser's
   store[SERVER_PROJECT.id] = SERVER_PROJECT;
   await page.route(API, (route) => {
     const request = route.request();
@@ -30,7 +30,7 @@ async function quietApi(page: import("@playwright/test").Page, store: Record<str
     if (path === "/v1/projects" && request.method() === "GET") return json(Object.values(store).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))));
     const one = /^\/v1\/projects\/([^/]+)$/.exec(path);
     if (one && request.method() === "PUT") {
-      const id = one[1], now = new Date().toISOString();
+      const id = one[1], now = new Date(Date.now() - behindMs).toISOString();
       const kept = store[id];
       store[id] = { ...(kept ?? { id, actor: "studio", user_email: null, designation: null, last_check_run_id: null, created_at: now, jobs: [] }), ...(request.postDataJSON() as object), updated_at: now };
       return json(store[id], kept ? 200 : 201);
@@ -904,11 +904,14 @@ test("a row typed while a CAD file's sizes are being applied keeps what was type
   expect(browserErrors).toEqual([]);
 });
 
-test("a CAD file's sizes applied while the engineer went to the projects page stay applied: the browser's copy follows the service's, and opening the project again never sends back the copy from before (ADR-0147, third review)", async ({ page }) => {
+/** The third review's scenario: a CAD file's sizes applied while the engineer goes to the projects page, whose list answers before the
+ * change is made; the answer then comes to no page. `behindMs`: how far the played service's clock, which stamps its copies, is behind
+ * this browser's, which stamps the page's own. */
+async function appliedWhileAway(page: import("@playwright/test").Page, behindMs: number) {
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
   const store: Record<string, Record<string, unknown>> = {};
-  await quietApi(page, store);
+  await quietApi(page, store, [], {}, behindMs);
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   let applying = false;
@@ -935,7 +938,7 @@ test("a CAD file's sizes applied while the engineer went to the projects page st
     applying = true;
     await held;
     const content = { ...project.content, form: { ...project.content.form, length: "300" } };
-    const record = { ...store[changes[1]], content, updated_at: new Date().toISOString() };
+    const record = { ...store[changes[1]], content, updated_at: new Date(Date.now() - behindMs).toISOString() };
     store[changes[1]] = record;
     return json({ ...answer, content, project: record, version: { n: 2, at: new Date().toISOString(), by: "you", why: "Read from a CAD file",
       changes: answer.done, form: content.form, plate: content.plate, run: null } });
@@ -971,6 +974,14 @@ test("a CAD file's sizes applied while the engineer went to the projects page st
   await page.waitForTimeout(3_000); // the page keeps the project on the service a moment after it opens
   expect((store[id].content as { form: Record<string, string> }).form.length).toBe("300"); // never the copy from before, sent back over the service's
   expect(browserErrors).toEqual([]);
+}
+
+test("a CAD file's sizes applied while the engineer went to the projects page stay applied: the browser's copy follows the service's, and opening the project again never sends back the copy from before (ADR-0147, third review)", async ({ page }) => {
+  await appliedWhileAway(page, 0);
+});
+
+test("a CAD file's sizes applied while the engineer went to the projects page stay applied with the service's clock 10 minutes behind this browser's: the project opens with the file's sizes and never sends back the copy from before (ADR-0147, fifth review)", async ({ page }) => {
+  await appliedWhileAway(page, 10 * 60_000); // before, the copy the list drew, stamped by this browser's clock, was taken as the later
 });
 
 /** The fourth review's scenarios: a plate kept on the service, a CAD file's length read into it, and Apply's last request held until the
