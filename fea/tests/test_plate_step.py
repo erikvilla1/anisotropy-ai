@@ -70,18 +70,45 @@ PLATES_WRITTEN = {
     "sixteen thin plies": lambda: sized_plate(500.0, 250.0, plies=(16, 0.125)),
     "square": lambda: sized_plate(75.0, 75.0, hole=10.0),
     "as thick as wide": lambda: sized_plate(250.0, 25.0, plies=(20, 1.25)),
+    # thicker than wide with a centred hole: the hole runs through the thickness, so its axis tells the thickness (the third review: the
+    # first two were refused, the next three "a round face does not run straight through its thickness")
+    "thicker than wide, with a hole": lambda: sized_plate(250.0, 25.0, hole=6.0, plies=(24, 1.25)),
+    "thicker than wide, with a hole, 250 by 10 and 16 thick": lambda: sized_plate(250.0, 10.0, hole=4.0, plies=(16, 1.0)),
+    "4 wide, 100 long and 12 thick, with a 1 mm hole": lambda: sized_plate(100.0, 4.0, hole=1.0, plies=(12, 1.0)),
+    "10 wide, 250 long and 32 thick, with a 4 mm hole": lambda: sized_plate(250.0, 10.0, hole=4.0, plies=(32, 1.0)),
+    "4 long, 100 wide and 12 thick, with a 1 mm hole": lambda: sized_plate(4.0, 100.0, hole=1.0, plies=(12, 1.0)),
 }
-# Thicker than wide: the second review read these back with the width and the thickness swapped, or refused the one with a hole. Along the
-# file's axes the side along z is then not the smallest and no side is a third of the others, so the file does not show which side is the
-# thickness: each is refused with its sizes along x, y and z, never read with its width for its thickness.
+# Thicker than wide, with no hole: the second review read these back with the width and the thickness swapped. Along the file's axes the
+# side along z is then not the smallest and no side is a third of the others, so the file does not show which side is the thickness:
+# each is refused with its sizes along x, y and z, never read with its width for its thickness.
 PLATES_WRITTEN_THICKER_THAN_WIDE = {
     "100 by 4 and 8 thick": (lambda: sized_plate(100.0, 4.0, plies=(16, 0.5)), (4.0, 100.0, 8.0)),
     "250 by 10 and 16 thick": (lambda: sized_plate(250.0, 10.0, plies=(16, 1.0)), (10.0, 250.0, 16.0)),
     "250 by 25 and 30 thick": (lambda: sized_plate(250.0, 25.0, plies=(24, 1.25)), (25.0, 250.0, 30.0)),
-    "with a hole": (lambda: sized_plate(250.0, 25.0, hole=6.0, plies=(24, 1.25)), (25.0, 250.0, 30.0)),
-    "with a hole, 250 by 10 and 16 thick": (lambda: sized_plate(250.0, 10.0, hole=4.0, plies=(16, 1.0)), (10.0, 250.0, 16.0)),
     "just under three times as thick as wide": (lambda: sized_plate(100.0, 4.0, plies=(14, 0.85)), (4.0, 100.0, 11.9)),
 }
+# Thicker than wide, with no hole, and its width (or its length) at most a third of each other side: the file holds what a panel standing
+# on that edge holds, and is read as one, that side and the thickness swapped (ADR-0147 amendment 1, the known limit). The preview then
+# says the file is thinner than the layup. The third review's plates: the length a third of the thickness, and the width exactly a third.
+PLATES_WRITTEN_ON_THEIR_EDGE = {
+    "4 wide, 100 long and 12 thick": (lambda: sized_plate(100.0, 4.0, plies=(8, 1.5)), (100.0, 12.0, 4.0)),
+    "2.2 wide, 100 long and 6.6 thick: the width exactly a third": (lambda: sized_plate(100.0, 2.2, plies=(8, 0.825)), (100.0, 6.6, 2.2)),
+    "2 wide, 100 long and 6 thick: the width exactly a third": (lambda: sized_plate(100.0, 2.0, plies=(8, 0.75)), (100.0, 6.0, 2.0)),
+    "10 long, 100 wide and 40 thick": (lambda: sized_plate(10.0, 100.0, plies=(32, 1.25)), (100.0, 40.0, 10.0)),
+    "10 long, 100 wide and 30 thick": (lambda: sized_plate(10.0, 100.0, plies=(24, 1.25)), (100.0, 30.0, 10.0)),
+    "20 long, 250 wide and 60 thick": (lambda: sized_plate(20.0, 250.0, plies=(48, 1.25)), (250.0, 60.0, 20.0)),
+}
+
+
+def what_becomes_of(width: float, length: float, thickness: float, hole: bool) -> str:
+    """What the reader makes of a plate the product writes (width along x, length along y, thickness along z), by its proportions and
+    its hole, as ADR-0147 amendment 1 states it: read back as itself, refused, or read on its edge with a side and its thickness swapped.
+    Ties and thirds hold within a nanometre."""
+    if hole or thickness <= min(width, length) + SIZE_MM:
+        return "read back"
+    if any(side <= thickness / 3 + SIZE_MM and side <= other / 3 + SIZE_MM for side, other in ((width, length), (length, width))):
+        return "read on its edge"
+    return "refused"
 
 
 def not_shown(x: float, y: float, z: float, unit: str = "mm") -> str:
@@ -129,15 +156,28 @@ def test_a_plate_the_product_writes_thicker_than_it_is_wide_is_refused_with_its_
     assert refusal(step) == not_shown(*sides)
 
 
-def test_the_plates_read_back_are_no_thicker_than_wide_and_the_plates_refused_are_thicker():
-    """What divides the two lists is the plate's own proportion, not a choice of cases: the product's plates read back are those whose
-    thickness is no more than their width (and their length), the rest are refused."""
-    for make in PLATES_WRITTEN.values():
-        model = model_of(make())
-        assert thickness_of(model) <= min(model.spec.geometry.width, model.spec.geometry.length)
-    for make, _ in PLATES_WRITTEN_THICKER_THAN_WIDE.values():
-        model = model_of(make())
-        assert model.spec.geometry.width < thickness_of(model) < model.spec.geometry.length
+def test_which_of_the_products_plates_read_back_are_refused_or_are_read_on_their_edge_is_their_proportions_and_their_hole():
+    """What divides the three lists is the plate's own proportions and whether it has a hole, as the records state it, not a choice of
+    cases."""
+    for lists, becomes in ((PLATES_WRITTEN, "read back"), (PLATES_WRITTEN_THICKER_THAN_WIDE, "refused"), (PLATES_WRITTEN_ON_THEIR_EDGE, "read on its edge")):
+        for name, made in lists.items():
+            model = model_of((made[0] if isinstance(made, tuple) else made)())
+            g = model.spec.geometry
+            assert what_becomes_of(g.width / MM, g.length / MM, thickness_of(model) / MM, g.hole_diameter is not None) == becomes, name
+
+
+@needs_gmsh
+@pytest.mark.parametrize("name", list(PLATES_WRITTEN_ON_THEIR_EDGE))
+def test_a_plate_the_product_writes_whose_width_or_length_is_a_third_of_its_thickness_is_read_on_its_edge_and_the_file_is_thinner_than_its_layup(tmp_path, name):
+    """The known limit: the file cannot tell such a plate from a panel standing on that edge. The longer side is taken as the length, and
+    the thickness read is the layup's less what the preview states as "the file is ... thinner"."""
+    make, (length, width, thickness) = PLATES_WRITTEN_ON_THEIR_EDGE[name]
+    model = model_of(make())
+    step = tmp_path / "plate.step"
+    build_coupon_shape(model.spec, step)
+    read = read_plate_step(step)
+    assert (read.length, read.width, read.thickness, read.hole_diameter, read.length_from) == pytest.approx((length, width, thickness, None, LONGER), abs=SIZE_MM)
+    assert read.thickness < thickness_of(model) / MM - 1.0
 
 
 @needs_gmsh
@@ -283,17 +323,74 @@ def test_a_panel_turned_and_moved_in_space_reads_to_the_same_sizes_and_its_longe
 
 @pytest.mark.parametrize("build, sides", [
     (lambda occ: panel(occ, 250.0, 25.0, 30.0, ()), (25.0, 250.0, 30.0)),
-    (lambda occ: panel(occ, 250.0, 25.0, 30.0, ((12.5, 125.0, 6.0),)), (25.0, 250.0, 30.0)),
     (lambda occ: occ.addBox(5.0, 6.0, 7.0, 100.0, 4.0, 10.0), (100.0, 4.0, 10.0)),
     (lambda occ: occ.addBox(5.0, 6.0, 7.0, 4.0, 100.0, 11.9), (4.0, 100.0, 11.9)),
     (lambda occ: occ.addBox(5.0, 6.0, 7.0, 4.0, 4.0, 100.0), (4.0, 4.0, 100.0)),
-], ids=["the second review's strip", "the strip with a hole at its centre", "100 along x, 4 along y and 10 along z",
-        "4 along x and just under three times as thick along z", "a square bar standing on its end"])
+], ids=["the second review's strip", "100 along x, 4 along y and 10 along z", "4 along x and just under three times as thick along z",
+        "a square bar standing on its end"])
 def test_a_panel_along_the_axes_whose_side_along_z_is_not_its_smallest_and_no_side_clearly_thinnest_is_refused_with_its_sizes(drawn, build, sides):
     """The file does not show which side is the thickness. The second review's strip, 25 along x, 250 along y and 30 along z, was read 30
-    wide and 25 thick with no refusal (its largest faces are its sides), and with a hole at its centre it was refused; a block 100, 4 and 10
-    along x, y and z was then read 4 long, 100 wide and 10 thick. Each is refused with its sizes instead of read by a guess."""
+    wide and 25 thick with no refusal (its largest faces are its sides); a block 100, 4 and 10 along x, y and z was then read 4 long, 100
+    wide and 10 thick. Each is refused with its sizes instead of read by a guess."""
     assert refusal(drawn.write(build)) == not_shown(*sides)
+
+
+def hole_along(axis: int, box: tuple[float, float, float], diameter: float):
+    """A block `box` along x, y and z with a round hole of `diameter` through its centre along x (0), y (1) or z (2)."""
+    def build(occ):
+        solid = occ.addBox(0.0, 0.0, 0.0, *box)
+        start = [b / 2 for b in box]
+        start[axis], reach = -1.0, [0.0, 0.0, 0.0]
+        reach[axis] = box[axis] + 2.0
+        occ.cut([(3, solid)], [(3, occ.addCylinder(*start, *reach, diameter / 2))])
+
+    return build
+
+
+@pytest.mark.parametrize("build, read", [
+    (hole_along(2, (25.0, 250.0, 30.0), 6.0), (250.0, 25.0, 30.0, 6.0, AXES)),
+    (hole_along(2, (4.0, 100.0, 12.0), 1.0), (100.0, 4.0, 12.0, 1.0, AXES)),
+    (hole_along(2, (100.0, 10.0, 40.0), 2.0), (10.0, 100.0, 40.0, 2.0, AXES)),
+    (hole_along(1, (60.0, 25.0, 30.0), 6.0), (60.0, 30.0, 25.0, 6.0, LONGER)),
+    (hole_along(0, (2.5, 60.0, 100.0), 10.0), (100.0, 60.0, 2.5, 10.0, LONGER)),
+], ids=["the second review's strip with a hole at its centre", "a plate 4 wide and 12 thick with a 1 mm hole", "a plate 10 long and 40 thick with a 2 mm hole",
+        "its hole along y, its smallest side", "standing on its end, its hole along x"])
+def test_a_panel_along_the_axes_with_a_hole_takes_the_holes_axis_for_its_thickness_when_the_hole_runs_along_z_or_its_smallest_side(drawn, build, read):
+    """A hole runs from face to face, so its axis says which side is the thickness: along z, as a plate is drawn here, whatever the
+    proportions, and along x or y where that side is the smallest. The third review: the second and third were refused, "a round face
+    does not run straight through its thickness"; the fourth, "The file does not show which side of the panel is its thickness"."""
+    got = read_plate_step(drawn.write(build))
+    assert (got.length, got.width, got.thickness, got.hole_diameter, got.length_from) == pytest.approx(read, abs=SIZE_MM)
+
+
+def test_a_hole_along_a_side_that_is_neither_z_nor_the_smallest_does_not_run_through_the_thickness_and_is_refused_so(drawn):
+    """A strip 25 wide and 2.5 thick drilled across its width: z is its thickness, and the hole runs across it, not through it."""
+    said = refusal(drawn.write(hole_along(0, (25.0, 250.0, 2.5), 1.0)))
+    assert said == "The solid is not a flat panel of one thickness: a round face does not run straight through its thickness", said
+
+
+def test_a_turned_panel_thicker_than_it_is_wide_with_a_hole_is_refused_as_turned_and_not_as_a_hole_that_does_not_run_through(drawn):
+    """The third review: turned, the product's plate 4 wide and 12 thick with a 1 mm hole was refused as "a round face does not run
+    straight through its thickness"; its largest faces are its sides. The hole's axis gives the thickness, and the panel is turned and
+    not clearly thinner than it is wide."""
+    def build(occ):
+        hole_along(2, (4.0, 100.0, 12.0), 1.0)(occ)
+        turned(occ)
+
+    said = refusal(drawn.write(build))
+    assert said.startswith("The panel is turned in the file and is not clearly thinner than it is wide: its sides are 4 mm, 12 mm and 100 mm."), said
+
+
+@pytest.mark.parametrize("build, read", [
+    (lambda occ: occ.addBox(5.0, 6.0, 7.0, 0.1, 0.3, 1.0), (1.0, 0.3, 0.1)),
+    (lambda occ: occ.addBox(5.0, 6.0, 7.0, 2.2, 100.0, 6.6), (100.0, 6.6, 2.2)),
+    (lambda occ: (panel(occ, 1.0, 0.3, 0.1, ()), turned(occ)), (1.0, 0.3, 0.1)),
+], ids=["0.1 along x, a third of 0.3 along y", "2.2 along x, a third of 6.6 along z", "turned, 0.1 thick and 0.3 wide"])
+def test_a_side_exactly_a_third_of_another_is_at_most_a_third_of_it_whatever_the_floats_make_of_a_third(drawn, build, read):
+    """The third review: "no side is at most a third of each other side" was said of 0.1 beside 0.3, since a third of 0.3 in floats is
+    under 0.1. A third is compared within the size tolerance, as every other size is."""
+    got = read_plate_step(drawn.write(build))
+    assert (got.length, got.width, got.thickness, got.length_from) == pytest.approx((*read, LONGER), abs=SIZE_MM)
 
 
 def test_a_refused_panels_sizes_are_in_the_plates_own_units(drawn):
