@@ -432,3 +432,34 @@ test("the CAD-file answer takes only a file brought in, what is read or kept, an
   // a hole not at the centre is said to be refused
   assert.equal(cadAnswerKind("can I import a step file of a plate with a hole that is not centred"), "holes");
 });
+
+test("a file exported, saved or downloaded is brought in, a file read back or brought back in is brought in, and a file's row kept is no file kept (ADR-0147, fourth review)", () => {
+  const c = { form: { ...exampleForm("2026-12-01"), test: PLATE_TEST }, results: false, readOnly: false };
+  const read = "A flat rectangular panel's size is read under Geometry";
+  // the slice's core use: an engineer's own STEP file, which their CAD program exported or saved, brought in here. The fourth review: told
+  // that a model from that program "cannot be brought in yet", offered the CAD section, which does not read it, or told to save it with
+  // "Download model"; "exported" was read as asking for a file, "back in" and "read back" as no word of bringing one in
+  for (const text of ["can I import a step file exported from solidworks", "can I import a step file I exported from solidworks", "import a step file exported from catia",
+    "upload the step file exported from fusion 360", "can I upload a step file exported from creo", "upload a step file exported from creo",
+    "can I import a step file exported from my cad program", "I have a step file exported from my cad program, can I import it", "can I read a stp exported from inventor",
+    "can I import a step file saved from solidworks", "can I import a step file I saved in solidworks", "read back the downloaded step file", "load the downloaded step file back",
+    "can I read the downloaded step file back in", "read back the saved step file", "can I read the step file you exported back in", "can I import the exported step file back",
+    "read the exported step file back in", "import the exported step file", "upload the exported step file", "can I upload the step file I exported",
+    "re-import the exported step file", "import the step file I downloaded", "can I import the step file I saved", "can I bring the exported step back in",
+    "does the exported step file read back", "will the exported step file read back in", "load the exported step file",
+    // a row of the file kept is not the file kept (m2)
+    "keep the step file's width", "keep my step file's sizes"]) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+    assert.equal(cadAnswerKind(text), "read", text);
+    const said = aboutAnswer("step-in", text, c);
+    assert.equal(said.title, read, text);
+    assert.ok(!/not stored|cannot be brought in|Download model/.test([said.title, ...said.lines].join("\n")), text);
+  }
+  // a file asked for is still sent out, the file kept is still kept, and the plate's own file opened in a CAD program is still pointed to "Download model"
+  for (const text of ["export a step file", "can I export the step file", "download the step file", "save the plate as a step file"]) {
+    assert.equal(cadFileAsked(text), null, text);
+  }
+  for (const text of ["keep my step file", "is the step file kept after reading", "do you store the step file I uploaded"]) assert.equal(cadAnswerKind(text), "kept", text);
+  for (const text of ["open the step file you exported in solidworks", "how do I open the downloaded step file in solidworks"]) assert.equal(cadAnswerKind(text), "ours", text);
+  assert.deepEqual(routeMessage("does the downloaded step file keep the layup", onPlate()), { route: "model" }, "the file this page saved, asked of with no word of bringing it in");
+});

@@ -95,12 +95,21 @@ const CAD_BROUGHT = /\b(?:import\w*|inport\w*|upload\w*|bring\w*|read\w*|load\w*
 /** Whether the file is kept: storing, keeping, retaining or deleting that has the file for its object ("keep my step file", "do you store
  * the step file I uploaded", "is the step file deleted after reading", "where is my step file stored", "how long is my step file kept").
  * A row kept is not the file kept: "import the step file but keep the width" brings a file in, and keeps a row (the third review). */
-const FILE_NAMED = String.raw`(?:(?:ste?p|stp|cad)\s+(?:files?|fiel|flie|models?|parts?|geometry|drawings?)|[\w-]+\.(?:step|stp))\b`;
+// "the step file's width" names the file's row, not the file: keeping it is no question of storage (the fourth review)
+const FILE_NAMED = String.raw`(?:(?:ste?p|stp|cad)\s+(?:files?|fiel|flie|models?|parts?|geometry|drawings?)|[\w-]+\.(?:step|stp))\b(?!['’]s\b)`;
 const CAD_KEPT = new RegExp(String.raw`\b(?:stor(?:e|es|ing)|keep(?:s|ing)?|retain(?:s|ing)?|delet(?:e|es|ing)|remov(?:e|es|ing)|eras(?:e|es|ing))\s+`
   + String.raw`(?:(?:an?\s+)?cop(?:y|ies)\s+of\s+)?(?:(?:my|the|a|an|our|this|that|your|any|these|those)\s+)?(?:(?:uploaded|own)\s+)?${FILE_NAMED}`
   + String.raw`|${FILE_NAMED}\s+(?:(?:i|we)\s+(?:uploaded|sent|read\s+in|imported)\s+)?(?:(?:is|are|was|were|be|being|been|gets?|got|getting)\s+)?`
   + String.raw`(?:stored|kept|retained|deleted|removed|erased)\b`, "i");
 const CAD_SENT_OUT = /\b(?:downloads?|donwload|dowload|downlod|export\w*|save|write|send)\b/i;
+/** "exported", "saved" or "downloaded" said of a file is no sending it out: "a step file exported from solidworks", "the step file I
+ * exported", "the exported step file", "a stp saved from creo" (the fourth review); the words are taken out before `CAD_SENT_OUT` reads. */
+const FILE_DESCRIBED = new RegExp(String.raw`\b(?:downloaded|exported|saved)(?=\s+(?:(?:cad|ste?p|stp)\s+)?(?:files?|fiel|flie|models?|parts?)\b|\s+(?:ste?p|stp)\b)`
+  + String.raw`|(?<=\b(?:files?|fiel|flie|models?|parts?|ste?p|stp)\s+(?:(?:that|which)\s+)?(?:(?:i|we|you|it|they)\s+(?:have\s+|had\s+|just\s+)?)?)(?:downloaded|exported|saved)\b`, "gi");
+/** A file brought back in: "read back", "back in", "load the downloaded step file back" (the fourth review). */
+const BACK_IN = /\bback\s+in(?:to)?\b|\bread\s+back\b|\b(?:import\w*|inport\w*|upload\w*|bring\w*|read\w*|load\w*)\b.*\bback\b/i;
+/** A row of the file ("keep the step file's width", "use my step file's sizes"): a size read from it, under Geometry. */
+const FILE_ROW = /\b(?:ste?p|stp|cad)\s+(?:files?|models?|parts?)['’]s\s+(?:width|length|holes?|sizes?|thickness|dimensions?)\b/i;
 /** A STEP file named. "step" alone is an analysis step's word here ("load step", "read the step time", "import the step from my abaqus
  * file", "load a step part with 10 kN"), so it names a file only with a file's word: "step file", a name ending in .step or .stp, or
  * "step" or "stp" as the message's last word after import or upload ("can I import a STEP?", "upload my stp"), where nothing of an
@@ -108,6 +117,8 @@ const CAD_SENT_OUT = /\b(?:downloads?|donwload|dowload|downlod|export\w*|save|wr
  * with a step in it (ADR-0147). "load step file" is not one either: a solver writes a file of one load step under that name (the
  * second review), so "step file" straight after "load" is that file, and after "load-" too (the third review). */
 const STEP_WORDS = new RegExp(String.raw`(?<!\bload(?:\s+|-))\bste?p\s+(?:files?|fiel|flie)\b|\.(?:step|stp)\b`
+  // a step downloaded, exported or saved is a file, never an analysis step ("bring the exported step back in", "a stp exported from inventor")
+  + String.raw`|\b(?:downloaded|exported|saved)\s+(?:ste?p|stp)\b|\b(?:ste?p|stp)\s+(?:(?:that|which)\s+)?(?:(?:i|we|you)\s+)?(?:downloaded|exported|saved)\b`
   + String.raw`|\b(?:import\w*|inport\w*|upload\w*)\s+(?:an?\s+|my\s+|our\s+)?(?:step|stp)\s*[?.!]*\s*$`, "i");
 /** CAD named as a file, or as where a size is taken from ("from my cad"). "my cad program" alone names a program, not a file ("can I use
  * my cad program", "read the results in my cad program"): it is read as before the file was read (the second review). */
@@ -156,13 +167,14 @@ const OWN_FILE = /\b(?:downloaded|exported|saved)\s+(?:(?:cad|ste?p|stp)\s+)?(?:
  * program. A finite element program's words are none of these. */
 export function cadFileAsked(text: string): { step: boolean; kept: boolean; ours?: true } | null {
   if (FE_WORDS.test(text)) return null;
-  if (OURS.test(text)) return { step: true, kept: false, ours: true };
-  if (PROGRAM_OPENS.test(text) || CAD_SECTION.test(text) || (OWN_FILE.test(text) && !CAD_TAKEN_IN.test(text))) return null;
+  const back = BACK_IN.test(text); // a file brought back in, even this page's own: never one opened in a CAD program
+  if (OURS.test(text) && !back) return { step: true, kept: false, ours: true };
+  if (PROGRAM_OPENS.test(text) || CAD_SECTION.test(text) || (OWN_FILE.test(text) && !CAD_TAKEN_IN.test(text) && !back && !/\bload\w*\b/i.test(text))) return null;
   const step = STEP_WORDS.test(text) || CAD_WORDS.test(text);
   if (step && CAD_KEPT.test(text)) return { step, kept: true };
   // what the file keeps, not whether it is kept: "does the cad file keep the layup" is asked of what is read
   if (step && /\bkeeps?\b/i.test(text) && (CAD_LAYUP.test(text) || CAD_MATERIAL.test(text) || CAD_SETUP.test(text))) return { step, kept: false };
-  if (!CAD_BROUGHT.test(text) || CAD_SENT_OUT.test(text)) return null;
+  if (!(CAD_BROUGHT.test(text) || FILE_ROW.test(text)) || CAD_SENT_OUT.test(text.replace(FILE_DESCRIBED, ""))) return null;
   const other = CAD_FORMAT_FILE.test(text) || (CAD_PROGRAM.test(text) && (FILE_WORD.test(text) || FROM_PROGRAM.test(text)));
   return step || other ? { step, kept: false } : null;
 }
