@@ -25,7 +25,7 @@ from anisotropy_api import access
 from anisotropy_api import live as live_module
 from anisotropy_api import setup_tools as tools
 from anisotropy_api.coupon_jobs import FEA, STUDIO
-from anisotropy_api.live import STEP_AT_ONCE, STEP_ENVIRONMENT, STEP_OF_YOURS, LiveSolver, step_environment
+from anisotropy_api.live import STEP_AT_ONCE, STEP_ENVIRONMENT, STEP_OF_YOURS, STEP_OWN_LIMIT_OVER_S, LiveSolver, step_environment
 from anisotropy_api.main import IMPORTED_SHAPES, SHAPE_BUILDER_ABSENT, STEP_NOT_READ, app
 from anisotropy_api.schemas import FORM_LIMIT_BYTES, STEP_BODY_LIMIT, STEP_LIMIT_BYTES
 from anisotropy_api.settings import DATABASE_VARIABLE, LIVE_WORKERS_VARIABLE, RECORDING_VARIABLE, UNPOOLED_DATABASE_VARIABLE, AccessSettings
@@ -43,13 +43,14 @@ parser.add_argument("--root")
 parser.add_argument("--every-test", action="store_true")
 commands = parser.add_subparsers(dest="command", required=True)
 p = commands.add_parser("step"); p.add_argument("file"); p.add_argument("--values", required=True); p.add_argument("--out", required=True)
+p.add_argument("--limit-s")
 args = parser.parse_args()
 words = pathlib.Path(args.file).read_text(encoding="utf-8").split()
 values = json.loads(pathlib.Path(args.values).read_text(encoding="utf-8"))
 out = pathlib.Path(args.out)
 out.mkdir(parents=True)
 seen = {"every": args.every_test, "root": args.root, "file": pathlib.Path(args.file).name, "folder": str(pathlib.Path(args.file).parent), "values": values,
-        "environment": dict(os.environ)}
+        "environment": dict(os.environ), "limit": args.limit_s}
 say = lambda answer: (out / "step.json").write_text(json.dumps(answer), encoding="utf-8")
 if words[0] == "WAITS":  # WAITS <a file to leave this process's id in> <a file to wait for>, then the panel below
     pathlib.Path(words[1]).write_text(str(os.getpid()), encoding="utf-8")
@@ -280,6 +281,50 @@ def test_a_read_that_outlasts_the_time_allowed_is_stopped_whole_and_answered_as_
         time.sleep(0.1)
     assert not alive(pid), "the reader is stopped with the request, not left running"
     assert nothing_left(tmp_path)
+
+
+def test_the_reader_is_given_a_limit_of_its_own_a_little_past_the_time_allowed_here(tool, monkeypatch):
+    """The second review: a reader whose API process died had no limit of its own. It is told to end itself five seconds after the
+    time allowed here (studio_tool.py's `hold_to`), so this process stops it first while it lives."""
+    seen = {}
+    read_step = LiveSolver.read_step
+
+    def spy(self, *args, **kwargs):
+        found = read_step(self, *args, **kwargs)
+        seen.update(found.head.get("seen", {}))
+        return found
+
+    monkeypatch.setattr(LiveSolver, "read_step", spy)
+    assert client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 6.35")).status_code == 200
+    assert STEP_OWN_LIMIT_OVER_S == 5.0 and tool.timeout_s == 20.0
+    assert seen["limit"] == "25"
+
+
+def test_a_folder_a_process_that_died_mid_read_left_is_removed_at_the_start_and_before_each_read(tmp_path, monkeypatch):
+    """The second review: an API process that died mid-read left the file's folder on disk, with the file in it. A folder of a STEP read
+    untouched for twice the reader's own limit is no read's any longer: it goes when the API starts and before each read. A folder of a
+    read under way, and anything that is not a STEP read's, stays."""
+    live = tmp_path / "live"
+    old = time.time() - 3600
+
+    def left(name: str, when: float | None = None) -> Path:
+        folder = live / name
+        folder.mkdir(parents=True)
+        (folder / "shape.step").write_text("ISO-10303-21;", encoding="utf-8")
+        if when is not None:
+            os.utime(folder, (when, when))
+        return folder
+
+    dead, under_way, other = left("step-dead", old), left("step-under-way"), left("job-old", old)
+    started = solver(tmp_path)  # the API's start
+    assert not dead.exists() and under_way.exists() and other.exists()
+    later = left("step-later", time.time() - 2 * (started.timeout_s + STEP_OWN_LIMIT_OVER_S) - 5)
+    monkeypatch.setattr(app.state, "live", started, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    assert client.post(IMPORTED_SHAPES, json=sent("PANEL 300 150 2.5 6.35")).status_code == 200
+    assert not later.exists() and under_way.exists() and other.exists()
+    assert sorted(p.name for p in live.iterdir()) == ["job-old", "step-under-way"], "the read's own folder went with its answer"
+    started.close()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="a signal ends a process on POSIX")

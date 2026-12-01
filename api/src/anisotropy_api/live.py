@@ -12,7 +12,9 @@ the rows (`read_model`): nothing of it is kept once the answer is read.
 
 A flat panel brought in as a STEP file for a plate's sizes (ADR-0147) is never read by a warm worker (`read_step`): the file is from
 outside, so a process of its own reads it, at most `STEP_AT_ONCE` at one time and one for each signed-in person (`one_read_of`), started
-with none of the service's keys (`step_environment`), and is stopped whole when it outlasts the time allowed.
+with none of the service's keys (`step_environment`), and is stopped whole when it outlasts the time allowed. The reader ends itself a
+little later (`STEP_OWN_LIMIT_OVER_S`) if nothing here is left to stop it. Each limit holds for this process: the API's processes do not
+share them.
 
 A model asked for as a file for Abaqus or Ansys (ADR-0129) is written by the same workers from the rows (`model_file`): the setup check
 and the program's writer, no solve. Its shape as a STEP file for a CAD program (ADR-0146) is asked for and answered the same way.
@@ -44,6 +46,9 @@ LIVE_WAIT_S = 20.0  # how long a request waits for a free worker, which covers a
 STEP_AT_ONCE = 2  # the STEP files read at one time, each by a process of its own (ADR-0147)
 STEP_WAIT_S = 5.0  # how long a STEP file waits for one of them: a read takes about a second, and a waiting request holds a thread of the server
 STEP_OF_YOURS = "A file of yours is being read already. Wait for its answer, then read the next file."
+# The reader's own limit, past the time allowed here (ADR-0147 amendment 1): it ends itself then (studio_tool.py's `hold_to`), so a
+# reader whose API process died mid-read is not left running with someone else's file. This process stops it first while it lives.
+STEP_OWN_LIMIT_OVER_S = 5.0
 # The names a STEP file's reader is started with, when the API process has them (ADR-0147). The file is someone else's and the kernel
 # that reads it is large, so its process is given what uv and Python need to find the fea environment and to write their temporary
 # files, and none of the service's keys: no database address, no model key, no store key, no proxy. A name is added here only when
@@ -176,6 +181,7 @@ class LiveSolver:
         self.steps = threading.BoundedSemaphore(STEP_AT_ONCE)
         self.reading: set[str] = set()  # the signed-in people who have a STEP file being read
         self.reading_lock = threading.Lock()
+        self._sweep_steps()  # a STEP file left by a process that died mid-read goes with this one's start
 
     def _start_one(self) -> None:
         """A new worker, warmed in a thread of its own; it joins the idle queue once it has said it is ready."""
@@ -303,10 +309,25 @@ class LiveSolver:
             with self.reading_lock:
                 self.reading.discard(person)
 
+    def _sweep_steps(self) -> None:
+        """The folders of STEP files whose read ended with nobody to remove them (ADR-0147 amendment 1): an API process that died
+        mid-read left its folder, with the file in it. Each reader ends itself `STEP_OWN_LIMIT_OVER_S` after the time allowed, so a folder
+        untouched for twice that is no read's any longer, whichever process of this machine made it: it is removed when the API starts
+        and before each read. One whose API never starts again stays until the machine's own clearing of its temporary folder."""
+        gone = time.time() - 2 * (self.timeout_s + STEP_OWN_LIMIT_OVER_S)
+        for folder in self.folder.glob("step-*"):
+            try:
+                if folder.is_dir() and not folder.is_symlink() and folder.stat().st_mtime < gone:
+                    shutil.rmtree(folder, ignore_errors=True)
+            except OSError:  # removed by another process meanwhile, or not ours to read
+                continue
+
     def read_step(self, content: bytes, values: bytes, root: Path | None = None) -> StepRead:
         """A flat panel read from a STEP file into a plate's sizes (ADR-0147). The file is someone else's: it is written under a name of
         ours to a folder of its own, read by a fresh `studio_tool.py step` in its own process group, never by a warm worker, and the
-        folder removed whatever happens, so the file is on this machine only while it is answered. The process is started with
+        folder removed whatever happens here, so the file is on this machine only while it is answered; a folder this process could not
+        remove, because it died mid-read, goes at the next start or read (`_sweep_steps`). The reader is told to end itself
+        `STEP_OWN_LIMIT_OVER_S` after the time allowed, so it outlives no API process by long. The process is started with
         `step_environment()`, not this process's own environment, so it holds none of the service's keys. A read that outlasts the time
         allowed is stopped whole and answered `refused` with `stopped: "time"`; a reader a signal ended (the kernel fell over on the
         file, or the machine stopped it), `refused` with `stopped: "ended"`. `values` are the plate's, as for a check; `root` as for
@@ -321,12 +342,14 @@ class LiveSolver:
         started = time.perf_counter()
         folder = None
         try:
+            self._sweep_steps()
             self.folder.mkdir(parents=True, exist_ok=True)
             folder = Path(tempfile.mkdtemp(prefix="step-", dir=self.folder))
             source, rows, out = folder / "shape.step", folder / "values.json", folder / "out"
             source.write_bytes(content)
             rows.write_bytes(values)
-            arguments = [*([] if root is None else ["--root", str(root.resolve())]), "--every-test", "step", str(source), "--values", str(rows), "--out", str(out)]
+            arguments = [*([] if root is None else ["--root", str(root.resolve())]), "--every-test", "step", str(source), "--values", str(rows), "--out", str(out),
+                         "--limit-s", f"{self.timeout_s + STEP_OWN_LIMIT_OVER_S:g}"]
             try:
                 done = run_tool([*self.command, *arguments], cwd=FEA, env=step_environment(), timeout_s=self.timeout_s)
             except subprocess.TimeoutExpired:

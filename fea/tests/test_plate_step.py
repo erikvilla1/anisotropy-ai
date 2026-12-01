@@ -1067,6 +1067,50 @@ def test_the_tool_states_a_panel_drawn_in_inches_in_the_plates_own_units(drawn, 
     assert answer["found_mm"] == {"length": 304.8, "width": 127.0, "thickness": 3.175, "hole_diameter": 6.35}
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo") or not hasattr(__import__("signal"), "SIGALRM"), reason="a named pipe and an alarm are POSIX's")
+@needs_gmsh
+def test_the_reader_ends_itself_at_its_own_limit_when_nothing_else_stops_it(tmp_path):
+    """The second review: the API stops a read that outlasts its time, but a reader whose API died had no limit of its own and kept the
+    file. Here the file is a named pipe nobody writes to, so reading it never ends: with `--limit-s` the reader ends itself."""
+    import signal
+
+    folder = tmp_path / "run"
+    folder.mkdir()
+    step = folder / "shape.step"
+    os.mkfifo(step)
+    values = folder / "values.json"
+    values.write_text(json.dumps(LAMINATE_ROWS), encoding="utf-8")
+    started = time.perf_counter()
+    done = subprocess.run([sys.executable, str(STUDIO), "--root", str(folder / "root"), "--every-test", "step", str(step), "--values", str(values),
+                           "--out", str(folder / "out"), "--limit-s", "2"], capture_output=True, text=True, encoding="utf-8", timeout=90)
+    assert done.returncode == -signal.SIGALRM, (done.returncode, done.stderr[-500:])
+    assert time.perf_counter() - started < 60
+    assert not (folder / "out" / "step.json").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the limits are the system's, on POSIX")
+def test_the_readers_own_limit_is_its_time_and_its_processor_time_and_it_writes_no_core_file(tmp_path):
+    """`hold_to` as the reader sets it: an alarm after the seconds given, the same seconds of processor time and five more before the
+    system kills it outright, and no core file of it; nothing at all without a limit."""
+    import signal
+
+    script = (f"import importlib.util, resource, sys, time\n"
+              f"spec = importlib.util.spec_from_file_location('studio_tool', {str(STUDIO)!r})\n"
+              f"tool = importlib.util.module_from_spec(spec); spec.loader.exec_module(tool)\n"
+              f"before = resource.getrlimit(resource.RLIMIT_CPU)\n"
+              f"tool.hold_to(None); tool.hold_to(0)\n"
+              f"assert resource.getrlimit(resource.RLIMIT_CPU) == before, 'no limit, nothing set'\n"
+              f"tool.hold_to(2.5)\n"
+              f"print(resource.getrlimit(resource.RLIMIT_CPU), resource.getrlimit(resource.RLIMIT_CORE), flush=True)\n"
+              f"time.sleep(60)\n")
+    started = time.perf_counter()
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, encoding="utf-8", timeout=90, cwd=tmp_path)
+    assert done.returncode == -signal.SIGALRM, (done.returncode, done.stderr[-500:])
+    assert time.perf_counter() - started < 60
+    assert done.stdout.split("\n")[0] == "(3, 8) (0, 0)", done.stdout
+    assert not list(tmp_path.iterdir()), "no core file"
+
+
 def test_the_tool_reads_a_panel_before_the_plate_has_a_size_a_support_or_a_load(drawn, tmp_path):
     """A plate just started states its material and layup and nothing else: the file is what gives it its size."""
     step = drawn.write(lambda occ: panel(occ, holes=((30.0, 50.0, 10.0),)))

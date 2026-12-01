@@ -39,7 +39,8 @@ step.json: the state `read` with the sizes found, each as the row would hold it 
 the file's, and the rows it would set; `refused` with what the file holds instead, or with the reason the plate's own check gives for
 those sizes; `blocked` when the values are not a plate's; `unavailable` without Gmsh. Nothing is changed and nothing is kept: the page
 applies the rows. It is asked for as a process of its own and never of `serve`, so a file that stops or stalls the geometry kernel
-takes nothing else with it. Nothing here computes a result: the modules named do.
+takes nothing else with it, and with `--limit-s` it ends itself after that time whatever becomes of its caller (`hold_to`). Nothing here
+computes a result: the modules named do.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ import hashlib
 import json
 import math
 import re
+import signal
 import sys
 import tempfile
 from collections.abc import Callable
@@ -351,6 +353,32 @@ def shape_file(spec, out: Path, stem: str) -> str:
     return "written"
 
 
+STEP_LIMIT_OVER_S = 5  # the reader's processor time past its own limit before the system kills it outright
+
+
+def hold_to(limit_s: float | None) -> None:
+    """The STEP reader's own limit (ADR-0147 amendment 1): the API stops a read that outlasts its time, but a reader whose API has died
+    has nobody to stop it, and the file it holds is someone else's. With `limit_s` this process ends itself once that many seconds have
+    passed (an alarm, whose default ends it), and the system ends it once it has used that much processor time (`STEP_LIMIT_OVER_S` later
+    it is killed outright), with no core file written of it. The API passes a little more than its own time allowed, so the API is the
+    one that stops a read while it lives. Where the system has neither (Windows), nothing is set and the API's own limit is all there is."""
+    if not limit_s:
+        return
+    seconds = max(1, math.ceil(limit_s))
+    if hasattr(signal, "alarm"):
+        signal.alarm(seconds)
+    try:
+        import resource
+    except ImportError:
+        return
+    for name, soft in (("RLIMIT_CPU", seconds), ("RLIMIT_CORE", 0)):  # a limit the system set lower already stays as it is
+        kind = getattr(resource, name)
+        now, hard = resource.getrlimit(kind)
+        wanted = soft + STEP_LIMIT_OVER_S if name == "RLIMIT_CPU" else 0
+        top = wanted if hard == resource.RLIM_INFINITY else min(hard, wanted)
+        resource.setrlimit(kind, (min(soft, top) if now == resource.RLIM_INFINITY else min(soft, top, now), top))
+
+
 def step_read(step_path: Path, values_path: Path, out: Path, root: Path) -> str:
     """A flat panel read from a STEP file into the size rows of a plate (ADR-0147): step.json, always. `values_path` holds the plate's
     rows as the workspace sends them for a check; their unit system is the one every size here is stated in. Returns `read` (the sizes
@@ -513,6 +541,8 @@ def main() -> None:
     p.add_argument("file", type=Path)
     p.add_argument("--values", type=Path, required=True, help="the plate's rows as the workspace sends them for a check")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time, whatever else "
+                   "becomes of the process that started it (the API passes a little more than its own time allowed)")
     args = parser.parse_args()
     with enabled.every_test(args.every_test):
         answer_command(args)
@@ -535,6 +565,7 @@ def answer_command(args: argparse.Namespace) -> None:
         elif args.command == "model":
             model_file(args.values, args.program, args.out, args.root)
         elif args.command == "step":
+            hold_to(args.limit_s)
             step_read(args.file, args.values, args.out, args.root)
         elif args.command == "tow":
             answer = tow_answer(args.values)
