@@ -9,8 +9,8 @@ two halves come from CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET and go with
 does not admit, Access answers with its sign-in and the check says so.
 
 In front of Access a redirect rule may send every request that carries no Access cookie to the public early-access page (ADR-0145),
-whatever its headers: the check then reads that page as a visitor, takes Access's cookie from a call under /api/, which the rule
-leaves alone, and reads the home page with it, as a signed-in browser does (ADR-0114 amendment 5).
+whatever its headers: the check then reads that page as a visitor, takes Access's cookie from its calls under /api/, which the rule
+leaves alone, and reads the home page with it once the API answers, as a signed-in browser does (ADR-0114 amendment 5).
 
 The values are the public IM7/8552 coupon's form rows, as the studio sends them (tests/fixtures/studio/values.json; never a team
 coupon, ADR-0042). The job is started with the actor `test` and no PDF; it keeps its coupon under the service token's owner (none) and
@@ -134,26 +134,21 @@ def main() -> int:
     status, body, answer = call(site + "/")
     if signed_out(status, answer):
         return fail(f"{site} {NOT_ADMITTED}")
-    if sent_to_early_access(site, status, answer):
-        # The redirect rule of ADR-0145 runs before Access and reads the cookie only, so the token's two headers do not pass it.
+    behind = sent_to_early_access(site, status, answer)
+    if behind:
+        # The redirect rule of ADR-0145 runs before Access and reads the cookie only, so the token's two headers do not pass it. The
+        # home page is read after step 2, with the cookie Access answers the token with on a path the rule leaves alone.
         status, body, _ = call(site + EARLY_ACCESS)
         if status != 200 or b"<html" not in body[:2000].lower():
             return fail(f"GET {site}{EARLY_ACCESS} answered {status}, not the early-access page a visitor without a session is sent to")
         step("A visitor without a session is sent to the early-access page, and it answers.")
-        status, _, answer = call(api + "/version", timeout=30.0)  # whatever the API answers, Access answers the token with its cookie
-        if signed_out(status, answer):
+        status, _, answer = call(api + "/version", timeout=30.0)
+        if signed_out(status, answer):  # said at once, not after step 2's wait
             return fail(f"{site} {NOT_ADMITTED}")
-        if not has_session():
-            return fail(f"{site}/ sends a request without Access's {SESSION} cookie to {EARLY_ACCESS} (the redirect rule of ADR-0145), and "
-                        f"Access gave the service token no such cookie on GET /api/version (it answered {status}), so the pages behind the "
-                        "sign-in were not read. This is not by itself an outage: the site may be answering people who are signed in")
-        status, body, answer = call(site + "/")
-        if sent_to_early_access(site, status, answer):
-            return fail(f"{site}/ still sends the check to {EARLY_ACCESS} with Access's {SESSION} cookie: the redirect rule does not read "
-                        "it as docs/walkthroughs/early-access.md says")
-    if status != 200 or b"<html" not in body[:2000].lower():
+    elif status != 200 or b"<html" not in body[:2000].lower():
         return fail(f"GET {site}/ answered {status}, not the home page")
-    step(f"The home page answers ({len(body)} bytes).")
+    else:
+        step(f"The home page answers ({len(body)} bytes).")
 
     # 2. the API's container, started on the deployed code: a deploy restarts it at the first request (ADR-0056 amendment 10)
     def version():
@@ -170,6 +165,22 @@ def main() -> int:
     if not ok:
         return fail(f"after {args.wait:.0f} s the API still does not answer with {args.commit}: {seen}")
     step(f"The API answers after {time.monotonic() - t0:.0f} s; {seen}.")
+
+    if behind:  # 1, read now: right after a rollout the API can answer 503 for minutes, and Access may give its cookie only once it answers
+        if not has_session():
+            return fail(f"{site}/ sends a request without Access's {SESSION} cookie to {EARLY_ACCESS} (the redirect rule of ADR-0145), and "
+                        f"Access gave the service token no such cookie on GET /api/version, so the pages behind the sign-in were not read. "
+                        "This is not by itself an outage: the API answered with the deployed commit, and the site may be answering people "
+                        "who are signed in. Likely causes, neither verified: Access is set to give service tokens no cookie (Zero Trust > "
+                        "Access controls > Access settings), or the rule should also let through a request that carries the "
+                        "CF-Access-Client-Id header (docs/walkthroughs/early-access.md)")
+        status, body, answer = call(site + "/")
+        if sent_to_early_access(site, status, answer):
+            return fail(f"{site}/ still sends the check to {EARLY_ACCESS} with Access's {SESSION} cookie: the redirect rule does not read "
+                        "it as docs/walkthroughs/early-access.md says")
+        if status != 200 or b"<html" not in body[:2000].lower():
+            return fail(f"GET {site}/ answered {status} with Access's {SESSION} cookie, not the home page")
+        step(f"The home page answers with Access's cookie ({len(body)} bytes).")
 
     # 2b. the model the chat reads with, if any, is one the Assistant check has been run with (ADR-0121 amendment 8)
     status, body, _ = call(api + "/v1/workspace/assistant", timeout=30.0)

@@ -24,7 +24,7 @@ import { fixedChecks } from "./grade";
 import { NumberPool, untraced } from "./numbers";
 import { setUp, stillOn } from "./pages";
 import { moves, NOT_OFFERED, plan, type Mode, type Planned } from "./plan";
-import { sameCommit, type PageResult, type QuestionResult } from "./record";
+import { nothingSetUp, sameCommit, type PageResult, type QuestionResult } from "./record";
 import { MODEL_PATHS, NO_APPROVAL, NO_PROJECTS, PLAN_PATHS, planOutcome, PROJECT_PATHS, refusal } from "./routes";
 import { runSecrets, scrub, scrubbed } from "./scrub";
 import { accessSession, tokenHeaders } from "./session";
@@ -360,6 +360,11 @@ async function main(): Promise<number> {
     siteSpent: budget.site, stopped, void: voided };
   writeFileSync(join(a.work, "asked.json"), JSON.stringify(scrubbed({ run, pages, questions: results }, secrets), null, 1));
   console.log(`Asked ${results.filter((r) => r.asked).length}; the site's model cost $${budget.site.toFixed(3)}.`);
+  const nothing = voided ? null : nothingSetUp(pages, results);
+  if (nothing) { // the run checked nothing: it ends in failure, with what it read kept for whoever looks
+    console.log(`::error::no page could be set up: ${nothing}`);
+    return 1;
+  }
   return 0;
 }
 

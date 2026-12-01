@@ -62,6 +62,21 @@ test("signed in with the token first, the context keeps Access's cookie and its 
   expect(asked).toContain("/workspace/fea +cookie");
 });
 
+test("a page asked for through the robot's own handlers carries the cookie: the token added to a request sent on, and to one fetched", async ({ context }) => {
+  // `context()` in run.ts adds the token to every request of the site and sends it on, and fetches a job's file itself.
+  await context.route((url) => url.origin === origin && url.pathname !== "/fetched", (route) => route.continue({ headers: { ...route.request().headers(), ...TOKEN } }));
+  await context.route((url) => url.origin === origin && url.pathname === "/fetched", async (route) =>
+    route.fulfill({ response: await route.fetch({ headers: { ...route.request().headers(), ...TOKEN }, maxRedirects: 0 }) }));
+  expect(await accessSession(context, origin, TOKEN)).toBe(true);
+  const page = await context.newPage();
+  for (const path of ["/workspace/wing", "/fetched"]) {
+    await page.goto(origin + path);
+    await expect(page).toHaveURL(origin + path);
+    await expect(page.getByRole("heading")).toHaveText("Workspace");
+    expect(asked).toContain(`${path} +cookie`);
+  }
+});
+
 test("no token asks nothing, and an Access that gives no cookie is said so", async ({ context }) => {
   expect(await accessSession(context, origin, tokenHeaders(undefined, " "))).toBe(false);
   expect(asked).toEqual([]);

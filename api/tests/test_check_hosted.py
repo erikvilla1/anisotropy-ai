@@ -28,8 +28,9 @@ PUBLIC = b"<!DOCTYPE html><html><body>early access</body></html>"
 class Site:
     """What the stand-in does, and what it was asked."""
 
-    def __init__(self, rule=False, cookie=True, public=200, refusals=()):
+    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0):
         self.rule, self.cookie, self.public, self.refusals = rule, cookie, public, list(refusals)
+        self.cold = cold  # how many calls of the API are answered 503 with no cookie first: its container right after a rollout
         self.asked: list[tuple[str, str, bool]] = []  # method, path, whether Access's cookie came with it
         self.jobs = 0
 
@@ -62,6 +63,9 @@ def _handler(site: Site):
                 return self._answer(302, extra=[("Location", f"http://{self.headers['Host']}/early-access")])
             if not token and not session:
                 return self._answer(302, extra=[("Location", "https://team.cloudflareaccess.com/cdn-cgi/access/login/site")])
+            if api and site.cold > 0:
+                site.cold -= 1
+                return self._json(503, {"detail": "There is no Container instance available at this time"})
             given = [("Set-Cookie", "CF_Authorization=a.b.c; Path=/; HttpOnly")] if site.cookie and token and not session else []
             if self.path == "/":
                 return self._answer(200, HOME, extra=given)
@@ -131,7 +135,15 @@ def test_behind_the_early_access_redirect_the_check_takes_access_s_cookie_and_re
     assert ("GET", "/early-access", False) in site.asked, "the page a visitor is sent to is read"
     assert ("GET", "/", True) in site.asked, "the home page is read with Access's cookie"
     assert "A visitor without a session is sent to the early-access page, and it answers" in out
-    assert "The home page answers" in out and "One public coupon job ran through the queue" in out
+    assert "The home page answers with Access's cookie" in out and "One public coupon job ran through the queue" in out
+    assert site.jobs == 1
+
+
+def test_an_api_that_answers_503_after_a_rollout_is_waited_for_before_the_cookie_is_asked_of_access(run):
+    code, out, site = run(Site(rule=True, cold=3))
+    assert code == 0, out
+    assert "waiting for the API on the deployed commit: 503" in out
+    assert ("GET", "/", True) in site.asked and "The home page answers with Access's cookie" in out
     assert site.jobs == 1
 
 
@@ -139,6 +151,8 @@ def test_no_cookie_from_access_fails_in_words_that_name_the_redirect_and_not_an_
     code, out, site = run(Site(rule=True, cookie=False))
     assert code == 1
     assert "::error::" in out and "early-access" in out and "CF_Authorization" in out and "ADR-0145" in out
+    assert "not by itself an outage" in out and "Access settings" in out and "CF-Access-Client-Id" in out
+    assert "the API runs" in out, "the API was still checked first"
     assert site.jobs == 0
 
 
