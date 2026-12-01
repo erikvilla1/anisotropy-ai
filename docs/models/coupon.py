@@ -1390,8 +1390,9 @@ def title_page(card: dict[str, str], record: dict, rows, summary: dict, c, units
     reaction = (reaction_row(rows) or (None, 1.0))[0]
     labels = documents.UNIT_LABEL[units]
     verdict = []
-    if "reaction" in summary or "fpf" in summary:
-        # the answer leads whether or not a grip's reaction is known: a plate held by its supports has none to name (fourth review, M1)
+    if "reaction" in summary or ("fpf" in summary and summary.get("plate_without_grips")):
+        # a plate held by its supports has no grip whose reaction it could name, and its answer leads all the same (fourth review, M1); a
+        # coupon's cover is main's word for word, with no verdict where its summary has no reaction (three-point bending)
         text = r"\textbf{Our engine.}"
         if "reaction" in summary:
             sense = "tension" if summary["reaction"] > 0 else "compression"

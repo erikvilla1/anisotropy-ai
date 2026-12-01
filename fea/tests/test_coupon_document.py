@@ -712,3 +712,44 @@ def test_a_plates_hand_calculation_and_model_chapters_name_no_grip_and_say_why_n
     physics = coupon.finite_element_physics(spec, deck, solve_deck(deck), "mm-MPa")
     assert "between the grips" in physics and "gauge section" in physics and "divides the plate" not in physics and "over the whole plate" not in physics
 
+
+# Main's (02d9eab) "Our engine" verdict on the cover of each public coupon check, as its title page wrote it from the Results chapter's
+# summary of the check's own spec, the words after it ("Verified against CalculiX") left out: a coupon's cover is main's word for word, and
+# three-point bending, whose summary names no reaction, has no such verdict (the fourth review's open point 1). Copied from main's output,
+# never edited by hand.
+MAINS_COVERS = {
+    "d3039-im7-8552": ("d3039-im7-8552/d3039-im7-8552.toml",
+        "\\textbf{Our engine.} The coupon carries 16211.2 N in tension; over the gauge section the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Hill, at 1.03 of the applied loading, 13 mm from the nearer tab line. By maximum stress it fails at 1.06, 11 mm from the nearer tab line. Beside the answer, not as it: at the clamped edge of a gripped tab ply 4 (90°) reaches Tsai-Hill earlier, at 0.897, where the stress grows as the mesh is refined. No other solver has checked first-ply failure. \\textbf{Test method.} Checked against ASTM D3039/D3039M-17 (Section~\\ref{sec:test-method}): the stress on the gross area is 443 MPa, the chord modulus 60.8 GPa."),
+    "unnotched-im7-8552-coupling": ("unnotched-im7-8552/unnotched-im7-8552-coupling.toml",
+        "\\textbf{Our engine.} The coupon carries 16211.7 N in tension; over the gauge section the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Wu, at 0.981 of the applied loading, 15 mm from the nearer tab line, so the loading of this model is past first-ply failure. By Tsai-Hill it fails at 1.03, 13 mm from the nearer tab line. By maximum stress it fails at 1.06, 11 mm from the nearer tab line. Beside the answer, not as it: at the clamped edge of a gripped tab ply 4 (90°) reaches Tsai-Wu earlier, at 0.886, where the stress grows as the mesh is refined. No other solver has checked first-ply failure."),
+    "unnotched-im7-8552-nodal": ("unnotched-im7-8552/unnotched-im7-8552-nodal.toml",
+        "\\textbf{Our engine.} The coupon carries 16211.7 N in tension; over the gauge section the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Wu, at 0.981 of the applied loading, 15 mm from the nearer tab line, so the loading of this model is past first-ply failure. By Tsai-Hill it fails at 1.03, 13 mm from the nearer tab line. By maximum stress it fails at 1.06, 11 mm from the nearer tab line. Beside the answer, not as it: at the clamped edge of a gripped tab ply 4 (90°) reaches Tsai-Wu earlier, at 0.886, where the stress grows as the mesh is refined. No other solver has checked first-ply failure."),
+    "open-hole-im7-8552": ("open-hole-im7-8552/open-hole-im7-8552.toml",
+        "\\textbf{Our engine.} The coupon carries 15915.1 N in tension; over the gauge section the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Wu, at 0.552 of the applied loading, beside the hole, so the loading of this model is past first-ply failure. By Tsai-Hill it fails at 0.577, beside the hole. By maximum stress it fails at 0.59, beside the hole. No other solver has checked first-ply failure."),
+    "compression-im7-8552": ("compression-im7-8552/compression-im7-8552.toml",
+        "\\textbf{Our engine.} The coupon carries 8439.74 N in compression; over the gauge section the first ply to fail is ply 2 (0°, tied with ply 7) by maximum stress, at 1.3 of the applied loading, 6.3 mm from the nearer tab line. By Tsai-Hill it fails at 1.3, 6.3 mm from the nearer tab line. By Tsai-Wu it fails at 1.32, 6.3 mm from the nearer tab line. Beside the answer, not as it: at the clamped edge of a gripped tab ply 2 (0°) reaches Tsai-Hill earlier, at 1.13, where the stress grows as the mesh is refined. No other solver has checked first-ply failure."),
+    "three-point-im7-8552": ("three-point-im7-8552/three-point-im7-8552.toml",
+        None),
+    "d638-type-i-plastic": ("d638-type-i-plastic/d638-type-i-plastic.toml",
+        "\\textbf{Our engine.} The coupon carries 594.972 N in tension. \\textbf{Test method.} Checked against ASTM D638-22 (Section~\\ref{sec:test-method}): the stress on the area of the narrow section is 14.3 MPa, the modulus of elasticity 3 GPa."),
+}
+
+
+@pytest.mark.parametrize("check", list(MAINS_COVERS))
+def test_a_public_coupon_checks_cover_gives_mains_verdict_word_for_word(coupon, tmp_path, check):
+    """The fourth review's open point 1: the cover's "Our engine" verdict is written beside a known reaction, as on main, or for a plate
+    held by its supports, which has none (`plate_without_grips`); every coupon's cover keeps main's words, and three-point bending, whose
+    summary has no reaction, gets no verdict it did not have."""
+    from anisotropy_fea.abaqus_reader import read_deck
+    from anisotropy_fea.kernel import solve_deck
+    spec_file, expected = MAINS_COVERS[check]
+    spec = load_spec(paths.FEA / "checks" / spec_file)
+    (tmp_path / "m.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "m.inp", spec.units)
+    _, summary = coupon.results_chapter(spec, deck, solve_deck(deck), spec.units, tmp_path)
+    cover = coupon.title_page({"Coupon": check, "Test": "-", "Test data": "none"}, {"solver": {"version": "-", "element_type": "-"},
+                              "expected": {"tolerance": 0.01}}, [], summary, None, spec.units, [], "-")
+    verdict = cover[cover.index(r"\verdict{"):]
+    verdict = verdict[:verdict.index(r" \textbf{Verified against CalculiX}")]
+    ours = verdict[verdict.index(r"\textbf{Our engine.}"):] if r"\textbf{Our engine.}" in verdict else None
+    assert ours == expected
