@@ -943,3 +943,21 @@ Not changed: the About page's team block still says "Five people, two seats each
 Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/home.spec.ts`: the note's words in the demo's box; the card has no photograph, its ground a gradient that names the five colours, the lens's mesh under a mask, no shade; no plies, and 96 px over and under the closing band's words. Captured and looked at: the card at 1880 px and 390 px, the demo's second beat at 1880 px. UNVERIFIED: the contrast of the card's words where they near the colours at widths between a phone's and 1880 px (not measured); the closing band on the industries and services pages (not captured); Firefox and Safari.
+
+## Amendment 80, 2026-12-01 (a second line under the hero's: what the site shows is to be changed)
+
+**Context.** The UI/UX lead, with a capture of the hero's "This video is a placeholder": "also add underneath: all content and values displayed to be changed". The site behind the sign-in is work in progress, and the team now reaches it from the early-access page (ADR-0145).
+
+**Decision.** Under the hero's placeholder line, a second chip set the same way: "All content and values displayed to be changed" (`.home-site-note`). Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/home.spec.ts`: the line's words, on the first line's margin, under it and over the statement. Captured at 1440 px and 390 px and looked at. UNVERIFIED: Firefox and Safari.
+
+## Amendment 81, 2026-12-01 (the same line on every other page of the site)
+
+**Context.** The UI/UX lead, with captures of the About, Services, Resources and Contact pages: "add one to each here too".
+
+**Options.** A line placed by hand on each page's layout: four layouts to change, and the pages under them (a service's page, the sources) would lack it. One line from the shell, fixed in the window: chosen; no page's layout changes. In the header's bar: rejected, the bar is full at phone widths.
+
+**Decision.** `components/site-note.tsx`, drawn once by the layout: "All content and values displayed to be changed" as a small chip fixed in the window's bottom left corner, on every page but the home page (which says it under its hero's line, amendment 80), the workspace and the pages that stand alone (the early-access page and `/login`). It takes no press and is not printed. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/home.spec.ts`: the chip's words and place on `/about`, `/services`, `/library` and `/contact`, and none on `/`, `/workspace` and `/early-access`. Captured on `/about` and `/contact` at 1440 px and looked at. UNVERIFIED: Firefox and Safari; phone widths; whether the chip covers words the lead minds at a page's foot.

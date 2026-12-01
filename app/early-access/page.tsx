@@ -39,7 +39,7 @@ export default function EarlyAccess() {
         </a>
       </header>
       <section className="early-body" aria-labelledby="early-title">
-        <p className="early-stage">Closed beta</p>
+        <p className="early-stage">Coming soon</p>
         <h1 id="early-title">Powering a new era of composite structures development.</h1>
         <p className="early-what">One engineering platform for composite theory and real test data.</p>
         <EarlyAccessForm />

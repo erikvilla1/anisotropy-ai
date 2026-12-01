@@ -44,7 +44,7 @@ Then: URL redirect, type Static, URL `https://anisotropy.dev/early-access`, stat
 In a private window:
 
 - `https://anisotropy.dev` and `https://anisotropy.dev/about` both land on the early-access page.
-- "Developer" shows Cloudflare's sign-in, and after it the workspace opens.
+- "Developer" shows Cloudflare's sign-in, and after it the home page opens.
 - `https://anisotropy.dev/api/healthz` is still refused without a sign-in.
 
 Signed in, in an ordinary window: the site and the workspace work as before.
@@ -58,6 +58,10 @@ On anisotropy.dev Access gives the token no cookie (2026-12-01, ADR-0114 amendme
 ```
 
 The rule then passes a request that carries the token's header on to Access, which checks the token as before; a visitor who sends the header without a valid token gets Access's sign-in instead of the early-access page. The line's syntax was written from memory of Cloudflare's rules language and is UNVERIFIED; the dashboard checks an expression when it is saved and refuses one it cannot read.
+
+## The sign-in screen
+
+Optional, and for looks only. Zero Trust > Reusable components > Custom pages > Access login page > Manage: the organization's name, the logo's address (a file under `https://anisotropy.dev/assets/brand/`, public since step 3), the two lines of text and the background colour. The heading "Log in to ..." is the name of the main Access application. The layout and the address of the screen are Cloudflare's.
 
 ## To undo
 

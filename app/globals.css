@@ -2079,3 +2079,39 @@ html[data-tour-lock] .site-header[data-scroll] {
   margin-top: 32px;
 }
 
+/* The site's note (components/site-note.tsx; ADR-0077 amendment 81): "All content and values displayed to be changed" on
+ * every page but the home page, the workspace and the pages that stand alone. A small chip in monospace capitals, white on
+ * near-black with a hairline so it reads on a white page and on the black footer alike, fixed in the window's bottom left
+ * corner on the page's margin. Out of the flow and taking no press; not printed. */
+.site-note {
+  position: fixed;
+  left: 32px;
+  bottom: 16px;
+  z-index: 90;
+  max-width: calc(100vw - 64px);
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid #ffffff40;
+  background: #000000d9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #ffffff;
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .site-note {
+    left: 20px;
+    bottom: 12px;
+    max-width: calc(100vw - 40px);
+    font-size: 10px;
+  }
+}
+@media print {
+  .site-note {
+    display: none;
+  }
+}
+

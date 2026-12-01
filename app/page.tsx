@@ -71,6 +71,8 @@ export default function Home() {
         {/* The clip, or the still without it, stands in for footage of the team's own still to come, and says so in a small
             line under the header (ADR-0077 amendment 78). It stays while the hero's words come and go. */}
         <p className="home-media-note home-hero-standin">{heroVideo ? "This video is a placeholder" : "This photo is a placeholder"}</p>
+        {/* And under it, of the whole work-in-progress site (ADR-0077 amendment 80): what is shown is to be changed. */}
+        <p className="home-site-note">All content and values displayed to be changed</p>
         {/* Where the cohort meets, in the bottom left corner of the hero's box: in words, until written permission to show The
             Basement's mark is recorded (ADR-0081 amendment 2), with the cohort beside it (ADR-0077 amendment 28). It fades in
             with the load-in and out when the words leave (ADR-0070 amendment 4). */}

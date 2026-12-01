@@ -86,6 +86,13 @@
 .early-body > :nth-child(2) { animation-delay: calc(var(--early-open) + 0.12s); }
 .early-body > :nth-child(3) { animation-delay: calc(var(--early-open) + 0.24s); }
 .early-body > :nth-child(4) { animation-delay: calc(var(--early-open) + 0.36s); }
+/* The answer to an address takes the form's place the moment it is given (amendment 14). It is a new child of the body,
+ * so the words' way in above would start again for it, with the opening's whole wait in front: four seconds of nothing
+ * before "Thanks". It comes in at once, in a quarter of a second. */
+.early-body > .early-done {
+  animation: early-fade-in 0.25s ease both;
+  animation-delay: 0s;
+}
 @media (prefers-reduced-motion: reduce) {
   .early-opening {
     display: none;
@@ -233,11 +240,6 @@
   margin: 10px 0 0;
   font-size: 14px;
   color: #ffb4a8;
-}
-.early-note {
-  margin: 2px 0 0;
-  font-size: 13px;
-  color: #ffffff99;
 }
 .early-done {
   margin: 36px 0 0;
