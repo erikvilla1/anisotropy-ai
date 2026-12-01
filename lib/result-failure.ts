@@ -59,13 +59,13 @@ const ASKS_FAILS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this
 const ASKS_HOLDS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this|that|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample))\s+(?:going\s+to\s+)?(?:be\s+)?(?:hold|survive|pass|safe|strong\s+enough|ok|okay|fine)\b/i;
 
 /** A yes-or-no question of failure answered Yes or No (ADR-0099 amendment 4): "does it fail?" is "No, the coupon holds" when the first
- * ply fails above the applied load, "will the coupon hold?" is "Yes, the coupon holds". "Is it safe?" is answered with the verdict and no
- * Yes (ADR-0139). Null for any other question. */
+ * ply fails above the applied load, "will the coupon hold?" is "Yes, the coupon holds", and of a plate's result "the plate holds".
+ * "Is it safe?" is answered with the verdict and no Yes (ADR-0139). Null for any other question. */
 export function failureVerdict(text: string, found: FailureAnswer): string | null {
-  const fails = found.row.fails;
-  if (DECIDES.test(text)) return fails ? "It fails at the applied load" : "The coupon holds at the applied load"; // no Yes: see decidesNote
-  if (ASKS_FAILS.test(text)) return fails ? "Yes, it fails" : "No, the coupon holds";
-  if (ASKS_HOLDS.test(text)) return fails ? "No, it fails" : "Yes, the coupon holds";
+  const fails = found.row.fails, noun = found.answer.noun;
+  if (DECIDES.test(text)) return fails ? "It fails at the applied load" : `The ${noun} holds at the applied load`; // no Yes: see decidesNote
+  if (ASKS_FAILS.test(text)) return fails ? "Yes, it fails" : `No, the ${noun} holds`;
+  if (ASKS_HOLDS.test(text)) return fails ? "No, it fails" : `Yes, the ${noun} holds`;
   return null;
 }
 
@@ -142,7 +142,7 @@ export function contradictsFailure(text: string, found: FailureAnswer, print: (v
 export type FailureLines = {
   /** The answer: "Ply 4 (90°) fails first". */
   headline: string;
-  /** At what loading, and the verdict: "At 1.032 × the applied load (1.032 mm, 16740 N). The coupon holds." */
+  /** At what loading, and the verdict: "At 1.032 × the applied load (1.032 mm, 16740 N). The coupon holds." ("The plate holds." of a plate). */
   loading: string;
   /** The loading as applied, beside it, so the two states are read together: "Applied: 1 mm, 16210 N." Null where several loads are scaled. */
   applied: string | null;
@@ -165,14 +165,14 @@ export function failureLines(found: FailureAnswer, print: (value: number) => str
   if (answer.followed) {
     // nonlinear geometry (ADR-0142): the answer does not scale, so the load at failure is the share the solve itself passed, or none
     const reached = row.fraction !== null && row.between
-      ? `At about ${percentOf(row.fraction)} of the applied load${at ? ` (${at})` : ""}, between the load levels at ${percentOf(row.between[0])} and ${percentOf(row.between[1])}. The coupon fails.`
-      : `Its failure index is ${print(row.index)} at the applied load. The coupon ${row.fails ? "fails" : "holds"}. With nonlinear geometry the answer does not scale with the load, so no load at failure is given: raise the load to find it.`;
+      ? `At about ${percentOf(row.fraction)} of the applied load${at ? ` (${at})` : ""}, between the load levels at ${percentOf(row.between[0])} and ${percentOf(row.between[1])}. The ${answer.noun} fails.`
+      : `Its failure index is ${print(row.index)} at the applied load. The ${answer.noun} ${row.fails ? "fails" : "holds"}. With nonlinear geometry the answer does not scale with the load, so no load at failure is given: raise the load to find it.`;
     return { headline: row.fails ? `${plyWords(row).replace(/^p/, "P")} fails first` : `No ply fails: ${plyWords(row)} is the closest`, loading: reached,
       applied: now ? `Applied: ${now}.` : null, confirmed: null, facts: [...facts, "nonlinear geometry"] };
   }
   return {
     headline: `${plyWords(row).replace(/^p/, "P")} fails first`,
-    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The coupon ${row.fails ? "fails" : "holds"}.`,
+    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The ${answer.noun} ${row.fails ? "fails" : "holds"}.`,
     applied: now ? `Applied: ${now}.` : null,
     confirmed: now && at ? `At the applied ${now} ${state} at ${print(row.factor)} × that: ${at}.` : null,
     facts,

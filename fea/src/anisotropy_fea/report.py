@@ -27,9 +27,9 @@ from .cases import GROUPS, PLY_GROUPS, element_name
 from .compare import compare_record, record_as_case
 from .kernel import solve_deck
 from .mesh import KernelError
-from .model import Deck, all_boundaries, coupled_nodes, expanded_layers, node_name, reference_node, resolve_nodes
+from .model import Deck, NodeKey, all_boundaries, coupled_nodes, expanded_layers, node_name, reference_node, resolve_nodes
 from .recovery import FailureField, element_ply_states, ply_ratio_per_ply
-from .results import MembraneSolution, Solution
+from .results import MembraneSolution, ShellSolution, Solution
 from .units import UNIT_LABEL, from_si
 
 # Component names per result group, in the order the record lists them.
@@ -276,11 +276,71 @@ def compliance_length(ys: np.ndarray, widths: np.ndarray) -> float:
     return float(np.sum(dy * ratio))
 
 
+PLATE_EDGES = ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")  # a plate's four edges as node rows (`spec.EDGE_REGIONS`)
+
+
+PLATE_TABS = ("Tab-Bottom", "Tab-Top")  # a plate's two tab regions as node sets, when it states a tab length (`spec.area_regions`)
+
+
+def plate_without_grips(deck: Deck) -> bool:
+    """A plate (the four edge rows of ADR-0054) whose supports grip no tabs: its supports are held edges and regions, not grips. A plate
+    has grips only where it has tab regions with a `Gauge` element set between them and its supports hold every node of both tab
+    regions along its length (dof 2), as a coupon's grips hold their tabs (ADR-0108 amendments 4 and 5). A plate with tab regions held
+    along its end edges, or over one tab only, has none: what it holds is no grip, and its `Gauge` set no gauge section."""
+    if not all(name in deck.nsets for name in PLATE_EDGES):
+        return False
+    if not deck.elsets.get("Gauge") or not all(deck.nsets.get(tab) for tab in PLATE_TABS):
+        return True
+    along = {key for boundary in all_boundaries(deck) if boundary.dof_first <= 2 <= boundary.dof_last
+             for key in resolve_nodes(deck, boundary.target, boundary.line)}
+    return not all(set(deck.nsets[tab]) <= along for tab in PLATE_TABS)
+
+
+def held_nodes(deck: Deck, solution: Solution) -> set[int] | None:
+    """The mesh nodes a plate without grips holds (`plate_without_grips`, ADR-0108 amendments 5 and 6): those held in both directions in
+    the plane (dofs 1 and 2) or, on a plate solved as a shell, across it (dof 3), fixed or moved by a set amount, a clamped, pinned or
+    supported edge or region. Both directions may come from the supports on one region, or from two regions over the same nodes, as an
+    edge held along y by one support and along x by another, so long as a neighbouring node is held in both too. Off the plate's four
+    edges one direction in the plane is enough, a pad or a hole held along x or y alone, since no symmetry plane lies inside a plate. An
+    element with such a node reads its stress half an element in from where the support sets it, so the value changes as the mesh is
+    refined: read low at the middle of a clamped edge under pressure, with no finite value where a clamped edge meets a free one. A
+    symmetry plane holds one direction in the plane and none across it, and where two meet they hold the plate's middle, each in its own
+    direction, at that node alone: neither is held. None for a deck that is not a plate without grips."""
+    if not plate_without_grips(deck):
+        return None
+    across = isinstance(solution, ShellSolution)
+    regions: dict[str | NodeKey, tuple[int, set[int]]] = {}
+    for boundary in all_boundaries(deck):
+        regions.setdefault(boundary.target, (boundary.line, set()))[1].update(range(boundary.dof_first, boundary.dof_last + 1))
+    mesh = solution.mesh
+    by_one: set[int] = set()  # held in both directions in the plane by the supports on one region
+    dofs_of: dict[int, set[int]] = {}  # every direction each node is held in, over every region
+    for target, (line, dofs) in regions.items():
+        nodes = {mesh.node(key) for key in resolve_nodes(deck, target, line)}
+        for i in nodes:
+            dofs_of.setdefault(i, set()).update(dofs)
+        if {1, 2} <= dofs:
+            by_one |= nodes
+    both = {i for i, dofs in dofs_of.items() if {1, 2} <= dofs}
+    beside: dict[int, set[int]] = {}  # the nodes along an element's side from each node
+    for quad in mesh.connectivity[:, :4].tolist():
+        for a, b in zip(quad, quad[1:] + quad[:1]):
+            beside.setdefault(a, set()).add(b)
+            beside.setdefault(b, set()).add(a)
+    on_edges = {mesh.node(key) for name in PLATE_EDGES for key in deck.nsets[name]}
+    inside = {i for i, dofs in dofs_of.items() if i not in on_edges and dofs & {1, 2}}  # no symmetry plane lies inside a plate
+    held = by_one | inside | {i for i in both if beside.get(i, set()) & both}
+    return held | {i for i, dofs in dofs_of.items() if 3 in dofs} if across else held
+
+
 def gripped_groups(deck: Deck, solution: MembraneSolution, loaded: bool = False) -> tuple[dict[int, float], dict[int, float]]:
     """Mesh node index -> prescribed dof-2 value, for the bottom and the top gripped group. With `loaded`, a grip driven by a force along
     y through a coupling joins too, its value NaN since nothing is prescribed there: a coupling moves its nodes as one body whether its
     reference node is held or pushed, which is what the gauge reading and the drawing of the clamped tabs need (ADR-0108 amendment 1).
-    The pull, the reaction and the hand check read the prescribed groups only."""
+    The pull, the reaction and the hand check read the prescribed groups only. A plate with no gauge section has no grips, however its
+    edges are held (`plate_without_grips`): KernelError, as for any deck without the two groups."""
+    if plate_without_grips(deck):
+        raise KernelError("a plate held by its supports has no grips, so no gauge element and no uniform strain between grips")
     held: dict[int, float] = {}
     mesh = solution.mesh
     for boundary in all_boundaries(deck):
@@ -314,8 +374,9 @@ def gripped_groups(deck: Deck, solution: MembraneSolution, loaded: bool = False)
 
 def fpf_place(deck: Deck, solution: MembraneSolution, field: FailureField, units: str) -> tuple[str, bool, list[int]]:
     """Where the first ply to fail sits, in words: at the edge of a gripped tab, beside the hole, or its distance from the nearer tab line;
-    whether it touches a gripped tab; and the plies of that element that tie with the one named (the bottom-most is named). The coupon
-    document's cover and the studio's summary say it with these words."""
+    on a plate without grips at a held edge when its element has a held node (`held_nodes`), never a grip's; whether it touches a gripped
+    tab; and the plies of that element that tie with the one named (the bottom-most is named). The coupon document's cover and the
+    studio's summary say it with these words."""
     mesh = solution.mesh
     e = mesh.element_keys.index(field.element)
     ratios = ply_ratio_per_ply(field.ratio[e])  # the smaller face of each ply in a shell state
@@ -323,6 +384,9 @@ def fpf_place(deck: Deck, solution: MembraneSolution, field: FailureField, units
     try:
         bottom, top = gripped_groups(deck, solution, loaded=True)
     except KernelError:
+        held = held_nodes(deck, solution)
+        if held and held & set(mesh.connectivity[e, :4].tolist()):
+            return "at a held edge", False, tied
         return bending_place(deck, solution, e, units), False, tied
     gripped = {i for i in (*bottom, *top) if mesh.node_keys[i][0] is not None}
     if gripped & set(mesh.connectivity[e, :4].tolist()):

@@ -13,6 +13,7 @@ Lagrangian strain at every integration point. From those strains, and nothing el
 The result is written as the fields file the page reads for any solve (`fields.field_data`), with what only a followed solve has under
 `summary["followed"]`: the load against the largest displacement, level by level, beside the straight line our linear kernel gives; the
 failure index at each level; and, for a criterion a ply reaches before the full load, the share of the load at which it is reached.
+Every level is read where the answer is: over the gauge section of a plate that has one (ADR-0108), over the whole model otherwise.
 
 A followed answer does not scale. The factor R of a ply is still one over its failure index at the loads applied, but R times the loads
 is no longer where the ply fails, so no loading at first-ply failure is written unless the solve itself passed it.
@@ -34,7 +35,7 @@ from .abaqus_reader import parse_deck, to_si as deck_to_si, validate_deck
 from .calculix import CalculixError, run_calculix
 from .explain import explanation
 from .femodel import FEModel, build_model
-from .fields import applied_loading, field_data
+from .fields import applied_loading, field_data, gauge_failures
 from .kernel import solve_deck
 from .large_displacement import eight_node_twin
 from .mesh import KernelError, Mesh, layer_shear_stiffness, mesh_from_deck
@@ -417,7 +418,9 @@ def crossing(fractions: list[float], index: list[float]) -> tuple[float, float, 
 def followed_fields(followed: Followed) -> dict[str, Any]:
     """The followed plate as the page reads a solve (`fields.field_data` on the last level), the summary's loading at first-ply failure
     set right for an answer that does not scale, and `summary["followed"]`: the levels, the load against the largest displacement beside
-    the linear answer of our kernel on the same model, and the failure index at each level."""
+    the linear answer of our kernel on the same model, and the failure index at each level. Every level is read where the answer is:
+    over the gauge section when the plate has one (ADR-0108), over the whole model otherwise, so the last level's index is the answer's
+    own, and a table's loading at failure is placed on its own levels (`fpf` on the whole model's, `fpf_gauge` on the gauge section's)."""
     frame, spec, units = followed.frame, followed.frame.spec, followed.frame.units
     last = shell_solution(frame, followed.levels[-1])
     f12 = deck_f12_star(frame.deck)
@@ -452,15 +455,25 @@ def followed_fields(followed: Followed) -> dict[str, Any]:
         return float(from_si(rows[:, dof - 1].sum(), "force", units))
 
     reactions = [carried(solution) for solution in solutions]
-    index: dict[str, list[float]] = {}
+    gauge = data["mesh"].get("gauge_elements") if summary["fpf_gauge"] else None  # the elements the answer is read over, or the whole model
+    whole: dict[str, list[float]] = {}  # the whole model's failure index at each level
+    index: dict[str, list[float]] = {}  # the failure index at each level where the answer is read, so the last is the answer's own
     for criterion in criteria:
-        index[criterion] = []
+        whole[criterion] = []
+        inside: list[float] = []
         for solution in solutions:
-            ratio = strength_ratios(solution, criterion, f12).factor
-            index[criterion].append(0.0 if math.isinf(ratio) else 1.0 / ratio)
-    for table in (summary["fpf"], summary["fpf_gauge"]):
-        for criterion, entry in table.items():
-            found = crossing(fractions, index[criterion]) if table is summary["fpf"] else None
+            found = strength_ratios(solution, criterion, f12)
+            whole[criterion].append(0.0 if math.isinf(found.factor) else 1.0 / found.factor)
+            if gauge:
+                read = gauge_failures(frame.deck, solution, {criterion: found}, True, {"elements": gauge}).get(criterion)
+                inside.append(0.0 if read is None else 1.0 / read.factor)
+        if not gauge:
+            index[criterion] = whole[criterion]
+        elif criterion in summary["fpf_gauge"]:
+            index[criterion] = inside
+    for table, levels in ((summary["fpf"], whole), (summary["fpf_gauge"], index)):
+        for criterion, entry in table.items():  # no entry may keep a linear load: the answer of a followed plate does not scale
+            found = crossing(fractions, levels[criterion]) if criterion in levels else None
             entry["at_failure"] = None
             if found is not None:  # reached on the way: the share of the load, and what was applied and carried there
                 share, low, high = found

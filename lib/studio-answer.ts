@@ -1,4 +1,4 @@
-import type { ExtremeSet, Fields, FirstPlyFailure, OutsideEarlier, PlyExtreme } from "./studio-api";
+import type { ExtremeSet, Fields, FirstPlyFailure, OutsideEarlier, PlyExtreme, PlyPeak } from "./studio-api";
 
 /** The answer a coupon's result gives (ADR-0085), as the package wrote it: per criterion, whether a ply fails at the applied loading, the
  * loading at first-ply failure, which ply, by which mode and where, read in the gauge section when the coupon has one. The page computes
@@ -6,6 +6,23 @@ import type { ExtremeSet, Fields, FirstPlyFailure, OutsideEarlier, PlyExtreme } 
 
 export const CRITERION_NAMES: Record<string, string> = { max_stress: "Maximum stress", max_strain: "Maximum strain", tsai_hill: "Tsai-Hill", tsai_wu: "Tsai-Wu" };
 export const BASIS_WORDS: Record<"gauge" | "whole", string> = { gauge: "the gauge section", whole: "the whole model" };
+/** Where an earlier failure outside the basis is, first word capitalised, and whether its value grows with a finer mesh (ADR-0108). */
+export function outsideWhere(o: OutsideEarlier, basisWords: string): { where: string; singular: boolean } {
+  if (o.touches_grip) return { where: "At a grip edge", singular: true };
+  if (o.near_tab) return { where: "Beside a tab line", singular: true };
+  return { where: `Outside ${basisWords}`, singular: false };
+}
+/** A plate's first failure at a held edge or region, in one sentence, the words the package's explanation and report use
+ * (fea/src/anisotropy_fea/explain.py held_sentence, ADR-0108 amendments 5 and 6). Where a held edge meets a free one on a plate loaded in its
+ * plane (`at_held_corner`) the stress has no single value, so the number is the mesh's; elsewhere at a held edge or region it is finite but
+ * read half an element in from where the support sets it, so it changes as the mesh is refined. Never "grows without limit" there. */
+export const HELD_CORNER_WORDS = "where a held edge meets a free one: the stress there has no single value and keeps changing with the mesh, so this number depends on the mesh and the real support decides";
+export const HELD_EDGE_WORDS = "the stress changes as the mesh is refined: solve again with a smaller element size before relying on it";
+export const heldSentence = (atCorner: boolean): string =>
+  atCorner ? `The first failure is ${HELD_CORNER_WORDS}.` : `The first failure is at a held edge, where ${HELD_EDGE_WORDS}.`;
+/** The sentence for a first failure as the package marked it, null where it touches nothing the supports hold. */
+export const heldOf = (f: Pick<FirstPlyFailure, "touches_held" | "at_held_corner"> | undefined): string | null =>
+  f?.touches_held ? heldSentence(Boolean(f.at_held_corner)) : null;
 /** The engine's governing modes in short words, as the explanation says them (fea/src/anisotropy_fea/explain.py MODE_WORDS). */
 export const MODE_SHORT: Record<string, string> = {
   "longitudinal tension": "tension along the fibres", "longitudinal compression": "compression along the fibres",
@@ -20,9 +37,18 @@ export type AnswerRow = {
   /** With nonlinear geometry (ADR-0142), for a ply that reaches its limit before the applied loading: the share of that loading where it
    * does, and the two load levels it lies between. Null otherwise. */
   fraction: number | null; between: [number, number] | null;
+  /** On a plate held by its supports, this criterion's own first failure at a held edge or region in one sentence (`heldOf`), null
+   * otherwise: a failure card of any criterion says it, the governing one or not (ADR-0108 amendment 6). */
+  held: string | null;
 };
 export type Answer = {
-  basis: "gauge" | "whole"; basisWords: string; rows: AnswerRow[]; earliest: AnswerRow; outside: (OutsideEarlier & { name: string }) | null;
+  basis: "gauge" | "whole"; basisWords: string; rows: AnswerRow[]; earliest: AnswerRow;
+  /** The earlier failure outside the basis, with its failure index as the whole model's table holds it (`summary.fpf`), which a result with
+   * nonlinear geometry is worded by; null where that table has none. */
+  outside: (OutsideEarlier & { name: string; index: number | null }) | null;
+  /** A plate's answer in an element at a held edge or region (the package's `touches_held` and `at_held_corner`): its sentence (`heldSentence`),
+   * never a grip's. Null for any other answer. */
+  held: string | null;
   control: string; appliedUnit: string; forceUnit: string; reactionSet: string; everyLoad: boolean;
   /** The loading as it is applied, beside the loading at first-ply failure: the applied quantity and the reaction with it, as the package
    * wrote them. Null where several loads are scaled together, since no one number is "the applied load" then. */
@@ -30,6 +56,8 @@ export type Answer = {
   /** The plate was solved with nonlinear geometry (ADR-0142): the answer does not scale with the load, so R is one over the failure index
    * at the applied loading and no multiple of it, and a load at failure is given only for a ply that reached its limit on the way. */
   followed: boolean;
+  /** What the verdict is said of: "plate" for a plate's result (`coupon.kind`), "coupon" for any other. */
+  noun: "coupon" | "plate";
 };
 
 function rowOf(criterion: string, f: FirstPlyFailure, earliest: string): AnswerRow | null {
@@ -38,7 +66,7 @@ function rowOf(criterion: string, f: FirstPlyFailure, earliest: string): AnswerR
     criterion, name: CRITERION_NAMES[criterion] ?? criterion, fails: f.fails, factor: f.factor, index: f.index, ply: f.ply, angle: f.angle,
     face: f.face ?? null, tied: f.tied_plies.filter((p) => p !== f.ply), mode: f.mode, element: f.element, label: f.label, xy: f.xy, place: f.place,
     applied: f.at_failure ? f.at_failure.applied : null, reaction: f.at_failure ? f.at_failure.reaction : null, earliest: criterion === earliest,
-    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null,
+    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null, held: heldOf(f),
   };
 }
 
@@ -52,19 +80,23 @@ export function answerOf(fields: Fields): Answer | null {
   const earliest = rows.find((r) => r.earliest);
   if (!earliest) return null;
   const first = Object.values(table)[0]?.at_failure;
-  const outside = verdict.outside_earlier ? { ...verdict.outside_earlier, name: CRITERION_NAMES[verdict.outside_earlier.criterion] ?? verdict.outside_earlier.criterion } : null;
+  const outside = verdict.outside_earlier ? { ...verdict.outside_earlier, name: CRITERION_NAMES[verdict.outside_earlier.criterion] ?? verdict.outside_earlier.criterion,
+    index: s.fpf[verdict.outside_earlier.criterion]?.index ?? null } : null;
   return {
     basis: verdict.basis, basisWords: BASIS_WORDS[verdict.basis], rows, earliest, outside, control: s.applied.control,
+    held: earliest.held,
     appliedUnit: first?.unit ?? s.applied.unit, forceUnit: first?.reaction_unit ?? fields.labels.force ?? "", reactionSet: s.reaction.set,
     everyLoad: Boolean(first?.every_load),
     appliedNow: first?.every_load && !s.followed ? null : { applied: s.applied.value, reaction: s.reaction.value },
-    followed: Boolean(s.followed),
+    followed: Boolean(s.followed), noun: fields.coupon?.kind === "plate" ? "plate" : "coupon",
   };
 }
 
 /** The first-ply stat of the chat's Results card: the answer the page and the list of past analyses lead with (ADR-0085), read where the
  * package read it, and the earlier failure outside it in one short line. Null for a result without the package's answer. */
 export type AnswerStat = { fails: boolean; verdict: "Holds" | "Fails"; factor: string; facts: string; outside: string | null;
+  /** The answer's sentence at a plate's held edge or region (`Answer.held`), null otherwise. */
+  held: string | null;
   /** The number beside the verdict: "R = 1.033", or with nonlinear geometry "failure index 0.2143", since R is no multiple of the load then. */
   measure: string; followed: boolean };
 
@@ -75,13 +107,26 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
   const a = answerOf(fields);
   if (!a) return null;
   const e = a.earliest, o = a.outside;
-  const where = o ? (o.touches_grip ? "At a grip edge" : o.near_tab ? "Beside a tab line" : `Outside ${a.basisWords}`) : "";
+  const at = o ? outsideWhere(o, a.basisWords) : null;
   return {
     fails: e.fails, verdict: e.fails ? "Fails" : "Holds", factor: print(e.factor),
     facts: `${e.name}, ply ${e.ply} · ${e.angle}°, ${a.basisWords}${a.followed ? ", nonlinear geometry" : ""}`,
-    measure: a.followed ? `failure index ${print(e.index)}` : `R = ${print(e.factor)}`, followed: a.followed,
-    outside: o ? `${where} R = ${print(o.factor)}${o.touches_grip || o.near_tab ? ", reported apart: stress there grows with a finer mesh." : ", reported apart."}` : null,
+    measure: a.followed ? `failure index ${print(e.index)}` : `R = ${print(e.factor)}`, followed: a.followed, held: a.held,
+    outside: o && at ? `${at.where} ${a.followed && o.index !== null ? `failure index ${print(o.index)}` : `R = ${print(o.factor)}`}${at.singular ? ", reported apart: stress there grows with a finer mesh." : ", reported apart."}` : null,
   };
+}
+
+/** The plan card's one line for a result whose question got no worded answer: the verdict and the number beside it, the failure index at
+ * the applied loading for a plate solved with nonlinear geometry (ADR-0142), never R as if it were a multiple of that plate's load. */
+export const statHeading = (stat: Pick<AnswerStat, "verdict" | "measure">): string => `${stat.verdict}, ${stat.measure}`;
+
+/** A failure card's table of criteria under "Details": the heading of its number column, each row's number, and the note that says what
+ * the number is. A linear answer gives the factor R on the load. A plate solved with nonlinear geometry (ADR-0142) gives the failure
+ * index at the applied loading: its answer does not scale, so a factor on the load is not shown. */
+export function criterionMeasure(a: Pick<Answer, "followed">, print: (value: number) => string): { head: string; of: (row: Pick<AnswerRow, "factor" | "index">) => string; note: string } {
+  if (a.followed) return { head: "Failure index", of: (row) => print(row.index),
+    note: "The failure index is at the applied loading, 1 or more fails; with nonlinear geometry the answer does not scale with the load, so no load factor is given." };
+  return { head: "R", of: (row) => print(row.factor), note: "R is the load factor at first-ply failure, the onset of damage." };
 }
 
 /** The largest ply stresses on the answer's basis, one row per component and sign, in the order an engineer reads them; a sign never reached
@@ -100,4 +145,18 @@ export function extremeRows(set: ExtremeSet): ExtremeRow[] {
     if (extreme) out.push({ key: `${name}-${pick}`, words, extreme });
   }
   return out;
+}
+
+/** Where a ply's peak sits, as the peaks table says it after its element: at a grip edge, or on a plate held by its supports beside a held
+ * corner or at a held edge, as the package marked it (ADR-0066; ADR-0108 amendment 6); nothing elsewhere. */
+export function peakWhere(peak: PlyPeak["S11"]): string {
+  return peak.touches_grip ? ", grip edge" : peak.at_held_corner ? ", held corner" : peak.touches_held ? ", held edge" : "";
+}
+
+/** The peaks table's line on why its values are not compared, by the most singular place a peak sits; null where none sits at one. */
+export function peaksNote(peaks: PlyPeak[]): string | null {
+  if (peaks.some((p) => p.S11.touches_grip)) return "At a grip's free edge the stress is singular: it grows as the mesh is refined, so these values are not compared.";
+  if (peaks.some((p) => p.S11.at_held_corner)) return "Where a held edge meets a free one the stress has no single value: it keeps changing with the mesh, so these values are not compared.";
+  if (peaks.some((p) => p.S11.touches_held)) return "At a held edge the stress changes as the mesh is refined, so these values are not compared.";
+  return null;
 }

@@ -1,12 +1,12 @@
 /**
  * The QA step of a plan (ADR-0144): the result's own checks read into pass, warning or stop, each with its evidence named. The reference
  * solver's agreement (the job's line, ADR-0030), the mesh study (ADR-0068), the balance of the reactions and the loads, and where the
- * answer is read: the gauge section past its stand-off (ADR-0108), a plate away from its held corners (ADR-0108 amendment 2), or the
- * whole model. Nothing here computes a number of the result: every line prints the package's own values, and a verdict only compares
- * them with a bound written below.
+ * answer is read: the gauge section past its stand-off (ADR-0108) or the whole model, and a plate's first failure at a held edge or region
+ * (ADR-0108 amendments 5 and 6). Nothing here computes a number of the result: every line prints the package's own values, and a verdict
+ * only compares them with a bound written below.
  */
 import type { Fields, JobStatus } from "./studio-api";
-import { BASIS_WORDS } from "./studio-answer";
+import { BASIS_WORDS, heldOf } from "./studio-answer";
 import { printed } from "./studio-colors";
 import { customerText, verificationOf } from "./studio-copy";
 
@@ -65,27 +65,32 @@ function equilibrium(fields: Fields): QaCheck {
   return { id: "equilibrium", verdict: residual <= UNBALANCED * scale ? "warning" : "stop", line };
 }
 
-type Place = { touches_grip?: boolean; near_tab?: boolean; near_corner?: boolean; factor: number };
-const singular = (p: Place) => !!(p.touches_grip || p.near_tab || p.near_corner);
+type Place = { touches_grip?: boolean; near_tab?: boolean; factor: number; criterion?: string };
+const singular = (p: Place) => !!(p.touches_grip || p.near_tab);
 
-/** Where the answer is read: past the gauge section's stand-off, away from a plate's held corners, or over the whole model; an earlier
- * failure outside that place is named, and is a warning unless it sits where stress is singular (a grip edge, a tab line, a held corner). */
+/** Where the answer is read: past the gauge section's stand-off or over the whole model; an earlier failure outside that place is named,
+ * and is a warning unless it sits where stress is singular (a grip edge, a tab line). A plate's first failure at a held edge or region is
+ * a warning in the words the answer card says it in (`heldOf`, ADR-0108 amendments 5 and 6). */
 function place(fields: Fields): QaCheck | null {
-  const s = fields.summary as Fields["summary"] & { held_corners?: { stand_off: number } | null };
-  const verdict = s.verdict as (Omit<NonNullable<Fields["summary"]["verdict"]>, "basis" | "outside_earlier"> & { basis: string; outside_earlier: Place | null }) | null | undefined;
+  const s = fields.summary;
+  const verdict = s.verdict;
   if (!verdict) return null;
   const length = fields.labels.length ?? "";
-  const words = (BASIS_WORDS as Record<string, string>)[verdict.basis] ?? (verdict.basis === "away" ? "the plate away from its held corners" : "the whole model");
-  const stand = verdict.basis === "gauge" ? s.gauge_reading?.stand_off : verdict.basis === "away" ? s.held_corners?.stand_off : undefined;
-  const where = `Read in ${words}${stand !== undefined && stand !== null ? `, at least ${printed(stand)} ${length} from ${verdict.basis === "gauge" ? "each tab line" : "each held corner"}` : ""}`;
-  const out = verdict.outside_earlier;
+  const words = BASIS_WORDS[verdict.basis];
+  const stand = verdict.basis === "gauge" ? s.gauge_reading?.stand_off : undefined;
+  const where = `Read in ${words}${stand !== undefined && stand !== null ? `, at least ${printed(stand)} ${length} from each tab line` : ""}`;
+  const out = verdict.outside_earlier as Place | null;
   if (out) {
-    const at = out.touches_grip ? "a grip edge" : out.near_tab ? "a tab line" : out.near_corner ? "a held corner" : `outside ${words}`;
-    const said = `${where}; an earlier failure at ${at}, R = ${printed(out.factor)}, is reported apart`;
+    const at = out.touches_grip ? "a grip edge" : out.near_tab ? "a tab line" : `outside ${words}`;
+    // with nonlinear geometry the answer does not scale (ADR-0142): the failure index at the applied loading, as the package's own table holds it
+    const index = s.followed ? s.fpf[out.criterion ?? ""]?.index : undefined;
+    const said = `${where}; an earlier failure at ${at}, ${index !== undefined ? `failure index ${printed(index)}` : `R = ${printed(out.factor)}`}, is reported apart`;
     return { id: "place", verdict: singular(out) ? "pass" : "warning", line: singular(out) ? `${said}: stress there grows with a finer mesh` : said };
   }
   if (verdict.basis === "whole") {
-    const table = s.fpf[verdict.earliest] as (Place & { place?: string }) | undefined;
+    const table = s.fpf[verdict.earliest];
+    const held = heldOf(table);
+    if (held) return { id: "place", verdict: "warning", line: `${where}; ${held[0].toLowerCase()}${held.slice(1, -1)}` };
     if (table && singular(table)) return { id: "place", verdict: "warning", line: `${where}; the first failure is at a held edge, where stress grows with a finer mesh` };
   }
   return { id: "place", verdict: "pass", line: where };

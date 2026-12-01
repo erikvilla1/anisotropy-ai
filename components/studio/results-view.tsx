@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, PROBE_COLUMNS, probeCsv, probeTable, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
-import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, modeWords, percentOf, type AnswerRow } from "@/lib/studio-answer";
+import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
@@ -110,7 +110,8 @@ export function SummaryPanel({ fields, onShow }: { fields: Fields; onShow: (elem
         <FailureTable fpf={s.fpf} earliest={s.earliest} testId="fpf-table" factorPrefix="fpf-factor" onShow={onShow} />
       )}
       <p className="studio-muted">{s.followed ? "R is one over the failure index at the applied load; with nonlinear geometry it is no multiple of the load." : "R is the load factor at first-ply failure; R below 1 fails at the applied load."}
-        {s.earliest && s.fpf[s.earliest]?.touches_grip ? " The critical element is at a grip's clamped edge, where stress does not converge." : ""}</p>
+        {s.earliest && s.fpf[s.earliest]?.touches_grip ? " The critical element is at a grip's clamped edge, where stress does not converge."
+          : s.earliest && heldOf(s.fpf[s.earliest]) ? ` ${heldOf(s.fpf[s.earliest])}` : ""}</p>
       {s.fpf_gauge && Object.keys(s.fpf_gauge).length ? (
         <>
           <h4>Gauge section</h4>
@@ -213,12 +214,14 @@ function ValidationTable({ s, cx, lab }: { s: Fields["summary"]; cx: CalculixBes
 }
 
 /** The stress concentration at the clamped edge (ADR-0066): every ply's peak in every column, apart from the validation table because the
- *  free-edge corner where a gripped tab ends is singular: each number grows as the mesh is refined and depends on where it is read. */
+ *  free-edge corner where a gripped tab ends is singular: each number grows as the mesh is refined and depends on where it is read. On a
+ *  plate held by its supports each peak is marked as the package marked it, beside a held corner or at a held edge (ADR-0108 amendment 6). */
 function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; cx: CalculixBeside | null; lab: Fields["labels"]; criterion: string;
   onShow: (element: number, ply: number, criterion: string, face?: string | null) => void }) {
   const peaks = s.ply_peaks ?? [];
   const frdPlies = cx?.frd?.plies ?? null;
   const clamped = peaks.some((p) => p.S11.touches_grip);
+  const note = peaksNote(peaks); // a plate held by its supports: its peaks beside a held corner or at a held edge (ADR-0108 amendment 6)
   return (
     <details className="studio-details" data-testid="peaks">
       <summary><h4>{clamped ? "Peak stresses at the grips" : "Peak stresses"} (not converged)</h4></summary>
@@ -233,7 +236,7 @@ function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; c
               return (
                 <tr key={p.ply} data-ply={p.ply}>
                   <th scope="row">{p.ply} · {p.angle}°</th>
-                  <td><span className="studio-num">{three([p.S11.value, p.S22.value, p.S12.value])}</span> at element {p.S11.label.split(".").pop()}{p.S11.face ? `, ${p.S11.face} face` : ""}{p.S11.touches_grip ? ", grip edge" : ""}
+                  <td><span className="studio-num">{three([p.S11.value, p.S22.value, p.S12.value])}</span> at element {p.S11.label.split(".").pop()}{p.S11.face ? `, ${p.S11.face} face` : ""}{peakWhere(p.S11)}
                     {" "}<button type="button" className="studio-text-button" onClick={() => onShow(p.S11.element, p.ply, criterion, p.S11.face)}>Show</button></td>
                   {/* one definition in both columns, each component at its largest magnitude with its sign (ADR-0066); a record written
                       before the reference solver's side had it shows a dash, never a different quantity in the same row */}
@@ -244,7 +247,7 @@ function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; c
           </tbody>
         </table>
       </div>
-      <p className="studio-muted">{clamped ? "At a grip's free edge the stress is singular: it grows as the mesh is refined, so these values are not compared. " : ""}
+      <p className="studio-muted">{note ? `${note} ` : ""}
         The reference solver reports values extrapolated to corner nodes, so its peaks sit above the element centroids.</p>
     </details>
   );
@@ -406,6 +409,7 @@ export function AnswerCard({ fields, onShow }: { fields: Fields; onShow: (elemen
     ? `at about ${percentOf(r.fraction)} of the applied loading, between the load levels at ${percentOf(r.between[0])} and ${percentOf(r.between[1])}` : null;
   const extremes = fields.summary.ply_extremes;
   const reading = fields.summary.gauge_reading;
+  const outside = a.outside ? outsideWhere(a.outside, a.basisWords) : null;
   return (
     <div className="studio-panel studio-answer" data-testid="answer" data-basis={a.basis} data-fails={e.fails}>
       <h3>First-ply failure <span className="studio-badge">{a.basisWords}</span></h3>
@@ -437,16 +441,19 @@ export function AnswerCard({ fields, onShow }: { fields: Fields; onShow: (elemen
       <p className="studio-muted" data-testid="answer-rule">{a.followed
         ? "Nonlinear geometry: the answer does not scale with the load, so the failure index is read at the applied loading (1 or more fails), and a load at failure is given only for a ply that reaches its limit on the way."
         : "R is the load factor at first-ply failure; R ≤ 1 fails at the applied loading."} First-ply failure is the onset of damage, not ultimate strength.</p>
+      {a.held ? <p className="studio-muted" data-testid="answer-held-edge">{a.held}</p> : null}
       {a.basis === "gauge" && reading ? (
         <p className="studio-muted" data-testid="answer-gauge-reading">
           The gauge section is read at least {printed(reading.stand_off)} {L} from each tab line, a quarter of the {reading.of}, the same distance on every mesh.
         </p>
       ) : null}
-      {a.outside ? (
+      {a.outside && outside ? (
         <p className="studio-answer-outside" data-testid="answer-outside">
-          {a.outside.touches_grip ? "At a grip edge" : a.outside.near_tab ? "Beside a tab line" : `Outside ${a.basisWords}`}, {a.outside.name} is reached earlier, at {printed(a.outside.factor)} × {times}: {who(a.outside)}, {modeWords(a.outside.mode)}, element{" "}
+          {outside.where}, {a.followed && a.outside.index !== null
+            ? `the ${a.outside.name} failure index is higher, ${printed(a.outside.index)} at the applied loading`
+            : `${a.outside.name} is reached earlier, at ${printed(a.outside.factor)} × ${times}`}: {who(a.outside)}, {modeWords(a.outside.mode)}, element{" "}
           {a.outside.label.split(".").pop()} {where(a.outside.xy, L)}.
-          {a.outside.touches_grip || a.outside.near_tab ? " Stress there grows as the mesh is refined, so it is reported separately." : ""}{" "}
+          {outside.singular ? " Stress there grows as the mesh is refined, so it is reported separately." : ""}{" "}
           <button type="button" className="studio-text-button" onClick={() => onShow(a.outside!.element, a.outside!.ply, a.outside!.criterion, a.outside!.face)}>Show</button>
         </p>
       ) : null}

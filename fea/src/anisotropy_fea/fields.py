@@ -20,6 +20,13 @@ It also names, per criterion, the first ply to fail in the gauge section alone (
 The gauge section is read where the mesh does not set the value (ADR-0108, `gauge_reading`): the deck's `Gauge` elements whose centroid
 is at least a quarter of the coupon's width from each tab line, since the corner where a tab line meets a free edge has a stress that
 grows without limit as the mesh is refined. The stand-off and the elements read are written with the fields, so no reader derives them.
+A plate has no grips and no gauge section: its answer is read over the whole model (ADR-0108 amendment 6). Each of its first failures and
+ply peaks says whether its element has a node the supports hold (`touches_held`), where the stress changes as the mesh is refined,
+and, on a plate loaded in its plane (`loaded_in_plane`), whether that node is where a held edge meets a free one (`at_held_corner`:
+an end of `held_runs`, or a convex corner of a region held inside it, `held_region_corners`), where the stress has no single value,
+so the number the element reads depends on the mesh. Such a plate's mesh lists both sets of elements (`mesh.touching_held`,
+`mesh.at_held_corners`), written for a plate without grips alone, so a reader tells it from a coupon by that mark and never takes the
+plate's Grip- node sets for grips.
 Every number comes from the solve; a non-finite one is refused.
 """
 
@@ -40,7 +47,7 @@ from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_no
 from .quality import QualityField, quality_summary
 from .recovery import (FACES, FailureField, PlyField, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises, ply_ratio_per_ply,
                        strength_ratios)
-from .report import edge_widths, fpf_place, gauge_element, gripped_groups
+from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes, plate_without_grips
 from .results import ShellSolution, Solution
 from .test_quantities import MethodInputs, method_summary
 from .units import UNIT_LABEL, from_si
@@ -212,6 +219,56 @@ def gauge_elements(deck: Deck, solution: Solution) -> list[int]:
     return reading["elements"] if reading else []
 
 
+def held_runs(deck: Deck, mesh: Any) -> tuple[dict[str, dict[int, set[int]]], list[tuple[int, str]]]:
+    """The held runs along a plate's four edges and where they end (ADR-0108 amendments 4 and 6). A run, per edge: the nodes that hold a
+    direction in the plane (x or y, fixed or moved by a set amount) together with a neighbour along that edge, with the directions so
+    held; a node held alone, as a point that stops the plate sliding, starts none. An end, as (node, edge):
+
+    - in the middle of an edge, a node of a run whose next node along the edge does not hold a direction the run holds: a held stretch
+      of the edge stops there;
+    - at a corner of the plate, the node only where the run along one edge holds both x and y and the next node along the other edge
+      holds neither: a clamped edge that ends at a free one. A clamped edge that meets a symmetry plane (the other edge held across
+      itself) goes on clamped across the plane, an edge held in one direction that ends at a free edge is itself such a plane cut by a
+      straight free edge, and two held edges that meet hold the corner together: none of the three is an end.
+
+    `elements_at_held_corners` marks the elements at an end."""
+    held: dict[int, set[int]] = {}
+    for boundary in all_boundaries(deck):
+        dofs = {d for d in (1, 2) if boundary.dof_first <= d <= boundary.dof_last}
+        if dofs:
+            for key in resolve_nodes(deck, boundary.target, boundary.line):
+                held.setdefault(mesh.node(key), set()).update(dofs)
+    rows: dict[str, list[int]] = {}
+    for name in PLATE_EDGES:
+        along = 0 if name in ("Edge-Bottom", "Edge-Top") else 1
+        rows[name] = sorted({mesh.node(key) for key in deck.nsets[name]}, key=lambda i: float(mesh.xy[i, along]))
+    runs: dict[str, dict[int, set[int]]] = {name: {} for name in PLATE_EDGES}
+    for name, row in rows.items():
+        for a, b in zip(row, row[1:]):
+            both = held.get(a, set()) & held.get(b, set())
+            if both:
+                runs[name].setdefault(a, set()).update(both)
+                runs[name].setdefault(b, set()).update(both)
+    beside: dict[int, dict[str, int]] = {}  # a corner of the plate: the next node along each of the two edges that meet there
+    for name, row in rows.items():
+        if len(row) > 1:
+            beside.setdefault(row[0], {})[name] = row[1]
+            beside.setdefault(row[-1], {})[name] = row[-2]
+    ends: list[tuple[int, str]] = []
+    for name, row in rows.items():
+        for i, node in enumerate(row):
+            mine = runs[name].get(node)
+            if not mine:
+                continue
+            others = [n for edge, n in beside.get(node, {}).items() if edge != name]
+            if others:  # a corner of the plate
+                if mine >= {1, 2} and not any(held.get(n) for n in others):
+                    ends.append((node, name))
+            elif any(mine - held.get(row[j], set()) for j in (i - 1, i + 1) if 0 <= j < len(row)):
+                ends.append((node, name))
+    return runs, ends
+
+
 def elements_touching_grips(deck: Deck, solution: Solution) -> set[int]:
     """The mesh indices of the elements with a gripped node: the row along each tab line, the clamped edge (ADR-0066). Empty for a deck
     without grips (a plate, a bending coupon)."""
@@ -222,6 +279,72 @@ def elements_touching_grips(deck: Deck, solution: Solution) -> set[int]:
         return set()
     gripped = {i for i in (*bottom, *top) if mesh.node_keys[i][0] is not None}
     return {e for e in range(mesh.element_count) if gripped & set(mesh.connectivity[e, :4].tolist())}
+
+
+def elements_touching_held(deck: Deck, solution: Solution) -> set[int] | None:
+    """The mesh indices of a plate's elements with a held node (`report.held_nodes`, ADR-0108 amendment 5): a clamped, pinned or
+    supported edge or region, where the stress an element reads changes as the mesh is refined. None for a deck that is not a plate
+    without grips: a coupon is marked at its grips (`elements_touching_grips`) and a bending coupon not at all."""
+    held = held_nodes(deck, solution)
+    if held is None:
+        return None
+    mesh = solution.mesh
+    return {e for e in range(mesh.element_count) if held & set(mesh.connectivity[e, :4].tolist())}
+
+
+def held_region_corners(deck: Deck, mesh: Any) -> set[int]:
+    """The convex corners of a region held inside a plate (ADR-0108 amendment 6): nodes off the plate's four edges, held in its plane in
+    one direction or both, where the elements held at all four corners that meet there turn through less than half a turn, as a corner
+    of a held pad does (a quarter turn). The plate around such a corner is held on both sides of a wedge of three quarters of a turn,
+    where the stress has no finite value, whether the pad holds x, y or both: no symmetry plane lies inside a plate. A node along a held
+    region's side (half a turn), the corner where two held regions overlap (three quarters of a turn) and the rim of a held hole (no
+    element held at all four corners, its stress finite) are none; the plate's own edges are read by `held_runs`."""
+    held: dict[int, set[int]] = {}
+    for boundary in all_boundaries(deck):
+        for key in resolve_nodes(deck, boundary.target, boundary.line):
+            held.setdefault(mesh.node(key), set()).update(d for d in (1, 2) if boundary.dof_first <= d <= boundary.dof_last)
+    in_plane = {i for i, dofs in held.items() if dofs}
+    on_edges = {mesh.node(key) for name in PLATE_EDGES for key in deck.nsets.get(name, [])}
+    turn: dict[int, float] = {}  # per node, the angle the elements held at all four corners that meet there span
+    for quad in mesh.connectivity[:, :4].tolist():
+        if not all(i in in_plane for i in quad):
+            continue
+        for k, i in enumerate(quad):
+            a, b = mesh.xy[quad[k - 1]] - mesh.xy[i], mesh.xy[quad[(k + 1) % 4]] - mesh.xy[i]
+            turn[i] = turn.get(i, 0.0) + math.acos(max(-1.0, min(1.0, float(a @ b) / float(np.linalg.norm(a) * np.linalg.norm(b)))))
+    return {i for i, angle in turn.items() if i not in on_edges and angle < math.pi * (1.0 - 1e-6)}
+
+
+def loaded_in_plane(deck: Deck) -> bool:
+    """Whether a plate carries a load in its plane (ADR-0108 amendment 6, fifth review S1): a force along x or y on a node that is free to
+    move that way, or a support that moves the plate a set amount along x or y. It is read from the deck's loads and supports, never from
+    the solve, so it is the same on every mesh. The membrane stress where a held edge ends at a free one then has no finite value, whatever
+    bending is added: a strip pulled in its plane under a stray load across it keeps falling on every finer mesh. A plate loaded only out
+    of its plane (a pressure, a force along z, a moment, a set move along z or a set rotation) carries none, and its stress there is finite.
+    An unsymmetric layup pulled in its plane, which bends as it stretches, and a plate solved with its shape followed are read by the same
+    rule: their first failure at such a point keeps falling with the mesh too."""
+    held: set[tuple[Any, int]] = set()
+    for boundary in all_boundaries(deck):
+        for dof in range(max(boundary.dof_first, 1), min(boundary.dof_last, 2) + 1):
+            if boundary.value != 0.0:
+                return True
+            held.update((key, dof) for key in resolve_nodes(deck, boundary.target, boundary.line))
+    return any(load.dof in (1, 2) and load.value != 0.0 and any((key, load.dof) not in held for key in resolve_nodes(deck, load.target, load.line))
+               for step in deck.steps for load in step.cloads)
+
+
+def elements_at_held_corners(deck: Deck, solution: Solution) -> set[int]:
+    """The mesh indices of a plate's elements with a node where a held edge meets a free one: an end of `held_runs` on the plate's
+    edges, or a convex corner of a region held inside it (`held_region_corners`), on a plate loaded in its plane (`loaded_in_plane`),
+    whether solved linear or with its shape followed (ADR-0142; ADR-0108 amendment 6). There the model's stress has no single value, as
+    at a coupon's tab line (ADR-0108): the factor such an element reads keeps changing as the mesh is refined, so the number depends on
+    the mesh and what the real support does decides it. Empty for a plate loaded only out of its plane, whose stress there is finite, for
+    one without such a point, and for a deck that is not a plate without grips (`report.plate_without_grips`)."""
+    if not plate_without_grips(deck) or not loaded_in_plane(deck):
+        return set()
+    mesh = solution.mesh
+    ends = {node for node, _ in held_runs(deck, mesh)[1]} | held_region_corners(deck, mesh)
+    return {e for e in range(mesh.element_count) if ends & set(mesh.connectivity[e, :4].tolist())}
 
 
 def held_in_grips(deck: Deck, solution: Solution) -> np.ndarray:
@@ -513,8 +636,16 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     flat = int(np.argmax(mises))
     summary["max_ply"]["mises"] = {"value": float(stress(mises.reshape(-1)[flat])), **place_of(flat, mises)}
     # every ply's own peaks at the element centroids (ADR-0066): the stress concentration an engineer compares across solvers ply by ply,
-    # each marked when its element touches a gripped node, the clamped edge where the value grows with the mesh
+    # each marked when its element touches a gripped node, the clamped edge where the value grows with the mesh, and on a plate without
+    # grips when it touches a held node (ADR-0108 amendment 5), where the value changes as the mesh is refined, or a node where a held edge
+    # meets a free one on a plate loaded in its plane (amendment 6), where it has no single value; the first failures are marked the same way
     gripped = elements_touching_grips(deck, solution)
+    touching_held = elements_touching_held(deck, solution)
+    at_corner = elements_at_held_corners(deck, solution)
+
+    def held_mark(e: int) -> dict[str, bool]:  # the end of a stretch held in one direction only is held there too
+        return {} if touching_held is None else {"touches_held": e in touching_held or e in at_corner, "at_held_corner": e in at_corner}
+
     summary["ply_peaks"] = []
     for k in range(plies):
         peak: dict[str, Any] = {"ply": k + 1, "angle": float(angles[k])}
@@ -524,7 +655,8 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
             where = np.unravel_index(flat, component.shape)
             e = int(where[0])
             peak[name] = {"value": float(stress(component.reshape(-1)[flat])), "element": e, "label": element_name(mesh.element_keys[e]),
-                          "xy": length(centroids[e]).tolist(), "face": FACES[int(where[1])] if shell else None, "touches_grip": e in gripped}
+                          "xy": length(centroids[e]).tolist(), "face": FACES[int(where[1])] if shell else None, "touches_grip": e in gripped,
+                          **held_mark(e)}
         summary["ply_peaks"].append(peak)
     summary["clt"] = classical_laminate_check(solution, applied, reaction_value, angles, units, deck)
     # where the gauge section is read (ADR-0108): at least the stand-off from each tab line, the same distance on every mesh
@@ -544,7 +676,8 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         summary["fpf"][criterion] = {"factor": float(found.factor), "index": 1.0 / float(found.factor), "element": int(e),
                                      "label": element_name(found.element), "ply": int(found.ply), "angle": float(angles[found.ply - 1]),
                                      "face": found.face, "mode": found.governing_mode, "place": place, "touches_grip": touches_grip,
-                                     "near_tab": e in near_tab and not touches_grip, "tied_plies": list(tied), "xy": length(centroids[e]).tolist()}
+                                     "near_tab": e in near_tab and not touches_grip, **held_mark(e),
+                                     "tied_plies": list(tied), "xy": length(centroids[e]).tolist()}
     summary["earliest"] = min(failures, key=lambda c: failures[c].factor) if failures else None
     # the same, over the gauge section alone: the number a test is compared with, read past the stand-off from each tab line (ADR-0108)
     summary["fpf_gauge"] = {}
@@ -667,6 +800,13 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
                        "where the field is per ply, the elements clamped inside a grip left out of every field but the displacement: the legend's ends",
         "summary": summary,
     }
+    if touching_held is not None:
+        # a plate without grips (`report.plate_without_grips`, ADR-0108 amendments 5 and 6): its supports are no grips, whatever its node
+        # sets are named, so a reader marks an element by these lists and not by a set's name: the elements with a held node, where the
+        # value changes as the mesh is refined, and among them those with a node where a held edge meets a free one, where it has no
+        # single value. A coupon has neither key: its grips are its `Grip-` node sets.
+        data["mesh"]["touching_held"] = sorted(touching_held | at_corner)
+        data["mesh"]["at_held_corners"] = sorted(at_corner)
     if quality is not None:
         data["quality"] = quality_summary(quality)
     return data

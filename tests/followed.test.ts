@@ -6,10 +6,11 @@ import { isQuestion, routeMessage, type ChatState } from "../lib/chat-route";
 import { followedAnswer, followedAsked, levelAsked } from "../lib/followed-ask";
 import { curveLayout, niceStep } from "../lib/followed-curve";
 import { changesBetween } from "../lib/model-versions";
+import { readQa } from "../lib/plan-qa";
 import { failureAnswer, failureLines, marginNote } from "../lib/result-failure";
 import { answerWords, readJobAnswer } from "../lib/run-history";
 import { summaryAnswer } from "../lib/result-summary";
-import { answerOf, answerStat, percentOf } from "../lib/studio-answer";
+import { answerOf, answerStat, criterionMeasure, heldSentence, percentOf, statHeading } from "../lib/studio-answer";
 import { printed } from "../lib/studio-colors";
 import { bannedIn, FOLLOWED_CHECK, FOLLOWED_DOCUMENTS, FOLLOWED_MESH, FOLLOWED_STAGE, followedJob, runDetail, runHeadline, runProblem, runStatus, runSteps, verificationOf } from "../lib/studio-copy";
 import { buildValues, exampleForm, FOLLOWED_KEY, FOLLOWED_LABEL, FOLLOWED_WORDS, followedRow, followsShape, formFromValues, PLATE_TEST, rowErrorsFrom, type StudioForm } from "../lib/studio-form";
@@ -17,7 +18,9 @@ import { emptyPlate } from "../lib/studio-plate";
 
 // Nonlinear geometry on the page (ADR-0142): the switch, the run's wording, the answer that does not scale, the curve and the chat.
 // Every result here is the package's own: a clamped plate under pressure, solved linear and with its shape followed
-// (`tests/fixtures/studio-followed/`), and the same plate under fifty times the pressure, where a ply reaches its limit on the way.
+// (`tests/fixtures/studio-followed/`), and the same plate under fifty times the pressure, where a ply reaches its limit on the way. The
+// folder is written again from its `page-values.json` by `cd fea && uv run python tools/followed_fixtures.py
+// ../tests/fixtures/studio-followed/page-values.json --out ../tests/fixtures/studio-followed` (CalculiX needed).
 
 const fixture = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-followed/${name}.json`, "utf8"));
 const FOLLOWED = fixture("fields") as Fields, LINEAR = fixture("linear-fields") as Fields, FAILING = fixture("failing-summary") as Fields;
@@ -70,7 +73,7 @@ test("a followed answer does not scale: the failure index at the applied load, a
   const holds = answerOf(FOLLOWED)!, fails = answerOf(FAILING)!;
   assert.ok(holds.followed && holds.appliedNow && !holds.earliest.fails && holds.earliest.applied === null && holds.earliest.fraction === null);
   assert.deepEqual(answerStat(FOLLOWED, printed), { fails: false, verdict: "Holds", factor: "7.956", measure: "failure index 0.1257", followed: true, outside: null,
-    facts: "Tsai-Hill, ply 7 · 0°, the whole model, nonlinear geometry" });
+    facts: "Tsai-Hill, ply 7 · 0°, the whole model, nonlinear geometry", held: heldSentence(false) }); // its first failure is beside a clamped edge (ADR-0108 amendment 5)
   assert.equal(answerStat(LINEAR, printed)?.measure.startsWith("R = "), true); // a linear answer keeps its factor
   assert.ok(fails.earliest.fails && fails.earliest.criterion === "max_stress");
   assert.equal(percentOf(fails.earliest.fraction!), "78.4 %");
@@ -90,6 +93,71 @@ test("a followed answer does not scale: the failure index at the applied load, a
   assert.equal(readJobAnswer({ ...answer, followed: false })?.followed, undefined);
   assert.match(summaryAnswer(FOLLOWED, "displacement", printed).lines.join(" "), /With nonlinear geometry; a linear solve of the same plate gives 3\.633 mm/);
   assert.equal(summaryAnswer(LINEAR, "displacement", printed).lines.length, 1);
+});
+
+test("the package's plate clamped on its four edges has no grips and no point where a held edge meets a free one: no entry of its fields is marked at either or placed by a tab line, its sentences name neither, and an entry on a clamped edge is placed and marked at a held edge", () => {
+  // the fixture is the package's answer today: before it was written again it marked the clamped edge "at the edge of a gripped tab" and
+  // placed the linear answer "12 mm from the nearer tab line", which a plate without tab regions has neither of (ADR-0108 amendment 5);
+  // an element with a node on the clamped outline (25 mm elements: a centroid within 25 mm of an edge) is at a held edge, and only such an element
+  const onEdge = (xy: number[]) => Math.min(xy[0], 200 - xy[0], xy[1], 200 - xy[1]) < 25;
+  for (const fields of [FOLLOWED, LINEAR, FAILING]) {
+    const s = fields.summary;
+    for (const [criterion, entry] of Object.entries(s.fpf)) {
+      const held = onEdge(entry.xy);
+      assert.deepEqual([entry.place, entry.touches_grip, entry.near_tab ?? false, entry.at_held_corner, entry.touches_held], [held ? "at a held edge" : "in the coupon", false, false, false, held], criterion);
+    }
+    assert.ok(s.verdict?.basis === "whole" && !["held_corners", "earliest_away", "fpf_away"].some((key) => key in s)); // nothing left of a reading away from corners (ADR-0108 amendment 6)
+    for (const peak of s.ply_peaks ?? []) {
+      assert.deepEqual([peak.S11.touches_grip, peak.S22.touches_grip, peak.S12.touches_grip], [false, false, false], `ply ${peak.ply}`);
+      assert.deepEqual([peak.S11.touches_held, peak.S22.touches_held, peak.S12.touches_held], [onEdge(peak.S11.xy), onEdge(peak.S22.xy), onEdge(peak.S12.xy)], `ply ${peak.ply}`);
+      assert.deepEqual([peak.S11.at_held_corner, peak.S22.at_held_corner, peak.S12.at_held_corner], [false, false, false], `ply ${peak.ply}`);
+    }
+  }
+  // the followed and the failing plate fail first beside a clamped edge, the linear one at its middle
+  assert.deepEqual([FOLLOWED, LINEAR, FAILING].map((f) => f.summary.fpf[f.summary.earliest!].touches_held), [true, false, true]);
+  assert.ok(FOLLOWED.summary.ply_peaks?.length && FAILING.summary.ply_peaks?.length);
+  for (const name of ["explanation", "linear-explanation"]) {
+    const said = fixture(name) as { sentences: string[]; facts: Record<string, unknown> };
+    assert.deepEqual(said.sentences.filter((line) => /grip|tab line/i.test(line)), [], name);
+    assert.deepEqual(Object.entries(said.facts).filter(([key, value]) => /touches_grip$/.test(key) ? value !== false : /grip|tab line/i.test(String(value))), [], name);
+  }
+});
+
+test("a followed plate with a gauge section says the grip edge's failure index, never a multiple of the load, on every card (ADR-0142)", () => {
+  // A followed plate is answered in its gauge section when it has one and over the whole model otherwise. No fixture holds a followed plate with a gauge section (the package's test
+  // solves one, fea/tests/test_followed_plate.py). The wording is tried here on the package's tension coupon (tests/fixtures/studio), its
+  // answer marked as a followed one, so every number the wording prints is the package's. The answer in the list of past analyses is typed.
+  const coupon = JSON.parse(readFileSync("tests/fixtures/studio/fields.json", "utf8")) as Fields;
+  const marked = { ...coupon, summary: { ...coupon.summary, followed: FOLLOWED.summary.followed } } as Fields;
+  const linear = answerOf(coupon)!, a = answerOf(marked)!;
+  assert.ok(a.followed && a.basis === "gauge" && a.outside?.touches_grip && !linear.followed);
+  assert.equal(a.outside!.index, coupon.summary.fpf[a.outside!.criterion].index); // the whole model's table holds the grip edge's index: none is computed here
+  assert.equal(answerStat(marked, printed)!.outside, `At a grip edge failure index ${printed(a.outside!.index!)}, reported apart: stress there grows with a finer mesh.`);
+  assert.equal(answerStat(marked, printed)!.measure, `failure index ${printed(a.earliest.index)}`);
+  assert.equal(answerStat(coupon, printed)!.outside, `At a grip edge R = ${printed(linear.outside!.factor)}, reported apart: stress there grows with a finer mesh.`);
+  // the plan card's line when no worded answer came back: the failure index at the applied loading, R only for a linear answer
+  assert.equal(statHeading(answerStat(marked, printed)!), "Holds, failure index 0.9689");
+  assert.equal(statHeading(answerStat(coupon, printed)!), "Holds, R = 1.032");
+  assert.equal(statHeading(answerStat(FOLLOWED, printed)!), "Holds, failure index 0.1257");
+  // the chat's failure card, under Details: each criterion's failure index, and a note that names no load factor
+  const followed = criterionMeasure(a, printed), plain = criterionMeasure(linear, printed);
+  assert.equal(followed.head, "Failure index");
+  assert.deepEqual(a.rows.map((row) => followed.of(row)), a.rows.map((row) => printed(row.index)));
+  assert.equal(followed.of(a.earliest), "0.9689");
+  assert.match(followed.note, /^The failure index is at the applied loading, 1 or more fails; with nonlinear geometry the answer does not scale with the load/);
+  assert.doesNotMatch(`${followed.head} ${followed.note}`, /\bR\b|load factor at first-ply failure|×/);
+  assert.deepEqual([plain.head, plain.of(linear.earliest), plain.note], ["R", "1.032", "R is the load factor at first-ply failure, the onset of damage."]);
+  // the plan's QA line of where the answer is read
+  const place = (fields: Fields) => readQa({ result: null }, fields).checks.find((c) => c.id === "place")!.line;
+  assert.equal(place(marked), "Read in the gauge section, at least 6.25 mm from each tab line; an earlier failure at a grip edge, failure index 0.9871, is reported apart: stress there grows with a finer mesh");
+  assert.equal(place(coupon), "Read in the gauge section, at least 6.25 mm from each tab line; an earlier failure at a grip edge, R = 1.013, is reported apart: stress there grows with a finer mesh");
+  // the two cards print what these functions give, with no wording of their own
+  const card = readFileSync("components/studio/plan-card.tsx", "utf8"), chat = readFileSync("components/studio/coupon-chat.tsx", "utf8");
+  assert.ok(card.includes("heading: statHeading(stat)") && !/R = \$\{/.test(card));
+  assert.ok(chat.includes("{measure.head}") && chat.includes("{measure.of(r)}") && chat.includes("{measure.note}") && !chat.includes("R is the load factor"));
+  const listed = readJobAnswer({ basis: "gauge", criterion: "tsai_hill", fails: false, factor: 6.906, ply: 8, angle: 45, face: "top", followed: true })!;
+  assert.deepEqual(answerWords(listed, printed), { verdict: "Holds", loading: "the applied load",
+    facts: ["ply 8 (45°), top face", "Tsai-Hill", "gauge section", "nonlinear geometry"] });
 });
 
 test("the load against deflection curve is laid out from the package's levels, the linear line cut where it leaves the plot", () => {

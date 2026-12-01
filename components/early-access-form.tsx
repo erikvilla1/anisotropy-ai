@@ -44,7 +44,7 @@ export function EarlyAccessForm() {
       </label>
       <div className="early-row">
         <input id="early-email" name="email" type="email" inputMode="email" autoComplete="email" required maxLength={254} placeholder="you@company.com"
-          value={email} onChange={(event) => setEmail(event.target.value)} aria-describedby="early-note early-error" aria-invalid={state.kind === "failed" || undefined} />
+          value={email} onChange={(event) => setEmail(event.target.value)} aria-describedby="early-error" aria-invalid={state.kind === "failed" || undefined} />
         <button type="submit" className="early-send" disabled={state.kind === "sending"}>
           {state.kind === "sending" ? "Sending" : "Request early access"} <ArrowRight size={16} aria-hidden="true" />
         </button>
@@ -56,9 +56,6 @@ export function EarlyAccessForm() {
       </div>
       <p className="early-error" id="early-error" role="alert">
         {state.kind === "failed" ? state.detail : ""}
-      </p>
-      <p className="early-note" id="early-note">
-        We will only email you about access to Anisotropy.
       </p>
     </form>
   );

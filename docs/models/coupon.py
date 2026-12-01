@@ -74,8 +74,9 @@ from anisotropy_fea.case_pages import calculix_record, reaction_row, read_case  
 from anisotropy_fea.convergence import convergence_study  # noqa: E402
 from anisotropy_fea.every_output import write_ours as write_every_output  # noqa: E402
 from anisotropy_fea.compare import load_record, sha256_of  # noqa: E402
+from anisotropy_fea.explain import held_sentence  # noqa: E402
 from anisotropy_fea.femodel import build_model  # noqa: E402
-from anisotropy_fea.fields import field_data, gauge_failures, gauge_reading  # noqa: E402
+from anisotropy_fea.fields import elements_at_held_corners, elements_touching_held, field_data, gauge_failures, gauge_reading  # noqa: E402
 from anisotropy_fea.hand_calculation import hand_calculation  # noqa: E402
 from anisotropy_fea.results import ShellSolution  # noqa: E402
 from anisotropy_fea.kernel import solve_deck  # noqa: E402
@@ -83,8 +84,8 @@ from anisotropy_fea.mesh import KernelError  # noqa: E402
 from anisotropy_fea.model import to_si  # noqa: E402
 from anisotropy_fea.recovery import deck_f12_star, strength_ratios  # noqa: E402
 from anisotropy_fea.report import (comparison_rows, element_centroids, fpf_place, laminate_check,  # noqa: E402
-                                   model_facts, solve_record, summarize)
-from anisotropy_fea.spec import BENDING_KINDS, TEST_CODES, coupon_card, full_angles, load_spec, spec_material, spec_ply_thickness  # noqa: E402
+                                   model_facts, plate_without_grips, solve_record, summarize)
+from anisotropy_fea.spec import BENDING_KINDS, PLATE_KINDS, TEST_CODES, coupon_card, full_angles, load_spec, spec_material, spec_ply_thickness  # noqa: E402
 from anisotropy_fea.units import deck_units_of, from_si, units_words  # noqa: E402
 from anisotropy_fea.calculix_summary import calculix_test_method, extensometer_of  # noqa: E402
 from anisotropy_fea.standards.conformance import LEVEL_WORDS, conformance  # noqa: E402
@@ -323,10 +324,13 @@ def problem_chapter(spec, card: dict[str, str], c, units: str, figures: Path, sp
             + ("; " + "; ".join((f"{ld.region} under a pressure of {from_si(ld.pressure, 'stress', units):g} {labels['stress']}" if ld.pressure is not None
                                   else f"{ld.region} loaded by {from_si(ld.total, 'force', units):g} {labels['force']} along dof {ld.dof}") for ld in spec.loads)
                if spec.loads else "") + ". The analysis is linear and static.") + r" Figure~\ref{fig:model} shows the model.") if spec.loading is None else "",
-        documents.figure("figures/model.png", "The generated model: element sets, the gripped node sets (every node of each tab, named in "
-                         "the legend), " + ("the reference points, " if grips is not None and grips.kind == "coupling" else "") + "the probes "
-                         "(where values are read; Chapter 6 says which of them the CalculiX record compares), and the loading at the top grip, "
-                         "with its sign.", "fig:model", r"\linewidth",
+        documents.figure("figures/model.png", ("The generated model: its element sets and node sets, named in the legend, and the probes (where "
+                                                "values are read; Chapter 6 says which of them the CalculiX record compares). The supports and loads "
+                                                "are those listed above." if spec.kind in PLATE_KINDS else
+                                                "The generated model: element sets, the gripped node sets (every node of each tab, named in "
+                                                "the legend), " + ("the reference points, " if grips is not None and grips.kind == "coupling" else "") + "the probes "
+                                                "(where values are read; Chapter 6 says which of them the CalculiX record compares), and the loading at the top grip, "
+                                                "with its sign."), "fig:model", r"\linewidth",
                          r"0.75\textheight"),
     ])
 
@@ -441,7 +445,12 @@ def hand_section(spec, deck, solution, units: str) -> tuple[str, dict | None, se
                r"a repeated step meets its result to about the sixth figure. Every result is the value our engine computes, and each formula, "
                r"evaluated again from the values put in, gives it. Units: " + escape(units_words(units)) + ".")
     out.append(hand_brief(hc, units))
-    if check is None:
+    if check is None and plate_without_grips(deck):  # a plate held by its supports, in its plane or not: no closed form (fourth review, S4)
+        out.append(r"This plate is held by its supports, not by grips at its ends"
+                   + (r", and is not loaded in its plane alone" if isinstance(solution, ShellSolution) else "")
+                   + r", so its strain is not the same everywhere and laminate theory alone gives no closed form for it; the hand calculation "
+                   r"stops at the laminate's stiffness, and the finite element model of Section~\ref{sec:theory} carries the rest.")
+    elif check is None:
         out.append(r"This coupon is not loaded in its plane alone, so the hand calculation stops at the laminate's stiffness; the finite "
                    r"element model of Section~\ref{sec:theory} carries the rest.")
     labelled = set()
@@ -488,7 +497,7 @@ def physics_chapter(theory: bool, spec, deck, solution, rec_deck, rec_solution, 
            documents.clt_section(rec_deck, rec_solution, record, rows, units, test_code, r" (Chapter~\ref{ch:audit})"),
            hand_against_model(hc, summary),
            r"\section{How the finite element model solves the whole coupon}\label{sec:theory}",
-           finite_element_physics(spec, solution, units) if theory else
+           finite_element_physics(spec, deck, solution, units) if theory else
            r"The physics of the finite element model is left out of this build; Chapter~\ref{ch:results} gives its results."]
     return "\n\n".join(part for part in out if part), labelled
 
@@ -509,17 +518,21 @@ def grip_words(spec, units: str) -> str:
     return escape(f"{where} {how} {move}")
 
 
-def finite_element_physics(spec, solution, units: str) -> str:
+def finite_element_physics(spec, deck, solution, units: str) -> str:
     """The physics of our finite element model in equations and words, membrane or shell: what an element is, how its stiffness follows
     from the laminate's, the equilibrium the model solves, how every ply is read from it, and where it differs from the hand calculation.
     Equations only: the method is textbook (Bathe, Chapter 5; Whitney for the plate), and no line of our implementation is printed."""
     mesh = solution.mesh
     shell = isinstance(solution, ShellSolution)
+    plate = plate_without_grips(deck)  # held by its supports, with no grips at its ends: a plate whose tabs are gripped keeps a coupon's words (ADR-0108 amendments 5 and 6)
     counts = escape(f"{mesh.element_count} four-node elements and {mesh.node_count} nodes")
     element = "\n\n".join([
-        rf"The hand calculation takes the strain to be the same everywhere between the grips. The finite element model does not: it divides "
-        rf"the coupon into {counts}, and finds the displacement of every node so that every element is in equilibrium with its neighbours, "
-        r"the grips and the loading.",
+        (rf"The hand calculation takes the strain to be the same everywhere. The finite element model does not: it divides the plate into "
+         rf"{counts}, and finds the displacement of every node so that every element is in equilibrium with its neighbours, the supports and "
+         r"the loads." if plate else
+         rf"The hand calculation takes the strain to be the same everywhere between the grips. The finite element model does not: it divides "
+         rf"the coupon into {counts}, and finds the displacement of every node so that every element is in equilibrium with its neighbours, "
+         r"the grips and the loading."),
         r"\textbf{The element.} Each element maps onto a square of natural coordinates $-1 \le \xi, \eta \le 1$, and its displacement is "
         r"interpolated from its four corner nodes:"
         r"\begin{equation*}\mathbf{u}(\xi,\eta) = \sum_{i=1}^{4} N_i(\xi,\eta)\,\mathbf{u}_i,\qquad N_i = \tfrac14\,(1+\xi_i\xi)(1+\eta_i\eta),\end{equation*}"
@@ -556,18 +569,28 @@ def finite_element_physics(spec, solution, units: str) -> str:
         r"\textbf{Equilibrium.} The element stiffnesses are added at the nodes they share into the coupon's stiffness $\mathbf{K}$, and the "
         r"nodal displacements solve"
         r"\begin{equation*}\mathbf{K}\,\mathbf{u} = \mathbf{f},\end{equation*}"
-        r"with what the grips prescribe: " + grip_words(spec, units) + r". The force the moving grip needs to hold its displacement is the "
-        r"reaction, the force the coupon carries.",
+        + (r"with what the supports and loads prescribe: " + grip_words(spec, units) + r". The forces the supports need to hold the plate are "
+           r"its reactions." if plate else
+           r"with what the grips prescribe: " + grip_words(spec, units) + r". The force the moving grip needs to hold its displacement is the "
+           r"reaction, the force the coupon carries."),
         r"\textbf{From the strain to every ply.} Each element's state at its centre goes through the steps of the hand calculation: the "
         r"strain into each ply's fibre axes (Section~\ref{sec:hand-ply-strain}), the stress from the ply's stiffness, and each criterion's "
         r"strength ratio, in every ply of every element" + (r", on the bottom and the top face of each ply, since bending makes the strain "
                                                            r"vary through the thickness, $\boldsymbol{\varepsilon}(z) = \boldsymbol{\varepsilon}^0 + z\,\boldsymbol{\kappa}$"
                                                            if shell else "")
-        + r". The smallest ratio is the first ply to fail; on a coupon with a gauge section it is read there, at least a quarter of the "
-        r"width from each tab line, since a test coupon is accepted when it breaks there, and a smaller one at the clamped edge of a grip, "
-        r"where the stress grows as the mesh is refined, is reported beside the answer, never as it.",
+        + (r". The smallest ratio over the whole plate is the first ply to fail. Where its element touches a node the supports hold, the "
+           r"value changes as the mesh is refined, and where a held edge meets a free one it has no single value and depends on the mesh; "
+           r"Chapter~\ref{ch:results} says which." if plate else
+           r". The smallest ratio is the first ply to fail; on a coupon with a gauge section it is read there, at least a quarter of the "
+           r"width from each tab line, since a test coupon is accepted when it breaks there, and a smaller one at the clamped edge of a grip, "
+           r"where the stress grows as the mesh is refined, is reported beside the answer, never as it."),
     ]
-    if not shell:
+    if not shell and plate:
+        body.append(r"\textbf{Why the model and the hand calculation differ.} The hand calculation's edges are free everywhere and its strain "
+                    r"is the same everywhere. The plate's supports hold it where they act, so its strain changes over the plate, and the "
+                    r"finite element model alone gives it. The model is a membrane: no bending, no buckling, no stress through the thickness. "
+                    r"First-ply failure is the onset of damage in one ply, not the plate's strength.")
+    elif not shell:
         body.append(r"\textbf{Why the model and the hand calculation differ.} The hand calculation's edges are free everywhere. In the model "
                     r"the grips hold the coupon's width at the tab lines, where it would otherwise narrow by its Poisson's ratio, so near "
                     r"the grips the strain is not uniform, and the stress peaks where a tab line meets a free edge. Away from the grips the "
@@ -602,7 +625,8 @@ def engine_chapter(src: Sources, spec, deck, units: str, committed: Path) -> str
            r"it runs is a twin: the same coupon with the grips as direct constraints on the tab nodes. Where the twin's inputs differ:",
            team.table(["Input", "This coupon", "The CalculiX twin"], [[escape(k), escape(a), escape(b)] for k, a, b in differ],
                       r">{\raggedright\arraybackslash}p{3cm}YY", r"\small")] if differ else
-          [r"The coupon's grips already hold the tab nodes directly, so CalculiX runs the same model, with the same inputs."]),
+          [r"The plate's supports hold its nodes directly, so CalculiX runs the same model, with the same inputs." if plate_without_grips(deck) else
+           r"The coupon's grips already hold the tab nodes directly, so CalculiX runs the same model, with the same inputs."]),
         r"\section{The generated model}",
         rf"The deck {code('2-our-model/abaqus/' + committed.name)} (SHA-256 {code(sha256_of(committed)[:16])}\ldots) states the inputs above "
         rf"in its header, with the library's citations, and its own lines are in {escape(units)}. Read back from the deck, it holds:",
@@ -752,6 +776,7 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
     documents.plot_deck_module.plot_solution(deck, solution, units, figures / "solution.png", title=f"Our engine's solution, units {units}")
     bending = spec.kind in BENDING_KINDS
     coupled = spec.grips is not None and spec.grips.kind == "coupling"
+    plate = plate_without_grips(deck)  # no grips and no gauge section: held by its supports, answered over the whole model (ADR-0108 amendment 6)
     out = [(r"Our engine solved the model of Section~\ref{sec:model} while this document was built. Figure~\ref{fig:solution} shows the mesh "
             r"with its reactions, the deflection, the bending moment and the curvature along the coupon, the transverse shear force and the "
             r"maximum-stress failure index of every element." if bending else
@@ -762,17 +787,27 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
                                                      r"transverse shear force $Q_y$, and the maximum-stress failure index $1/R$ with the first ply to fail "
                                                      r"by maximum stress marked x. A signed field is drawn red above zero and blue below; a field of one "
                                                      r"sign runs from white at zero." if bending else
+                                                     r"Our engine's solution: the mesh with the reactions at the node sets named in its title, "
+                                                     + (r"the deflection $w$, the bending moment $M_y$, the curvature $\kappa_y$ and the transverse shear force $Q_y$"
+                                                        if isinstance(solution, ShellSolution) else
+                                                        r"its deformed outline, the strains along the plate ($\varepsilon_y$), across it ($\varepsilon_x$) and in shear "
+                                                        r"($\gamma_{xy}$) and the section force $N_y$")
+                                                     + r", and the maximum-stress failure index $1/R$ with the first ply to fail by maximum stress marked x. The field "
+                                                     r"panels show where the plate is strained. A signed field is drawn red above zero and blue below; a field of one sign "
+                                                     r"runs from white at zero." if plate else
                                                      r"Our engine's solution: the mesh with its deformed outline and the reactions at the "
                                                      + (r"reference points" if coupled else r"grips") + r", the strains along the coupon ($\varepsilon_y$), across it ($\varepsilon_x$) and in shear "
                                                      r"($\gamma_{xy}$), the axial section force $N_y$, and the maximum-stress failure index $1/R$ with the first ply to fail "
                                                      r"by maximum stress marked x. The field panels show the free length, where the strain is: the gripped tabs move rigidly and carry none. A "
                                                      r"signed field is drawn red above zero and blue below; a field of one sign runs from white at zero."), "fig:solution",
                             r"\linewidth", r"0.8\textheight")]
-    summary: dict = {}
+    summary: dict = {"plate_without_grips": plate}
     try:
         check = laminate_check(deck, solution)
     except KernelError as exc:
-        out.append("No summary at a gauge element for this model: " + escape(str(exc)) + ".")
+        out.append("This plate is held by its supports, so no one element stands for the whole of it: its first failure is read over the "
+                   "whole model, below." if plate else
+                   "No summary at a gauge element for this model: " + escape(str(exc)) + ".")
         check = None
     if check is not None:
         summary["reaction"] = from_si(check.kernel_reaction_N, "force", units)
@@ -806,14 +841,15 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
         # The answer is read over the gauge section, the elements of its Gauge set at least a quarter of the width from each tab line
         # (ADR-0108, `fields.gauge_reading`), since a test coupon is accepted when it breaks there; a failure that comes earlier at the
         # clamped edge of a grip is reported beside it, never as the answer (fea/docs/theory.md, Section 7). A coupon without a gauge
-        # section is answered over the whole model.
+        # section is answered over the whole model, and a plate too: its first failure at a held edge or region is said so in the words the
+        # page uses (ADR-0108 amendment 6, `explain.held_sentence`).
         wholes = {criterion: strength_ratios(solution, criterion, deck_f12_star(deck)) for criterion in criteria}
         reading = gauge_reading(deck, solution)
         gauges = gauge_failures(deck, solution, wholes, isinstance(solution, ShellSolution), reading)
         basis = "the gauge section" if gauges else "the whole model"
         stand_off_words = (f"{from_si(reading['stand_off'], 'length', units):.4g} {escape(labels['length'])} (a quarter of the {reading['of']})"
                            if reading else "")
-        rows, clamped_rows, found, places, notes, clamped, trends = [], [], [], {}, [], {}, {}
+        rows, clamped_rows, found, places, notes, clamped, trends, read = [], [], [], {}, [], {}, {}, {}
 
         def table_row(name: str, field) -> tuple[str, str, list[int]]:
             index = solution.mesh.element_keys.index(field.element)
@@ -825,7 +861,7 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
 
         for criterion in criteria:
             whole = wholes[criterion]
-            field = gauges.get(criterion, whole) if gauges else whole
+            field = read[criterion] = gauges.get(criterion, whole) if gauges else whole
             name = CRITERION.get(criterion, criterion)
             row, place, tied = table_row(name, field)
             rows.append(row)
@@ -844,6 +880,9 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
         found.sort(key=lambda f: f[1])  # the earliest first: the cover and row C7 lead with it
         summary["fpf"], summary["fpf_others"], summary["fpf_places"], summary["fpf_notes"] = found[0], tuple(found[1:]), places, tuple(notes)
         summary["fpf_basis"], summary["fpf_clamped"], summary["fpf_trends"] = basis, clamped, trends
+        first = solution.mesh.element_keys.index(read[found[0][0]].element)
+        corners, touching = elements_at_held_corners(deck, solution), elements_touching_held(deck, solution) or set()
+        summary["fpf_held"] = held_sentence(first in corners) if plate and (first in corners or first in touching) else None
         moving = [(CRITERION.get(c, c), t) for c, t in trends.items() if t is not None]
         trend = ("; ".join(f"by {name}, {trend_words(t, study)}" for name, t in moving) + ".") if moving else ""
         out += [r"\needspace{16\baselineskip}" + r"\section{First-ply failure}",  # the section with its table
@@ -855,7 +894,9 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
                 r"can); the table names the bottom-most and lists the others. The mode "
                 r"``interactive'' means the criterion combines the stress components, so no single one governs. "
                 + (r"The answer is read over the gauge section, the elements between the grips at least " + stand_off_words
-                   + r" from each tab line, the same distance on every mesh, since a test coupon is accepted when it breaks there. " if gauges else r"The coupon has no gauge section, so the answer is read over the whole model. ")
+                   + r" from each tab line, the same distance on every mesh, since a test coupon is accepted when it breaks there. " if gauges else
+                   r"The answer is read over the whole model. " + (escape(summary["fpf_held"]) + " " if summary["fpf_held"] else "") if plate else
+                   r"The coupon has no gauge section, so the answer is read over the whole model. ")
                 + (cited("Over the gauge section, " + trend) if trend and gauges else cited(trend[:1].upper() + trend[1:]) if trend else ""),
                 documents.long_table(["Criterion", "Factor", "Loading at failure", "Ply (angle)", f"Element (x, y in {escape(labels['length'])}), where", "Mode"],
                                      rows, r">{\raggedright\arraybackslash}p{2.1cm}rr>{\raggedright\arraybackslash}p{2cm}Y>{\raggedright\arraybackslash}p{1.9cm}")]
@@ -1219,7 +1260,7 @@ def verification_chapter(src: Sources, deck, solution, record: dict, rows, probl
            rf"CalculiX {escape(str(solver['version']))} is an open-source finite element program with its own element ({escape(solver['element_type'])}). "
            r"It ran the CalculiX twin of Section~\ref{sec:twin}; our kernel ran the same twin written as an Abaqus deck, "
            rf"{code(Path(record['deck_kernel']).name)}, and every number of the CalculiX record was compared. Both decks are in the package, in "
-           rf"\texttt{{2-our-model/calculix/}}. The record holds values at {escape(record_points(rows, probe_names(src)))} only"
+           rf"\texttt{{2-our-model/calculix/}}. The record holds values at {escape(record_points(rows, probe_names(src), not plate_without_grips(deck)))} only"
            + (escape(f"; the spec's {' and '.join(missing)} {'is' if len(missing) == 1 else 'are'} not compared") if missing else "")
            + r". Elsewhere Chapter~\ref{ch:results} is our engine's alone." + escape(same) + r" The record and the solver's conventions file are kept with us; this "
            r"chapter and Appendix~\ref{app:record} give what they hold.",
@@ -1332,13 +1373,15 @@ def files_appendix(src: Sources, spec, c, package: Path) -> str:
 
 # --------------------------------------------------------------------------------------------- the title page
 
-def record_points(rows, probes: dict[str, str] | None = None) -> str:
-    """Where the CalculiX record has values, in words: the grips, then each node and element by our number and its probe's name."""
+def record_points(rows, probes: dict[str, str] | None = None, grips: bool = True) -> str:
+    """Where the CalculiX record has values, in words: the grips (a plate's supports, `grips` false), then each node and element by our
+    number and its probe's name."""
     probes = probes or {}
     def labels(group: str, word: str) -> str:
         names = sorted({r.name for r in rows if r.group == group}, key=lambda n: (len(n), n))
         return ", ".join(f"our {word} {n.rsplit('.', 1)[-1]}" + (f" ({probes[n]} probe)" if n in probes else "") for n in names)
-    return ", ".join(p for p in ("the grips" if any(r.group == "rf" for r in rows) else "", labels("u", "node"), labels("strain", "element")) if p)
+    held = ("the grips" if grips else "the supports") if any(r.group == "rf" for r in rows) else ""
+    return ", ".join(p for p in (held, labels("u", "node"), labels("strain", "element")) if p)
 
 
 def title_page(card: dict[str, str], record: dict, rows, summary: dict, c, units: str, scored, rubric_version: str,
@@ -1347,9 +1390,13 @@ def title_page(card: dict[str, str], record: dict, rows, summary: dict, c, units
     reaction = (reaction_row(rows) or (None, 1.0))[0]
     labels = documents.UNIT_LABEL[units]
     verdict = []
-    if "reaction" in summary:
-        sense = "tension" if summary["reaction"] > 0 else "compression"
-        text = rf"\textbf{{Our engine.}} The coupon carries {number(abs(summary['reaction']), 6)} {escape(labels['force'])} in {sense}"
+    if "reaction" in summary or ("fpf" in summary and summary.get("plate_without_grips")):
+        # a plate held by its supports has no grip whose reaction it could name, and its answer leads all the same (fourth review, M1); a
+        # coupon's cover is main's word for word, with no verdict where its summary has no reaction (three-point bending)
+        text = r"\textbf{Our engine.}"
+        if "reaction" in summary:
+            sense = "tension" if summary["reaction"] > 0 else "compression"
+            text += rf" The coupon carries {number(abs(summary['reaction']), 6)} {escape(labels['force'])} in {sense}"
         if "fpf" in summary:
             criterion, factor, ply, angle = summary["fpf"]  # the earliest of the criteria, over the answer's basis
             places = summary.get("fpf_places", {})
@@ -1359,11 +1406,12 @@ def title_page(card: dict[str, str], record: dict, rows, summary: dict, c, units
             tied = [p for p in places.get(criterion, ("", []))[1] if p != ply]
             others = "".join(rf" By {escape(CRITERION.get(c2, c2))} it fails at {number(f2, 3)}, {where(c2)}." for c2, f2, _, _ in summary.get("fpf_others", ()))
             trend = trend_words(trends.get(criterion), study)
-            text += (rf"; over {escape(basis)} the first ply to fail is ply {ply} ({angle:g}°"
+            text += ((rf"; over {escape(basis)}" if "reaction" in summary else rf" Over {escape(basis)}") + rf" the first ply to fail is ply {ply} ({angle:g}°"
                      + (f", tied with ply{'s' if len(tied) > 1 else ''} {', '.join(map(str, tied))}" if tied else "")
                      + rf") by {escape(CRITERION.get(criterion, criterion))}, at {number(factor, 3)} of the applied loading, {where(criterion)}"
                      + (r", so the loading of this model is past first-ply failure" if factor < 1 else "")
-                     + (cited(f"; {trend}") if trend else "") + "." + others)
+                     + (cited(f"; {trend}") if trend else "") + "."
+                     + (" " + escape(summary["fpf_held"]) if summary.get("fpf_held") else "") + others)
             clamped = summary.get("fpf_clamped", {})
             if clamped:
                 c2, (f2, p2, a2, _, t2) = min(clamped.items(), key=lambda item: item[1][0])
@@ -1382,7 +1430,7 @@ def title_page(card: dict[str, str], record: dict, rows, summary: dict, c, units
     agreeing = sum(r.agrees for r in rows)
     expected = record["expected"]
     verdict.append(rf"\textbf{{Verified against CalculiX}} {escape(str(solver['version']))} ({escape(solver['element_type'])}) at "
-                   rf"{escape(record_points(rows, probes))}, where our record of its run has values: {agreeing} of {len(rows)} compared values agree, each within "
+                   rf"{escape(record_points(rows, probes, not summary.get('plate_without_grips')))}, where our record of its run has values: {agreeing} of {len(rows)} compared values agree, each within "
                    rf"{number(100 * expected['tolerance'], 3)}\% of the larger of its CalculiX value and {number(100 * expected.get('floor', 0.0), 3)}\% "
                    r"of its group's largest value (Chapter~\ref{ch:verification})"
                    + (rf"; our engine's reaction is {abs(100 * (abs(reaction.kernel) - abs(reaction.reference)) / abs(reaction.reference)):.3g}\% "

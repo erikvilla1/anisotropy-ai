@@ -8,6 +8,7 @@ import "./sections.css";
 import "./brand.css";
 import { SiteHeader, SiteFooter } from "@/components/site-shell";
 import { PageTransition } from "@/components/page-transition";
+import { SiteNote } from "@/components/site-note";
 
 /* Every page's title is its bare name, which the template follows with the site's (ADR-0058 amendment 2); a page without one
  * takes the default. The shared image is app/opengraph-image.jpg, the approved logo on black cut to 1200 x 630, and
@@ -38,6 +39,7 @@ export default function RootLayout({
         <SiteHeader />
         {children}
         <SiteFooter />
+        <SiteNote />
         <PageTransition />
       </body>
     </html>
