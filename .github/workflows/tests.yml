@@ -48,7 +48,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/apt-debs
-          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa
+          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2  # -2: the set saved before 2026-12-01 no longer installs
       - name: Install CalculiX (the independent reference solver; tests skip with a reason if absent)
         # From the cache when it has the packages (ADR-0114 amendment 2). ccx -v prints the version and exits with code 201, so the
         # step needs the fallback.
@@ -333,7 +333,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/apt-debs
-          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa
+          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2  # -2: the set saved before 2026-12-01 no longer installs
       - name: Install CalculiX and libGLU, as the fea job does (the manual's build runs the fea tests, which need the solver and Gmsh)
         run: scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
       - run: uv run --project fea --extra mesh python docs/manual/build.py
