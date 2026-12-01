@@ -360,3 +360,75 @@ test("a change with its value that names a CAD file is read as that change, neve
     }
   }
 });
+
+test("the CAD-file answer takes only a file brought in, what is read or kept, and the plate's own STEP file; the third review's phrases are answered as asked (ADR-0147)", () => {
+  const c = { form: { ...exampleForm("2026-12-01"), test: PLATE_TEST }, results: false, readOnly: false };
+  const answered = (text: string) => { const said = aboutAnswer("step-in", text, c); return { title: said.title, text: [said.title, ...said.lines].join("\n") }; };
+  // a change with its value naming a file by its name: the value is read as the same change with no file named, as at a6c8f29, and a
+  // file's name is no value and no word of bringing it in
+  for (const [text, route] of [["use a 6 mm hole as in panel.step", { route: "plate-edit" }], ["use the hole of 6 mm from panel.stp", { route: "plate-edit" }],
+    ["use length 300 mm from my panel.step", { route: "model" }]] as const) {
+    assert.deepEqual(routeMessage(text, onPlate()), route, text);
+  }
+  for (const text of ["read panel2.step", "upload panel_300.stp", "load panel-2.step"]) assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+  // "keep" with a row for its object keeps a row: the file is brought in, and the answer says how to keep the row
+  const keepRow = "Apply sets every row the preview shows changing; to keep one as it is, type its value again after applying.";
+  for (const [text, title] of [
+    ["import the step file but keep the width", "A flat rectangular panel's size is read under Geometry"],
+    ["keep the width and import the step file", "A flat rectangular panel's size is read under Geometry"],
+    ["read the step file and keep the hole", "A flat rectangular panel's size is read under Geometry"],
+    ["import a step file, but keep the length at 250", "A flat rectangular panel's size is read under Geometry"],
+    ["can I import a step file and keep the current width", "Yes: a flat rectangular panel's size is read under Geometry"],
+  ]) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+    assert.equal(cadAnswerKind(text), "read", text);
+    assert.equal(answered(text).title, title, text);
+    assert.ok(answered(text).text.includes(keepRow), text);
+    assert.ok(!answered(text).text.includes("not stored"), `${text}: a row kept is not the file kept`);
+  }
+  assert.ok(!answered("import a step file").text.includes(keepRow), "said only where a row is to be kept");
+  // the file kept, asked as it is asked: where, how long, deleted, or kept
+  for (const [text, title] of [
+    ["keep my step file", "The file is read and not stored"],
+    ["can you keep my step file for later", "No: the file is read and not stored"],
+    ["is the step file kept after reading", "No: the file is read and not stored"],
+    ["do you store the step file I uploaded", "No: the file is read and not stored"],
+    ["where is my step file stored", "Nowhere: the file is removed as soon as it is read"],
+    ["how long is my step file kept", "Only while it is read, then it is removed"],
+    ["is the step file deleted after reading", "Yes: the file is removed as soon as it is read"],
+  ]) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+    assert.equal(cadAnswerKind(text), "kept", text);
+    assert.equal(answered(text).title, title, text);
+  }
+  // loads, supports, forces and pressures are not read from a file: said so, and the steps they are set in named; "load" as a verb is not one
+  for (const text of ["can I import the supports from my cad file", "can I import a step file with the loads", "import a step file with a 10 kN load",
+    "can I import the forces from my cad model", "can I import a step file with pressure on it", "can I read supports from the step file", "can I import the loads from a step file"]) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+    assert.equal(cadAnswerKind(text), "setup", text);
+    assert.match(answered(text).title, /^(?:No: only|Only) the size is read from a CAD file$/, text);
+    assert.ok(answered(text).text.includes("Boundary conditions, Loads and Mesh"), text);
+    assert.equal(cadAnswerPoints("setup"), false);
+  }
+  for (const text of ["load my step file", "can I load the step file", "load a step file"]) assert.notEqual(cadAnswerKind(text), "setup", text);
+  // the plate's own STEP file in a CAD program, asked of the file or of the program
+  for (const text of ["does the step file open in solidworks", "will the step file open in catia", "would the step file open in fusion 360", "will solidworks open the step file",
+    "can solidworks open the step file", "can catia read the step file", "is the step file readable in solidworks"]) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+    assert.equal(cadAnswerKind(text), "ours", text);
+    assert.equal(answered(text).title, `Yes: save it with “Download model”, then “${MODEL_FILE_LABELS.step}”`, text);
+  }
+  // none of these brings a file in, asks what is read or kept, or asks of the plate's own file: each is routed as at a6c8f29
+  for (const [text, route] of [
+    ["load-step file", CAD_SECTION], ["the load-step file", CAD_SECTION], // a solver's file of one load step, with a hyphen
+    ["does the downloaded step file keep the layup", { route: "model" }], // the file this page saved, which lists the layup in its first lines (ADR-0146)
+    ["can solidworks open a step file", CAD_SECTION], // whether a program opens such files at all
+    ["use the part from the cad section", CAD_SECTION], ["take the geometry from the cad section", CAD_SECTION], ["use the cad model I made in the cad section", CAD_SECTION],
+    ["open the cad model", CAD_SECTION], ["open the cad drawing", CAD_SECTION], ["use the cad geometry", CAD_SECTION],
+  ] as const) {
+    assert.equal(cadFileAsked(text), null, text);
+    assert.deepEqual(routeMessage(text, onPlate()), route, text);
+  }
+  // a hole not at the centre is said to be refused
+  assert.equal(cadAnswerKind("can I import a step file of a plate with a hole that is not centred"), "holes");
+});

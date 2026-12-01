@@ -92,15 +92,22 @@ const NOT_READ_HERE = /\b(ansys|anssy|ansy|apdl|mapdl|workbench|nastran|femap|hy
  * solidworks part"), or whether the file is kept: the Geometry step reads one (ADR-0147). A file asked for ("download the cad", "export
  * a step file") is not this. */
 const CAD_BROUGHT = /\b(?:import\w*|inport\w*|upload\w*|bring\w*|read\w*|load\w*|use|using|take|open)\b/i;
-const CAD_KEPT = /\b(?:stor(?:e|ed|es|ing)|kept|keep|keeps|retain\w*)\b/i;
+/** Whether the file is kept: storing, keeping, retaining or deleting that has the file for its object ("keep my step file", "do you store
+ * the step file I uploaded", "is the step file deleted after reading", "where is my step file stored", "how long is my step file kept").
+ * A row kept is not the file kept: "import the step file but keep the width" brings a file in, and keeps a row (the third review). */
+const FILE_NAMED = String.raw`(?:(?:ste?p|stp|cad)\s+(?:files?|fiel|flie|models?|parts?|geometry|drawings?)|[\w-]+\.(?:step|stp))\b`;
+const CAD_KEPT = new RegExp(String.raw`\b(?:stor(?:e|es|ing)|keep(?:s|ing)?|retain(?:s|ing)?|delet(?:e|es|ing)|remov(?:e|es|ing)|eras(?:e|es|ing))\s+`
+  + String.raw`(?:(?:an?\s+)?cop(?:y|ies)\s+of\s+)?(?:(?:my|the|a|an|our|this|that|your|any|these|those)\s+)?(?:(?:uploaded|own)\s+)?${FILE_NAMED}`
+  + String.raw`|${FILE_NAMED}\s+(?:(?:i|we)\s+(?:uploaded|sent|read\s+in|imported)\s+)?(?:(?:is|are|was|were|be|being|been|gets?|got|getting)\s+)?`
+  + String.raw`(?:stored|kept|retained|deleted|removed|erased)\b`, "i");
 const CAD_SENT_OUT = /\b(?:downloads?|donwload|dowload|downlod|export\w*|save|write|send)\b/i;
 /** A STEP file named. "step" alone is an analysis step's word here ("load step", "read the step time", "import the step from my abaqus
  * file", "load a step part with 10 kN"), so it names a file only with a file's word: "step file", a name ending in .step or .stp, or
  * "step" or "stp" as the message's last word after import or upload ("can I import a STEP?", "upload my stp"), where nothing of an
  * analysis follows it and no "the" makes it the model's own step. "a step model" or "a step part" is not enough: it may be a model
  * with a step in it (ADR-0147). "load step file" is not one either: a solver writes a file of one load step under that name (the
- * second review), so "step file" straight after "load" is that file. */
-const STEP_WORDS = new RegExp(String.raw`(?<!\bload\s+)\bste?p\s+(?:files?|fiel|flie)\b|\.(?:step|stp)\b`
+ * second review), so "step file" straight after "load" is that file, and after "load-" too (the third review). */
+const STEP_WORDS = new RegExp(String.raw`(?<!\bload(?:\s+|-))\bste?p\s+(?:files?|fiel|flie)\b|\.(?:step|stp)\b`
   + String.raw`|\b(?:import\w*|inport\w*|upload\w*)\s+(?:an?\s+|my\s+|our\s+)?(?:step|stp)\s*[?.!]*\s*$`, "i");
 /** CAD named as a file, or as where a size is taken from ("from my cad"). "my cad program" alone names a program, not a file ("can I use
  * my cad program", "read the results in my cad program"): it is read as before the file was read (the second review). */
@@ -130,8 +137,19 @@ const CAD_PLACE = String.raw`(?:(?:my|our|your|a|the)\s+(?:own\s+)?)?(?:cad(?:\s
 const OURS_THING = String.raw`(?:it|this|that|(?:the|this|that|your|its)\s+(?:(?:downloaded|exported|saved)\s+)?(?:(?:cad|ste?p|stp)\s+)?`
   + String.raw`(?:files?|models?|plate|panel|shape|geometry|part|coupon|download)|(?:the|this|that|your|its)\s+(?:(?:downloaded|exported|saved)\s+)?(?:ste?p|stp))`;
 const MADE_BY_US = String.raw`(?:that\s+)?(?:you|it|this\s+page|the\s+page)\s+(?:made|exported|wrote|saved|gave(?:\s+me)?|generated|created|downloaded)`;
+// asked of the file or of the program too: "does the step file open in solidworks", "will catia read the step file", "is the step file
+// readable in solidworks" (the third review)
 const OURS = new RegExp(String.raw`\b(?:open\w*|view\w*|edit\w*|check|inspect|us(?:e|ing)|take|get|put|bring|load|import|send)\s+${OURS_THING}(?:\s+${MADE_BY_US})?`
-  + String.raw`\s+(?:in|into|with|to|on)\s+${CAD_PLACE}\b|\b(?:ste?p|stp|cad)\s+files?\s+${MADE_BY_US}\b`, "i");
+  + String.raw`\s+(?:in|into|with|to|on)\s+${CAD_PLACE}\b|\b(?:ste?p|stp|cad)\s+files?\s+${MADE_BY_US}\b`
+  + String.raw`|\b(?:does|do|will|would|can|could)\s+${OURS_THING}\s+(?:open|load|import|read|work)\s+(?:(?:fine|properly|correctly)\s+)?(?:in|into|with|on)\s+${CAD_PLACE}\b`
+  + String.raw`|\b(?:does|do|will|would|can|could)\s+${CAD_PLACE}\s+(?:open|read|import|load|take|accept|handle)\s+${OURS_THING}`
+  + String.raw`|${OURS_THING}\s+(?:readable|openable)\s+(?:in|with|by)\s+${CAD_PLACE}\b`, "i");
+/** Not a file brought in here, and read as before the file was read (the third review): whether a CAD program opens STEP files in
+ * general ("can solidworks open a step file"), the CAD section's own model ("use the part from the cad section", "open the cad
+ * model"), and the file this page saved, asked of with no word of bringing it in ("does the downloaded step file keep the layup"). */
+const PROGRAM_OPENS = new RegExp(String.raw`\b(?:does|do|will|would|can|could)\s+${CAD_PLACE}\s+(?:open|read|import|load|take|accept|handle)\s+(?:an?\s+|any\s+)?(?:ste?p|stp|cad)\b`, "i");
+const CAD_SECTION = /\bcad\s+(?:section|workspace)\b|^\s*(?:open|show|view|see|use|take)\s+the\s+cad\s+(?:models?|drawings?|parts?|geometry)\s*[?.!]*\s*$/i;
+const OWN_FILE = /\b(?:downloaded|exported|saved)\s+(?:(?:cad|ste?p|stp)\s+)?(?:files?|models?)\b|\b(?:downloaded|exported|saved)\s+(?:ste?p|stp)\b/i;
 
 /** Whether a message asks to bring a CAD file in: `step` when it names a STEP file or CAD in general rather than another program's or
  * format's file, `kept` when it asks whether the file is stored, `ours` when it asks how this plate's own STEP file opens in a CAD
@@ -139,30 +157,41 @@ const OURS = new RegExp(String.raw`\b(?:open\w*|view\w*|edit\w*|check|inspect|us
 export function cadFileAsked(text: string): { step: boolean; kept: boolean; ours?: true } | null {
   if (FE_WORDS.test(text)) return null;
   if (OURS.test(text)) return { step: true, kept: false, ours: true };
+  if (PROGRAM_OPENS.test(text) || CAD_SECTION.test(text) || (OWN_FILE.test(text) && !CAD_TAKEN_IN.test(text))) return null;
   const step = STEP_WORDS.test(text) || CAD_WORDS.test(text);
   if (step && CAD_KEPT.test(text)) return { step, kept: true };
+  // what the file keeps, not whether it is kept: "does the cad file keep the layup" is asked of what is read
+  if (step && /\bkeeps?\b/i.test(text) && (CAD_LAYUP.test(text) || CAD_MATERIAL.test(text) || CAD_SETUP.test(text))) return { step, kept: false };
   if (!CAD_BROUGHT.test(text) || CAD_SENT_OUT.test(text)) return null;
   const other = CAD_FORMAT_FILE.test(text) || (CAD_PROGRAM.test(text) && (FILE_WORD.test(text) || FROM_PROGRAM.test(text)));
   return step || other ? { step, kept: false } : null;
 }
 
 /** A change with its value that names a CAD file as where the value comes from ("use a 6 mm hole as in the cad file", "load the top edge
- * with 10 kN as in my cad model"): the value is the change, read as the same change with no file named would be, never the CAD-file
- * answer or the CAD section's offer, which drop it (the second review). A question, and a file brought in with a size ("import a step
- * file of a 300 x 100 mm panel", "load my step file of a 250 mm panel"), are not this. */
-const CAD_TAKEN_IN = /\b(?:import\w*|inport\w*|upload\w*|bring\s+in|read\s+in)\b|\.(?:step|stp)\b/i;
+ * with 10 kN as in my cad model", "use the hole of 6 mm from panel.stp"): the value is the change, read as the same change with no file
+ * named would be, never the CAD-file answer or the CAD section's offer, which drop it (the second review). A file's name is no word of
+ * bringing it in, and its digits are no value ("read panel2.step"; the third review). A question, and a file brought in with a size
+ * ("import a step file of a 300 x 100 mm panel", "load my step file of a 250 mm panel"), are not this. */
+const CAD_TAKEN_IN = /\b(?:import\w*|inport\w*|upload\w*|bring\s+in|read\s+in)\b/i;
+const FILE_NAME = /[\w-]*\.(?:step|stp)\b/gi;
 const CAD_OPENED = /\b(?:load|read|open)\w*\s+(?:(?:the|my|a|an|our|this|that)\s+)?(?:cad|ste?p|stp)\b/i;
 const FORCE_GIVEN = /\bwith\s+[-+]?\d[\d.,]*\s*(?:k?n|mn|lbf|kips?|mpa|kpa|pa|psi|ksi)\b/i; // "load my cad file with 10 kN": a load, not a file
 export const cadValueEdit = (text: string): boolean =>
-  /\d/.test(text.replace(new RegExp(CAD_PROGRAM.source, "gi"), "")) // "fusion 360" is no value
+  /\d/.test(text.replace(new RegExp(CAD_PROGRAM.source, "gi"), "").replace(FILE_NAME, "")) // "fusion 360" and "panel2.step" are no value
   && !isQuestion(text) && !CAD_TAKEN_IN.test(text) && (!CAD_OPENED.test(text) || FORCE_GIVEN.test(text)) && !OURS.test(text);
 
 /** What a CAD file is asked for that it does not give here: a STEP file holds a shape, and one shape is read from it. */
 const CAD_LAYUP = /\b(?:lay-?ups?|pl(?:y|ies)|stacking\s+sequences?|fib(?:re|er)\s+(?:angles?|directions?|orientations?))\b/i;
 const CAD_MATERIAL = /\b(?:materials?|propert(?:y|ies)|stiffness(?:es)?|strengths?|modul(?:us|i)|density)\b/i;
-const CAD_SETUP = /\b(?:mesh\w*|boundary\s+conditions?)\b/i;
+// the loads and supports as things ("import a step file with the loads", "a 10 kN load", "read supports from the step file"), never the
+// verb ("load my step file", "do you support step files"; the third review)
+const CAD_SETUP = new RegExp(String.raw`\b(?:mesh\w*|boundary\s+conditions?|forces?|pressures?|constraints?)\b|\bloads\b`
+  + String.raw`|\b(?:the|a|any|its|my|our|with|of|and|or|no|kn|n|lbf|kips?)\s+load(?:ing)?\b|\bload\s+(?:history|histories|cases?|paths?|values?)\b`
+  + String.raw`|\b(?:the|a|any|its|my|our|with|of|and|or|no)\s+supports?\b|\bsupports\s+(?:from|in|of|on|and)\b`, "i");
 const CAD_SHAPE = /\b(?:curved?|curvature|bent|twisted|tapered|wings?|cylind\w+|tubes?|pipes?|spars?|ribs?|stiffen\w+|stringers?|brackets?|assembl\w+|fuselages?|domes?|blades?|airfoils?|aerofoils?|dog-?bones?|l-?shaped?|rounded|fillet\w*|chamfer\w*|slots?|notch\w*|cut-?outs?)\b/i;
-const CAD_HOLES = /\bholes\b|\boff[- ]?(?:the\s+)?cent(?:re|er)\b/i;
+const CAD_HOLES = /\bholes\b|\boff[- ]?(?:the\s+)?cent(?:re|er)\b|\bnot\s+(?:at\s+the\s+|in\s+the\s+)?cent(?:red|ered|re|er)\b/i;
+/** A row to keep as it is while a file is brought in ("import the step file but keep the width", "without changing the width"). */
+const KEEP_ROW = /\bkeep(?:s|ing)?\s+(?:the\s+|my\s+|its\s+|our\s+)?(?:current\s+|present\s+|old\s+|same\s+)?(?:width|length|hole|size|sizes)\b|\bwithout\s+chang\w*\s+(?:the\s+|my\s+)?(?:width|length|hole|size|sizes)\b/i;
 const CAD_UNIT = "(?:mm|millimet(?:re|er)s?|cm|centimet(?:re|er)s?|m|met(?:re|er)s?|in|inch(?:es)?|ft|feet|foot)";
 /** The plain question, whether a CAD or STEP file can be brought in, with nothing asked of what is in it: the one that is answered
  * "Yes". The unit the file is in may be named, since each of these is read. */
@@ -304,7 +333,7 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
     }
     case "step-in": {
       const kind = cadAnswerKind(text);
-      const yesNo = /^\s*(?:can|could|does|do|is|are|will|may)\b/i.test(text);
+      const yesNo = /^\s*(?:can|could|does|do|is|are|will|would|may)\b/i.test(text);
       const control = `“${STEP_CONTROL}”`; // the control's own words (lib/step-file.ts)
       const reads = "reads a flat panel's length, width and one round hole at its centre from a .step or .stp file, shows what would change, and changes nothing until you apply it.";
       const where = `Under Geometry, ${control} ${reads}`;
@@ -316,10 +345,15 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
           return { title: `${yesNo ? "Yes: save" : "Save"} it with “Download model”, then “${MODEL_FILE_LABELS.step}”`, lines: [
             "“Download model” is over the model once it is drawn. The file holds the plate as it is set up now, for your own CAD program.",
             "The plate is one solid at its thickness, in millimetres. A STEP file holds no plies, so the layup is listed on the page when the file is saved, and in the file's first lines."] };
-        case "kept":
-          return { title: "No: the file is read and not stored", lines: [
+        case "kept": { // answered as asked: where, how long, whether it is deleted, or whether it is kept (the third review)
+          const title = /^\s*where\b/i.test(text) ? "Nowhere: the file is removed as soon as it is read"
+            : /^\s*how\s+long\b/i.test(text) ? "Only while it is read, then it is removed"
+            : /\b(?:delet|remov|eras)\w*/i.test(text) ? `${yesNo ? "Yes: the" : "The"} file is removed as soon as it is read`
+            : `${yesNo ? "No: the" : "The"} file is read and not stored`;
+          return { title, lines: [
             "The file is not kept, and its name is not sent: the name is shown on this page only.",
             "The record of the reading keeps the file's size and a checksum of it, the sizes read from it and the unit it states; for a file that is refused, the sentence that says why."] };
+        }
         case "layup":
           return { title: no("a CAD file holds no layup"), lines: [
             "A STEP file states a shape, its names and its unit, and no plies. Set the layup under Layup.", `What is read is the size: ${where[0].toLowerCase()}${where.slice(1)}`] };
@@ -328,7 +362,7 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
             "Choose the material under Material.", `What is read is the size: ${where[0].toLowerCase()}${where.slice(1)}`] };
         case "setup":
           return { title: no("only the size is read from a CAD file"), lines: [
-            where, "The mesh, the boundary conditions and the loads are set in their own steps of the model tree."] };
+            where, "The supports and other boundary conditions, the loads and the mesh are set in their own steps of the model tree: Boundary conditions, Loads and Mesh."] };
         case "shape":
           return { title: no("only a flat rectangular panel is read"), lines: [
             where, "A curved panel, a wing, an assembly or any other shape is refused with what was found in the file, and nothing changes."] };
@@ -342,8 +376,11 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
           return { title: yesNo ? "No, but a STEP file of it is read under Geometry" : "Save it as a STEP file, then read it under Geometry", lines: [
             `${control} there ${reads}`, ...rest] };
         default:
-          return { title: `${kind === "yes" ? "Yes: a" : "A"} flat rectangular panel's size is read under Geometry`, lines: [
-            `${where} The thickness stays the layup's.`, ...rest] };
+          // "can I import a step file and keep the current width": yes, with the row typed again after applying
+          return { title: `${kind === "yes" || (yesNo && KEEP_ROW.test(text)) ? "Yes: a" : "A"} flat rectangular panel's size is read under Geometry`, lines: [
+            `${where} The thickness stays the layup's.`, ...rest,
+            // a row to keep as it is ("import the step file but keep the width"): Apply sets each row the preview shows changing
+            ...(KEEP_ROW.test(text) ? ["Apply sets every row the preview shows changing; to keep one as it is, type its value again after applying."] : [])] };
       }
     }
     case "mises":
