@@ -122,9 +122,10 @@ test("the home page loads out of black and the hero's words are typed in (ADR-00
   // move: a copy, hidden from assistive technology, over the page's own text, which stays in place.
   const ready = seen.findIndex((frame) => frame.copies > 0);
   expect(ready).toBeGreaterThan(0);
-  // The corner's words wait with it to fade in, and the statement's copy carries the one text cursor. Two elements take
-  // part since ADR-0077 amendment 74: the statement is typed, and the corner's words fade in.
-  expect(seen[ready]).toMatchObject({ opacity: 1, copies: 1, hiddenCopies: 1, riders: 1, running: 2, ownHeadline: STATEMENT });
+  // The corner's words wait with it to fade in, and the statement's copy carries a text cursor on each of its three lines,
+  // of which the one on the line being typed shows (ADR-0070 amendment 14). Two elements take part since ADR-0077
+  // amendment 74: the statement is typed, and the corner's words fade in.
+  expect(seen[ready]).toMatchObject({ opacity: 1, copies: 1, hiddenCopies: 1, riders: 3, running: 2, ownHeadline: STATEMENT });
   expect(seen.slice(0, ready).every((frame) => frame.opacity === 1)).toBe(true);
   // The copies go once the moves have played: the headline's 1.6 s, with room for a busy machine.
   const lifting = seen.findIndex((frame) => frame.phase === "is-lift");
@@ -165,7 +166,7 @@ test("three seconds after the load-in the hero's words are taken away and the cl
   // since ADR-0077 amendment 74, so the statement begins to go at once.
   const turn = await page.waitForFunction(
     () => {
-      // The windows of the typed lines: when the first begins to go and when the last has gone (the letters' flicker never ends).
+      // The windows of the typed lines: when the first begins to go and when the last has gone.
       const lines = Array.from(document.querySelectorAll("#overview .intro-overlay .intro-win"))
         .flatMap((box) => box.getAnimations())
         .map((line) => line.effect!.getComputedTiming())
@@ -184,6 +185,9 @@ test("three seconds after the load-in the hero's words are taken away and the cl
         return drawnBack;
       });
       return {
+        // Each line's own turn, from the top line down, and the random letters of the move this one replaced.
+        order: shown.map((box) => { const timing = box.getAnimations()[0].effect!.getComputedTiming(); return { delay: Number(timing.delay), end: Number(timing.endTime) }; }),
+        letters: document.querySelectorAll("#overview .intro-overlay :is(.intro-roll, .intro-cell, .is-front)").length,
         waiting,
         whole: shown.map(() => 0),
         linesStart: Math.min(...lines.map((timing) => Number(timing.delay))),
@@ -204,6 +208,12 @@ test("three seconds after the load-in the hero's words are taken away and the cl
   expect(exit.linesEnd).toBeLessThan(2500);
   // Before its turn every line is whole: no character goes early (ADR-0070 amendment 10).
   expect(exit.waiting).toEqual(exit.whole);
+  // The statement is deleted from its end, one line after the other (ADR-0070 amendment 14): the last line goes first, each
+  // line above starts as the one under it is gone, and no random letters stand in for a character on the way.
+  expect(exit.order.length).toBe(3);
+  expect(exit.order[2].delay).toBe(0);
+  for (const index of [1, 0]) expect(Math.abs(exit.order[index].delay - exit.order[index + 1].end), `line ${index + 1}`).toBeLessThanOrEqual(1);
+  expect(exit.letters).toBe(0);
   await expect(hero).toHaveAttribute("data-words", "gone", { timeout: 12_000 });
   for (const selector of ["h1", ".home-hero-backed"])
     await expect(hero.locator(selector), selector).toHaveCSS("opacity", "0");
@@ -411,7 +421,7 @@ test("the home page reached by a link comes out of black with its words typed in
   // As on its first load: the copies are ready in the page's first frame, under the black, and play as it lifts.
   const first = seen.findIndex((frame) => frame.path === "/");
   expectFadeToBlack(seen.slice(0, first)); // About fades to black before the home page takes its place (amendment 13)
-  expect(seen[first]).toMatchObject({ phase: "is-lift", shown: true, copies: 1, hiddenCopies: 1, riders: 1, running: 2, ownHeadline: STATEMENT });
+  expect(seen[first]).toMatchObject({ phase: "is-lift", shown: true, copies: 1, hiddenCopies: 1, riders: 3, running: 2, ownHeadline: STATEMENT });
   expect(seen[first].opacity).toBeGreaterThanOrEqual(0.9);
   const gone = seen.findIndex((frame, index) => index > first && frame.copies === 0);
   expect(gone).toBeGreaterThan(first);

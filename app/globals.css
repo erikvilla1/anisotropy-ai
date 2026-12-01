@@ -1046,9 +1046,8 @@ main[tabindex="-1"]:focus {
 /* The closing band (components/closing-band.tsx; ADR-0077 amendment 75): a band of the section kit (app/sections.css)
  * set in the site's own way of ending a page. Everything stands in the middle, as the home page's band heads and the
  * demo's words do: a small monospace label, the statement of medium weight set tight, and under it the page's one action,
- * alone (amendment 76). At the band's foot a few hairlines lie one over another, closer together towards the
- * foot and fading out upwards: a laminate's plies seen from the edge, the mark of this site and nothing more (they show
- * no layup of any coupon). Until amendment 75 the band was laid out on the page's twelve columns, the statement at the
+ * alone (amendment 76). The hairlines at its foot, a laminate's plies seen from the edge, are gone since amendment 79, and
+ * the words stand as far from the foot as from the top. Until amendment 75 the band was laid out on the page's twelve columns, the statement at the
  * left, the action from the halfway line and a ruled row of links under them, after another company's closing sections.
  * A selector names the band as well as the part wherever the kit, loaded later, or `.inner-page h2` would otherwise win. */
 .band.closing-band {
@@ -1057,7 +1056,7 @@ main[tabindex="-1"]:focus {
   display: grid;
   justify-items: center;
   padding-top: 96px;
-  padding-bottom: 132px;
+  padding-bottom: 96px;
   text-align: center;
 }
 .closing-band .closing-band-label {
@@ -1092,41 +1091,10 @@ main[tabindex="-1"]:focus {
   font-size: 16px;
   line-height: 22px;
 }
-/* The plies: seven hairlines in the band's line colour across its foot, 6 px apart at the foot and wider upwards,
- * strongest at the foot and gone by the top one. A picture only: under the words, taking no press. */
-.closing-band .closing-band-plies {
-  position: absolute;
-  z-index: -1;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 84px;
-  pointer-events: none;
-  background-image:
-    linear-gradient(var(--ply, var(--line)), var(--ply, var(--line))),
-    linear-gradient(var(--ply, var(--line)), var(--ply, var(--line))),
-    linear-gradient(var(--ply, var(--line)), var(--ply, var(--line))),
-    linear-gradient(var(--ply, var(--line)), var(--ply, var(--line))),
-    linear-gradient(var(--ply, var(--line)), var(--ply, var(--line))),
-    linear-gradient(var(--ply, var(--line)), var(--ply, var(--line))),
-    linear-gradient(var(--ply, var(--line)), var(--ply, var(--line)));
-  background-repeat: no-repeat;
-  background-size: 100% 1px;
-  background-position:
-    0 calc(100% - 6px),
-    0 calc(100% - 13px),
-    0 calc(100% - 22px),
-    0 calc(100% - 33px),
-    0 calc(100% - 46px),
-    0 calc(100% - 61px),
-    0 calc(100% - 78px);
-  -webkit-mask-image: linear-gradient(to top, #000000 0%, #000000 12%, transparent 100%);
-  mask-image: linear-gradient(to top, #000000 0%, #000000 12%, transparent 100%);
-}
 @media (max-width: 760px) {
   .band.closing-band {
     padding-top: 72px;
-    padding-bottom: 116px;
+    padding-bottom: 72px;
   }
   .closing-band .closing-band-statement {
     font-size: clamp(30px, 8.4vw, 40px);

@@ -229,6 +229,8 @@ export function ProductDemo() {
         </div>
         <div className="product-demo-view">{viewWanted ? <ProductDemoScene handle={handle} /> : null}</div>
         <p className="product-demo-hint" data-shown={turnable ? "true" : undefined}><Rotate3d size={14} aria-hidden="true" /> {TURN_HINT}</p>
+        {/* The demo's moving picture stands in for a recording of the workspace itself, and says so (ADR-0077 amendment 79). */}
+        <p className="home-media-note product-demo-note">This animation is a placeholder</p>
         <ol className="product-demo-beats">
           {BEAT_IDS.map((id, index) => {
             const active = !pinned || view.beat === index;
