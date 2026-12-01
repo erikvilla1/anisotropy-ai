@@ -984,6 +984,13 @@ test.describe("the model tree", () => {
     await message.fill("which ply fails first");
     await message.press("Enter");
     await expect(page.getByTestId("coupon-chat")).toContainText("No ply fails: ply 7 (0°), top face is the closest");
+    // under Details the card's table holds each criterion's failure index, and its note names no load factor (ADR-0108 amendment 4, review finding 7)
+    const failure = page.getByTestId("chat-failure").last();
+    await failure.getByText("Details", { exact: true }).click();
+    await expect(failure.getByTestId("chat-failure-measure")).toHaveText("Failure index");
+    await expect(failure.getByTestId("chat-failure-table").locator("tbody tr").first()).toContainText("0.1257");
+    await expect(failure.getByTestId("chat-failure-note")).toContainText("The failure index is at the applied loading");
+    await expect(failure.getByTestId("chat-failure-note")).not.toContainText("load factor at first-ply failure");
     const shown = (await page.locator("body").innerText()).toLowerCase();
     for (const word of ["calculix", "abaqus", "× the applied", "times the applied"]) expect(shown, word).not.toContain(word);
     expect(browserErrors).toEqual([]);
@@ -1544,6 +1551,8 @@ test("with a model on, a loose question about the results is read into a fixed r
   await expect(failing.getByTestId("chat-failure-table")).toBeHidden(); // the rest is folded away until asked for
   await failing.getByText("Details", { exact: true }).click();
   await expect(failing.getByTestId("chat-failure-table").locator("tbody tr")).toHaveCount(Object.keys(fields.summary.fpf_gauge).length);
+  await expect(failing.getByTestId("chat-failure-measure")).toHaveText("R"); // a linear answer keeps its factor on the load
+  await expect(failing.getByTestId("chat-failure-note")).toContainText("R is the load factor at first-ply failure");
   await expect(failing.getByTestId("chat-failure-note")).toContainText("from each tab line");
   await expect(page.getByLabel("Field", { exact: true })).toHaveValue("failure_index_ply"); // shown on the model: that ply's failure index
   expect(offers).toHaveLength(asked);
