@@ -108,7 +108,8 @@ def _count(n: int, one: str, many: str | None = None) -> str:
 
 _OPENS = re.compile(rb"'|/\*")  # where a name (a string) or a comment begins
 _STATEMENT = re.compile(rb"#(\d+)\s*=([^;]*);")  # read from text without names or comments, cut at its last semicolon: one pass
-_CONTEXT = re.compile(rb"GLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^)]*)\)\s*\)")
+# the list of units a context assigns holds no parenthesis: stopping at the next one, an opening never closed costs what it holds
+_CONTEXT = re.compile(rb"GLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^()]*)\)\s*\)")
 _SI_LENGTH = re.compile(rb"SI_UNIT\s*\(\s*(\$|\.[A-Z]+\.)\s*,\s*\.METRE\.\s*\)")
 _CONVERSION = re.compile(rb"CONVERSION_BASED_UNIT\s*\(\s*(?:'')+\s*,\s*#(\d+)\s*\)")
 # the whole statement of a unit's measure, by either of its names; any other way of writing one is not read on trust
@@ -163,33 +164,53 @@ def _stated_unit(plain: bytes) -> tuple[float, str]:
     """`stated_length_unit` of a file's text as `_plain` leaves it."""
     # Each statement that names a unit, by its number as written without leading zeros (never as an integer: a number may be any length).
     statements = {number.lstrip(b"0"): body.strip() for number, body in _STATEMENT.findall(plain[: plain.rfind(b";") + 1]) if b"UNIT" in body}
+    # Each statement a unit counts is worked out once, by its number, however many units name it: a file of thousands of units that all
+    # count one long statement would otherwise have it read again for each of them, and take minutes.
+    metrics: dict[bytes, float | None] = {}
+    conversions: dict[bytes, float | None] = {}
+    defined: dict[bytes, bool] = {}
 
-    def metric(body: bytes) -> float | None:
+    def is_defined(number: bytes) -> bool:
+        """Whether a unit's statement defines it as so many of another unit."""
+        if number not in defined:
+            defined[number] = b"CONVERSION_BASED_UNIT" in statements.get(number, b"")
+        return defined[number]
+
+    def metric(number: bytes) -> float | None:
         """The millimetres of an SI length unit's statement, or None when it is not one whose prefix is read."""
-        si = _SI_LENGTH.search(body) if b"LENGTH_UNIT" in body and b"CONVERSION_BASED_UNIT" not in body else None
-        prefix = None if si is None or len(_SI_LENGTH.findall(body)) != 1 else SI_PREFIXES.get(si.group(1).decode("ascii"))
-        return None if prefix is None else prefix * 1000.0
+        if number not in metrics:
+            body = statements.get(number, b"")
+            si = _SI_LENGTH.search(body) if b"LENGTH_UNIT" in body and not is_defined(number) else None
+            prefix = None if si is None or len(_SI_LENGTH.findall(body)) != 1 else SI_PREFIXES.get(si.group(1).decode("ascii"))
+            metrics[number] = None if prefix is None else prefix * 1000.0
+        return metrics[number]
+
+    def conversion(number: bytes) -> float | None:
+        """The millimetres a measure statement (`_MEASURE`) gives a unit defined by it, or None when it is written another way. The unit
+        it counts must be a metric unit itself. The kernel does not follow a second definition (it reads a foot stated as 12 inches as
+        12 mm), so a unit defined through a defined unit is refused by name."""
+        if number not in conversions:
+            measure = _MEASURE.fullmatch(statements.get(number, b""))
+            of_number = b"" if measure is None else measure.group(2).lstrip(b"0")
+            if measure is not None and is_defined(of_number):
+                raise PlateStepRefused(CHAINED_UNIT)
+            try:
+                of = math.nan if measure is None else float(measure.group(1))
+            except ValueError:
+                of = math.nan
+            base = None if measure is None else metric(of_number)
+            conversions[number] = None if base is None or not math.isfinite(of) or of <= 0 else of * base
+        return conversions[number]
 
     def millimetres(number: bytes) -> float | None:
         body = statements.get(number)
         if body is None or b"LENGTH_UNIT" not in body:
             return None
         if b"CONVERSION_BASED_UNIT" not in body:
-            return metric(body)
-        # so many of another unit: the other must be a metric unit itself. The kernel does not follow a second definition (it reads a
-        # foot stated as 12 inches as 12 mm), so a unit defined through a defined unit is refused by name.
+            return metric(number)
+        # so many of another unit, by the measure statement it names
         based = _CONVERSION.search(body) if b"SI_UNIT" not in body else None
-        measure = _MEASURE.fullmatch(statements.get(based.group(1).lstrip(b"0"), b"")) if based is not None else None
-        if measure is None:
-            return None
-        of_unit = statements.get(measure.group(2).lstrip(b"0"), b"")
-        if b"CONVERSION_BASED_UNIT" in of_unit:
-            raise PlateStepRefused(CHAINED_UNIT)
-        try:
-            of, base = float(measure.group(1)), metric(of_unit)
-        except ValueError:
-            return None
-        return None if base is None or not math.isfinite(of) or of <= 0 else of * base
+        return None if based is None else conversion(based.group(1).lstrip(b"0"))
 
     # every length unit a unit context of the file assigns, each worked out once however often it is named
     assigned = {reference.lstrip(b"0") for body in statements.values() for context in _CONTEXT.findall(body) for reference in re.findall(rb"#(\d+)", context)}

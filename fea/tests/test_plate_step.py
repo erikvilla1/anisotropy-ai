@@ -488,6 +488,49 @@ def test_text_made_to_stall_the_unit_reader_is_answered_in_a_moment(name):
     assert float(seconds.split()[1]) < GATE_SECONDS, seconds
 
 
+def counted(units: int, own_measures: bool, long: bytes) -> bytes:
+    """The text of a file that assigns `units` length units, each defined as so many of another statement made `long`: with
+    `own_measures`, each unit is 25.4 of a millimetre by a measure of its own, and every measure counts one millimetre whose statement
+    holds `long`; without, every unit counts one measure whose number is `long`."""
+    numbers = [100 + 2 * k for k in range(units)]
+    text = (b"ISO-10303-21;\nDATA;\n#1=(GLOBAL_UNIT_ASSIGNED_CONTEXT((" + b",".join(b"#%d" % n for n in numbers)
+            + b")) REPRESENTATION_CONTEXT('',''));\n")
+    if own_measures:
+        text += b"".join(b"#%d=(CONVERSION_BASED_UNIT('INCH',#%d) LENGTH_UNIT() NAMED_UNIT(#5));\n#%d=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#3);\n"
+                         % (n, n + 1, n + 1) for n in numbers)
+        return text + b"#3=(LENGTH_UNIT() NAMED_UNIT(*) " + long + b" SI_UNIT(.MILLI.,.METRE.));\n"
+    text += b"".join(b"#%d=(CONVERSION_BASED_UNIT('INCH',#2) LENGTH_UNIT() NAMED_UNIT(#5));\n" % n for n in numbers)
+    return text + b"#2=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(" + long + b"),#3,#4);\n#3=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n"
+
+
+# Text that names one statement again and again, found after the review's fixes: a unit context opened and never closed was read to
+# the end of its statement once for every opening, and a measure or a metric unit was read once for every unit that counts it. Each
+# took the square of its length: 240 kB of openings 7.2 s, and 2,000 units counting one measure of a million digits 39 s, past the
+# 30 s a read is allowed.
+REREAD = {
+    "a unit context opened 12,000 times and never closed": (
+        lambda: b"ISO-10303-21;\nDATA;\n#1=(UNIT " + b"GLOBAL_UNIT_ASSIGNED_CONTEXT((" * 12_000 + b");\n", "refused The file states no length unit"),
+    "1,000 units that count one measure of a million digits": (
+        lambda: counted(1_000, False, b"1" * 1_000_000), "refused The file states a length unit that could not be read"),
+    "8,000 inches whose measures count one millimetre of a million letters": (
+        lambda: counted(8_000, True, b"X" * 1_000_000), "read (25.4, 'inches')"),
+}
+
+
+@pytest.mark.parametrize("name", list(REREAD))
+def test_a_statement_named_again_and_again_is_read_once(tmp_path, name):
+    """Each statement a unit counts is worked out once, however many units name it, and a context's list stops at the next
+    parenthesis. Run as the test above: in a process of its own, stopped after a minute."""
+    build, said = REREAD[name]
+    path = tmp_path / "text.step"
+    path.write_bytes(build())
+    done = subprocess.run([sys.executable, "-c", GATE, f"open({str(path)!r}, 'rb').read()"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    out, seconds = done.stdout.strip().rsplit("\n", 1)
+    assert out.startswith(said), out[:300]
+    assert float(seconds.split()[1]) < GATE_SECONDS, seconds
+
+
 def test_a_name_that_holds_a_comments_start_hides_nothing_of_the_file():
     """`/*` inside a name is the name's own text; the unit stated after it is the file's."""
     data = (b"ISO-10303-21;\nDATA;\n#1 = PRODUCT('/*','',(#2));\n#3 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.CENTI.,.METRE.) );\n"
