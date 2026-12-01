@@ -961,3 +961,11 @@ Drafted; not yet confirmed by the founder.
 **Decision.** `components/site-note.tsx`, drawn once by the layout: "All content and values displayed to be changed" as a small chip fixed in the window's bottom left corner, on every page but the home page (which says it under its hero's line, amendment 80), the workspace and the pages that stand alone (the early-access page and `/login`). It takes no press and is not printed. Drafted; not yet confirmed by the founder.
 
 **Evidence.** `tests/browser/home.spec.ts`: the chip's words and place on `/about`, `/services`, `/library` and `/contact`, and none on `/`, `/workspace` and `/early-access`. Captured on `/about` and `/contact` at 1440 px and looked at. UNVERIFIED: Firefox and Safari; phone widths; whether the chip covers words the lead minds at a page's foot.
+
+## Amendment 82, 2026-12-01 (the line stands at each page's top, under the header)
+
+**Context.** The UI/UX lead, with a capture of the About page on the hosted site: "the box shouldnt be bottom left but should be above the | about in the white space under the black header bar".
+
+**Decision.** The chip stands at the page's top, on the page's left margin, 8 px under the header's bar (4 px on a phone), and scrolls away with the page; amendment 81's place in the window's bottom left corner ends. The space between the bar and a page's first line was measured on eight pages at four widths: 88 px on most, 44 px on the contact page, and 32 px on the contact page on a phone, where the chip is set a little smaller to fit. It is still drawn once by the layout and is out of the flow. Drafted; not yet confirmed by the founder.
+
+**Evidence.** `tests/browser/home.spec.ts`: on `/about`, `/services`, `/library` and `/contact` at 1440 px the chip is under the bar and over the first line, touching neither; the same on `/about` and `/contact` at 390 px. Captured on `/about` and `/contact` at 1440 px and 390 px and looked at. UNVERIFIED: Firefox and Safari; pages not measured.

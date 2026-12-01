@@ -499,13 +499,39 @@ test("every page but the home page, the workspace and the pages that stand alone
     const note = page.locator(".site-note");
     await expect(note, path).toHaveText(WORDS);
     await expect(note, path).toBeVisible();
-    // Fixed in the window's bottom left corner, out of the flow, taking no press.
+    // At the page's top (amendment 82): under the header's bar and over the page's first line, touching neither, on the
+    // page's margin, out of the flow and taking no press.
     const placed = await note.evaluate((chip) => {
       const [box, style] = [chip.getBoundingClientRect(), getComputedStyle(chip)];
-      return { fixed: style.position, press: style.pointerEvents, left: Math.round(box.left), fromFoot: Math.round(window.innerHeight - box.bottom), inWindow: box.right <= window.innerWidth };
+      const header = document.querySelector(".site-header")!.getBoundingClientRect();
+      let first = Infinity;
+      for (const element of document.querySelectorAll("main *")) {
+        if (element.childElementCount || !element.textContent?.trim()) continue;
+        const at = element.getBoundingClientRect();
+        if (at.width > 0 && at.height > 0 && at.top >= header.bottom - 1) first = Math.min(first, at.top);
+      }
+      return { where: style.position, press: style.pointerEvents, left: Math.round(box.left), underHeader: box.top >= header.bottom, overWords: box.bottom <= first, inWindow: box.right <= window.innerWidth };
     });
-    expect(placed, path).toEqual({ fixed: "fixed", press: "none", left: 32, fromFoot: 16, inWindow: true });
+    expect(placed, path).toEqual({ where: "absolute", press: "none", left: 32, underHeader: true, overWords: true, inWindow: true });
   }
+  // On a phone too, where the space is least (the contact page's 32 px).
+  await page.setViewportSize({ width: 390, height: 800 });
+  for (const path of ["/about", "/contact"]) {
+    await page.goto(path);
+    const fits = await page.locator(".site-note").evaluate((chip) => {
+      const box = chip.getBoundingClientRect();
+      const header = document.querySelector(".site-header")!.getBoundingClientRect();
+      let first = Infinity;
+      for (const element of document.querySelectorAll("main *")) {
+        if (element.childElementCount || !element.textContent?.trim()) continue;
+        const at = element.getBoundingClientRect();
+        if (at.width > 0 && at.height > 0 && at.top >= header.bottom - 1) first = Math.min(first, at.top);
+      }
+      return [box.top >= header.bottom, box.bottom <= first, box.right <= window.innerWidth];
+    });
+    expect(fits, path).toEqual([true, true, true]);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   // The home page says it under its hero's line instead; the workspace and the early-access page do not say it.
   for (const path of ["/", "/workspace", "/early-access"]) {
     await page.goto(path);
