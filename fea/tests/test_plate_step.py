@@ -69,6 +69,12 @@ PLATES_WRITTEN = {
     "a hole most of the width": lambda: sized_plate(80.0, 40.0, hole=15.0),
     "sixteen thin plies": lambda: sized_plate(500.0, 250.0, plies=(16, 0.125)),
     "square": lambda: sized_plate(75.0, 75.0, hole=10.0),
+    # thicker than wide: the second review read these back with the width and the thickness swapped, or refused the one with a hole
+    "thicker than wide, 100 by 4 and 8 thick": lambda: sized_plate(100.0, 4.0, plies=(16, 0.5)),
+    "thicker than wide, 250 by 10 and 16 thick": lambda: sized_plate(250.0, 10.0, plies=(16, 1.0)),
+    "thicker than wide, 250 by 25 and 30 thick": lambda: sized_plate(250.0, 25.0, plies=(24, 1.25)),
+    "thicker than wide, with a hole": lambda: sized_plate(250.0, 25.0, hole=6.0, plies=(24, 1.25)),
+    "thicker than wide, with a hole, 250 by 10 and 16 thick": lambda: sized_plate(250.0, 10.0, hole=4.0, plies=(16, 1.0)),
 }
 
 
@@ -237,6 +243,53 @@ def test_a_panel_turned_and_moved_in_space_reads_to_the_same_sizes_and_its_longe
     read = read_plate_step(drawn.write(build))
     assert (read.length, read.width, read.thickness, read.hole_diameter) == pytest.approx((100.0, 60.0, 2.5, 12.0), abs=SIZE_MM)
     assert read.length_from == LONGER
+
+
+@pytest.mark.parametrize("holes", [(), ((12.5, 125.0, 6.0),)], ids=["no hole", "a hole at its centre"])
+def test_a_panel_thicker_than_it_is_wide_lying_as_a_plate_is_drawn_takes_z_as_its_thickness(drawn, holes):
+    """The second review's strip, drawn as the workspace draws a plate: 25 along x, 250 along y and 30 along z. It was read 30 wide and 25
+    thick with no refusal (its largest faces are its sides), and with a hole at its centre it was refused."""
+    read = read_plate_step(drawn.write(lambda occ: panel(occ, 250.0, 25.0, 30.0, holes)))
+    assert read == PlateRead(length=250.0, width=25.0, thickness=30.0, hole_diameter=6.0 if holes else None, file_unit="millimetres", length_from=AXES)
+
+
+@pytest.mark.parametrize("box, sizes", [
+    ((100.0, 2.5, 60.0), (100.0, 60.0, 2.5)),  # lying flat as a CAD program with y up draws a panel: thinnest along y
+    ((2.5, 60.0, 100.0), (100.0, 60.0, 2.5)),  # standing on its end: thinnest along x
+    ((250.0, 12.0, 36.0), (250.0, 36.0, 12.0)),  # its span along y a third of the next: still a panel on its edge
+], ids=["along y", "along x", "a third of its width"])
+def test_a_panel_standing_on_its_edge_along_the_axes_takes_its_thin_side_as_its_thickness(drawn, box, sizes):
+    """Along the axes, a span along x or y at most a third of each other span is the thickness of a panel standing on its edge, and the
+    longer of its other sides is the length."""
+    read = read_plate_step(drawn.write(lambda occ: occ.addBox(5.0, 6.0, 7.0, *box)))
+    assert (read.length, read.width, read.thickness, read.length_from) == (*sizes, LONGER)
+
+
+@pytest.mark.parametrize("width, thickness, holes", [(25.0, 30.0, ()), (25.0, 30.0, ((12.5, 125.0, 6.0),)), (4.0, 8.0, ()), (16.0, 10.0, ()),
+                                                     (25.0, 25.0, ()), (36.0, 12.1, ())],
+                         ids=["thicker than wide", "thicker than wide, with a hole", "twice as thick as wide", "10 thick and 16 wide",
+                              "as thick as wide", "just over a third as thick as wide"])
+def test_a_turned_panel_not_clearly_thinner_than_it_is_wide_is_refused_and_never_read_with_its_width_for_its_thickness(drawn, width, thickness, holes):
+    """Turned off the file's axes, a panel has only its largest faces to tell its thickness by: a strip 25 wide and 30 thick was read 30
+    wide and 25 thick. It is read only when its thickness is at most a third of each other side, and otherwise refused in plain words."""
+    def build(occ):
+        panel(occ, 250.0, width, thickness, holes)
+        turned(occ)
+
+    said = refusal(drawn.write(build))
+    sides = sorted([width, thickness, 250.0])
+    assert said == (f"The panel is turned in the file and is not clearly thinner than it is wide: its sides are {sides[0]:g} mm, {sides[1]:g} mm and "
+                    f"{sides[2]:g} mm. A turned panel is read only when its thickness is at most a third of each other side, so which side is its "
+                    "thickness is not guessed. Save it lying as a plate is drawn here, its thickness along z and its sides along x and y"), said
+
+
+def test_a_turned_panel_a_third_as_thick_as_it_is_wide_is_read(drawn):
+    def build(occ):
+        panel(occ, 250.0, 36.0, 12.0, ((18.0, 125.0, 6.0),))
+        turned(occ)
+
+    read = read_plate_step(drawn.write(build))
+    assert (read.length, read.width, read.thickness, read.hole_diameter, read.length_from) == pytest.approx((250.0, 36.0, 12.0, 6.0, LONGER), abs=SIZE_MM)
 
 
 @pytest.mark.parametrize("unit, mm", [("millimetres", 1.0), ("centimetres", 10.0), ("metres", 1000.0), ("inches", 25.4), ("feet", 304.8)])

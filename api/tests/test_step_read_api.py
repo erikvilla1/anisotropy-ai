@@ -565,6 +565,28 @@ def test_a_plate_the_product_writes_reads_back_to_the_same_sizes_through_both_ro
 
 
 @needs_gmsh
+@pytest.mark.parametrize("sizes, thickness", [
+    ({"length": "250", "width": "10", "ply_thickness": "2", "element_size": "2"}, "16"),
+    ({"length": "250", "width": "10", "ply_thickness": "2", "element_size": "1", "hole_diameter": "4"}, "16"),
+    ({"length": "250", "width": "25", "ply_thickness": "3.75", "element_size": "5", "hole_diameter": "6"}, "30"),
+], ids=["16 thick and 10 wide", "16 thick and 10 wide, with a hole", "30 thick and 25 wide, with a hole"])
+def test_a_plate_thicker_than_it_is_wide_reads_back_to_its_own_width_and_thickness_through_both_routes(real, sizes, thickness):
+    """The second review: a plate thicker than it is wide came back with its width and its thickness swapped (the width row set to the
+    thickness, with no refusal), or was refused when it had a hole. The file the product writes lies along its axes, thickness along z."""
+    content = with_form(ROWS, **sizes)
+    file = written(content)
+    body = client.post(IMPORTED_SHAPES, json=sent(file, OTHER)).json()
+    assert body["state"] == "read", body
+    assert body["found"] == {"length": sizes["length"], "width": sizes["width"], "thickness": thickness, "hole_diameter": sizes.get("hole_diameter")}
+    assert body["length_from"] == "axes"
+    assert body["done"][0] == f"Width (mm): 100 → {sizes['width']}"
+    again = client.post(IMPORTED_SHAPES, json=sent(file, content)).json()
+    assert again["state"] == "read" and again["changes"] == [], "read into the plate it was written from, the file changes nothing"
+    assert again["layup"] == {"thickness": thickness, "plies": 8, "difference": "0", "file_is": "the same"}
+    assert not any((real / "live").iterdir())
+
+
+@needs_gmsh
 def test_the_real_tool_reads_the_files_own_unit_and_answers_in_the_plates(real):
     """The same shape stated in centimetres is ten times the size; read into a plate in inches, the sizes are in inches."""
     file = written(with_form(ROWS, hole_diameter="21.7"))
