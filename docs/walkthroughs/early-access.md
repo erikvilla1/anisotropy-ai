@@ -51,6 +51,14 @@ Signed in, in an ordinary window: the site and the workspace work as before.
 
 A program that reaches the site with the service token (the check after a deploy, the site-check robot) carries no cookie at first, so this rule answers its page requests too. Both ask `GET /api/version` with the token first, which the rule leaves alone, and go on with the cookie Access answers with (ADR-0114 amendment 5, ADR-0138 amendment 5). If Access is ever set to give service tokens no cookie, both say so; the way out is then one more exception in the rule's expression, for a request that carries the `CF-Access-Client-Id` header. Access still checks the token, so the exception lets nobody in.
 
+On anisotropy.dev Access gives the token no cookie (2026-12-01, ADR-0114 amendment 6): the check then warns and still runs its coupon job, and the robot sets up no page. To let both read pages, add this line inside the rule's expression, before the closing bracket, and save:
+
+```
+ and not any(lower(http.request.headers.names[*])[*] eq "cf-access-client-id")
+```
+
+The rule then passes a request that carries the token's header on to Access, which checks the token as before; a visitor who sends the header without a valid token gets Access's sign-in instead of the early-access page. The line's syntax was written from memory of Cloudflare's rules language and is UNVERIFIED; the dashboard checks an expression when it is saved and refuses one it cannot read.
+
 ## The sign-in screen
 
 Optional, and for looks only. Zero Trust > Reusable components > Custom pages > Access login page > Manage: the organization's name, the logo's address (a file under `https://anisotropy.dev/assets/brand/`, public since step 3), the two lines of text and the background colour. The heading "Log in to ..." is the name of the main Access application. The layout and the address of the screen are Cloudflare's.
