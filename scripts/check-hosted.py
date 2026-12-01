@@ -8,6 +8,10 @@ Behind Cloudflare Access the check needs a service token the Access application 
 two halves come from CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET and go with every request. Without them, or with a token Access
 does not admit, Access answers with its sign-in and the check says so.
 
+In front of Access a redirect rule may send every request that carries no Access cookie to the public early-access page (ADR-0145),
+whatever its headers: the check then reads that page as a visitor, takes Access's cookie from a call under /api/, which the rule
+leaves alone, and reads the home page with it, as a signed-in browser does (ADR-0114 amendment 5).
+
 The values are the public IM7/8552 coupon's form rows, as the studio sends them (tests/fixtures/studio/values.json; never a team
 coupon, ADR-0042). The job is started with the actor `test` and no PDF; it keeps its coupon under the service token's owner (none) and
 replaces it each time. Exit 0 when every step passed; 1 with the step that failed and what the site answered.
@@ -16,11 +20,13 @@ replaces it each time. Exit 0 when every step passed; 1 with the step that faile
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -34,7 +40,18 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-OPENER = urllib.request.build_opener(NoRedirect)
+def opener() -> urllib.request.OpenerDirector:
+    """A visitor with no cookie yet, who keeps the cookies answered: Access answers a service token with its CF_Authorization cookie."""
+    return urllib.request.build_opener(NoRedirect, urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+
+OPENER = opener()
+SESSION = "CF_Authorization"  # Access's cookie: the redirect rule of ADR-0145 lets through only a request that carries it
+EARLY_ACCESS = "/early-access"  # the public page that rule sends every other request to
+NOT_ADMITTED = ("answered with Cloudflare Access's sign-in: CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET are missing or name a "
+                "service token the Access application does not admit (docs/walkthroughs/hosted-deploy.md)")
+# The API's words for the day's cap (coupon_jobs.py, ADR-0056): the one refusal of a job that is not a fault of the site.
+DAY_CAP_WORDS = "the most allowed per day"
 
 
 def headers() -> dict[str, str]:
@@ -68,8 +85,22 @@ def fail(text: str) -> int:
     return 1
 
 
+MOVED = (301, 302, 303, 307, 308)
+
+
 def signed_out(status: int, answer: dict[str, str]) -> bool:
-    return status in (301, 302, 303, 307, 308) and "cloudflareaccess.com" in answer.get("Location", answer.get("location", ""))
+    return status in MOVED and "cloudflareaccess.com" in answer.get("Location", answer.get("location", ""))
+
+
+def sent_to_early_access(site: str, status: int, answer: dict[str, str]) -> bool:
+    """Whether the answer is the redirect rule's: the site's own early-access page, not Access's sign-in on another host."""
+    to = urllib.parse.urlsplit(urllib.parse.urljoin(site + "/", answer.get("Location", answer.get("location", ""))))
+    return status in MOVED and to.netloc == urllib.parse.urlsplit(site).netloc and to.path.rstrip("/") == EARLY_ACCESS
+
+
+def has_session() -> bool:
+    return any(cookie.name == SESSION for handler in OPENER.handlers if isinstance(handler, urllib.request.HTTPCookieProcessor)
+               for cookie in handler.cookiejar)
 
 
 def wait_for(what: str, seconds: float, probe) -> tuple[bool, str]:
@@ -102,8 +133,24 @@ def main() -> int:
     # 1. the site: its home page, from the deployed assets
     status, body, answer = call(site + "/")
     if signed_out(status, answer):
-        return fail(f"{site} answered with Cloudflare Access's sign-in: CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET are missing or "
-                    "name a service token the Access application does not admit (docs/walkthroughs/hosted-deploy.md)")
+        return fail(f"{site} {NOT_ADMITTED}")
+    if sent_to_early_access(site, status, answer):
+        # The redirect rule of ADR-0145 runs before Access and reads the cookie only, so the token's two headers do not pass it.
+        status, body, _ = call(site + EARLY_ACCESS)
+        if status != 200 or b"<html" not in body[:2000].lower():
+            return fail(f"GET {site}{EARLY_ACCESS} answered {status}, not the early-access page a visitor without a session is sent to")
+        step("A visitor without a session is sent to the early-access page, and it answers.")
+        status, _, answer = call(api + "/version", timeout=30.0)  # whatever the API answers, Access answers the token with its cookie
+        if signed_out(status, answer):
+            return fail(f"{site} {NOT_ADMITTED}")
+        if not has_session():
+            return fail(f"{site}/ sends a request without Access's {SESSION} cookie to {EARLY_ACCESS} (the redirect rule of ADR-0145), and "
+                        f"Access gave the service token no such cookie on GET /api/version (it answered {status}), so the pages behind the "
+                        "sign-in were not read. This is not by itself an outage: the site may be answering people who are signed in")
+        status, body, answer = call(site + "/")
+        if sent_to_early_access(site, status, answer):
+            return fail(f"{site}/ still sends the check to {EARLY_ACCESS} with Access's {SESSION} cookie: the redirect rule does not read "
+                        "it as docs/walkthroughs/early-access.md says")
     if status != 200 or b"<html" not in body[:2000].lower():
         return fail(f"GET {site}/ answered {status}, not the home page")
     step(f"The home page answers ({len(body)} bytes).")
@@ -137,17 +184,30 @@ def main() -> int:
 
     # 3. one public coupon job, through the queue to a solver, to its result
     values = json.loads(args.values.read_text(encoding="utf-8"))
-    t0 = time.monotonic()
-    status, body, _ = call(api + "/v1/coupon-jobs", {"values": values, "run_by": "deploy check", "pdf": False, "replace": True})
-    if status == 429:  # the per-person daily cap (ADR-0056): the API, its database and its limits answered; no job is proved today
-        print(f"::warning::the coupon job was refused by the daily cap, so no job ran: {body.decode('utf-8', 'replace')}", flush=True)
-        step("The coupon job was not run: the day's cap for the check's jobs is reached.")
-        return 0
+    deadline = time.monotonic() + args.timeout  # for the job from the first time it is asked for: a wait for an earlier job is part of it
+    while True:
+        t0 = time.monotonic()
+        status, body, _ = call(api + "/v1/coupon-jobs", {"values": values, "run_by": "deploy check", "pdf": False, "replace": True})
+        if status != 429:
+            break
+        refusal = body.decode("utf-8", "replace")
+        if DAY_CAP_WORDS in refusal:  # the per-person daily cap (ADR-0056): the API, its database and its limits answered; no job is proved today
+            print(f"::warning::the coupon job was refused by the daily cap, so no job ran: {refusal}", flush=True)
+            step("The coupon job was not run: the day's cap for the check's jobs is reached.")
+            return 0
+        # One job at a time per person (ADR-0056): an earlier job of the check has not ended. One that is running ends within minutes,
+        # so the check waits for it; one that never ends is a solver that holds it without finishing (2026-12-01: a job read
+        # "running" for over 15 minutes, and this refusal was passed as the day's cap).
+        if time.monotonic() > deadline:
+            return fail(f"POST /api/v1/coupon-jobs was still refused after {args.timeout:.0f} s, so no job ran: {refusal[:400]} An earlier "
+                        "job of the check has not ended; its solver may hold it without finishing")
+        print(f"  waiting for an earlier job to end: {refusal[:200]}", flush=True)
+        time.sleep(15.0)
     if status != 202:
         return fail(f"POST /api/v1/coupon-jobs answered {status}: {body[:400].decode('utf-8', 'replace')}")
     job = json.loads(body)
     print(f"job {job['job_id']} {job['state']}", flush=True)
-    deadline, result_at = time.monotonic() + args.timeout, None
+    result_at = None
     while job["state"] in ("queued", "running"):
         if time.monotonic() > deadline:
             print("\n".join(job.get("log_tail") or []))
