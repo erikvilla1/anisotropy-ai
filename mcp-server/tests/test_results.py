@@ -8,6 +8,8 @@ from conftest import REPO, fixture
 
 FIELDS = fixture("fields.json")
 BENDING = fixture("fields.json", REPO / "tests" / "fixtures" / "studio-bending")
+CLAMPED = fixture("fields.json", REPO / "tests" / "fixtures" / "studio-plate-clamped")  # a strip clamped at its bottom end (ADR-0108 amendment 6)
+FOLLOWED = fixture("fields.json", REPO / "tests" / "fixtures" / "studio-followed")  # a plate clamped all round under pressure (ADR-0142)
 STRESS = FIELDS["element"]["ply"]["stress_12"]
 
 
@@ -160,3 +162,33 @@ def test_the_first_element_in_the_meshs_order_and_the_first_ply_hold_a_tie():
     least, = results.extremes(one, ["S11"], "smallest")["extremes"]
     assert (least["ply"], least["element"], least["value"], least["tied_plies"]) == (1, "1", 1.0, [])
     assert results.extremes(one, ["S11"])["region"] == "the whole model" and "failure" not in results.values_at(one, 2)["rows"][0]
+
+
+def test_a_plate_held_by_its_supports_has_no_grips_whatever_its_node_sets_are_named_and_its_held_places_are_the_packages():
+    """The plates' models name Grip- node sets; the package's mark (`mesh.touching_held`) says they hold no grips, so nothing of them is
+    at_a_grip, and a value or an extreme is marked where the package marked it: beside a held corner or at a held edge (ADR-0108
+    amendment 6). A coupon's answers carry no such key."""
+    for plate in (CLAMPED, FOLLOWED):
+        assert plate["mesh"]["node_sets"]["Grip-Bottom"] and results.held_plate(plate) and results.at_grips(plate) == set()
+    assert [results.values_at(CLAMPED, n, [1], ["S11"])["at_held"] for n in (1, 2, 10)] == ["corner", "edge", None]
+    assert results.values_at(CLAMPED, 1, [1], ["S11"])["at_a_grip"] is False
+    sigma2 = results.extremes(CLAMPED, ["S22"], "largest")
+    assert (sigma2["region"], sigma2["extremes"][0]["at_a_grip"], sigma2["extremes"][0]["at_held"]) == ("the whole model", False, "corner")
+    assert "grip_note" not in sigma2 and sigma2["held_note"].startswith('An extreme marked at_held "corner" sits where a held edge meets a free one')
+    sigma1 = results.extremes(FOLLOWED, ["S11"], "largest")
+    assert sigma1["extremes"][0]["at_held"] == "edge" and sigma1["held_note"].startswith('An extreme marked at_held "edge" sits at a held edge')
+    away = results.extremes(CLAMPED, ["S11"], "largest")
+    assert away["extremes"][0]["at_held"] is None and "held_note" not in away and "grip_note" not in away
+    assert "at_held" not in results.values_at(FIELDS, 183, [4], ["S11"]) and "held_note" not in results.extremes(FIELDS, ["S22"], "largest", "whole")
+
+
+def test_a_question_about_the_gauge_section_of_a_plate_held_by_its_supports_is_refused_in_a_plates_words():
+    """Fifth review, m3: a plate held by its supports has no gauge section, and is told so in its own words; a model without grips that is
+    no such plate, the bending coupon, keeps the coupon's."""
+    for plate in (CLAMPED, FOLLOWED):
+        with pytest.raises(results.NotInResult) as refused:
+            results.extremes(plate, ["S22"], "largest", "gauge")
+        assert str(refused.value) == "A plate held by its supports has no gauge section. Ask for the whole model, or name an element."
+    with pytest.raises(results.NotInResult) as refused:
+        results.extremes(BENDING, ["S22"], "largest", "gauge")
+    assert str(refused.value) == "This model has no gauge section between grips. Ask for the whole model, or name an element."

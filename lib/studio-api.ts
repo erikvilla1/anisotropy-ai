@@ -73,6 +73,12 @@ export type FirstPlyFailure = { factor: number; index: number; element: number; 
   touches_grip: boolean; tied_plies: number[]; xy: number[]; face?: string | null;
   /** ADR-0108: inside the stand-off from a tab line without touching a gripped node; absent on a result solved before it. */
   near_tab?: boolean;
+  /** ADR-0108 amendment 5: on a plate without grips, whether the element has a node the supports hold, where its stress changes as the mesh is
+   * refined; absent on a coupon and on a result solved before it. */
+  touches_held?: boolean;
+  /** ADR-0108 amendment 6: on a plate without grips, whether the element has a node where a held edge meets a free one, which is marked on a plate
+   * loaded in its plane only, where the stress there has no single value; absent where `touches_held` is absent and on a result solved before it. */
+  at_held_corner?: boolean;
   /** ADR-0085: whether a ply fails at the applied loading (R at or below 1), and the loading at first-ply failure, R times the applied value and the
    * reaction, as the package wrote them; absent on older jobs. */
   fails?: boolean; at_failure?: AtFailure | null };
@@ -82,7 +88,8 @@ export type AtFailure = { applied: number; unit: string; reaction: number; react
   fraction?: number; between?: [number, number] };
 /** What only a solve with nonlinear geometry has (ADR-0142): the load levels the plate was read at, as fractions of the applied loading;
  * the displacement of the node that moves most at each level beside the linear answer's straight line; the reaction and each
- * criterion's failure index at each level; and the linear answer's largest displacement with the ratio of the two. */
+ * criterion's failure index at each level, read where the answer is read (`verdict.basis`: the gauge section of a plate that has one,
+ * the whole model otherwise); and the linear answer's largest displacement with the ratio of the two. */
 export type Followed = {
   solver: string; seconds: number; fractions: number[];
   curve: { node: number; label: string; xy: number[]; axis: string; unit: string; values: number[]; linear: number[] };
@@ -109,7 +116,11 @@ export type Fields = {
     gauge_elements?: number[] | null;
     /** The elements clamped inside a grip (ADR-0063 amendment 4): their strain and stress are the clamp's, drawn as the grip, not by value;
      * absent on a result solved before it. */
-    held_elements?: number[] };
+    held_elements?: number[];
+    /** A plate held by its supports, with no grips (ADR-0108 amendment 6): the elements with a node its supports hold, and those beside a
+     * point where a held edge meets a free one on a plate loaded in its plane, as the package marked them. Written for such a plate only,
+     * so a reader tells it from a coupon by this mark, never by a set's name; absent on a coupon and on a result solved before it. */
+    touching_held?: number[]; at_held_corners?: number[] };
   nodal: { displacement: number[][]; magnitude: number[]; reaction: number[][]; rotation?: number[][]; moment_reaction?: number[][];
     averages: { strain: (number | null)[][]; section_force: (number | null)[][]; laminate_stress?: (number | null)[][]; ply_stress_12: Faced<(number | null)[]>[][]; ply_mises: Faced<number | null>[][];
       failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][] };
@@ -159,7 +170,9 @@ export type Fields = {
     test_method?: TestMethod };
   quality?: QualitySummary;
 };
-export type PlyPeak = { ply: number; angle: number } & Record<"S11" | "S22" | "S12", { value: number; element: number; label: string; xy: number[]; face: string | null; touches_grip: boolean }>;
+/** Each ply's peaks; `touches_held` and `at_held_corner` on a plate without grips (ADR-0108 amendments 5 and 6), as on `FirstPlyFailure`. */
+export type PlyPeak = { ply: number; angle: number } & Record<"S11" | "S22" | "S12", { value: number; element: number; label: string; xy: number[]; face: string | null; touches_grip: boolean;
+  touches_held?: boolean; at_held_corner?: boolean }>;
 /** One mesh of the convergence study: its size, the solve's seconds, and ADR-0066's quantities on it (ADR-0068). */
 export type ConvergenceMesh = { factor: number; nx: number; ny: number; elements: number; nodes: number; solve_s: number; reaction: number; reaction_set: string;
   gauge_element: number; gauge_xy: number[]; gauge_strain: number[]; plies: { ply: number; angle: number; stress_12: number[] }[];

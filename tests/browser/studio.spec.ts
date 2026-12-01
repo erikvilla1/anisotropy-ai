@@ -963,6 +963,9 @@ test.describe("the model tree", () => {
     await expect(page.getByTestId("answer-short-followed")).toContainText("largest displacement 1.855 mm against 3.633 mm linear");
     await page.screenshot({ path: ".local/website/screenshots/nonlinear-result.png" });
     await openDetails(page);
+    // a plate clamped on its four edges has no grips and no tab lines, and its summary, peaks and failure tables name none (ADR-0108
+    // amendment 5: the fixture, the package's answer today, no longer marks its clamped edge a grip's)
+    await expect(page.getByTestId("summary")).not.toContainText(/grip|tab line/i);
     const followed = page.getByTestId("followed");
     await expect(followed).toBeVisible();
     await expect(page.getByTestId("followed-line")).toContainText("Largest displacement 1.855 mm; a linear solve of the same plate gives 3.633 mm, so following the shape makes it 48.93 % smaller");
@@ -975,6 +978,8 @@ test.describe("the model tree", () => {
     await expect(followed.getByTestId("followed-mesh")).toContainText("No mesh study is made of this run"); // the study is the linear solve's
     await expect(page.getByTestId("answer-rule")).toContainText("does not scale with the load");
     await expect(page.getByTestId("answer-table")).toContainText("not reached");
+    // its first failure is beside a clamped edge: said at a held edge, never a grip's, with what to do (ADR-0108 amendments 5 and 6)
+    await expect(page.getByTestId("answer-held-edge")).toHaveText("The first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it.");
     await followed.scrollIntoViewIfNeeded();
     await page.screenshot({ path: ".local/website/screenshots/nonlinear-curve.png" });
     // asked in the chat: from the levels of the result on the page
@@ -984,6 +989,25 @@ test.describe("the model tree", () => {
     await message.fill("which ply fails first");
     await message.press("Enter");
     await expect(page.getByTestId("coupon-chat")).toContainText("No ply fails: ply 7 (0°), top face is the closest");
+    // under Details the card's table holds each criterion's failure index, and its note names no load factor (ADR-0108 amendment 4, review finding 7)
+    const failure = page.getByTestId("chat-failure").last();
+    // the card says where that failure is in the answer card's own words: beside a clamped edge of a plate that bends (ADR-0108 amendment 6)
+    await expect(failure.getByTestId("chat-failure-held")).toHaveText("The first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it.");
+    await failure.getByText("Details", { exact: true }).click();
+    await expect(failure.getByTestId("chat-failure-measure")).toHaveText("Failure index");
+    await expect(failure.getByTestId("chat-failure-table").locator("tbody tr").first()).toContainText("0.1257");
+    await expect(failure.getByTestId("chat-failure-note")).toContainText("The failure index is at the applied loading");
+    await expect(failure.getByTestId("chat-failure-note")).not.toContainText("load factor at first-ply failure");
+    // where a stress is largest and where an element sits are said by the package's held marks, never at a grip, though the plate's model
+    // names Grip- node sets (ADR-0108 amendment 6, the fourth review)
+    await message.fill("max sigma 1");
+    await message.press("Enter");
+    const peak = page.getByTestId("chat-extremes").last();
+    await expect(peak.getByTestId("chat-extremes-held")).toHaveText("At a held edge, so it changes as the mesh is refined: solve again with a smaller element size before relying on it.");
+    await expect(peak.getByTestId("chat-extremes-grip")).toHaveCount(0);
+    await message.fill("where is element 32");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-element").last().getByTestId("chat-element-where")).toContainText("at a held edge, where the stress changes as the mesh is refined");
     const shown = (await page.locator("body").innerText()).toLowerCase();
     for (const word of ["calculix", "abaqus", "× the applied", "times the applied"]) expect(shown, word).not.toContain(word);
     expect(browserErrors).toEqual([]);
@@ -1547,6 +1571,8 @@ test("with a model on, a loose question about the results is read into a fixed r
   await expect(failing.getByTestId("chat-failure-table")).toBeHidden(); // the rest is folded away until asked for
   await failing.getByText("Details", { exact: true }).click();
   await expect(failing.getByTestId("chat-failure-table").locator("tbody tr")).toHaveCount(Object.keys(fields.summary.fpf_gauge).length);
+  await expect(failing.getByTestId("chat-failure-measure")).toHaveText("R"); // a linear answer keeps its factor on the load
+  await expect(failing.getByTestId("chat-failure-note")).toContainText("R is the load factor at first-ply failure");
   await expect(failing.getByTestId("chat-failure-note")).toContainText("from each tab line");
   await expect(page.getByLabel("Field", { exact: true })).toHaveValue("failure_index_ply"); // shown on the model: that ply's failure index
   expect(offers).toHaveLength(asked);

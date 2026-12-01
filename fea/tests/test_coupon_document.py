@@ -588,3 +588,168 @@ def test_a_source_formula_keeps_its_operators(coupon):
     assert coupon.manual.inline("nu21 = 0.27*10.3/147*2") == "nu21 = 0.27*10.3/147*2"  # inline() made '0.27\emph{10.3/147}2' of it
     assert coupon.manual.inline("a *stated* choice") == r"a \emph{stated} choice"  # emphasis outside a word stays
 
+
+
+# ---------------------------------------------------------------- the report reads a plate where the page reads it (ADR-0108 amendment 6)
+
+STRIP = {"test": "plate", "library": "im7-8552", "angles": [45, 0, -45, 90], "symmetric": "yes", "length": 250, "width": 25, "units": "mm-MPa",
+         "filled_by": "a test", "date": "2026-12-01", "size_from": "a test", "element_size": 4.2, "G13": 4688.43, "G23": 2987.73, "criteria": "all",
+         "supports": [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}], "loads": [{"region": "Edge-Top", "dof": 2, "total": 10000}]}
+CORNER = ("The first failure is where a held edge meets a free one: the stress there has no single value and keeps changing with the mesh, so "
+          "this number depends on the mesh and the real support decides.")
+EDGE = "The first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it."
+
+
+def plate_chapter(coupon, tmp_path, **changes):
+    """A plate from the page's rows: the page's summary of it, the report's Results chapter of the same solve and its title page's verdict."""
+    from anisotropy_fea.abaqus_reader import read_deck
+    from anisotropy_fea.fields import field_data
+    from anisotropy_fea.intake import FORM_VERSION, check_form, designation_for, read_values, spec_from_values
+    from anisotropy_fea.kernel import solve_deck
+    (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **STRIP, **changes}), encoding="utf-8")
+    values = check_form(read_values(tmp_path / "values.json"))
+    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    (tmp_path / "plate.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "plate.inp", spec.units)
+    solution = solve_deck(deck)
+    text, summary = coupon.results_chapter(spec, deck, solution, "mm-MPa", tmp_path)
+    # the title page from the summary exactly as the Results chapter returns it: a plate's has no grip's reaction (fourth review, M1)
+    cover = coupon.title_page({"Coupon": "IM7-PLT-L1", "Test": "plate", "Test data": "none"}, {"solver": {"version": "-", "element_type": "-"},
+                              "expected": {"tolerance": 0.01}}, [], summary, None, "mm-MPa", [], "-")
+    return field_data(deck, solution, "mm-MPa")["summary"], text, summary, cover
+
+
+@pytest.mark.parametrize("case, changes, sentence", [
+    ("the strip clamped at one end, its first failure at a clamped corner", {}, CORNER),
+    ("the review's square clamped all round under pressure, its first failure on a clamped edge",
+     {"length": 200, "width": 200, "element_size": 12.5, "loads": [{"region": "Face", "pressure": 0.03}],
+      "supports": [{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top", "Left", "Right")]}, EDGE),
+])
+def test_the_report_of_a_plate_gives_the_pages_answer_and_its_held_edge_sentence_and_no_gauge_section(coupon, tmp_path, case, changes, sentence):
+    """A plate is answered over its whole model on the page and in the report (ADR-0108 amendment 6), the same factor, ply and criterion,
+    and where its first failure is at a held edge the report says what the page says, in its First-ply failure section and on its title
+    page (third review, S3: the report of the 200 mm square clamped all round said nothing of it). A plate has no gauge section, and the
+    report says nothing of one, nor of grips or tab lines (S3: "The coupon has no gauge section")."""
+    page, text, summary, cover = plate_chapter(coupon, tmp_path, **changes)
+    verdict = page["verdict"]
+    assert verdict["basis"] == "whole" and summary["fpf_basis"] == "the whole model" and summary["fpf_clamped"] == {}
+    criterion, factor, ply, angle = summary["fpf"]
+    first = page["fpf"][verdict["earliest"]]
+    assert (criterion, ply, angle) == (verdict["earliest"], first["ply"], first["angle"]) and factor == pytest.approx(verdict["factor"], rel=1e-12)
+    assert first["touches_held"] and first["at_held_corner"] is (sentence == CORNER) and summary["fpf_held"] == sentence
+    section = text[text.index(r"\section{First-ply failure}"):]  # the chapter's figure caption is one text for every model and is not read here
+    assert "The answer is read over the whole model. " + sentence in section
+    assert "gauge section" not in section and "grip" not in section and "tab line" not in section and "grows" not in section
+    assert sentence in cover and "gauge section" not in cover
+
+
+def test_the_report_of_a_plate_whose_first_failure_touches_no_held_node_says_nothing_of_a_held_edge(coupon, tmp_path):
+    """The same square on 25 mm elements fails first at its middle (5.2905), on the page and in the report: nothing to say of an edge."""
+    page, text, summary, cover = plate_chapter(coupon, tmp_path, length=200, width=200, element_size=25, loads=[{"region": "Face", "pressure": 0.03}],
+                                               supports=[{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top", "Left", "Right")])
+    assert page["verdict"]["factor"] == pytest.approx(5.2905, abs=5e-5) and summary["fpf"][1] == pytest.approx(page["verdict"]["factor"], rel=1e-12)
+    assert summary["fpf_held"] is None and not page["fpf"][page["earliest"]]["touches_held"]
+    section = text[text.index(r"\section{First-ply failure}"):]
+    assert "The answer is read over the whole model. " in section and "held edge" not in section and "mesh is refined" not in section
+    assert "held edge" not in cover
+
+
+PAD_PLATE = {"length": 200, "width": 200, "element_size": 10, "regions": [{"name": "Pad", "x0": 90, "x1": 110, "y0": 140, "y1": 160}],
+             "supports": [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Pad", "dofs": [1, 2, 3, 4, 5, 6]}],
+             "loads": [{"region": "Edge-Top", "dof": 2, "total": 80000}]}
+
+
+def test_the_cover_of_a_plate_held_by_its_supports_gives_its_answer_and_its_warning(coupon, tmp_path):
+    """Fourth review, M1: a plate has no grip whose reaction the Results chapter could name, and the title page wrote its "Our engine"
+    verdict only beside that reaction, so a plate's report lost the answer main's had. The 200 mm square clamped along its bottom and
+    held over a 20 mm pad under 80 kN: the cover leads with the whole model's first ply to fail, 0.939 of the applied loading as main's,
+    with the sentence the page shows, and names no grip and no force it does not know."""
+    page, text, summary, cover = plate_chapter(coupon, tmp_path, **PAD_PLATE)
+    assert "reaction" not in summary and page["verdict"]["factor"] == pytest.approx(0.9392, abs=5e-5)
+    lead = cover[cover.index(r"\textbf{Our engine.}"):]
+    lead = lead[:lead.index("No other solver has checked first-ply failure")]
+    assert lead.startswith(r"\textbf{Our engine.} Over the whole model the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Hill, at 0.939 of the applied loading, at a held edge, so the loading of this model is past first-ply failure.")
+    assert CORNER in lead and "carries" not in lead and "grip" not in cover and "tab line" not in cover
+
+
+def test_a_plates_hand_calculation_and_model_chapters_name_no_grip_and_say_why_no_closed_form(coupon, tmp_path):
+    """Fourth review, S4 and S5: the hand calculation of a plate held by its supports stops at the laminate's stiffness because no closed
+    form gives its strain, not because it is loaded out of its plane (the pad plate is loaded in its plane), and the chapters that say
+    how the model works speak of its supports, not of grips, tab lines or a gauge section."""
+    from anisotropy_fea.abaqus_reader import read_deck
+    from anisotropy_fea.intake import FORM_VERSION, check_form, designation_for, read_values, spec_from_values
+    from anisotropy_fea.kernel import solve_deck
+    (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **STRIP, **PAD_PLATE}), encoding="utf-8")
+    values = check_form(read_values(tmp_path / "values.json"))
+    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    (tmp_path / "plate.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "plate.inp", spec.units)
+    solution = solve_deck(deck)
+    hand, calculation, _ = coupon.hand_section(spec, deck, solution, "mm-MPa")
+    assert "not loaded in its plane" not in hand and "no closed form" in hand and "held by its supports" in hand
+    # the same square clamped all round under a pressure is held by its supports and loaded out of its plane: the sentence says both
+    pressed = {**PAD_PLATE, "element_size": 25, "regions": [], "loads": [{"region": "Face", "pressure": 0.03}],
+               "supports": [{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top", "Left", "Right")]}
+    (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **STRIP, **pressed}), encoding="utf-8")
+    values = check_form(read_values(tmp_path / "values.json"))
+    bent = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    (tmp_path / "bent.inp").write_text(write_abaqus(build_model(bent)), encoding="utf-8")
+    bent_deck = read_deck(tmp_path / "bent.inp", bent.units)
+    bent_hand = coupon.hand_section(bent, bent_deck, solve_deck(bent_deck), "mm-MPa")[0]
+    assert "held by its supports, not by grips at its ends, and is not loaded in its plane alone, so" in bent_hand and "no closed form" in bent_hand
+    physics = coupon.finite_element_physics(spec, deck, solution, "mm-MPa")
+    text, _ = coupon.results_chapter(spec, deck, solution, "mm-MPa", tmp_path)
+    for words in (physics, text[:text.index(r"\section{First-ply failure}")]):
+        assert not any(word in words for word in ("grip", "tab line", "gauge")), words
+    # a plate whose supports hold both its tab regions along the pull has grips and a gauge section (amendment 5): a coupon's words
+    gripped = {"tab_length": 50, "element_size": 5, "loads": [], "supports": [{"region": "Tab-Bottom", "dofs": [1, 2, 3, 4, 5, 6]},
+               {"region": "Tab-Top", "dofs": [2], "value": 0.5}, {"region": "Tab-Top", "dofs": [1, 3, 4, 5, 6]}]}
+    (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **STRIP, **gripped}), encoding="utf-8")
+    values = check_form(read_values(tmp_path / "values.json"))
+    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    (tmp_path / "plate.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "plate.inp", spec.units)
+    physics = coupon.finite_element_physics(spec, deck, solve_deck(deck), "mm-MPa")
+    assert "between the grips" in physics and "gauge section" in physics and "divides the plate" not in physics and "over the whole plate" not in physics
+
+
+# Main's (02d9eab) "Our engine" verdict on the cover of each public coupon check, as its title page wrote it from the Results chapter's
+# summary of the check's own spec, the words after it ("Verified against CalculiX") left out: a coupon's cover is main's word for word, and
+# three-point bending, whose summary names no reaction, has no such verdict (the fourth review's open point 1). Copied from main's output,
+# never edited by hand.
+MAINS_COVERS = {
+    "d3039-im7-8552": ("d3039-im7-8552/d3039-im7-8552.toml",
+        "\\textbf{Our engine.} The coupon carries 16211.2 N in tension; over the gauge section the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Hill, at 1.03 of the applied loading, 13 mm from the nearer tab line. By maximum stress it fails at 1.06, 11 mm from the nearer tab line. Beside the answer, not as it: at the clamped edge of a gripped tab ply 4 (90°) reaches Tsai-Hill earlier, at 0.897, where the stress grows as the mesh is refined. No other solver has checked first-ply failure. \\textbf{Test method.} Checked against ASTM D3039/D3039M-17 (Section~\\ref{sec:test-method}): the stress on the gross area is 443 MPa, the chord modulus 60.8 GPa."),
+    "unnotched-im7-8552-coupling": ("unnotched-im7-8552/unnotched-im7-8552-coupling.toml",
+        "\\textbf{Our engine.} The coupon carries 16211.7 N in tension; over the gauge section the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Wu, at 0.981 of the applied loading, 15 mm from the nearer tab line, so the loading of this model is past first-ply failure. By Tsai-Hill it fails at 1.03, 13 mm from the nearer tab line. By maximum stress it fails at 1.06, 11 mm from the nearer tab line. Beside the answer, not as it: at the clamped edge of a gripped tab ply 4 (90°) reaches Tsai-Wu earlier, at 0.886, where the stress grows as the mesh is refined. No other solver has checked first-ply failure."),
+    "unnotched-im7-8552-nodal": ("unnotched-im7-8552/unnotched-im7-8552-nodal.toml",
+        "\\textbf{Our engine.} The coupon carries 16211.7 N in tension; over the gauge section the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Wu, at 0.981 of the applied loading, 15 mm from the nearer tab line, so the loading of this model is past first-ply failure. By Tsai-Hill it fails at 1.03, 13 mm from the nearer tab line. By maximum stress it fails at 1.06, 11 mm from the nearer tab line. Beside the answer, not as it: at the clamped edge of a gripped tab ply 4 (90°) reaches Tsai-Wu earlier, at 0.886, where the stress grows as the mesh is refined. No other solver has checked first-ply failure."),
+    "open-hole-im7-8552": ("open-hole-im7-8552/open-hole-im7-8552.toml",
+        "\\textbf{Our engine.} The coupon carries 15915.1 N in tension; over the gauge section the first ply to fail is ply 4 (90°, tied with ply 5) by Tsai-Wu, at 0.552 of the applied loading, beside the hole, so the loading of this model is past first-ply failure. By Tsai-Hill it fails at 0.577, beside the hole. By maximum stress it fails at 0.59, beside the hole. No other solver has checked first-ply failure."),
+    "compression-im7-8552": ("compression-im7-8552/compression-im7-8552.toml",
+        "\\textbf{Our engine.} The coupon carries 8439.74 N in compression; over the gauge section the first ply to fail is ply 2 (0°, tied with ply 7) by maximum stress, at 1.3 of the applied loading, 6.3 mm from the nearer tab line. By Tsai-Hill it fails at 1.3, 6.3 mm from the nearer tab line. By Tsai-Wu it fails at 1.32, 6.3 mm from the nearer tab line. Beside the answer, not as it: at the clamped edge of a gripped tab ply 2 (0°) reaches Tsai-Hill earlier, at 1.13, where the stress grows as the mesh is refined. No other solver has checked first-ply failure."),
+    "three-point-im7-8552": ("three-point-im7-8552/three-point-im7-8552.toml",
+        None),
+    "d638-type-i-plastic": ("d638-type-i-plastic/d638-type-i-plastic.toml",
+        "\\textbf{Our engine.} The coupon carries 594.972 N in tension. \\textbf{Test method.} Checked against ASTM D638-22 (Section~\\ref{sec:test-method}): the stress on the area of the narrow section is 14.3 MPa, the modulus of elasticity 3 GPa."),
+}
+
+
+@pytest.mark.parametrize("check", list(MAINS_COVERS))
+def test_a_public_coupon_checks_cover_gives_mains_verdict_word_for_word(coupon, tmp_path, check):
+    """The fourth review's open point 1: the cover's "Our engine" verdict is written beside a known reaction, as on main, or for a plate
+    held by its supports, which has none (`plate_without_grips`); every coupon's cover keeps main's words, and three-point bending, whose
+    summary has no reaction, gets no verdict it did not have."""
+    from anisotropy_fea.abaqus_reader import read_deck
+    from anisotropy_fea.kernel import solve_deck
+    spec_file, expected = MAINS_COVERS[check]
+    spec = load_spec(paths.FEA / "checks" / spec_file)
+    (tmp_path / "m.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "m.inp", spec.units)
+    _, summary = coupon.results_chapter(spec, deck, solve_deck(deck), spec.units, tmp_path)
+    cover = coupon.title_page({"Coupon": check, "Test": "-", "Test data": "none"}, {"solver": {"version": "-", "element_type": "-"},
+                              "expected": {"tolerance": 0.01}}, [], summary, None, spec.units, [], "-")
+    verdict = cover[cover.index(r"\verdict{"):]
+    verdict = verdict[:verdict.index(r" \textbf{Verified against CalculiX}")]
+    ours = verdict[verdict.index(r"\textbf{Our engine.}"):] if r"\textbf{Our engine.}" in verdict else None
+    assert ours == expected

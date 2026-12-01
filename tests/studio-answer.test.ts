@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Fields } from "../lib/studio-api";
-import { answerOf, answerStat, extremeRows } from "../lib/studio-answer";
+import { answerOf, answerStat, extremeRows, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere } from "../lib/studio-answer";
 
 // The answer card reads what the package wrote (ADR-0085); the fixtures are the package's own output (`studio_tool.py fixtures`).
 const fixture = (dir: string) => JSON.parse(readFileSync(join(process.cwd(), "tests", "fixtures", dir, "fields.json"), "utf8")) as Fields;
@@ -78,4 +78,73 @@ test("the largest ply stresses come one per component and sign, a sign never rea
   assert.ok(rows[0].extreme.value > 0 && rows[1].extreme.value < 0);
   const none = extremeRows({ ...set, S22: { tension: set.S22.tension, compression: null } });
   assert.deepEqual(none.map((r) => r.key), ["S11-tension", "S11-compression", "S22-tension", "S12-largest"]);
+});
+
+const CORNER = "The first failure is where a held edge meets a free one: the stress there has no single value and keeps changing with the mesh, so this number depends on the mesh and the real support decides.";
+const EDGE = "The first failure is at a held edge, where the stress changes as the mesh is refined: solve again with a smaller element size before relying on it.";
+
+test("a plate clamped at one end is answered over its whole model, and its first failure where a held edge meets a free one is said to depend on the mesh (ADR-0108 amendment 6)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const fields = fixture("studio-plate-clamped");
+  const s = fields.summary;
+  const a = answerOf(fields)!;
+  assert.equal(a.basis, "whole");
+  assert.equal(a.basisWords, "the whole model");
+  assert.equal(a.earliest.factor, s.fpf[s.verdict!.earliest].factor);  // main's number: the smallest factor of the whole model
+  assert.equal(a.earliest.factor, Math.min(...Object.values(s.fpf).map((f) => f.factor)));
+  assert.equal(a.outside, null);
+  assert.ok(s.fpf[s.verdict!.earliest].at_held_corner && s.fpf[s.verdict!.earliest].touches_held);
+  assert.equal(a.held, CORNER);
+  assert.equal(heldSentence(true), CORNER);
+  const stat = answerStat(fields, print)!;
+  assert.equal(stat.held, CORNER);
+  assert.equal(stat.outside, null);
+  assert.equal(stat.facts, `${a.earliest.name}, ply ${a.earliest.ply} · ${a.earliest.angle}°, the whole model`);
+});
+
+test("a plate answered at a held edge says so, as a held edge's and never a grip's, with what to do; a plate that bends never has no single value (ADR-0108 amendments 5 and 6)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const followed = fixture("studio-followed");
+  const a = answerOf(followed)!;
+  assert.equal(a.basis, "whole");
+  assert.equal(a.held, EDGE);
+  assert.equal(heldSentence(false), EDGE);
+  assert.equal(answerStat(followed, print)!.held, EDGE);
+  for (const words of [CORNER, EDGE]) assert.doesNotMatch(words, /grip|without limit|grows/);
+  // the plate under pressure bends: no first failure of it is marked where a held edge meets a free one
+  assert.ok(Object.values(followed.summary.fpf).every((f) => f.at_held_corner === false));
+  // the linear plate fails first at its middle: nothing is said; a coupon read in its gauge section is never said to be at a held edge
+  const linear = JSON.parse(readFileSync(join(process.cwd(), "tests", "fixtures", "studio-followed", "linear-fields.json"), "utf8")) as Fields;
+  assert.equal(answerOf(linear)!.held, null);
+  assert.equal(answerStat(linear, print)!.held, null);
+  assert.equal(answerStat(fixture("studio"), print)!.held, null);
+});
+
+test("an earlier failure outside the gauge section is said at a grip edge or beside a tab line, and only there to grow with the mesh (ADR-0108)", () => {
+  const grip = answerOf(fixture("studio"))!.outside!;
+  assert.deepEqual(outsideWhere(grip, "the gauge section"), { where: "At a grip edge", singular: true });
+  assert.deepEqual(outsideWhere({ ...grip, touches_grip: false, near_tab: true }, "the gauge section"), { where: "Beside a tab line", singular: true });
+  assert.deepEqual(outsideWhere({ ...grip, touches_grip: false, near_tab: false }, "the gauge section"), { where: "Outside the gauge section", singular: false });
+});
+
+test("each criterion's row of a plate carries its own first failure's sentence, and the plate's peaks are marked where the package marked them, never at a grip (ADR-0108 amendment 6)", () => {
+  const clamped = fixture("studio-plate-clamped");
+  const a = answerOf(clamped)!;
+  for (const row of a.rows) assert.equal(row.held, heldOf(clamped.summary.fpf[row.criterion]), row.criterion);
+  const other = a.rows.find((row) => !row.earliest)!;  // maximum stress: it does not govern, and fails first beside the same clamped corner
+  assert.deepEqual([other.criterion, other.held], ["max_stress", CORNER]);
+  assert.equal(a.held, a.earliest.held);
+  assert.equal(a.noun, "plate");
+  assert.equal(answerOf(fixture("studio"))!.noun, "coupon");
+  assert.ok(answerOf(fixture("studio"))!.rows.every((row) => row.held === null));
+  // the peaks: ply 1's σ₁ peak is beside the clamped corner, ply 2's away from the clamp; the followed plate's only at held edges
+  const peaks = clamped.summary.ply_peaks!;
+  assert.deepEqual(peaks.map((p) => peakWhere(p.S11)), [", held corner", "", ", held corner", "", "", ", held corner", "", ", held corner"]);
+  assert.equal(peaksNote(peaks), "Where a held edge meets a free one the stress has no single value: it keeps changing with the mesh, so these values are not compared.");
+  const bent = fixture("studio-followed").summary.ply_peaks!;
+  assert.deepEqual(bent.map((p) => peakWhere(p.S11)), ["", "", "", "", ", held edge", ", held edge", ", held edge", ", held edge"]);
+  assert.equal(peaksNote(bent), "At a held edge the stress changes as the mesh is refined, so these values are not compared.");
+  const coupon = fixture("studio").summary.ply_peaks!;
+  assert.ok(coupon.some((p) => peakWhere(p.S11) === ", grip edge") && coupon.every((p) => [", grip edge", ""].includes(peakWhere(p.S11))));
+  assert.match(peaksNote(coupon)!, /^At a grip's free edge/);
 });

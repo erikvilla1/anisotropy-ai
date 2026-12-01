@@ -174,13 +174,16 @@ export function asksElement(message: string): { element: number | "picked" | "la
 }
 
 /** What the fields say of one element, or of elements in general (`element` null): how many the model has, the element's number and
- * centre, and where it lies: in the gauge section as the package reads it, at a grip's clamped edge, or neither. Nothing is computed. */
+ * centre, and where it lies: in the gauge section as the package reads it, at a grip's clamped edge, on a plate held by its supports
+ * beside a point where a held edge meets a free one or at a held edge (`heldAt`), or none of these. `plate` is such a plate, which has
+ * no gauge section. Nothing is computed. */
 export type ElementFacts = { kind: "element"; count: number; element: number | null; label: string | null; centroid: [number, number] | null;
-  where: "gauge" | "grip" | null; sets: string[] };
+  where: "gauge" | "grip" | "held corner" | "held edge" | null; sets: string[]; plate: boolean };
 
 export function describeElement(fields: Fields, asked: number | "picked" | null, picked: number | null): ElementFacts | { kind: "refused"; text: string } {
   const count = fields.mesh.element_labels.length;
-  const general: ElementFacts = { kind: "element", count, element: null, label: null, centroid: null, where: null, sets: [] };
+  const plate = heldPlate(fields);
+  const general: ElementFacts = { kind: "element", count, element: null, label: null, centroid: null, where: null, sets: [], plate };
   if (asked === null) return general;
   let element: number;
   if (asked === "picked") {
@@ -192,8 +195,21 @@ export function describeElement(fields: Fields, asked: number | "picked" | null,
     element = found;
   }
   const table = probeTable(fields, element);
-  const where = gaugeSection(fields)?.includes(element) ? "gauge" : atGrips(fields).has(element) ? "grip" : null;
-  return { kind: "element", count, element, label: table.label, centroid: table.centroid, where, sets: setsOf(fields, element) };
+  const held = heldAt(fields, element);
+  const where = gaugeSection(fields)?.includes(element) ? "gauge" : atGrips(fields).has(element) ? "grip" : held ? (`held ${held}` as const) : null;
+  return { kind: "element", count, element, label: table.label, centroid: table.centroid, where, sets: setsOf(fields, element), plate };
+}
+
+/** Where an element sits, in the words of the element card: after its centre, "It sits at (x, y mm), <these words>." `sets` are the words
+ * of the sets it belongs to that have words of their own. */
+export function elementWhere(answer: Pick<ElementFacts, "where" | "plate">, sets: string[]): string {
+  switch (answer.where) {
+    case "gauge": return "in the gauge section, where the answer is read";
+    case "grip": return "at a grip's clamped edge, where values grow with a finer mesh and are not relied on";
+    case "held corner": return "beside a point where a held edge meets a free one, where the stress has no single value and keeps changing with the mesh";
+    case "held edge": return "at a held edge, where the stress changes as the mesh is refined";
+  }
+  return sets.length ? `in ${sets[0]}` : answer.plate ? "away from what the supports hold" : "outside the gauge section";
 }
 
 /** What a message may name of these results, for a model to read a loose question against (ADR-0100): the quantities, the plies and
@@ -245,8 +261,20 @@ export type ResultExtremes = {
   elements: number;
   /** Whether the overall extreme of some quantity sits at a grip's clamped edge, where stress grows as the mesh is refined (ADR-0066). */
   atGrip: boolean;
+  /** On a plate held by its supports (ADR-0108 amendment 6), whether the overall extreme of some quantity sits beside a point where a held
+   * edge meets a free one ("corner", which wins), or at another held node ("edge"); null otherwise and on any other model. */
+  atHeld: "corner" | "edge" | null;
   note: string;
 };
+
+/** The one line an extremes card adds when an overall extreme sits where the mesh sets its value: at a grip's clamped edge, or on a plate
+ * beside a point where a held edge meets a free one or at a held edge. Null otherwise. */
+export function extremesNote(answer: Pick<ResultExtremes, "atGrip" | "atHeld">): string | null {
+  if (answer.atGrip) return "At a grip edge, so it grows with a finer mesh. Ask for the gauge section.";
+  if (answer.atHeld === "corner") return "Beside a point where a held edge meets a free one, so it has no single value and keeps changing with the mesh.";
+  if (answer.atHeld === "edge") return "At a held edge, so it changes as the mesh is refined: solve again with a smaller element size before relying on it.";
+  return null;
+}
 export type ResultAnswer = ResultValues | ResultExtremes | { kind: "ask"; text: string } | { kind: "refused"; text: string };
 
 const numberOf = (label: string) => label.slice(label.lastIndexOf(".") + 1);
@@ -303,9 +331,22 @@ export const comparisonNote = (columns: string[]): string | null => columns.some
 
 const setsOf = (fields: Fields, element: number) => Object.entries(fields.mesh.element_sets).filter(([, members]) => members.includes(element)).map(([name]) => name);
 
+/** Whether the package marked these results as a plate held by its supports, with no grips (`mesh.touching_held`, the rule of
+ * `report.plate_without_grips`, ADR-0108 amendment 6): such a plate's Grip- node sets name no grips. */
+export const heldPlate = (fields: Fields): boolean => fields.mesh.touching_held !== undefined;
+
+/** Where an element of a plate held by its supports sits against what they hold, as the package marked it: "corner" beside a point where a
+ * held edge meets a free one on a plate loaded in its plane, "edge" at any other held node, null elsewhere and on any other model. */
+export function heldAt(fields: Fields, element: number): "corner" | "edge" | null {
+  if (fields.mesh.at_held_corners?.includes(element)) return "corner";
+  return fields.mesh.touching_held?.includes(element) ? "edge" : null;
+}
+
 /** The elements with a gripped node: the row along each tab line, the clamped edge (ADR-0066), by the grips' node sets as the fields
- * name them. Empty for a model without grips. */
+ * name them. Empty for a model without grips, a plate the package marked as held by its supports (`heldPlate`) among them, whatever
+ * its node sets are named. */
 function atGrips(fields: Fields): Set<number> {
+  if (heldPlate(fields)) return new Set();
   const gripped = new Set(Object.entries(fields.mesh.node_sets).filter(([name]) => /^Grip-/.test(name)).flatMap(([, nodes]) => nodes));
   const out = new Set<number>();
   if (gripped.size) fields.mesh.quads.forEach((quad, e) => { if (quad.slice(0, 4).some((n) => gripped.has(n))) out.add(e); });
@@ -324,6 +365,11 @@ export function gaugeSection(fields: Fields): number[] | null {
   return gauge?.length && grips.size ? gauge.filter((e) => !grips.has(e)) : null;
 }
 
+/** The refusal of a question about the gauge section on a model without one: a plate held by its supports (`heldPlate`) is told so, as
+ * it has neither grips nor a gauge section; any other model, a coupon among them, has no gauge section between grips. */
+const noGauge = (fields: Fields): string =>
+  `${heldPlate(fields) ? "A plate held by its supports" : "This model"} has no gauge section${heldPlate(fields) ? "" : " between grips"}. Ask for the whole model, or name an element.`;
+
 /** Each ply's extreme of each quantity over a region (ADR-0100): the values are the fields' own, per element and ply (and face), and one of
  * them is picked; nothing is summed, averaged or derived. The first element in the mesh's order holds a tie between elements. */
 function extremesOf(fields: Fields, question: Extract<ResultQuestion, { kind: "extreme" }>, asked: number[] | null): ResultAnswer {
@@ -334,7 +380,7 @@ function extremesOf(fields: Fields, question: Extract<ResultQuestion, { kind: "e
     const name = question.region.set;
     if (!sets[name]) return { kind: "refused", text: `This model has no region “${name}”.${Object.keys(sets).length ? ` Its regions are ${Object.keys(sets).join(", ")}.` : ""}` };
     [members, region] = [sets[name], `the region ${name}`];
-  } else if (question.region === "gauge" && !gauge) return { kind: "refused", text: "This model has no gauge section between grips. Ask for the whole model, or name an element." };
+  } else if (question.region === "gauge" && !gauge) return { kind: "refused", text: noGauge(fields) };
   else if (question.region !== "whole" && gauge) [members, region] = [gauge, "the gauge section"];
   else [members, region] = [fields.mesh.element_labels.map((_, i) => i), "the whole model"];
   const faces = fields.mesh.faces?.length ? fields.mesh.faces : [null];
@@ -362,8 +408,9 @@ function extremesOf(fields: Fields, question: Extract<ResultQuestion, { kind: "e
   }).filter((block) => block.rows.length);
   if (!blocks.length) return { kind: "refused", text: "These results hold no value of that quantity." };
   const grips = atGrips(fields);
+  const held = blocks.map((b) => heldAt(fields, b.rows[b.best].element));
   return { kind: "extremes", blocks, region, elements: members.length, atGrip: blocks.some((b) => grips.has(b.rows[b.best].element)),
-    note: "Element centroids, no averaging, fibre axes." };
+    atHeld: held.includes("corner") ? "corner" : held.includes("edge") ? "edge" : null, note: "Element centroids, no averaging, fibre axes." };
 }
 
 /** The unit a column is printed with: the fields' stress label, and none for a strain. */

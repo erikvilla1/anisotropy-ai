@@ -8,7 +8,7 @@ import { bannedIn } from "../lib/studio-copy";
 import { exampleForm } from "../lib/studio-form";
 import { PROBE_COLUMNS, probeTable } from "../lib/studio-fields";
 import { readResultReading } from "../lib/studio-api";
-import { answerResultQuestion, asksElement, comparisonNote, describeElement, extremeLines, extremeWords, gaugeSection, questionFrom, readFollowUp, readResultQuestion, resultOffer, RESULT_COLUMNS,
+import { answerResultQuestion, asksElement, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, gaugeSection, questionFrom, readFollowUp, readResultQuestion, resultOffer, RESULT_COLUMNS,
   resultUnit, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "../lib/result-question";
 
 const fields = JSON.parse(readFileSync("tests/fixtures/studio/fields.json", "utf8")) as Fields;
@@ -323,9 +323,51 @@ test("what an element is comes from the mesh the package wrote: its number, its 
   assert.equal(facts(describeElement(fields, "picked", indexOf(40))).label, "40");
   // elements in general, and "this element" with none clicked: how many there are, and no place
   for (const general of [describeElement(fields, null, null), describeElement(fields, "picked", null)]) {
-    assert.deepEqual(general, { kind: "element", count: 250, element: null, label: null, centroid: null, where: null, sets: [] });
+    assert.deepEqual(general, { kind: "element", count: 250, element: null, label: null, centroid: null, where: null, sets: [], plate: false });
   }
   assert.deepEqual(describeElement(fields, 1212, null), { kind: "refused", text: "This model has no element 1212. Its elements are numbered 1 to 250." });
+});
+
+test("a plate held by its supports has no grips whatever its node sets are named: an element and an extreme are placed by the package's held marks (ADR-0108 amendment 6)", () => {
+  const clamped = JSON.parse(readFileSync("tests/fixtures/studio-plate-clamped/fields.json", "utf8")) as Fields;
+  const followed = JSON.parse(readFileSync("tests/fixtures/studio-followed/fields.json", "utf8")) as Fields;
+  // the plate's model names Grip- node sets, so a reading by the sets' names would say grip; the package's mark says it has none
+  for (const plate of [clamped, followed]) assert.ok(plate.mesh.node_sets["Grip-Bottom"]?.length && plate.mesh.touching_held !== undefined);
+  assert.deepEqual([clamped.mesh.at_held_corners, clamped.mesh.touching_held], [[0, 3], [0, 1, 2, 3]]);
+  const facts = (number: number) => describeElement(clamped, number, null) as ElementFacts;
+  assert.deepEqual([facts(1).where, facts(2).where, facts(10).where], ["held corner", "held edge", null]);
+  assert.ok([1, 2, 10].every((n) => facts(n).plate));
+  assert.equal(elementWhere(facts(1), []), "beside a point where a held edge meets a free one, where the stress has no single value and keeps changing with the mesh");
+  assert.equal(elementWhere(facts(2), []), "at a held edge, where the stress changes as the mesh is refined");
+  assert.equal(elementWhere(facts(10), []), "away from what the supports hold");
+  assert.equal(elementWhere({ where: null, plate: false }, []), "outside the gauge section"); // a coupon keeps its words
+  assert.equal((describeElement(fields, 1, null) as ElementFacts).plate, false);
+  // the largest σ₂ of the clamped strip is beside its clamped corner; the followed plate's largest σ₁ is at a held edge; neither at a grip
+  const sigma2 = extremes(answerResultQuestion(clamped, readResultQuestion("where is sigma 2 highest")!, null));
+  assert.deepEqual([sigma2.region, sigma2.atGrip, sigma2.atHeld, sigma2.blocks[0].rows[sigma2.blocks[0].best].element], ["the whole model", false, "corner", 0]);
+  assert.equal(extremesNote(sigma2), "Beside a point where a held edge meets a free one, so it has no single value and keeps changing with the mesh.");
+  const sigma1 = extremes(answerResultQuestion(followed, readResultQuestion("max sigma 1")!, null));
+  assert.deepEqual([sigma1.atGrip, sigma1.atHeld], [false, "edge"]);
+  assert.equal(extremesNote(sigma1), "At a held edge, so it changes as the mesh is refined: solve again with a smaller element size before relying on it.");
+  const away = extremes(answerResultQuestion(clamped, readResultQuestion("max sigma 1")!, null)); // σ₁ peaks away from the clamp
+  assert.deepEqual([away.atGrip, away.atHeld, extremesNote(away)], [false, null, null]);
+  // a coupon is read at its grips as before, and its note is the grip's
+  const coupon = extremes(answerResultQuestion(fields, readResultQuestion("largest stress across the fibres anywhere")!, null));
+  assert.deepEqual([coupon.atGrip, coupon.atHeld], [true, null]);
+  assert.equal(extremesNote(coupon), "At a grip edge, so it grows with a finer mesh. Ask for the gauge section.");
+  for (const words of [elementWhere(facts(1), []), elementWhere(facts(2), []), extremesNote(sigma2)!, extremesNote(sigma1)!]) assert.doesNotMatch(words, /grip|gauge/);
+});
+
+test("a question about the gauge section of a plate held by its supports is refused in a plate's words, a coupon's as before (fifth review, m3)", () => {
+  const clamped = JSON.parse(readFileSync("tests/fixtures/studio-plate-clamped/fields.json", "utf8")) as Fields;
+  const followed = JSON.parse(readFileSync("tests/fixtures/studio-followed/fields.json", "utf8")) as Fields;
+  for (const plate of [clamped, followed]) {
+    assert.deepEqual(answerResultQuestion(plate, readResultQuestion("max sigma 2 in the gauge section")!, null),
+      { kind: "refused", text: "A plate held by its supports has no gauge section. Ask for the whole model, or name an element." });
+  }
+  const bending = JSON.parse(readFileSync("tests/fixtures/studio-bending/fields.json", "utf8")) as Fields; // a coupon without grips keeps its words
+  assert.deepEqual(answerResultQuestion(bending, readResultQuestion("max sigma 2 in the gauge section")!, null),
+    { kind: "refused", text: "This model has no gauge section between grips. Ask for the whole model, or name an element." });
 });
 
 test("a quantity that is no failure measure of a composite ply is given with one line that says so", () => {
