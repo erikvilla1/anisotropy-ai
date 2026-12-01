@@ -115,6 +115,13 @@ async function mockApi(page: Page, calls: { checks: unknown[]; solves: unknown[]
     if (path === "/v1/coupon-jobs/check" && request.method() === "POST") {
       calls.checks.push(request.postDataJSON());
       const values = (request.postDataJSON() as { values: Record<string, unknown> }).values;
+      if (values.input === "tension" && "length" in values && !("tab_length" in values)) { // the engineer's own size with no tab length: nothing is built
+        const checklist = { ...fixture("checklist", "studio-standards"), built: TENSION_BUILT.filter((b: { row: string }) => !["length", "width", "tab_length"].includes(b.row)) };
+        checklist.state = "blocked";
+        checklist.items = checklist.items.map((item: { id: string }) => item.id === "geometry"
+          ? { ...item, state: "missing", message: "Tab length (mm): required for the tabs the grips hold", rows: ["Tab length (mm)"] } : item);
+        return json(route, { run_id: null, state: "blocked", designation: null, checklist, preview: null });
+      }
       if (values.input === "tension") { // the tension screen (ADR-0090): the package chooses the rest and lists its choices, played here
         dir = "studio-standards";
         return json(route, { run_id: "run-7", state: "ready", designation: "IM78552-UNT-L1", checklist: { ...fixture("checklist", "studio-standards"), built: TENSION_BUILT },
@@ -523,6 +530,34 @@ test("a library material's G13 and G23 are estimates until the engineer gives th
   expect([sent.library, sent.G13, sent.G23]).toEqual(["im7-8552", 5200, 3400]);
 });
 
+test("editing a library material copies its record into the engineer's own fields and sends those values (ADR-0111 amendment 6)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+  await page.getByTestId("edit-library-values").click();
+  // the record's numbers are now the engineer's own fields, exactly as the engine wrote them, and the library's block is gone
+  await expect(page.getByTestId("material-values")).toHaveCount(0);
+  await expect(page.getByLabel("Own material: name", { exact: true })).toHaveValue("IM7-8552");
+  await expect(page.getByLabel("Own material: E1 (MPa)", { exact: true })).toHaveValue("162095.7439623882");
+  await expect(page.getByLabel("Own material: F1t (MPa)", { exact: true })).toHaveValue("2558.5065363489152");
+  await expect(page.locator("#studio-G13")).toHaveValue("4688.43"); // the estimate the coupon was already built with
+  await expect(page.getByLabel("Own material: source", { exact: true })).toHaveValue(/IM7 \/ 8552 from our library, edited here/);
+  // picking the material again puts the library's own numbers back, and the record can be taken for editing again
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await expect(page.getByTestId("material-values").locator("[data-key=E1] dd")).toHaveText("162.1 GPa");
+  await page.getByTestId("edit-library-values").click();
+  // the engineer changes one of them, and the check is sent their value, with no library id
+  await page.getByLabel("Own material: E1 (MPa)", { exact: true }).fill("150000");
+  await page.getByTestId("build-button").click();
+  await expect.poll(() => calls.checks.length).toBeGreaterThan(0);
+  const edited = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+  expect([edited.library, edited.own_E1, edited.own_name]).toEqual([undefined, 150000, "IM7-8552"]);
+  expect(edited.own_E2).toEqual(8963.18448111887); // the rest still the record's
+});
+
 test("the tension screen takes the material and the layup, builds the model, says how it chose the rest, and lists the files (ADR-0089, ADR-0090)", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   await mockApi(page, calls, { allTests: false }); // the switch off, as on the hosted tier: the product's view
@@ -595,6 +630,7 @@ test("the tension screen takes the material and the layup, builds the model, say
   // a customer gets the report and the solver input, asked for by what it is; the team's package and reference files stay out (D4)
   await expect(page.getByTestId("tension-files").locator("a[data-key=abaqus_deck]")).toHaveAttribute("href", /\/files\/solver_input\?name=D3039_%5B45%2C0%2C-45%2C90%5Ds_solver\.inp$/);
   await expect(page.getByTestId("tension-files").locator("a[data-key=package], a[data-key=prepomax_deck], a[data-key=prepomax_results]")).toHaveCount(0);
+  await expect(page.getByTestId("tension-files").getByTestId("abaqus-file-opening")).toContainText("File > Import > Part brings in the mesh only"); // ADR-0129 amendment 5
   await expect(page.getByTestId("status")).toHaveText("Done. Download the report and files under Results.");
 });
 
@@ -684,6 +720,23 @@ test.describe("the model tree", () => {
     await expect(tree.locator("button[data-field=S11]")).toHaveAttribute("aria-pressed", "true");
     await page.getByLabel("Ply shown", { exact: true }).selectOption("2");
     await expect(viewer.getByLabel("Ply", { exact: true })).toHaveValue("2");
+    // the fields are in groups, as a desktop tool's results tree lists them: the stress of the whole laminate with no ply to choose,
+    // and the deformation as a total and along each direction (ADR-0111 amendment 7)
+    await expect(tree.getByTestId("tree-results-group").locator(".ws-tree-group-title")).toHaveText(
+      ["Failure", "Deformation (displacement)", "Stress of the whole laminate", "One ply, in its fibre axes"]);
+    await tree.locator("button[data-field=S_y]").click();
+    await expect(viewer.getByLabel("Field", { exact: true })).toHaveValue("S_y");
+    await expect(page.getByTestId("legend")).toContainText("Laminate stress σy (MPa)");
+    await expect(tree).toContainText("The force per width over the laminate's thickness");
+    await page.screenshot({ path: ".local/website/screenshots/model-tree-laminate-stress.png" });
+    await expect(tree.locator("button[data-field=u_mag]")).toHaveText("Total, |u|");
+    await tree.locator("button[data-field=u_x]").click();
+    await expect(viewer.getByLabel("Field", { exact: true })).toHaveValue("u_x");
+    await expect(page.getByTestId("legend")).toContainText("Displacement uₓ (mm)");
+    await tree.locator("button[data-field=u_y]").click();
+    await expect(viewer.getByLabel("Field", { exact: true })).toHaveValue("u_y");
+    await expect(tree.locator("button[data-field=u_z]")).toHaveCount(0); // a coupon pulled in its plane: nothing moves along z, and the step says so
+    await expect(tree).toContainText("Nothing moves along z");
     await openView(page); // the viewer's own controls are in the View menu under the legend (ADR-0134 amendment 1)
     await viewer.getByLabel("Field", { exact: true }).selectOption("u_mag");
     await expect(tree.locator("button[data-field=u_mag]")).toHaveAttribute("aria-pressed", "true");
@@ -715,22 +768,21 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
-  test("a founder sets up a plate on the tree: held and loaded by the chat, by a click on the model and on its tabs (ADR-0089 amendment 7, ADR-0111)", async ({ page }) => {
+  test("a plate is set up on the tree: held and loaded by the chat at once, by a click on the model and on its tabs (ADR-0089 amendment 8, ADR-0101 amendment 4, ADR-0111)", async ({ page }) => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
     const calls = { checks: [] as unknown[], solves: [] as unknown[] };
-    await mockApi(page, calls, { allTests: false, plates: true }); // the product's view, as a founder's sign-in is offered it
+    await mockApi(page, calls, { allTests: false, plates: true }); // the product's view, as everyone is offered it
+    let proposalsAsked = 0;
     await page.route(API, async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
       const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
       if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
       if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
-      // what the API's guard keeps of a model's reading (api/tests/test_plate_proposals.py): "fix" holds all six, "pull" is a force outward
+      proposalsAsked += 1; // a sentence the page reads whole never waits for a model
       return json({ run_id: "run-p", writer: "anthropic", model: "claude-stand-in", proposals: [], conditions: [], question: null, dropped: [], reason: null, unread: [],
-        supports: [{ region: "Edge-Left", dofs: [1, 2, 3, 4, 5, 6], quote: "fix the left edge" }],
-        loads: [{ region: "Edge-Right", kind: "force", dof: 1, value: "10000", unit: "N", written_value: "10", written_unit: "kN", sense: "tension",
-          quote: "pull the right edge with 10 kN" }] });
+        supports: [], loads: [] });
     });
     await page.goto("/workspace/fea?for=coupon");
     const screen = page.getByTestId("tension-screen");
@@ -747,13 +799,16 @@ test.describe("the model tree", () => {
     await expect(page.getByTestId("panel-conditions")).toHaveAttribute("data-state", "missing");
     // said in the chat: read into the plate's lists, applied, and the tab that holds them opened and marked
     const message = page.getByLabel("Message the coupon assistant", { exact: true });
-    await expect(message).toHaveAttribute("placeholder", /hold this edge/);
-    await message.fill("fix the left edge and pull the right edge with 10 kN");
-    await message.press("Enter");
-    const card = page.getByTestId("proposal-card").last();
-    await expect(card.locator("[data-key='support:0']")).toContainText("Edge-Left");
+    await expect(message).toHaveAttribute("placeholder", /fix the left edge/);
     await watchMarks(page);
-    await card.getByTestId("proposal-apply").click();
+    await message.fill("clamp the left edge and pull the right edge with 10 kN");
+    await message.press("Enter");
+    // read by the page and applied at once: no card to tick, no model asked
+    const got = page.getByTestId("chat-plate-edit").last();
+    await expect(got).toContainText("Edge-Left: fixed (encastre)");
+    await expect(got).toContainText("Edge-Right: force of 10000 N along x (tension)");
+    await expect(page.getByTestId("proposal-card")).toHaveCount(0);
+    expect(proposalsAsked).toBe(0);
     const conditions = page.getByTestId("panel-conditions");
     await expect(conditions).toHaveAttribute("open", "");
     await expect.poll(() => marked(page)).toContain("panel-conditions");
@@ -765,6 +820,18 @@ test.describe("the model tree", () => {
     await expect.poll(() => calls.checks.length).toBe(1); // applied, the setup is checked with the lists and the model appears
     const first = (calls.checks[0] as { values: Record<string, unknown> }).values;
     expect([first.test, first.supports, first.loads]).toEqual(["plate", [{ region: "Edge-Left", dofs: [1, 2, 3, 4, 5, 6] }], [{ region: "Edge-Right", dof: 1, total: 10000 }]]);
+    // the package chooses what a plate's engineer is not asked for, the element size by the plate's own size (amendment 8)
+    expect([first.input, first.element_size]).toEqual(["plate", undefined]);
+    // a boundary condition is changed by saying the new one: it takes the old one's place
+    await message.fill("XSYMM on the left edge");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-plate-edit").last()).toContainText("Edge-Left: held along x, tilt about y, rotation about z (XSYMM)");
+    await expect.poll(() => calls.checks.length).toBe(2);
+    expect((calls.checks[1] as { values: Record<string, unknown> }).values.supports).toEqual([{ region: "Edge-Left", dofs: [1, 5, 6] }]);
+    await message.fill("clamp the left edge");
+    await message.press("Enter");
+    await expect.poll(() => calls.checks.length).toBe(3);
+    expect(proposalsAsked).toBe(0);
     // a warning is said in the tab it is about, naming what is missing, and the chat's warning opens that tab (ADR-0111 amendment 2)
     await expect(page.getByTestId("warnings-material")).toContainText("it needs F1t, F1c, F2t, F2c and F6");
     // folded first, by the page's own property: a click on its summary was lost once in Firefox on CI, and folding is not what
@@ -792,18 +859,241 @@ test.describe("the model tree", () => {
     await expect.poll(() => calls.solves.length).toBe(1);
     const sent = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
     expect(sent.loads).toEqual([{ region: "Edge-Right", dof: 1, total: 10000 }, { region: "Face", pressure: 0.01 }]);
-    expect(sent.input).toBeUndefined(); // every row is sent for a plate, not the tension screen's own
+    expect(sent.input).toBe("plate"); // a plate's rows with its lists, the rest chosen by the package (amendment 8)
     const said = (await page.getByTestId("coupon-chat").innerText()).toLowerCase();
     for (const word of ["claude", "anthropic", "model", "abaqus"]) expect(said).not.toContain(word);
     expect(browserErrors).toEqual([]);
   });
 
-  test("a customer's tree offers no plate (ADR-0089 amendment 7)", async ({ page }) => {
+  test("a plate is solved with nonlinear geometry: the switch by the chat and on the tree, the run's own wording, and the load against deflection curve (ADR-0142)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    // the package's own clamped plate under pressure (tests/fixtures/studio-followed): its check, its linear preview, and the run that
+    // followed its shape, whose stages hold "the followed solve" and no report
+    const dir = "studio-followed";
+    const stages = ["the setup check", "the input", "the decks", "the attempt", "our engine", "CalculiX", "the CalculiX record", "the followed solve", "the result", "the outputs"];
+    const running = { ...fixture("job-running"), coupon: "IM78552-PLT-L1", stage: "the followed solve", stages, stages_done: stages.slice(0, 7) };
+    const done = { ...fixture("job-done"), coupon: "IM78552-PLT-L1", stage: "the outputs", stages, stages_done: stages.slice(0, 9), documents: "no report for a run with nonlinear geometry",
+      message: "nonlinear geometry, the shape followed by CalculiX 2.21; on the linear check of the model, 39 of 101 recorded values agree with CalculiX; no report for a run with nonlinear geometry",
+      result: "nonlinear geometry, the shape followed by CalculiX 2.21; on the linear check of the model, 39 of 101 recorded values agree with CalculiX",
+      outputs: { fields: "run/followed/fields.json", explanation: "run/followed/explanation.json", checklist: "run/studio/checklist.json", preview: "run/studio/preview.json", values: "run/studio/values.json" },
+      answer: { basis: "whole", criterion: "tsai_hill", fails: false, factor: 7.956, ply: 7, angle: 0, face: "top", followed: true } };
+    await mockApi(page, calls, { allTests: false, plates: true, jobs: (poll) => (poll < 3 ? running : done) });
+    let live = 0;
+    await page.route(API, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      const checked = { state: "ready", designation: "IM78552-PLT-L1", checklist: fixture("checklist", dir), preview: fixture("preview", dir) };
+      if (path === "/v1/coupon-jobs/check" && request.method() === "POST") { calls.checks.push(request.postDataJSON()); return json({ run_id: "run-f", ...checked }); }
+      if (path === "/v1/coupon-jobs/live" && request.method() === "POST") { // the preview stays our linear solve, whatever the switch says
+        live += 1;
+        return json({ run_id: "run-live", ...checked, solver: "kernel", warm: true, seconds: 0.4, timings: { check: 0.1, solve: 0.1 },
+          fields: fixture("linear-fields", dir), explanation: fixture("linear-explanation", dir) });
+      }
+      if (path.endsWith("/files/fields")) return json(fixture("fields", dir));
+      if (path.endsWith("/files/explanation")) return json(fixture("explanation", dir));
+      return route.fallback();
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const screen = page.getByTestId("tension-screen");
+    const step = page.getByTestId("panel-step");
+    const box = page.getByTestId("nonlinear-geometry");
+    // a coupon pulled along its length has no switch: the step says in one line why
+    await step.locator("summary").click();
+    await expect(step.locator(".ws-panel-note")).toHaveText("Static, linear");
+    await expect(page.getByTestId("tree-step-coupon")).toContainText("offered on a plate only");
+    await expect(box).toHaveCount(0);
+    await page.getByTestId("panel-test").locator("summary").click();
+    await screen.getByRole("radio", { name: "Plate", exact: true }).check();
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+    await page.locator("#studio-length").fill("200");
+    await page.locator("#studio-width").fill("200");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    for (const said of ["clamp the left edge", "clamp the right edge", "clamp the top edge", "clamp the bottom edge", "0.03 MPa pressure on the face"]) {
+      await message.fill(said);
+      await message.press("Enter");
+      await expect(page.getByTestId("chat-plate-edit")).toHaveCount(["clamp the left edge", "clamp the right edge", "clamp the top edge", "clamp the bottom edge", "0.03 MPa pressure on the face"].indexOf(said) + 1);
+    }
+    // the linear preview says how far the plate leaves its plane, and names the switch
+    await expect(page.getByTestId("results")).toHaveAttribute("data-source", "live", { timeout: 30_000 });
+    await message.fill("do I need nonlinear geometry?");
+    await message.press("Enter");
+    const needed = page.getByTestId("chat-followed").last();
+    await expect(needed).toHaveAttribute("data-ask", "advice");
+    await expect(needed).toContainText("Largest displacement out of its plane 3.633 mm, thickness 1.463 mm");
+    await expect(page.getByTestId("coupon-chat")).toContainText("Yes: it deflects 2.5 times its thickness");
+    // said in the chat: the switch is set at once, the step's tab opened, and the setup checked with it
+    const before = calls.checks.length;
+    await message.fill("turn on nonlinear geometry");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-followed").last()).toContainText("the load rises in ten levels");
+    await expect(page.getByTestId("coupon-chat")).toContainText("Nonlinear geometry is on");
+    await expect(step).toHaveAttribute("open", "");
+    await expect(box).toBeChecked();
+    await expect(step.locator(".ws-panel-note")).toHaveText("Nonlinear geometry");
+    await expect.poll(() => calls.checks.length).toBeGreaterThan(before);
+    expect((calls.checks.at(-1) as { values: Record<string, unknown> }).values.nonlinear_geometry).toBe(true);
+    await page.screenshot({ path: ".local/website/screenshots/nonlinear-switch.png" });
+    // off and on again on the tree, as a tick
+    await box.uncheck();
+    await expect(step.locator(".ws-panel-note")).toHaveText("Static, linear");
+    await expect(page.getByTestId("tree-step-hint")).toContainText("more than about half its thickness");
+    await box.check();
+    await expect(page.getByTestId("tree-step")).toContainText("the answer does not scale with the load");
+    // the preview is still the linear solve, and says so
+    await expect(page.getByTestId("live-banner")).toContainText("Linear preview", { timeout: 30_000 });
+    await expect(page.getByTestId("live-banner")).toContainText("Nonlinear geometry is on");
+    expect(live).toBeGreaterThan(0);
+    // the run: its own wording while it solves, four steps and no report
+    await page.getByTestId("build-button").click();
+    await expect.poll(() => calls.solves.length).toBe(1);
+    expect((calls.solves[0] as { values: Record<string, unknown> }).values.nonlinear_geometry).toBe(true);
+    await expect(page.getByTestId("job-state")).toHaveText("Solving with nonlinear geometry");
+    await expect(page.getByTestId("job-progress").locator("ol li")).toHaveCount(4);
+    await expect(page.getByTestId("job-progress")).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    await expect(page.getByTestId("results")).toHaveAttribute("data-source", "run", { timeout: 30_000 });
+    await expect(page.getByTestId("job-message")).toHaveText("Nonlinear geometry: one solver gives this answer, checked against published large-deflection problems. No second solver checks it.");
+    await expect(page.getByTestId("job-progress")).not.toContainText("Report");
+    // the answer does not scale: a failure index at the applied load, never a multiple of it
+    await expect(page.getByTestId("answer-short")).toContainText("Failure index 0.1257");
+    await expect(page.getByTestId("answer-short-followed")).toContainText("largest displacement 1.855 mm against 3.633 mm linear");
+    await page.screenshot({ path: ".local/website/screenshots/nonlinear-result.png" });
+    await openDetails(page);
+    const followed = page.getByTestId("followed");
+    await expect(followed).toBeVisible();
+    await expect(page.getByTestId("followed-line")).toContainText("Largest displacement 1.855 mm; a linear solve of the same plate gives 3.633 mm, so following the shape makes it 48.93 % smaller");
+    await expect(page.getByTestId("followed-curve").locator("[data-level]")).toHaveCount(10);
+    await expect(page.getByTestId("followed-curve")).toHaveAttribute("aria-label", /with nonlinear geometry 1\.855 mm at the full load, linear 3\.633 mm/);
+    await followed.getByTestId("followed-levels").locator("summary").click();
+    await expect(page.getByTestId("followed-table").locator("tbody tr")).toHaveCount(10);
+    await expect(page.getByTestId("followed-table").locator("tbody tr").nth(4)).toContainText("50 %");
+    await expect(page.getByTestId("followed-table").locator("tbody tr").nth(4)).toContainText("1.265");
+    await expect(followed.getByTestId("followed-mesh")).toContainText("No mesh study is made of this run"); // the study is the linear solve's
+    await expect(page.getByTestId("answer-rule")).toContainText("does not scale with the load");
+    await expect(page.getByTestId("answer-table")).toContainText("not reached");
+    await followed.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: ".local/website/screenshots/nonlinear-curve.png" });
+    // asked in the chat: from the levels of the result on the page
+    await message.fill("what is the deflection at half the load");
+    await message.press("Enter");
+    await expect(page.getByTestId("coupon-chat")).toContainText("1.265 mm at 50 % of the load");
+    await message.fill("which ply fails first");
+    await message.press("Enter");
+    await expect(page.getByTestId("coupon-chat")).toContainText("No ply fails: ply 7 (0°), top face is the closest");
+    const shown = (await page.locator("body").innerText()).toLowerCase();
+    for (const word of ["calculix", "abaqus", "× the applied", "times the applied"]) expect(shown, word).not.toContain(word);
+    expect(browserErrors).toEqual([]);
+  });
+
+  test("an engineer applies boundary conditions of their own to a tension coupon, by a sentence or by the tree's button: the test's grips are kept (ADR-0089 amendment 8)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false, plates: true });
+    await page.goto("/workspace/fea?for=coupon");
+    const screen = page.getByTestId("tension-screen");
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    // the coupon's own pull stays the coupon's
+    await message.fill("add a boundary condition");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-applied").last()).toContainText("name the edge or the face");
+    expect(calls.checks).toHaveLength(0);
+    // an edge named: the coupon is built as the test builds it, carried over, and the new boundary condition added
+    await message.fill("XSYMM on the left edge");
+    await message.press("Enter");
+    const got = page.getByTestId("chat-plate-edit").last();
+    await expect(got).toContainText("Edge-Left: held along x, tilt about y, rotation about z (XSYMM)");
+    await expect(page.getByTestId("chat-plate-carried")).toContainText("no longer follows the tension test standard");
+    await expect(page.getByTestId("chat-plate-carried")).toContainText("Kept from the test: Tab-Bottom: fixed (encastre); Tab-Top: free to move along the coupon only; Tab-Top: moved 1 mm along y");
+    await expect.poll(() => calls.checks.length).toBe(2); // the coupon as the test builds it, then the model with the new condition
+    const [asCoupon, asPlate] = (calls.checks as { values: Record<string, unknown> }[]).map((c) => c.values);
+    expect([asCoupon.input, asCoupon.test]).toEqual(["tension", undefined]);
+    expect([asPlate.input, asPlate.test, asPlate.standard, asPlate.length, asPlate.width, asPlate.tab_length]).toEqual(["plate", "plate", "none", 250, 25, 56]);
+    expect(asPlate.supports).toEqual([{ region: "Tab-Bottom", dofs: [1, 2, 3, 4, 5, 6] }, { region: "Tab-Top", dofs: [1, 3, 4, 5, 6] }, { region: "Tab-Top", dofs: [2], value: 1 },
+      { region: "Edge-Left", dofs: [1, 5, 6] }]);
+    expect(asPlate.loads).toEqual([]);
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Plate, held and loaded where you say");
+    await expect(page.getByTestId("panel-conditions")).toHaveAttribute("open", "");
+    await expect(page.getByTestId("plate-words-supports")).toContainText("Tab-Top holds y at 1");
+    await expect(page.getByTestId("tension-missing")).toHaveCount(0);
+    // a load on the face, and a boundary condition taken away, each at once
+    await message.fill("0.01 MPa pressure on the face");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-plate-edit").last()).toContainText("Face: pressure of 0.01 MPa");
+    await expect(page.getByTestId("chat-plate-carried")).toHaveCount(1); // carried over once
+    await message.fill("remove the boundary condition on the left edge");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-plate-edit").last()).toContainText("Edge-Left: no longer held");
+    await expect.poll(() => calls.checks.length).toBe(4);
+    const last = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+    expect([(last.supports as unknown[]).length, last.loads]).toEqual([3, [{ region: "Face", pressure: 0.01 }]]);
+    // what cannot be done is said, and nothing changes
+    await message.fill("pressure of 1 MPa on the left edge");
+    await message.press("Enter");
+    await expect(page.getByTestId("chat-plate-notes").last()).toContainText("A pressure acts on an area, and Edge-Left is an edge.");
+    expect(calls.checks).toHaveLength(4);
+    const said = (await page.getByTestId("coupon-chat").innerText()).toLowerCase();
+    for (const word of ["claude", "anthropic", "abaqus"]) expect(said).not.toContain(word);
+    await page.screenshot({ path: ".local/website/screenshots/own-conditions-chat.png" });
+    // the same from the tree: the tension coupon's Boundary conditions step carries it over with one button
+    await page.getByTestId("panel-test").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+    await screen.getByRole("radio", { name: "Tension coupon", exact: true }).check();
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toContainText("Unnotched tension");
+    await page.getByTestId("panel-conditions").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+    await page.getByTestId("own-conditions").getByRole("button", { name: "Apply my own boundary conditions" }).click();
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Plate, held and loaded where you say");
+    await expect(page.getByTestId("plate-words-supports")).toContainText("Tab-Bottom holds x, y, z, tilt about x, tilt about y, rotation about z");
+    await expect(page.getByTestId("plate-words-supports")).toContainText("Tab-Top holds y at 1");
+    await expect(page.getByTestId("own-kept")).toContainText("Kept from the test: Tab-Bottom: fixed (encastre)");
+    await expect(page.getByTestId("own-kept")).not.toContainText("No tab length");
+    expect(browserErrors).toEqual([]);
+  });
+
+  test("a coupon whose own size still lacks a tab length is carried over with the test's pull, held along its end edges, and the step says what was kept", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false, plates: true });
+    await page.goto("/workspace/fea?for=coupon");
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+    await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+    await page.locator("#studio-length").fill("150");
+    await page.locator("#studio-width").fill("20");
+    await page.locator("#studio-width").blur();
+    await expect(page.getByTestId("panel-loads").locator(".ws-panel-note")).toContainText("1 mm pull"); // shown, though nothing is built
+    await page.getByTestId("panel-conditions").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+    await page.getByTestId("own-conditions").getByRole("button", { name: "Apply my own boundary conditions" }).click();
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Plate, held and loaded where you say");
+    // the pull the Loads step showed came across as the moved end, so nothing is "still needed"
+    await expect(page.getByTestId("plate-words-supports")).toContainText("Edge-Bottom holds x, y, z, tilt about x, tilt about y, rotation about z");
+    await expect(page.getByTestId("plate-words-supports")).toContainText("Edge-Top holds y at 1");
+    await expect(page.getByTestId("own-kept")).toContainText("Kept from the test: Edge-Bottom: fixed (encastre)");
+    await expect(page.getByTestId("own-kept")).toContainText("Edge-Top: moved 1 mm along y");
+    await expect(page.getByTestId("own-kept")).toContainText("No tab length is set, so the ends are held along their edges.");
+    await expect(page.getByTestId("tension-screen")).not.toContainText("Still needed");
+    // the coupon was checked once more before it was carried over, and nothing was built: its own size, no tab length
+    const asked = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+    expect([asked.input, asked.length, asked.width, asked.tab_length]).toEqual(["tension", 150, 20, undefined]);
+    await page.screenshot({ path: ".local/website/screenshots/own-conditions-unbuilt.png" });
+    expect(browserErrors).toEqual([]);
+  });
+
+  test("where the API offers no plate, the tree offers none (ADR-0089 amendment 7)", async ({ page }) => {
     const calls = { checks: [] as unknown[], solves: [] as unknown[] };
     await mockApi(page, calls, { allTests: false });
     await page.goto("/workspace/fea?for=coupon");
     await expect(page.getByTestId("tension-screen")).toBeVisible();
     await expect(page.getByTestId("tree-kind")).toHaveCount(0);
+    await expect(page.getByTestId("own-conditions")).toHaveCount(0);
     await expect(page.getByTestId("chat-spec")).toHaveCount(0); // the tree says the setup: no summary strip above the model (ADR-0111)
   });
 });
@@ -1765,12 +2055,12 @@ test("a plate is held and loaded by talking: regions named in words, and “here
     const body = request.postDataJSON() as (typeof asked)[number];
     asked.push(body);
     if (body.message.includes("bottom edge")) { // what the API's guard keeps of a model's reading (api/tests/test_plate_proposals.py)
-      return json({ ...reading, supports: [{ region: "Edge-Bottom", dofs: [1, 2, 3], quote: "hold the bottom edge" }],
+      return json({ ...reading, supports: [{ region: "Edge-Bottom", dofs: [1, 2, 3], quote: "the bottom edge is bolted down" }],
         loads: [{ region: "Edge-Top", kind: "force", dof: 2, value: "10000", unit: "N", written_value: "10", written_unit: "kN", sense: "tension",
-          quote: "pull the top edge with 10 kN in tension" }] });
+          quote: "the top edge carries 10 kN in tension" }] });
     }
     return json({ ...reading, loads: [{ region: "Face", kind: "pressure", dof: null, value: "0.01", unit: "MPa", written_value: "0.01", written_unit: "MPa",
-      sense: null, quote: "press here with 0.01 MPa" }],
+      sense: null, quote: "press here, a hundredth of an MPa" }],
       dropped: [{ key: "load on Edge-Left", reason: "the quoted words do not name Edge-Left, and it is not where you clicked" }] });
   });
   await page.goto("/workspace/fea?for=coupon");
@@ -1780,9 +2070,10 @@ test("a plate is held and loaded by talking: regions named in words, and “here
   await page.getByLabel("Width (mm)", { exact: true }).fill("100");
   await page.getByLabel("Tab length (mm)", { exact: true }).fill("");
   const message = page.getByLabel("Message the coupon assistant", { exact: true });
-  await expect(message).toHaveAttribute("placeholder", /hold this edge/);
+  await expect(message).toHaveAttribute("placeholder", /fix the left edge/);
   // with no model on the page yet, the regions are named in words
-  await message.fill("hold the bottom edge and pull the top edge with 10 kN in tension");
+  // words the page's own patterns do not read whole stay the model's, to be ticked (a sentence they read is applied at once, amendment 4)
+  await message.fill("the bottom edge is bolted down and the top edge carries 10 kN in tension");
   await message.press("Enter");
   const card = page.getByTestId("proposal-card").last();
   await expect(card.locator("[data-key='support:0']")).toContainText("Hold Edge-Bottom x, y, z");
@@ -1808,7 +2099,7 @@ test("a plate is held and loaded by talking: regions named in words, and “here
     await expect(page.getByTestId("picked-regions")).toContainText("Face", { timeout: 1_500 });
   }).toPass({ timeout: 20_000 });
   await expect(page.getByTestId("chat-here")).toContainText("Face");
-  await message.fill("press here with 0.01 MPa");
+  await message.fill("press here, a hundredth of an MPa");
   await message.press("Enter");
   const second = page.getByTestId("proposal-card").last();
   await expect(second.locator("[data-key='load:0']")).toContainText("Pressure on Face 0.01 MPa");
@@ -1859,7 +2150,7 @@ test("a plate with nothing held shows its shape, and the first hold is the edge 
     asked.push(body);
     const edge = body.plate?.here.find((name) => name.startsWith("Edge-")) ?? "Edge-Bottom"; // as the API's guard keeps it: the edge clicked
     return json({ run_id: "run-p", writer: "anthropic", model: "claude-stand-in", proposals: [], conditions: [], question: null, dropped: [], reason: null, unread: [],
-      supports: [{ region: edge, dofs: [1, 2, 3], quote: "hold this edge" }], loads: [] });
+      supports: [{ region: edge, dofs: [1, 2, 3], quote: "this edge is bolted down" }], loads: [] });
   });
   await page.goto("/workspace/fea?for=coupon");
   await page.getByRole("button", { name: "Load example" }).click();
@@ -1886,7 +2177,8 @@ test("a plate with nothing held shows its shape, and the first hold is the edge 
   expect(clicked).toMatch(/^Edge-/);
   await expect(page.getByTestId("chat-here")).toContainText(clicked);
   const message = page.getByLabel("Message the coupon assistant", { exact: true });
-  await message.fill("hold this edge");
+  // words the page does not read whole go to the model with the place clicked, and wait to be ticked (ADR-0101)
+  await message.fill("this edge is bolted down");
   await message.press("Enter");
   const card = page.getByTestId("proposal-card").last();
   await expect(card.locator("[data-key='support:0']")).toContainText(`Hold ${clicked} x, y, z`);
@@ -1894,7 +2186,11 @@ test("a plate with nothing held shows its shape, and the first hold is the edge 
   expect(asked[0].plate?.held).toEqual([]);
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-plate-shape.png", fullPage: true });
-  await card.getByTestId("proposal-apply").click();
+  // “hold this edge” the page reads itself: applied at once, the edge clicked held, and the card set aside (amendment 4)
+  await message.fill("hold this edge");
+  await message.press("Enter");
+  await expect(page.getByTestId("chat-plate-edit").last()).toContainText(`${clicked}: held along x, y, z`);
+  expect(asked).toHaveLength(1);
   await expect(page.getByTestId("plate-words")).toContainText(`${clicked} holds x, y, z`);
   await expect.poll(() => calls.checks.length).toBe(1);
   expect((calls.checks[0] as { values: Record<string, unknown> }).values.supports).toEqual([{ region: clicked, dofs: [1, 2, 3] }]);
@@ -1936,7 +2232,7 @@ test("what is applied is drawn and listed under the model before and after a run
   await say("what are the boundary conditions?");
   await expect(page.getByTestId("chat-applied").last()).toContainText("Bottom grip: fixed (encastre)");
   await say("add a boundary condition on the left edge");
-  await expect(page.getByTestId("chat-applied").last()).toContainText("set by its test");
+  await expect(page.getByTestId("chat-applied").last()).toContainText("The test sets these");
   await expect(page.getByTestId("chat-applied").last()).toContainText("Top grip: pulled 1 mm along the coupon");
   await say("what does XSYMM mean?");
   await expect(page.getByTestId("chat-term").last()).toHaveAttribute("data-term", "symmetry");
@@ -2054,11 +2350,12 @@ test("the model downloads as a file for the engineer's own program, from the men
   // the menu over the model: one item per file, named as the program's own file
   const menu = page.getByTestId("model-download");
   await menu.getByTestId("model-download-open").click();
-  await expect(menu.getByRole("menuitem")).toHaveText(["Abaqus input file (.inp)", "Ansys input file (.cdb)"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Abaqus input file (.inp)", "Ansys input file (.cdb)", "CAD (STEP)"]);
   const fromMenu = saving();
   await menu.getByTestId("model-download-ansys").click();
   if (fromMenu) expect((await fromMenu).suggestedFilename()).toBe("IM7-UNT-L1-ansys.cdb");
   await expect(menu.getByTestId("model-download-saved")).toHaveText("Saved the Ansys input file (.cdb).");
+  await expect(menu.getByTestId("model-download-opening")).toHaveCount(0); // its menus were not tried with the file: nothing is said (ADR-0129 amendment 5)
   await expect(menu.getByRole("menuitem")).toHaveCount(0); // the menu closes once a file is picked
   expect(asked).toHaveLength(1);
   expect(asked[0].program).toBe("ansys");
@@ -2072,6 +2369,8 @@ test("the model downloads as a file for the engineer's own program, from the men
   await card.getByTestId("chat-model-file-abaqus").click();
   if (fromChat) expect((await fromChat).suggestedFilename()).toBe("IM7-UNT-L1-abaqus.inp");
   await expect(card.getByRole("status")).toHaveText("Saved the Abaqus input file (.inp).");
+  // how the engineer's own program opens it, said with the file: Import > Part reads the mesh alone (the founder's job with no elements, 2026-11-25)
+  await expect(card.getByTestId("chat-model-file-opening")).toHaveText(/^Open it with File > Import > Model, then create the job from the model that makes\. File > Import > Part brings in the mesh only/);
   expect(asked.map((a) => a.program)).toEqual(["ansys", "abaqus"]);
   await say("donwload ansys modle"); // typed fast
   await expect(page.getByTestId("chat-model-file").last()).toHaveAttribute("data-offers", "ansys");
@@ -2102,12 +2401,13 @@ test("where the Ansys file is closed, a customer is offered the Abaqus file alon
   await page.getByTestId("build-button").click();
   await expect(menu).toBeVisible({ timeout: 30_000 }); // the model is built and checked
   await menu.getByTestId("model-download-open").click();
-  await expect(menu.getByRole("menuitem")).toHaveText(["Abaqus input file (.inp)"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Abaqus input file (.inp)", "CAD (STEP)"]);
   await expectNoBannedTerms(page, "the download menu open");
   const file = browserName === "webkit" ? null : page.waitForEvent("download");
   await menu.getByTestId("model-download-abaqus").click();
   if (file) expect((await file).suggestedFilename()).toBe("IM7-UNT-L1-abaqus.inp");
   await expect(menu.getByTestId("model-download-saved")).toHaveText("Saved the Abaqus input file (.inp).");
+  await expect(menu.getByTestId("model-download-opening")).toContainText("Open it with File > Import > Model"); // ADR-0129 amendment 5
   expect(asked[0].values).toMatchObject({ input: "tension" }); // the tension screen's rows: the package chooses the rest, as for the check
   const message = page.getByLabel("Message the coupon assistant", { exact: true });
   await message.fill("can i get this as an ansys file?");
@@ -2133,7 +2433,7 @@ test("a customer is offered both files, by the menu and by asking (ADR-0129 amen
   await page.getByTestId("build-button").click();
   await expect(menu).toBeVisible({ timeout: 30_000 });
   await menu.getByTestId("model-download-open").click();
-  await expect(menu.getByRole("menuitem")).toHaveText(["Abaqus input file (.inp)", "Ansys input file (.cdb)"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Abaqus input file (.inp)", "Ansys input file (.cdb)", "CAD (STEP)"]);
   await expectNoBannedTerms(page, "the download menu open, both files");
   const file = browserName === "webkit" ? null : page.waitForEvent("download");
   await menu.getByTestId("model-download-ansys").click();
@@ -2147,6 +2447,199 @@ test("a customer is offered both files, by the menu and by asking (ADR-0129 amen
   await expect(page.getByTestId("chat-model-file").last()).toHaveAttribute("data-offers", "ansys");
   await expect(page.getByTestId("chat-model-file").last()).toContainText("Compare the Ansys file's reaction with the one shown here");
   await expectNoBannedTerms(page, "the assistant's answer with the Ansys file");
+});
+
+test("the model's shape downloads as a STEP file from the menu, named after the coupon, and the page lists the layup the file cannot hold (ADR-0146)", async ({ page, browserName }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false }); // a customer's sign-in: the shape is everyone's, as the other two files are
+  // the STEP file, played: the text the fea package would write, its name and its part table in headers a page on another origin may read
+  const table = { title: "IM7-UNT-L1", units: { length: "mm", volume: "mm³", step: "mm" }, parts: [
+    { name: "Laminate", kind: "laminate", layup: "[45/0/-45/90]s", plies: 8, ply_thickness: 0.18288, thickness: 1.46304, material: "IM7-8552", volume: 9144, in_model: true },
+    { name: "Bottom tab, top face", kind: "tab", layup: null, plies: null, ply_thickness: null, thickness: 1.5, material: "E-glass/epoxy", volume: 1870.94, in_model: false }] };
+  const ascii = JSON.stringify(table).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`); // as the API sends it
+  const asked: { program: string | null; values: Record<string, unknown> }[] = [];
+  let refuse = false;
+  await page.route(API, (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname !== "/v1/coupon-jobs/model" || request.method() !== "POST") return route.fallback();
+    asked.push({ program: url.searchParams.get("program"), values: (request.postDataJSON() as { values: Record<string, unknown> }).values });
+    if (refuse) return route.fulfill({ status: 422, contentType: "application/json",
+      body: JSON.stringify({ detail: "This model cannot be drawn as a STEP file yet: The tabs cannot be drawn: a bevel of 1 degrees over a thickness of 1.5 mm runs 85.9 mm, and the tab is 56 mm long, so it has no outer face left." }) });
+    return route.fulfill({ status: 200, contentType: "model/step", body: "ISO-10303-21;\nHEADER;\n",
+      headers: { "Content-Disposition": 'attachment; filename="IM7-UNT-L1.step"', "X-Anisotropy-Model-File": "IM7-UNT-L1.step", "X-Anisotropy-Model-Parts": ascii,
+        "Access-Control-Expose-Headers": "X-Anisotropy-Model-File, X-Anisotropy-Model-Parts" } });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  await expect(page.getByTestId("tension-screen")).toBeVisible();
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+  const menu = page.getByTestId("model-download");
+  await page.getByTestId("build-button").click();
+  await expect(menu).toBeVisible({ timeout: 30_000 });
+  await menu.getByTestId("model-download-open").click();
+  await expect(menu.getByRole("menuitem").last()).toHaveText("CAD (STEP)"); // after the solver files
+  const solved = calls.solves.length; // Build ran the analysis; a file asked for must run nothing more
+  await expectNoBannedTerms(page, "the download menu open, with the STEP file");
+  const file = browserName === "webkit" ? null : page.waitForEvent("download");
+  await menu.getByTestId("model-download-step").click();
+  if (file) expect((await file).suggestedFilename()).toBe("IM7-UNT-L1.step");
+  await expect(menu.getByTestId("model-download-saved")).toHaveText("Saved the STEP file.");
+  await expect(menu.getByTestId("model-download-opening")).toHaveText("Each part is one solid at its thickness, in millimetres. A STEP file holds no plies, so the layup is listed here and in the file's first lines.");
+  await expect(menu.getByTestId("model-download-part")).toHaveText([
+    "Laminate: [45/0/-45/90]s, 8 plies of 0.1829 mm, 1.463 mm thick, IM7-8552.",
+    "Bottom tab, top face: 1.5 mm thick, E-glass/epoxy. Drawn as stated. The analysis grips this length and does not include the tab's material."]);
+  await expect(menu.getByRole("menuitem")).toHaveCount(0); // the menu closes once a file is picked
+  await expectNoBannedTerms(page, "the STEP file saved, with its parts");
+  expect(asked).toHaveLength(1);
+  expect(asked[0].program).toBe("step");
+  expect(asked[0].values).toMatchObject({ ply_3: -45, ply_4: 90, symmetric: "yes" }); // the rows of the setup, as the other files send them
+  // a shape the model does not state is said in the service's own words, and the lines of the last file are gone
+  refuse = true;
+  await menu.getByTestId("model-download-open").click();
+  await menu.getByTestId("model-download-step").click();
+  await expect(menu.getByTestId("model-download-problem")).toHaveText(/^This model cannot be drawn as a STEP file yet: The tabs cannot be drawn: a bevel of 1 degrees/);
+  await expect(menu.getByTestId("model-download-part")).toHaveCount(0);
+  await expect(menu.getByTestId("model-download-saved")).toHaveCount(0);
+  expect(calls.solves).toHaveLength(solved);
+  expect(browserErrors).toEqual([]);
+});
+
+test("at phone width a long layup wraps inside the card once a STEP file is saved, and a pick by keyboard gives the focus back to the button for every file (ADR-0146)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false });
+  // sixteen angles with fractions, which a layup writes as one word of 114 characters, and a tab material that is one word of 80
+  const layup = `[${[12, -12, 33, -33, 47, -47, 61, -61, 75, -75, 88, -88, 5, -5, 19, -19].map((angle) => `${angle}.25`).join("/")}]s`;
+  const table = { title: "IM7-UNT-L1", units: { length: "mm", volume: "mm³", step: "mm" }, parts: [
+    { name: "Laminate", kind: "laminate", layup, plies: 32, ply_thickness: 0.18288, thickness: 5.85216, material: "IM7-8552", volume: 36576, in_model: true },
+    { name: "Bottom tab, top face", kind: "tab", layup: null, plies: null, ply_thickness: null, thickness: 1.5, material: "G".repeat(80), volume: 1870.94, in_model: false }] };
+  const ascii = JSON.stringify(table).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  const files: Record<string, { name: string; type: string; body: string; saved: string }> = {
+    abaqus: { name: "IM7-UNT-L1-abaqus.inp", type: "text/plain; charset=utf-8", body: "** IM7-UNT-L1\n*Heading\n", saved: "Saved the Abaqus input file (.inp)." },
+    ansys: { name: "IM7-UNT-L1-ansys.cdb", type: "text/plain; charset=utf-8", body: "! IM7-UNT-L1\n/PREP7\n", saved: "Saved the Ansys input file (.cdb)." },
+    step: { name: "IM7-UNT-L1.step", type: "model/step", body: "ISO-10303-21;\nHEADER;\n", saved: "Saved the STEP file." } };
+  await page.route(API, (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname !== "/v1/coupon-jobs/model" || request.method() !== "POST") return route.fallback();
+    const program = url.searchParams.get("program") ?? "";
+    const file = files[program];
+    return route.fulfill({ status: 200, contentType: file.type, body: file.body, headers: { "Content-Disposition": `attachment; filename="${file.name}"`,
+      "X-Anisotropy-Model-File": file.name, ...(program === "step" ? { "X-Anisotropy-Model-Parts": ascii } : {}),
+      "Access-Control-Expose-Headers": "X-Anisotropy-Model-File, X-Anisotropy-Model-Parts" } });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  await expect(page.getByTestId("tension-screen")).toBeVisible();
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+  const menu = page.getByTestId("model-download");
+  await page.getByTestId("build-button").click();
+  await expect(menu).toBeVisible({ timeout: 30_000 });
+  await page.setViewportSize({ width: 390, height: 844 }); // the model is set up on a wide window and read on a phone: the card is the window's foot
+  // The card measured below is the one a finished run leaves: its results shown and its steps put away. The menu is there from the first
+  // model on, while the played solve is still under way, and until the results are in the card is laid out otherwise (the model's words
+  // beside the project, the run's steps over the menu). A measurement taken then was of another card, and it failed two runs in eight.
+  const shell = page.getByTestId("workspace-shell");
+  await expect(shell).toHaveAttribute("data-results", "true", { timeout: 60_000 });
+  await expect(page.getByTestId("job-progress")).toHaveAttribute("data-state", "done", { timeout: 60_000 });
+  await expect(shell).toHaveAttribute("data-tree", "closed"); // on a phone the first results close the tree, which covers the model
+  await expect(page.getByTestId("ws-sheet")).toHaveAttribute("data-sheet", "card"); // and show the project's card under it, not the assistant
+  await expect(menu).toBeVisible();
+  const opener = menu.getByTestId("model-download-open");
+  // every file of the menu, picked with the keyboard: the entry leaves the page with its menu, and the focus goes back to the button
+  for (const program of ["abaqus", "ansys", "step"]) {
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    const entry = menu.getByTestId(`model-download-${program}`);
+    await entry.focus();
+    await expect(entry).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(menu.getByTestId("model-download-saved")).toHaveText(files[program].saved);
+    await expect(opener).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BUTTON"); // not BODY: the next Tab goes on from the menu
+  }
+  // Escape closes the menu from an entry and leaves the focus on the button too
+  await page.keyboard.press("Enter");
+  await menu.getByTestId("model-download-step").focus();
+  await page.keyboard.press("Escape");
+  await expect(menu.getByRole("menuitem")).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  // the STEP file's note, with a layup and a material that are each one long word: inside the card, which does not scroll sideways
+  await expect(menu.getByTestId("model-download-part")).toHaveText([
+    `Laminate: ${layup}, 32 plies of 0.1829 mm, 5.852 mm thick, IM7-8552.`,
+    `Bottom tab, top face: 1.5 mm thick, ${"G".repeat(80)}. Drawn as stated. The analysis grips this length and does not include the tab's material.`]);
+  const widths = await page.evaluate(() => {
+    const note = document.querySelector<HTMLElement>("[data-testid=model-download] .studio-model-note")!;
+    const scrolls: string[] = []; // every box round the note that is wider inside than it shows
+    for (let box = note.parentElement; box; box = box.parentElement) if (box.scrollWidth > box.clientWidth + 1) scrolls.push(`${box.tagName}.${box.className} ${box.scrollWidth} > ${box.clientWidth}`);
+    const parts = [...note.querySelectorAll<HTMLElement>("[data-testid=model-download-part]")].map((part) => part.getBoundingClientRect());
+    return { note: note.getBoundingClientRect().width, right: Math.max(note.getBoundingClientRect().right, ...parts.map((part) => part.right)),
+      left: note.getBoundingClientRect().left, lines: parts.map((part) => part.height), window: window.innerWidth, scrolls };
+  });
+  expect(widths.window).toBe(390);
+  expect(widths.scrolls).toEqual([]);
+  expect(widths.note).toBeLessThanOrEqual(390);
+  expect(widths.left).toBeGreaterThanOrEqual(0);
+  expect(widths.right).toBeLessThanOrEqual(390);
+  expect(Math.min(...widths.lines)).toBeGreaterThan(30); // each part's line is broken over several: 12 px type on one line is under 20
+  await expectNoBannedTerms(page, "the STEP file saved at phone width");
+  expect(browserErrors).toEqual([]);
+});
+
+test("at phone width the card is one column before the results are in, a run under way: nothing is wider than its column and the page does not scroll sideways (ADR-0134)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  // the run never finishes, so the card stays as it is from the first model until its results: the project with the run's steps, and
+  // the model's words, with no answer yet. A narrow card's rule for that state once put the words beside the project on a phone too.
+  await mockApi(page, calls, { allTests: false, jobs: () => fixture("job-running") });
+  await page.goto("/workspace/fea?for=coupon");
+  await expect(page.getByTestId("tension-screen")).toBeVisible();
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+  await page.getByTestId("build-button").click();
+  await expect(page.getByTestId("job-progress")).toBeVisible({ timeout: 30_000 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Close the model tree" }).click(); // on a phone the tree covers the model until it is closed
+  await page.getByTestId("sheet-card").click(); // under the model, the project's card and not the assistant
+  await expect(page.getByTestId("job-progress")).toBeVisible();
+  await expect(page.getByTestId("preview-card")).toBeVisible();
+  await expect(page.getByTestId("workspace-shell")).toHaveAttribute("data-results", "false");
+  const card = await page.evaluate(() => {
+    const grid = document.querySelector<HTMLElement>(".cv-card-grid")!;
+    const style = getComputedStyle(grid);
+    const inside = grid.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const columns = [...grid.querySelectorAll<HTMLElement>(":scope > .cv-col")].filter((column) => getComputedStyle(column).display !== "none");
+    const edge = grid.getBoundingClientRect().left; // the name's box hangs 4 px left of its column by design, inside the card's padding
+    const wide: string[] = []; // every box that is wider inside than it shows, or that reaches past its column's right edge or the card's left
+    for (const column of columns) {
+      const box = column.getBoundingClientRect();
+      if (column.scrollWidth > column.clientWidth + 1) wide.push(`${column.className} ${column.scrollWidth} > ${column.clientWidth}`);
+      for (const part of column.querySelectorAll<HTMLElement>("*")) {
+        const rect = part.getBoundingClientRect();
+        if (rect.width > 0 && (rect.right > box.right + 1 || rect.width > box.width + 1 || rect.left < edge - 1)) wide.push(`${part.tagName}.${part.className} ${Math.round(rect.left)} to ${Math.round(rect.right)} in ${Math.round(box.left)} to ${Math.round(box.right)}`);
+      }
+    }
+    return { inside, wide, window: window.innerWidth, page: document.documentElement.scrollWidth, sheet: document.querySelector<HTMLElement>(".cv-card")!.scrollWidth,
+      columns: columns.map((column) => ({ name: column.className, width: column.getBoundingClientRect().width, left: column.getBoundingClientRect().left,
+        top: column.getBoundingClientRect().top, bottom: column.getBoundingClientRect().bottom })) };
+  });
+  expect(card.window).toBe(390);
+  expect(card.columns.map((column) => column.name)).toEqual(["cv-col cv-project", "cv-col cv-view cv-slot"]); // no answer yet
+  for (const column of card.columns) expect(Math.abs(column.width - card.inside), column.name).toBeLessThanOrEqual(1); // each as wide as the card
+  expect(card.columns[1].left).toBe(card.columns[0].left);
+  expect(card.columns[1].top).toBeGreaterThanOrEqual(card.columns[0].bottom); // the model's words under the project, not beside it
+  expect(card.wide).toEqual([]);
+  expect(card.page).toBeLessThanOrEqual(390);
+  expect(card.sheet).toBeLessThanOrEqual(390);
+  expect(browserErrors).toEqual([]);
 });
 
 test("a coupon stated in inches and psi is read, labelled and sent in those units (ADR-0061)", async ({ page }) => {
@@ -2191,6 +2684,28 @@ test("a coupon stated in inches and psi is read, labelled and sent in those unit
   await expect(form.getByLabel("Length (in)", { exact: true })).toHaveValue("10");
   await expect(form.getByLabel("G13 (psi)", { exact: true })).toHaveValue("680000");
   await expect(form.getByLabel("Length (mm)", { exact: true })).toHaveCount(0);
+});
+
+test("on the tension screen a switch to inches sends the units with the coupon, and \"show all the rows\" is answered (ADR-0090 amendment 2)", async ({ page }) => {
+  // the second site check (2026-11-25): the screen sent a 0.0787 in element size with no units, read as 0.0787 mm, and the check never
+  // finished; "show all the rows" opened a panel this screen does not have, and the chat said nothing
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls, { allTests: false }); // the product's view
+  await page.goto("/workspace/fea?for=coupon");
+  await expect(page.getByTestId("tension-screen")).toBeVisible();
+  await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+  await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+  const chat = page.getByLabel("Message the coupon assistant", { exact: true });
+  await chat.fill("switch to inches");
+  await chat.press("Enter");
+  const inInches = () => calls.checks.map((c) => (c as { values: Record<string, unknown> }).values).filter((v) => v.units === "in-psi");
+  await expect.poll(() => inInches().length).toBeGreaterThan(0);
+  const sent = inInches()[0];
+  expect([sent.input, sent.library, sent.element_size]).toEqual(["tension", "im7-8552", undefined]); // the 2 mm mesh, in inches, is the package's to choose
+  await chat.fill("show all the rows");
+  await chat.press("Enter");
+  await expect(page.getByTestId("chat-all-rows").last()).toContainText("Every row is in the model tree on the left");
 });
 
 test("the chat solves a laminate problem with each value in its own unit, and shows the answer in the units picked (ADR-0060)", async ({ page }) => {

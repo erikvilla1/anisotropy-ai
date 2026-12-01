@@ -79,6 +79,12 @@ def expectation(question: dict[str, Any], model_read: bool) -> str:
             parts.append("It says: " + "; ".join(f"“{w}”" for w in expected["says"]) + " (numbers may differ).")
     if expected.get("never"):
         parts.append("It never says: " + "; ".join(f"“{w}”" for w in expected["never"]) + ".")
+    if question.get("route") == "plan":  # ADR-0144: a plan card waits for the engineer's approval, which the check never gives
+        parts.append(
+            "The page answers with a plan for the engineer to approve: nothing is changed or run until they press Approve, which this "
+            "check never does, so no result is expected. A good plan holds each change and the run the sentence asks for and nothing "
+            "else; or it asks one clear question back when the sentence leaves something open; or it refuses with a plain reason."
+        )
     return " ".join(parts)
 
 
@@ -95,6 +101,14 @@ def item_of(result: dict[str, Any], question: dict[str, Any]) -> dict[str, Any]:
     }
     if answer.get("interim"):
         item["the chat showed first, then replaced once the page had worked"] = answer["interim"]["heading"]
+    plan = result.get("plan")
+    if plan:
+        item["the plan card, not approved"] = {
+            "state": plan["state"],
+            "steps": [f"{s['role']}: {s['line'] or s['tool']}" for s in plan["steps"]],
+            **({"reason": plan["reason"]} if plan.get("reason") else {}),
+            **({"question back": plan["question"]} if plan.get("question") else {}),
+        }
     item["a good answer"] = expectation(question, result["modelRead"])
     if result.get("foreign"):
         item["a good answer"] += (
@@ -164,12 +178,23 @@ def main() -> int:
             }
         except (json.JSONDecodeError, KeyError, TypeError, ValueError):
             grades[qid] = {"verdict": "weak", "criteria": [], "why": "the judge gave no grade in this run"}
+    # a grade this run used is kept another KEEP_DAYS; one no run used for that long goes. When each was last used is kept in a file of
+    # its own: the store travels between runs as an artifact, whose files need not keep their times (ADR-0138 amendment 2)
     now = time.time()
-    for path in store.folder.glob("*.json"):  # a grade this run used is kept another KEEP_DAYS; one no run used for that long goes
+    used_file = args.store / "grades-used.json"
+    try:
+        last_used: dict[str, float] = json.loads(used_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last_used = {}
+    for path in store.folder.glob("*.json"):
         if path.stem in keys.values():
-            os.utime(path, (now, now))
-        elif now - path.stat().st_mtime > KEEP_DAYS * 86400:
+            last_used[path.stem] = now
+        elif now - last_used.setdefault(path.stem, now) > KEEP_DAYS * 86400:
             path.unlink()
+            del last_used[path.stem]
+    used_file.write_text(
+        json.dumps({k: round(v) for k, v in sorted(last_used.items()) if (store.folder / f"{k}.json").exists()}), encoding="utf-8"
+    )
     args.out.write_text(
         json.dumps({"grades": grades, "spent": round(spend.dollars, 6), "sent": len(store.sent), "stopped": stopped}, indent=1),
         encoding="utf-8",

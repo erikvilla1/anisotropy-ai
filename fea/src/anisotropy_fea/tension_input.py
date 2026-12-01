@@ -14,6 +14,7 @@ Only a values file that says `"input": "tension"` is completed; the Excel form a
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Any
@@ -23,8 +24,13 @@ from anisotropy_engine.library import find_dataset, library_material
 from .spec import normalised_angle
 from .standards import astm_d3039
 from .standards.profile import Subject
+from .units import UNIT_LABEL, UNIT_SYSTEMS, from_si
 
 INPUT = "tension"  # the values file's "input" word for the tension screen
+PLATE_INPUT = "plate"  # the same for a plate set up on the model tree: its size and what holds and loads it are the engineer's (ADR-0089 amendment 8)
+PLATE_TEST = "plate"
+PLATE_LONG, PLATE_SHORT, PLATE_MOST = 50, 12, 20_000  # the element size chosen for a plate: elements along its longer side, across its shorter, and at most
+FOLLOWED_BRICKS = 5_000  # a plate whose shape is followed (ADR-0142): the most solid elements, one per element and ply, CalculiX is given
 TEST = "unnotched tension"
 UNITS = "mm-MPa"
 D3039 = astm_d3039.DESIGNATION
@@ -120,14 +126,32 @@ def d3039_class(data: dict) -> astm_d3039.Preset | None:
     return astm_d3039.classify(subject)
 
 
+def _in_units(value: float, kind: str, units: str) -> float:
+    """A choice of ours, made in mm and MPa, in the coupon's units: the same value converted, to six significant figures in another system
+    (56 mm is 2.20472 in), so the coupon is the one it would be in mm (ADR-0090 amendment 2)."""
+    if units == UNITS:
+        return value
+    return float(f"{from_si(value * (MM if kind == 'length' else 1e6), kind, units):.6g}")
+
+
+def _length_words(mm: float, units: str) -> str:
+    """A length of ours in words, in the coupon's units with the millimetres it was chosen in: "56 mm", or "2.20472 in (56 mm)"."""
+    if units == UNITS:
+        return f"{mm:g} mm"
+    return f"{_in_units(mm, 'length', units):g} {UNIT_LABEL[units]['length']} ({mm:g} mm)"
+
+
 def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple[Built, ...]]:
     """The values of a tension coupon with every row the engineer was not asked for chosen, and the list of those choices.
 
     `data` is the values file without its "input" key; the rows it holds are kept as they are. Under D3039, each size row left blank comes
     from Table 2 on its own (ADR-0090 amendment 1). A layup in no D3039 Table 2 class, or a coupon under no standard, gets no size: the
-    check then asks for the length, width and tab length by row."""
+    check then asks for the length, width and tab length by row. Every number chosen is in the coupon's units, the ones the screen sent
+    or mm-MPa (ADR-0090 amendment 2): a coupon stated in inches gets Table 2's own inch sizes, and our choices converted."""
     out = dict(data)
     built: list[Built] = []
+    stated = str(out.get("units") or "").strip()
+    units = stated if stated in UNIT_SYSTEMS else UNITS  # a system the form does not know is refused by the check, by its row
 
     def choose(key: str, value: Any, reason: str) -> None:
         if _blank(out.get(key)):
@@ -147,15 +171,15 @@ def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple
     size_given = bool(given)
     preset = d3039_class(out) if under_d3039 and len(given) < len(SIZE_ROWS) else None
     if preset is not None:
-        sizes = {row: value / MM for row, value in preset.si.items() if row in SIZE_ROWS}
-        tab = sizes.get("tab_length", GRIP_LENGTH_MM)
+        sizes = {row: value for row, value in preset.values_in(units).items() if row in SIZE_ROWS}
+        tab = sizes.get("tab_length", _in_units(GRIP_LENGTH_MM, "length", units))
         why = f"{D3039}, Table 2, {preset.label}"
         choose("width", sizes["width"], why)
         choose("length", sizes["length"], why)
         choose("tab_length", tab, why if "tab_length" in sizes else
-               f"{why}: gripped through emery cloth, with no tab length given; {GRIP_LENGTH_MM:g} mm is the software's choice")
-        grip = "" if "tab_length" in sizes or "tab_length" in given else (f"; the {GRIP_LENGTH_MM:g} mm grip length is the software's choice, "
-                                                                          "since Table 2 gives none for this class")
+               f"{why}: gripped through emery cloth, with no tab length given; {_length_words(GRIP_LENGTH_MM, units)} is the software's choice")
+        grip = "" if "tab_length" in sizes or "tab_length" in given else (f"; the {_length_words(GRIP_LENGTH_MM, units)} grip length is the "
+                                                                          "software's choice, since Table 2 gives none for this class")
         if given:
             yours = " and ".join(SIZE_WORDS[key] for key in given)
             choose("size_from", f"{yours} as you gave, the rest from {why}{grip}; a deviation from {D3039} Table 2 is reported, never refused",
@@ -170,19 +194,20 @@ def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple
                "no size could be chosen, so the length, width and tab length are asked for under Change settings")
 
     choose("strain_device", "extensometer", f"strain is measured over a gauge length at mid-length ({D3039} §7.3)")
-    choose("strain_length", EXTENSOMETER_MM, f"{EXTENSOMETER_MM:g} mm, within {D3039} §7.3.2's 10 to 50 mm, centred on the coupon")
+    choose("strain_length", _in_units(EXTENSOMETER_MM, "length", units),
+           f"{_length_words(EXTENSOMETER_MM, units)}, within {D3039} §7.3.2's 10 to 50 mm, centred on the coupon")
     choose("grips", "nodal", "every node of each tab is held; the top tab moves")  # the screen shows the value as "Clamped"
     choose("region", "tabs", "the grips hold the whole tab")
     if _blank(out.get("value")):
         choose("control", "displacement", "the top grip moves; the bottom one is held")
-        choose("value", PULL_MM, "the model is linear, so R, the loading at first-ply failure, does not depend on it")
-    choose("element_size", ELEMENT_SIZE_MM, "a structured mesh, with node rows at the tab lines and at the extensometer's ends; the analysis "
+        choose("value", _in_units(PULL_MM, "length", units), "the model is linear, so R, the loading at first-ply failure, does not depend on it")
+    choose("element_size", _in_units(ELEMENT_SIZE_MM, "length", units), "a structured mesh, with node rows at the tab lines and at the extensometer's ends; the analysis "
            "also checks the result on finer meshes")
     record = _record(out)
     if record is not None:  # the library gives no G13 or G23 (only CalculiX's brick and the Abaqus shell's transverse shear read them)
         estimate = transverse_estimates(str(out["library"]).strip())
-        choose("G13", estimate.G13, estimate.reasons["G13"])
-        choose("G23", estimate.G23, estimate.reasons["G23"])
+        choose("G13", _in_units(estimate.G13, "stress", units), estimate.reasons["G13"])
+        choose("G23", _in_units(estimate.G23, "stress", units), estimate.reasons["G23"])
     elif not _blank(out.get("own_G12")):
         choose("G13", out["own_G12"], "not given: G13 = G12, a usual estimate; an in-plane pull does not load it")
         choose("G23", out["own_G12"], "not given: taken equal to G12 so the model builds; an in-plane pull does not load it")
@@ -194,4 +219,79 @@ def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple
     return out, tuple(built)
 
 
-__all__ = ["Built", "INPUT", "complete_tension", "Transverse", "d3039_class", "transverse_estimates"]
+def _plate_element_size(length: Any, width: Any, most: int = PLATE_MOST) -> float | None:
+    """The element size chosen for a plate, in the plate's own units, to two significant figures: PLATE_LONG elements along the longer
+    side or PLATE_SHORT across the shorter, whichever is finer, and coarser where that would pass `most` elements (PLATE_MOST, or fewer
+    for a plate whose shape is followed). None when the size is not two positive numbers (the check names the row)."""
+    try:
+        long, short = max(float(length), float(width)), min(float(length), float(width))
+    except (TypeError, ValueError):
+        return None
+    if not short > 0.0:
+        return None
+    size = min(long / PLATE_LONG, short / PLATE_SHORT)
+    floor = (long * short / most) ** 0.5
+    if size >= floor or most == PLATE_MOST:
+        return float(f"{max(size, floor):.2g}")
+    step = 10 ** (math.floor(math.log10(floor)) - 1)  # a tighter limit (a followed plate's): two figures rounded up, so the count stays within it
+    return float(f"{math.ceil(floor / step) * step:.2g}")
+
+
+def _followed_most(data: dict) -> int:
+    """The most elements chosen for a plate whose shape is followed (ADR-0142): what keeps CalculiX's solid elements, one per element and
+    ply, within `FOLLOWED_BRICKS`. The plies are counted as sent; a count that cannot be read leaves the usual limit to the check."""
+    angles = data.get("angles")
+    plies = len(angles) if isinstance(angles, list) else sum(1 for i in range(1, 17) if not _blank(data.get(f"ply_{i}")))
+    if str(data.get("symmetric") or "").strip().lower() in ("yes", "true") or data.get("symmetric") is True:
+        plies *= 2
+    if not _blank(data.get("thickness")) and plies == 0:
+        plies = 1  # one isotropic material
+    return min(PLATE_MOST, FOLLOWED_BRICKS // plies) if plies else PLATE_MOST
+
+
+def complete_plate(data: dict, today: date | None = None, followed: bool = False) -> tuple[dict, tuple[Built, ...]]:
+    """The values of a plate set up on the model tree with the rows the engineer is not asked for chosen, and the list of those choices
+    (ADR-0089 amendment 8). The engineer gives the material, the layup, the size and what holds and loads it; chosen here, each with its
+    reason, are who set it up and when, where the size comes from, the element size, G13 and G23 for a library material, and the
+    criteria. A row the engineer gave is never changed, and nothing about the supports or the loads is chosen: a plate with none is
+    refused by the check, by name."""
+    out = dict(data)
+    built: list[Built] = []
+    stated = str(out.get("units") or "").strip()
+    units = stated if stated in UNIT_SYSTEMS else UNITS
+
+    def choose(key: str, value: Any, reason: str) -> None:
+        if _blank(out.get(key)):
+            out[key] = value
+            built.append(Built(key, value, reason))
+
+    choose("test", PLATE_TEST, "a plate, held and loaded where the engineer says")
+    choose("units", UNITS, "results and files use these units")
+    choose("filled_by", "workspace", "the plate was set up in the workspace")
+    choose("date", (today or date.today()).isoformat(), "the day the plate was set up")
+    choose("size_from", "the dimensions you gave", "a plate follows no test standard: its size is the engineer's")
+    most = _followed_most(out) if followed else PLATE_MOST
+    size = _plate_element_size(out.get("length"), out.get("width"), most)
+    if size is not None:
+        choose("element_size", size, f"about {PLATE_LONG} elements along the longer side or {PLATE_SHORT} across the shorter, whichever is finer, "
+               f"and at most about {most:,} elements" + (", so that the solve with nonlinear geometry stays short" if followed else ""))
+    record = _record(out)
+    bends = "it matters where the plate bends and is thick for its span"
+    if record is not None:
+        estimate = transverse_estimates(str(out["library"]).strip())
+        tape = str(record.get("architecture") or "").lower().startswith("unidirectional")  # as `transverse_estimates` tells a tape
+        choose("G13", _in_units(estimate.G13, "stress", units), f"not in the library: G13 = G12, a usual estimate; {bends}")
+        choose("G23", _in_units(estimate.G23, "stress", units), ("not in the library: G23 = E2 / 3, a usual estimate for a tape; " if tape
+               else "not in the library, and no estimate holds for a fabric: taken equal to G12 so the model builds; ") + bends)
+    elif not _blank(out.get("own_G12")):
+        choose("G13", out["own_G12"], f"not given: G13 = G12, a usual estimate; {bends}")
+        choose("G23", out["own_G12"], f"not given: taken equal to G12 so the model builds; {bends}")
+    strengths = ("own_F1t", "own_F1c", "own_F2t", "own_F2c", "own_F6")
+    if record is None and any(_blank(out.get(key)) for key in strengths):
+        choose("criteria", "none", "not all five strengths are given, so no first-ply failure criterion can be judged")
+    else:
+        choose("criteria", "all", "all criteria the material's strengths allow")
+    return out, tuple(built)
+
+
+__all__ = ["Built", "INPUT", "PLATE_INPUT", "complete_plate", "complete_tension", "Transverse", "d3039_class", "transverse_estimates"]

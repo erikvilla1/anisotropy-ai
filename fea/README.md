@@ -116,6 +116,16 @@ checks/              proofs that are not team models: cases/, decks/ (tiny fixtu
 examples/             deck_summary.py, solve_deck.py
 ```
 
+## A coupon's or a plate's shape and STEP file
+
+`anisotropy_fea.coupon_shape` draws the spec a coupon or a plate states as solids in Gmsh's OpenCASCADE, without cutting a mesh, and writes them as a STEP file in millimetres (ADR-0146). The laminate is one solid at its whole thickness: the outline the mesh is cut from (`geometry`, `dogbone.Outline`, the hole at `mesher.hole_centre`), extruded by the sum of the model's ply thicknesses, with z = 0 at mid-thickness. Bonded tabs are four more solids when the coupon states their thickness, with the bevel it states; a coupon that gives only the gripped length gets no tab. Every solid is named, and the file's header states each part's layup, ply count, thickness and material, because a STEP file holds no plies. It needs the optional extra `mesh`:
+
+```
+uv run --extra mesh python tools/studio_tool.py model <values>.json --program step --out <folder>
+```
+
+writes `<designation>.step` and, in `model.json`, the part table in the coupon's units. `model.json` says `unavailable` and no file is written where Gmsh is not installed, and `refused` with the reason, in the coupon's units, for a shape the model does not state (tabs that reach a dog-bone's fillet, a bevel longer than the tab) or a size under 0.001 mm, which the kernel is not asked to draw: every size of every kind is a row of one table (`coupon_shape.DRAWN_SIZES`). The setup check for a shape (`checks.shape_checklist`) judges the rows, the spec, the material and the plies and leaves pending the ten items it words from a built model (identity, units, geometry, material, laminate, constraints, load, mesh, criterion, probes). A setup whose mesh would pass 100,000 elements is blocked for a shape as for every file, from its rows (`spec.MOST_ELEMENTS_STATED`, ADR-0086 amendment 2). Names are written as ISO 10303-21 strings (`wing_shape._step_string`), so any character reads back as itself. `tests/test_coupon_shape.py` reads every kind's file back and holds its outline, its thickness and its hole against the model and the mesh's corner nodes to 1e-6 mm (a midside node of a second-order mesh lies on the chord between its corners, so on a curve it is off the outline by the chord's sagitta), and its volume against the outline's area times the thickness. The files have been read back by OpenCASCADE only; none has been opened in a CAD program yet.
+
 ## A wing's shape and STEP file
 
 `anisotropy_fea.wing_shape` builds a wing file's parts (the engine's wing description, ADR-0115) as surfaces at their mid-thickness in Gmsh's OpenCASCADE, writes them as a STEP file in millimetres with every part named, and meshes them with four-node shells (ADR-0116). It needs the optional extra `mesh`:
@@ -155,6 +165,16 @@ uv run --project fea --extra mesh python -m anisotropy_fea.repair_bond engine/ex
 ```
 
 prints the load at which the bond first softens and where, and the load at which it lets go in this model with the length of bond softening and parted; `--out` keeps `repair-bond.json`, which also holds the bond's state by stretch and the path's curve. The file has to state what a solve needs and, for its adhesive, `shear_strength`, `peel_strength`, `peel_energy` and `shear_energy`. Every ply stays elastic, so the load is not the repair's strength. The theory is `docs/theory.md`, Section 12; the checks are `tests/test_bond_solver.py` and `tests/test_repair_bond.py`, and two runs in MOOSE are kept in `checks/bond_cases/`.
+
+## A patch repair carried until it cannot hold the load
+
+`anisotropy_fea.repair_plies` loads the same slice with its plies able to fail beside its bond (ADR-0141): a break across the fibres and a crack along them, each softening over its own fracture energy in a band one element wide. It holds a load until the damage stops growing, raises it, and closes in on the largest load the slice holds. The panel's end moves as one (amendment 1).
+
+```
+uv run --project fea --extra mesh python -m anisotropy_fea.repair_plies engine/examples/example-patch-repair.toml --out run --meshes 3
+```
+
+prints the first softening, the load the slice carries in this model and the smallest it does not, what had failed at the largest load held, and with `--meshes` the same repair on finer meshes; `--out` keeps `repair-plies.json`. One mesh of the example takes about four minutes on four cores. The file has to state what following the bond needs and, for each ply material, its five strengths and the four energies `fibre_tension_energy`, `fibre_compression_energy`, `matrix_tension_energy` and `matrix_shear_energy`. Plies parting from each other are not followed, so the load is not the repair's strength. The page runs it as a job, one mesh at a time (`--finer`, `--seconds`, `--most`, `--result`, `--progress`). The theory is `docs/theory.md`, Section 13; the checks are `tests/test_ply_damage.py` and `tests/test_repair_plies.py`.
 
 `anisotropy_fea.repair_files` writes the same slice for two other solvers and reads them back (ADR-0132 amendment 1):
 

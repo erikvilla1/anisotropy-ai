@@ -6,8 +6,8 @@ type BandLink = { label: string; href: string };
 
 /** The closing section of a page (ADR-0077 amendment 75): a band of the section kit (`app/sections.css`), light but for
  * the home page's (`dark`), set in the site's own way of ending a page. Everything stands in the middle: a small monospace
- * label, the statement, and under it the page's one action, alone (amendment 76); across the band's foot lie a few
- * hairlines, a laminate's plies seen from the edge. The home page, the industries page and the services page use it,
+ * label, the statement, and under it the page's one action, alone (amendment 76). The hairlines that lay across its foot, a
+ * laminate's plies seen from the edge, are gone since amendment 79. The home page, the industries page and the services page use it,
  * so they cannot drift. Its rules are `.closing-band` in `app/globals.css`. Its action stays on the site, so its arrow
  * points right; an arrow up and to the right is kept for a link that opens a new tab. */
 export function ClosingBand({ label, heading, action, dark }: {
@@ -38,7 +38,6 @@ export function ClosingBand({ label, heading, action, dark }: {
           {action.label} <ArrowRight size={18} aria-hidden="true" />
         </Link>
       </div>
-      <div className="closing-band-plies" aria-hidden="true" />
     </section>
   );
 }

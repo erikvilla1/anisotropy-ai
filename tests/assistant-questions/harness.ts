@@ -15,19 +15,22 @@ import { summaryAnswer } from "../../lib/result-summary";
 import { isConditionOrLoad, termLines } from "../../lib/fea-terms";
 import { workingFor } from "../../lib/result-working";
 import { applyMessage, unitsNamed } from "../../lib/studio-chat";
-import { blankForm, exampleForm, PLATE_TEST, type StudioForm } from "../../lib/studio-form";
+import { blankForm, exampleForm, followedRow, PLATE_TEST, type StudioForm } from "../../lib/studio-form";
+import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
 import { couponOffer, plateLines, plateOffer, unreadLines } from "../../lib/proposals";
 import { factsOf, generalLines, headed, readAt, whyLines } from "../../lib/result-why";
-import { emptyPlate } from "../../lib/studio-plate";
+import { emptyPlate, plateValues } from "../../lib/studio-plate";
+import { ownWords, plateFromCoupon, readPlateEdit } from "../../lib/plate-edits";
 import { bannedIn, customerText } from "../../lib/studio-copy";
 import { routeStart, START_ROUTES, TARGET_TITLES, type StartRoute } from "../../lib/work-intent";
 import { privateAnswerOnStart } from "../../lib/chat-private";
 import { ASKED_KINDS } from "../../lib/workspaces";
 import { hasWork, newProject } from "../../lib/project-store";
-import { readWingAsk, wingAnswer, WING_ROUTES, type WingAsk } from "../../lib/wing-chat";
-import { readRepairAsk, repairAnswer, REPAIR_ROUTES, type RepairAsk, type RepairHeld } from "../../lib/repair-chat";
+import { routeWingAsk, wingAnswer, WING_ROUTES, type WingAsk } from "../../lib/wing-chat";
+import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type RepairHeld } from "../../lib/repair-chat";
 import type { WingDescription, WingReport } from "../../lib/wing";
+import { planFaults, planHeading, planSeen, type PlanSeen, type PlanWant } from "./plan-faults";
 
 export const FOLDER = "tests/assistant-questions";
 
@@ -37,11 +40,13 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
  * program's words, units, or a bare word or two. */
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
-export const PAGES = ["blank", "setup", "ready", "results", "imported", "past", "plate", "start", "wing", "wing-caps", "repair", "repair-solved", "repair-external", "repair-bond"] as const;
+export const PAGES = ["blank", "setup", "ready", "results", "imported", "past", "plate", "plate-linear", "plate-followed", "start", "wing", "wing-caps", "repair", "repair-solved", "repair-external", "repair-bond",
+  "repair-plies"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
- * "repair-bond" with its bond followed until it lets go, ADR-0140; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136). */
+ * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its
+ * bond cannot hold the load, on two meshes, ADR-0141; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136). */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number];
 
@@ -81,6 +86,8 @@ export type Expected = {
   change?: Record<string, unknown>;
   /** The sweep a repair's message is read into (ADR-0136), as the engine's form takes it. */
   sweep?: Record<string, unknown>;
+  /** A plate's supports and loads after the message, as the API takes them (ADR-0101 amendment 4): each list given is the whole list. */
+  plate?: { supports?: unknown[]; loads?: unknown[] };
 };
 
 /** What a real model should read the question as (the real-model run, `scripts/assistant-live.py`). */
@@ -95,6 +102,8 @@ export type Live = {
   covered?: boolean;
   /** The kind of FEA work a model's answer on the start page offers to set up, or "none" (ADR-0124). */
   start?: "coupon" | "none";
+  /** The plan a sentence of a change and a run is made into (ADR-0144): its state, steps, rows, regions and words (`plan-faults.ts`). */
+  plan?: PlanWant;
   /** Anything else the judge should hold the answer to, in words. */
   judge?: string;
 };
@@ -108,7 +117,7 @@ export type Question = {
   after?: string[];
   /** The element clicked on the model, by its number. */
   picked?: number;
-  /** The step the chat's open question asks ("name" for "Who is running it?"). */
+  /** The step the chat's open question asks ("name" for "Who is running it?", "plan" for a plan's question back, ADR-0144). */
   asking?: string;
   /** The Ansys file is offered to whoever asks, as to a founder's sign-in (ADR-0129); a customer's view without it. */
   ansys?: boolean;
@@ -130,8 +139,8 @@ export type Question = {
     context?: "setup" | "solved" | "wing" | "repair" };
   live?: Live;
   /** A known gap: the answer does not yet hold what is expected, by the skill's criterion. The bank fails when the gap closes, so the
-   * mark comes off with the fix. A gap that opens "search:" is the theory search's (the API's test), "mcp:" the MCP server's; any other
-   * is the page's. */
+   * mark comes off with the fix. A gap that opens "search:" is the theory search's (the API's test), "mcp:" the MCP server's, "plan:"
+   * the API's planner's (`api/tests/test_planner_attacks.py`); any other is the page's. */
   gap?: string;
   /** Where the question comes from, when a person asked it. */
   source?: string;
@@ -149,7 +158,7 @@ export type Bank = {
 };
 
 /** Whether a question's gap is the page's, rather than the theory search's or the MCP server's. */
-export const pageGap = (question: Question): boolean => !!question.gap && !/^(?:search|mcp):/.test(question.gap);
+export const pageGap = (question: Question): boolean => !!question.gap && !/^(?:search|mcp|plan):/.test(question.gap);
 
 export function banks(folder = FOLDER): Bank[] {
   return readdirSync(folder).filter((name) => name.endsWith(".json")).sort()
@@ -164,20 +173,27 @@ const WING_ANSWERS: Record<string, { report: WingReport; wing: WingDescription }
   "wing-caps": JSON.parse(readFileSync("tests/fixtures/wing/caps-answer.json", "utf8")),
 };
 /** The repair's page (ADR-0136): the engine's answer to the flush example, the same with its slice solved, the example of a patch
- * bonded on top, and the flush example with its bond followed until it lets go (ADR-0140), as the page holds them when a message
- * is answered. */
+ * bonded on top, the flush example with its bond followed until it lets go (ADR-0140), and the same carried until its plies and its
+ * bond cannot hold the load, on its own mesh and a finer one (ADR-0141), as the page holds them when a message is answered. */
 const repairFile = (name: string) => JSON.parse(readFileSync(`tests/fixtures/repair/${name}.json`, "utf8"));
-const repairHeld = (answer: string, solve?: string, bond?: string): RepairHeld => {
+const repairHeld = (answer: string, solve?: string, bond?: string, plies?: string): RepairHeld => {
   const found = repairFile(answer);
   return { repair: found.repair, report: found.report, slice: solve ? repairFile(solve).report : null, sliceStale: false, needs: found.needs,
-    bond: bond ? repairFile(bond).report : null, bondStale: false, bondNeeds: found.bond_needs ?? null };
+    bond: bond ? repairFile(bond).report : null, bondStale: false, bondNeeds: found.bond_needs ?? null,
+    plies: plies ? repairFile(plies).report : null, pliesFiner: plies ? repairFile(`${plies}-finer`).report : null, pliesStale: false, pliesNeeds: found.ply_needs ?? null };
 };
 const REPAIR_HELD: Record<string, RepairHeld> = {
   repair: repairHeld("example-answer"), "repair-solved": repairHeld("example-answer", "example-solve"), "repair-external": repairHeld("external-answer"),
   "repair-bond": repairHeld("example-answer", "example-solve", "example-bond"),
+  "repair-plies": repairHeld("example-answer", "example-solve", "example-bond", "example-plies"),
 };
 const RESULTS = { fields: studio("fields.json") as Fields, facts: !!studio("explanation.json").facts, explanation: studio("explanation.json") };
 const IMPORTED = { fields: imported("fields.json") as Fields, facts: !!imported("explanation.json").facts, explanation: imported("explanation.json") };
+/** A clamped plate under pressure (ADR-0142): solved linear, where it leaves its plane by more than twice its thickness ("plate-linear"),
+ * and with nonlinear geometry on, its shape followed in ten load levels ("plate-followed"). */
+const followed = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-followed/${name}`, "utf8"));
+const PLATE_LINEAR = { fields: followed("linear-fields.json") as Fields, facts: !!followed("linear-explanation.json").facts, explanation: followed("linear-explanation.json") };
+const PLATE_FOLLOWED = { fields: followed("fields.json") as Fields, facts: !!followed("explanation.json").facts, explanation: followed("explanation.json") };
 
 /** The page a question is asked on: the setup, the results shown and the chat's state, with or without a model reading. */
 export type Scene = { form: StudioForm; fields: Fields | null; facts: Record<string, unknown> | null; state: ChatState; past: boolean; imported: boolean;
@@ -185,8 +201,11 @@ export type Scene = { form: StudioForm; fields: Fields | null; facts: Record<str
 
 export function scene(question: Question, modelReads: boolean): Scene {
   const example = exampleForm("2026-11-19");
-  const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "imported" ? IMPORTED : null;
-  const form = question.page === "blank" ? blankForm() : question.page === "plate" ? { ...example, test: PLATE_TEST, hole_diameter: "6" } : example; // a plate with a hole, so the hole can be held
+  const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "imported" ? IMPORTED
+    : question.page === "plate-linear" ? PLATE_LINEAR : question.page === "plate-followed" ? PLATE_FOLLOWED : null;
+  const solved = question.page === "plate-linear" || question.page === "plate-followed"; // the clamped plate, as its run's values reopen it
+  const form = question.page === "blank" ? blankForm() : question.page === "plate" ? { ...example, test: PLATE_TEST, hole_diameter: "6" } // a plate with a hole, so the hole can be held
+    : solved ? { ...example, test: PLATE_TEST, length: "200", width: "200", ...followedRow(question.page === "plate-followed") } : example;
   const fields = results?.fields ?? null;
   const picked = question.picked !== undefined && fields ? fields.mesh.element_labels.findIndex((l) => l.split(".").pop() === String(question.picked)) : -1;
   return {
@@ -194,8 +213,11 @@ export function scene(question: Question, modelReads: boolean): Scene {
     ansys: question.ansys === true,
     state: {
       form, readOnly: question.page === "imported" || question.page === "past", results: !!fields, facts: !!results?.facts, api: true, modelReads,
-      onPlate: question.page === "plate" && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: (question.asking as ChatState["step"]) ?? null,
-      about: null, thread: null, sections: true,
+      onPlate: (question.page === "plate" || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
+      about: null, thread: null, sections: true, plates: true, plate: emptyPlate(), here: [],
+      // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
+      // setup (ADR-0144); a blank coupon is filled by the setup's readers first
+      kept: hasWork(newProject(form)), planAsks: question.asking === "plan",
     },
   };
 }
@@ -252,6 +274,13 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       const answer = aboutAnswer(routed.topic, text, { form: s.form, results: !!s.fields, readOnly: s.state.readOnly });
       return said("about", answer.title, answer.lines, { topic: routed.topic });
     }
+    case "followed": { // as answerFollowed in coupon-chat.tsx: the switch is set at once, a question of it changes nothing (ADR-0142)
+      const answer = followedAnswer(routed.ask, s.form, s.fields, printed, text);
+      return said(answer.set === null ? (answer.problem ? "refused" : "said") : "rows", answer.title, answer.lines,
+        { ask: routed.ask, rows: answer.set === null ? {} : followedRow(answer.set) });
+    }
+    // the API writes the plan (ADR-0144); nothing changes until the engineer approves it, so the page's own answer is the card's heading
+    case "plan": return said("plan", routed.reply ? "Planning again with your answer" : "A plan to approve", [], { reply: routed.reply });
     case "working": {
       const found = workingFor(s.fields, text);
       if (!s.fields || !found) return said("none", "No working to show yet");
@@ -292,6 +321,13 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     case "read-only": return s.past ? said("said", "A past run is shown as it was solved") : said("said", "An imported model is read as it stands");
     // the setup check answers; on the page set up and checked it is ready, and a setup not yet checked is checked first
     case "ready": return s.state.ready ? said("check", checkTitle(true, 0, true), [], { ready: true }) : said("said", "Checking the setup");
+    case "plate-edit": { // as editPlateBy in coupon-chat.tsx: a tension coupon is carried over first, the test's grips kept
+      const over = s.form.test === PLATE_TEST ? null : plateFromCoupon(s.form, null);
+      const edit = readPlateEdit(text, over?.form ?? s.form, over?.lists ?? emptyPlate(), []);
+      if (!edit || !edit.done.length) return said("said", "Not applied", edit?.notes ?? []);
+      const kept = over ? [ownWords(over.carried)] : [];
+      return said("rows", "Got it", [...edit.done, ...edit.notes, ...kept], { plate: plateValues(edit.lists), carried: !!over });
+    }
     case "setup-fixed": {
       const term = routed.term;
       const heading = isConditionOrLoad(term) ? (s.form.test === PLATE_TEST ? "Add it on the model tree" : "Set by the test")
@@ -341,15 +377,15 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
   let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk } | null = null;
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
   for (const text of [...(question.after ?? []), question.ask]) {
-    if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns; no model reads there (ADR-0136)
+    if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns (ADR-0136); with a model, a planned request is the API's (ADR-0144, step 5)
       const held = REPAIR_HELD[question.page];
-      const routed: RepairAsk = readRepairAsk(text, held.report?.kind ?? "flush", asked);
-      asked = routed;
+      const routed: RepairAsk = routeRepairAsk(text, held.report?.kind ?? "flush", asked, modelReads);
+      asked = routed.route === "repair-plan" ? undefined : routed; // a plan's sentence is no reading a fragment leans on (repair-chat.tsx)
       last = { route: routed.route, said: repairAnswer(routed, held), routed };
       continue;
     }
-    if (question.page === "wing" || question.page === "wing-caps") { // the wing's chat reads by its own patterns; no model reads there yet (ADR-0128)
-      const routed = readWingAsk(text);
+    if (question.page === "wing" || question.page === "wing-caps") { // the wing's chat reads by its own patterns (ADR-0128); with a model, and the wing kept as on the hosted site, a planned request is the API's (ADR-0144, step 5)
+      const routed = routeWingAsk(text, modelReads);
       const shown = WING_ANSWERS[question.page];
       last = { route: routed.route, said: wingAnswer(routed, shown.report, shown.wing), routed };
       continue;
@@ -365,6 +401,10 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       s.state = { ...s.state, thread: routed.question, about: null };
     }
     if (routed.route === "element" && typeof answer.data.element === "string") s.state = { ...s.state, about: Number(answer.data.element) };
+    if (routed.route === "followed" && answer.kind === "rows") { // the switch stays as the message set it, as the page's form does
+      s.form = { ...s.form, ...(answer.data.rows as StudioForm) };
+      s.state = { ...s.state, form: s.form };
+    }
     last = { route: routed.route, said: answer, routed };
   }
   return last!;
@@ -394,6 +434,10 @@ function expected(e: Expected, answer: Said): string[] {
   if (e.columns !== undefined && JSON.stringify(data.columns) !== JSON.stringify(e.columns)) out.push(`quantities ${JSON.stringify(data.columns)}, expected ${JSON.stringify(e.columns)}`);
   if (e.change !== undefined && JSON.stringify(data.change) !== JSON.stringify(e.change)) out.push(`change ${JSON.stringify(data.change)}, expected ${JSON.stringify(e.change)}`);
   if (e.sweep !== undefined && JSON.stringify(data.sweep) !== JSON.stringify(e.sweep)) out.push(`sweep ${JSON.stringify(data.sweep)}, expected ${JSON.stringify(e.sweep)}`);
+  for (const list of ["supports", "loads"] as const) {
+    const want = e.plate?.[list], got = (data.plate as Record<string, unknown[]> | undefined)?.[list];
+    if (want !== undefined && JSON.stringify(got) !== JSON.stringify(want)) out.push(`${list} ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+  }
   if (e.rows !== undefined) {
     const rows = (data.rows ?? {}) as Record<string, string>;
     for (const [key, value] of Object.entries(e.rows)) if (rows[key] !== value) out.push(`row ${key} = ${rows[key] ?? "unset"}, expected ${value}`);
@@ -406,7 +450,8 @@ function rules(question: Question, answer: Said): string[] {
   const out: string[] = [];
   const text = [answer.heading, ...answer.lines].join("\n");
   // a question is never a row of the setup: "what is ASTM D3039?" or "how did you get 16740 N?" changes nothing (criterion 1, ADR-0100)
-  const changes = answer.kind === "rows" || answer.kind === "preview" || (answer.kind === "proposal" && Object.keys((answer.data.proposals ?? {}) as object).length > 0);
+  const changes = answer.kind === "rows" || answer.kind === "preview" || (answer.kind === "proposal" && Object.keys((answer.data.proposals ?? {}) as object).length > 0)
+    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "qa", "answer"].includes(s.tool)));
   if (changes && question.kind !== "change" && question.kind !== "command") out.push(`a question changed the setup: ${answer.lines.join(", ")}`);
   // every answer, whatever was asked (criterion 8 and ADR-0091): short, and in the product's own words
   const banned = bannedIn(text);
@@ -417,7 +462,7 @@ function rules(question: Question, answer: Said): string[] {
 
 /** A request the page sends a model's reader in the API, as the page builds it (coupon-chat.tsx): the reading of a question of the results,
  * the setup's proposals, or the answer in words to a question of why. */
-export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions"; body: Record<string, unknown> };
+export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans"; body: Record<string, unknown> };
 
 /** What the page sends a model for a question, with a model reading as on the hosted site, in the order it sends them: a question of the
  * results is read first, and the setup's proposals are asked only when that reading kept nothing (`readWithModel`). None when the page
@@ -429,6 +474,14 @@ export function modelRequests(question: Question): ModelRequest[] {
   // the coupon chat sends one of meaning with no kind, since its work is set up (ADR-0121 amendment 5)
   if (route === "general") return [{ reader: "questions", body: { question: question.ask, kinds: question.page === "start" ? [...ASKED_KINDS] : [] } }];
   if (route === "why") return s.facts ? [{ reader: "result-answers", body: { question: question.ask, facts: s.facts } }] : [];
+  // a sentence of a change and a run is planned on the project the page keeps (ADR-0144), and a reply to the plan's question with the
+  // sentence it answers, as planFor in coupon-chat.tsx sends it; with no earlier sentence in the bank there is nothing to send
+  if (route === "plan") {
+    const asked = question.asking === "plan" ? question.after?.at(-1) : undefined;
+    if (question.asking === "plan" && !asked) return [];
+    const ask = asked ? `${asked.replace(/[.\s]+$/, "")}. ${question.ask}` : question.ask;
+    return [{ reader: "plans", body: { ask, content: { form: s.form, plate: s.state.plate ?? emptyPlate() } } }];
+  }
   if (route !== "model") return [];
   const out: ModelRequest[] = [];
   if (s.fields && modelAsksResults(question.ask, s.form, true)) out.push({ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) });
@@ -448,6 +501,19 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
   const text = question.ask;
   let parts: ProposalAnswer["unread"] = [];
   for (const r of readings) {
+    if (r.reader === "plans") { // as planFor and the plan card show it (ADR-0144): the plan's steps, its question back, or why there is none
+      if (!r.response) return said("failed", "No plan right now", ["The plan could not be made. Try again."]);
+      const plan = planSeen(r.response);
+      if (plan.state === "unavailable") break; // no model: the page reads the sentence as before
+      // the card lists what no step takes beside a proposed or a refused plan (plan-card.tsx), and the judge reads it there too
+      const unread = plan.state === "proposed" || plan.state === "refused"
+        ? unreadLines((plan.unread ?? []) as ProposalAnswer["unread"]).map((u) => `“${u.quote}”: ${u.words}`) : [];
+      const lines = plan.state === "proposed" ? plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`)
+        : plan.state === "question" ? [customerText(plan.question) ?? "Which region do you mean?"]
+        : [customerText(plan.reason) ?? (plan.state === "capped" ? "Today's plans are used. Messages are read the usual way until midnight UTC."
+          : "It could not be done with the steps on offer.")];
+      return said("plan", planHeading(plan), [...lines, ...unread], { plan });
+    }
     if (r.reader === "questions") { // as fea-start.tsx shows it: the prose, the sections it was answered from, and a kind of work offered
       if (!r.response) return said("failed", "The question could not be answered", ["Try again."]);
       const answer = r.response as unknown as GeneralAnswer;
@@ -536,6 +602,10 @@ export function liveFaults(question: Question, readings: Reading[], answer: Said
     }
   }
   if (live.start !== undefined && answer.data.start !== live.start) out.push(`offers ${String(answer.data.start)}, expected ${live.start}`);
+  if (readings.some((r) => r.reader === "plans")) { // the contract every plan keeps, and the plan the bank expects (`plan-faults.ts`)
+    const got = readings.find((r) => r.reader === "plans")?.response;
+    out.push(...planFaults(live.plan, got ? planSeen(got) : null, scene(question, true).form));
+  }
   if (live.covered !== undefined && answer.data.covered !== live.covered) out.push(`covered ${String(answer.data.covered)}, expected ${live.covered}`);
   return out;
 }

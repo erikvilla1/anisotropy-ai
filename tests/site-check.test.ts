@@ -1,14 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Budget, headerCost, modelSlots, monthSpent, runCap, FIRST_GUESS } from "../scripts/site-check/budget";
-import { fixedChecks, fixedVerdict, repairClaims, type Seen } from "../scripts/site-check/grade";
+import type { CardPlan } from "../scripts/site-check/chat";
+import { fixedChecks, fixedVerdict, planChecks, repairClaims, type Seen } from "../scripts/site-check/grade";
 import { failureText } from "../scripts/site-check/issue";
 import { NumberPool, numbersIn, untraced } from "../scripts/site-check/numbers";
-import { NOT_OFFERED, plan } from "../scripts/site-check/plan";
+import { moves, NOT_OFFERED, plan, PLAN_PAGES, PLANS_PER_RUN } from "../scripts/site-check/plan";
+import { NO_APPROVAL, NO_PROJECTS, planOutcome, refusal } from "../scripts/site-check/routes";
 import { combine, html, markdown, stillFailing } from "../scripts/site-check/report";
-import { countOf, runFailed, SCHEMA, verdictOf, type QuestionResult } from "../scripts/site-check/record";
+import { countOf, runFailed, sameCommit, SCHEMA, verdictOf, type QuestionResult } from "../scripts/site-check/record";
 import { scrub, scrubbed } from "../scripts/site-check/scrub";
-import { banks, type Question } from "./assistant-questions/harness";
+import { banks, pageGap, type Question } from "./assistant-questions/harness";
 
 // The site check (ADR-0138): the robot that asks the banks' questions on the live site. What runs in the browser is tried on GitHub
 // against the site; what decides a grade, what is written out and what is spent is held here.
@@ -70,6 +72,11 @@ test("an answer that is on time, in the product's words and the engine's numbers
 test("no answer, an outage, a slow answer, a tool's name, a long heading or a question that offers a change each fail", () => {
   const names = (s: Partial<Seen>, q: Partial<Question> = {}, modelRead = false) => fixedChecks(question(q), seen(s), pool(), modelRead).map((c) => `${c.name}:${c.level}`);
   assert.deepEqual(names({ timedOut: true, shown: "", heading: "" }), ["answered:fails"]);
+  // an answer shown with the page still at work under it (the second run, 2026-11-25: "switch to inches", then "Checking the setup…" for
+  // over 45 s) is that answer, timed from when it was shown, and weak: not "no answer appeared"
+  const busy = fixedChecks(question(), seen({ timedOut: true, busy: "Checking the setup…", seconds: 0.4 }), pool(), false);
+  assert.deepEqual(busy.map((c) => `${c.name}:${c.level}`), ["answered:weak"]);
+  assert.match(busy[0].note, /still at work under its answer .*“Checking the setup…”/);
   assert.deepEqual(names({ shown: "That question could not be answered right now. Try again in a moment." }), ["answered:fails"]);
   assert.deepEqual(names({ seconds: 8 }), ["time:weak"]);
   assert.deepEqual(names({ seconds: 25 }), ["time:fails"]);
@@ -142,12 +149,43 @@ test("a quick run asks only what the page answers itself, a full run the model's
   assert.equal(quick.asked.length + quick.skipped.length, total);
   assert.equal(full.asked.length + full.skipped.length, total);
   assert.ok(quick.asked.every((p) => !p.modelRead) && full.asked.some((p) => p.modelRead));
-  assert.ok(full.skipped.every((s) => s.question.page !== "results" || s.question.picked !== undefined), "every results question is asked unless it needs a click");
+  assert.ok(full.skipped.every((s) => s.question.page !== "results" || s.question.picked !== undefined || s.reason.includes("Ansys file") || s.question.route === "plan"),
+    "every results question is asked unless it needs a click, is of a page without the Ansys file, or asks for a plan");
   for (const page of Object.keys(NOT_OFFERED)) assert.ok(full.asked.every((p) => p.question.page !== page), `${page} is a founder's page`);
   // each page's questions together, those that move the page on last
   const pages = full.asked.map((p) => p.question.page);
   assert.deepEqual(pages, [...pages].sort((a, b) => pages.indexOf(a) - pages.indexOf(b)), "grouped by page");
   assert.throws(() => plan("full", ["no-such-bank"], all), /no bank named no-such-bank/);
+  // the site offers the Ansys file to everyone (ADR-0129 amendment 3): a bank's question of a page without it, whose twin with the file
+  // offered is in the same bank, is left out (the second run, 2026-11-25: "download ansys model" failed for offering the file)
+  const ansys = full.skipped.filter((s) => s.reason.includes("Ansys file")).map((s) => `${s.id} ${s.ask}`);
+  assert.deepEqual(ansys, ["model-downloads#3 download ansys model", "model-downloads#6 export the model"]);
+  assert.ok(["model-downloads#1", "model-downloads#2", "model-downloads#5"].every((id) => full.asked.some((p) => p.id === id)), "the twins and the rest are asked");
+  // an analysis is run in the full run only (ADR-0138 amendment 3): a quick run asks no "run" and sets up no page of results
+  assert.ok(quick.asked.every((p) => p.question.route !== "run" && p.question.page !== "results"));
+  assert.ok(quick.skipped.some((s) => s.question.route === "run" && s.reason.includes("deploy check")));
+  assert.ok(full.asked.some((p) => p.question.route === "run") && full.asked.some((p) => p.question.page === "results"));
+});
+
+test("the robot answers the projects as an API that keeps none, and in a quick run the model's routes and a new analysis unavailable", () => {
+  // 2026-11-25: the wing page opened a wing with spar caps an earlier run had added; the robot's quick runs used up the day's analyses of
+  // the check's sign-in, so the deploy of 2dbcf8f ran no job
+  for (const quick of [true, false]) {
+    assert.equal(refusal("GET", "/api/v1/projects", quick), "projects");
+    assert.equal(refusal("PUT", "/api/v1/projects/0b3c6a1e-1111-4222-8333-944455556666", quick), "projects");
+    assert.equal(refusal("GET", "/api/v1/projects/0b3c6a1e-1111-4222-8333-944455556666", quick), "projects");
+  }
+  assert.equal(refusal("POST", "/api/v1/workspace/result-questions", true), "model");
+  assert.equal(refusal("POST", "/api/v1/coupon-jobs", true), "analysis");
+  assert.equal(refusal("POST", "/api/v1/wings/checks", true), "analysis");
+  for (const path of ["/api/v1/coupon-jobs/check", "/api/v1/coupon-jobs/live", "/api/v1/coupon-jobs/model", "/api/v1/wings/analyze", "/api/v1/repairs/bond"]) {
+    assert.equal(refusal("POST", path, true), null, `${path} is the page's own work, asked in a quick run`);
+  }
+  assert.equal(refusal("GET", "/api/v1/coupon-jobs", true), null, "the list of past analyses is read");
+  for (const path of ["/api/v1/workspace/result-questions", "/api/v1/coupon-jobs", "/api/v1/wings/checks"]) assert.equal(refusal("POST", path, false), null);
+  // what the page reads as "this server keeps no projects" (lib/studio-api.ts, noProjectStore)
+  assert.equal(NO_PROJECTS.status, 503);
+  assert.equal(NO_PROJECTS.headers["X-Anisotropy-Records"], "off");
 });
 
 test("in a full run the model's questions take turns under the cap: those asked longest ago first", () => {
@@ -199,6 +237,36 @@ test("one verdict per question: a fixed check that fails, then the judge; a know
   assert.deepEqual(countOf([result({}), result({ verdict: "weak" })]), { holds: 1, weak: 1, fails: 0, "not-asked": 0 });
 });
 
+test("a run asks the banks of the commit the site runs: a short commit is the same as its full one", () => {
+  assert.ok(sameCommit("29d483b59c897fc0f94bf8df08719aec3854c787", "29d483b"));
+  assert.ok(sameCommit("29D483B", "29d483b59c897fc0f94bf8df08719aec3854c787"));
+  assert.ok(!sameCommit("29d483b59c897fc0f94bf8df08719aec3854c787", "1d6451427d3fa4b427b69bb24c96ab16d482d980"));
+  assert.ok(!sameCommit(null, "29d483b") && !sameCommit("29d483b", "") && !sameCommit(undefined, undefined));
+});
+
+test("a run that tells nothing opens, adds to and closes no issue, and keeps what failed; a failure that stays is told once", () => {
+  const run = { site: "https://anisotropy.dev", mode: "quick" as const, started: "2026-11-25T02:38:00Z", finished: "2026-11-25T03:10:00Z", commit: "29d483b", cap: 1, siteSpent: 0, stopped: null };
+  const judged = { grades: {}, spent: 0, stopped: null };
+  const failingPage = { page: "past", state: "failed" as const, seconds: 3, reason: "the history did not load", picture: null };
+  const asked = { run: { ...run, void: "the site changed while the run asked (29d483b to 1d64514): a deploy landed, and its own run asks again" }, pages: [failingPage],
+    questions: [result({ verdict: "fails", checks: [{ name: "answered", level: "fails", note: "no answer appeared" }] })] };
+  const voided = combine(asked, judged, [], new Date("2026-11-25T03:11:00Z"), []);
+  assert.equal(voided.void, asked.run.void);
+  assert.match(markdown(voided, null), /\*\*This run tells nothing:\*\* the site changed while the run asked \(29d483b to 1d64514\)[\s\S]*No issue was opened, added to or closed/);
+  // the same failures as the run before: nothing new to tell; one more, and it is new
+  const same = combine({ ...asked, run }, judged, [], new Date("2026-11-25T03:11:00Z"), ["which-ply-fails#1", "page:past"]);
+  assert.equal(same.void, null);
+  assert.ok(same.failed);
+  assert.deepEqual(same.newlyFailing, []);
+  assert.deepEqual(stillFailing(same), ["page:past", "which-ply-fails#1"]);
+  const more = combine({ ...asked, run }, judged, [], new Date("2026-11-25T03:11:00Z"), ["which-ply-fails#1"]);
+  assert.deepEqual(more.newlyFailing, ["page:past"]);
+  // a page that failed before and was set up this time is resolved; one not tried this time stays unresolved
+  const later = combine({ run, pages: [{ ...failingPage, state: "set-up" as const }], questions: [result({})] }, judged, [], new Date("2026-11-25T03:11:00Z"), ["page:past", "page:wing"]);
+  assert.deepEqual(later.unresolved, ["page:wing"]);
+  assert.ok(!later.failed);
+});
+
 test("the report joins the judge's grades, keeps what failed before and was not asked again, and is written in plain words", () => {
   const asked = { run: { site: "https://anisotropy.dev", mode: "quick" as const, started: "2026-11-24T19:00:00Z", finished: "2026-11-24T19:20:00Z", commit: "ed4968a90f8233f1918e42cf33897e81fd2a3b4d",
     cap: 1, siteSpent: 0, stopped: null }, pages: [], questions: [result({}), result({ id: "why-answers#2", feature: "why-answers", ask: "why does ply 4 fail", asked: false, reason: "a model reads it on the site: asked in the full run", answer: null })] };
@@ -219,4 +287,119 @@ test("the report joins the judge's grades, keeps what failed before and was not 
   assert.match(page, /prefers-color-scheme:dark/);
   assert.ok(!page.includes("<script"), "the page runs no script");
   assert.match(failureText(r, "https://github.com/o/r/actions/runs/1"), /found 1 answer that fails[\s\S]*which-ply-fails#1 “which ply fails first” \(results\): judge: does not show the failure load/);
+});
+
+test("a question that changes the page's rows has the page set up again after it, so the next is asked of the bank's coupon", () => {
+  // the second run asked "what units are you using?" after "work in metres" and graded "m, Pa and N" as wrong
+  const bank = banks().find((b) => b.feature === "commands-and-units")!;
+  const asked = (words: string) => bank.questions.find((q) => q.ask === words)!;
+  assert.equal(moves(asked("switch to inches")), true);
+  assert.equal(moves(asked("A. Engineer")), true);
+  assert.equal(moves(asked("what units are you using?")), false);
+});
+
+// ------------------------------------------------------------------------------------------------------------------- the planner
+
+test("a quick run asks no plan; a full run asks a few, on the setup and ready pages only, taking turns, and none of a known gap", () => {
+  const all = banks();
+  const planners = all.flatMap((b) => b.questions.map((q, i) => ({ id: `${b.feature}#${i + 1}`, q }))).filter((x) => x.q.route === "plan");
+  assert.ok(planners.length > 20, "the banks ask the planner");
+  const quick = plan("quick", [], all);
+  assert.ok(quick.asked.every((p) => p.question.route !== "plan"), "a quick run keeps no projects and spends nothing");
+  assert.ok(quick.skipped.filter((s) => s.question.route === "plan" && !NOT_OFFERED[s.question.page]).every((s) => s.reason.includes("asked in the full run")));
+  const first = plan("full", [], all);
+  const asked = first.asked.filter((p) => p.question.route === "plan");
+  assert.equal(asked.length, PLANS_PER_RUN);
+  assert.equal(PLANS_PER_RUN, 3, "the report says three");
+  assert.ok(asked.every((p) => PLAN_PAGES.includes(p.question.page) && !pageGap(p.question) && p.modelRead));
+  const reasons = first.skipped.filter((s) => s.question.route === "plan").map((s) => s.reason);
+  assert.ok(reasons.some((r) => r.includes("setup and ready pages only")), "a plan of the results page waits: setting it up runs an analysis");
+  assert.ok(reasons.some((r) => r.includes("a full run asks 3 plans at most")));
+  assert.ok(reasons.some((r) => r.includes("a founder's sign-in only")), "the plate's plans are a founder's");
+  // the next run asks the next three, until each has been asked
+  const askable = planners.filter((x) => PLAN_PAGES.includes(x.q.page) && !pageGap(x.q)).map((x) => x.id);
+  const lastAsked: Record<string, string> = {};
+  const seenIds = new Set<string>();
+  for (let run = 0; run < Math.ceil(askable.length / PLANS_PER_RUN); run++) {
+    const ids = plan("full", [], all, { slots: Infinity, lastAsked }).asked.filter((p) => p.question.route === "plan").map((p) => p.id);
+    const fresh = ids.filter((id) => !seenIds.has(id)).length;
+    assert.equal(fresh, Math.min(PLANS_PER_RUN, askable.length - seenIds.size), `run ${run + 1} asks the plans not asked yet first`);
+    for (const id of ids) { seenIds.add(id); lastAsked[id] = `2026-11-${String(run + 1).padStart(2, "0")}T00:00:00Z`; }
+  }
+  assert.deepEqual([...seenIds].sort(), [...askable].sort(), "every plan the site can be asked is asked within a few runs");
+  // a planner question has the page set up again after it: its question back would take the next message as its answer
+  assert.ok(planners.every((x) => moves(x.q)));
+});
+
+test("an approval never reaches the site; a planner question's browser keeps its own project and starts no analysis", () => {
+  for (const [quick, keep] of [[true, false], [false, false], [false, true], [true, true]]) {
+    for (const path of ["/api/v1/projects/0b3c6a1e-1111-4222-8333-944455556666/plans/p1/approve", "/api/v1/projects/0b3c6a1e-1111-4222-8333-944455556666/plans/p1/steps/3"]) {
+      assert.equal(refusal("POST", path, quick, keep), "approve", `${path} (quick ${quick}, keep ${keep})`);
+    }
+  }
+  const id = "/api/v1/projects/0b3c6a1e-1111-4222-8333-944455556666";
+  // a full run's planner questions: the page's own project is kept and read back, and a plan is asked for
+  assert.equal(refusal("PUT", id, false, true), null);
+  assert.equal(refusal("GET", id, false, true), null);
+  assert.equal(refusal("POST", `${id}/plans`, false, true), null);
+  assert.equal(refusal("GET", "/api/v1/projects", false, true), "projects", "the page never opens another run's project");
+  assert.equal(refusal("DELETE", id, false, true), "projects");
+  assert.equal(refusal("POST", "/api/v1/coupon-jobs", false, true), "analysis", "nothing runs without an approval");
+  assert.equal(refusal("POST", "/api/v1/wings/checks", false, true), "analysis");
+  assert.equal(refusal("POST", "/api/v1/coupon-jobs/check", false, true), null, "the page's own check of its setup is asked");
+  // everywhere else no project is kept, so no plan is asked for: the page reads the sentence as before
+  for (const [quick, keep] of [[true, false], [false, false], [true, true]]) {
+    assert.equal(refusal("PUT", id, quick, keep), "projects");
+    assert.equal(refusal("POST", `${id}/plans`, quick, keep), "projects");
+  }
+  assert.equal(NO_APPROVAL.status, 409);
+});
+
+test("what a planner question came to: a plan to grade, no planner here, a planner that failed, or nothing sent", () => {
+  assert.equal(planOutcome({ kept: [200], plans: [{ status: 200, state: "proposed" }] }), "planned");
+  assert.equal(planOutcome({ kept: [200], plans: [{ status: 200, state: "refused" }] }), "planned");
+  assert.equal(planOutcome({ kept: [200], plans: [{ status: 200, state: "question" }, { status: 200, state: "proposed" }] }), "planned", "the last plan asked");
+  assert.equal(planOutcome({ kept: [200], plans: [{ status: 200, state: "unavailable" }] }), "none-here", "no model to plan with");
+  assert.equal(planOutcome({ kept: [200], plans: [{ status: 404, state: null }] }), "none-here", "a site from before the planner");
+  assert.equal(planOutcome({ kept: [503], plans: [] }), "none-here", "a site that keeps no projects");
+  assert.equal(planOutcome({ kept: [200], plans: [{ status: 500, state: null }] }), "failed");
+  assert.equal(planOutcome({ kept: [200], plans: [{ status: 200, state: null }] }), "failed");
+  assert.equal(planOutcome({ kept: [], plans: [] }), "not-sent");
+});
+
+const card = (over: Partial<CardPlan> = {}): CardPlan => ({ stage: "proposed", state: "proposed", heading: "Plan · 4 steps", reason: null, question: null, approve: true,
+  steps: [{ tool: "row", role: "Geometry", state: "planned", line: "Width → 30 mm" }, { tool: "check", role: "QA", state: "planned", line: "Check the setup" },
+    { tool: "run", role: "Solver", state: "planned", line: "Run the analysis" }, { tool: "qa", role: "QA", state: "planned", line: "Check the result" }], ...over });
+
+test("a plan card is graded by its stage, its steps and roles, and its reason or question; an approval or a run nobody asked for fails", () => {
+  const q = question({ ask: "set the width to 30 mm and run it", kind: "command", page: "ready", route: "plan",
+    live: { plan: { state: "proposed", tools: ["row", "check", "run", "qa"] } } });
+  const notes = (s: Partial<Seen>, over: Partial<Question> = {}) => planChecks({ ...q, ...over }, seen({ planOutcome: "planned", plan: card(), ...s }))
+    .map((c) => `${c.level}: ${c.note}`);
+  assert.deepEqual(notes({}), []);
+  assert.deepEqual(notes({ approvals: 1 }), ["fails: the page asked the site to approve a plan though nobody pressed Approve; the robot refused it"]);
+  assert.deepEqual(notes({ analyses: 1 }), ["fails: the page started an analysis though no plan was approved; the robot refused it"]);
+  assert.deepEqual(notes({ plan: card({ stage: "approving" }) }), ["fails: the plan card is approving, though nobody approved it"]);
+  assert.deepEqual(notes({ plan: null }), ["fails: the site made a plan, but no plan card was shown"]);
+  assert.deepEqual(notes({ planOutcome: "failed", plan: null }), ["fails: the site's planner answered with an error"]);
+  assert.deepEqual(notes({ planOutcome: "not-sent", plan: null }), ["weak: the page did not send it to the planner, though its bank says it plans it"]);
+  // the contract: a run between the setup check and the result's checks, the five roles, every step planned, at most twelve
+  const steps = card().steps;
+  assert.deepEqual(notes({ plan: card({ steps: steps.filter((s) => s.tool !== "check") }) }).filter((n) => n.includes("between")),
+    ["fails: the run is not between the setup check and the result's checks"]);
+  assert.ok(notes({ plan: card({ steps: steps.map((s) => (s.tool === "row" ? { ...s, role: "Approver" } : s)) }) }).includes("fails: step row has the role Approver"));
+  assert.ok(notes({ plan: card({ steps: steps.map((s) => (s.tool === "run" ? { ...s, state: "done" } : s)) }) }).includes("fails: step run is done before the approval"));
+  const many = [...Array.from({ length: 10 }, () => steps[0]), ...steps.slice(1)];
+  assert.ok(notes({ plan: card({ steps: many }) }).includes("fails: 13 steps; a plan has at most 12"));
+  // a refusal gives its reason; a question back asks one
+  const refused = question({ ...q, live: { plan: { state: "refused", says: ["steel"] } } });
+  assert.deepEqual(planChecks(refused, seen({ planOutcome: "planned", plan: card({ stage: "refused", state: "refused", steps: [], reason: "steel is not a material of the library" }) })), []);
+  assert.deepEqual(planChecks(refused, seen({ planOutcome: "planned", plan: card({ stage: "refused", state: "refused", steps: [], reason: "" }) })).map((c) => c.note),
+    ["a refused plan gives no reason", "does not say “steel”"]);
+  assert.deepEqual(planChecks(question({ ...q, live: { plan: { state: "question" } } }), seen({ planOutcome: "planned", plan: card({ stage: "question", state: "question", steps: [], question: "Which end?" }) })), []);
+  assert.deepEqual(notes({ plan: card({ stage: "question", state: "question", steps: [], question: "The left end is fixed." }) }),
+    ["fails: the question back is no question", "fails: the plan is question, expected proposed"]);
+  // a question that is not the planner's is graded as before, but an approval or an analysis in its browser still fails
+  assert.deepEqual(planChecks(question(), seen({ planOutcome: "planned" })), []);
+  assert.deepEqual(planChecks(question(), seen({ approvals: 2 })).map((c) => c.level), ["fails"]);
 });

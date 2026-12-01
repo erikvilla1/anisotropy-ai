@@ -11,12 +11,15 @@ tools refuse. A failed or missing item blocks the run; a warning does not.
 from __future__ import annotations
 
 import dataclasses
+import math
 import re
 import shutil
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 from anisotropy_engine.failure import check_criterion
 from anisotropy_engine.library import library_material
@@ -25,12 +28,15 @@ from . import paths
 from .audit import CRITERION
 from .calculix import ccx_version, find_ccx
 from .case_pages import read_case
-from .femodel import FEModel, build_model
-from .intake import FIELDS, STRENGTH_KEYS, FormInput, IntakeError, Values, check_form, designation_for, form_rows_of, spec_from_values
+from .femodel import BoundaryDefinition, FEModel, build_model, laminate_section
+from .followed_plate import LEVELS as FOLLOWED_LEVELS, why_not as why_not_followed
+from .intake import (FIELDS, FOLLOWED_LABEL, STRENGTH_KEYS, FormInput, IntakeError, Values, check_form, designation_for, form_rows_of,
+                     has_hole_mesh, hole_mesh_change, mesh_change, size_named, size_that_fits, spec_from_values, stated_elements, too_many_stated)
 from .mesher import MeshError, gmsh_available
 from .model import PLAUSIBLE_ISOTROPIC_MODULUS_PA, PLAUSIBLE_MODULUS_PA, is_symmetric_layup
 from .quality import QualityField, element_quality, quality_summary, quality_words
-from .spec import BENDING_KINDS, PLATE_KINDS, TEST_CODES, SpecError, full_angles, is_isotropic, layup_text, spec_plies
+from .spec import (BENDING_KINDS, MOST_ELEMENTS, MOST_ELEMENTS_STATED, PLATE_KINDS, TEST_CODES, CouponSpec, SpecError, element_count_text, element_estimate, follows_shape, full_angles, is_isotropic, layup_text,
+                   spec_plies)
 from .standards.conformance import conformance
 from .units import UNIT_LABEL, UNIT_SYSTEMS, deck_units_of, from_si, units_words
 
@@ -71,6 +77,7 @@ ITEM_OF_KEY = {  # which item a form row belongs to
 ITEM_OF_LABEL = {f.label_in(units): ITEM_OF_KEY[key] for units in UNIT_SYSTEMS for key, f in FIELDS.items()}  # a row's label in any stated system
 ITEM_OF_LABEL.update({"Supports": "constraints", "Loads": "load", "Regions": "geometry"})  # a plate's lists, not rows of the form (ADR-0054)
 ITEM_OF_LABEL["Own material strengths"] = "material"  # the five strengths, refused together
+ITEM_OF_LABEL[FOLLOWED_LABEL] = "solver"  # the Analysis step's switch, no row of the form (ADR-0142)
 GROUP_ROWS = {"Own material strengths": tuple(FIELDS[key].label for key in STRENGTH_KEYS)}  # a group's refusal marks each of its rows
 # where the results are read, in words (intake.probes_data names the points)
 PROBE_WORDS = {"centre": "the coupon centre", "near_grip": "near a grip", "extensometer_bottom": "the ends of the strain measurement",
@@ -279,10 +286,52 @@ def material_source(spec) -> str:
     return f"your own constants, from {spec.material.source}" if spec.material.source else "constants given in the setup"
 
 
+def too_many_elements(spec, units: str, limit: int = MOST_ELEMENTS) -> str | None:
+    """Why the spec's mesh is not built, when it would have more elements than our kernel takes in one model (ADR-0086 amendment 1): the
+    count, the limit, and an element size that fits, in the coupon's units. None when it fits. Judged from the counts, before meshing:
+    a mesh of a million elements took 12 GB on 2026-11-25 before it was stopped."""
+    estimate = element_estimate(spec)
+    if estimate <= limit:
+        return None
+    g = spec.geometry
+    fits = from_si(math.sqrt(g.length * g.width / limit), "length", units)  # square elements over the whole coupon, at the limit
+    return past_the_solver(estimate, size_named(fits), units, limit)
+
+
+def past_the_solver(estimate: int | None, size: float, units: str, limit: int, change: str | None = None) -> str:
+    """The words for a mesh of `estimate` elements that our kernel does not build, with an element size that fits, or with `change`
+    where the element size is not what to change (a plate with a hole whose nodes around the hole or rings pass the limit)."""
+    change = f"use an element size of {size:g} {UNIT_LABEL[units]['length']} or more" if change is None else change
+    return f"the mesh would have {element_count_text(estimate)} elements; our solver takes at most {limit:,} in one model: {change}"
+
+
 def setup_checklist(form: FormInput, root: Path | str | None = None, *, ccx: Callable[[], Path | None] = find_ccx,
                     tectonic: Callable[[], str | None] = find_tectonic, gmsh: Callable[[], str | None] = gmsh_available,
-                    ) -> tuple[Checklist, FEModel | None, QualityField | None]:
-    """Every item judged as far as the inputs allow. Returns the checklist, and the model and its mesh quality when the inputs build one."""
+                    element_limit: int | None = MOST_ELEMENTS) -> tuple[Checklist, FEModel | None, QualityField | None]:
+    """Every item judged as far as the inputs allow. Returns the checklist, and the model and its mesh quality when the inputs build one.
+    A mesh past `element_limit` elements is not built (ADR-0086 amendment 1); None, for the file written for Abaqus or Ansys, builds
+    any that a setup may state (`MOST_ELEMENTS_STATED`, amendment 2)."""
+    checklist, model, quality, _ = _judged(form, root, ccx, tectonic, gmsh, element_limit, cut_mesh=True)
+    return checklist, model, quality
+
+
+def shape_checklist(form: FormInput, root: Path | str | None = None, *, ccx: Callable[[], Path | None] = find_ccx,
+                    tectonic: Callable[[], str | None] = find_tectonic) -> tuple[Checklist, CouponSpec | None]:
+    """The setup check as far as a model's shape goes (ADR-0146), and the spec the shape is drawn from when the rows give one. The rows,
+    the names, the spec's own rules (the most elements a setup may state among them), the material and the plies are judged as
+    `setup_checklist` judges them, by the same lines. No model is built, so every item the check words from the built model stays
+    pending, ten of them: identity, units, geometry, material, laminate, constraints, load, mesh, criterion and probes. Of what can
+    stop the other files, a shape is not stopped by what only the built model can fail: the supports and grips on the mesh's nodes, a
+    criterion the material cannot report, and a mesh that cannot be cut."""
+    checklist, _, _, spec = _judged(form, root, ccx, tectonic, gmsh_available, None, cut_mesh=False)
+    return checklist, spec
+
+
+def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | None], tectonic: Callable[[], str | None],
+            gmsh: Callable[[], str | None], element_limit: int | None, *, cut_mesh: bool,
+            ) -> tuple[Checklist, FEModel | None, QualityField | None, CouponSpec | None]:
+    """The checklist, the model and its mesh quality when one is built, and the spec when the rows, the material and the plies stand.
+    With `cut_mesh` off the model is not built: the section is, as the model would build it."""
     root = Path(root) if root is not None else paths.LOCAL
     notes = _Notes()
     problems: list[str] = []
@@ -293,6 +342,7 @@ def setup_checklist(form: FormInput, root: Path | str | None = None, *, ccx: Cal
     spec = None
     model: FEModel | None = None
     quality: QualityField | None = None
+    described: CouponSpec | None = None  # the spec, once its material and its plies stand
     try:
         values = check_form(form)
     except IntakeError as exc:
@@ -304,7 +354,11 @@ def setup_checklist(form: FormInput, root: Path | str | None = None, *, ccx: Cal
         except IntakeError as exc:
             problems.append(str(exc))
             notes.refused(str(exc), rows=("Material code", "Layup code"))
-    if named is not None:
+    # The element count the rows state, by arithmetic. Past the most a setup holds, no spec is made of them: its rows alone would take
+    # the solver's memory, whatever was asked for, a file for another program and a shape included (ADR-0086 amendment 2).
+    count = stated_elements(values) if named is not None else 0
+    past = count is None or count > MOST_ELEMENTS_STATED
+    if named is not None and not past:
         try:
             spec = spec_from_values(values, named, form.path.name)
         except IntakeError as exc:
@@ -313,10 +367,29 @@ def setup_checklist(form: FormInput, root: Path | str | None = None, *, ccx: Cal
             item_id = ITEM_OF_LABEL.get(concerned[0], "geometry") if concerned else "geometry"
             notes.note(item_id, "fail", str(exc).split(": the spec refuses the inputs: ", 1)[-1], concerned)
     plies = None
-    if spec is not None:
+    too_many = too_many_elements(spec, units, element_limit) if spec is not None and element_limit is not None else None
+    mesh_rows = (row("element_size"),)
+    holed = values is not None and has_hole_mesh(values)  # the nodes around a hole and its rings count too: the words name the cause
+    if holed and element_limit is not None and (past or too_many is not None):
+        change, rows_named = hole_mesh_change(values, element_limit)
+        too_many = past_the_solver(count, 0.0, units, element_limit, change)
+        mesh_rows = tuple(row(key) for key in rows_named)
+    elif past and element_limit is not None:  # a run: the solver's own limit is the one that concerns it, in the words it always had
+        too_many = past_the_solver(count, size_that_fits(values.length, values.width, element_limit), units, element_limit)
+    elif past:
+        too_many = too_many_stated(values, count)
+        mesh_rows = tuple(row(key) for key in mesh_change(values, MOST_ELEMENTS_STATED)[1])
+    if too_many is not None:  # refused before meshing: the mesh alone would take the solver's memory
+        problems.append(too_many)
+        notes.note("mesh", "fail", too_many, mesh_rows)
+    elif spec is not None:
         try:
-            model = build_model(spec)
+            if cut_mesh:
+                model = build_model(spec)
+            else:
+                laminate_section(spec)  # the material and the section as the model builds them, with no mesh (ADR-0146)
             plies = spec_plies(spec)  # the engine's plies: it refuses a lamina whose compliance is not positive
+            described = spec
         except (SpecError, MeshError) as exc:
             problems.append(str(exc))
             notes.note("mesh", "fail", str(exc), (row("element_size"),))
@@ -408,7 +481,13 @@ def setup_checklist(form: FormInput, root: Path | str | None = None, *, ccx: Cal
         if model.plate:
             # constraints: the supports must leave no rigid-body motion, judged by the rank of the rigid modes on the held dofs (ADR-0054)
             in_plane, out_of_plane = rigid_modes_left(model)
-            if in_plane:
+            clash = support_clash(model)
+            if clash is not None:  # two supports that give one direction of the same nodes two values: no model can hold both
+                first, second, dof, shared = clash
+                amount = lambda v: (f"{from_si(v, 'length', units):g} {lab['length']}" if dof <= 3 else f"{v:g} rad")  # noqa: E731
+                notes.note("constraints", "fail", f"{first.target} and {second.target} share {shared} node{'s' if shared != 1 else ''} and give {DOF_WORDS[dof]} two values "
+                           f"there, {amount(first.value)} and {amount(second.value)}; free {DOF_WORDS[dof]} on one of them", ("Supports",))
+            elif in_plane:
                 notes.note("constraints", "fail", f"the supports leave the plate free to {in_plane} in its plane; hold x and y at points that are "
                            "not all on one line through the same point", ("Supports",))
             elif model.bending and out_of_plane:
@@ -507,18 +586,43 @@ def setup_checklist(form: FormInput, root: Path | str | None = None, *, ccx: Cal
     version = ccx_version(found) if found is not None else None
     if version:
         notes.note("solver", "pass", f"version {version}")  # the program and its path stay out of the page (ADR-0091)
+        if spec is not None and follows_shape(spec):  # the Analysis step's switch (ADR-0142): what the solver that follows the shape takes
+            # the limits are our solver's: a file for another program (no element limit) is written for any mesh and laminate
+            refused = why_not_followed(spec) if element_limit is not None else None
+            if refused is not None:
+                problems.append(f"{FOLLOWED_LABEL}: {refused}")
+                # the message opens with the switch's label, as a row's problem does, so the page puts it under the switch
+                notes.note("solver", "fail", f"{FOLLOWED_LABEL}: {refused}", (FOLLOWED_LABEL, row("element_size")))
+            else:
+                notes.note("solver", "pass", f"nonlinear geometry: the plate's shape is followed as the load rises, in {len(FOLLOWED_LEVELS)} levels")
     else:
         notes.note("solver", "fail", "CalculiX not found: set ANISOTROPY_CCX or put ccx on PATH (docs/installation-fea-tools.md); the run tool refuses "
                    "to start without it")
     tectonic_path = tectonic()
-    if tectonic_path:
+    if spec is not None and follows_shape(spec):  # no report is written of a run with nonlinear geometry (ADR-0142): said, and no warning
+        notes.note("document", "pass", "no report is written of a run with nonlinear geometry; its results are on the page")
+    elif tectonic_path:
         notes.note("document", "pass", "the report is written as a PDF")
     else:
         notes.note("document", "warn", "the report PDF cannot be written here; the results are still kept")
 
     items = notes.items()
     blocked = any(item.state in ("fail", "missing") for item in items)
-    return Checklist(items, designation, exists, attempts, "blocked" if blocked else "ready", tuple(problems), form.built), model, quality
+    return Checklist(items, designation, exists, attempts, "blocked" if blocked else "ready", tuple(problems), form.built), model, quality, described
+
+
+def support_clash(model: FEModel) -> tuple[BoundaryDefinition, BoundaryDefinition, int, int] | None:
+    """The first two of a plate's supports that prescribe one direction of shared nodes differently (an edge held where its tab is moved),
+    with the direction and how many nodes they share; None when no two do. Regions overlap by design, an edge lies in its tab and in the
+    face, so two supports may name the same nodes: only two values for one direction cannot both stand."""
+    entries = [(b, dof) for b in model.boundaries for dof in range(b.dof_first, b.dof_last + 1) if b.target in model.node_sets]
+    for i, (first, dof) in enumerate(entries):
+        for second, other in entries[i + 1:]:
+            if other == dof and first.value != second.value:
+                shared = np.intersect1d(model.node_sets[first.target], model.node_sets[second.target]).size
+                if shared:
+                    return first, second, dof, int(shared)
+    return None
 
 
 # --------------------------------------------------------------------------------------------- a plate's shape before it is held or loaded
@@ -543,7 +647,12 @@ def plate_shape(form: FormInput, root: Path | str | None = None) -> tuple[FEMode
         values = check_form(stood)
         if values.kind not in PLATE_KINDS:
             return None
+        count = stated_elements(values)
+        if count is None or count > MOST_ELEMENTS:  # judged from the rows, before a spec is made of them (ADR-0086 amendment 2)
+            return None
         spec = spec_from_values(values, designation_for(values, Path(root) if root is not None else paths.LOCAL), form.path.name)
+        if element_estimate(spec) > MOST_ELEMENTS:  # the checklist says why; the shape is not drawn (ADR-0086 amendment 1)
+            return None
         return build_model(spec), missing
     except (IntakeError, SpecError, MeshError, ValueError):
         return None

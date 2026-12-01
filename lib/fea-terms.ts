@@ -27,7 +27,7 @@ export type FeaTerm = {
 export const FEA_TERMS: FeaTerm[] = [
   { id: "boundary-condition", title: "Boundary condition", names: ["boundary condition", "boundary conditions", "bc", "bcs", "support", "supports", "constraint", "constraints", "restraint", "restraints", "displacement boundary condition", "displacement/rotation", "remote displacement", "displacement constraint"],
     means: "Holds part of the model still, or moves it by a set amount, in the directions you choose.",
-    here: "A coupon's are set by its test: the bottom grip is fixed and the top grip moves along the coupon. Each is drawn on the model and listed under it." },
+    here: "A coupon's boundary conditions are set by its test: the bottom grip is fixed and the top grip moves along the coupon. Each is drawn on the model and listed under it." },
   { id: "load", title: "Load", names: ["load", "loads", "loading", "applied load"],
     means: "What makes the model deform: a force, a pressure, or a set travel of a boundary condition.",
     here: "A coupon is loaded at its top grip, by a travel or a force. The load is drawn as arrows on the model and listed under it." },
@@ -82,7 +82,12 @@ export const FEA_TERMS: FeaTerm[] = [
     here: "Our coupons and plates are one part. Shapes and sizes of new parts belong to the CAD section, which is coming." },
   { id: "step", title: "Step", names: ["step", "steps", "analysis step", "initial step", "static step", "static, general", "linear perturbation", "static structural", "analysis settings", "load step", "load steps"],
     means: "A stage of the analysis in which boundary conditions and loads are switched on. The initial step holds only the fixed ones.",
-    here: "One linear static step: every boundary condition and load is on at once. A second step is not offered yet." },
+    here: "One static step: every boundary condition and load is on at once. It is linear unless nonlinear geometry is on, which a plate offers. A second step is not offered yet." },
+  // asked by the founder while recreating a teammate's model, whose step had it on (2026-11-25); a plate offers it since ADR-0142
+  { id: "nonlinear-geometry", title: "Nonlinear geometry", general: true,
+    names: ["nonlinear geometry", "nlgeom", "geometric nonlinearity", "geometric non-linearity", "non-linear geometry", "large displacement", "large displacements", "large deflection", "large deflections", "large deformation", "large deformations"],
+    means: "A solve that follows the shape as it changes under load, in small increments; a linear solve works on the original shape, so its answer doubles when the load does.",
+    here: "On a plate, tick it in the Analysis step or say “turn on nonlinear geometry”: the load rises in ten levels. It matters when a plate deflects by more than about half its thickness. A coupon pulled along its length is solved linear." },
   { id: "interaction", title: "Interaction", names: ["interaction", "interactions", "contact", "tie", "tie constraint", "tied", "coupling", "coupling constraint", "kinematic coupling", "connection", "connections", "bonded contact", "joint", "joints"],
     means: "How two regions touch or are joined: contact, a tie that glues them, or a coupling to a reference point.",
     here: "Not offered yet: our models are one part, so nothing touches or is tied. An imported file's couplings are read." },

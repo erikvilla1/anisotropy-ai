@@ -1,0 +1,54 @@
+# Putting the early-access page in front of the hosted site
+
+What to set in Cloudflare once the code of ADR-0145 is deployed. Do the steps in this order: until step 4 nothing changes for a visitor, and each step can be undone by deleting what it made.
+
+## 1. The Resend key
+
+1. In Resend, make an API key that may write contacts.
+2. In the repository: `npx wrangler secret put RESEND_API_KEY`, and paste the key when asked. Never put it in a file.
+
+## 2. Deploy
+
+Deploy as `hosted-deploy.md` says. Signed in, open `https://anisotropy.dev/early-access` and check the page; leave an address of your own and find it in Resend's contacts.
+
+## 3. Let the page through Access
+
+Zero Trust > Access > Applications > Add an application > Self-hosted.
+
+- Name: `Anisotropy early access (public)`.
+- Add four public hostnames, each with domain `anisotropy.dev` and one of these paths: `early-access`, `_next`, `assets/brand`, `favicon.ico`.
+- Policy: action **Bypass**, include **Everyone**.
+
+Leave the existing application as it is. Check in a private window: `https://anisotropy.dev/early-access` opens without a sign-in, and `https://anisotropy.dev/about` still shows Cloudflare's sign-in.
+
+## 4. Send visitors without a session to the page
+
+The domain `anisotropy.dev` > Rules > Redirect Rules > Create rule > custom filter expression:
+
+```
+(http.host eq "anisotropy.dev"
+ and not http.cookie contains "CF_Authorization"
+ and not starts_with(http.request.uri.path, "/early-access")
+ and not starts_with(http.request.uri.path, "/_next/")
+ and not starts_with(http.request.uri.path, "/assets/brand/")
+ and not starts_with(http.request.uri.path, "/api/")
+ and not starts_with(http.request.uri.path, "/cdn-cgi/")
+ and http.request.uri.path ne "/login"
+ and http.request.uri.path ne "/favicon.ico")
+```
+
+Then: URL redirect, type Static, URL `https://anisotropy.dev/early-access`, status 302, do not preserve the query string.
+
+## 5. Check
+
+In a private window:
+
+- `https://anisotropy.dev` and `https://anisotropy.dev/about` both land on the early-access page.
+- "Developer" shows Cloudflare's sign-in, and after it the workspace opens.
+- `https://anisotropy.dev/api/healthz` is still refused without a sign-in.
+
+Signed in, in an ordinary window: the site and the workspace work as before.
+
+## To undo
+
+Disable the redirect rule, then delete the bypass application. The site is then as it was.

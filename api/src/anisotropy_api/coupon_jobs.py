@@ -51,8 +51,9 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from .records import (EVERYONE, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs,
-                      naming_lock, qa_rows, queue_position, running_job_of, sweep_stale, update_job)
+from .processes import OWN_GROUP, run_tool, stop_tool
+from .records import (EVERYONE, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs, naming_lock,
+                      qa_rows, queue_position, running_job_of, sweep_stale, update_job)
 from .storage import ObjectStore, content_type, input_key, job_output_key, owner_key, store_file, store_folder, store_job, sync
 
 REPO = Path(__file__).resolve().parents[3]
@@ -84,6 +85,11 @@ DOCUMENT_SOURCE = "document_source"  # the report as LaTeX with its figures, kep
 DOCUMENT_TIMEOUT_S = 300.0  # Tectonic on one report takes half a minute on the hosted tier; past this it is stopped
 WING = "wing"  # the kind of a wing's finite element check, in its row's inputs (ADR-0119)
 WING_DESCRIPTION = "wing.json"  # the description as the check's tool reads it, in the job's folder
+REPAIR_PLIES = "repair_plies"  # the kind of a repair carried until its plies and its bond cannot hold the load (ADR-0141 amendment 1)
+REPAIR_DESCRIPTION = "repair.json"  # the repair as that run's tool reads it, in the job's folder
+# What the ply run is given as a job: less time than the queue's per-job limit (12 minutes, worker/solver-queue.ts), so a run that
+# needs more answers with what it found by then and is not stopped from outside; and the most elements a slice may have.
+REPAIR_PLIES_OPTIONS = ["--seconds", "540", "--most", "40000"]
 # The container's peak memory, one job per solver container: cgroup v2's file, else cgroup v1's (a Docker host still on v1)
 CGROUP_PEAKS = (Path("/sys/fs/cgroup/memory.peak"), Path("/sys/fs/cgroup/memory/memory.max_usage_in_bytes"))
 
@@ -210,6 +216,13 @@ def repair_bond_command() -> list[str] | None:
     return None if uv is None else [uv, "run", "--project", str(FEA), "python", "-m", "anisotropy_fea.repair_bond"]
 
 
+def repair_plies_command() -> list[str] | None:
+    """`uv run --project fea python -m anisotropy_fea.repair_plies`, a repair carried until its plies and its bond cannot hold the
+    load, as a job (ADR-0141 amendment 1); None when uv is not on PATH. Like the bond's run it needs neither Gmsh nor CalculiX."""
+    uv = shutil.which("uv")
+    return None if uv is None else [uv, "run", "--project", str(FEA), "python", "-m", "anisotropy_fea.repair_plies"]
+
+
 def repair_shape_command() -> list[str] | None:
     """`uv run --project fea --extra mesh python -m anisotropy_fea.repair_shape`, a repair's STEP file and the table of its solids
     (ADR-0131, ADR-0135); None when uv is not on PATH."""
@@ -220,6 +233,17 @@ def repair_shape_command() -> list[str] | None:
 def is_wing(job: "Job") -> bool:
     """Whether a job is a wing's finite element check (ADR-0119), as its row's inputs say."""
     return (job.inputs or {}).get("kind") == WING
+
+
+def is_repair_plies(job: "Job") -> bool:
+    """Whether a job is a repair's ply run (ADR-0141 amendment 1), as its row's inputs say."""
+    return (job.inputs or {}).get("kind") == REPAIR_PLIES
+
+
+def is_tool_job(job: "Job") -> bool:
+    """Whether a job is one tool run on a description it carries in its row, naming no coupon: a wing's check or a repair's ply
+    run. Such a job takes no gate and no coupon's folder, and its report is stored under the job's own key."""
+    return is_wing(job) or is_repair_plies(job)
 
 
 def typesetter() -> str | None:
@@ -256,7 +280,8 @@ def documents_of_row(outputs: dict, inputs: dict) -> str | None:
 def answer_of_outcome(outcome: dict | None) -> dict | None:
     """A done run's answer in a few values, as its tool wrote it into the outcome (ADR-0109): the basis, the criterion that governs,
     whether a ply fails at the applied loading, the factor, and the ply with its angle and face. Kept only in that shape, since the row
-    and the list of past analyses hold it as it is; None for anything else, a factor that is not finite included (no stress, no answer)."""
+    and the list of past analyses hold it as it is; None for anything else, a factor that is not finite included (no stress, no answer).
+    A plate solved with nonlinear geometry says so (`followed`, ADR-0142): its factor is no multiple of the load, and the list words it so."""
     answer = (outcome or {}).get("answer")
     if not isinstance(answer, dict) or (outcome or {}).get("status") != "done":
         return None
@@ -264,8 +289,9 @@ def answer_of_outcome(outcome: dict | None) -> dict | None:
         factor, face = float(answer["factor"]), answer.get("face")
         if not math.isfinite(factor) or answer["basis"] not in ("gauge", "whole") or not isinstance(answer["fails"], bool):
             return None
-        return {"basis": answer["basis"], "criterion": str(answer["criterion"]), "fails": answer["fails"], "factor": factor,
+        kept = {"basis": answer["basis"], "criterion": str(answer["criterion"]), "fails": answer["fails"], "factor": factor,
                 "ply": int(answer["ply"]), "angle": float(answer["angle"]), "face": None if face is None else str(face)}
+        return {**kept, "followed": True} if answer.get("followed") is True else kept
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -352,7 +378,7 @@ class CouponJobs:
 
     def __init__(self, command: list[str] | None, recorder: Recorder, root: Path | None = None, studio: list[str] | None = None,
                  store: ObjectStore | None = None, table: Engine | None = None, local_root: Path | None = None, per_day: int | None = None,
-                 role: str | None = None, owners_root: Path | None = None, wing: list[str] | None = None):
+                 role: str | None = None, owners_root: Path | None = None, wing: list[str] | None = None, plies: list[str] | None = None):
         """`store` is the object store a done job's files go to and `table` the database holding the jobs table (ADR-0050 amendment
         2); None keeps the files on the local disk and the status in this process, as before. `local_root` is where the tool keeps
         the coupons made with no sign-in, .local/fea/ by default, and `owners_root` where each signed-in person's folder of coupons
@@ -360,8 +386,9 @@ class CouponJobs:
         tier's per-user limit: one running job per
         person and at most that many a day (ADR-0056); None means no such limit. `role` is the job queue's (ADR-0056 amendment 3):
         "queue" files jobs for the queue, "solver" runs the queued job it is given; None runs every job here. `wing` is the wing
-        check's command line without its arguments (ADR-0119); None refuses a wing's check."""
-        self.command, self.recorder, self.root, self.studio, self.wing = command, recorder, root, studio, wing
+        check's command line without its arguments (ADR-0119); None refuses a wing's check. `plies` is the same for a repair's ply
+        run (ADR-0141 amendment 1)."""
+        self.command, self.recorder, self.root, self.studio, self.wing, self.plies = command, recorder, root, studio, wing, plies
         self.store, self.table, self.local_root = store, table, local_root or LOCAL_FEA
         self.owners_root = owners_root or (OWNERS_FEA if local_root is None else local_root.with_name(local_root.name + "-owners"))
         if per_day is not None and table is None:
@@ -378,6 +405,9 @@ class CouponJobs:
         self.lock = threading.Lock()
         self.reports: dict[uuid.UUID, str] = {}  # the reports asked for in this process and not written: "writing" or "failed" (ADR-0064 amendment 3)
         self.typesetting = threading.Lock()  # one report at a time: Tectonic takes a core of this container for its half minute
+        # told as a job ends (its id and its state) and after a sweep stopped some (no id): the plans whose run the job was settle it
+        # there (ADR-0144 amendment 2). None tells no one.
+        self.on_end: Callable[..., object] | None = None
 
     def get(self, job_id: uuid.UUID) -> Job | None:
         """A job of this process, or of an earlier one from the jobs table."""
@@ -393,6 +423,15 @@ class CouponJobs:
             with self.lock:
                 job.report = self.reports.get(job.id)
         return job
+
+    def _ended(self, job_id: uuid.UUID | None = None, state: str | None = None) -> None:
+        """Whoever listens is told a job ended (`on_end`). Housekeeping: what it raises is said on the console and goes no further."""
+        if self.on_end is None:
+            return
+        try:
+            self.on_end(job_id, state)
+        except Exception as exc:  # noqa: BLE001
+            print(f"coupon job {job_id}: its end was not passed on: {str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__}", flush=True)
 
     def busy(self) -> bool:
         """Whether this process runs a job now: what a solver answers when the pool is asked which of its solvers is free."""
@@ -410,14 +449,17 @@ class CouponJobs:
 
     def sweep(self, force: bool = False) -> int:
         """With the job queue, stop the jobs nothing will finish (`records.sweep_stale`), at most every SWEEP_EVERY_S unless `force`;
-        0 without the queue."""
+        0 without the queue. Whoever listens is told each time it looked (`on_end`, with no job named), whether or not it stopped one:
+        an end that was missed, or a job that never started, is found by the listener's own look."""
         if self.role is None or (not force and self.swept_at is not None and time.monotonic() - self.swept_at < SWEEP_EVERY_S):
             return 0
         self.swept_at = time.monotonic()
         try:
-            return sweep_stale(self.table, dt.datetime.now(dt.timezone.utc), silent_after=SILENT_AFTER, queued_after=QUEUED_AFTER)
+            stopped = sweep_stale(self.table, dt.datetime.now(dt.timezone.utc), silent_after=SILENT_AFTER, queued_after=QUEUED_AFTER)
         except SQLAlchemyError:
             return 0  # a sweep is housekeeping; the request it rides on goes on
+        self._ended()
+        return stopped
 
     def root_of(self, user_email: str | None) -> Path:
         """Where the coupons of whoever asked are kept (ADR-0106): a signed-in person's own folder, named by their key; with no email
@@ -467,17 +509,20 @@ class CouponJobs:
         return self.root
 
     def start(self, actor: str, inputs: dict, options: list[str], *, form: tuple[str, bytes] | None = None, coupon: str | None = None,
-              values: bytes | None = None, user_email: str | None = None, project_id: uuid.UUID | None = None) -> Job:
+              values: bytes | None = None, user_email: str | None = None, project_id: uuid.UUID | None = None,
+              job_id: uuid.UUID | None = None) -> Job:
         """Start a job from a filled-in form (its file name and bytes), the values (the JSON file's bytes) or a coupon's name; refused
         while another runs. `user_email` is the signed-in email, when Access is in front of the API, kept for the job's receipt;
         `project_id` the workspace project the job is run for, already known to be the requester's (ADR-0062 part 6). With the job
-        queue the job is filed, not run (`_enqueue`)."""
+        queue the job is filed, not run (`_enqueue`). `job_id` is the id the job is given when the caller has written it down before
+        the start (a plan's approval, ADR-0144 amendment 2); a new one otherwise."""
         if self.role == "solver":
             raise JobRefused("this container runs the queued jobs it is given; a job starts through the API's own container")
         if sum(x is not None for x in (form, coupon, values)) != 1:
             raise ValueError("a job starts from a form, the values or a coupon: one of the three")
         if self.role == "queue":
-            return self._enqueue(actor, inputs, options, form=form, coupon=coupon, values=values, user_email=user_email, project_id=project_id)
+            return self._enqueue(actor, inputs, options, form=form, coupon=coupon, values=values, user_email=user_email, project_id=project_id,
+                                 job_id=job_id)
         if self.command is None:
             raise JobRefused("uv is not on PATH; a coupon job runs fea/tools/run_coupon.py through `uv run --project fea`")
         if self.per_day is not None:
@@ -487,7 +532,7 @@ class CouponJobs:
             if busy is not None:
                 print(f"coupon job refused: {busy.id} is running; one runs at a time", flush=True)
                 raise JobBusy(busy.id)
-            job_id = uuid.uuid4()
+            job_id = job_id or uuid.uuid4()
             job = Job(job_id, actor, inputs, self._folder() / str(job_id), dt.datetime.now(dt.timezone.utc), user_email=user_email, project_id=project_id)
             job.folder.mkdir(parents=True)
             source = coupon
@@ -513,13 +558,13 @@ class CouponJobs:
         return job
 
     def _enqueue(self, actor: str, inputs: dict, options: list[str], *, form: tuple[str, bytes] | None, coupon: str | None, values: bytes | None,
-                 user_email: str | None, project_id: uuid.UUID | None) -> Job:
+                 user_email: str | None, project_id: uuid.UUID | None, job_id: uuid.UUID | None = None) -> Job:
         """The job queue's start (ADR-0056 amendment 3): the per-user limits, the input filed in the store, the row `queued` with the
         source and the options a solver needs. The Worker hands the job to the queue once the answer says so."""
         self.sweep()
         if self.per_day is not None:
             self._within_limits(actor, user_email)
-        job_id, now = uuid.uuid4(), dt.datetime.now(dt.timezone.utc)
+        job_id, now = job_id or uuid.uuid4(), dt.datetime.now(dt.timezone.utc)
         source = coupon
         if coupon is None:
             name, data = form if form is not None else (f"values-{job_id.hex[:8]}.json", values)
@@ -546,10 +591,31 @@ class CouponJobs:
         """Start a wing's finite element check (ADR-0119): `inputs` hold the kind, the wing's title and its description, which the
         engine has read already; `project_id` the wing project it is run for, already known to be the requester's (ADR-0122). Like a coupon job it is refused while another runs here, within the per-user limits, and with the
         queue it is filed for a solver: the description travels in the row, so nothing is filed in the store first."""
-        if self.role == "solver":
-            raise JobRefused("this container runs the queued jobs it is given; a job starts through the API's own container")
         if inputs.get("kind") != WING or not isinstance(inputs.get("description"), dict):
             raise ValueError("a wing's check starts from its kind and its description")
+        return self._start_tool(actor, inputs, user_email, project_id)
+
+    def start_repair_plies(self, actor: str, inputs: dict, user_email: str | None = None) -> Job:
+        """Start a repair's ply run (ADR-0141 amendment 1): `inputs` hold the kind, the repair's title, its description, which the
+        engine has read already, and `finer`, how many steps finer than its own mesh the run is made on. A job as a wing's check
+        is one: refused while another runs here, within the per-user limits, and filed for a solver with the queue."""
+        if inputs.get("kind") != REPAIR_PLIES or not isinstance(inputs.get("description"), dict) or inputs.get("finer") not in (0, 1, 2):
+            raise ValueError("a repair's ply run starts from its kind, its description and how much finer its mesh is")
+        return self._start_tool(actor, inputs, user_email, None)
+
+    def _tool_of(self, job_or_inputs) -> tuple[list[str] | None, str, str]:
+        """A tool job's command line without its arguments (None where it cannot run here), the module it runs and what to call
+        it in a message."""
+        inputs = job_or_inputs if isinstance(job_or_inputs, dict) else (job_or_inputs.inputs or {})
+        if inputs.get("kind") == REPAIR_PLIES:
+            return self.plies, "anisotropy_fea.repair_plies", "a repair's ply run"
+        return self.wing, "anisotropy_fea.wing_check", "a wing's check"
+
+    def _start_tool(self, actor: str, inputs: dict, user_email: str | None, project_id: uuid.UUID | None) -> Job:
+        """Start a job that is one tool run on the description in its inputs (`is_tool_job`)."""
+        if self.role == "solver":
+            raise JobRefused("this container runs the queued jobs it is given; a job starts through the API's own container")
+        command, module, what = self._tool_of(inputs)
         if self.role == "queue":
             self.sweep()
             if self.per_day is not None:
@@ -562,14 +628,14 @@ class CouponJobs:
                 raise JobRefused(f"the job could not be registered in the jobs table, so it was not queued: {str(exc).splitlines()[0]}") from exc
             return Job(job_id, actor, inputs, None, now, state="queued", user_email=user_email, project_id=project_id,
                        snapshot={"stage": None, "done": [], "stages": [], "outputs": {}, "coupon": None, "attempt": None, "log_tail": [], "message": "queued"})
-        if self.wing is None:
-            raise JobRefused("uv is not on PATH; a wing's check runs anisotropy_fea.wing_check through `uv run --project fea --extra mesh`")
+        if command is None:
+            raise JobRefused(f"uv is not on PATH; {what} runs {module} through `uv run --project fea`")
         if self.per_day is not None:
             self._within_limits(actor, user_email)
         with self.lock:
             busy = next((job for job in self.jobs.values() if job.state == "running"), None)
             if busy is not None:
-                print(f"wing check refused: {busy.id} is running; one runs at a time", flush=True)
+                print(f"{what} refused: {busy.id} is running; one runs at a time", flush=True)
                 raise JobBusy(busy.id)
             job_id = uuid.uuid4()
             job = Job(job_id, actor, inputs, self._folder() / str(job_id), dt.datetime.now(dt.timezone.utc), user_email=user_email, project_id=project_id)
@@ -584,15 +650,18 @@ class CouponJobs:
                     del self.jobs[job.id]
                 shutil.rmtree(job.folder, ignore_errors=True)
                 raise JobRefused(f"the job could not be registered in the jobs table, so it was not started: {str(exc).splitlines()[0]}") from exc
-        threading.Thread(target=self._run, args=(job, self._wing_args(job)), name=f"wing-check-{job.id}", daemon=True).start()
+        threading.Thread(target=self._run, args=(job, self._tool_args(job)), name=f"{inputs.get('kind')}-{job.id}", daemon=True).start()
         return job
 
-    def _wing_args(self, job: Job) -> list[str]:
-        """The wing check's command line for a job whose folder exists: its description written there first."""
-        description = job.folder / WING_DESCRIPTION
+    def _tool_args(self, job: Job) -> list[str]:
+        """A tool job's command line for a job whose folder exists: its description written there first."""
+        command, _, _ = self._tool_of(job)
+        plies = is_repair_plies(job)
+        description = job.folder / (REPAIR_DESCRIPTION if plies else WING_DESCRIPTION)
         description.write_text(json.dumps(job.inputs["description"]), encoding="utf-8")
-        return [*self.wing, str(description), "--out", str(job.folder / "model"), "--result", str(job.folder / "outcome.json"),
+        args = [*command, str(description), "--out", str(job.folder / "model"), "--result", str(job.folder / "outcome.json"),
                 "--progress", str(job.folder / PROGRESS)]
+        return [*args, *REPAIR_PLIES_OPTIONS, "--finer", str(int(job.inputs.get("finer") or 0))] if plies else args
 
     def _within_limits(self, actor: str, user_email: str | None) -> None:
         """The hosted tier's per-user limits (ADR-0056), from the jobs table: one running job per person, and at most `per_day` jobs
@@ -613,7 +682,7 @@ class CouponJobs:
 
     def _tool_name(self, job: Job) -> str:
         """The tool a job runs, as its console and a status name it."""
-        return (self.wing or ["anisotropy_fea.wing_check"])[-1] if is_wing(job) else Path((self.command or ["run_coupon.py"])[-1]).name
+        return self._tool_of(job)[1] if is_tool_job(job) else Path((self.command or ["run_coupon.py"])[-1]).name
 
     def _run(self, job: Job, args: list[str]) -> None:
         result = job.folder / "outcome.json"
@@ -645,7 +714,7 @@ class CouponJobs:
                                                                           f"to storage: {str(exc).splitlines()[0]}; its result is withheld", "outputs": {}}
                 else:
                     print(f"coupon job {job.id}: the stopped run's files could not be copied to storage: {str(exc).splitlines()[0]}", flush=True)
-        elif state == "done" and self.store is not None and is_wing(job):  # a wing's check names no coupon: its report under the job's own key
+        elif state == "done" and self.store is not None and is_tool_job(job):  # a wing's check or a repair's ply run names no coupon: its report under the job's own key
             try:
                 job.stored = self._store_wing(job, outcome)
             except Exception as exc:  # as above: no result the store does not hold
@@ -672,11 +741,12 @@ class CouponJobs:
             except (SQLAlchemyError, LookupError) as exc:
                 outcome = {**outcome, "message": f"{outcome.get('message')}; its row in the jobs table could not be updated: {str(exc).splitlines()[0]}"}
             else:
-                if state == "done" and not is_wing(job):
+                if state == "done" and not is_tool_job(job):  # a coupon run's checks; a wing's check or a repair's ply run writes none
                     self._record_qa(job, outcome, finished_at)
         with self.lock:
             job.outcome, job.run_id, job.finished_at = outcome, run_id, finished_at
             job.state = state
+        self._ended(job.id, state)
 
     def qa_file(self, job: Job, outcome: dict | None = None) -> dict | None:
         """The QA file a done run's tool wrote (ADR-0137): only from the job's own folder or the coupons' folder of the job's owner
@@ -918,8 +988,8 @@ class CouponJobs:
                 return job
             job.stop_reason = reason
             process = job.process
-        if process is not None and process.poll() is None:
-            process.kill()
+        if process is not None:
+            stop_tool(process)  # uv, the tool and the solver it started (ADR-0051 amendment 1)
         return job
 
     def _solve(self, job: Job, source: str, options: list[str]) -> None:
@@ -940,8 +1010,8 @@ class CouponJobs:
             try:
                 outcome, requeued = self._solve_steps(job, source, options)
             except Exception as exc:  # the store, the database or the disk failed around the tool: the job ends with the reason
-                if job.process is not None and job.process.poll() is None:
-                    job.process.kill()
+                if job.process is not None:
+                    stop_tool(job.process)
                 outcome, requeued = {"status": "stopped", "message": f"the solver could not run the job: {str(exc).splitlines()[0]}", "coupon": None,
                                      "attempt": None, "outputs": {}}, None
             if requeued is not None:
@@ -956,7 +1026,7 @@ class CouponJobs:
 
     def _solve_steps(self, job: Job, source: str, options: list[str]) -> tuple[dict, str | None]:
         """Run the tool with the gate; returns the outcome, and the reason when the job goes back to the queue instead."""
-        if is_wing(job):
+        if is_tool_job(job):
             return self._solve_wing(job), None
         argument = source
         started = time.monotonic()
@@ -980,7 +1050,7 @@ class CouponJobs:
         with job.log.open("wb") as log:
             # The tool starts outside the naming lock: its Python start-up and the setup check owe nothing to other solvers. It holds
             # before it names the coupon; the lock then covers one sync and the naming, up to the second hold (ADR-0056 amendment 6).
-            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email))
+            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email), **OWN_GROUP)
             with self.lock:
                 job.process = process
             first = self._first_hold(job, process)
@@ -1005,14 +1075,14 @@ class CouponJobs:
         return outcome, None
 
     def _solve_wing(self, job: Job) -> dict:
-        """A solver's wing check (ADR-0119): no coupons to bring level and no gate, since it names none; the tool run to its end, killable
-        by the per-job timeout like a coupon's."""
-        if self.wing is None:
-            return {"status": "stopped", "message": "uv is not on PATH; a wing's check runs anisotropy_fea.wing_check", "coupon": None, "attempt": None,
-                    "outputs": {}}
-        args, result = self._wing_args(job), job.folder / "outcome.json"
+        """A solver's wing check (ADR-0119) or a repair's ply run (ADR-0141 amendment 1): no coupons to bring level and no gate, since
+        it names none; the tool run to its end, killable by the per-job timeout like a coupon's."""
+        command, module, what = self._tool_of(job)
+        if command is None:
+            return {"status": "stopped", "message": f"uv is not on PATH; {what} runs {module}", "coupon": None, "attempt": None, "outputs": {}}
+        args, result = self._tool_args(job), job.folder / "outcome.json"
         with job.log.open("wb") as log:
-            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email))
+            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email), **OWN_GROUP)
             with self.lock:
                 job.process = process
             process.wait()
@@ -1137,8 +1207,7 @@ class CouponJobs:
         if self.studio is None:
             raise JobRefused("uv is not on PATH; the studio's questions run fea/tools/studio_tool.py through `uv run --project fea`")
         try:
-            return subprocess.run([*self.studio, *EVERY_TEST[every], *args], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=FEA,
-                                  env=self._tool_env(user_email), timeout=timeout_s, check=False)
+            return run_tool([*self.studio, *EVERY_TEST[every], *args], cwd=FEA, env=self._tool_env(user_email), timeout_s=timeout_s)
         except subprocess.TimeoutExpired:
             raise CheckTimedOut(f"the studio tool did not answer in {timeout_s:g} s") from None
         except OSError as exc:

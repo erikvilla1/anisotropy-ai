@@ -72,7 +72,8 @@
 .studio-model-menu button { text-align: left; padding: 7px 10px; border-radius: 6px; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
 .studio-model-menu button:hover { background: var(--bg); color: var(--accent); }
 .studio-model-menu > span { padding: 2px 10px 4px; font-size: 12px; line-height: 1.5; }
-.studio-model-note { position: absolute; top: calc(100% + 4px); right: 0; z-index: 4; width: max-content; max-width: 320px; margin: 0; padding: 4px 8px; border-radius: 6px; background: var(--raised); font-size: 12px; text-align: right; }
+.studio-model-note { position: absolute; top: calc(100% + 4px); right: 0; z-index: 4; width: max-content; max-width: 320px; margin: 0; padding: 4px 8px; border-radius: 6px; background: var(--raised); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.studio-model-opening { display: block; margin-top: 4px; }
 .studio-scene-loading, .studio-webgl-missing { min-height: 200px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 8px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
 .studio-webgl-missing strong { color: var(--text); }
 .studio-label { font-size: 11px; color: var(--text); background: rgba(12, 14, 13, 0.85); border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; white-space: nowrap; pointer-events: none; }
@@ -301,6 +302,52 @@ details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .proposal-unread .proposal-quote { padding-left: 0; }
 .proposal-dropped summary { font-size: 12px; color: var(--muted); cursor: pointer; }
 .proposal-dropped ul { margin: 4px 0 0; padding-left: 16px; font-size: 12px; color: #d9c2b9; display: grid; gap: 2px; }
+/* a plan made from the engineer's sentence (ADR-0144): its steps under their roles, ticked off as the run goes */
+.plan-card { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid #34507e; border-radius: 12px; background: #131b28; min-width: 0; }
+.plan-card[data-state="approved"], .plan-card[data-state="edited"], .plan-card[data-state="stale"] { border-color: #2a2d33; background: #15171a; }
+.plan-card h4 { margin: 0 !important; }
+.plan-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
+.plan-aside { font-size: 11.5px; color: #9cc2ff; }
+.plan-card[data-state="approved"] .plan-aside, .plan-card[data-state="edited"] .plan-aside { color: var(--muted); }
+.plan-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.plan-steps li { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); gap: 8px; align-items: start; font-size: 13px; line-height: 1.45; color: #d9d9d9; }
+.plan-steps li[data-state="skipped"] .plan-line { color: var(--muted); }
+.plan-mark { display: inline-flex; margin-top: 2px; color: #5b616b; }
+.plan-mark-done { color: #86efac; }
+.plan-mark-running { color: #9cc2ff; }
+.plan-mark-failed { color: #f6bba9; }
+.plan-spin { animation: plan-spin 1s linear infinite; }
+@keyframes plan-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .plan-spin { animation: none; } }
+.plan-role { flex: none; padding: 0 6px; border: 1px solid; border-radius: 6px; font-size: 11px; line-height: 19px; white-space: nowrap; }
+.plan-role-geometry { color: #5eead4; border-color: #2c5f59; }
+.plan-role-setup { color: #93c5fd; border-color: #2d4a6e; }
+.plan-role-solver { color: #c4b5fd; border-color: #4a3f75; }
+.plan-role-qa { color: #86efac; border-color: #2f5c3f; }
+.plan-role-report { color: #d1d5db; border-color: #4b5058; }
+.plan-line { min-width: 0; overflow-wrap: anywhere; }
+.plan-note { display: block; font-size: 12px; color: var(--muted); }
+.plan-qa { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; color: #d1d1d1; }
+.plan-qa li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; align-items: start; }
+.plan-qa li svg { margin-top: 3px; }
+.plan-qa-pass svg { color: #86efac; }
+.plan-qa-warning { padding: 6px 8px; border: 1px solid #5c4a1f; border-radius: 8px; background: #1c170c; }
+.plan-qa-warning svg { color: #fbbf24; }
+.plan-qa-stop { padding: 6px 8px; border: 1px solid #5a3e35; border-radius: 8px; background: #1f1411; }
+.plan-qa-stop svg { color: #f6bba9; }
+.plan-answer-heading { margin: 0 !important; font-size: 14px !important; color: var(--text) !important; }
+/* a wing's and a repair's plan (ADR-0144, step 5): the wait while the approval carries the runs, a refusal's reasons, what each run gave */
+.plan-waiting { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 8px 10px; border: 1px solid #34507e; border-radius: 8px; background: #0f1622; font-size: 12.5px; line-height: 1.5; color: #d1d1d1; }
+.plan-waiting svg { margin-top: 3px; color: #9cc2ff; }
+.plan-waiting-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan-reasons { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; line-height: 1.5; color: #d9d9d9; }
+.plan-run { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid #2a2d33; min-width: 0; }
+.plan-card h4 { color: var(--text); } /* as on the coupon's card, also inside a panel whose headings are muted */
+.plan-run h4 { font-size: 13.5px !important; }
+.plan-run p { margin: 0 !important; }
+.plan-run .chat-details p + p { margin-top: 6px !important; }
+.plan-run-check { padding: 6px 8px; border: 1px solid #2f5c3f; border-radius: 8px; background: #0f1a13; }
+.plan-run-check-no { border-color: #5c4a1f; background: #1c170c; }
 .chat-issues { list-style: none; padding: 0; margin: 6px 0 10px; display: grid; gap: 6px; }
 .chat-issues li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 12.5px; padding: 8px 10px; border-radius: 6px; background: #241a17; border: 1px solid #5a3e35; color: #f0d6cc; }
 .chat-issues li svg { color: #e66767; transform: translateY(2px); }
@@ -447,3 +494,17 @@ details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .studio-abaqus-key { border: 1px solid var(--accent); border-radius: 8px; padding: 12px 14px; margin: 10px 0; }
 .studio-abaqus-key p { font-size: 12px; margin: 0 0 8px; }
 .studio-abaqus-command { margin: 6px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Nonlinear geometry (ADR-0142): the load against the largest displacement, the followed curve in ink and the linear answer dashed. */
+.studio-followed-figure { margin: 10px 0 4px; max-width: 460px; }
+.studio-followed-figure svg { display: block; width: 100%; height: auto; overflow: visible; }
+.studio-followed-grid { stroke: var(--line); stroke-width: 1; }
+.studio-followed-tick, .studio-followed-axis { fill: var(--muted); font-size: 10.5px; font-family: var(--font); }
+.studio-followed-line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.studio-followed-linear { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.studio-followed-dot { fill: var(--text); stroke: var(--panel); stroke-width: 2; }
+.studio-followed-hit { fill: transparent; cursor: default; }
+.studio-followed-hit:hover { fill: rgba(255, 255, 255, 0.08); }
+.studio-followed-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 12px; color: var(--text); }
+.studio-followed-key { display: inline-block; width: 18px; border-top: 2px solid var(--text); vertical-align: middle; margin-right: 4px; }
+.studio-followed-key-linear { border-top: 2px dashed var(--muted); }
+.studio-followed tr[data-reached="true"] td:last-child { color: #f6bba9; }
