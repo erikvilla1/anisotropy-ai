@@ -4,6 +4,7 @@ tested on summaries written here and a stand-in preview; the route tests ask the
 need the fea environment."""
 
 import json
+import math
 import shutil
 from decimal import Decimal
 
@@ -289,7 +290,19 @@ def test_the_stand_in_answers_are_the_apis_own(solving):
     assert [held[name]["content"] for name in ("forced", "travel", "plate", "example")] == [FORCED, COUPON, HELD_PLATE, EXAMPLE]
     for name in ("forced", "travel", "plate", "example"):
         body = solving.post("/v1/workspace/suggestion", json={"content": held[name]["content"]}).json()
-        assert {**body, "seconds": None} == {**held[name]["answer"], "seconds": None}, name
+        answer, kept = {**body, "seconds": None}, {**held[name]["answer"], "seconds": None}
+        assert same(answer, kept), (name, answer, kept)
+
+
+def same(a, b) -> bool:
+    """Equal but for the last digits of a float: another machine's BLAS sums in another order (seen on CI, 1e-14 apart)."""
+    if isinstance(a, float) or isinstance(b, float):
+        return isinstance(a, int | float) and isinstance(b, int | float) and math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12)
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b, strict=True))
+    return a == b
 
 
 def test_without_the_solver_no_change_is_suggested_and_no_folder_is_named(tmp_path, monkeypatch, capsys):
