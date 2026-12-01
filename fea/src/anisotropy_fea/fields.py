@@ -20,9 +20,10 @@ It also names, per criterion, the first ply to fail in the gauge section alone (
 The gauge section is read where the mesh does not set the value (ADR-0108, `gauge_reading`): the deck's `Gauge` elements whose centroid
 is at least a quarter of the coupon's width from each tab line, since the corner where a tab line meets a free edge has a stress that
 grows without limit as the mesh is refined. The stand-off and the elements read are written with the fields, so no reader derives them.
-A plate has no grips and no gauge section, and its answer is read away from its held corners (ADR-0108 amendment 2, `held_corners`): a
-point on its edge where a run of nodes held in the plane ends and the edge goes on free has the same unbounded stress, so the elements
-within a quarter of the plate's smaller side of such a point are set apart, and a failure there that comes earlier is reported apart.
+A plate has no grips and no gauge section. One pulled in its plane, square to a clamped edge that ends at a free one, is read away from
+that corner (ADR-0108 amendments 2 and 4, `held_corners`): the point where the held run ends has the same unbounded stress, so the
+elements within a quarter of the plate's smaller side of it are set apart, and a failure there that comes earlier is reported apart.
+A plate that bends, or is loaded in its plane any other way, is read over the whole model.
 Every number comes from the solve; a non-finite one is refused.
 """
 
@@ -45,6 +46,7 @@ from .recovery import (FACES, FailureField, PlyField, deck_f12_star, element_ply
                        strength_ratios)
 from .report import edge_widths, fpf_place, gauge_element, gripped_groups
 from .results import ShellSolution, Solution
+from .shell import needs_shell
 from .test_quantities import MethodInputs, method_summary
 from .units import UNIT_LABEL, from_si
 from .working import working_of
@@ -265,18 +267,70 @@ def held_runs(deck: Deck, mesh: Any) -> tuple[dict[str, dict[int, set[int]]], li
     return runs, ends
 
 
+def pulled_square(deck: Deck, mesh: Any, runs: dict[str, dict[int, set[int]]], ends: list[tuple[int, str]]) -> bool:
+    """Whether a plate is loaded the way the corner rule is shown for (ADR-0108 amendment 4), read from its loads and supports alone:
+
+    - it stays in its plane: no pressure, no force, moment or set value out of the plane, and a symmetric layup (`shell.needs_shell`);
+    - every force and every set motion in the plane acts along one axis, x or y: the pull;
+    - every held run that ends lies on an edge square to the pull, so nothing pushes along a clamped edge;
+    - the pull passes through the middle of those runs: its moment about it is nothing.
+
+    Such a plate is stretched evenly across its clamped edge, and the corner where that edge ends disturbs an even field. A plate that
+    bends, is pushed along its clamped edge or is pulled off its middle has its largest stress at the clamped edge or at that corner
+    itself, and setting the corner apart would read less than the plate carries."""
+    if needs_shell(deck):
+        return False
+    pulls: dict[int, list[tuple[int, float]]] = {1: [], 2: []}  # per axis: (node, force) and (node, set motion) apart, below
+    moves: dict[int, list[tuple[int, float]]] = {1: [], 2: []}
+    for step in deck.steps:
+        if step.dloads:
+            return False
+        for load in step.cloads:
+            if load.value == 0.0:
+                continue
+            if load.dof not in (1, 2):
+                return False
+            pulls[load.dof] += [(mesh.node(key), load.value) for key in resolve_nodes(deck, load.target, load.line)]
+    for boundary in all_boundaries(deck):
+        if boundary.value == 0.0:
+            continue
+        if boundary.dof_first != boundary.dof_last or boundary.dof_first not in (1, 2):
+            return False
+        moves[boundary.dof_first] += [(mesh.node(key), boundary.value) for key in resolve_nodes(deck, boundary.target, boundary.line)]
+    axes = [axis for axis in (1, 2) if pulls[axis] or moves[axis]]
+    if len(axes) != 1:
+        return False
+    pull = axes[0]
+    square = ("Edge-Bottom", "Edge-Top") if pull == 2 else ("Edge-Left", "Edge-Right")
+    if not ends or any(edge not in square for _, edge in ends):
+        return False
+    across = mesh.xy[:, 2 - pull]  # the coordinate along the clamped edge: x for a pull along y
+    carrying = [node for edge in square for node, dofs in runs[edge].items() if pull in dofs]
+    if not carrying:
+        return False
+    middle = 0.5 * (float(across[carrying].min()) + float(across[carrying].max()))
+    extent = float(np.ptp(mesh.xy[:, 0])) + float(np.ptp(mesh.xy[:, 1]))
+    for weighted in (pulls[pull], moves[pull]):
+        moment = sum(value * (float(across[node]) - middle) for node, value in weighted)
+        if abs(moment) > 1e-6 * extent * sum(abs(value) for _, value in weighted):
+            return False
+    return True
+
+
 def held_corners(deck: Deck, solution: Solution) -> dict[str, Any] | None:
-    """Where a plate's answer is read (ADR-0108 amendment 2), in SI: away from every held corner, a point on its edge where a held run
-    ends (`held_runs`: a clamped edge meeting a free one, the ends of a held stretch of an edge). There the model's stress has no
-    finite value, as at a coupon's tab line (ADR-0108), so the elements within `stand_off` of such a point, a quarter of the plate's
-    smaller side, and the elements with that node as a corner are set apart (`near`); `elements` holds the rest. None for a deck that
-    is no plate (it has a gauge section, or not the four edges), for one with no such point, or when nothing would be left to read."""
+    """Where a plate's answer is read (ADR-0108 amendments 2 and 4), in SI: away from every held corner, a point on its edge where a
+    held run ends (`held_runs`: a clamped edge meeting a free one, the ends of a held stretch of an edge), when the plate is pulled in
+    its plane, square to that edge and through its middle (`pulled_square`). There the model's stress has no finite value, as at a
+    coupon's tab line (ADR-0108), and the plate's own largest stress is elsewhere, so the elements within `stand_off` of such a point,
+    a quarter of the plate's smaller side, and the elements with that node as a corner are set apart (`near`); `elements` holds the
+    rest. None, and the plate is read over the whole model, for a deck that is no plate (it has a gauge section, or not the four
+    edges), for one with no such point, for one loaded any other way, or when nothing would be left to read."""
     if deck.elsets.get("Gauge") or not all(name in deck.nsets for name in PLATE_EDGES):
         return None
     mesh = solution.mesh
-    _, found = held_runs(deck, mesh)
+    runs, found = held_runs(deck, mesh)
     ends = {node for node, _ in found}
-    if not ends:
+    if not ends or not pulled_square(deck, mesh, runs, found):
         return None
     outline = sorted({mesh.node(key) for name in PLATE_EDGES for key in deck.nsets[name]})
     width = float(mesh.xy[outline, 0].max() - mesh.xy[outline, 0].min())
@@ -408,8 +462,8 @@ BASIS_TABLES = {"gauge": "fpf_gauge", "away": "fpf_away", "whole": "fpf"}  # the
 def verdict_of(whole: dict[str, dict[str, Any]], gauge: dict[str, dict[str, Any]], away: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     """The answer's basis and its earliest criterion (ADR-0085): the gauge section, read past the stand-off from each tab line (ADR-0108),
     when the coupon has one (the number a test coupon that breaks in its gauge is compared with); a plate away from its held corners
-    (`held_corners`, ADR-0108 amendment 2) when it has one; the whole model otherwise (a plate held nowhere in its plane, a bending
-    coupon). A failure elsewhere that comes earlier, at the clamped edge of a grip, within the stand-off of a tab line (`near_tab`) or of
+    (`held_corners`, ADR-0108 amendments 2 and 4) when the rule holds for it; the whole model otherwise (a plate that bends, one with
+    no clamped edge ending at a free one, a bending coupon). A failure elsewhere that comes earlier, at the clamped edge of a grip, within the stand-off of a tab line (`near_tab`) or of
     a held corner (`near_corner`), is reported apart as `outside_earlier`. None without a criterion."""
     table, basis = (gauge, "gauge") if gauge else (away, "away") if away else (whole, "whole")
     if not table:
@@ -493,10 +547,12 @@ def isotropic_only(deck: Deck) -> bool:
 
 
 def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, ...] | None = None, quality: QualityField | None = None,
-               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None) -> dict[str, Any]:
+               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None, corner_rule: bool = True) -> dict[str, Any]:
     """The solved deck as the viewer reads it. `criteria` names the first-ply-failure criteria to report (default: every one the deck
     allows); `coupon` is the identity the preview carries, passed through; `method`, from `test_quantities.method_inputs(spec)`, adds the
-    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement."""
+    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement.
+    `corner_rule` off keeps a plate on the whole-model reading whatever its corners: a plate solved with nonlinear geometry is read so
+    (ADR-0108 amendment 4)."""
     mesh = solution.mesh
     shell = isinstance(solution, ShellSolution)
     n, ne = mesh.node_count, mesh.element_count
@@ -622,8 +678,9 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     summary["gauge_reading"] = None if reading is None else {
         "stand_off": float(length(reading["stand_off"])), "fraction": reading["fraction"], "of": reading["of"],
         "tab_lines": [float(length(v)) for v in reading["tab_lines"]], "elements": len(reading["elements"]), "left_out": len(reading["near"])}
-    # a plate's answer, read away from its held corners (ADR-0108 amendment 2): the same stand-off from every point where a held run ends
-    corners_read = held_corners(deck, solution) if reading is None else None
+    # a plate's answer, read away from its held corners (ADR-0108 amendments 2 and 4): the same stand-off from every point where a held
+    # run ends, for a plate pulled in its plane and solved linear
+    corners_read = held_corners(deck, solution) if reading is None and corner_rule else None
     near_corner = set(corners_read["near"]) if corners_read else set()
     summary["held_corners"] = None if corners_read is None else {
         "stand_off": float(length(corners_read["stand_off"])), "fraction": corners_read["fraction"], "of": corners_read["of"],
@@ -765,7 +822,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
                  "node_sets": {name: [mesh.node(key) for key in keys] for name, keys in deck.nsets.items()},
                  "element_sets": {name: [mesh.element(key) for key in keys] for name, keys in deck.elsets.items()},
                  "gauge_elements": list(reading["elements"]) if reading else None,  # where the gauge section is read (ADR-0108)
-                 # where a plate is read, away from its held corners (ADR-0108 amendment 2); None for a model with a gauge section or no held corner
+                 # where a plate is read, away from its held corners (ADR-0108 amendments 2 and 4); None for a model the rule does not hold for
                  "away_elements": list(corners_read["elements"]) if corners_read else None,
                  "held_elements": np.flatnonzero(held).tolist(),  # clamped inside a grip: drawn as the grip, not by value (ADR-0063 amendment 4)
                  "node_count": n, "element_count": ne, "plies": int(plies), "angles": angles.tolist(), "faces": list(FACES) if shell else None,

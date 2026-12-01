@@ -371,50 +371,69 @@ def test_a_ply_that_reaches_its_limit_on_the_way_is_placed_between_two_levels(tm
     assert "fails before the applied loading is reached" in words and "No ply damage is modelled" in words
 
 
-TWO_ENDS = [{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top")]  # the sides free: four held corners
+TWO_ENDS = [{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top")]  # the sides free: four clamped corners
+# a strip clamped at one end and pulled square to it at the other: the plate the corner rule is for when it is solved linear
+PULLED = {"length": 100, "width": 25, "element_size": 4.2, "supports": [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}]}
 
 
-@needs_ccx
-@pytest.mark.parametrize("pressure", [0.03, 1.5])
-def test_a_followed_plate_with_held_corners_is_read_where_its_linear_answer_is_at_every_level(tmp_path, pressure):
-    """ADR-0108 amendment 3: a plate with a held corner is answered away from it (amendment 2) with its shape followed too. The answer,
-    the failure index of every load level and the share of the load at which a ply reaches its limit are read over the elements the
-    linear answer of the same plate is read over; the corner's own, higher, is reported apart and never as a multiple of the load."""
-    followed = follow_plate(spec_of(tmp_path, supports=TWO_ENDS, loads=[{"region": "Face", "pressure": pressure}], **COARSE, **{FOLLOWED_KEY: True}),
-                            tmp_path / "run")
-    data = followed_fields(followed)
-    summary, frame = data["summary"], followed.frame
-    linear = field_data(frame.deck, solve_deck(frame.deck), frame.units, coupon=data["coupon"])
-    assert summary["verdict"]["basis"] == linear["summary"]["verdict"]["basis"] == "away"
-    assert data["mesh"]["away_elements"] == linear["mesh"]["away_elements"] and summary["held_corners"] == linear["summary"]["held_corners"]
-    assert summary["held_corners"]["corners"] == [[0.0, 0.0], [200.0, 0.0], [0.0, 200.0], [200.0, 200.0]]
-    assert (summary["held_corners"]["elements"], summary["held_corners"]["left_out"]) == (52, 12)
+def read_whole(data):
+    """A followed plate's reading (ADR-0108 amendment 4): the whole model for the answer and for every level, nothing set apart and no
+    entry left with the linear rule's load at failure, whatever basis the linear answer of the same plate has."""
+    summary = data["summary"]
+    assert summary["verdict"]["basis"] == "whole" and summary["verdict"]["outside_earlier"] is None
+    assert summary["held_corners"] is None and summary["fpf_away"] == {} and summary["earliest_away"] is None and data["mesh"]["away_elements"] is None
+    assert summary["verdict"]["earliest"] == summary["earliest"] and summary["verdict"]["factor"] == summary["fpf"][summary["earliest"]]["factor"]
     told = summary["followed"]["index"]
-    assert set(told) == set(summary["fpf_away"]) == set(summary["fpf"]) and summary["fpf_gauge"] == {}
-    for criterion, entry in summary["fpf_away"].items():
-        whole = summary["fpf"][criterion]
-        assert entry["element"] in data["mesh"]["away_elements"] and not entry["near_corner"] and whole["near_corner"]
-        assert told[criterion][-1] == pytest.approx(entry["index"], rel=1e-12)  # the last level is the answer's own, not the corner's
-        assert told[criterion][-1] < whole["index"] and np.all(np.diff(told[criterion]) > 0)
+    assert set(told) == set(summary["fpf"])
+    for criterion, entry in summary["fpf"].items():
+        assert told[criterion][-1] == pytest.approx(entry["index"], rel=1e-12) and np.all(np.diff(told[criterion]) > 0)  # the last level is the answer
+        assert not entry["near_corner"]
         at = entry["at_failure"]
         if entry["index"] < 1.0:  # no ply reaches its limit: no load at failure, and never the linear rule's R times the loads
-            assert at is None and whole["at_failure"] is None
+            assert at is None
         else:
             low, high = at["between"]
             assert low < at["fraction"] < high and told[criterion][LEVELS.index(high)] >= 1.0 > told[criterion][LEVELS.index(high) - 1]
             assert at["applied"] == pytest.approx(at["fraction"] * summary["applied"]["value"]) and at["every_load"] is True
-            assert whole["at_failure"]["fraction"] < at["fraction"]  # the corner reaches its limit earlier, and is not the answer
-    assert (summary["fpf_away"][summary["verdict"]["earliest"]]["index"] >= 1.0) is (pressure > 1.0)
-    outside = summary["verdict"]["outside_earlier"]
-    assert outside["near_corner"] is True and outside["factor"] < summary["verdict"]["factor"]
-    assert run_answer(summary)["basis"] == "away" and run_answer(summary)["followed"] is True
-    assert summary["ply_extremes"]["basis"] == summary["working"]["basis"] == "away"
-    told_words = explanation(summary, data["coupon"], frame.units, data["labels"])
-    words = " ".join(told_words["sentences"])
-    assert "in the plate away from its held corners" in words and "The plate is read at least 50 mm from each held corner" in words
-    assert f"failure index is higher, {told_words['facts']['outside_index']:.4g} at the applied loading" in words
-    assert told_words["facts"]["outside_index"] == pytest.approx(summary["fpf"][outside["criterion"]]["index"], rel=1e-3)
+    assert run_answer(summary)["basis"] == "whole" and run_answer(summary)["followed"] is True
+    assert summary["ply_extremes"]["basis"] == summary["working"]["basis"] == "whole"
+    words = " ".join(explanation(summary, data["coupon"], data["units"], data["labels"])["sentences"])
+    assert "in the whole model" in words and "held corner" not in words and "reported apart" not in words
     assert "times every applied load" not in words and "times the applied" not in words
+    return summary
+
+
+@needs_ccx
+@pytest.mark.parametrize("force", [10000, 20000])
+def test_a_followed_plate_pulled_in_its_plane_keeps_the_whole_model_reading_though_its_linear_answer_is_read_away_from_the_corners(tmp_path, force):
+    """ADR-0108 amendment 4, which takes back amendment 3: the corner rule is for a plate solved linear. The strip the rule was made
+    for, solved with nonlinear geometry, is read over the whole model at every load level, as ADR-0142 built it, and a ply that
+    reaches its limit on the way is placed on those levels. The linear solve of the same plate is read away from its two corners."""
+    followed = follow_plate(spec_of(tmp_path, **PULLED, loads=[{"region": "Edge-Top", "dof": 2, "total": force}], **{FOLLOWED_KEY: True}), tmp_path / "run")
+    data = followed_fields(followed)
+    frame = followed.frame
+    linear = field_data(frame.deck, solve_deck(frame.deck), frame.units, coupon=data["coupon"])
+    assert linear["summary"]["verdict"]["basis"] == "away" and linear["summary"]["held_corners"]["corners"] == [[0.0, 0.0], [25.0, 0.0]]
+    summary = read_whole(data)
+    first = summary["fpf"]["tsai_hill"]
+    assert (first["index"] >= 1.0) is (force > 15000) and first["xy"] == pytest.approx([2.083333, 2.083333], rel=1e-6)  # the element at a clamped corner
+    assert first["index"] == pytest.approx({10000: 0.6128, 20000: 1.2204}[force], abs=5e-5)
+    if force > 15000:
+        assert first["at_failure"]["fraction"] == pytest.approx(0.8182, abs=5e-5) and first["at_failure"]["between"] == [0.8, 0.9]
+
+
+@needs_ccx
+def test_a_followed_plate_that_bends_is_read_over_the_whole_model_at_every_level(tmp_path):
+    """ADR-0108 amendment 4: a plate clamped along two opposite edges under pressure bends, so it keeps the whole-model reading, with its
+    shape followed as without (ADR-0142). Every level's failure index is the whole model's, the last is the answer's own, and nothing
+    is reported apart or called a value that grows with the mesh."""
+    followed = follow_plate(spec_of(tmp_path, supports=TWO_ENDS, **COARSE, **{FOLLOWED_KEY: True}), tmp_path / "run")
+    data = followed_fields(followed)
+    frame = followed.frame
+    linear = field_data(frame.deck, solve_deck(frame.deck), frame.units, coupon=data["coupon"])["summary"]
+    assert linear["verdict"]["basis"] == "whole" and linear["held_corners"] is None
+    summary = read_whole(data)
+    assert summary["fpf"]["tsai_hill"]["index"] == pytest.approx(0.1674, abs=5e-5)  # 8 elements a side: the element on the clamped edge
 
 
 @needs_ccx

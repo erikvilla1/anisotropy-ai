@@ -13,8 +13,9 @@ Lagrangian strain at every integration point. From those strains, and nothing el
 The result is written as the fields file the page reads for any solve (`fields.field_data`), with what only a followed solve has under
 `summary["followed"]`: the load against the largest displacement, level by level, beside the straight line our linear kernel gives; the
 failure index at each level; and, for a criterion a ply reaches before the full load, the share of the load at which it is reached.
-The failure index of a level is read where the answer is read: a plate with a held corner away from it, over the elements the linear
-answer of the same plate is read over (`fields.held_corners`, ADR-0108 amendments 2 and 3), any other plate over the whole model.
+A followed plate is read over the whole model, at every level and for its answer, whatever its corners: the rule that reads a linear
+plate away from its held corners (`fields.held_corners`) is for a plate pulled in its plane and is not applied here (ADR-0108
+amendment 4, which takes back amendment 3).
 
 A followed answer does not scale. The factor R of a ply is still one over its failure index at the loads applied, but R times the loads
 is no longer where the ply fails, so no loading at first-ply failure is written unless the solve itself passed it.
@@ -36,7 +37,7 @@ from .abaqus_reader import parse_deck, to_si as deck_to_si, validate_deck
 from .calculix import CalculixError, run_calculix
 from .explain import explanation
 from .femodel import FEModel, build_model
-from .fields import applied_loading, field_data, gauge_failures
+from .fields import applied_loading, field_data
 from .kernel import solve_deck
 from .large_displacement import eight_node_twin
 from .mesh import KernelError, Mesh, layer_shear_stiffness, mesh_from_deck
@@ -419,9 +420,9 @@ def crossing(fractions: list[float], index: list[float]) -> tuple[float, float, 
 def followed_fields(followed: Followed) -> dict[str, Any]:
     """The followed plate as the page reads a solve (`fields.field_data` on the last level), the summary's loading at first-ply failure
     set right for an answer that does not scale, and `summary["followed"]`: the levels, the load against the largest displacement beside
-    the linear answer of our kernel on the same model, and the failure index at each level. That index is read where the answer is
-    read (`summary["verdict"]["basis"]`): a plate with a held corner away from it, over the elements `field_data` read at the whole load
-    (`mesh.away_elements`, ADR-0108 amendments 2 and 3), so its last value is the answer's own; any other plate over the whole model."""
+    the linear answer of our kernel on the same model, and the failure index at each level. The plate is read over the whole model:
+    the corner rule of a linear plate is switched off (`corner_rule=False`, ADR-0108 amendment 4), so `fpf_away` is empty, the basis
+    is never "away" and the last level's index is the answer's own."""
     frame, spec, units = followed.frame, followed.frame.spec, followed.frame.units
     last = shell_solution(frame, followed.levels[-1])
     f12 = deck_f12_star(frame.deck)
@@ -436,7 +437,7 @@ def followed_fields(followed: Followed) -> dict[str, Any]:
     coupon = {"designation": spec.coupon.designation if spec.coupon else None, "title": spec.title, "kind": spec.kind, "test": TEST_CODES[spec.kind][1],
               "layup": layup_text(spec)}
     data = field_data(frame.deck, last, units, criteria=tuple(criteria), quality=element_quality(frame.model.mesh.xy, frame.model.mesh.corners),
-                      coupon=coupon)
+                      coupon=coupon, corner_rule=False)
     summary = data["summary"]
     lab = UNIT_LABEL[units]
     fractions = [level.fraction for level in followed.levels]
@@ -456,24 +457,15 @@ def followed_fields(followed: Followed) -> dict[str, Any]:
         return float(from_si(rows[:, dof - 1].sum(), "force", units))
 
     reactions = [carried(solution) for solution in solutions]
-    # a plate with a held corner is answered away from it (ADR-0108 amendment 2), followed as linear (amendment 3): each level's failure
-    # index is read over the elements the answer is read over, and the whole plate's, the corner's own, only places `fpf`'s crossing
-    away = data["mesh"].get("away_elements")
-    index: dict[str, list[float]] = {}
-    whole: dict[str, list[float]] = {}
+    index: dict[str, list[float]] = {}  # the whole model's failure index at each level: a followed plate is read whole (ADR-0108 amendment 4)
     for criterion in criteria:
-        index[criterion], whole[criterion] = [], []
+        index[criterion] = []
         for solution in solutions:
-            found = strength_ratios(solution, criterion, f12)
-            whole[criterion].append(0.0 if math.isinf(found.factor) else 1.0 / found.factor)
-            if away:
-                read = gauge_failures(frame.deck, solution, {criterion: found}, True, {"elements": away}).get(criterion)
-                index[criterion].append(0.0 if read is None else 1.0 / read.factor)
-            else:
-                index[criterion].append(whole[criterion][-1])
-    for table, levels in ((summary["fpf"], whole), (summary["fpf_away"], index), (summary["fpf_gauge"], None)):
+            ratio = strength_ratios(solution, criterion, f12).factor
+            index[criterion].append(0.0 if math.isinf(ratio) else 1.0 / ratio)
+    for table in (summary["fpf"], summary["fpf_gauge"], summary["fpf_away"]):  # `fpf_away` is empty here; kept so no entry can hold a linear load
         for criterion, entry in table.items():
-            found = crossing(fractions, levels[criterion]) if levels is not None else None
+            found = crossing(fractions, index[criterion]) if table is summary["fpf"] else None
             entry["at_failure"] = None
             if found is not None:  # reached on the way: the share of the load, and what was applied and carried there
                 share, low, high = found

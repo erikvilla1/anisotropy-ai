@@ -257,8 +257,10 @@ def test_a_plate_clamped_at_one_end_is_read_away_from_the_two_corners_where_the_
 
 
 def test_two_held_edges_that_meet_hold_their_corner_together_and_a_plate_held_all_round_is_read_whole(tmp_path):
-    corners, _ = solved_plate(tmp_path, supports=[{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Edge-Left", "dofs": [1, 2, 3, 4, 5, 6]}])
-    assert sorted(map(tuple, corners["points"])) == [(0.0, 0.25), (0.025, 0.0)]  # the left edge's top end and the bottom edge's right end
+    meeting = [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Edge-Left", "dofs": [1, 2, 3, 4, 5, 6]}]
+    assert ends_of(tmp_path, supports=meeting) == [(0.0, 250.0), (25.0, 0.0)]  # the left edge's top end and the bottom edge's right end
+    # the pull runs along the clamped left edge, so this plate is read whole (ADR-0108 amendment 4): no corner is set apart
+    assert solved_plate(tmp_path, supports=meeting)[0] is None
     # held the same way on all four edges, a plate has no end to a held run: read whole, as before
     none, data = solved_plate(tmp_path, supports=[{"region": edge, "dofs": [1, 2, 3]} for edge in ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")],
                               loads=[{"region": "Face", "pressure": 0.01}])
@@ -319,3 +321,91 @@ def test_a_strip_cut_at_its_symmetry_plane_has_one_held_corner_where_the_clamp_m
     assert data["summary"]["held_corners"]["corners"] == [[12.5, 0.0]] and data["summary"]["verdict"]["basis"] == "away"
     whole = data["summary"]["fpf"][data["summary"]["earliest"]]
     assert whole["near_corner"] and math.dist(whole["xy"], [12.5, 0.0]) < 1.25  # the whole model's first failure is in the element at that corner
+
+
+# ------------------------------------------- the corner rule is for a plate pulled in its plane, square to its clamped edge (ADR-0108 amendment 4)
+
+TWO_ENDS = [{"region": "Edge-Bottom", "dofs": CLAMPED}, {"region": "Edge-Top", "dofs": CLAMPED}]
+BOTTOM = {"region": "Edge-Bottom", "dofs": CLAMPED}
+SQUARE = {"length": 200, "width": 200, "element_size": 12.5}
+LEAVES_ITS_PLANE = {
+    "a pressure on a plate clamped along two opposite edges": {**SQUARE, "supports": TWO_ENDS, "loads": [{"region": "Face", "pressure": 0.03}]},
+    "a pressure on a plate clamped along one edge": {**SQUARE, "supports": [{"region": "Edge-Left", "dofs": CLAMPED}], "loads": [{"region": "Face", "pressure": 0.003}]},
+    "a force along z": {"loads": [{"region": "Edge-Top", "dof": 3, "total": 2}]},
+    "a support moved along z": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [3], "value": 5.0}], "loads": []},
+    "a moment": {"loads": [{"region": "Edge-Top", "dof": 4, "total": 100}]},
+    "a set rotation": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [4], "value": 0.05}], "loads": []},
+    "a pull on a layup that is not symmetric, which bends as it stretches": {"angles": [0, 90, 0, 90], "symmetric": "no"},
+}
+NOT_A_SQUARE_PULL = {
+    "pushed along its clamped edge": {"loads": [{"region": "Edge-Top", "dof": 1, "total": 200}]},
+    "its far edge moved along its clamped edge": {"supports": [BOTTOM, {"region": "Edge-Top", "dofs": [1], "value": 0.5}], "loads": []},
+    "pulled and pushed at once": {"loads": [{"region": "Edge-Top", "dof": 2, "total": 10000}, {"region": "Edge-Top", "dof": 1, "total": 200}]},
+    "pulled along one side, off its middle": {"loads": [{"region": "Edge-Right", "dof": 2, "total": 10000}]},
+    "pulled over half its far edge": {"regions": [{"name": "Half", "x0": 0.0, "x1": 12.5, "y0": 245.0, "y1": 250.0}], "loads": [{"region": "Half", "dof": 2, "total": 5000}]},
+    "clamped along two edges that meet, the pull along one of them": {"supports": [BOTTOM, {"region": "Edge-Left", "dofs": CLAMPED}]},
+}
+
+
+def ends_of(tmp_path, **changes):
+    """Where the plate's held runs end, as (x, y) in mm, whatever loads it."""
+    from anisotropy_fea.fields import held_runs
+    path = tmp_path / "ends.json"
+    path.write_text(json.dumps({**PULLED_PLATE, **changes}), encoding="utf-8")
+    values = check_form(read_values(path))
+    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    deck_path = tmp_path / "ends.inp"
+    deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(deck_path, spec.units)
+    mesh = solve_deck(deck).mesh
+    return sorted((round(float(mesh.xy[node, 0]) * 1e3, 9), round(float(mesh.xy[node, 1]) * 1e3, 9)) for node, _ in held_runs(deck, mesh)[1])
+
+
+@pytest.mark.parametrize("case", [*LEAVES_ITS_PLANE, *NOT_A_SQUARE_PULL])
+def test_a_plate_that_bends_or_is_not_pulled_square_to_its_clamped_edge_keeps_the_whole_model_reading(tmp_path, case):
+    """Each plate has a clamped edge that ends at a free one, and each keeps the reading it had before the corner rule: over the whole
+    model, the element at the clamped edge in it. Where a plate bends, the largest stress is on the clamped edge and settles with the
+    mesh; where it is pushed along the clamped edge or pulled off its middle, the largest stress of the plate is at the corner the rule
+    would set apart. Nothing is reported apart, and nothing is said to grow with the mesh."""
+    changes = {**LEAVES_ITS_PLANE, **NOT_A_SQUARE_PULL}[case]
+    corners, data = solved_plate(tmp_path, **changes)
+    assert ends_of(tmp_path, **changes)  # a clamped edge does end at a free one here: it is the loading that keeps the rule away
+    s = data["summary"]
+    assert corners is None and s["held_corners"] is None and s["fpf_away"] == {} and s["earliest_away"] is None and data["mesh"]["away_elements"] is None
+    assert s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None
+    assert s["verdict"]["factor"] == min(f["factor"] for f in s["fpf"].values()) and not any(f["near_corner"] for f in s["fpf"].values())
+    assert s["ply_extremes"]["basis"] == s["working"]["basis"] == "whole" and run_answer(s)["basis"] == "whole"
+    words = " ".join(explanation(s, {"designation": "IM7-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])["sentences"])
+    assert "in the whole model" in words and "held corner" not in words and "reported apart" not in words
+
+
+def test_the_plate_clamped_along_two_opposite_edges_under_pressure_reads_the_element_on_its_clamped_edge(tmp_path):
+    """The review's plate: the whole model's first failure is on the clamped edge, some way in from the free edge and not in the corner
+    element, and it is the answer. The reading away from the corners, which this plate had for a while, was about a quarter under it."""
+    _, data = solved_plate(tmp_path, **LEAVES_ITS_PLANE["a pressure on a plate clamped along two opposite edges"])
+    s = data["summary"]
+    first = s["fpf"]["tsai_hill"]
+    assert s["verdict"]["earliest"] == "tsai_hill" and s["verdict"]["factor"] == first["factor"]
+    assert first["index"] == pytest.approx(0.4085, abs=5e-5)  # 16 elements a side; 0.3256, 0.4085, 0.4864, 0.5226, 0.5416, 0.5511 on 8 to 200
+    x, y = first["xy"]
+    assert min(y, 200 - y) == pytest.approx(6.25) and min(x, 200 - x) == pytest.approx(18.75)  # the row on a clamped edge, the second element in
+
+
+@pytest.mark.parametrize("case, corners", [
+    ("pulled by a force", [[0.0, 0.0], [25.0, 0.0]]),
+    ("pulled by its far edge, moved along the pull and free across it", [[0.0, 0.0], [25.0, 0.0]]),
+    ("pulled by its far edge, moved along the pull and held across it", [[0.0, 0.0], [25.0, 0.0], [0.0, 250.0], [25.0, 250.0]]),
+])
+def test_a_plate_pulled_square_to_its_clamped_edge_and_through_its_middle_is_read_away_from_its_held_corners(tmp_path, case, corners):
+    """The rule's own plate, three ways. A far edge moved along the pull and free across it ends at the free edges as a symmetry plane
+    does, and is no held corner; held across the pull as well, it is a clamped edge, and its two ends are."""
+    moved = {"region": "Edge-Top", "dofs": [2], "value": 0.5}
+    changes = {"pulled by a force": {}, "pulled by its far edge, moved along the pull and free across it": {"supports": [BOTTOM, moved], "loads": []},
+               "pulled by its far edge, moved along the pull and held across it": {"supports": [BOTTOM, moved, {"region": "Edge-Top", "dofs": [1, 3, 4, 5, 6]}], "loads": []}}[case]
+    found, data = solved_plate(tmp_path, **changes)
+    s = data["summary"]
+    assert s["held_corners"]["corners"] == corners and s["verdict"]["basis"] == "away"
+    assert [list(point) for point in ends_of(tmp_path, **changes)] == sorted(corners)
+    assert all(not f["near_corner"] and min(math.dist(f["xy"], c) for c in corners) >= 6.25 for f in s["fpf_away"].values())
+    outside = s["verdict"]["outside_earlier"]
+    assert outside["near_corner"] and outside["factor"] < s["verdict"]["factor"]
