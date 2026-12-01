@@ -410,15 +410,22 @@ class CouponJobs:
         self.on_end: Callable[..., object] | None = None
 
     def get(self, job_id: uuid.UUID) -> Job | None:
-        """A job of this process, or of an earlier one from the jobs table."""
+        """A job of this process, or of an earlier one from the jobs table. A job read from its row takes its report's state as it was
+        before the row was read: `_write_document` lets a report go only once the row lists its document, so a read never finds the
+        report neither being written nor written (ADR-0064 amendment 3)."""
         job = self.jobs.get(job_id)
         if job is None and self.table is not None:
+            with self.lock:
+                report = self.reports.get(job_id)
             self.sweep()
             row = fetch_job(self.table, job_id)
             job = None if row is None else Job.from_row(row)
             if row is not None and row.state == "queued" and not row.message:
                 ahead = queue_position(self.table, row.id, row.started_at)
                 job.snapshot["message"] = f"queued; {ahead} ahead" if ahead else "queued"  # the words a customer reads (ADR-0091)
+            if job is not None:
+                job.report = report  # this read's own job; one of this process gains its document under the lock before the report goes
+            return job
         if job is not None:
             with self.lock:
                 job.report = self.reports.get(job.id)
@@ -493,12 +500,16 @@ class CouponJobs:
         owner's (ADR-0104)."""
         self.sweep()
         with self.lock:
-            jobs = {key: job for key, job in self.jobs.items() if user_email == EVERYONE or job.user_email == user_email}
+            here = {key: job for key, job in self.jobs.items() if user_email == EVERYONE or job.user_email == user_email}
+            reports = dict(self.reports)  # before the rows, as in `get`
+        jobs = dict(here)
         if self.table is not None:
             for row in list_jobs(self.table, user_email=user_email):
-                jobs.setdefault(row.id, Job.from_row(row))
+                if row.id not in jobs:
+                    jobs[row.id] = Job.from_row(row)
+                    jobs[row.id].report = reports.get(row.id)
         with self.lock:
-            for job in jobs.values():
+            for job in here.values():
                 job.report = self.reports.get(job.id)
         return sorted(jobs.values(), key=lambda job: job.started_at, reverse=True)
 

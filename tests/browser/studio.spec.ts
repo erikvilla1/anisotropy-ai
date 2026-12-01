@@ -1060,7 +1060,10 @@ test.describe("the model tree", () => {
     await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toContainText("Unnotched tension");
     await page.getByTestId("panel-conditions").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
     await page.getByTestId("own-conditions").getByRole("button", { name: "Apply my own boundary conditions" }).click();
-    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Plate, held and loaded where you say");
+    // The button checks the coupon with the API, then the page draws the plate in place of the coupon with its results. The tests' software
+    // renderer holds the page for that drawing: measured on 2026-11-30, the note changes about 1.8 s after the click and the page then
+    // answers nothing for 2.9 s more (5.1 s once), so a read with the usual 5 s limit failed 1 run in 12 here and on main (run 46555599251).
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Plate, held and loaded where you say", { timeout: 30_000 });
     await expect(page.getByTestId("plate-words-supports")).toContainText("Tab-Bottom holds x, y, z, tilt about x, tilt about y, rotation about z");
     await expect(page.getByTestId("plate-words-supports")).toContainText("Tab-Top holds y at 1");
     await expect(page.getByTestId("own-kept")).toContainText("Kept from the test: Tab-Bottom: fixed (encastre)");

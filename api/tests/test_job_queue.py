@@ -7,6 +7,7 @@ tests need neither CalculiX nor the fea environment; fea/tests/test_run_coupon.p
 import datetime as dt
 import json
 import sys
+import threading
 import time
 import uuid
 
@@ -394,6 +395,44 @@ def test_a_report_is_written_on_request_from_the_jobs_own_source_and_filed_with_
     again = client.post(f"/v1/coupon-jobs/{first}/document")
     assert again.status_code == 200 and again.json()["report"] is None and "document" in again.json()["outputs"]
     assert "document" not in client.get(f"/v1/coupon-jobs/{second}").json()["outputs"]  # nobody asked for the later run's
+
+
+@pytest.mark.parametrize("route", ["job", "list"])
+def test_a_read_while_the_report_is_filed_says_writing_or_lists_the_document(queue, monkeypatch, route):
+    """ADR-0064 amendment 3: the page polls the job until its report is no longer "writing", so no read says it is not writing it before
+    it lists the document. The row is read here while the typesetter holds; the report is then typeset, filed on the row and let go of
+    before the read goes on, as a background thread can do between a read's row and its report."""
+    _, solver, _, _, _, tmp_path = queue
+    stand_in_typesetter(tmp_path, monkeypatch)
+    job_id = uuid.UUID(queued("REPORT-HOLD-READ"))
+    solving(solver, job_id, monkeypatch)
+    filed = threading.Event()
+    write = CouponJobs._write_document
+    monkeypatch.setattr(CouponJobs, "_write_document", lambda self, job: (write(self, job), filed.set()))
+    asked = client.post(f"/v1/coupon-jobs/{job_id}/document")
+    assert asked.status_code == 202 and asked.json()["report"] == "writing"
+
+    read = "fetch_job" if route == "job" else "list_jobs"
+    real = getattr(coupon_jobs, read)
+
+    def read_then_filed(*args, **kwargs):
+        rows = real(*args, **kwargs)
+        if not filed.is_set():
+            (tmp_path / "release-typesetter").touch()
+            assert filed.wait(30), "the report was not written in 30 s"
+        return rows
+
+    monkeypatch.setattr(coupon_jobs, read, read_then_filed)
+
+    def status() -> dict:
+        if route == "job":
+            return client.get(f"/v1/coupon-jobs/{job_id}").json()
+        return next(job for job in client.get("/v1/coupon-jobs").json() if job["job_id"] == str(job_id))
+
+    during = status()
+    assert during["report"] == "writing" or "document" in during["outputs"], during
+    after = status()
+    assert after["report"] is None and "document" in after["outputs"]
 
 
 def test_a_report_under_way_is_not_started_twice_and_a_failed_one_can_be_asked_again(queue, monkeypatch):
