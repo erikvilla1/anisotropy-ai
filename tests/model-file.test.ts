@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aboutAnswer, aboutAsked } from "../lib/chat-about";
+import { aboutAnswer, aboutAsked, cadAnswerKind, cadAnswerPoints, cadFileAsked, type CadAnswer } from "../lib/chat-about";
 import { routeMessage, type ChatState } from "../lib/chat-route";
 import { modelFileAnswer, modelFileAsked, programNamed } from "../lib/model-file";
 import { STEP_CONTROL } from "../lib/step-file";
 import { bannedIn } from "../lib/studio-copy";
 import { MODEL_FILE_LABELS, MODEL_FILE_OPENING } from "../lib/studio-api";
-import { exampleForm } from "../lib/studio-form";
+import { exampleForm, PLATE_TEST } from "../lib/studio-form";
 
 const state = (results: boolean): ChatState => ({
   form: exampleForm("2026-11-20"), readOnly: false, results, facts: results, api: true, modelReads: true, onPlate: false, ready: true, step: null, about: null,
@@ -144,8 +144,13 @@ test("on a plate a flat panel's CAD file is pointed to the Geometry step in fixe
   assert.equal(aboutAsked("import an ansys model", false, true), "bring-in");
   const c = { form: exampleForm("2026-12-01"), results: false, readOnly: false };
   const control = "“Read from a CAD file (STEP)”";
-  assert.equal(aboutAnswer("step-in", "import a step file", c).title, `Under Geometry: ${control}`);
-  assert.equal(aboutAnswer("step-in", "can I import a CAD file?", c).title, `Yes: under Geometry, ${control}`);
+  // the heading says what is read, and "Yes" opens it only for the plain question of whether a file can be brought in
+  assert.equal(aboutAnswer("step-in", "import a step file", c).title, "A flat rectangular panel's size is read under Geometry");
+  assert.equal(aboutAnswer("step-in", "can I import a CAD file?", c).title, "Yes: a flat rectangular panel's size is read under Geometry");
+  assert.equal(aboutAnswer("step-in", "can i upload a .stp", c).title, "Yes: a flat rectangular panel's size is read under Geometry");
+  assert.equal(aboutAnswer("step-in", "does it read step files", c).title, "Yes: a flat rectangular panel's size is read under Geometry");
+  assert.equal(aboutAnswer("step-in", "can I import a step file that is in inches?", c).title, "Yes: a flat rectangular panel's size is read under Geometry");
+  assert.equal(aboutAnswer("step-in", "can I import a step file of my part", c).title, "A flat rectangular panel's size is read under Geometry");
   assert.equal(aboutAnswer("step-in", "load my solidworks part", c).title, "Save it as a STEP file, then read it under Geometry");
   assert.equal(aboutAnswer("step-in", "can I import an iges file", c).title, "No, but a STEP file of it is read under Geometry");
   assert.equal(aboutAnswer("step-in", "does it read the thickness from the step file too", c).title, "No: the thickness stays the layup's");
@@ -155,6 +160,82 @@ test("on a plate a flat panel's CAD file is pointed to the Geometry step in fixe
     const said = aboutAnswer("step-in", text, c);
     for (const line of [said.title, ...said.lines]) assert.deepEqual(bannedIn(line), [], line); // the customer's words (ADR-0091)
     assert.ok(![said.title, ...said.lines].some((line) => /solidworks|iges/i.test(line)), text); // another program or format is not named back
-    if (text !== "is my step file stored") assert.ok(said.lines.some((line) => line.includes("changes nothing until you apply it")), text);
+    if (text !== "is my step file stored") {
+      assert.ok(said.lines.some((line) => line.includes("changes nothing until you apply it")), text);
+      assert.ok(said.lines.some((line) => line.includes(control)), `${text}: the control is named`);
+    }
   }
+});
+
+const onPlate = (over: Partial<ChatState> = {}): ChatState => ({ ...state(false), form: { ...exampleForm("2026-12-01"), test: PLATE_TEST }, onPlate: true, ...over });
+
+test("an analysis step's words are not a CAD file's: “load step” and “read the step time” are answered as before the file was read (ADR-0147)", () => {
+  // the review of the first build: each of these was answered with the CAD-file card, and the Geometry step opened
+  const asBefore: [string, ReturnType<typeof routeMessage>][] = [
+    ["is the load step linear or nonlinear", { route: "followed", ask: "is-on" }],
+    ["add a second load step", { route: "model" }],
+    ["load step 2 results", { route: "model" }],
+    ["read the step time", { route: "model" }],
+    ["load the step part with 10 kN", { route: "model" }],
+    // found beside them: the same routes as the commit before the file was read (a6c8f29)
+    ["in the analysis step model the load as a pressure", { route: "model" }],
+    ["does the load step use nonlinear geometry", { route: "followed", ask: "is-on" }],
+    ["read step 1", { route: "model" }],
+    ["load step", { route: "model" }],
+    ["import the step time from the last run", { route: "model" }],
+    ["upload step 2", { route: "model" }],
+    ["take the first step", { route: "model" }],
+    ["use a static step", { route: "model" }],
+    ["open the analysis step", { route: "model" }],
+  ];
+  for (const [text, route] of asBefore) {
+    assert.equal(cadFileAsked(text), null, text);
+    assert.notEqual(aboutAsked(text, false, true), "step-in", text);
+    assert.deepEqual(routeMessage(text, onPlate()), route, text);
+  }
+  // a file's word beside "step" is still a file: after load and read too
+  for (const text of ["load a step file", "read my .stp", "load panel.step", "read the STEP file of the panel", "import a step", "upload my stp", "can I use a step model",
+    "load my CAD file", "read the size from my cad"]) assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+});
+
+test("what a CAD file is not read for is said so: a curved panel, a wing, the layup, the material, several holes (ADR-0147)", () => {
+  const c = { form: { ...exampleForm("2026-12-01"), test: PLATE_TEST }, results: false, readOnly: false };
+  const asked: [string, CadAnswer, string][] = [
+    ["can I import a step file of a curved panel", "shape", "No: only a flat rectangular panel is read"],
+    ["can I import a step file of a wing", "shape", "No: only a flat rectangular panel is read"],
+    ["import my bracket's step file", "shape", "Only a flat rectangular panel is read"],
+    ["can I read the layup from my cad file", "layup", "No: a CAD file holds no layup"],
+    ["does the cad file keep the layup", "layup", "No: a CAD file holds no layup"],
+    ["read the plies from the step file", "layup", "A CAD file holds no layup"],
+    ["can I use my cad file to set the material", "material", "No: the material is not read from a CAD file"],
+    ["take the mesh from my cad file", "setup", "Only the size is read from a CAD file"],
+    ["can I import a step file of a panel with four holes", "holes", "Not yet: one round hole at the panel's centre is read"],
+    ["import a step file with a hole off centre", "holes", "One round hole at the panel's centre is read"],
+    ["is my step file stored", "kept", "No: the file is read and not stored"],
+    ["does it keep my cad file", "kept", "No: the file is read and not stored"],
+  ];
+  for (const [text, kind, title] of asked) {
+    assert.deepEqual(routeMessage(text, onPlate()), { route: "about", topic: "step-in" }, text);
+    assert.equal(cadAnswerKind(text), kind, text);
+    const said = aboutAnswer("step-in", text, c);
+    assert.equal(said.title, title, text);
+    assert.ok(!/^yes/i.test(said.title), `${text}: nothing of the kind is read, so the answer does not open with Yes`);
+    for (const line of [said.title, ...said.lines]) assert.deepEqual(bannedIn(line), [], line);
+    // the Geometry step is opened only for an answer that sends the engineer to its control
+    assert.equal(cadAnswerPoints(kind), kind === "shape" || kind === "holes", text);
+  }
+  for (const kind of ["thickness", "other-file", "yes", "read"] as const) assert.ok(cadAnswerPoints(kind), kind);
+  // what the record of a reading keeps is said whole, and the file's name is not sent (the first build said "only the file's size and a checksum")
+  const kept = aboutAnswer("step-in", "is my step file stored", c).lines.join(" ");
+  assert.ok(!/only the file's size/.test(kept), kept);
+  for (const words of ["its name is not sent", "the file's size and a checksum of it", "the sizes read from it", "the unit it states", "for a file that is refused, the sentence that says why"]) {
+    assert.ok(kept.includes(words), words);
+  }
+});
+
+test("the chat points to the CAD-file control only where the control is on the page: a plate, with an API (ADR-0147)", () => {
+  assert.deepEqual(routeMessage("import a step file", onPlate()), { route: "about", topic: "step-in" });
+  assert.notDeepEqual(routeMessage("import a step file", onPlate({ api: false })), { route: "about", topic: "step-in" }, "no API: the control is not drawn");
+  assert.notDeepEqual(routeMessage("import a step file", state(false)), { route: "about", topic: "step-in" }, "a coupon has no such control");
+  assert.notDeepEqual(routeMessage("import a step file", onPlate({ readOnly: true })), { route: "about", topic: "step-in" }, "an imported model or a past run");
 });

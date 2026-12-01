@@ -1166,7 +1166,9 @@ test.describe("the model tree", () => {
     await expect(preview.locator("tr[data-key=hole_diameter] td")).toHaveText(["blank", "6.35"]);
     await expect(preview.getByTestId("step-thickness")).toHaveText("The file is 2.5 mm thick and the layup is 1.46304 mm (8 plies): the file is 1.03696 mm thicker. "
       + "The thickness is not changed: a plate's thickness is the sum of its plies, set under Layup.");
-    await expect(preview).toContainText("The panel is turned in the file, so its longer side is read as the length.");
+    await expect(preview).toContainText("The panel is turned in the file, so its longer side is taken as the length and its shorter side as the width.");
+    await expect(control.getByTestId("step-announced")).toHaveText("wing panel rev B.step was read. A flat panel 300 by 150 mm, 2.5 mm thick, with one round hole of 6.35 mm "
+      + "at its centre. Nothing changes until you apply it."); // what a screen reader is told when the preview appears
     await expect(preview).toContainText("The file states its sizes in inches; they are shown here in mm, the plate's unit.");
     await expect(preview).toContainText("Nothing changes until you apply it.");
     // nothing has changed
@@ -1179,7 +1181,7 @@ test.describe("the model tree", () => {
     await expect(preview).toHaveCount(0);
     await choose("wing panel rev B.step", "PANEL 300 150 2.5 6.35");
     await expect(preview.locator("tr[data-key=width] td")).toHaveText(["151", "150"], { timeout: 15_000 });
-    // Apply sets the three rows, and the version says where they came from
+    // Apply sets the three rows, and the version says they came from a CAD file, in fixed words: the file's name is on this page only
     await preview.getByTestId("step-apply").click();
     await expect(length).toHaveValue("300");
     await expect(width).toHaveValue("150");
@@ -1188,7 +1190,8 @@ test.describe("the model tree", () => {
     await expect(control.getByTestId("step-done")).toHaveText("Applied from wing panel rev B.step: Length (mm): 250 → 300; Width (mm): 151 → 150; Hole diameter (mm): blank → 6.35.");
     await page.getByTestId("panel-history").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
     const newest = page.getByTestId("tree-history").locator("li[data-testid^=version-]").first();
-    await expect(newest).toContainText("“Read from wing panel rev B.step”", { timeout: 30_000 }); // the plate with its hole is drawn first, then the change settles
+    await expect(newest).toContainText("“Read from a CAD file”", { timeout: 30_000 }); // the plate with its hole is drawn first, then the change settles
+    await expect(page.getByTestId("tree-history")).not.toContainText("wing panel");
     await expect(newest).toHaveAttribute("data-by", "you");
     await expect(newest).toContainText("Length (mm): 250 → 300");
     await geometry.screenshot({ path: ".local/website/screenshots/step-in-applied.png" });
@@ -1220,7 +1223,8 @@ test.describe("the model tree", () => {
     await message.press("Enter");
     const about = page.locator("[data-testid=chat-about][data-topic=step-in]").last();
     await expect(about).toContainText("reads a flat panel's length, width and one round hole at its centre from a .step or .stp file");
-    await expect(page.getByTestId("coupon-chat")).toContainText("Yes: under Geometry, “Read from a CAD file (STEP)”");
+    await expect(page.getByTestId("coupon-chat")).toContainText("Yes: a flat rectangular panel's size is read under Geometry");
+    await expect(about).toContainText("Under Geometry, “Read from a CAD file (STEP)” reads a flat panel's length");
     await expect(page.getByTestId("switch-go")).toHaveCount(0); // the CAD section is not offered for it any more
     expect(browserErrors).toEqual([]);
   });
