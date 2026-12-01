@@ -326,7 +326,8 @@ export function gaugeSection(fields: Fields): number[] | null {
 
 /** A plate away from its held corners, as the package reads it (`mesh.away_elements`, ADR-0108 amendment 2): its answer's elements, at least
  * the stand-off from each point where a held run on an edge ends. Null for a model with a gauge section, for a plate the rule does not
- * reach (ADR-0108 amendment 4: one that bends, one solved with nonlinear geometry, one without a held corner), or solved before it. */
+ * reach (ADR-0108 amendments 4 and 5: one that bends, one solved with nonlinear geometry, one without a held corner, one whose answer the
+ * stand-off would set), or solved before it. */
 export function awayFromCorners(fields: Fields): number[] | null {
   const read = fields.mesh.away_elements;
   return read?.length ? read : null;

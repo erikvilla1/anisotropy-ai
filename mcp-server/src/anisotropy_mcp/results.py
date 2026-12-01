@@ -156,7 +156,8 @@ def values_at(fields: dict, element: int, plies: list[int] | None = None, quanti
 def away_from_corners(fields: dict) -> list[int] | None:
     """A plate away from its held corners, as the package reads it (`mesh.away_elements`, ADR-0108 amendment 2): its answer's elements,
     at least the stand-off from each point where a held run on an edge ends. None for a model with a gauge section, for a plate the rule
-    does not reach (ADR-0108 amendment 4: one that bends, one solved with nonlinear geometry, one without a held corner), or solved before it."""
+    does not reach (ADR-0108 amendments 4 and 5: one that bends, one solved with nonlinear geometry, one without a held corner, one whose
+    answer the stand-off would set), or solved before it."""
     return list(fields["mesh"].get("away_elements") or []) or None
 
 
