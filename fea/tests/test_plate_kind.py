@@ -566,17 +566,3 @@ def test_a_strip_on_rollers_stretched_by_a_moved_edge_has_no_held_corner_and_one
         s = data["summary"]
         assert corners is None and s["held_corners"] is None and s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None
         assert s["fpf"]["tsai_hill"]["factor"] == pytest.approx(3.8383, abs=5e-5)
-
-
-def test_a_strip_on_rollers_stretched_by_a_moved_edge_has_no_held_corner_and_one_factor_on_every_mesh(tmp_path):
-    """A roller edge and an edge moved along the pull alone end at the free edges as a symmetry plane does: the stress there is finite,
-    so neither end is a held corner (the theory said it had no finite value there, and amendment 2 set these four ends apart). The
-    strip stretches evenly, and the whole model's Tsai-Hill factor is 3.8383 on 5 mm elements and on 2.5 mm."""
-    rollers = {"regions": [{"name": "Pin", "x0": 0, "x1": 0.1, "y0": 0, "y1": 0.1}], "loads": [],
-               "supports": [{"region": "Edge-Bottom", "dofs": [2]}, {"region": "Pin", "dofs": [1]}, {"region": "Edge-Top", "dofs": [2], "value": 0.5}]}
-    assert ends_of(tmp_path, **rollers) == []
-    for size in (5, 2.5):
-        corners, data = solved_plate(tmp_path, **rollers, element_size=size)
-        s = data["summary"]
-        assert corners is None and s["held_corners"] is None and s["verdict"]["basis"] == "whole" and s["verdict"]["outside_earlier"] is None
-        assert s["fpf"]["tsai_hill"]["factor"] == pytest.approx(3.8383, abs=5e-5)
