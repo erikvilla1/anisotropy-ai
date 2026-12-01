@@ -94,15 +94,23 @@ export type SaidChange = { by: ModelVersion["by"]; why: string | null; at: numbe
 export const seenChanged = (said: SaidChange | null, key: string, now: number): SaidChange | null =>
   (said !== null && said.seen === undefined && said.key !== key ? { ...said, seen: now } : said);
 
-/** Whose change a settling setup is. A word is for the first change after it, made less than `holdsMs` after it was said: the time is
+/** The word once the page has been drawn after it was said. Whoever says a word sets the rows in the same turn, and the page is drawn
+ * once for every word (the versions hook sees to that), so that draw shows the change the word is for. A setup that is still the one
+ * the word was said on means its caller changed nothing (a message that sets a row to the value it holds): the word is for no change
+ * and is dropped here, so an edit the engineer makes afterwards is never put down to the assistant or to a file. */
+export const afterTurn = (said: SaidChange | null, key: string, now: number): SaidChange | null =>
+  (said !== null && said.seen === undefined && said.key === key ? null : seenChanged(said, key, now));
+
+/** Whose change a settling setup is. A word is for the change seen after it, less than `holdsMs` after it was said: the time is
  * taken when the change is seen, not when it settles, so a page slow to draw the changed model still says where the change came from.
- * A settle of the setup as it stood when the word was said (the timer of typing just before it, a run's start) makes no version and
- * leaves the word for the change (`keep`); a word said long before is not for a change made now, and is dropped. Without a word the
- * change is the engineer's. */
-export function saidFor(said: SaidChange | null, key: string, now: number, holdsMs: number): { by: ModelVersion["by"]; why: string | null; keep: boolean } {
+ * A settle of the setup as it stood when the word was said makes no version. It leaves the word for its change (`keep`) only while
+ * that change has not been looked for yet (`afterTurn`) and for `keepMs` at most, one settling time: that is the timer of a value
+ * typed just before the word, which can fire before the page is drawn again. Any other settle of the unchanged setup, a run's start
+ * among them, drops the word. Without a word the change is the engineer's. */
+export function saidFor(said: SaidChange | null, key: string, now: number, holdsMs: number, keepMs: number): { by: ModelVersion["by"]; why: string | null; keep: boolean } {
   const mine = { by: "you" as const, why: null };
   if (said === null) return { ...mine, keep: false };
-  if (said.key === key) return { ...mine, keep: now - said.at < holdsMs };
+  if (said.key === key) return { ...mine, keep: said.seen === undefined && now - said.at < keepMs };
   return (said.seen ?? now) - said.at < holdsMs ? { by: said.by, why: said.why, keep: false } : { ...mine, keep: false };
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mergeVersions, readServerVersions, readVersions, saidFor, seenChanged, sendToServer, setupKey, versionUpload, withResult, withRun, withVersion, writeVersions,
+import { afterTurn, mergeVersions, readServerVersions, readVersions, saidFor, seenChanged, sendToServer, setupKey, versionUpload, withResult, withRun, withVersion, writeVersions,
   type ModelVersion, type SaidChange } from "@/lib/model-versions";
 import { isUuid } from "@/lib/project-store";
 import { addVersion, listVersions, markVersionRun, noProjectStore, StudioError } from "@/lib/studio-api";
@@ -36,6 +36,7 @@ export function useVersions(apiBaseUrl: string, project: string, form: StudioFor
   const [list, setList] = useState<ModelVersion[]>([]);
   const loaded = useRef<string | null>(null);
   const next = useRef<SaidChange | null>(null);
+  const [turn, setTurn] = useState(0); // one more for every word said: the page is drawn again, with whatever its caller set in the same turn
   const setup = useRef({ form, plate });
   setup.current = { form, plate };
   const shown = useRef<ModelVersion[]>([]);
@@ -111,8 +112,9 @@ export function useVersions(apiBaseUrl: string, project: string, form: StudioFor
 
   const settle = useCallback(() => {
     // a word on who made the change holds for the change it was said for, not for one made long after
-    // and it is for the change made after it: a settle of the setup as it stood then (typing's timer, still running) leaves it there
-    const { by, why, keep } = saidFor(next.current, setupKey(setup.current.form, setup.current.plate), Date.now(), 5 * SETTLE_MS);
+    // and it is for the change made with it: a settle of the setup as it stood then (typing's timer, still running) leaves it there
+    // until the page is drawn again, for one settling time at most; any later settle of that setup drops it
+    const { by, why, keep } = saidFor(next.current, setupKey(setup.current.form, setup.current.plate), Date.now(), 5 * SETTLE_MS, SETTLE_MS);
     if (!keep) next.current = null;
     setList((l) => withVersion(l, setup.current.form, setup.current.plate, by, why, new Date().toISOString()));
   }, []);
@@ -124,6 +126,11 @@ export function useVersions(apiBaseUrl: string, project: string, form: StudioFor
     const timer = setTimeout(settle, SETTLE_MS);
     return () => clearTimeout(timer);
   }, [key, project, settle]);
+  // the page drawn after a word was said shows what its caller set in the same turn: its change, or no change, and then the word is
+  // for none and is dropped, so that an edit made afterwards is the engineer's (ADR-0113 amendment 1)
+  useEffect(() => {
+    next.current = afterTurn(next.current, setupKey(setup.current.form, setup.current.plate), Date.now());
+  }, [turn]);
 
   // a run is made from the setup as it stands: settled at once, and marked
   const job = run.job?.job_id ?? null;
@@ -146,6 +153,7 @@ export function useVersions(apiBaseUrl: string, project: string, form: StudioFor
   // a change still settling is kept as it stands first, so the engineer's typing is never put down to the assistant's message
   const said = useCallback((by: ModelVersion["by"], why: string | null) => {
     next.current = { by, why, at: Date.now(), key: setupKey(setup.current.form, setup.current.plate) };
+    setTurn((n) => n + 1);
   }, []);
   const attribute = useCallback((by: ModelVersion["by"], why: string | null) => { settle(); said(by, why); }, [settle, said]);
   const restore = useCallback((n: number) => {
