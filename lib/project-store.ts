@@ -229,8 +229,14 @@ export function opening(list: Project[], project: Project): Project[] {
   return upsert(list, held && Date.parse(held.updated) > Date.parse(project.updated) ? held : project);
 }
 
-/** Whether two copies of a project are one copy, as this browser keeps them (read back whole). */
-export const sameCopy = (a: Project, b: Project): boolean => JSON.stringify(whole(a)) === JSON.stringify(whole(b));
+/** A value as JSON with each object's keys in one order: the service's database keeps a project's rows in an order of its own. */
+const ordered = (value: unknown): string => JSON.stringify(value, (_key, inner: unknown) => (inner && typeof inner === "object" && !Array.isArray(inner)
+  ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : inner));
+
+/** Whether two copies of a project are one copy: the same project, as the service would be sent it (`uploadOf`: its name and its
+ * setup), whenever each was stamped. The service's own copy of it, put in this browser by the projects list, is the same copy as the one
+ * sent; a copy renamed or with any row changed is another (ADR-0147 amendment 1, `followInBrowser`). */
+export const sameCopy = (a: Project, b: Project): boolean => a.id === b.id && a.kind === b.kind && ordered(uploadOf(a)) === ordered(uploadOf(b));
 
 /** The project a page has open now (`useOpenNow`), for a request that answers after later draws (a CAD file's sizes applied, ADR-0147
  * amendment 1): the project as it stands, and how many times its units and its test have changed while the page was open, so that a

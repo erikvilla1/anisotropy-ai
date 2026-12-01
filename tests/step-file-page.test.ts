@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { blankForm } from "../lib/studio-form";
 import { switchUnits } from "../lib/studio-chat";
 import { setupKey } from "../lib/model-versions";
-import { newProject, readProjects, reduce, writeProjects, type CouponProject, type OpenNow, type StorageLike } from "../lib/project-store";
+import { mergedNow, newProject, projectOfRecord, readProjects, reduce, writeProjects, type CouponProject, type OpenNow, type StorageLike } from "../lib/project-store";
 import { readStepRead } from "../lib/studio-api";
 import { applyStepRead, followInBrowser, shownNow, switchedSince } from "../lib/step-apply";
 
@@ -151,4 +151,28 @@ test("the service's copy is put in this browser only over the copy Apply started
   const same = storage();
   writeProjects(readProjects((() => { const s = storage(); writeProjects([project], s); return s; })()), same);
   assert.equal(followInBrowser(kept, project, same), true);
+});
+
+test("the service's own copy of the project, put in this browser by the projects list while Apply ran, is still the copy Apply started from", () => {
+  // the third review's scenario, run again after the fourth review's change: Apply saved the project to the service as it started, the
+  // engineer went to the projects page, and its list put the service's copy, stamped later and its rows in the database's order, in
+  // place of this browser's; the answer then came, and this browser's copy stayed as it was before Apply, to be sent back over the
+  // service's when the project was opened again
+  const project = { ...newProject(FORM, "2026-12-01T10:00:00.000Z", ID), name: "Panel" };
+  const kept = { ...project, form: AFTER as CouponProject["form"], updated: "2026-12-01T10:00:05.000Z" };
+  const reordered = Object.fromEntries(Object.entries(FORM).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)));
+  const listed = projectOfRecord({ ...recordOf(reordered), updated_at: "2026-12-01T10:00:02+00:00" } as Parameters<typeof projectOfRecord>[0])!;
+  const store = storage();
+  writeProjects([project], store);
+  mergedNow(store, [listed]);
+  assert.equal(readProjects(store).find((p) => p.id === ID)?.updated, "2026-12-01T10:00:02.000Z", "the list's copy, the later, is the one this browser holds");
+  assert.equal(followInBrowser(kept, project, store), true);
+  const copy = readProjects(store).find((p) => p.id === ID);
+  assert.equal(copy && copy.kind === "fea" && copy.form.length, "300");
+  // a copy renamed, or any row changed, since Apply started is newer than the answer, however it was stamped
+  for (const since of [{ ...project, name: "Panel, renamed" }, { ...project, form: { ...project.form, width: "140" } }]) {
+    const held = storage();
+    writeProjects([since], held);
+    assert.equal(followInBrowser(kept, project, held), false);
+  }
 });
