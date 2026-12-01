@@ -18,7 +18,9 @@ import { emptyPlate } from "../lib/studio-plate";
 
 // Nonlinear geometry on the page (ADR-0142): the switch, the run's wording, the answer that does not scale, the curve and the chat.
 // Every result here is the package's own: a clamped plate under pressure, solved linear and with its shape followed
-// (`tests/fixtures/studio-followed/`), and the same plate under fifty times the pressure, where a ply reaches its limit on the way.
+// (`tests/fixtures/studio-followed/`), and the same plate under fifty times the pressure, where a ply reaches its limit on the way. The
+// folder is written again from its `page-values.json` by `cd fea && uv run python tools/followed_fixtures.py
+// ../tests/fixtures/studio-followed/page-values.json --out ../tests/fixtures/studio-followed` (CalculiX needed).
 
 const fixture = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-followed/${name}.json`, "utf8"));
 const FOLLOWED = fixture("fields") as Fields, LINEAR = fixture("linear-fields") as Fields, FAILING = fixture("failing-summary") as Fields;
@@ -91,6 +93,25 @@ test("a followed answer does not scale: the failure index at the applied load, a
   assert.equal(readJobAnswer({ ...answer, followed: false })?.followed, undefined);
   assert.match(summaryAnswer(FOLLOWED, "displacement", printed).lines.join(" "), /With nonlinear geometry; a linear solve of the same plate gives 3\.633 mm/);
   assert.equal(summaryAnswer(LINEAR, "displacement", printed).lines.length, 1);
+});
+
+test("the package's plate clamped on its four edges has no grips and no held corners: no entry of its fields is marked at either or placed by a tab line, and its sentences name neither", () => {
+  // the fixture is the package's answer today: before it was written again it marked the clamped edge "at the edge of a gripped tab" and
+  // placed the linear answer "12 mm from the nearer tab line", which a plate without tab regions has neither of (ADR-0108 amendment 5)
+  for (const fields of [FOLLOWED, LINEAR, FAILING]) {
+    const s = fields.summary;
+    for (const [criterion, entry] of Object.entries(s.fpf)) {
+      assert.deepEqual([entry.place, entry.touches_grip, entry.near_tab ?? false, entry.near_corner], ["in the coupon", false, false, false], criterion);
+    }
+    assert.ok(s.held_corners === null && s.earliest_away === null && Object.keys(s.fpf_away ?? { missing: 1 }).length === 0);
+    for (const peak of s.ply_peaks ?? []) assert.deepEqual([peak.S11.touches_grip, peak.S22.touches_grip, peak.S12.touches_grip], [false, false, false], `ply ${peak.ply}`);
+  }
+  assert.ok(FOLLOWED.summary.ply_peaks?.length && FAILING.summary.ply_peaks?.length);
+  for (const name of ["explanation", "linear-explanation"]) {
+    const said = fixture(name) as { sentences: string[]; facts: Record<string, unknown> };
+    assert.deepEqual(said.sentences.filter((line) => /grip|tab line/i.test(line)), [], name);
+    assert.deepEqual(Object.entries(said.facts).filter(([key, value]) => /touches_grip$/.test(key) ? value !== false : /grip|tab line/i.test(String(value))), [], name);
+  }
 });
 
 test("a followed plate with a gauge section says the grip edge's failure index, never a multiple of the load, on every card (ADR-0108 amendment 4)", () => {
