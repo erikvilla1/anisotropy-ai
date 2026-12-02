@@ -54,6 +54,7 @@
   - "show me the working" and "Give me the patch analysis" on the solved repair: the client is told of the repair, not of a solve, and gave the hand calculation's working; the bank expected a solve it had no reason to start, and the second question asks the client exactly what its unsolved twin asks. The first now expects the hand calculation's working; the second leaves the MCP client.
   - "how wide is the repair?" (not this slice): the client read the width from `read_repair_shape`, which answers it rightly since the CAD work; the bank takes it as well.
   - Unchanged and not this slice: "which ASTM test gives the compression allowable?" fails as before. The weak answers are the client's length and basis line.
+- The check again after those changes, as the founder chose on 2026-12-02 (run 46813663188 stopped at its budget with no report, a fault of the check fixed in PR #318; run 46813992303 reused its answers, $0.02): wing 3 hold, 9 weak, 2 fail; repair 2, 8, 1. "show me the working" on the wing and "how wide is the repair?" now hold as weak. Still failing: "What is the highest stress in the spar?" (the client led with σ1 this time, though the tool names shear as governing; it led with shear in the first run) and the repair's "show me the working" (the client gave the relations in words without the numbers put in). Both are how the client writes from the tools' answers; the page gives both rightly. The ASTM question fails as before.
 
 ## Consequences
 
