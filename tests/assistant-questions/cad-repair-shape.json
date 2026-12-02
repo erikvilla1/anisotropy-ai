@@ -377,7 +377,7 @@
           "Patch length, along the load",
           "\"state\":\"pass\""
         ],
-        "context": "repair"
+        "context": "repair-external"
       },
       "source": "the founder, 2026-12-01 (\"we also need an AI that is able to easily configure the geometry say i chagne the length or width of something or add an extra feature\")"
     },
@@ -409,7 +409,7 @@
           "One new step needs the angles of 2 plies",
           "no angle is guessed"
         ],
-        "context": "repair"
+        "context": "repair-external"
       }
     }
   ]
