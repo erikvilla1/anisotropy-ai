@@ -415,7 +415,7 @@ HOLED_PLATE = {**json.loads((TOOLS.parents[1] / "tests" / "fixtures" / "studio-p
 
 
 @pytest.mark.parametrize("program", ["abaqus", "ansys", "step"])
-@pytest.mark.parametrize("around, count", [(39000, "1,113,900"), (190000, "5,417,400")])
+@pytest.mark.parametrize("around, count", [(39000, "1,659,900"), (190000, "8,077,400")])
 def test_a_plate_with_a_hole_and_far_too_many_nodes_around_it_is_blocked_for_every_file_in_a_moment(tmp_path, program, around, count):
     """A plate with a hole and 39,000 or 190,000 nodes around it, in one ring, once counted as 44,000 or 195,000 elements: the STEP file
     came and the file for Abaqus or Ansys ended at the route's 30 s (the third review). The column and the band through the hole carry
@@ -435,13 +435,14 @@ def test_a_plate_with_a_hole_and_far_too_many_nodes_around_it_is_blocked_for_eve
     checklist = json.loads((out / "checklist.json").read_text(encoding="utf-8"))
     mesh = next(item for item in checklist["items"] if item["id"] == "mesh")
     said = (f"the mesh would have {count} elements; a setup holds at most 100,000, whatever is made of it: "
-            "give at most 3,424 nodes around the hole")
+            "give at most 2,296 nodes around the hole")
     assert mesh["state"] == "fail" and mesh["message"] == said and mesh["rows"] == ["Nodes around the hole"] and checklist["problems"] == [said], mesh
     assert seconds < 20.0, seconds  # the tool's own start is most of it
 
 
 def test_a_run_of_a_plate_with_a_hole_past_the_solvers_limit_names_the_nodes_and_not_an_element_size(tmp_path):
-    """2,000 nodes around a plate's hole are 69,400 elements at an element size of 2 mm: inside what a setup holds, past the solver's
+    """2,000 nodes around a plate's hole are 87,400 elements at an element size of 2 mm, with the 12 rings every hole gets (ADR-0030
+    amendment 10; 69,400 with the 6 stated before): inside what a setup holds, past the solver's
     40,000 (ADR-0086 amendment 1). No element size the plate could be given takes the nodes out of the column and the band through the
     hole, so the refusal names the nodes, where it named an element size of 0.71 mm, finer than the one stated."""
     folder = tmp_path / "values"
@@ -452,8 +453,8 @@ def test_a_run_of_a_plate_with_a_hole_past_the_solvers_limit_names_the_nodes_and
     assert done.returncode == 0, done.stdout[-300:] + done.stderr[-600:]
     mesh = next(item for item in json.loads((out / "checklist.json").read_text(encoding="utf-8"))["items"] if item["id"] == "mesh")
     assert mesh["state"] == "fail" and mesh["rows"] == ["Nodes around the hole"], mesh
-    assert mesh["message"] == ("the mesh would have 69,400 elements; our solver takes at most 40,000 in one model: "
-                               "give at most 1,120 nodes around the hole"), mesh
+    assert mesh["message"] == ("the mesh would have 87,400 elements; our solver takes at most 40,000 in one model: "
+                               "give at most 884 nodes around the hole"), mesh
 
 
 def test_a_run_past_the_most_a_setup_holds_is_refused_in_the_solvers_own_words_as_before(tmp_path):

@@ -570,7 +570,7 @@ NOT_A_503 = [  # what the review's second round still got a 503 or a 504 for, ea
 
 @needs_gmsh
 @pytest.mark.parametrize("program", ["step", "abaqus", "ansys"])
-@pytest.mark.parametrize("around, count", [(39000, "1,113,900"), (190000, "5,417,400")])
+@pytest.mark.parametrize("around, count", [(39000, "1,659,900"), (190000, "8,077,400")])
 def test_a_plate_with_a_hole_and_far_too_many_nodes_around_it_is_a_422_for_every_program_and_soon(real, program, around, count):
     """The third review's plate: a hole with 39,000 or 190,000 nodes around it in one ring. Its STEP file came, and its file for Abaqus
     or Ansys was a 504 at the route's 30 s, because the count the check judged left out the column and the band through the hole
@@ -583,7 +583,7 @@ def test_a_plate_with_a_hole_and_far_too_many_nodes_around_it_is_a_422_for_every
     seconds = time.perf_counter() - started
     assert answer.status_code == 422, answer.text[:400]
     assert answer.json()["detail"] == ("The setup is not complete, so there is no model to write yet. Mesh quality acceptable: the mesh would have "
-                                       f"{count} elements; a setup holds at most 100,000, whatever is made of it: give at most 3,424 nodes around the hole")
+                                       f"{count} elements; a setup holds at most 100,000, whatever is made of it: give at most 2,296 nodes around the hole")
     assert seconds < 10.0, seconds
     assert nothing_of_this_machine(answer, real)
 
