@@ -5,13 +5,16 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, Check, MessagesSquare, X } from "lucide-react";
 import { repairApplicable, repairJudgedWords, type RepairShapePreview } from "@/lib/cad-repair";
 import { repairCadAnswer, repairCadExamples, routeRepairCadAsk, type RepairCadSaid } from "@/lib/cad-repair-chat";
+import { takeDraft, type Draft } from "@/lib/draft";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
+import { EXAMPLE_REPAIR, EXTERNAL_REPAIR, sameRepair } from "@/lib/repair";
 import { saysMore } from "@/lib/work-intent";
 import { REPAIR_HREF, WING_CAD_HREF } from "@/lib/workspaces";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useRepairCad } from "./cad-repair-context";
 import { useRepair } from "./repair-context";
+import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
 
 type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
 
@@ -31,7 +34,7 @@ function Said({ said }: { said: RepairCadSaid }) {
 export function RepairCadChat() {
   const router = useRouter();
   const cad = useRepairCad();
-  const { repair, changeKind } = useRepair();
+  const { repair, changeKind, opened, replace } = useRepair();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const nextId = useRef(1);
@@ -44,6 +47,39 @@ export function RepairCadChat() {
   function applyNow() {
     const done = latest.current.cad.apply();
     reply(done.tone === "done" ? "Applied" : "Not applied", <p>{done.words}</p>);
+  }
+
+  // a first draft from the start box (ADR-0163): made on the example of its kind, as the API made it. Where the page holds another repair,
+  // the engineer says whether to start from the example in its place or to make the changes on the repair held; applied, the repair goes
+  // on to FEA with the draft's words
+  const fea = (draft: Draft) => toFea(draft, REPAIR_HREF, router.push);
+  const beginDraft = useDraft(cad, true, {
+    shown: (preview) => reply("Shown over the repair", changeBody(preview), "cad-reply-change"),
+    refused: (reasons) => reply("The draft can't be made on this repair", <ul className="chat-lines">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>, "cad-reply-refused"),
+    problem: (words) => { const [heading, rest] = firstSentence(words); reply(heading, rest ? <p>{rest}</p> : null, "cad-reply-problem"); },
+    asIs: (draft) => reply("The template as it is", <DraftNext draft={draft} onGo={() => fea(draft)} />, "cad-draft-next"),
+    applied: fea,
+  });
+  const awaiting = useRef<Draft | null>(null);
+  useEffect(() => {
+    const draft = awaiting.current;
+    if (!draft || !opened) return;
+    awaiting.current = null;
+    placeDraft(draft);
+  }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
+  function placeDraft(draft: Draft) {
+    const base = draft.template === "repair_on_top" ? EXTERNAL_REPAIR : EXAMPLE_REPAIR;
+    if (sameRepair(repair, base)) { beginDraft(draft); return; }
+    const example = draft.template === "repair_on_top" ? "the example bonded on top" : "the flush example";
+    reply("Start from the example?", (
+      <>
+        <p>The draft is made on {example}. This page holds another repair.</p>
+        <div className="chat-chips">
+          <button type="button" data-testid="cad-draft-example" onClick={() => { replace(base); beginDraft(draft); }}>Start from the example</button>
+          <button type="button" data-testid="cad-draft-held" onClick={() => beginDraft(draft)}>Change the repair here</button>
+        </div>
+      </>
+    ), "cad-draft-base");
   }
 
   function changeBody(preview: RepairShapePreview): ReactNode {
@@ -117,6 +153,14 @@ export function RepairCadChat() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    const draft = takeDraft(tabStorage(), "repair");
+    if (draft) {
+      add({ role: "user", text: draft.ask });
+      reply("A first draft", <DraftLines draft={draft} />, "cad-draft");
+      if (opened) placeDraft(draft);
+      else awaiting.current = draft; // the repair this browser kept is looked for first
+      return;
+    }
     reply("Change the repair by asking", <ul className="chat-lines">{repairCadExamples(null).slice(0, 5).map((l) => <li key={l}>{l}</li>)}</ul>, "cad-hello");
     const carried = takeHandoff(tabStorage());
     if (carried.prompt) void send(carried.prompt);

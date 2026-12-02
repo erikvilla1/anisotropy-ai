@@ -50,6 +50,11 @@ export function readRepair(text: string): "start" | "about" | null {
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
 }
 
+/** Whether a message asks for work rather than only about it: a statement does, and a question that asks for the work itself. */
+export function asksToStart(text: string): boolean {
+  return !QUESTION.test(text.trim()) || ASKS_FOR.test(text);
+}
+
 /** What a message asks to work on, or null when it names no section and no kind of work. */
 export function readIntent(text: string): Intent | null {
   const said = text.trim();

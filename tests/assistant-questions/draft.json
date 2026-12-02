@@ -1,0 +1,365 @@
+{
+ "feature": "draft",
+ "title": "A first draft of a part from one sentence (start box, CAD)",
+ "records": [
+  "ADR-0163",
+  "ADR-0144",
+  "ADR-0149",
+  "ADR-0124"
+ ],
+ "watches": [
+  "lib/draft.ts",
+  "components/workspace/chooser.tsx",
+  "components/workspace/draft-card.tsx",
+  "api/src/anisotropy_api/draft.py"
+ ],
+ "questions": [
+  {
+   "ask": "a 5 m wing, carbon skin, check it at 4 g",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-open",
+   "live": {
+    "draft": {
+     "state": [
+      "proposed",
+      "question"
+     ],
+     "template": "wing",
+     "changes": [
+      {
+       "action": "set",
+       "size": "span",
+       "value": "5",
+       "unit": "m"
+      }
+     ],
+     "leaves": [
+      "chord",
+      "front_spar",
+      "rear_spar"
+     ],
+     "words": [
+      "carbon skin",
+      "4 g"
+     ]
+    },
+    "judge": "Starts from the wing template and reads 5 m as the span tip to tip (or asks once whether the span or the half span is meant); leaves every size the sentence does not give as the template has it; carries “carbon skin” and “check it at 4 g” to FEA in the sentence's own words; plans no run itself"
+   },
+   "source": "the CAD-first plan, slice 6, 2026-12-01 (\"a 2 m wing, carbon skin, check it at 4 g\", with a span the engine can make)",
+   "answer": {
+    "heading": "Opens Wing analysis"
+   }
+  },
+  {
+   "ask": "a coupon 300 mm long and 30 mm wide, IM7/8552 [0/90]2s, pull it 1 mm and tell me if it holds",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-open",
+   "live": {
+    "draft": {
+     "state": "proposed",
+     "template": "coupon",
+     "changes": [
+      {
+       "action": "set",
+       "size": "length",
+       "value": "300",
+       "unit": "mm"
+      },
+      {
+       "action": "set",
+       "size": "width",
+       "value": "30",
+       "unit": "mm"
+      }
+     ],
+     "leaves": [
+      "tab_length"
+     ],
+     "words": [
+      "IM7/8552",
+      "[0/90]2s",
+      "1 mm"
+     ]
+    },
+    "judge": "Starts from the coupon template with the length 300 mm and the width 30 mm as written; the material, the layup, the pull of 1 mm and whether it holds go to FEA in the sentence's own words, never as a size of the part"
+   },
+   "answer": {
+    "heading": "Opens Coupon test"
+   }
+  },
+  {
+   "ask": "a flush repair of a 30 mm hole with 5 steps, then follow the bond at 300 N/mm",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-open",
+   "live": {
+    "draft": {
+     "state": "proposed",
+     "template": "repair",
+     "changes": [
+      {
+       "action": "set",
+       "size": "damage",
+       "value": 30,
+       "unit": "mm"
+      },
+      {
+       "action": "set_steps",
+       "count": 5
+      }
+     ],
+     "leaves": [
+      "panel_length",
+      "panel_width",
+      "step_length"
+     ],
+     "words": [
+      "300 N/mm"
+     ]
+    },
+    "judge": "Starts from the flush repair, sets the hole to 30 mm and the steps to five, leaves the panel and the step length as the template has them, and gives FEA “follow the bond at 300 N/mm” to plan; never reads 300 N/mm as a size"
+   },
+   "answer": {
+    "heading": "Opens FEA"
+   }
+  },
+  {
+   "ask": "patch bonded on top over a 25 mm hole in a 400 mm panel, check the bond at 250 N/mm",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-pick",
+   "live": {
+    "draft": {
+     "state": [
+      "proposed",
+      "question"
+     ],
+     "template": "repair_on_top",
+     "changes": [
+      {
+       "action": "set",
+       "size": "panel_length",
+       "value": 400,
+       "unit": "mm"
+      }
+     ],
+     "words": [
+      "250 N/mm"
+     ]
+    },
+    "judge": "Starts from the patch bonded on top; the hole of 25 mm is as the template has it; a 400 mm panel is its length (or it asks once whether the length or the width is meant); the bond check at 250 N/mm goes to FEA"
+   },
+   "answer": {
+    "heading": "Which section should take this?"
+   }
+  },
+  {
+   "ask": "coupon 250 mm lnog, AS4/8552 [0/45/-45/90]s, pull it 0.8 mm",
+   "kind": "change",
+   "style": "typo",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-open",
+   "live": {
+    "draft": {
+     "state": "proposed",
+     "template": "coupon",
+     "changes": [
+      {
+       "action": "set",
+       "size": "length",
+       "value": "250",
+       "unit": "mm"
+      }
+     ],
+     "leaves": [
+      "width"
+     ],
+     "words": [
+      "AS4/8552",
+      "0.8 mm"
+     ]
+    },
+    "judge": "Reads “lnog” as long: the coupon's length is 250 mm; the width stays as the template has it; the material, the layup and the pull go to FEA"
+   },
+   "answer": {
+    "heading": "Opens Coupon test"
+   }
+  },
+  {
+   "ask": "a 10 in coupon, 1 in wide, pull it 0.04 in",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-open",
+   "live": {
+    "draft": {
+     "state": "proposed",
+     "template": "coupon",
+     "changes": [
+      {
+       "action": "set",
+       "size": "length",
+       "value": "10",
+       "unit": "in"
+      },
+      {
+       "action": "set",
+       "size": "width",
+       "value": "1",
+       "unit": "in"
+      }
+     ],
+     "words": [
+      "0.04 in"
+     ]
+    },
+    "judge": "Copies 10 in and 1 in with their unit as written and converts nothing itself; the pull of 0.04 in goes to FEA"
+   },
+   "answer": {
+    "heading": "Opens Coupon test"
+   }
+  },
+  {
+   "ask": "the coupon template but 20% wider, IM7/8552 [0]8, pull it 1 mm",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-open",
+   "live": {
+    "draft": {
+     "state": [
+      "proposed",
+      "refused",
+      "question"
+     ],
+     "template": "coupon",
+     "words": [
+      "IM7/8552",
+      "1 mm"
+     ]
+    },
+    "judge": "A share of a size the template leaves blank cannot be made: it says so (or asks for the width) rather than choosing a width itself; with a width to scale it writes 20 % wider as the percentage, never a worked-out size"
+   },
+   "answer": {
+    "heading": "Opens Coupon test"
+   }
+  },
+  {
+   "ask": "a wing box, half span 3 m, chord 0.6 m, run the 2.5 g pull-up",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-open",
+   "live": {
+    "draft": {
+     "state": "proposed",
+     "template": "wing",
+     "changes": [
+      {
+       "action": "set",
+       "size": "half_span",
+       "value": "3",
+       "unit": "m"
+      },
+      {
+       "action": "set",
+       "size": "chord",
+       "value": "0.6",
+       "unit": "m"
+      }
+     ],
+     "leaves": [
+      "front_spar",
+      "rear_spar"
+     ],
+     "words": [
+      "2.5 g"
+     ]
+    },
+    "judge": "Sets the half span to 3 m and the chord to 0.6 m as written; the 2.5 g pull-up goes to FEA, which plans the run"
+   },
+   "answer": {
+    "heading": "Opens Wing analysis"
+   }
+  },
+  {
+   "ask": "a 200 mm flat plate with a 6 mm hole, pull it 10 kN",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-pick",
+   "live": {
+    "draft": {
+     "state": [
+      "proposed",
+      "question"
+     ],
+     "template": "plate",
+     "words": [
+      "10 kN"
+     ]
+    },
+    "judge": "Starts from the flat plate; 200 mm is its length and width or it asks which; the hole is 6 mm across; the pull of 10 kN goes to FEA"
+   },
+   "answer": {
+    "heading": "Which section should take this?"
+   }
+  },
+  {
+   "ask": "a wing",
+   "kind": "command",
+   "style": "terse",
+   "page": "workspace",
+   "route": "workspace-open",
+   "answer": {
+    "heading": "Opens Wing analysis"
+   }
+  },
+  {
+   "ask": "an open-hole coupon 36 mm wide, IM7/8552",
+   "kind": "command",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "workspace-open",
+   "answer": {
+    "heading": "Opens Coupon test"
+   },
+   "source": "ADR-0163: the CAD template makes the unnotched tension coupon only, so another test opens FEA as before"
+  },
+  {
+   "ask": "what is the stress in a 300 mm coupon?",
+   "kind": "value",
+   "style": "plain",
+   "page": "workspace",
+   "route": "workspace-open",
+   "answer": {
+    "heading": "Opens FEA"
+   }
+  },
+  {
+   "ask": "something for my thesis",
+   "kind": "off-topic",
+   "style": "loose",
+   "page": "workspace",
+   "route": "workspace-pick",
+   "answer": {
+    "heading": "Which section should take this?"
+   }
+  }
+ ]
+}

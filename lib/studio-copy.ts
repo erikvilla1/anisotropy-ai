@@ -30,6 +30,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "keeping the version": "This change could not be kept in the model's history",
   "marking the version's run": "The run could not be noted in the model's history",
   "the plan": "The plan could not be made",
+  "the draft": "The first draft could not be made",
   "reading the plan": "The plan could not be read",
   "approving the plan": "The plan could not be approved",
   "reporting the plan's step": "The step could not be noted in the plan",

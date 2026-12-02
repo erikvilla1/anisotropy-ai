@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, Check, MessagesSquare, X } from "lucide-react";
 import { wingApplicable, wingJudgedWords, type WingShapePreview } from "@/lib/cad-wing";
 import { routeWingCadAsk, wingCadAnswer, wingCadExamples, type WingCadSaid } from "@/lib/cad-wing-chat";
+import { takeDraft, type Draft } from "@/lib/draft";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { saysMore } from "@/lib/work-intent";
 import { WING_HREF } from "@/lib/workspaces";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useWingCad } from "./cad-wing-context";
+import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
 
 type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
 
@@ -43,6 +45,17 @@ export function WingCadChat() {
     const done = latest.current.apply();
     reply(done.tone === "done" ? "Applied" : "Not applied", <p>{done.words}</p>);
   }
+
+  // a first draft from the start box (ADR-0163), on the wing project the section opened, the example: its changes shown over the wing
+  // once it is read; applied, the wing goes on to FEA with the draft's words
+  const fea = (draft: Draft) => toFea(draft, WING_HREF, router.push);
+  const beginDraft = useDraft(cad, true, {
+    shown: (preview) => reply("Shown over the wing", changeBody(preview), "cad-reply-change"),
+    refused: (reasons) => reply("The draft can't be made on this wing", <ul className="chat-lines">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>, "cad-reply-refused"),
+    problem: (words) => { const [heading, rest] = firstSentence(words); reply(heading, rest ? <p>{rest}</p> : null, "cad-reply-problem"); },
+    asIs: (draft) => reply("The template as it is", <DraftNext draft={draft} onGo={() => fea(draft)} />, "cad-draft-next"),
+    applied: fea,
+  });
 
   function changeBody(preview: WingShapePreview): ReactNode {
     return (
@@ -107,6 +120,13 @@ export function WingCadChat() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    const draft = takeDraft(tabStorage(), "wing");
+    if (draft) {
+      add({ role: "user", text: draft.ask });
+      reply("A first draft", <DraftLines draft={draft} />, "cad-draft");
+      beginDraft(draft);
+      return;
+    }
     reply("Change the wing by asking", <ul className="chat-lines">{wingCadExamples(null).map((l) => <li key={l}>{l}</li>)}</ul>, "cad-hello");
     const carried = takeHandoff(tabStorage());
     if (carried.prompt) void send(carried.prompt);

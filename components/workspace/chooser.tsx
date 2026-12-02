@@ -6,16 +6,17 @@ import { ArrowUp, FolderOpen, History, Plus } from "lucide-react";
 import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
-import { listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
-import { browserStorage, tabStorage, useAllTests } from "@/components/studio/project-context";
+import { askDraft, assistantInfo, listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
+import { browserStorage, tabStorage, useOffered } from "@/components/studio/project-context";
+import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft } from "@/lib/draft";
 import { isTestEnabled } from "@/lib/enabled-tests";
 import { problemLines } from "@/lib/laminate-chat";
 import { TEST_CHOICES } from "@/lib/studio-chat";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
 import { wingAbout, wingMaterial } from "@/lib/wing";
-import { readIntent, readRepair, saysMore, sectionOf, type WorkTarget } from "@/lib/work-intent";
-import { feaKind, WING_HREF, workspace, WORKSPACES, type WorkspaceId } from "@/lib/workspaces";
+import { saysMore, sectionOf, type WorkTarget } from "@/lib/work-intent";
+import { feaKind, REPAIR_CAD_HREF, WING_CAD_HREF, WING_HREF, workspace, WORKSPACES, type WorkspaceId } from "@/lib/workspaces";
 import { goTo } from "./go-to";
 
 function testTitle(test: string): string {
@@ -78,7 +79,8 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   const router = useRouter();
   const [projects, setProjects] = useState<Project[]>([]);
   const [source, setSource] = useState<Source>(apiBaseUrl ? "checking" : "browser");
-  const allTests = useAllTests(apiBaseUrl);
+  const offered = useOffered(apiBaseUrl);
+  const allTests = offered.all;
   // the person's own finished analyses, newest first (ADR-0109); null while loading, "down" when they could not be read
   const [runs, setRuns] = useState<PastRun[] | "down" | null>(null);
   const [allRuns, setAllRuns] = useState(false);
@@ -124,22 +126,55 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   }
 
   // the start box (ADR-0124): a request opens its section with the message; a question about FEA goes to FEA, which answers it; a
-  // message that names no section is offered the three
+  // message that names no section is offered the three. With a model reading, a part a template makes and more than its name is drafted
+  // first (ADR-0163): the draft opens on the template's CAD page, a question asked back or why there is none is said under the box, and
+  // with no draft to make (no model, the day's planned requests used, the service down) the sentence is opened as before.
   const [said, setSaid] = useState("");
   const [unplaced, setUnplaced] = useState<string | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [draftSaid, setDraftSaid] = useState<{ heading: string; words: string; answers: string | null; sentence: string } | null>(null);
   function carry(target: WorkTarget, text: string) {
     const reads = target === "coupon" ? couponReads : undefined;
     const fea = sectionOf(target) === "fea" && target !== "coupon"; // the FEA assistant reads the message itself: a question, a wing
     goTo(target, fea || target === "cad" ? { prompt: text } : { setUp: text, prompt: saysMore(text, reads) ? text : "" }, router.push);
   }
-  function start(value = said) {
+  function asBefore(text: string) {
+    const ask = routeWorkspace(text, { modelReads: false, plates: offered.plates });
+    if (ask.route === "workspace-open") carry(ask.target, text);
+    else setUnplaced(text);
+  }
+  function openDraft(draft: Draft) {
+    putDraft(tabStorage(), draft);
+    if (draft.page === "wing") goTo("wing", {}, () => router.push(WING_CAD_HREF)); // the wing project the section opens: the example, or a new one from it
+    else if (draft.page === "repair") router.push(REPAIR_CAD_HREF);
+    else goTo("cad", {}, router.push); // a blank project, as the CAD tile opens (ADR-0149)
+  }
+  async function draft(sentence: string) {
+    setDrafting(true);
+    try {
+      const outcome = draftOutcome(await askDraft(apiBaseUrl, sentence));
+      if (outcome.show === "open") { openDraft(outcome.draft); return; }
+      if (outcome.show === "as-before") { asBefore(sentence); return; }
+      setDraftSaid({ heading: outcome.heading, words: outcome.words, answers: outcome.show === "question" ? sentence : null, sentence });
+      if (outcome.show === "question") setSaid("");
+    } catch {
+      asBefore(sentence); // no draft here now: the sentence is opened as before
+    } finally {
+      setDrafting(false);
+    }
+  }
+  async function start(value = said) {
     const text = value.trim();
-    if (!text) return;
-    if (readRepair(text)) { carry("fea", text); return; } // a patch repair is FEA work: the FEA assistant opens its page, or answers about it (ADR-0135)
-    const intent = readIntent(text);
-    if (intent?.start) { carry(intent.target, text); return; }
-    if (intent && sectionOf(intent.target) === "fea") { carry("fea", text); return; }
-    setUnplaced(text);
+    if (!text || drafting) return;
+    const answering = draftSaid?.answers ?? null;
+    setDraftSaid(null);
+    setUnplaced(null);
+    if (answering) { await draft(withAnswer(answering, text)); return; } // the answer to its question goes with the sentence it answers
+    const modelReads = !!apiBaseUrl && ((await assistantInfo(apiBaseUrl))?.proposes ?? false);
+    const ask = routeWorkspace(text, { modelReads, plates: offered.plates });
+    if (ask.route === "draft") await draft(text);
+    else if (ask.route === "workspace-open") carry(ask.target, text);
+    else setUnplaced(text);
   }
 
   return (
@@ -150,13 +185,26 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
         <p>Say it in a line, or pick a section.</p>
       </div>
       <div className="ws-start-box" data-testid="workspace-start">
-        <form onSubmit={(e) => { e.preventDefault(); start(); }}>
-          <textarea aria-label="What do you want to work on?" rows={2} maxLength={2000} value={said} placeholder="e.g. “I want to test some coupons”"
+        <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
+          <textarea aria-label="What do you want to work on?" rows={2} maxLength={2000} value={said}
+            placeholder={draftSaid?.answers ? "Your answer" : "e.g. “a 300 mm coupon of IM7/8552 [0/90]2s, pull it 1 mm”"}
             onChange={(e) => { setSaid(e.target.value); setUnplaced(null); }}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); start(); } }} />
-          <button className="send-button" type="submit" disabled={!said.trim()} aria-label="Start"><ArrowUp size={18} /></button>
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void start(); } }} />
+          <button className="send-button" type="submit" disabled={!said.trim() || drafting} aria-label="Start"><ArrowUp size={18} /></button>
         </form>
-        <div className="ws-start-chips">{STARTS.map((s) => <button type="button" key={s} onClick={() => { setSaid(s); start(s); }}>{s}</button>)}</div>
+        <div className="ws-start-chips">{STARTS.map((s) => <button type="button" key={s} disabled={drafting} onClick={() => { setSaid(s); void start(s); }}>{s}</button>)}</div>
+        {drafting ? <p className="studio-muted" role="status" data-testid="workspace-drafting">Making a first draft of the part…</p> : null}
+        {draftSaid ? (
+          <div className="ws-start-pick" data-testid="workspace-draft" data-state={draftSaid.answers ? "question" : "refused"} role="status">
+            <p><strong>{draftSaid.heading}</strong></p>
+            <p>{draftSaid.words}</p>
+            <div className="ws-start-chips">
+              <button type="button" data-testid="workspace-draft-as-before" onClick={() => { const s = draftSaid.sentence; setDraftSaid(null); asBefore(s); }}>
+                Open it without a draft
+              </button>
+            </div>
+          </div>
+        ) : null}
         {unplaced ? (
           <div className="ws-start-pick" data-testid="workspace-pick" role="status">
             <p>Which section should take this?</p>

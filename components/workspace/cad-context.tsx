@@ -6,7 +6,7 @@ import { setupKey } from "@/lib/model-versions";
 import { followInBrowser, rowsAfterApply, shownNow, switchedSince } from "@/lib/step-apply";
 import { stepKeptWords } from "@/lib/step-file";
 import { StudioError } from "@/lib/studio-api";
-import { DOGBONE_TEST, PLATE_TEST, withTest } from "@/lib/studio-form";
+import { blankForm, DOGBONE_TEST, PLATE_TEST, UNIT_SYSTEMS, withTest } from "@/lib/studio-form";
 import { browserStorage, useProject } from "@/components/studio/project-context";
 
 /** A change waiting to be applied: what it is, who asked for it (the engineer on the page, or the assistant from a sentence) and the sentence. */
@@ -33,8 +33,9 @@ export type CadState = {
   apply(): Promise<CadNote>;
   /** Puts the changes shown away. */
   discard(): void;
-  /** Starts a part not started yet from a template. */
-  startTemplate(template: "coupon" | "plate"): void;
+  /** Starts a part not started yet from a template, in the form's own unit system or the one a first draft's sizes are written in
+   * (ADR-0163 amendment 1: "a 10 in coupon" starts it in inches, its rows blank but the defaults that system states). */
+  startTemplate(template: "coupon" | "plate", units?: string): void;
 };
 
 const CadContext = createContext<CadState | null>(null);
@@ -161,12 +162,15 @@ export function CadProvider({ children }: { children: ReactNode }) {
     }
   }, [apiBaseUrl, project, form, plate, key, previewKey, preview, pending, openNow, versions, setForm, setPlate, discard]);
 
-  const startTemplate = useCallback((template: "coupon" | "plate") => {
+  const startTemplate = useCallback((template: "coupon" | "plate", units?: string) => {
     if (project.analysis !== "none") return;
     versions.attribute("you", template === "plate" ? "Started a flat plate in CAD" : "Started a coupon in CAD");
     setAnalysis("coupon");
     // the coupon is the D3039 tension coupon the template names, on a page that offers every test as on one that offers it alone
-    setForm((f) => (template === "plate" ? withTest(f, PLATE_TEST).form : f.test.trim() ? f : withTest(f, DOGBONE_TEST).form));
+    setForm((was) => {
+      const f = units && UNIT_SYSTEMS.includes(units) && units !== was.units ? blankForm(units) : was;
+      return template === "plate" ? withTest(f, PLATE_TEST).form : f.test.trim() ? f : withTest(f, DOGBONE_TEST).form;
+    });
   }, [project.analysis, versions, setAnalysis, setForm]);
 
   const value = useMemo<CadState>(() => ({ shape, reading, problem, pending, preview, busy, note, setNote, stage, apply, discard, startTemplate }),

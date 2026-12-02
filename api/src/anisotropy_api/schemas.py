@@ -1610,13 +1610,16 @@ class PlanStep(Contract):
     change's line is the preview's), the engineer's words that ask for it (none for the server's `check` and `qa`), the regions it draws
     (a wing's: the part it changes), the typed change it makes (ADR-0143; a wing's `PlyChange`, a repair's `RepairChange`, ADR-0128 and
     ADR-0136) or a run's own request (a repair's `sweep` its `RepairSweep`, a `solve` its cut faces), the question an `answer` answers, and
-    its state with a note once it has one. A coupon's `check` is the server's setup check; a wing's is its finite element check."""
+    its state with a note once it has one. A coupon's `check` is the server's setup check; a wing's is its finite element check. A first
+    draft's steps (ADR-0163) are its `template`, its typed shape changes (`set`, `scale`, `add`, `feature`, the rib and step actions) and
+    the words it carries to FEA (`fea`)."""
 
     n: int
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze",
-                  "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond"]
+                  "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea"]
     line: str
     quote: str | None
     regions: list[str]
@@ -1629,12 +1632,14 @@ class PlanStep(Contract):
 PlanState = Literal["proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped"]
 # The tools whose steps change the model, the wing or the repair: their lines are a plan's `done`. A run's `change` is its own request.
 CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "add_plies", "remove_plies", "set", "add_steps",
-                            "remove_steps", "set_steps", "regroup", "regroup_steps", "use_pick"})
+                            "remove_steps", "set_steps", "regroup", "regroup_steps", "use_pick", "scale", "add", "feature", "add_rib",
+                            "remove_rib", "move_rib"})
 
 
 class PlanOutput(Contract):
     """A plan as the page reads it (`plan-proposed.json`, `plan-question.json`, `wing-plan-proposed.json`, `repair-plan-proposed.json`):
-    what it plans on (`kind`: a coupon, a plate, a wing or a repair) and its project (null for a repair, which the page holds), its steps
+    what it plans on (`kind`: a coupon, a plate, a wing, a repair, or a first `draft` of a part from one sentence, ADR-0163) and its
+    project (null for a repair, which the page holds, and for a draft, made on the CAD page only once applied), its steps
     and the preview's lines (`done`), the digest of the setup or the repair's description it was worked out on (`base`), the question
     asked back or why there is no plan (`reason`), the words not read, who wrote it, the job and version its approval made (a wing's
     check is its job; a wing's versions are the browser's), and how many planned requests the person has left today, every kind together
@@ -1642,7 +1647,7 @@ class PlanOutput(Contract):
     checks (`refused`), as the guards' weekly view reads it (ADR-0139); `run_id` names the run record of the request that answered with it."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing", "repair"]
+    kind: Literal["coupon", "plate", "wing", "repair", "draft"]
     project: str | None
     ask: str
     state: PlanState
