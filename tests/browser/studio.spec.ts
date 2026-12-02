@@ -547,13 +547,13 @@ test("editing a library material copies its record into the engineer's own field
   // the record's numbers are now the engineer's own fields, exactly as the engine wrote them, and the library's block is gone
   await expect(page.getByTestId("material-values")).toHaveCount(0);
   await expect(page.getByLabel("Own material: name", { exact: true })).toHaveValue("IM7-8552");
-  await expect(page.getByLabel("Own material: E1 (MPa)", { exact: true })).toHaveValue("162095.7439623882");
-  await expect(page.getByLabel("Own material: F1t (MPa)", { exact: true })).toHaveValue("2558.5065363489152");
+  await expect(page.getByLabel("Own material: E1 (MPa)", { exact: true })).toHaveValue("158510.4701699406");
+  await expect(page.getByLabel("Own material: F1t (MPa)", { exact: true })).toHaveValue("2500.6595226592326");
   await expect(page.locator("#studio-G13")).toHaveValue("4688.43"); // the estimate the coupon was already built with
   await expect(page.getByLabel("Own material: source", { exact: true })).toHaveValue(/IM7 \/ 8552 from our library, edited here/);
   // picking the material again puts the library's own numbers back, and the record can be taken for editing again
   await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
-  await expect(page.getByTestId("material-values").locator("[data-key=E1] dd")).toHaveText("162.1 GPa");
+  await expect(page.getByTestId("material-values").locator("[data-key=E1] dd")).toHaveText("158.5 GPa");
   await page.getByTestId("edit-library-values").click();
   // the engineer changes one of them, and the check is sent their value, with no library id
   await page.getByLabel("Own material: E1 (MPa)", { exact: true }).fill("150000");
@@ -595,8 +595,8 @@ test("the tension screen takes the material and the layup, builds the model, say
   await expect(page.getByTestId("library-ply-thickness")).toHaveCount(0); // IM7/8552's record gives one
   // the chosen material's numbers show under the choice the moment it is picked, before any check (ADR-0111 amendment 4)
   const values = page.getByTestId("material-values");
-  await expect(values.getByRole("definition")).toHaveText(["162.1 GPa", "8.963 GPa", "4.688 GPa", "4.688 GPa est.", "2.988 GPa est.", "0.316",
-    "0.1829 mm", "2559 MPa", "1731 MPa", "64.05 MPa", "285.7 MPa", "91.15 MPa"]);
+  await expect(values.getByRole("definition")).toHaveText(["158.5 GPa", "8.963 GPa", "4.688 GPa", "4.688 GPa est.", "2.988 GPa est.", "0.316",
+    "0.1829 mm", "2501 MPa", "1716 MPa", "64.05 MPa", "285.7 MPa", "91.15 MPa"]);
   await expect(values.getByRole("term")).toHaveText(["E1", "E2", "G12", "G13", "G23", "ν12", "Ply", "F1t", "F1c", "F2t", "F2c", "F6"]);
   await expect(page.getByTestId("transverse-note")).toContainText("G13 = G12 and G23 = E2 / 3, the usual estimates for a tape");
   await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");

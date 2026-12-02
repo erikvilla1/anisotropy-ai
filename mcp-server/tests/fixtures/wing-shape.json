@@ -253,17 +253,17 @@
     "label": "Positive high angle of attack",
     "altitude": 0.0,
     "check": "skin plies",
-    "margin_ultimate": 0.058960773811636
+    "margin_ultimate": 0.06116104464991423
    },
    "lowest": {
-    "skin plies": 0.058960773811636,
-    "spar plies": 0.260553124853258,
-    "skin buckling": 0.3924188997396927,
-    "web buckling": 1.6217296010400388
+    "skin plies": 0.06116104464991423,
+    "spar plies": 0.2381161594097918,
+    "skin buckling": 0.3657648956846904,
+    "web buckling": 1.5729228993549684
    },
    "mass": 2.2250849396272634,
-   "tip_deflection": 207.68501705067902,
-   "first_bending_frequency": 19.63053512421818,
+   "tip_deflection": 211.96163479302083,
+   "first_bending_frequency": 19.431489469604212,
    "strength_basis": "B-basis",
    "units": {
     "mass": "kg",
@@ -647,7 +647,7 @@
       {
        "item": "The hand calculation",
        "state": "warn",
-       "message": "The hand calculation finds a margin below zero: −0.118 at ultimate load, skin plies, case 6 (Positive high angle of attack)"
+       "message": "The hand calculation finds a margin below zero: −0.116 at ultimate load, skin plies, case 6 (Positive high angle of attack)"
       }
      ],
      "waiting_on": []
@@ -659,17 +659,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -683,17 +683,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": -0.1175326884903033
+      "margin_ultimate": -0.11569912945840466
      },
      "lowest": {
-      "skin plies": -0.1175326884903033,
-      "spar plies": 0.050460937377714954,
-      "skin buckling": 0.1603490831164105,
-      "web buckling": 1.63184534313844
+      "skin plies": -0.11569912945840466,
+      "spar plies": 0.03176346617482673,
+      "skin buckling": 0.1381374130705757,
+      "web buckling": 1.5828503245473384
      },
      "mass": 2.670101927552716,
-     "tip_deflection": 358.8797094635732,
-     "first_bending_frequency": 13.632316058484847,
+     "tip_deflection": 366.2697049223403,
+     "first_bending_frequency": 13.49408990944737,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -1056,17 +1056,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -1080,17 +1080,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -1464,17 +1464,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -1488,17 +1488,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.35594279315102795
+      "margin_ultimate": 0.3587601299829333
      },
      "lowest": {
-      "skin plies": 0.35594279315102795,
-      "spar plies": 0.5894795036987623,
-      "skin buckling": 0.43240107205352274,
-      "web buckling": 1.32836265265946
+      "skin plies": 0.3587601299829333,
+      "spar plies": 0.5611878808115456,
+      "skin buckling": 0.40460300782442715,
+      "web buckling": 1.285017335370474
      },
      "mass": 2.480003519878818,
-     "tip_deflection": 145.9624260118877,
-     "first_bending_frequency": 22.179989374601647,
+     "tip_deflection": 148.96806170801202,
+     "first_bending_frequency": 21.955093289168307,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -1863,7 +1863,7 @@
       {
        "item": "The hand calculation",
        "state": "warn",
-       "message": "The hand calculation finds a margin below zero: −0.066 at ultimate load, skin plies, case 6 (Positive high angle of attack)"
+       "message": "The hand calculation finds a margin below zero: −0.064 at ultimate load, skin plies, case 6 (Positive high angle of attack)"
       }
      ],
      "waiting_on": []
@@ -1875,17 +1875,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -1899,17 +1899,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": -0.06584967938873165
+      "margin_ultimate": -0.06390873587244217
      },
      "lowest": {
-      "skin plies": -0.06584967938873165,
-      "spar plies": 0.09725671801567848,
-      "skin buckling": 0.5823066289693584,
-      "web buckling": 1.324477516413352
+      "skin plies": -0.06390873587244217,
+      "spar plies": 0.07772627985720759,
+      "skin buckling": 0.552517556529087,
+      "web buckling": 1.2812045256853124
      },
      "mass": 2.019431850220594,
-     "tip_deflection": 238.32808861229228,
-     "first_bending_frequency": 19.23560290906965,
+     "tip_deflection": 243.2357037437635,
+     "first_bending_frequency": 19.040561706743663,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -2213,17 +2213,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -2594,17 +2594,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -2618,17 +2618,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.04723153503317956
+      "margin_ultimate": 0.04940743611471565
      },
      "lowest": {
-      "skin plies": 0.04723153503317956,
-      "spar plies": 0.22347374446950652,
-      "skin buckling": 0.3840011839369586,
-      "web buckling": 1.616455366755225
+      "skin plies": 0.04940743611471565,
+      "spar plies": 0.20169675122740016,
+      "skin buckling": 0.35750436914322337,
+      "web buckling": 1.5677468513893142
      },
      "mass": 2.2265559712700083,
-     "tip_deflection": 206.92331171950227,
-     "first_bending_frequency": 19.66013520527893,
+     "tip_deflection": 211.18424454350006,
+     "first_bending_frequency": 19.460789417862973,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -3004,17 +3004,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -3028,17 +3028,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -3422,17 +3422,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -3446,17 +3446,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.4551374736951912,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.426505025086082,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -3849,17 +3849,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -3873,17 +3873,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.4551374736951912,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.426505025086082,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -4182,17 +4182,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -4565,7 +4565,7 @@
       {
        "item": "The hand calculation",
        "state": "warn",
-       "message": "The hand calculation finds a margin below zero: −0.118 at ultimate load, skin plies, case 6 (Positive high angle of attack)"
+       "message": "The hand calculation finds a margin below zero: −0.116 at ultimate load, skin plies, case 6 (Positive high angle of attack)"
       }
      ],
      "waiting_on": []
@@ -4577,17 +4577,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": -0.1175326884903033
+      "margin_ultimate": -0.11569912945840466
      },
      "lowest": {
-      "skin plies": -0.1175326884903033,
-      "spar plies": 0.050460937377714954,
-      "skin buckling": 0.1603490831164105,
-      "web buckling": 1.63184534313844
+      "skin plies": -0.11569912945840466,
+      "spar plies": 0.03176346617482673,
+      "skin buckling": 0.1381374130705757,
+      "web buckling": 1.5828503245473384
      },
      "mass": 2.670101927552716,
-     "tip_deflection": 358.8797094635732,
-     "first_bending_frequency": 13.632316058484847,
+     "tip_deflection": 366.2697049223403,
+     "first_bending_frequency": 13.49408990944737,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -4601,17 +4601,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": -0.1175326884903033
+      "margin_ultimate": -0.11569912945840466
      },
      "lowest": {
-      "skin plies": -0.1175326884903033,
-      "spar plies": 0.050460937377714954,
-      "skin buckling": 0.16034908311640383,
-      "web buckling": 1.63184534313844
+      "skin plies": -0.11569912945840466,
+      "spar plies": 0.03176346617482673,
+      "skin buckling": 0.13813741307056326,
+      "web buckling": 1.5828503245473384
      },
      "mass": 2.670101927552716,
-     "tip_deflection": 358.8797094635732,
-     "first_bending_frequency": 13.632316058484847,
+     "tip_deflection": 366.2697049223403,
+     "first_bending_frequency": 13.49408990944737,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -4915,17 +4915,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -5234,17 +5234,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -5524,17 +5524,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -5548,17 +5548,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924155045376754,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.36575297044812527,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -5942,17 +5942,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.3924188997396927,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.3657648956846904,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",
@@ -5966,17 +5966,17 @@
       "label": "Positive high angle of attack",
       "altitude": 0.0,
       "check": "skin plies",
-      "margin_ultimate": 0.058960773811636
+      "margin_ultimate": 0.06116104464991423
      },
      "lowest": {
-      "skin plies": 0.058960773811636,
-      "spar plies": 0.260553124853258,
-      "skin buckling": 0.4551374736951912,
-      "web buckling": 1.6217296010400388
+      "skin plies": 0.06116104464991423,
+      "spar plies": 0.2381161594097918,
+      "skin buckling": 0.426505025086082,
+      "web buckling": 1.5729228993549684
      },
      "mass": 2.2250849396272634,
-     "tip_deflection": 207.68501705067902,
-     "first_bending_frequency": 19.63053512421818,
+     "tip_deflection": 211.96163479302083,
+     "first_bending_frequency": 19.431489469604212,
      "strength_basis": "B-basis",
      "units": {
       "mass": "kg",

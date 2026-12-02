@@ -9,7 +9,7 @@
  "base": "fadb0848b195301cf87b3b6fb225af3fb4f3e0e78753f2715ed6bd36458ee41a",
  "question": null,
  "unread": [],
- "reason": "step 2: the sweep picks nothing to use: None of these keeps the adhesive elastic at 300 N/mm. The most is 238.6 N/mm, with a step length of 24 mm.",
+ "reason": "step 2: the sweep picks nothing to use: None of these keeps the adhesive elastic at 300 N/mm. The most is 237.1 N/mm, with a step length of 24 mm.",
  "writer": "template",
  "model": null,
  "job": null,

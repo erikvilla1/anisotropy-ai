@@ -11,7 +11,7 @@ export type HeroState = {
   loads: Record<LoadName, string> | null;
 };
 
-export const DEFAULT_LIBRARY = "im7-8552::ncamp-im7-8552-2019-rtd-measured-v1";
+export const DEFAULT_LIBRARY = "im7-8552::ncamp-im7-8552-2019-rtd-normalized-v1";
 export const DEFAULT_LAYUP = "[45/-45/0/90]s";
 
 export function zeroLoads(): Record<LoadName, string> {

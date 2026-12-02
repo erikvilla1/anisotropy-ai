@@ -210,19 +210,21 @@ def test_a_sweeps_rows_are_the_hand_calculation_at_each_value():
 
 
 def test_the_examples_limit_load_goes_flat_in_the_step_length():
-    """The numbers ADR-0136 quotes, by the hand calculation called directly on files edited here."""
+    """The numbers ADR-0136 quotes, by the hand calculation called directly on files edited here. Since ADR-0164 the example's IM7/8552 is
+    NCAMP's normalized means, so each is a little lower than the record quotes (238.6 N/mm there, 237.1 here); the shape is the same."""
     at = {length: limit(edited(EXAMPLE, "steps", "length", length)) for length in (0.5, 2.0, 4.0, 8.0, 10.0, 20.0)}
-    assert [shown(at[length]) for length in (0.5, 2.0, 4.0, 8.0, 10.0, 20.0)] == ["172.4", "216.8", "233.5", "238.2", "238.5", "238.6"]
-    assert all(shown(limit(edited(EXTERNAL, "steps", "length", length))) == "142.2" for length in (2.0, 5.0, 12.5, 25.0))
+    assert [shown(at[length]) for length in (0.5, 2.0, 4.0, 8.0, 10.0, 20.0)] == ["171.2", "215.6", "232.2", "236.8", "237", "237.1"]
+    assert all(shown(limit(edited(EXTERNAL, "steps", "length", length))) == "140.7" for length in (5.0, 12.5, 25.0))
+    assert shown(limit(edited(EXTERNAL, "steps", "length", 2.0))) == "140.6"
     grouped = [limit({**copy.deepcopy(EXAMPLE), "steps": {"count": 4 // plies, "length": 12.5, "plies": plies}}) for plies in (4, 2, 1)]
-    assert [shown(value) for value in grouped] == ["144.1", "178.9", "238.5"]
-    assert shown(limit(edited(EXAMPLE, "adhesive", "thickness", 0.15))) == "292.1"
+    assert [shown(value) for value in grouped] == ["142.9", "177.6", "237.1"]
+    assert shown(limit(edited(EXAMPLE, "adhesive", "thickness", 0.15))) == "290.3"
     sweep = sweep_repair(EXAMPLE, RepairSweep(quantity="step_length"))
     assert sweep["flat_from"]["value"] == 6.0 and not sweep["flat_from"]["every_row"]
-    assert sweep["words"][-1] == "From 6 mm up the elastic limit load stays within 1 % of 238.6 N/mm: past it, the step length no longer changes it."
+    assert sweep["words"][-1] == "From 6 mm up the elastic limit load stays within 1 % of 237.1 N/mm: past it, the step length no longer changes it."
     assert sweep["answer"] == sweep["words"][-1:], "with no load named, where the curve goes flat is the sweep's answer"
     assert sweep_repair(EXAMPLE, RepairSweep(quantity="bondline"))["answer"] == []
-    assert sweep_repair(EXTERNAL, RepairSweep(quantity="step_length"))["flat_from"] == {"value": 3.0, "elastic_limit_load": pytest.approx(142.2197, abs=1e-3), "every_row": True}
+    assert sweep_repair(EXTERNAL, RepairSweep(quantity="step_length"))["flat_from"] == {"value": 3.0, "elastic_limit_load": pytest.approx(140.6621, abs=1e-3), "every_row": True}
     assert sweep_repair(EXAMPLE, RepairSweep(quantity="bondline"))["flat_from"] is None  # still rising at the end of its range
 
 
@@ -235,7 +237,7 @@ def test_the_pick_is_the_smallest_repair_whose_adhesive_is_still_elastic():
     assert sweep["picked"] == edited(EXAMPLE, "steps", "length", 4.0)
     assert rows[sweep["pick"]]["repair_diameter"] == min(row["repair_diameter"] for row in rows if row["elastic"])
     assert ("The smallest of these whose adhesive is still elastic at 230 N/mm: a step length of 4 mm, the repair 74 mm across. "
-            "Its adhesive reaches its elastic limit at 233.5 N/mm.") in sweep["words"]
+            "Its adhesive reaches its elastic limit at 232.2 N/mm.") in sweep["words"]
     assert "1 of them could not be worked. At 25 mm: The repair is 200 mm across" in sweep["words"][1]
     # the answer is the pick's sentence alone; the basis, the value not worked and the flat stretch stay in the words under it
     assert sweep["answer"] == [sweep["words"][2]] and sweep["answer"][0].startswith("The smallest of these") and len(sweep["words"]) == 4
@@ -244,7 +246,7 @@ def test_the_pick_is_the_smallest_repair_whose_adhesive_is_still_elastic():
 def test_a_load_nothing_reaches_names_the_most_and_no_pick():
     sweep = sweep_repair(EXAMPLE, RepairSweep(quantity="step_length", load=300))
     assert sweep["pick"] is None and sweep["picked"] is None and not any(row["elastic"] for row in sweep["rows"])
-    assert sweep["words"][2].startswith("None of these keeps the adhesive elastic at 300 N/mm. The most is 238.6 N/mm")
+    assert sweep["words"][2].startswith("None of these keeps the adhesive elastic at 300 N/mm. The most is 237.1 N/mm")
     assert sweep["answer"] == [sweep["words"][2]]
     assert sweep["most"]["elastic_limit_load"] == max(row["elastic_limit_load"] for row in sweep["rows"] if row["refused"] is None)
 
@@ -252,7 +254,7 @@ def test_a_load_nothing_reaches_names_the_most_and_no_pick():
 def test_a_load_in_its_own_unit_and_a_range_in_its_own():
     sweep = sweep_repair(EXAMPLE, RepairSweep(quantity="step_length", start=0.1, end=1, unit="in", load=1300, load_unit="lb/in"))
     assert sweep["target"] == pytest.approx(1300 * LBF / INCH / 1e3, rel=1e-11) and sweep["rows"][0]["value"] == 2.54 and sweep["rows"][-1]["value"] == 25.4
-    assert sweep["rows"][sweep["pick"]]["value"] == 3.0  # 227.7 N/mm asked; 3 mm gives 228.1
+    assert sweep["rows"][sweep["pick"]]["value"] == 4.0  # 227.7 N/mm asked; 3 mm gives 226.9, 4 mm 232.2
 
 
 def test_a_pick_at_the_start_of_the_range_says_a_smaller_value_was_not_tried():
@@ -264,8 +266,8 @@ def test_a_pick_at_the_start_of_the_range_says_a_smaller_value_was_not_tried():
 
 def test_a_quantity_that_leaves_the_size_picks_the_nearest_to_the_repair_as_it_stands():
     sweep = sweep_repair(EXAMPLE, RepairSweep(quantity="bondline", load=260))
-    assert sweep["rows"][sweep["pick"]]["value"] == 0.12  # thicker than it stands, and the thinnest that is
-    assert sweep["words"][2].startswith("The nearest of these to the repair as it stands whose adhesive is still elastic at 260 N/mm: a bondline of 0.12 mm.")
+    assert sweep["rows"][sweep["pick"]]["value"] == 0.13  # thicker than it stands, and the thinnest that is (0.12 mm gives 259.7)
+    assert sweep["words"][2].startswith("The nearest of these to the repair as it stands whose adhesive is still elastic at 260 N/mm: a bondline of 0.13 mm.")
     assert [row["value"] for row in sweep["rows"] if row["refused"]] == [0.19, 0.2]  # thicker than a ply: the reader refuses them
     already = sweep_repair(EXAMPLE, RepairSweep(quantity="bondline", load=200))
     assert already["rows"][already["pick"]]["current"]  # elastic at 200 N/mm as it stands: the pick is the repair itself

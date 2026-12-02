@@ -22,8 +22,8 @@ def test_library_file_is_a_schema_1_export_with_the_26_public_materials():
     assert sum(s["primary"] for s in summaries) == 26
 
 
-def test_im7_8552_defaults_to_the_ncamp_dataset_and_converts_printed_units_to_si():
-    m = library_material("im7-8552")
+def test_im7_8552_measured_means_convert_printed_units_to_si():
+    m = library_material("im7-8552", "ncamp-im7-8552-2019-rtd-measured-v1")  # named: no longer the primary dataset (ADR-0164)
     assert m.dataset_id == "ncamp-im7-8552-2019-rtd-measured-v1"
     assert m.lamina.E1 == pytest.approx(23.51e6 * PSI, rel=1e-12)
     assert m.lamina.E2 == pytest.approx(1.30e6 * PSI, rel=1e-12)
@@ -42,6 +42,21 @@ def test_im7_8552_defaults_to_the_ncamp_dataset_and_converts_printed_units_to_si
     assert m.lamina.thermal_expansion is None
     assert any(item.startswith("thermal expansion") for item in m.not_provided)
     assert "CAM-RP-2009-015" in m.citation and m.rights == "open-publisher"
+
+
+def test_im7_8552_defaults_to_ncamps_normalized_means_the_fibre_values_normalized_the_rest_as_measured():
+    """ADR-0164: the material named alone takes NCAMP's normalized RTD means (Table 2-1, p. 28) for E1t, F1t, E1c and the derived F1c;
+    every other value is the measured record's."""
+    m, measured = library_material("im7-8552"), library_material("im7-8552", "ncamp-im7-8552-2019-rtd-measured-v1")
+    assert m.dataset_id == "ncamp-im7-8552-2019-rtd-normalized-v1"
+    assert m.lamina.E1 == pytest.approx(22.99e6 * PSI, rel=1e-12) and m.value("E1").page == 30
+    assert m.lamina.strengths.F1t == pytest.approx(362.69e3 * PSI, rel=1e-12)
+    assert m.lamina.strengths.F1c == pytest.approx(248.94e3 * PSI, rel=1e-12) and m.value("F1c").page == 28
+    assert (m.lamina.E2, m.lamina.G12, m.lamina.nu12) == (measured.lamina.E2, measured.lamina.G12, measured.lamina.nu12)
+    assert (m.lamina.strengths.F2t, m.lamina.strengths.F2c, m.lamina.strengths.F6) == (measured.lamina.strengths.F2t, measured.lamina.strengths.F2c,
+                                                                                         measured.lamina.strengths.F6)
+    assert m.ply_thickness_m == measured.ply_thickness_m == pytest.approx(0.0072 * INCH, rel=1e-12)
+    assert "normalized" in m.value("E1").basis.lower() and m.value("E2").basis == "Measured mean"
 
 
 def test_a_book_or_a_search_link_is_cited_by_printed_page_and_a_document_link_opens_at_its_page():

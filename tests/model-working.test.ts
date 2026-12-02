@@ -67,16 +67,16 @@ test("the wing's working: each check of each case, its stresses, strength, ratio
 test("the founder's spar answer: its working is τ12 against F6, then the margin, in the report's figures", () => {
   const said = wingAnswer(readWingAsk("What is the highest stress in the spar?"), WING.report, WING.wing);
   const w = said.working!;
-  assert.equal(w.title, "Spar web strength +0.261, case 6");
+  assert.equal(w.title, "Spar web strength +0.238, case 6");
   assert.equal(w.where, "Front spar at the root, its 45° ply, case 6 (Positive high angle of attack), by the hand calculation.");
   assert.deepEqual(w.steps.map((s) => [s.id, s.source]), [["stress", "Laminate theory, 13. Wing"], ["criterion", "Laminate theory, 5. Failure"], ["margin", "Laminate theory, 13. Wing"]]);
   assert.deepEqual(w.steps.flatMap((s) => s.equations.map((e) => e.substituted)), [
-    "R = \\frac{79.0829}{41.8244} = 1.891", "MS = \\frac{1.89083}{1.5} - 1 = 0.2606", "MS_{proof} = \\frac{1.89083}{1.25} - 1 = 0.5127"]);
-  assert.equal(stepOf(w, "criterion").note, "σ1 −78.4318 and σ2 15.5774 MPa are further from their own strengths.");
+    "R = \\frac{79.0829}{42.5824} = 1.857", "MS = \\frac{1.85717}{1.5} - 1 = 0.2381", "MS_{proof} = \\frac{1.85717}{1.25} - 1 = 0.4857"]);
+  assert.equal(stepOf(w, "criterion").note, "σ1 −76.2191 and σ2 16.0247 MPa are further from their own strengths.");
   assert.deepEqual(w.words, [
-    "The ply's stresses at limit load: σ1 −78.4318, σ2 15.5774, τ12 −41.8244 MPa.",
-    "Strength ratio by maximum stress: R = F6 / |τ12| = 79.0829 / 41.8244 = 1.891.",
-    "Margin at ultimate load: MS = R / 1.5 − 1 = +0.261; at proof load R / 1.25 − 1 = +0.513.",
+    "The ply's stresses at limit load: σ1 −76.2191, σ2 16.0247, τ12 −42.5824 MPa.",
+    "Strength ratio by maximum stress: R = F6 / |τ12| = 79.0829 / 42.5824 = 1.857.",
+    "Margin at ultimate load: MS = R / 1.5 − 1 = +0.238; at proof load R / 1.25 − 1 = +0.486.",
   ]);
   // every answer that names a check carries the working of it; one with no check (the mass) carries none
   for (const message of ["which part fails first", "does the skin pass?", "web buckling margin", "highest stress in the skin"]) {
@@ -90,13 +90,13 @@ test("a criterion other than maximum stress gets the engine's ratio, with no for
   const w = wingWorking(WING.report, "spar plies", kase, { ultimate: 1.5, proof: null, criterion: "tsai_hill" })!;
   const ratio = stepOf(w, "criterion");
   assert.equal(ratio.title, "Strength ratio by Tsai-Hill");
-  assert.deepEqual(ratio.equations, [{ formula: null, substituted: "R = 1.891", result: { symbol: "R", value: kase.checks["spar plies"].strength_ratio, unit: "-" } }]);
+  assert.deepEqual(ratio.equations, [{ formula: null, substituted: "R = 1.857", result: { symbol: "R", value: kase.checks["spar plies"].strength_ratio, unit: "-" } }]);
   assert.equal(stepOf(w, "margin").equations.length, 1, "no proof margin without a proof factor");
 });
 
 test("a step that does not close is not written: the working is left out rather than shown beside another number", () => {
   const kase = structuredClone(WING.report.cases.find((c) => c.number === 6)!);
-  kase.checks["spar plies"].margin_ultimate = 0.3; // not 1.891 / 1.5 − 1
+  kase.checks["spar plies"].margin_ultimate = 0.3; // not 1.857 / 1.5 − 1
   assert.equal(wingWorking(WING.report, "spar plies", kase, factorsOf(WING.wing)!), null);
   const old = structuredClone(WING.report.cases.find((c) => c.number === 6)!);
   delete old.checks["spar plies"].ply_stress; // a run made before the engine kept a ply's stresses
@@ -123,18 +123,18 @@ test("the repair's working: the slice's peak, the adhesive's strength, each limi
     meets(asShown(slice.load) * asShown(slice.first_ply!.strength_ratio!), slice.first_ply!.load, "the first ply");
   }
   const w = workingOf(SOLVED)!;
-  assert.equal(w.title, "First limit 260.8 N/mm");
+  assert.equal(w.title, "First limit 259.8 N/mm");
   assert.deepEqual(w.words, [
-    "Largest shear in the solved slice: τmax 11.5046 MPa under N 100 N/mm; the adhesive's shear strength τp 30 MPa.",
-    "Load at the adhesive's elastic limit: N τp / τmax = 100 × 30 / 11.5046 = 260.8 N/mm.",
-    "By hand: τmax 12.5766 MPa, at the inner end of the ledge of step 1; N τp / τmax = 100 × 30 / 12.5766 = 238.5 N/mm.",
-    "Peel: N σp / σpeel = 100 × 40 / 4.11249 = 972.6 N/mm.",
-    "First ply, laminate ply 6 (−45°): N R = 100 × 4.66069 = 466.1 N/mm.",
-    "First as the load grows: the adhesive reaches its elastic limit in shear, at 260.8 N/mm.",
+    "Largest shear in the solved slice: τmax 11.5493 MPa under N 100 N/mm; the adhesive's shear strength τp 30 MPa.",
+    "Load at the adhesive's elastic limit: N τp / τmax = 100 × 30 / 11.5493 = 259.8 N/mm.",
+    "By hand: τmax 12.6529 MPa, at the inner end of the ledge of step 1; N τp / τmax = 100 × 30 / 12.6529 = 237.1 N/mm.",
+    "Peel: N σp / σpeel = 100 × 40 / 4.1636 = 960.7 N/mm.",
+    "First ply, laminate ply 6 (−45°): N R = 100 × 4.6031 = 460.3 N/mm.",
+    "First as the load grows: the adhesive reaches its elastic limit in shear, at 259.8 N/mm.",
   ]);
   // by hand alone, before a slice is solved; and with the bond followed, said to have no formula
   const byHand = workingOf(HAND)!;
-  assert.equal(byHand.title, "Elastic limit 238.5 N/mm by hand");
+  assert.equal(byHand.title, "Elastic limit 237.1 N/mm by hand");
   assert.deepEqual(byHand.steps.map((s) => [s.id, s.source]), [["peak", "Laminate theory, 16. Stepped lap bond"], ["elastic", "Laminate theory, 16. Stepped lap bond"]]);
   assert.ok(workingOf(FOLLOWED)!.words.at(-1)!.startsWith("The bond followed is worked step by step as the load grows"));
   // no shear strength stated: no elastic limit, so no working
@@ -143,11 +143,11 @@ test("the repair's working: the slice's peak, the adhesive's strength, each limi
 
 test("'show me the working' is read on both pages, and the repair's 'steps' stay the patch's", () => {
   for (const message of ["show me the working", "how was that calculated?", "give me the formula for the web buckling margin", "prove it", "derive the margin of the skin",
-    "how did you get +0.059?", "step by step please"]) {
+    "how did you get +0.061?", "step by step please"]) {
     const ask = readWingAsk(message);
     assert.equal(ask.route === "wing-result" && ask.topic, "working", message);
   }
-  for (const message of ["show me the working", "how was the elastic limit calculated?", "give me the formulas", "show the math behind 260.8", "show me the calculation step by step"]) {
+  for (const message of ["show me the working", "how was the elastic limit calculated?", "give me the formulas", "show the math behind 259.8", "show me the calculation step by step"]) {
     const ask = readRepairAsk(message);
     assert.equal(ask.route === "repair-result" && ask.topic, "working", message);
   }
@@ -164,17 +164,17 @@ test("the working of an answer: shown again for the answer before it, else the c
   const spar = wingAnswer(readWingAsk("What is the highest stress in the spar?"), WING.report, WING.wing);
   const again = workingAgain(readWingAsk("how was that calculated?"), spar)!;
   assert.equal(again.kind, "working");
-  assert.equal(again.heading, "Spar web strength +0.261, case 6: the working");
+  assert.equal(again.heading, "Spar web strength +0.238, case 6: the working");
   assert.deepEqual(again.mark, spar.mark);
   assert.equal(workingAgain(readWingAsk("show the working for the skin"), spar), null, "a part named is that part's");
   assert.equal(workingAgain(readWingAsk("which part fails first"), spar), null, "not a request for the working");
   const governing = wingAnswer(readWingAsk("show me the working"), WING.report, WING.wing);
-  assert.equal(governing.heading, "Skin strength +0.059, case 6: the working");
+  assert.equal(governing.heading, "Skin strength +0.061, case 6: the working");
   assert.deepEqual(governing.steps, ["Read the hand calculation of the 34 cases run", "Found the part with the lowest margin", "Marked it on the wing", "Wrote out its working from the report"]);
   assert.equal(wingAnswer(readWingAsk("show the working for the ribs"), WING.report, WING.wing).kind, "none");
   const repair = repairAnswer(readRepairAsk("show me the working"), SOLVED);
   assert.equal(repair.kind, "working");
-  assert.equal(repair.heading, "First limit 260.8 N/mm: the working");
+  assert.equal(repair.heading, "First limit 259.8 N/mm: the working");
   assert.deepEqual(repair.mark, { peak: "shear" });
   // the repair's answers about its limits carry the working one tap deeper; a question of its size does not
   for (const message of ["give me the patch analysis", "what is the elastic limit", "what is the peel stress?", "which ply fails first?"]) {

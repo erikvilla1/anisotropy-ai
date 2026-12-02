@@ -27,7 +27,7 @@ test("a suggested change is the heading, R before and after the bold line, the l
   const card = suggestionLines(answer("forced"), printed);
   assert.equal(card.heading, "Add two 0° plies");
   assert.equal(card.measure, `R = ${printed(held.forced.answer.lowest.factor)} → ${printed(held.forced.answer.suggestion.after.factor)}`);
-  assert.equal(card.measure, "R = 0.8377 → 1.405");
+  assert.equal(card.measure, "R = 0.8216 → 1.377");
   assert.equal(card.labels, "Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section");
   assert.deepEqual(card.lines, []);
   assert.equal(card.applies, true);
@@ -36,15 +36,15 @@ test("a suggested change is the heading, R before and after the bold line, the l
     "Ply 5: blank → 0 · Layup: [45/0/−45/90]s → [45/0/−45/90/0]s",
     "After it: plies 4 and 7 (90°) first, by Tsai-Hill, 13 mm from the nearer tab line."]);
   // the grip edge's earlier failure is said apart, as the result's card says it; what else was tried, with its R or why it was not
-  assert.ok(card.details.includes("At a grip edge R = 0.7268, reported apart: stress there grows with a finer mesh."), card.details.join("\n"));
-  assert.ok(card.details.some((d) => d.startsWith("Also tried: Turn plies 4 and 5 from 90° to 0°: not tried, it would leave fewer than 10 % of the plies at 90°. Make it 25 % wider: R = 1.047.")));
+  assert.ok(card.details.includes("At a grip edge R = 0.7126, reported apart: stress there grows with a finer mesh."), card.details.join("\n"));
+  assert.ok(card.details.some((d) => d.startsWith("Also tried: Turn plies 4 and 5 from 90° to 0°: not tried, it would leave fewer than 10 % of the plies at 90°. Make it 25 % wider: R = 1.027.")));
   assert.match(card.details.at(-1)!, /^From quick solves of this setup and of each change, at the same mesh, in \d+\.\d s\. Apply it, then run to confirm\.$/);
   for (const line of [card.heading, card.measure!, card.labels!, ...card.details]) assert.deepEqual(bannedIn(line), [], line);
 });
 
 test("a plate's lowest margin at a held corner says the number is the mesh's, and that both values are at the same mesh", () => {
   const card = suggestionLines(answer("plate"), printed);
-  assert.equal(card.measure, "R = 1.458 → 2.462");
+  assert.equal(card.measure, "R = 1.429 → 2.411");
   assert.match(card.labels!, /· whole model$/);
   assert.ok(card.details.some((d) => d.includes("where a held edge meets a free one") && d.endsWith("Both values are read at the same mesh.")));
 });

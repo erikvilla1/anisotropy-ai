@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from anisotropy_engine.library import library_material
 from anisotropy_fea import paths
 from anisotropy_fea.intake import (FIELDS, FILE_TEXT, FORM_VERSION, WORD_BYTES, IntakeError, build_specs, check_form, convert, designation_for, fill_form,
                                    hole_elements, hole_rows, mesh_change, mesh_data, read_form, read_input, read_values, size_that_fits, spec_from_values, stated_elements,
@@ -447,6 +448,8 @@ def test_the_public_coupon_reads_back_into_its_values(tmp_path):
     assert values["mesh_nx"] == 10 and values["mesh_partitions"] == [56.0, 110.0, 140.0, 194.0] and values["name_part"] == "Strip"
     # a tension coupon the form writes asks Abaqus for every layer (ADR-0089 amendment 1), an output request the hand-written spec predates
     expected = public.model_copy(update={"output": public.output.model_copy(update={"abaqus": public.output.abaqus.model_copy(update={"every_layer": True, "element": "S4"})})})
+    # the form names a library material alone, so the measured means the public check names come back as the default (ADR-0164)
+    expected = expected.model_copy(update={"material": expected.material.model_copy(update={"dataset": library_material("im7-8552").dataset_id})})
     assert again.model_dump(exclude=SKIP) == expected.model_dump(exclude=SKIP)
     assert values_of_spec(to_si(public)) == values_of_spec(public)  # a loaded spec gives the same rows as the file's text
 

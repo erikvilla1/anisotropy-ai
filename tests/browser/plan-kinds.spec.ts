@@ -229,7 +229,7 @@ test.describe("pictured", () => {
     await expect.poll(() => (sent.analyzed.at(-1)?.steps as { length?: number } | undefined)?.length).toBe(4); // the page's repair is the pick
     expect(sent.analyzed.at(-1)).toEqual(approval.repair);
     await expect(card.locator("[data-tool=answer]")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
-    await expect(card.getByTestId("plan-answer-heading")).toHaveText("The adhesive's elastic limit in shear, at 260.8 N/mm");
+    await expect(card.getByTestId("plan-answer-heading")).toHaveText("The adhesive's elastic limit in shear, at 259.8 N/mm");
     await expect(card.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps");
     await expect.poll(() => sent.reported.map((r) => `${r.n} ${r.state}`).sort()).toEqual(["5 done"]); // read from what the page holds at once: it ends without running
     const solve = JSON.parse(await page.evaluate(() => localStorage.getItem("anisotropy.repair-solve.v1") ?? "null"));

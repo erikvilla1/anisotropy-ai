@@ -95,16 +95,16 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Wing analysis");
   // the card carries the verdict; the answer in full is under Details (results plan, slice 2)
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest margin +0.059, upper skin at the root.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest margin +0.061, upper skin at the root.");
   await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "holds");
   const answer = page.getByTestId("wing-answer");
   await expect(answer).toBeHidden();
   await expect(answer.locator("h2")).toHaveText("Passes the 34 cases run"); // under Details, so not by its role
-  await expect(answer).toContainText("Lowest margin +0.059 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression");
+  await expect(answer).toContainText("Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression");
   expect(sent[0].wing).toEqual(ANSWER.wing); // the description itself, as the wing file reads
   // the stage is the wing in 3D, with the verdict's spot marked on it; the drawings are one tap away (ADR-0162)
   await expect(page.getByTestId("wing-model")).toBeVisible();
-  await expect(page.getByTestId("wing-spot")).toHaveText("Lowest margin +0.059");
+  await expect(page.getByTestId("wing-spot")).toHaveText("Lowest margin +0.061");
   await expect(page.getByTestId("wing-legend")).toContainText("Strength used at ultimate load");
   await page.getByTestId("wing-show-charts").click();
   await expect(page.getByTestId("wing-model")).toHaveCount(0);
@@ -151,7 +151,7 @@ test("the wing in 3D: a part clicked names its own station's lowest ply margin a
   const label = ANSWER.report.cases.find((c: { number: number; altitude: number }) => c.number === member.case[station] && c.altitude === member.altitude[station]).label;
   await expect(part.getByTestId("wing-part-title")).toHaveText("Upper skin");
   await expect(part).toContainText(`${y} m from the root: lowest ply margin ${marginText(member.margin[station])} at ultimate load, case ${member.case[station]}, ${label}, at 0 m.`);
-  await expect(part).toContainText("Along the span its lowest is +0.059, at the root, in case 6, Positive high angle of attack, at 0 m.");
+  await expect(part).toContainText("Along the span its lowest is +0.061, at the root, in case 6, Positive high angle of attack, at 0 m.");
   await expect(model).toHaveAttribute("data-picked", "upper skin");
   // a wall picked from the View menu's list says its lowest along the span: the spar's is the report's spar check
   await page.getByTestId("view-menu").locator("summary").click();
@@ -205,11 +205,11 @@ test("an answer that names a part marks it on the 3D wing, and a part clicked be
 
   // the tip's bend shows its case's shape at true scale
   const tip = await ask("How far does the tip bend?");
-  await expect(tip.getByTestId("wing-chat-heading")).toHaveText("Tip deflection 207.7 mm, case 6");
+  await expect(tip.getByTestId("wing-chat-heading")).toHaveText("Tip deflection 212 mm, case 6");
   await expect(model).toHaveAttribute("data-shape", "6");
   await expect(tip.getByTestId("chat-suggest")).toHaveText("Which part fails first?");
   await tip.getByTestId("chat-suggest").click();
-  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.059");
+  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.061");
   await expect(model).toHaveAttribute("data-picked", "upper skin");
   await expect(model).toHaveAttribute("data-inside", "false");
 
@@ -229,7 +229,7 @@ test("an answer that names a part marks it on the 3D wing, and a part clicked be
   await chat.getByTestId("chat-subject-clear").click();
   await expect(chat.getByTestId("chat-subject")).toHaveCount(0);
   const whole = await ask("what's the max stress");
-  await expect(whole.getByTestId("wing-chat-heading")).toHaveText("947.1 MPa compression along the fibres, upper skin");
+  await expect(whole.getByTestId("wing-chat-heading")).toHaveText("945.2 MPa compression along the fibres, upper skin");
   expect(bannedIn(await chat.innerText())).toEqual([]);
 });
 
@@ -250,19 +250,19 @@ test("an answer's working is one tap under it, typeset from the report, and \"ho
   await expect(working.getByTestId("chat-working-toggle")).toHaveText("Hide the working");
   await expect(working.getByTestId("chat-working-step")).toHaveCount(3);
   await expect(working.getByTestId("chat-working-where")).toHaveText("Front spar at the root, its 45° ply, case 6 (Positive high angle of attack), by the hand calculation.");
-  await expect(working.getByTestId("chat-working-value")).toHaveText(["−78.4318 MPa", "15.5774 MPa", "−41.8244 MPa", "79.0829 MPa", "1.5", "1.25"]);
-  await expect(working.getByTestId("chat-working-equation").first()).toContainText("1.891");
+  await expect(working.getByTestId("chat-working-value")).toHaveText(["−76.2191 MPa", "16.0247 MPa", "−42.5824 MPa", "79.0829 MPa", "1.5", "1.25"]);
+  await expect(working.getByTestId("chat-working-equation").first()).toContainText("1.857");
   await expect(working.getByTestId("chat-working-source")).toHaveText(["From: Laminate theory, 13. Wing.", "From: Laminate theory, 5. Failure.", "From: Laminate theory, 13. Wing."]);
 
   // asked for in words after it: the same answer's working, open
   const again = await ask("how was that calculated?");
-  await expect(again.getByTestId("wing-chat-heading")).toHaveText("Spar web strength +0.261, case 6: the working");
+  await expect(again.getByTestId("wing-chat-heading")).toHaveText("Spar web strength +0.238, case 6: the working");
   await expect(again.getByTestId("chat-working")).toHaveAttribute("data-open", "true");
   await expect(again.getByTestId("chat-working-toggle")).toHaveCount(0);
   await expect(again.getByTestId("chat-working-step")).toHaveCount(3);
   // a check named: its own working
   const web = await ask("give me the formula for the web buckling margin");
-  await expect(web.getByTestId("wing-chat-heading")).toHaveText("Web buckling +1.622, case 6: the working");
+  await expect(web.getByTestId("wing-chat-heading")).toHaveText("Web buckling +1.573, case 6: the working");
   await expect(web.getByTestId("chat-working-step")).toHaveCount(2);
   expect(bannedIn(await chat.innerText())).toEqual([]);
 });
@@ -323,7 +323,7 @@ test("missing speeds leave their cases out, listed with what they need, and the 
   await playWings(page, () => ({ status: 200, body: { ...ANSWER, report, views } }));
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("wing-answer").locator("h2")).toHaveText("Passes the 1 case run");
-  await expect(page.getByTestId("card-verdict")).toHaveText("Holds in the 1 case run. Lowest margin +0.059, upper skin at the root.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds in the 1 case run. Lowest margin +0.061, upper skin at the root.");
   await expect(page.getByTestId("wing-not-run")).toContainText("3 Cruise at 0 m: needs the cruise speed");
   await expect(page.getByTestId("wing-assistant")).toContainText("1 case wait for inputs");
 });
@@ -577,7 +577,7 @@ test("the wing's chat answers from the wing's own numbers and pages, and preview
   await expect(rule.locator("summary")).toHaveText("Why: Design rules, The 10 % rule"); // the page explains, the wing's rule judges
   expect(searched.at(-1)).toEqual({ question: "does my skin meet the 10% rule?", about: "wing", limit: 2 });
   const which = await ask("which part fails first");
-  await expect(which.getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.059");
+  await expect(which.getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.061");
 
   const refused = await ask("Add 2 0 plies to the spar caps from the root to 40% span");
   await expect(refused.getByRole("alert")).toHaveText("The wing has no spar caps: add them on the Layup step first."); // the engine's words alone

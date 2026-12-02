@@ -61,7 +61,7 @@ def test_the_materials_are_the_apis_marked_with_whether_a_setup_can_name_them(ca
     im7, other = listed["materials"]
     assert im7["material_id"] == "im7-8552" and im7["coupon_library"] is True and im7["ply_thickness_given"] is True and im7["rights"] == "open-publisher"
     assert other["coupon_library"] is False and "ply_thickness_given" not in other  # a second dataset of a material is not on the form
-    assert values["E1_pa"] == 162095743962.38818 and "dataset_asked" not in values and {v["role"] for v in values["values"]} >= {"F1t", "F2t", "F6"}
+    assert values["E1_pa"] == 158510470169.9406  # 22.99 Msi, NCAMP's normalized mean (ADR-0164) and "dataset_asked" not in values and {v["role"] for v in values["values"]} >= {"F1t", "F2t", "F6"}
     assert with_dataset["dataset_asked"] == "ncamp-im7-8552-2019-rtd-measured-v1"
     assert isinstance(unknown, Refused) and "unknown library material 'nothing-1'" in unknown
     assert isinstance(odd, Refused) and "letters, digits and hyphens" in odd and len(fake.calls) == 4  # an id that is not one never reaches the API
@@ -239,8 +239,8 @@ def test_the_results_are_the_reports_values_picked_out_with_their_case_and_place
     found = call(("wing_results", {"wing": "example"}))[0]
     report = WING["report"]
     assert found["passes"] is True and found["cases_run"] == 34 and found["strengths"] == "B-basis"
-    printed = round(report["governing"]["margin_ultimate"], 3)  # a margin as the wing page prints it, +0.059
-    assert found["governing"] == {**report["governing"], "margin_ultimate": printed} and printed == 0.059
+    printed = round(report["governing"]["margin_ultimate"], 3)  # a margin as the wing page prints it, +0.061
+    assert found["governing"] == {**report["governing"], "margin_ultimate": printed} and printed == 0.061
     skin = found["lowest_by_check"]["skin plies"]
     assert skin["margin_ultimate"] == printed and skin["case"] == 6 and skin["member"] == "upper skin"
     tip = max(report["cases"], key=lambda c: abs(c["tip_deflection"]))
@@ -276,7 +276,7 @@ def test_a_change_is_previewed_never_applied_and_one_the_wing_cannot_take_is_ref
     assert previewed["words"].startswith("Two 0° plies added to the skin from the root to 40 % of the half span")
     assert previewed["applied"] is False and previewed["table_as_changed"]["zones"][0]["end"] == 0.4
     assert previewed["after"]["lowest"]["skin plies"] > previewed["before"]["lowest"]["skin plies"]
-    assert previewed["before"]["governing"]["margin_ultimate"] == 0.059 and previewed["after"]["strength_basis"] == "B-basis"
+    assert previewed["before"]["governing"]["margin_ultimate"] == 0.061 and previewed["after"]["strength_basis"] == "B-basis"
     assert all(round(value, 3) == value for value in previewed["after"]["lowest"].values()), "margins as the wing page prints them"
     assert isinstance(caps, Refused) and caps.endswith(": The wing has no spar caps: add them on the Layup step first.")
     assert isinstance(odd, Refused) and len(fake.calls) == 2, "an odd count is refused before the API is asked"
@@ -314,19 +314,19 @@ def test_a_repair_is_read_from_its_file_or_an_example_and_sent_as_its_text(call,
 def test_a_repairs_results_are_the_hand_calculations_and_the_solved_slice_only_when_asked(call, fake):
     hand = call(("repair_results", {"repair": "example"}))[0]
     by_hand = hand["by_hand"]
-    assert by_hand["largest_bondline_shear"] == {"value": 12.58, "at": "Ledge of step 1", "end": "inner end"} and by_hand["elastic_limit_load"] == 238.5
+    assert by_hand["largest_bondline_shear"] == {"value": 12.65, "at": "Ledge of step 1", "end": "inner end"} and by_hand["elastic_limit_load"] == 237.1
     assert by_hand["load"] == 100.0 and by_hand["repair_width"] == 125.0 and hand["units"]["force"] == "N/mm"
-    assert by_hand["patch_force_at_the_inner_end_of_each_step"] == {"Cover overlap": 8.608, "Ledge of step 1": 24.66, "Ledge of step 2": 47.58,
-                                                                    "Ledge of step 3": 52.24, "Floor": 53.03}
+    assert by_hand["patch_force_at_the_inner_end_of_each_step"] == {"Cover overlap": 8.649, "Ledge of step 1": 24.69, "Ledge of step 2": 47.56,
+                                                                    "Ledge of step 3": 52.24, "Floor": 53.04}
     assert "not the repair's strength" in hand["not_a_strength"] and isinstance(hand["solved_slice"], str)
     assert [c[1] for c in fake.calls] == ["/v1/repairs/analyze"], "the slice is solved only when it is asked for"
     solved = call(("repair_results", {"repair": "example", "solve": True}))[0]["solved_slice"]
     assert fake.calls[-1][1] == "/v1/repairs/solve" and fake.calls[-1][2] == {"toml": EXAMPLE_REPAIR, "cut_faces": "open"}
-    assert solved["largest_bondline_shear"] == {"value": 11.5, "r": 37.29, "part": "Adhesive on the ledge of step 2"}
-    assert solved["largest_peel_stress"] == {"value": 4.112, "r": 62.45, "part": "Adhesive under the cover plies"}
-    assert solved["elastic_limit_load_in_shear"] == 260.8 and solved["first_as_the_load_grows"] == {"what": "adhesive", "load": 260.8}
-    assert solved["first_ply"] == {"name": "Laminate ply 6 (-45°)", "mode": "transverse tension", "load": 466.1, "strength_ratio": 4.661}
-    assert solved["headline"].endswith("first, the adhesive reaches its elastic limit in shear at 260.8 N/mm")
+    assert solved["largest_bondline_shear"] == {"value": 11.55, "r": 37.29, "part": "Adhesive on the ledge of step 2"}
+    assert solved["largest_peel_stress"] == {"value": 4.164, "r": 62.45, "part": "Adhesive under the cover plies"}
+    assert solved["elastic_limit_load_in_shear"] == 259.8 and solved["first_as_the_load_grows"] == {"what": "adhesive", "load": 259.8}
+    assert solved["first_ply"] == {"name": "Laminate ply 6 (-45°)", "mode": "transverse tension", "load": 460.3, "strength_ratio": 4.603}
+    assert solved["headline"].endswith("first, the adhesive reaches its elastic limit in shear at 259.8 N/mm")
     text = json.dumps(solved)
     assert not re.search(r"calculix|ccx|CPE8R|abaqus", text, re.I), "the program and its element are not handed to the client's model (ADR-0091)"
     # a slice that cannot be solved leaves the hand calculation whole and says why
@@ -339,15 +339,15 @@ def test_a_repairs_working_is_each_relation_with_the_reports_numbers_put_in_and_
     """ADR-0160 amendment 1: the lines the page's working writes (`repairWorking`, lib/model-working.ts), so a client's model copies
     them rather than working the arithmetic; the bank's page answer holds the same lines."""
     hand, solved = call(("repair_results", {"repair": "example"}), ("repair_results", {"repair": "example", "solve": True}))
-    assert hand["working"] == ["Largest shear by hand: τmax 12.5766 MPa under N 100 N/mm, at the inner end of the ledge of step 1; the adhesive's "
-                               "shear strength τp 30 MPa.", "Load at the adhesive's elastic limit: N τp / τmax = 100 × 30 / 12.5766 = 238.5 N/mm."]
+    assert hand["working"] == ["Largest shear by hand: τmax 12.6529 MPa under N 100 N/mm, at the inner end of the ledge of step 1; the adhesive's "
+                               "shear strength τp 30 MPa.", "Load at the adhesive's elastic limit: N τp / τmax = 100 × 30 / 12.6529 = 237.1 N/mm."]
     assert solved["working"] == [
-        "Largest shear in the solved slice: τmax 11.5046 MPa under N 100 N/mm; the adhesive's shear strength τp 30 MPa.",
-        "Load at the adhesive's elastic limit: N τp / τmax = 100 × 30 / 11.5046 = 260.8 N/mm.",
-        "By hand: τmax 12.5766 MPa, at the inner end of the ledge of step 1; N τp / τmax = 100 × 30 / 12.5766 = 238.5 N/mm.",
-        "Peel: N σp / σpeel = 100 × 40 / 4.11249 = 972.6 N/mm.",
-        "First ply, laminate ply 6 (−45°): N R = 100 × 4.66069 = 466.1 N/mm.",
-        "First as the load grows: the adhesive reaches its elastic limit in shear, at 260.8 N/mm."]
+        "Largest shear in the solved slice: τmax 11.5493 MPa under N 100 N/mm; the adhesive's shear strength τp 30 MPa.",
+        "Load at the adhesive's elastic limit: N τp / τmax = 100 × 30 / 11.5493 = 259.8 N/mm.",
+        "By hand: τmax 12.6529 MPa, at the inner end of the ledge of step 1; N τp / τmax = 100 × 30 / 12.6529 = 237.1 N/mm.",
+        "Peel: N σp / σpeel = 100 × 40 / 4.1636 = 960.7 N/mm.",
+        "First ply, laminate ply 6 (−45°): N R = 100 × 4.6031 = 460.3 N/mm.",
+        "First as the load grows: the adhesive reaches its elastic limit in shear, at 259.8 N/mm."]
     report, slice_report = REPAIR["report"], fixture("example-solve.json", REPAIRS)["report"]
     moved = {**slice_report, "peel_limit_load": slice_report["peel_limit_load"] * 1.001, "first_ply": None}
     assert repair_working(report, moved, 30.0, 40.0) == solved["working"][:3], "a relation that does not close is not written, nor what comes first without it"
@@ -364,14 +364,14 @@ def test_a_wings_ply_check_names_the_stress_nearest_its_strength_which_need_not_
     assert spar["stress_nearest_its_strength"] == {"value": abs(spar["ply_stress"][2]), "unit": "MPa", "what": "in-plane shear", "symbol": "τ12"}
     assert skin["stress_nearest_its_strength"] == {"value": abs(skin["ply_stress"][0]), "unit": "MPa", "what": "compression along the fibres", "symbol": "σ1"}
     assert "stress_nearest_its_strength" not in lowest["skin buckling"], "a buckling check has no ply stress"
-    assert spar["working"] == ["The ply's stresses at limit load: σ1 −78.4318, σ2 15.5774, τ12 −41.8244 MPa.",
-                               "Strength ratio by maximum stress: R = F6 / |τ12| = 79.0829 / 41.8244 = 1.891.",
-                               "Margin at ultimate load: MS = R / 1.5 − 1 = +0.261; at proof load R / 1.25 − 1 = +0.513."], "the page's words (wingWorking)"
-    assert lowest["web buckling"]["working"] == ["Buckling ratio at limit load: R = 3.93259.",
-                                                 "Margin at ultimate load: MS = R / 1.5 − 1 = +1.622; at proof load R / 1.25 − 1 = +2.146."]
+    assert spar["working"] == ["The ply's stresses at limit load: σ1 −76.2191, σ2 16.0247, τ12 −42.5824 MPa.",
+                               "Strength ratio by maximum stress: R = F6 / |τ12| = 79.0829 / 42.5824 = 1.857.",
+                               "Margin at ultimate load: MS = R / 1.5 − 1 = +0.238; at proof load R / 1.25 − 1 = +0.486."], "the page's words (wingWorking)"
+    assert lowest["web buckling"]["working"] == ["Buckling ratio at limit load: R = 3.85938.",
+                                                 "Margin at ultimate load: MS = R / 1.5 − 1 = +1.573; at proof load R / 1.25 − 1 = +2.088."]
     check = WING["report"]["cases"][5]["checks"]["skin plies"]
     assert wing_working(check, True, WING["report"], {"ultimate_factor": 1.4, "criterion": "max_stress"}) == [], "a margin that does not close is not worked"
-    assert wing_working(check, True, WING["report"], {"ultimate_factor": 1.5, "criterion": "tsai_hill"})[1] == "Strength ratio by Tsai-Hill: R = 1.588."
+    assert wing_working(check, True, WING["report"], {"ultimate_factor": 1.5, "criterion": "tsai_hill"})[1] == "Strength ratio by Tsai-Hill: R = 1.592."
     assert "stress_nearest_its_strength" in INSTRUCTIONS and "working lines as written" in INSTRUCTIONS
 
 
@@ -384,7 +384,7 @@ def test_a_change_to_a_repair_is_previewed_never_applied_with_its_unit_as_writte
     assert fake.calls[1][2]["change"] == {"action": "set", "quantity": "step_length", "value": 0.5, "unit": "in"}, "the unit goes as written: the engine converts"
     assert added["words"].startswith("Five steps in place of four") and added["applied"] is False
     assert (added["before"]["steps"], added["after"]["steps"], added["after"]["repair_diameter"]) == (4, 5, 150.0)
-    assert added["after"]["peak_shear"] == {"value": 12.58, "name": "Ledge of step 1", "end": "end"} and added["after"]["elastic_limit_load"] == 238.5
+    assert added["after"]["peak_shear"] == {"value": 12.65, "name": "Ledge of step 1", "end": "end"} and added["after"]["elastic_limit_load"] == 237.1
     assert longer["words"] == "The step length goes from 12.5 mm to 12.7 mm (0.5 in as written)." and longer["after"]["repair_diameter"] == 126.2
     assert isinstance(nine, Refused) and nine.endswith("9 steps of 1 plies remove 9 plies, and the laminate has 8")
     assert isinstance(none, Refused) and len(fake.calls) == 3, "a count below one is refused before the API is asked"
@@ -394,11 +394,11 @@ def test_a_sweep_gives_its_answer_its_check_and_its_cautions_and_never_a_strengt
     swept = call(("sweep_repair", {"repair": "example", "quantity": "step_length", "start": 3, "end": 25, "unit": "mm", "load": 230, "load_unit": "N/mm"}))[0]
     assert fake.calls[0][1] == "/v1/repairs/sweeps" and fake.calls[0][2]["sweep"] == {"quantity": "step_length", "start": 3, "end": 25, "unit": "mm", "load": 230, "load_unit": "N/mm"}
     assert swept["answer"] == ["The smallest of these whose adhesive is still elastic at 230 N/mm: a step length of 4 mm, the repair 74 mm across. "
-                               "Its adhesive reaches its elastic limit at 233.5 N/mm."]
+                               "Its adhesive reaches its elastic limit at 232.2 N/mm."]
     assert swept["check"]["state"] == "solved" and swept["check"]["holds"] is True and swept["check"]["words"][-1] == "That is at or above the 230 N/mm named: the slice holds the pick."
     assert swept["cautions"][0].startswith("Not the repair's strength") and "not a rule for choosing a step length" in swept["cautions"][1]
     assert swept["pick"] == {"value": 4.0, "steps": 4, "plies_per_step": 1, "repair_diameter": 74.0,
-                             "peak_shear": {"value": 12.85, "name": "Ledge of step 1", "end": "end"}, "elastic_limit_load": 233.5, "elastic": True, "current": False}
+                             "peak_shear": {"value": 12.92, "name": "Ledge of step 1", "end": "end"}, "elastic_limit_load": 232.2, "elastic": True, "current": False}
     assert [row["value"] for row in swept["rows"] if row.get("current")] == [12.5], "the repair as it stands is marked among the rows"
     assert len(swept["rows"]) == 24 and swept["rows"][0]["elastic"] is False and swept["rows"][-1] == {"value": 25.0, "refused": swept["rows"][-1]["refused"]}
     assert swept["applied"] is False and swept["load_named"] == 230 and swept["load_stated"] == 100.0
