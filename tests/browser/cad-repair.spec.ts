@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { dragTo } from "./drag";
+import { drawnInSoftware } from "../../lib/software-gl";
 
 // The patch repair on the CAD page (ADR-0157): the repair this browser keeps read, a change typed in the tree or asked of the assistant
 // shown over the repair and made the repair's only on Apply; Send to FEA opens the repair's FEA page on the same repair, whose shape it
@@ -55,6 +56,14 @@ test("a size typed in the repair's tree is shown over the repair, applied, and s
   await expect(page.getByTestId("cad-step-list").locator("li")).toHaveCount(4);
   await expect(page.getByTestId("cad-step-1")).toHaveText("Step 1: 50 mm from the middle, patch ply 45°; cuts laminate ply 8");
   await expect(page.getByTestId("repair-scene-scale")).toHaveText("Thickness drawn 5 times over.");
+  // these browsers draw WebGL in software, where the lighting room's environment map stood the page still for seconds at the first draw,
+  // just after the check's word came in, and this test's first wait ran out with the page still (ADR-0063 amendment 5)
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    const info = gl?.getExtension("WEBGL_debug_renderer_info");
+    return gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : "";
+  });
+  await expect(page.getByTestId("repair-scene").locator("canvas")).toHaveAttribute("data-lighting", drawnInSoftware(renderer) ? "plain" : "room");
 
   const length = page.getByTestId("cad-size-panel_length");
   await expect(length).toHaveValue("300");
