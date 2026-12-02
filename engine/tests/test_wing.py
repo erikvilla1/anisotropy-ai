@@ -502,7 +502,8 @@ def test_the_page_gets_each_walls_lowest_ply_margin_along_the_span_and_its_case(
             c = int(np.flatnonzero(ratio[:, s] <= ratio[:, s].min() * (1 + 1e-9))[0])  # tied cases: the first in order
             assert members[name]["margin"][s] == pytest.approx(ratio[c, s] / 1.5 - 1, rel=1e-3)
             assert members[name]["case"][s] == result.cases[c].case.number
-        assert members[name]["margin"][50] is None and members[name]["case"][50] is None  # nothing loads the tip
+            assert members[name]["altitude"][s] == result.cases[c].case.altitude_m  # a number is flown at two altitudes
+        assert members[name]["margin"][50] is None and members[name]["case"][50] is None and members[name]["altitude"][50] is None  # nothing loads the tip
     for check, walls in ((0, ("upper skin", "lower skin")), (1, ("front web", "rear web"))):
         lowest = min(case.checks[check].margin_ultimate for case in result.cases)
         drawn = min(v for name in walls for v in members[name]["margin"] if v is not None)
@@ -518,6 +519,9 @@ def test_the_page_gets_each_walls_lowest_ply_margin_along_the_span_and_its_case(
     other = dataclasses.replace(result, cases=result.cases[:6] + (nudged,) + result.cases[7:])
     assert wing_views(other, "SI")["members"][0]["case"][0] == 6
     assert wing_views(run(), "SI")["members"] == wing_views(result, "SI")["members"]
+    assert len({(case.case.number, case.case.altitude_m) for case in result.cases}) == len(result.cases) > len({case.case.number for case in result.cases})
+    us = {m["name"]: m for m in wing_views(result, "US")["members"]}
+    assert us["upper skin"]["altitude"] == [None if a is None else pytest.approx(a / 0.3048) for a in members["upper skin"]["altitude"]]
 
 
 def test_the_example_wing_passes_and_reports_in_its_own_units():

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { bannedIn } from "../../lib/studio-copy";
+import { marginText } from "../../lib/wing";
 
 /** The wing workspace (ADR-0118), with the API played from the engine's own answer to the example wing
  * (tests/fixtures/wing/example-answer.json, written by scripts/wing-choices.py and checked against the API by
@@ -101,6 +102,12 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(answer.locator("h2")).toHaveText("Passes the 34 cases run"); // under Details, so not by its role
   await expect(answer).toContainText("Lowest margin +0.059 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression");
   expect(sent[0].wing).toEqual(ANSWER.wing); // the description itself, as the wing file reads
+  // the stage is the wing in 3D, with the verdict's spot marked on it; the drawings are one tap away (ADR-0157)
+  await expect(page.getByTestId("wing-model")).toBeVisible();
+  await expect(page.getByTestId("wing-spot")).toHaveText("Lowest margin +0.059");
+  await expect(page.getByTestId("wing-legend")).toContainText("Strength used at ultimate load");
+  await page.getByTestId("wing-show-charts").click();
+  await expect(page.getByTestId("wing-model")).toHaveCount(0);
   await expect(page.getByTestId("wing-planform")).toBeVisible();
   await expect(page.getByTestId("wing-section")).toBeVisible();
   await expect(page.getByTestId("wing-margin-chart")).toBeVisible();
@@ -116,6 +123,58 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(page.getByTestId("wing-views-note")).toContainText("Case 8, Negative high angle of attack");
 });
 
+/** The middle of the part of the window the model is framed in (ADR-0134 amendment 1): where the camera puts the middle of the wing. */
+async function framedMiddle(page: Page): Promise<{ x: number; y: number }> {
+  const stage = (await page.getByTestId("ws-stage").boundingBox())!;
+  const free = await page.getByTestId("workspace-shell").evaluate((el) => ["l", "r", "t", "b"].map((e) => parseFloat((el as HTMLElement).style.getPropertyValue(`--free-${e}`)) || 0));
+  return { x: stage.x + (free[0] + stage.width - free[1]) / 2, y: stage.y + (free[2] + stage.height - free[3]) / 2 };
+}
+
+test("the wing in 3D: a part clicked names its own station's lowest ply margin and case, as the engine's answer holds them (ADR-0157)", async ({ page }) => {
+  await playWings(page);
+  await page.goto("/workspace/wing");
+  const model = page.getByTestId("wing-model");
+  await expect(model).toBeVisible();
+  await expect(page.getByTestId("wing-stage")).toHaveAttribute("data-shows", "model");
+  await expect(model.locator("canvas")).toBeVisible();
+  // the middle of the view is the middle of the wing: the upper skin of the box, about half way out
+  const middle = await framedMiddle(page);
+  await page.waitForTimeout(300); // the first frame drawn
+  await page.mouse.click(middle.x, middle.y);
+  const part = page.getByTestId("wing-part");
+  await expect(part).toHaveAttribute("data-part", "upper skin");
+  const station = Number(await part.getAttribute("data-station"));
+  const member = ANSWER.views.members.find((m: { name: string }) => m.name === "upper skin");
+  const y = ANSWER.views.stations[station];
+  expect(y).toBeGreaterThan(0.4);
+  expect(y).toBeLessThan(1.6);
+  const label = ANSWER.report.cases.find((c: { number: number; altitude: number }) => c.number === member.case[station] && c.altitude === member.altitude[station]).label;
+  await expect(part.getByTestId("wing-part-title")).toHaveText("Upper skin");
+  await expect(part).toContainText(`${y} m from the root: lowest ply margin ${marginText(member.margin[station])} at ultimate load, case ${member.case[station]}, ${label}, at 0 m.`);
+  await expect(part).toContainText("Along the span its lowest is +0.059, at the root, in case 6, Positive high angle of attack, at 0 m.");
+  await expect(model).toHaveAttribute("data-picked", "upper skin");
+  // a wall picked from the View menu's list says its lowest along the span: the spar's is the report's spar check
+  await page.getByTestId("view-menu").locator("summary").click();
+  await page.getByTestId("wing-part-front-web").click();
+  await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
+  const spar = ANSWER.report.cases[5].checks["spar plies"];
+  await expect(part).toContainText(`Along the span its lowest is ${marginText(spar.margin_ultimate)}, at the root, in case 6, Positive high angle of attack, at 0 m.`);
+  // the governing case's deformed shape at true scale, from the report's own tip values
+  await page.getByTestId("wing-deformed").click();
+  await expect(model).toHaveAttribute("data-shape", "6");
+  const six = ANSWER.report.cases[5];
+  await expect(page.getByTestId("wing-shape-words")).toHaveText(`Case 6 at true scale: the tip rises ${Number(six.tip_deflection.toPrecision(4))} mm and twists ${Number(six.tip_twist.toPrecision(3))}° nose up.`);
+  await page.getByTestId("wing-case").selectOption({ label: "8 Negative high angle of attack, 0 m" });
+  await expect(model).toHaveAttribute("data-shape", "8");
+  await expect(page.getByTestId("wing-shape-words")).toContainText("Case 8 at true scale: the tip drops");
+  await page.getByTestId("wing-inside").click();
+  await expect(model).toHaveAttribute("data-inside", "true");
+  await expect(page.getByTestId("view-menu").locator(".cv-view-v")).toHaveText("3D wing · case 8 shape · inside");
+  await page.getByTestId("wing-part-close").click();
+  await expect(part).toHaveCount(0);
+  await expect(model).toHaveAttribute("data-picked", "");
+});
+
 test("a change is worked once the typing settles, a value that is not a number is not sent, and a refusal keeps the last answer", async ({ page }) => {
   const sent = await playWings(page, (body) => {
     const geometry = body.wing?.geometry as Record<string, unknown> | undefined;
@@ -123,6 +182,9 @@ test("a change is worked once the typing settles, a value that is not a number i
   });
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("card-verdict")).toBeVisible();
+  // the 3D wing's first frame is drawn before typing: while a software graphics card builds its shaders, the page can take longer
+  // between two keystrokes than the typing takes to settle (ADR-0157)
+  await expect(page.getByTestId("wing-model")).toHaveAttribute("data-drawn", "true");
   const before = sent.length;
   const span = page.getByLabel("Half span");
   await span.fill("2.");
@@ -362,6 +424,7 @@ test("spar caps are added over the webs, a zone along the span changes their pli
   await expect(caps.getByTestId("wing-rule-cap-at-40-drop_ratio")).toContainText("7.32 mm of run-out at 20 to 1");
   await expect(caps.getByTestId("wing-rule-cap-at-40-drop_cover")).toContainText("The outside ply runs on");
   await expect(page.getByTestId("wing-rules-skin").locator("li")).toHaveCount(4); // the skin itself does not change
+  await page.getByTestId("wing-show-charts").click();
   await expect(page.getByTestId("wing-section").getByTestId("wing-cap-upper-front-spar-cap")).toBeAttached();
   await expect(page.getByTestId("wing-planform").locator("line.wing-change")).toHaveCount(1);
   await expect(page.getByTestId("wing-design")).toContainText("spar caps 1.13");

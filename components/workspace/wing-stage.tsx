@@ -1,14 +1,17 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { CATEGORICAL, CRITICAL, DIVERGING, ramp, SEQUENTIAL } from "@/lib/studio-colors";
 import {
   answerWords, CHECK_NAMES, CHECK_WORDS, feProgress, feWords, handAndModel, marginText, shown, spanWords, unitText, whereWords, wingVerdict,
   type HandAndModel, type WingAnswer, type WingCheckName, type WingFeCheck, type WingFeReport, type WingReport, type WingViews,
 } from "@/lib/wing";
-import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
+import { MEMBER_NAMES, MEMBER_WORDS, partWords, shapeWords, USED_GRADIENT, type WingPart } from "@/lib/wing-model";
+import { DetailsToggle, Slot, useCanvasSlots, ViewMenu } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
 import { useWing } from "./wing-context";
+import { partKey, WingModel3D, type WingLook } from "./wing-model-3d";
 
 type CheckChoice = WingCheckName | "lowest";
 const css = (rgb: [number, number, number]) => `rgb(${rgb.map((c) => Math.round(c * 255)).join(",")})`;
@@ -309,6 +312,13 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
   const [chosen, setChosen] = useState<number | null>(null);
   const [check, setCheck] = useState<CheckChoice>("lowest");
   const [field, setField] = useState<"shear_flow" | "load">("shear_flow");
+  // the 3D wing is the stage, the drawings one tap away (results plan, slice 3; ADR-0157)
+  const [shown3d, setShown3d] = useState(true);
+  const [inside, setInside] = useState(false);
+  const [bent, setBent] = useState(false);
+  const [look, setLook] = useState<WingLook>({ view: "home", n: 0 });
+  const [picked, setPicked] = useState<{ part: WingPart; at: [number, number, number] | null; place: { left?: number; right?: number; top: number } } | null>(null);
+  useEffect(() => { setPicked(null); }, [views]); // a part's station is the answer's own: a new answer clears it
   const words = answerWords(report);
   const index = chosen !== null && chosen < report.cases.length ? chosen : governingIndex;
   const chosenCase = report.cases[index];
@@ -382,12 +392,71 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
   );
 
   if (canvas) {
-    // layout D (ADR-0134): the drawings across the model's area with the chart's own key under it, the case, the check and the planform's
-    // colours in the card, the answer in its short form beside them, and the rest (the finite element check, the design, every case) in
-    // the details over the drawings
+    // layout D (ADR-0134): the wing in 3D across the model's area (ADR-0157), or its drawings with the chart's own key under them; the
+    // 3D wing's key and its View menu, or the drawings' case, check and colours, in the card; the answer in its short form beside them;
+    // and the rest (the finite element check, the design, every case) in the details over the model
+    const model = shown3d && chosenCase !== undefined && Boolean(views.members?.length);
+    const pickedWords = model && picked ? partWords(report, views, picked.part, index) : null;
+    // the part's numbers beside the point clicked, on the side with room, as the coupon's readout (ADR-0134 amendment 1); from the list, top left
+    const pick = (part: WingPart | null, at: [number, number, number] | null = null, pointer: { x: number; y: number } | null = null) => {
+      if (!part) { setPicked(null); return; }
+      const box = slots.places.over?.getBoundingClientRect();
+      let place: { left?: number; right?: number; top: number } = { left: 12, top: 12 };
+      if (box && pointer) {
+        const x = pointer.x - box.left, y = pointer.y - box.top;
+        const top = Math.max(8, Math.min(y - 40, box.height - 200));
+        place = x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
+      }
+      setPicked({ part, at, place });
+    };
+    const stageSwitch = chosenCase ? (
+      <div className="cv-seg wing-stage-switch" role="group" aria-label="What the model area shows">
+        <button type="button" aria-pressed={model} onClick={() => setShown3d(true)} data-testid="wing-show-model" disabled={!views.members?.length}
+          title={views.members?.length ? "The wing in 3D" : "Work the wing again to see it in 3D"}>3D wing</button>
+        <button type="button" aria-pressed={!model} onClick={() => setShown3d(false)} data-testid="wing-show-charts">Charts</button>
+      </div>
+    ) : null;
+    const modelKey = (
+      <>
+        <div className="studio-legend cv-legend wing-used-legend" data-testid="wing-legend">
+          <div className="cv-legend-head"><span className="cv-legend-title">Strength used at ultimate load</span></div>
+          <div className="studio-legend-bar" style={{ background: USED_GRADIENT }} aria-hidden="true" />
+          <div className="cv-legend-ends" aria-hidden="true"><span>0 %</span><span>50 %</span><span>100 %</span></div>
+          <div className="cv-legend-note">Worst of the {report.cases.length} case{report.cases.length === 1 ? "" : "s"} at each station&apos;s weakest ply, in the skins and webs of the box the hand calculation works. Red past 100 %: fails. Grey: not worked by hand.</div>
+        </div>
+        {bent ? <p className="wing-shape-words" data-testid="wing-shape-words">{shapeWords(report, index)}</p> : null}
+        <ViewMenu summary={["3D wing", bent && chosenCase ? `case ${chosenCase.number} shape` : "", inside ? "inside" : ""].filter(Boolean).join(" · ")}>
+          <div className="studio-controls cv-controls wing-model-controls" data-testid="wing-model-controls">
+            <span className="wing-control-row"><span>Look from</span>
+              <span className="cv-seg">
+                <button type="button" aria-pressed={look.view === "home"} onClick={() => setLook((v) => ({ view: "home", n: v.n + 1 }))} data-testid="wing-look-home">Whole wing</button>
+                <button type="button" aria-pressed={look.view === "top"} onClick={() => setLook((v) => ({ view: "top", n: v.n + 1 }))} data-testid="wing-look-top">Above</button>
+              </span></span>
+            <span className="wing-control-row"><span>Show</span>
+              <span className="cv-seg">
+                <button type="button" aria-pressed={bent} onClick={() => setBent((b) => !b)} data-testid="wing-deformed" title="The case's deformed shape at true scale">Deformed shape</button>
+                <button type="button" aria-pressed={inside} onClick={() => setInside((v) => !v)} data-testid="wing-inside" title="Set the upper skin aside to see the webs and ribs">See inside</button>
+              </span></span>
+            <label className="wing-control-row" htmlFor="wing-case"><span>Case</span>
+              <select id="wing-case" value={index} onChange={(e) => setChosen(Number(e.target.value))} data-testid="wing-case">
+                {report.cases.map((c, i) => <option key={i} value={i}>{c.number} {c.label}, {shown(c.altitude, 5)} {report.units.altitude}{i === governingIndex ? " (governs)" : ""}</option>)}
+              </select></label>
+            <span className="wing-control-row"><span>Parts</span>
+              <span className="wing-parts">{MEMBER_NAMES.map((name) => (
+                <button key={name} type="button" className="studio-text-button" aria-pressed={picked?.part.kind === "member" && picked.part.name === name}
+                  onClick={() => pick({ kind: "member", name, station: null })} data-testid={`wing-part-${name.replace(/ /g, "-")}`}>{MEMBER_WORDS[name]}</button>
+              ))}</span></span>
+          </div>
+        </ViewMenu>
+        <p className="cv-legend-note wing-model-hint">Drag to turn the wing, scroll to zoom. Click a part for its numbers.</p>
+      </>
+    );
     return (
-      <div className="wing-stage wing-canvas" data-testid="wing-stage" data-state={stale ? "stale" : "current"}>
-        {chosenCase ? (
+      <div className={`wing-stage${model ? " wing-model-stage" : " wing-canvas"}`} data-testid="wing-stage" data-state={stale ? "stale" : "current"} data-shows={model ? "model" : "charts"}>
+        {model ? (
+          <WingModel3D views={views} report={report} shapeCase={bent ? index : null} inside={inside} look={look} picked={picked?.part ?? null} pickedAt={picked?.at ?? null}
+            onPick={pick} />
+        ) : chosenCase ? (
           <div className="wing-views wing-canvas-views">
             <figure className="wing-figure wing-figure-planform"><h3>From above</h3><Planform views={views} margins={margins} governingAt={governingAt} units={length} /></figure>
             <figure className="wing-figure"><h3>Margins along the span</h3><MarginChart views={views} index={index} units={length} />{chartLegend}</figure>
@@ -396,10 +465,21 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
         ) : <p className="studio-muted wing-canvas-empty">Every case waits for inputs; the drawings appear once one case can be worked.</p>}
         <Slot name="view">
           <div className="cv-model-words wing-card-views" data-testid="wing-card-views">
-            {toolbar}
-            {chosenCase ? planformLegend : null}
+            {stageSwitch}
+            {model ? modelKey : <>{toolbar}{chosenCase ? planformLegend : null}</>}
           </div>
         </Slot>
+        {pickedWords && picked ? (
+          <Slot name="over">
+            <div className="studio-panel studio-readout cv-readout wing-part-readout" data-testid="wing-part" data-part={partKey(picked.part)}
+              data-station={picked.part.kind === "member" && picked.part.station !== null ? String(picked.part.station) : ""} style={picked.place}>
+              <h3><span data-testid="wing-part-title">{pickedWords.title}</span>
+                <button type="button" className="icon-button cv-readout-close" onClick={() => setPicked(null)} title="Close" data-testid="wing-part-close">
+                  <X size={14} aria-hidden={true} /><span className="sr-only">Close the part&apos;s numbers</span></button></h3>
+              {pickedWords.lines.map((line) => <p key={line}>{line}</p>)}
+            </div>
+          </Slot>
+        ) : null}
         {/* the verdict under the project's stages (results plan, slice 2); the answer in full opens the details */}
         <Slot name="project"><CardVerdictLine verdict={wingVerdict(report)} stale={stale} /></Slot>
         <Slot name="answer">

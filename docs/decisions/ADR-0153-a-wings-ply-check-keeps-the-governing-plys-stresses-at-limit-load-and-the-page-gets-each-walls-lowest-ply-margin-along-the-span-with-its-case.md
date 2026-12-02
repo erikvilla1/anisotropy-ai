@@ -23,16 +23,16 @@
 
 - `Check` gains `ply_stress_Pa`: [σ1, σ2, τ12] of the governing ply at limit load, in Pa, None for the buckling checks. The strength ratio is that state judged by the envelope's criterion. Where two plies tie (the ±45° plies of a web in shear carry the same |τ12|), the ply named, its angle and its stresses are one and the same ply's.
 - `wing_report` puts it in each check as `ply_stress`, in the file's stress unit (MPa or ksi). The strengths it is judged against are the report's `material` block (one ply material per wing file).
-- `wing_views` gains `members`: for the upper skin, the lower skin, the front web and the rear web, at every station, the lowest margin at ultimate load of the wall's weakest ply over every case (a skin's caps included), and the number of that case; None where no case loads the wall (the tip). Where cases tie within a relative 1e-9 (cases 6 and 7 of the example bend the wing alike, and a ply that takes nothing from their different torques gives the same ratio), the first in the report's order is named, so another machine's last digits never change the case.
+- `wing_views` gains `members`: for the upper skin, the lower skin, the front web and the rear web, at every station, the lowest margin at ultimate load of the wall's weakest ply over every case (a skin's caps included), and that case's number and altitude (the example flies each number at two altitudes); None where no case loads the wall (the tip). Where cases tie within a relative 1e-9 (cases 6 and 7 of the example bend the wing alike, and a ply that takes nothing from their different torques gives the same ratio), the first in the report's order is named, so another machine's last digits never change the case.
 - `lib/wing.ts` types both as optional, so a run saved before reads as it did.
 
 ## As built (2026-12-02)
 
 - `wing/analysis.py`: `_Weakest.stress` (cases, stations, 3), carried through `_wall_weakest` and the stretch loop with the other fields (`WEAKEST_FIELDS`); `_ply_check` fills `Check.ply_stress_Pa`.
 - `wing/wing_file.py`: `ply_stress` in each check of `wing_report`; `_members` and `members` in `wing_views`.
-- `lib/wing.ts`: `WingCheck.ply_stress`, `WingViews.members`, `WingMember`.
+- `lib/wing.ts`: `WingCheck.ply_stress`, `WingViews.members`, `WingMember` (`name`, `margin`, `case`, `altitude`).
 - The browser tests' answers are written again by `scripts/wing-choices.py` (`tests/fixtures/wing/example-answer.json`, `caps-answer.json`), and the planner's wing contract by `ANISOTROPY_WRITE_PLANNER_FIXTURES=1` (`tests/fixtures/planner/wing-approve-answered.json`).
-- Not in the plan: the tie rule above (`TIE` in `wing_file.py`). The first CI run named the cases by `argmin` and failed `api/tests/test_wings_api.py` on GitHub's runner while it passed here, since exact ties between the two cases broke differently there.
+- Not in the plan: the case's altitude beside its number, added when the 3D wing (ADR-0157) came to name the case, since a number alone names two cases. And the tie rule above (`TIE` in `wing_file.py`). The first CI run named the cases by `argmin` and failed `api/tests/test_wings_api.py` on GitHub's runner while it passed here, since exact ties between the two cases broke differently there.
 
 ## Why (evidence)
 
@@ -40,7 +40,7 @@
   - `test_each_ply_check_keeps_the_stresses_that_give_its_strength_ratio`: in every case, for maximum stress and for Tsai-Wu, the kept state judged again gives the check's ratio and mode to 1e-12.
   - `test_the_spars_kept_stresses_are_the_laminates_own_at_the_governing_point`: the pull-up case's spar check, worked again by `first_ply_failure` on the web's loads at the governing point. A face of a 45° ply has the kept stresses and the check's ratio.
   - `test_the_example_wings_spar_answer_is_its_shear_over_the_shear_strength`: the example wing's answer.
-  - `test_the_page_gets_each_walls_lowest_ply_margin_along_the_span_and_its_case`: the members against the per-case ratios, and the lowest of the walls against the lowest ply check over the cases. Case 7 nudged lower in its last digits still names case 6.
+  - `test_the_page_gets_each_walls_lowest_ply_margin_along_the_span_and_its_case`: the members against the per-case ratios, each with its case's number and altitude, and the lowest of the walls against the lowest ply check over the cases. Case 7 nudged lower in its last digits still names case 6.
 - The example wing (`engine/examples/example-wing.toml`), case 6 (3.8 g at 44.8 m/s), front spar web at the root, 45° ply:
   - [σ1, σ2, τ12] = [−78.43, 15.58, −41.82] MPa at limit load;
   - F6 = 79.08 MPa (B-estimate);

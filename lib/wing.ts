@@ -363,11 +363,12 @@ export type WingViews = {
     root: { name: string; load: (number | null)[]; shear_flow: (number | null)[] }[];
   }[];
   /** Each wall's plies along the span over every case (ADR-0153): at every station the lowest margin at ultimate load of its weakest
-   * ply (a skin's caps included) and the case it comes from; null where no case loads it. Absent from a run made before. */
+   * ply (a skin's caps included) and the case it comes from, by its number and altitude; null where no case loads it. Absent from a
+   * run made before. */
   members?: WingMember[];
 };
 export type WingMemberName = "upper skin" | "lower skin" | "front web" | "rear web";
-export type WingMember = { name: WingMemberName; margin: (number | null)[]; case: (number | null)[] };
+export type WingMember = { name: WingMemberName; margin: (number | null)[]; case: (number | null)[]; altitude: (number | null)[] };
 export type WingAnswer = { run_id: string | null; engine_version: string; wing: WingDescription; report: WingReport; views: WingViews };
 /** A part of the wing's shape for a CAD program (ADR-0116): the thickness to thicken its surface to, in the file's units, and how far
  * inside its surface its mid-surface lies (ADR-0125: a skin or cap face drawn on the caps' reference surface; 0 for the rest). */

@@ -541,13 +541,15 @@ def _cap_points(section) -> list[tuple[str, np.ndarray, np.ndarray]]:
 TIE = 1e-9  # ratios this close (relative) are the same: cases with the same loads differ only in their last digits from machine to machine
 
 
-def _members(result: WingResult) -> list[dict]:
+def _members(result: WingResult, altitude_unit: float) -> list[dict]:
     """Each wall's plies along the span over every case (ADR-0153): at every station, the lowest margin at ultimate load of the
-    wall's weakest ply (a skin's caps included) and the number of the case it comes from; None where no case loads the wall. Where
-    cases tie (the same loads at another speed or altitude), the first in the report's order is named, on every machine."""
+    wall's weakest ply (a skin's caps included) and the case it comes from, by its number and its altitude (a number is flown at
+    more than one altitude); None where no case loads the wall. Where cases tie (the same loads at another speed or altitude), the
+    first in the report's order is named, on every machine."""
     if not result.cases:
         return []
     numbers = np.array([r.case.number for r in result.cases])
+    altitudes = np.array([r.case.altitude_m / altitude_unit for r in result.cases])
     found = []
     for name, field, k in (("upper skin", "skin_ratio", 0), ("lower skin", "skin_ratio", 1), ("front web", "spar_ratio", 0),
                            ("rear web", "spar_ratio", 1)):
@@ -556,7 +558,8 @@ def _members(result: WingResult) -> list[dict]:
         with np.errstate(invalid="ignore"):
             worst = np.argmax(ratio <= lowest * (1 + TIE), axis=0)  # the first case within TIE of the lowest
         found.append({"name": name, "margin": _drawn(lowest / result.envelope.ultimate_factor - 1),
-                      "case": [int(numbers[c]) if math.isfinite(v) else None for c, v in zip(worst, lowest)]})
+                      "case": [int(numbers[c]) if math.isfinite(v) else None for c, v in zip(worst, lowest)],
+                      "altitude": [float(altitudes[c]) if math.isfinite(v) else None for c, v in zip(worst, lowest)]})
     return found
 
 
@@ -564,7 +567,7 @@ def wing_views(result: WingResult, units: str) -> dict:
     """What a page draws of a worked wing, in a reporting system: the airfoil at the root and the box's walls where the hand
     calculation puts them, the spars, the ribs, the shear center and the centroid; for every case, the lowest margin at ultimate
     load of each check along the span, the deflection and twist along it, and the spanwise load and shear flow at every point of
-    the walls at the root; and each wall's lowest ply margin along the span over every case, with its case (`_members`). Every
+    the walls at the root; and each wall's lowest ply margin along the span over every case, with its case's number and altitude (`_members`). Every
     value is the engine's, rounded to VIEW_DIGITS significant digits for drawing; the numbers a page states come from
     `wing_report`."""
     if units not in WING_UNITS:
@@ -607,5 +610,5 @@ def wing_views(result: WingResult, units: str) -> dict:
         "changes": [s.segment.end_m / length for s in result.stretches[:-1]],  # where a layup changes along the span
         "stations": _drawn(result.cases[0].stations.y / length) if result.cases else [],
         "cases": cases,
-        "members": _members(result),
+        "members": _members(result, u["altitude"][0]),
     }

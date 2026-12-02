@@ -268,6 +268,34 @@
 .wing-card-views .wing-toolbar select { max-width: 100%; flex: 1 1 160px; }
 .wing-card-views .wing-legend { font-size: 12px; gap: 3px 8px; margin-top: 8px; }
 .cv-answer .wing-answer { padding: 0; border: 0; border-radius: 0; background: transparent; display: grid; gap: 6px; }
+/* The wing in 3D (ADR-0157): across the whole window like every scene, its key and View menu in the card, a clicked part's numbers over it */
+.cv-stage .wing-model-stage { position: absolute; inset: 0; display: block; }
+.cv-stage .wing-model { position: absolute; inset: 0; }
+.wing-spot { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; }
+.wing-spot span { display: block; transform: translate(12px, -50%); padding: 4px 9px; border: 1px solid rgba(245, 165, 36, 0.55); border-radius: 8px; background: rgba(20, 20, 23, 0.92); color: #ededee;
+  font-size: 12px; font-weight: 500; white-space: nowrap; }
+.wing-stage-switch { display: inline-flex; gap: 2px; margin-bottom: 10px; padding: 2px; border-radius: 9px; background: rgba(255, 255, 255, 0.035); }
+.wing-stage-switch button { padding: 4px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12.5px; }
+.wing-stage-switch button:hover:not(:disabled) { color: var(--text); }
+.wing-stage-switch button[aria-pressed="true"] { color: var(--text); background: var(--cv-soft-2); }
+.wing-stage-switch button:disabled { opacity: 0.5; }
+.wing-card-views .wing-used-legend { margin-top: 0; }
+.wing-card-views .wing-used-legend .cv-legend-note { white-space: normal; }
+.wing-card-views .wing-shape-words { margin: 8px 0 0; color: var(--text); }
+.wing-card-views .wing-model-hint { margin: 8px 0 0; white-space: normal; }
+.wing-model-controls { display: grid; gap: 10px; }
+.cv-view-menu-body .wing-control-row, .wing-control-row { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: start; gap: 8px; color: var(--muted); }
+.wing-control-row > span:first-child { padding-top: 4px; }
+.wing-control-row .cv-seg { display: flex; flex-wrap: wrap; gap: 2px; }
+.wing-control-row .cv-seg button { padding: 4px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.wing-control-row .cv-seg button:hover { color: var(--text); background: var(--cv-soft); }
+.wing-control-row .cv-seg button[aria-pressed="true"] { color: var(--text); background: var(--cv-soft-2); }
+.wing-parts { display: flex; flex-wrap: wrap; gap: 2px 12px; padding-top: 4px; }
+.wing-parts .studio-text-button { color: var(--muted); font-size: 12.5px; }
+.wing-parts .studio-text-button[aria-pressed="true"], .wing-parts .studio-text-button:hover { color: var(--text); }
+.wing-part-readout { width: min(320px, calc(100% - 16px)); }
+.wing-part-readout p { margin: 6px 0 0; line-height: 1.5; color: #cfcfcf; }
+.wing-part-readout p:last-child { color: var(--muted); font-size: 12px; }
 .cv-answer .wing-answer h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.38; }
 .cv-answer .wing-answer p { margin: 0; font-size: 13px; line-height: 1.5; color: #cfcfcf; }
 .cv-details-body .wing-fe, .cv-details-body .studio-panel { margin: 0; }

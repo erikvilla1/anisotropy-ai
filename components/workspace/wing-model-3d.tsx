@@ -1,0 +1,169 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
+import { Grid, OrbitControls } from "@react-three/drei";
+import * as THREE from "three";
+import type { WingReport, WingViews } from "@/lib/wing";
+import {
+  caseShape, deformed, governingSpot, marginRgb, NO_LOAD_RGB, NOT_WORKED_RGB, stationAt, wingMeshes, type WingMesh, type WingPart,
+} from "@/lib/wing-model";
+import { FitCamera } from "@/components/studio/fit-camera";
+import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
+import { useCanvasSlots } from "./canvas-slots";
+
+/** How the wing is looked at: the whole wing from above its trailing edge and root (the home view), or straight from above; `n` counts
+ * the presses, so pressing the same view again frames it again. */
+export type WingLook = { view: "home" | "top"; n: number };
+
+/** A part's key, the same for the part clicked on the model and the one picked from the list. */
+export function partKey(part: WingPart | null): string {
+  if (!part) return "";
+  return part.kind === "member" ? part.name : part.kind === "rib" ? `rib ${part.index}` : `${part.edge} edge`;
+}
+
+const PICKED = "#93c5fd"; // the part clicked: the mockup's blue
+const SPOT = "#f5a524"; // the verdict's lowest margin: the mockup's amber
+
+/** The colours of a mesh's corners, from the station each of its triangles carries: a wall's band by its own station's margin, a wall's
+ * band nothing loads in the dark of no value, and every part the hand calculation leaves out (the skin ahead of and behind the box, the
+ * ribs) in the grey of no result. */
+function cornerColours(mesh: WingMesh, views: WingViews): Float32Array {
+  const member = mesh.part.kind === "member" ? views.members?.find((m) => m.name === (mesh.part as { name: string }).name) ?? null : null;
+  const colours = new Float32Array(mesh.positions.length);
+  const c = new THREE.Color();
+  for (let t = 0; t < mesh.stations.length; t++) {
+    const s = mesh.stations[t];
+    const rgb = member ? (s >= 0 ? marginRgb(member.margin[s]) : NO_LOAD_RGB) : NOT_WORKED_RGB;
+    c.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
+    for (let k = 0; k < 3; k++) { const v = mesh.index[3 * t + k]; colours[3 * v] = c.r; colours[3 * v + 1] = c.g; colours[3 * v + 2] = c.b; }
+  }
+  return colours;
+}
+
+function Part({ mesh, views, faded, picked, onClick }: {
+  mesh: WingMesh; views: WingViews; faded: boolean; picked: boolean; onClick: (event: ThreeEvent<MouseEvent>, mesh: WingMesh) => void;
+}) {
+  const geometry = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(cornerColours(mesh, views), 3));
+    g.setIndex(new THREE.BufferAttribute(mesh.index, 1));
+    g.computeVertexNormals();
+    return g;
+  }, [mesh, views]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <mesh geometry={geometry} onClick={(e) => onClick(e, mesh)} raycast={faded ? () => null : undefined} renderOrder={faded ? 2 : 0}
+      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }} onPointerOut={() => { document.body.style.cursor = ""; }}>
+      <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.62} metalness={0} transparent={faded} opacity={faded ? 0.12 : 1}
+        depthWrite={!faded} emissive={picked ? "#ffffff" : "#000000"} emissiveIntensity={picked ? 0.14 : 0} />
+    </mesh>
+  );
+}
+
+/** The wing in 3D (results plan, slice 3; ADR-0157): the engine's wing as skins, spar webs and ribs, the box's walls coloured station by
+ * station by the lowest ply margin over every case, the chosen case's deformed shape at true scale when asked, the upper skins set
+ * aside to see inside, the verdict's lowest margin marked, and a part clicked named with its own values (`partWords`). Drag to turn,
+ * scroll to zoom. */
+export function WingModel3D({ views, report, shapeCase, inside, look, picked, pickedAt, onPick }: {
+  views: WingViews; report: WingReport; shapeCase: number | null; inside: boolean; look: WingLook;
+  picked: WingPart | null; pickedAt: [number, number, number] | null;
+  /** a part clicked, the point on it and where the pointer was in the window; null when the background is clicked */
+  onPick: (part: WingPart | null, at: [number, number, number] | null, pointer: { x: number; y: number } | null) => void;
+}) {
+  const spotLabel = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const [webgl, setWebgl] = useState<boolean | null>(null);
+  useEffect(() => { setWebgl(webglAvailable()); }, []);
+  useEffect(() => () => { document.body.style.cursor = ""; }, []);
+  const canvas = useCanvasSlots();
+  const shape = useMemo(() => (shapeCase === null ? null : caseShape(views, report.units, shapeCase)), [views, report.units, shapeCase]);
+  const meshes = useMemo(() => wingMeshes(views, shape), [views, shape]);
+  const spot = useMemo(() => governingSpot(report, views), [report, views]);
+  // the box the camera frames: the wing, and room for the largest rise and drop of any case, so the view stays put as the shape changes
+  const [drop, rise] = useMemo(() => {
+    let low = 0, high = 0;
+    for (let i = 0; i < views.cases.length; i++) for (const w of caseShape(views, report.units, i)?.deflection ?? []) { low = Math.min(low, w); high = Math.max(high, w); }
+    return [-low, high];
+  }, [views, report.units]);
+  if (webgl === false) return <WebGLMissing />;
+  if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
+  const { airfoil } = views;
+  const zLow = Math.min(...airfoil.lower), zHigh = Math.max(...airfoil.upper);
+  const boxMin = [0, 0, zLow - drop] as const, boxMax = [views.chord, views.half_span, zHigh + rise] as const;
+  const size = Math.max(views.half_span, views.chord);
+  const cell = niceStep(size / 20);
+  const click = (event: ThreeEvent<MouseEvent>, mesh: WingMesh) => {
+    if (event.delta > 4) return; // a drag that turned the view, not a click
+    event.stopPropagation();
+    const at: [number, number, number] = [event.point.x, event.point.y, event.point.z];
+    const part: WingPart = mesh.part.kind === "member" ? { ...mesh.part, station: stationAt(views.stations, event.point.y) } : mesh.part;
+    onPick(part, at, { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY });
+  };
+  const spotAt = spot ? deformed(views, shape, spot.x, spot.y, spot.z) : null;
+  return (
+    <div ref={frame} className="studio-canvas wing-model" data-testid="wing-model" data-drawn="false" data-inside={inside ? "true" : "false"} data-shape={shapeCase === null ? "none" : String(report.cases[shapeCase]?.number ?? "")}
+      data-picked={partKey(picked)} data-view={look.view}>
+      <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}
+        camera={{ position: [views.chord * 2, -size, size], up: [0, 0, 1], fov: 32, near: size / 1000, far: size * 40 }}
+        onPointerMissed={() => onPick(null, null, null)}>
+        <ambientLight intensity={0.75} />
+        <hemisphereLight args={["#dfe6f0", "#1a1c20", 0.6]} position={[0, 0, 1]} />
+        <directionalLight position={[views.chord * 3, -size, 3 * size]} intensity={1.5} />
+        <directionalLight position={[-size, size, size]} intensity={0.35} />
+        <Grid position={[views.chord / 2, views.half_span / 2, zLow - drop - 0.04 * size]} rotation={[Math.PI / 2, 0, 0]} args={[1, 1]} infiniteGrid
+          fadeDistance={3 * size} fadeStrength={1.6} cellSize={cell} sectionSize={5 * cell} cellThickness={0.6} sectionThickness={1} cellColor="#202226"
+          sectionColor="#30333a" raycast={() => null} />
+        {meshes.map((mesh) => (
+          <Part key={`${mesh.key}|${shapeCase ?? ""}`} mesh={mesh} views={views} faded={inside && mesh.top} picked={partKey(picked) === partKey(mesh.part)} onClick={click} />
+        ))}
+        {spotAt && spot ? (
+          <mesh position={spotAt} raycast={() => null}><sphereGeometry args={[0.012 * size, 16, 12]} /><meshBasicMaterial color={SPOT} /></mesh>
+        ) : null}
+        {pickedAt ? (
+          <mesh position={pickedAt} raycast={() => null}><sphereGeometry args={[0.009 * size, 16, 12]} /><meshBasicMaterial color={PICKED} /></mesh>
+        ) : null}
+        <OrbitControls makeDefault target={[views.chord / 2, views.half_span / 2, 0]} enableDamping={false} />
+        <FitCamera at={`${views.half_span}|${views.chord}|${look.view}|${look.n}`} view={look.view} min={boxMin} max={boxMax} free={canvas?.free ?? null} />
+        <PinSync at={spotAt} label={spotLabel} />
+        <Drawn frame={frame} />
+      </Canvas>
+      {/* the verdict's words beside its spot, a page element moved with the view at every frame drawn */}
+      {spot ? <div ref={spotLabel} className="wing-spot" aria-hidden="true"><span data-testid="wing-spot">{spot.words}</span></div> : null}
+    </div>
+  );
+}
+
+/** Keeps a page element beside a point of the model at every frame drawn: the point projected through the camera (its view offset
+ * included), hidden when it is behind the camera. */
+function PinSync({ at, label }: { at: [number, number, number] | null; label: RefObject<HTMLDivElement | null> }) {
+  const v = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera, size }) => {
+    const el = label.current;
+    if (!el || !at) return;
+    v.set(at[0], at[1], at[2]).project(camera);
+    el.style.transform = `translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px)`;
+    el.style.visibility = v.z > 1 ? "hidden" : "visible";
+  });
+  return null;
+}
+
+/** Marks the model drawn once its first frame is on the screen (the frame after the first, when the graphics card has built the
+ * shaders), so a test can wait for the page to be idle before it types. */
+function Drawn({ frame }: { frame: RefObject<HTMLDivElement | null> }) {
+  const done = useRef(false);
+  useFrame(() => {
+    if (done.current) return;
+    done.current = true;
+    window.requestAnimationFrame(() => { if (frame.current) frame.current.dataset.drawn = "true"; });
+  });
+  return null;
+}
+
+/** A grid's step: 1, 2 or 5 times a power of ten near the size asked. */
+function niceStep(size: number): number {
+  const power = 10 ** Math.floor(Math.log10(size));
+  const f = size / power;
+  return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * power;
+}
