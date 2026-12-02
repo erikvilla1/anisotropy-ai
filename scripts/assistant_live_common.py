@@ -80,24 +80,29 @@ class Store:
 
 class Spend:
     """What the run has spent, from the usage each answer reports, against its budget. Requests sent at the same time reserve their
-    estimate first, so together they cannot pass the budget either."""
+    estimate first, so together they cannot pass the budget either. A request that would fit once the requests under way are answered
+    waits for them, since their estimates are on the high side and what they cost is counted when they end (ADR-0121 amendment 11)."""
 
     def __init__(self, budget: float, spent: float = 0.0):
         self.budget = budget
         self.dollars = spent
         self.reserved = 0.0
         self.lock = threading.Lock()
+        self.settled = threading.Condition(self.lock)
 
     def reserve(self, estimate: float, count: int) -> None:
-        with self.lock:
-            if self.dollars + self.reserved + estimate > self.budget:
-                raise OverBudget(f"{count} new requests would cost about ${estimate:.2f}, with ${self.dollars + self.reserved:.2f} spent or "
-                                 f"under way and a budget of ${self.budget:.2f}: raise the budget or run fewer features")
+        with self.settled:
+            while self.dollars + self.reserved + estimate > self.budget:
+                if self.reserved == 0.0 or self.dollars + estimate > self.budget:
+                    raise OverBudget(f"{count} new requests would cost about ${estimate:.2f}, with ${self.dollars + self.reserved:.2f} spent "
+                                     f"or under way and a budget of ${self.budget:.2f}: raise the budget or run fewer features")
+                self.settled.wait()
             self.reserved += estimate
 
     def release(self, estimate: float) -> None:
-        with self.lock:
+        with self.settled:
             self.reserved = max(0.0, self.reserved - estimate)
+            self.settled.notify_all()
 
     @staticmethod
     def estimate(params: dict[str, Any], batch: bool) -> float:
