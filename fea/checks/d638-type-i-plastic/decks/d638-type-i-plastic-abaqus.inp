@@ -3538,4 +3538,7 @@ S
 *El Print, elset=Probe-centre, position=CENTROIDAL
 2
 E
+*Output, field
+*Element Output, directions=YES
+SF
 *End Step

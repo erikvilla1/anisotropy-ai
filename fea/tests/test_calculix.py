@@ -11,12 +11,13 @@ from anisotropy_engine.rotation import stress_transformation
 from anisotropy_fea.abaqus_reader import read_deck
 from anisotropy_fea.model import section_plies
 from anisotropy_fea.calculix import (AHEAD, ENV_VARIABLE, KNOWN_FATALS, CalculixError, diagnose, discard_ahead, find_ccx, finish_calculix, parse_dat,
-                                     run_calculix, solver_environment, start_calculix)
-from anisotropy_fea.compare import layer_values, load_conventions
+                                     point_heights, run_calculix, solver_environment, start_calculix)
+from anisotropy_fea.compare import layer_values, load_conventions, reference_quantities
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.membrane import solve_membrane
 from anisotropy_fea.recovery import element_ply_states
-from anisotropy_fea.spec import parse_spec, to_si
+from anisotropy_fea.spec import load_spec, parse_spec, to_si
+from anisotropy_fea.units import deck_units_of, unit_factors
 from anisotropy_fea.write_abaqus import write_abaqus
 from anisotropy_fea.write_calculix import write_calculix
 from anisotropy_fea import paths  # where the files live (ADR-0036)
@@ -58,6 +59,22 @@ def test_parse_dat_reads_every_block_of_a_real_run():
     assert stresses.row(int(stresses.ids[0, 0]), 1).shape == (6,)
     with pytest.raises(KeyError, match="no 'strains' block for set 'Nowhere'"):
         dat.strains("Nowhere")
+
+
+def test_a_points_height_follows_from_its_number_as_calculix_printed_it():
+    """The fixture is a real run (CalculiX 2.22) that printed COORD for its 8 plies: the heights numbered from the bottom, 8 points to a
+    layer, 4 at each of its two Gauss levels, are the printed z. So the decks need no COORD, which CalculiX 2.21 cannot print past
+    three layers (its table of 27 points) and which stops it with "stack smashing detected" at 14."""
+    dat = parse_dat((FIXTURES / "small-coupon-ccx.dat.txt").read_text(encoding="utf-8"))
+    printed = dat.coordinates("Probe-centre")
+    model = build_model(to_si(parse_spec((FIXTURES / "small-coupon-spec.toml").read_text(encoding="utf-8"), source_path="small-coupon-spec.toml")))
+    layers = [p.thickness_m * 1e3 for p in model.section.plies]  # the fixture's deck is in mm
+    assert len(layers) == 8 and printed.ids[:, 1].tolist() == list(range(1, 65))
+    assert point_heights(printed.ids[:, 1], layers) == pytest.approx(printed.values[:, 2], abs=1e-6 * sum(layers))
+    assert point_heights(np.array([1, 4, 5, 8, 9]), [1.0, 2.0]) == pytest.approx([-1.5 + 0.5 - 0.5 / np.sqrt(3.0)] * 2 + [-1.5 + 0.5 + 0.5 / np.sqrt(3.0)] * 2
+                                                                                  + [-0.5 + 1.0 - 1.0 / np.sqrt(3.0)])
+    with pytest.raises(CalculixError, match="belong to 2 layers"):
+        point_heights(np.array([17]), [1.0, 2.0])
 
 
 def test_parse_dat_refuses_malformed_rows():
@@ -114,6 +131,8 @@ def test_calculix_runs_the_small_coupon_in_equilibrium_and_the_conventions_hold(
     plies = model.section.plies
     assert np.unique(np.round(z, 9)).size == 2 * len(plies)  # two integration levels per layer
     assert S.ids[:4, 1].tolist() == [1, 2, 3, 4] and np.allclose(z[:4], z[0])  # points numbered by level, four per level
+    unit = unit_factors(deck_units_of(spec.units))["length"]
+    assert point_heights(S.ids[:, 1], [p.thickness_m / unit for p in plies]) == pytest.approx(z, abs=1e-6 * sum(p.thickness_m / unit for p in plies))  # what the decks rely on
     # Layer mapping and orientation, isolated from the element difference: push CalculiX's own mean strain through the engine's
     # plies and compare ply by ply with what CalculiX printed at the z levels of each layer.
     mean = E.values[:, [0, 1, 3]].mean(axis=0)
@@ -131,6 +150,30 @@ def test_calculix_runs_the_small_coupon_in_equilibrium_and_the_conventions_hold(
     field = element_ply_states(solution)
     assert mean[1] == pytest.approx(solution.strain[e][1], rel=0.05) and mean[0] == pytest.approx(solution.strain[e][0], rel=0.2)
     assert field.stress_xy[e].shape == (len(plies), 3)
+
+
+@needs_ccx
+@pytest.mark.parametrize("angles", [[45, 0, -45, 90, 45, 0, -45, 90], [45, -45, 0, 45, -45, 90, 45, -45, 45, -45]], ids=["16-plies", "20-plies"])
+def test_a_coupon_of_more_than_thirteen_plies_runs_in_calculix_and_maps_every_ply(tmp_path, angles):
+    """B02's laminates (NCAMP UNT1 and UNT2, 16 and 20 plies) as the coupon job writes their CalculiX twin: the run ends and every ply
+    is read. With COORD in the element print CalculiX 2.21 (the image's) stopped on both with "stack smashing detected" (2026-12-02)."""
+    spec = load_spec(paths.FEA / "checks" / "d3039-im7-8552" / "d3039-im7-8552.toml")
+    mesh = spec.mesh.model_copy(update={"element_order": 2, "nx": 4, "y_seeds": [4, 4, 2, 4, 4]})
+    spec = spec.model_copy(update={"mesh": mesh, "layup": spec.layup.model_copy(update={"angles": angles})})
+    model = build_model(spec)
+    deck = tmp_path / "twin.inp"
+    deck.write_text(write_calculix(model), encoding="utf-8")
+    assert "COORD" not in deck.read_text(encoding="utf-8")
+    result = run_calculix(deck, workdir=tmp_path)
+    assert result.returncode == 0 and result.errors == () and "stack smashing" not in result.stdout
+    dat = parse_dat(result.dat_text)
+    plies = len(model.section.plies)
+    assert plies == 2 * len(angles) and dat.stresses("Probe-centre").ids.shape == (8 * plies, 2)
+    expected = reference_quantities(model, dat, load_conventions(paths.CONVENTIONS))
+    local = next(iter(expected["ply_stress_local"].values()))
+    assert sorted(local, key=int) == [str(k) for k in range(1, plies + 1)]
+    for k in range(1, plies + 1):  # a symmetric laminate in a pull: each ply reads as its mirror does
+        assert local[str(k)] == pytest.approx(local[str(plies + 1 - k)], rel=1e-4, abs=1e-6 * max(abs(v) for s in local.values() for v in s))
 
 
 PRESSURE_PLATE = """*HEADING

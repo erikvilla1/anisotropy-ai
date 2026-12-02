@@ -1253,7 +1253,7 @@ RF
 *NODE PRINT, NSET=Probe-centre
 U
 *EL PRINT, ELSET=Probe-centre, GLOBAL=YES
-S, E, COORD
+S, E
 *NODE FILE
 U
 *EL FILE
