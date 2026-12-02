@@ -297,6 +297,9 @@ export const CHECK_WORDS: Record<WingCheckName, string> = {
 export type WingCheck = {
   strength_ratio: number | null; margin_ultimate: number | null; margin_proof: number | null; station: number | null; member: string | null;
   ply_angle: number | null; mode: string | null; point: [number, number] | null;
+  /** [σ1, σ2, τ12] of the governing ply at limit load, in the stress unit; null for a buckling check, absent from a run made before
+   * the engine kept it (ADR-0153). */
+  ply_stress?: [number, number, number] | null;
 };
 export type WingCase = {
   number: number; label: string; group: string; altitude: number; speed: number; load_factor: number; aileron: string | null;
@@ -359,7 +362,12 @@ export type WingViews = {
     number: number; altitude: number; margins: Record<WingCheckName, (number | null)[]>; deflection: (number | null)[]; twist: (number | null)[];
     root: { name: string; load: (number | null)[]; shear_flow: (number | null)[] }[];
   }[];
+  /** Each wall's plies along the span over every case (ADR-0153): at every station the lowest margin at ultimate load of its weakest
+   * ply (a skin's caps included) and the case it comes from; null where no case loads it. Absent from a run made before. */
+  members?: WingMember[];
 };
+export type WingMemberName = "upper skin" | "lower skin" | "front web" | "rear web";
+export type WingMember = { name: WingMemberName; margin: (number | null)[]; case: (number | null)[] };
 export type WingAnswer = { run_id: string | null; engine_version: string; wing: WingDescription; report: WingReport; views: WingViews };
 /** A part of the wing's shape for a CAD program (ADR-0116): the thickness to thicken its surface to, in the file's units, and how far
  * inside its surface its mid-surface lies (ADR-0125: a skin or cap face drawn on the caps' reference surface; 0 for the rest). */
