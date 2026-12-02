@@ -209,6 +209,9 @@ export type FrdPly = { ply: number; angle: number; fibre: number; nodes: number;
   t12_max_abs?: number; t12_max_abs_node?: number; gauge_s1_max?: number; gauge_s1_max_node?: number };
 export type CalculixBeside = {
   record: string; units: string; tolerance: number; agree: string;
+  /** The values that differ, in one sentence: each quantity and where, the two solvers' furthest-apart values and that difference against
+   *  the largest value compared beside it (`fea` report.differing_words); null when every value agrees, absent on a run written before it. */
+  differs?: string | null;
   reaction: { calculix: number; ours: number; difference: string; agrees: boolean } | null;
   gauge_element: string | null;
   gauge: { ply: number; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];

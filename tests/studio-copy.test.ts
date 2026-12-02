@@ -95,6 +95,14 @@ test("the verification line says verified only when every value agrees, from the
   // some values outside the tolerance: the line says how many, and is not a pass
   assert.deepEqual(verificationOf(null, { agree: "71 of 73", tolerance: 0.03 }), { line: "Reference solver check: 71 of 73 values within 3 %", verified: false });
   assert.deepEqual(verificationOf("52 of 57 recorded values agree with CalculiX"), { line: "Reference solver check: 52 of 57 values agree", verified: false });
+  // the summary's sentence of which values differ follows the count (the B02 benchmark: a small shear the laminate does not have)
+  const differs = "The 13 that differ are one quantity: the shear strain at element 739 (12 plies and the laminate), the second solver's 6.875 against our -0.01353 microstrain at most, 0.095 % of the largest value compared beside it.";
+  assert.deepEqual(verificationOf(null, { agree: "120 of 133", tolerance: 0.03, differs }),
+    { line: `Reference solver check: 120 of 133 values within 3 %. ${differs}`, verified: false });
+  assert.deepEqual(verificationOf(null, { agree: "73 of 73", tolerance: 0.03, differs: null }), { line: "Verified against reference solver: 73 of 73 values within 3 %", verified: true });
+  // the product's view keeps its one line (ADR-0111 amendment 2)
+  assert.deepEqual(verificationOf(null, { agree: "120 of 133", tolerance: 0.03, differs }, true),
+    { line: "A second solver differs on some values: treat this result with care", verified: false });
   assert.equal(verificationOf(null), null);
   // the product's view: whether a second solver agrees, without the counts a customer is not asked to judge (ADR-0111 amendment 2)
   assert.deepEqual(verificationOf(null, { agree: "73 of 73", tolerance: 0.03 }, true), { line: "Checked by a second solver", verified: true });

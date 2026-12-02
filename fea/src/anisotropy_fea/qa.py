@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .case_pages import reaction_row, record_rows
+from .report import differing, differing_words
 
 LAYERS = ("data", "physics", "fea", "output", "software")
 VERDICTS = ("pass", "warn", "block")
@@ -114,8 +115,12 @@ def second_solver_check(record: Path | None) -> dict[str, Any]:
     percent = f"{100 * expected['tolerance']:g} %"
     if compared and agree == compared:
         return check(layer, check_id, "pass", label, f"All {compared} compared values agree with the second solver within {percent}.", evidence, basis)
-    return check(layer, check_id, "warn", label, f"{agree} of {compared} compared values agree with the second solver within {percent}; "
-                 "an engineer should look at the others before this result is used.", evidence, basis)
+    # the values that differ, named with their size, so an engineer judges them in one line (the B02 benchmark: a 7 microstrain shear
+    # beside 7280 along the coupon read only as "treat this result with care")
+    evidence["differs"] = [{"quantity": d.quantity, "where": d.name, "values": d.count, "plies": list(d.plies), "ours": d.worst.kernel,
+                            "second_solver": d.worst.reference, "of_largest": d.of_largest} for d in differing(rows)]
+    return check(layer, check_id, "warn", label, f"{agree} of {compared} compared values agree with the second solver within {percent}. "
+                 f"{differing_words(rows, data['units'])} An engineer should look at them before this result is used.", evidence, basis)
 
 
 def mesh_check(study: dict[str, Any] | None) -> dict[str, Any]:

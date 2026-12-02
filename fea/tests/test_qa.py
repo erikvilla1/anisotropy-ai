@@ -4,12 +4,14 @@ study, each with its layer, id, verdict and evidence, in the words a customer re
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
-from anisotropy_fea import paths
+from anisotropy_fea import paths, qa
 from anisotropy_fea.case_pages import record_rows
+from anisotropy_fea.report import ComparisonRow, differing, differing_words
 from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, check, mesh_check, qa_record, run_checks, run_verdict, second_solver_check,
                                setup_checks)
 
@@ -95,3 +97,46 @@ def test_a_runs_record_holds_its_checks_counts_and_verdict_in_a_customers_words(
     assert record["verdict"] == run_verdict(record["checks"]) and record["version"] == 1
     for c in record["checks"][-2:]:  # the words this module writes; the setup items' words are the checklist's own
         assert not any(term in c["message"] or term in c["label"] for term in FORBIDDEN), c
+
+
+def row(group: str, name: str, component: int, reference: float, kernel: float, allowed: float, ply: int | None = None) -> ComparisonRow:
+    key = f"{group}[{name}]" + (f"[{ply}]" if ply is not None else "") + f"[{component}]"
+    return ComparisonRow(key, group, name, ply, component, reference, kernel, allowed)
+
+
+def test_the_values_that_differ_are_named_with_their_size_against_the_largest_compared_beside_them():
+    # the B02 benchmark's 50/40/10 laminate: the second solver finds a 6.9 microstrain shear the balanced laminate does not have, beside
+    # 7280 microstrain along the coupon; every other value agrees
+    rows = [row("strain", "Coupon-1.739", 1, 7.2794e-3, 7.2801e-3, 2e-4), row("strain", "Coupon-1.739", 2, -6.874e-6, 0.0135e-6, 4.37e-6)]
+    rows += [row("ply_strain_local", "Coupon-1.739", 2, 6.875e-6 * (-1) ** p, -0.0135e-6 * (-1) ** p, 6.26e-6, ply=p) for p in (1, 3)]
+    rows += [row("ply_strain_local", "Coupon-1.739", 0, 1.0429e-2, 1.0430e-2, 3e-4, ply=2)]
+    rows += [row("ply_stress_local", "Coupon-1.739", 0, 1151.40, 1151.50, 34.5, ply=1), row("rf", "Grip-Top", 1, 61382.7, 61515.8, 1841.5)]
+    (only,) = differing(rows)
+    assert (only.quantity, only.name, only.count, only.plies) == ("shear strain", "Coupon-1.739", 3, (1, 3))
+    assert only.of_largest == pytest.approx(6.8875e-6 / 7.2801e-3)  # against the laminate strain's largest, the larger of its group and the plies'
+    words = differing_words(rows, "mm-MPa")
+    assert words == ("The 3 that differ are one quantity: the shear strain at element 739 (2 plies and the laminate), the second solver's "
+                     "-6.875 against our 0.0135 microstrain at most, 0.095 % of the largest value compared beside it.")
+    assert differing_words([r for r in rows if r.agrees], "mm-MPa") == ""
+    # two quantities in two places, a stress converted to the fields' units
+    rows.append(row("ply_stress_local", "Coupon-1.12", 1, 5.2, 4.1, 0.69, ply=4))
+    words = differing_words(rows, "mm-MPa", "m-Pa")
+    assert words.startswith("The 4 that differ are 2 quantities: the shear strain at element 739") and "; the stress across the fibres at element 12 (1 ply), " \
+        "the second solver's 5.2e+06 against our 4.1e+06 Pa at most" in words
+
+
+def test_a_warning_from_the_second_solver_names_the_values_that_differ_in_a_customers_words(tmp_path, monkeypatch):
+    rows = [row("strain", "Coupon-1.739", 1, 7.2794e-3, 7.2801e-3, 2e-4), row("strain", "Coupon-1.739", 2, -6.874e-6, 0.0135e-6, 4.37e-6),
+            row("rf", "Grip-Top", 1, 61382.7, 61515.8, 1841.5)]
+    record = tmp_path / "coupon-calculix.toml"
+    record.write_text("")  # only its presence is read; the rows come from the stand-in below
+    monkeypatch.setattr(qa, "record_rows", lambda path: ([], rows, {"units": "mm-MPa", "expected": {"tolerance": 0.03, "floor": 0.02}}))
+    result = qa.second_solver_check(record)
+    assert result["verdict"] == "warn" and result["evidence"]["agree"] == 2 and result["evidence"]["compared"] == 3
+    assert result["message"] == ("2 of 3 compared values agree with the second solver within 3 %. The 1 that differ are one quantity: the shear "
+                                 "strain at element 739, the second solver's -6.874 against our 0.0135 microstrain at most, 0.095 % of the largest "
+                                 "value compared beside it. An engineer should look at them before this result is used.")
+    (entry,) = result["evidence"]["differs"]
+    assert entry["quantity"] == "shear strain" and entry["where"] == "Coupon-1.739" and entry["of_largest"] == pytest.approx(6.8875e-6 / 7.2801e-3)
+    assert not any(re.search(rf"\b{word}\b", result["message"]) for word in FORBIDDEN)  # "engineer" is a customer's word; "engine" is not
+    json.dumps(result, allow_nan=False)
