@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Plus, X } from "lucide-react";
 import { markedRows } from "@/lib/cad-shape";
 import { lengthText, percentText, sizeOf, summaryRows, summaryWords, typedAt, typedChange, wingApplicable, wingDragChange, wingHandles, wingJudgedWords, wingSendHeld,
   wingSketch, wingWords, type WingRib, type WingShapeChange, type WingShapeMap, type WingSize } from "@/lib/cad-wing";
 import { WING_HREF, workspace } from "@/lib/workspaces";
-import { WingCanvas } from "@/components/studio/wing-canvas";
 import { CanvasShell } from "./canvas-shell";
 import { Slot, useCanvasSlots } from "./canvas-slots";
 import { WingCadChat } from "./cad-wing-chat";
@@ -17,6 +17,13 @@ import { useHandles } from "./use-handles";
 import { StepPanel } from "./panels/step-panel";
 import { useWing, WingProvider } from "./wing-context";
 import { WingHistoryPanel } from "./wing-history";
+
+/** The wing in 3D loads only in the browser, after the page, as the coupon's sketch does (components/studio/sketch.tsx): three.js stays
+ * off the path that hydrates the page and shows the check's word on the wing, which on a slow machine it held for seconds. */
+const WingCanvas = dynamic(() => import("@/components/studio/wing-canvas").then((module) => module.WingCanvas), {
+  ssr: false,
+  loading: () => <div className="studio-scene-loading" role="status">Loading the 3D view…</div>,
+});
 
 const shortLabel = (size: WingSize) => size.label.replace(/\s*\(.*\)$/, "");
 const share = (size: WingSize) => size.unit === "share of the chord";

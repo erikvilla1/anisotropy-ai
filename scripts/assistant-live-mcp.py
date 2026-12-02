@@ -193,12 +193,25 @@ async def talk_all(questions: list[dict[str, Any]], model: str, store: Store, sp
         async with gate:
             return await talk(question, model, store, spend, client)
 
-    done = await asyncio.gather(*(one(q) for q in questions), return_exceptions=True)
+    done = [over_budget(r) for r in await asyncio.gather(*(one(q) for q in questions), return_exceptions=True)]
     stopped = next((str(r) for r in done if isinstance(r, OverBudget)), None)
     failed = next((r for r in done if isinstance(r, BaseException) and not isinstance(r, OverBudget)), None)
     if failed is not None:
         raise failed
     return [r for r in done if isinstance(r, dict)], stopped
+
+
+def over_budget(found: Any) -> Any:
+    """A conversation's end as talk_all reads it: the budget's stop raised inside the MCP client's session comes out of its task group
+    wrapped in an exception group, and is the stop itself when it is all the group holds; anything else as it came (run 46813663188
+    failed with no report when the budget stopped it, ADR-0121 amendment 11)."""
+    if isinstance(found, BaseExceptionGroup):
+        matched, rest = found.split(OverBudget)
+        if matched is not None and rest is None:
+            while isinstance(matched, BaseExceptionGroup):
+                matched = matched.exceptions[0]
+            return matched
+    return found
 
 
 def main() -> int:
