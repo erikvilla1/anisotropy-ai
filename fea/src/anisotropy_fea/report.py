@@ -28,7 +28,7 @@ from .compare import compare_record, record_as_case
 from .kernel import solve_deck
 from .mesh import KernelError
 from .model import Deck, NodeKey, all_boundaries, coupled_nodes, expanded_layers, node_name, reference_node, resolve_nodes
-from .recovery import FailureField, element_ply_states, ply_ratio_per_ply
+from .recovery import FailureField, element_ply_states, ply_ratio_per_ply, read_ratios
 from .results import MembraneSolution, ShellSolution, Solution
 from .units import UNIT_LABEL, from_si, to_si
 
@@ -491,7 +491,7 @@ def fpf_place(deck: Deck, solution: MembraneSolution, field: FailureField, units
     studio's summary say it with these words."""
     mesh = solution.mesh
     e = mesh.element_keys.index(field.element)
-    ratios = ply_ratio_per_ply(field.ratio[e])  # the smaller face of each ply in a shell state
+    ratios = ply_ratio_per_ply(read_ratios(field, e))  # where it is read (a free edge's point or the centroid); the smaller face in a shell
     tied = [k + 1 for k, r in enumerate(ratios) if r <= ratios.min() * (1 + 1e-9)]
     try:
         bottom, top = gripped_groups(deck, solution, loaded=True)

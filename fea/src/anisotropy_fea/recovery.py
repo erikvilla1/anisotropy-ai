@@ -10,7 +10,9 @@ on the applied displacement or load at which the first ply fails.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -50,6 +52,12 @@ class FailureField:
     ply: int  # bottom ply is 1
     governing_mode: str
     face: str | None = None  # the face of the first ply to fail in a shell state; None in a membrane state
+    # the strength check at a free edge (ADR-0085 amendment 2): the ratios at the free-edge points (`free_edges.EdgeStates`), point ->
+    # (plies,) or (plies, 2), and the point the first ply to fail is read at, None where it is read at its element's centroid
+    edges: Any = None
+    edge_ratio: list[np.ndarray] | None = None
+    edge_mode: list[list] | None = None
+    point: int | None = None
 
 
 def ply_ratio_per_ply(ratio: np.ndarray) -> np.ndarray:
@@ -187,5 +195,65 @@ def strength_ratios(solution: Solution, criterion: str, f12_star: float | None =
     raise KernelError("no ply has a finite strength ratio; the mesh is unstressed")  # pragma: no cover
 
 
-__all__ = ["FACES", "FailureField", "MembraneSolution", "PlyField", "deck_f12_star", "element_ply_states", "ply_mises", "ply_ratio_per_ply",
+def edge_strength_ratios(solution: Solution, edges: Any, criterion: str, f12_star: float | None = None) -> tuple[list[np.ndarray], list[list]]:
+    """Every ply's strength ratio at each free-edge point (`free_edges.EdgeStates`), by the criterion, with its governing mode: the same
+    engine call a centroid's ply takes, on the ply states carried to the edge."""
+    mesh = solution.mesh
+    ratios: list = [None] * edges.count
+    modes: list = [None] * edges.count
+    section = np.asarray(mesh.element_section)[edges.element] if edges.count else np.zeros(0, dtype=int)
+    for s in sorted(set(section.tolist())):
+        members = np.flatnonzero(section == s).tolist()
+        stress = np.stack([np.asarray(edges.stress_12[p]) for p in members])
+        ratio = np.empty(stress.shape[:-1])
+        mode = np.empty(stress.shape[:-1], dtype=object)
+        for k, ply in enumerate(mesh.sections[s].plies):
+            r, m = scaled_strength_ratios(criterion, ply.material, stress[:, k].reshape(-1, 3), f12_star)
+            ratio[:, k] = r.reshape(ratio[:, k].shape)
+            mode[:, k] = np.array(m, dtype=object).reshape(ratio[:, k].shape)
+        for i, p in enumerate(members):
+            ratios[p] = ratio[i].copy()
+            modes[p] = mode[i].tolist()
+    return ratios, modes
+
+
+def at_edges(found: FailureField, solution: Solution, edges: Any, f12_star: float | None = None, inside: Any = None) -> FailureField:
+    """The first ply to fail read at the free edges too (ADR-0085 amendment 2): `found` (read at the centroids, over the elements `inside`
+    or the whole mesh) with the ratios at the free-edge points of those elements, and the first ply to fail moved to an edge point where
+    one reads lower than every centroid by more than TIE_TOLERANCE, so an edge under a uniform state, which reads what its centroids read,
+    leaves the answer where it was. Ties among edge points go by position, as at the centroids: the first point, the bottom-most ply, the
+    bottom face."""
+    if edges is None or not edges.count:
+        return found
+    ratios, modes = (found.edge_ratio, found.edge_mode) if found.edges is edges and found.edge_ratio is not None \
+        else edge_strength_ratios(solution, edges, found.criterion, f12_star)
+    found = dataclasses.replace(found, edges=edges, edge_ratio=ratios, edge_mode=modes, point=None)
+    keep = set(range(solution.mesh.element_count)) if inside is None else {int(e) for e in inside}
+    points = [p for p in range(edges.count) if int(edges.element[p]) in keep]
+    finite = [float(np.min(ratios[p])) for p in points if np.isfinite(ratios[p]).any()]
+    if not finite:
+        return found
+    least = min(finite)
+    if not least < found.factor * (1.0 - TIE_TOLERANCE):
+        return found
+    for p in points:
+        tied = np.argwhere(np.asarray(ratios[p]) <= least * (1.0 + TIE_TOLERANCE))
+        if tied.size:
+            k = int(tied[0][0])
+            e = int(edges.element[p])
+            if edges.curvature is None:
+                return dataclasses.replace(found, factor=least, element=solution.mesh.element_keys[e], ply=k + 1, governing_mode=modes[p][k],
+                                           face=None, point=p)
+            f = int(tied[0][1])
+            return dataclasses.replace(found, factor=least, element=solution.mesh.element_keys[e], ply=k + 1, governing_mode=modes[p][k][f],
+                                       face=FACES[f], point=p)
+    return found  # pragma: no cover
+
+
+def read_ratios(found: FailureField, element: int) -> np.ndarray:
+    """The ratios of every ply where the first ply to fail is read: at the free-edge point it names, else at the element's centroid."""
+    return np.asarray(found.edge_ratio[found.point] if found.point is not None else found.ratio[element])
+
+
+__all__ = ["FACES", "FailureField", "at_edges", "edge_strength_ratios", "read_ratios", "MembraneSolution", "PlyField", "deck_f12_star", "element_ply_states", "ply_mises", "ply_ratio_per_ply",
            "strength_ratios"]

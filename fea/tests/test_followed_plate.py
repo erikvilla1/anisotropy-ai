@@ -491,7 +491,8 @@ def test_a_followed_plate_with_a_gauge_section_is_read_there_at_every_level(tmp_
             assert at["applied"] == pytest.approx(at["fraction"] * summary["applied"]["value"]) and at["every_load"] is True
             assert whole["at_failure"]["fraction"] < at["fraction"]  # the grip edge reaches its limit earlier, and is not the answer
     answer = summary["fpf_gauge"]["tsai_hill"]
-    assert summary["verdict"]["earliest"] == "tsai_hill" and answer["index"] == pytest.approx({2.0: 0.7675, 4.0: 1.1014}[pressure], abs=5e-5)
+    # read at the free edges of the gauge section too (ADR-0085 amendment 2): 0.7675 and 1.1014 at the centroids alone, four elements across
+    assert summary["verdict"]["earliest"] == "tsai_hill" and answer["index"] == pytest.approx({2.0: 0.8174, 4.0: 1.1666}[pressure], abs=5e-5)
     assert (answer["at_failure"] is not None) is (pressure > 3) and summary["fpf"]["tsai_hill"]["at_failure"] is not None
     outside = summary["verdict"]["outside_earlier"]
     assert outside["touches_grip"] is True and outside["factor"] < summary["verdict"]["factor"]

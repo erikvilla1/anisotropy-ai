@@ -35,13 +35,13 @@ from .abaqus_reader import parse_deck, to_si as deck_to_si, validate_deck
 from .calculix import CalculixError, point_heights, run_calculix
 from .explain import explanation
 from .femodel import FEModel, build_model
-from .fields import applied_loading, field_data, gauge_failures
+from .fields import answer_edges, applied_loading, field_data, gauge_failures
 from .kernel import solve_deck
 from .large_displacement import eight_node_twin
 from .mesh import KernelError, Mesh, layer_shear_stiffness, mesh_from_deck
 from .model import Deck
 from .quality import element_quality
-from .recovery import deck_f12_star, element_ply_states, strength_ratios
+from .recovery import at_edges, deck_f12_star, element_ply_states, strength_ratios
 from .results import ShellSolution
 from .shell import element_sections, jacobians_all
 from .spec import TEST_CODES, CouponSpec, element_estimate, follows_shape, full_angles, is_isotropic, layup_text
@@ -456,11 +456,12 @@ def followed_fields(followed: Followed) -> dict[str, Any]:
     gauge = data["mesh"].get("gauge_elements") if summary["fpf_gauge"] else None  # the elements the answer is read over, or the whole model
     whole: dict[str, list[float]] = {}  # the whole model's failure index at each level
     index: dict[str, list[float]] = {}  # the failure index at each level where the answer is read, so the last is the answer's own
+    edges = [answer_edges(frame.deck, solution) for solution in solutions]  # read at the free edges too (ADR-0085 amendment 2)
     for criterion in criteria:
         whole[criterion] = []
         inside: list[float] = []
-        for solution in solutions:
-            found = strength_ratios(solution, criterion, f12)
+        for solution, at in zip(solutions, edges):
+            found = at_edges(strength_ratios(solution, criterion, f12), solution, at, f12)
             whole[criterion].append(0.0 if math.isinf(found.factor) else 1.0 / found.factor)
             if gauge:
                 read = gauge_failures(frame.deck, solution, {criterion: found}, True, {"elements": gauge}).get(criterion)

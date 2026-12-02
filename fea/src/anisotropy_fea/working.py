@@ -28,6 +28,7 @@ NEGLIGIBLE = 1e-9  # a stress component below this share of the ply's largest se
 WORKED = ("max_stress", "tsai_hill")  # the criteria whose working is written; another criterion has none yet
 SOURCES = {
     "strain": "Finite element theory, 6. Ply stresses in material axes",
+    "edge": "Finite element theory, 7. First-ply failure",
     "stress": "Laminate theory, 1. Ply stiffness",
     "criterion": "Laminate theory, 5. Failure",
     "loading": "Finite element theory, 7. First-ply failure",
@@ -72,9 +73,11 @@ def _equation(formula: str, substituted: str, symbol: str, value: float, unit: s
     return {"formula": formula, "substituted": f"{substituted} = {tex(value, DIGITS)}", "result": {"symbol": symbol, "value": printed(value), "unit": unit}}
 
 
-def _strain_step(strain: np.ndarray, where: str) -> dict[str, Any]:
-    return {"id": "strain", "title": "The ply's strain in its fibre axes", "source": SOURCES["strain"],
-            "text": f"The solve's strain at {where}, turned into the ply's fibre axes. The probe table shows the same three values.",
+def _strain_step(strain: np.ndarray, where: str, at_edge: bool = False) -> dict[str, Any]:
+    text = (f"The solve's strain carried to the free edge at {where}, from the centroids of the three elements behind that side, turned into "
+            "the ply's fibre axes." if at_edge else
+            f"The solve's strain at {where}, turned into the ply's fibre axes. The probe table shows the same three values.")
+    return {"id": "strain", "title": "The ply's strain in its fibre axes", "source": SOURCES["edge" if at_edge else "strain"], "text": text,
             "given": [_row(r"\varepsilon_1", strain[0], "-", "strain along the fibres"), _row(r"\varepsilon_2", strain[1], "-", "strain across the fibres"),
                       _row(r"\gamma_{12}", strain[2], "-", "engineering shear strain")],
             "equations": []}
@@ -181,9 +184,10 @@ def _loading_step(factor: float, applied: dict[str, Any], reaction: dict[str, An
             "given": rows, "equations": equations}
 
 
-def working_of(solution: Any, field: PlyField, summary: dict[str, Any], units: str) -> dict[str, Any] | None:
+def working_of(solution: Any, field: PlyField, summary: dict[str, Any], units: str, edges: Any = None) -> dict[str, Any] | None:
     """The working of the answer `summary` gives, by criterion, on the verdict's basis; None for a result with none to show (an
-    isotropic part, or no criterion worked here). `field` is the solve's ply states, SI; `summary` is `field_data`'s, in `units`."""
+    isotropic part, or no criterion worked here). `field` is the solve's ply states, SI; `edges` its free-edge points' (an answer read at
+    a free edge names one, ADR-0085 amendment 2); `summary` is `field_data`'s, in `units`."""
     if summary.get("isotropic"):
         return None
     verdict = summary.get("verdict")
@@ -200,7 +204,12 @@ def working_of(solution: Any, field: PlyField, summary: dict[str, Any], units: s
         material = mesh.sections[mesh.element_section[e]].plies[k].material
         if material.strengths is None:
             continue
-        strain_si, stress_si = np.asarray(field.strain_12[e][k], dtype=float), np.asarray(field.stress_12[e][k], dtype=float)
+        point = entry.get("edge_point")
+        if point is not None and edges is None:
+            continue  # read at a free edge whose state is not at hand: no working, never a wrong one
+        states = field if point is None else edges
+        at = e if point is None else int(point)
+        strain_si, stress_si = np.asarray(states.strain_12[at][k], dtype=float), np.asarray(states.stress_12[at][k], dtype=float)
         if field.faces is not None:  # a shell state: the face that fails first
             face = FACES.index(entry["face"])
             strain_si, stress_si = strain_si[face], stress_si[face]
@@ -217,7 +226,7 @@ def working_of(solution: Any, field: PlyField, summary: dict[str, Any], units: s
         strengths = {name: float(from_si(getattr(material.strengths, name), "stress", units)) for name in ("F1t", "F1c", "F2t", "F2c", "F6")}
         label = str(entry["label"]).rsplit(".", 1)[-1]
         where = f"ply {entry['ply']} ({printed(float(entry['angle'])):g}°), element {label}" + (f", {entry['face']} face" if entry.get("face") else "")
-        steps = [_strain_step(strain, where), _stress_step(q, strain, stress, unit)]
+        steps = [_strain_step(strain, where, point is not None), _stress_step(q, strain, stress, unit)]
         if criterion == "max_stress":
             steps.append(_max_stress_step(stress, strengths, factor, entry["mode"], unit))
         else:
