@@ -1,6 +1,6 @@
 # ADR-0136: A repair's chat reads one change into the engine's form and previews it on a copy, and a sweep names the smallest repair whose adhesive stays elastic at a load, with that pick solved as a slice
 
-- Status: Proposed
+- Status: Proposed; an amount to add is asked for its value, never set, amendment 1
 - Date: 2026-11-21
 - Decided by: Founder, 2026-11-21 ("Start slice 5 make no mistakes"; and his choice "Smallest that stays elastic" on the card "Choose what the repair's sweep may claim when you name a load") | Drafted by: Claude Code
 - Related: [ADR-0128](ADR-0128-a-wings-chat-reads-a-change-of-plies-into-the-engines-form-and-previews-it-on-a-copy-answers-from-the-wings-report-and-the-reference-pages-and-the-wing-changes-only-on-the-engineers-apply.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0132](ADR-0132-a-repairs-slice-is-solved-in-calculix-as-a-plane-of-eight-node-elements-held-flat-with-the-laminates-far-field-width-strain-and-its-bondline-and-plies-are-read-back-as-means-by-the-engine.md), [ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md), [ADR-0127](ADR-0127-the-wings-references-are-three-pages-in-our-own-words-design-rules-test-methods-and-allowables-searched-by-subject-with-the-wings-theory-each-section-with-the-other-words-it-is-asked-by.md), [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md), [ADR-0091](ADR-0091-the-workspace-speaks-to-the-customer-in-the-products-own-words-mapped-in-the-page-and-guarded-by-a-test.md), `engine/src/anisotropy_engine/repair/changes.py`, `engine/src/anisotropy_engine/repair/sweeps.py`, `lib/repair-chat.ts`
@@ -113,3 +113,13 @@ Built as decided, with these additions and differences.
 - An engineer reads a pick as a design or a strength: the wording, or the pick itself, goes (option 2 of the card).
 - The solved slice often fails to hold the hand calculation's pick: the sweep should rank by the slice.
 - The bank's real-model run shows an outside assistant quoting a pick as a strength: the tools' instructions change before the feature is offered to one.
+
+## Amendment 1, 2026-12-02 (an amount to add is asked for its value, never set)
+
+**Context.** "make the hole 5 mm bigger" set the damage's diameter to 5 mm (found 2026-12-01 by the repair's CAD slice, [ADR-0151](ADR-0151-cad-reads-and-changes-a-repairs-shape-through-its-repair-file-by-typed-shape-changes-that-wrap-the-engines-repair-changes-and-the-engine-judges.md), bank `cad-repair-shape`). The chat counted a change as relative only by %, "by", "times", double or half, so a number with its unit before "bigger" was read as the value to set; "add 5 mm to the step length" was read the same way.
+
+**Options.** (1) Work the new value out on the page (25 + 5). Rejected: this record keeps the chat to the value it is given; the shape tools work a relative change out (ADR-0151), and the repair's CAD page is where they will be offered. (2) Read the amount as relative and ask for the value, as for "make the steps longer". Chosen.
+
+**Decision.** Option 2: `BY_AN_AMOUNT` in `lib/repair-chat.ts`. A number and its unit before bigger (or "biger"), larger, smaller, longer, shorter, wider, narrower, thicker, thinner, deeper, shallower, higher, lower, more or less, "add 5 mm to", "plus" or "minus" an amount, and "take 1 mm off" make a change relative, so the chat answers "To what value? ..." with an example.
+
+**Evidence.** `npx tsx --test tests/repair-chat.test.ts`: 22 passed, eight such messages asked for their value and four values still set (2026-12-02); `tests/browser/repair.spec.ts`: 17 passed.

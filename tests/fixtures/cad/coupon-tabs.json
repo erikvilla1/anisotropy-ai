@@ -196,7 +196,7 @@
   "standard_sizes": null,
   "notes": [
    "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
-   "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+   "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
   ],
   "digest": "74310c1b851916702f6b6da209a77247f1487cfa58eb01561a0b80b1c913709e",
   "judged": {
@@ -423,7 +423,7 @@
      "standard_sizes": null,
      "notes": [
       "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
-      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+      "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
      ],
      "digest": "7cf781835b3f10b5092386e8b561eafe9569fa8d52e938b6c3c257ed688de2b2"
     },
@@ -672,7 +672,7 @@
      "standard_sizes": null,
      "notes": [
       "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
-      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+      "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
      ],
      "digest": "a04b39ac5703ebaf1b545e0dac597e1086c3491b50d51a30017bf7a36d3188b6"
     },
@@ -920,7 +920,7 @@
      "standard_sizes": null,
      "notes": [
       "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
-      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+      "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
      ],
      "digest": "a04b39ac5703ebaf1b545e0dac597e1086c3491b50d51a30017bf7a36d3188b6"
     },
@@ -1165,7 +1165,7 @@
      "standard_sizes": null,
      "notes": [
       "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
-      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+      "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
      ],
      "digest": "74310c1b851916702f6b6da209a77247f1487cfa58eb01561a0b80b1c913709e"
     },

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { asksSuggestion, marginLabels, NO_RESULT_YET, pliesWords, readSuggestion, suggestionLines, type Suggestion } from "../lib/result-suggestion";
+import { asksSuggestion, marginLabels, NO_RESULT_YET, pliesWords, readSuggestion, SUGGESTED_ONCE_APPLIED, suggestionLines, suggestionOnApply, type Suggestion } from "../lib/result-suggestion";
 import { routeMessage, type ChatState } from "../lib/chat-route";
 import { exampleForm, PLATE_TEST } from "../lib/studio-form";
 import { emptyPlate } from "../lib/studio-plate";
@@ -112,4 +112,12 @@ test("asked for, the chat answers with the suggestion, before a result too; a ch
   // the plate named as it already is changes nothing, so the ask is still the suggestion's
   assert.deepEqual(routeMessage("any suggestions for the plate?", state({ form: { ...coupon, test: PLATE_TEST } })), { route: "suggest" });
   assert.deepEqual(routeMessage("make it stronger and run it", state({ modelReads: true, kept: true })), { route: "plan", reply: false });
+});
+
+test("a setup sentence that also asks for a change to try says the change follows once its rows are applied, not that it cannot be set", () => {
+  // the setup's reader leaves "suggest one change" unread (no row): the proposal card says it is answered after Apply (ADR-0152 amendment 1)
+  const lines = [{ quote: "suggest one change", words: "not something you can set here yet" }, { quote: "in blue", words: "not something you can set here yet" }];
+  assert.deepEqual(suggestionOnApply(lines), [{ quote: "suggest one change", words: SUGGESTED_ONCE_APPLIED }, lines[1]]);
+  assert.ok(asksSuggestion("suggest one change for my [45/0/-45/90]s IM7/8552 coupon pulled with 20 kN"));
+  assert.deepEqual(bannedIn(SUGGESTED_ONCE_APPLIED), []);
 });

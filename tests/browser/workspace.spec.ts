@@ -152,6 +152,13 @@ test("your analyses lists the finished runs with their answers, and one opens ag
         facts: explanation.facts });
     }
     if (path === "/v1/coupon-jobs/live") return; // the project behind it is not this scenario's business
+    // nor is its copy on the server: the API says it keeps no projects, so the browser keeps the project and its versions alone. Answered
+    // "not found", the page took the project as not yet saved and sent its versions 3 s later (ADR-0143), inside this scenario's steps
+    // on a slow runner (WebKit on CI, 2026-12-02)
+    if (path.startsWith("/v1/projects")) {
+      return route.fulfill({ status: 503, contentType: "application/json", headers: { "X-Anisotropy-Records": "off", "Access-Control-Expose-Headers": "X-Anisotropy-Records" },
+        body: JSON.stringify({ detail: "Records are switched off on this server, so there is nothing to read" }) });
+    }
     return json({ detail: "not in this scenario" }, 404);
   });
   await page.goto("/workspace");

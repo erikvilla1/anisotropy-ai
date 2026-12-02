@@ -263,20 +263,29 @@ def test_a_read_and_a_preview_are_recorded_by_the_changes_and_what_the_engine_sa
 # ------------------------------------------------------------------------------------------- the MCP server's stand-in
 
 def stand_in() -> dict:
-    """What the MCP server's stand-in answers: the API's answer to each example's read, and to each preview the bank asks of the MCP
-    server, without the description after, which the tool does not pass on."""
+    """What the MCP server's stand-in answers: the API's answer to each example's read, to each preview the bank asks of the MCP server,
+    and to each change of `POST /v1/repairs/changes` a question takes as well (its `also`: the repair's tool of ADR-0136 fits a change of
+    steps, of the step length and of the bondline too), each without the description after, which the tools do not pass on."""
     bank = json.loads(BANK.read_text(encoding="utf-8"))
     text = {name: path.read_text(encoding="utf-8") for name, path in EXAMPLES.items()}
     reads = {name: client.post(MAP, json={"toml": text[name]}).json() for name in EXAMPLES}
-    previews = []
+    previews, changes = [], []
     for question in bank["questions"]:
         asked = question["mcp"]
-        if asked["tool"] != "preview_repair_shape_change":
-            continue
-        body = client.post(CHANGES, json={"toml": text[asked["args"]["repair"]], "changes": asked["args"]["changes"]}).json()
-        previews.append({"repair": asked["args"]["repair"], "changes": asked["args"]["changes"], "answer": {k: v for k, v in body.items() if k != "repair"}})
-    return {"note": "The API's own answers (api/tests/test_repair_shape_tools.py holds them to it): each example's shape, and each preview "
-                    "the question bank cad-repair-shape asks, without the description after.", "read": reads, "previews": previews}
+        if asked["tool"] == "preview_repair_shape_change":
+            body = client.post(CHANGES, json={"toml": text[asked["args"]["repair"]], "changes": asked["args"]["changes"]}).json()
+            previews.append({"repair": asked["args"]["repair"], "changes": asked["args"]["changes"], "answer": {k: v for k, v in body.items() if k != "repair"}})
+        for also in asked.get("also", []):
+            if also["tool"] != "preview_repair_change":
+                continue
+            change = {key: value for key, value in also["args"].items() if key != "repair"}
+            found = client.post("/v1/repairs/changes", json={"toml": text[also["args"]["repair"]], "change": change})
+            body = found.json()
+            changes.append({"repair": also["args"]["repair"], "change": change, "status": found.status_code,
+                            "answer": {k: v for k, v in body.items() if k != "repair"} if isinstance(body, dict) else body})
+    return {"note": "The API's own answers (api/tests/test_repair_shape_tools.py holds them to it): each example's shape, each preview "
+                    "the question bank cad-repair-shape asks, and each change of /v1/repairs/changes its questions take as well, without "
+                    "the description after.", "read": reads, "previews": previews, "changes": changes}
 
 
 def test_the_mcp_servers_stand_in_holds_the_apis_own_answers():

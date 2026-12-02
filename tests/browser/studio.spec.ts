@@ -3373,6 +3373,45 @@ test("no workspace page names a tool, its machinery or a record, in its head, it
   await expectNoBannedWords(page, "the coupon workspace, the service down");
 });
 
+test("a setup sentence that also asks for a change to try is set up from the message, and the change follows once its rows are applied (ADR-0152 amendment 1)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const calls = { checks: [] as unknown[], solves: [] as unknown[], suggestions: [] as unknown[] };
+  const held = fixture("answers", "suggestion").forced.answer; // the API's own answer for this coupon under 20 kN
+  await mockApi(page, calls, { suggestion: () => ({ status: 200, body: held }) });
+  await page.route(API, async (route) => { // a model behind the API: its reading, as the source guard would keep it
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+    const take = (key: string, label: string, value: string, unit: string | null, quote: string, written = value, writtenUnit = unit) =>
+      ({ key, label, value, unit, written_value: written, written_unit: writtenUnit, quote });
+    return json({ run_id: "run-p", writer: "anthropic", model: "claude-stand-in", conditions: [], question: null, reason: null, dropped: [], supports: [], loads: [],
+      proposals: [take("layup", "Layup", "[45/0/-45/90]s", null, "[45/0/-45/90]s"), take("library", "Library material", "im7-8552", null, "IM7/8552"),
+        take("force", "Force applied (N)", "20000", "N", "pulled with 20 kN", "20", "kN")],
+      unread: [{ quote: "suggest one change", reason: "not_offered" }] });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  const message = page.getByLabel("Message the coupon assistant", { exact: true });
+  await hydrated(message);
+  await message.fill("suggest one change for my [45/0/-45/90]s IM7/8552 coupon pulled with 20 kN");
+  await message.press("Enter");
+  const card = page.getByTestId("proposal-card");
+  await expect(card.getByTestId("proposal-unread")).toContainText("one change to try follows once you apply these");
+  await expect(card).not.toContainText("not something you can set here yet");
+  expect(calls.suggestions).toHaveLength(0); // nothing is asked before the rows are the engineer's
+  await card.getByTestId("proposal-apply").click();
+  const suggestion = page.getByTestId("suggestion-card").first(); // asked for in the message, on the setup as applied
+  await expect(suggestion.getByTestId("suggestion-title")).toHaveText("Add two 0° plies");
+  await expect(suggestion.getByTestId("suggestion-measure")).toHaveText(`R = ${printed(held.lowest.factor)} → ${printed(held.suggestion.after.factor)}`);
+  const sent = calls.suggestions[0] as { content: { form: Record<string, string> } };
+  expect([sent.content.form.ply_1, sent.content.form.ply_4, sent.content.form.library, sent.content.form.control, sent.content.form.value])
+    .toEqual(["45", "90", "im7-8552", "force", "20000"]);
+  expect(calls.suggestions).toHaveLength(1);
+  expect(browserErrors).toEqual([]);
+});
+
 test("after a result one change to try is offered: R before and after from the previews, applied on Apply, left on Ignore, and asked for in words (ADR-0152)", async ({ page }) => {
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));

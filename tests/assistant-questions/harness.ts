@@ -34,7 +34,7 @@ import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-c
 import { readShapeMap, type ShapeMap } from "../../lib/cad-shape";
 import type { WingDescription, WingReport } from "../../lib/wing";
 import { planFaults, planHeading, planSeen, type PlanSeen, type PlanWant } from "./plan-faults";
-import { NO_RESULT_YET, readSuggestion, suggestionLines, type Suggestion } from "../../lib/result-suggestion";
+import { asksSuggestion, NO_RESULT_YET, readSuggestion, suggestionLines, suggestionOnApply, type Suggestion } from "../../lib/result-suggestion";
 
 export const FOLDER = "tests/assistant-questions";
 
@@ -143,9 +143,15 @@ export type Question = {
     /** What the client's conversation holds before the question, in the real-model run: the coupon stated ("setup"), or stated and solved
      * ("solved", the default for a tool that reads a result), the wing named ("wing": Anisotropy's example wing, ADR-0128) or the
      * repair named ("repair": Anisotropy's example of a flush stepped repair, ADR-0136; "repair-external": its example of a patch bonded on
-     * top, ADR-0151), or a coupon's setup handed over as the workspace keeps it ("shape": the setup the shape tools' stand-in holds,
-     * ADR-0148). */
-    context?: "setup" | "solved" | "wing" | "repair" | "repair-external" | "shape" };
+     * top, ADR-0151), or a setup handed over as the workspace keeps it ("shape": the coupon the shape tools' stand-in holds, ADR-0148;
+     * "plate": the plate held at its bottom edge and pulled at its top that the suggestion's stand-in holds, ADR-0152). */
+    context?: "setup" | "solved" | "wing" | "repair" | "repair-external" | "shape" | "plate";
+    /** Another tool that answers the question rightly, with its arguments, and the words its answer holds: the real-model check counts a
+     * call of it as asked too ("add two steps" is a repair's shape change and the repair's own change of steps, ADR-0136 and ADR-0151). */
+    also?: { tool: string; args: Record<string, unknown>; says?: string[]; refused?: boolean }[];
+    /** For a `setup` argument the engineer stated in words: the rows of its form the question turns on, compared as numbers where they
+     * are; the client may state the others as it was told (who filled it in, the date). The plate's lists are compared whole. */
+    rows?: string[] };
   live?: Live;
   /** A known gap: the answer does not yet hold what is expected, by the skill's criterion. The bank fails when the gap closes, so the
    * mark comes off with the fix. A gap that opens "search:" is the theory search's (the API's test), "mcp:" the MCP server's, "plan:"
@@ -602,7 +608,9 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
     if (answer && (answer.proposals.length || answer.question || answer.supports.length || answer.loads.length)) {
       const lines = [...answer.proposals.map((p) => ({ label: p.label.replace(/ \([^)]*\)$/, ""), value: p.value, unit: p.unit ?? "" })), ...plateLines(answer)]
         .map((l) => `${l.label}: ${l.value}${l.unit ? ` ${l.unit}` : ""}`);
-      return said("proposal", "Read from your message", [...lines, ...(answer.question ? [answer.question] : []), ...unreadLines(answer.unread).map((u) => `“${u.quote}”: ${u.words}`)],
+      // as the proposal card shows them: the ask for a change to try, said as answered once the rows are applied (ADR-0152 amendment 1)
+      const unread = asksSuggestion(text) ? suggestionOnApply(unreadLines(answer.unread)) : unreadLines(answer.unread);
+      return said("proposal", "Read from your message", [...lines, ...(answer.question ? [answer.question] : []), ...unread.map((u) => `“${u.quote}”: ${u.words}`)],
         { proposals: Object.fromEntries(answer.proposals.map((p) => [p.key, p.value])), supports: answer.supports.map((x) => x.region), loads: answer.loads.map((x) => x.region) });
     }
     parts = answer?.unread ?? [];

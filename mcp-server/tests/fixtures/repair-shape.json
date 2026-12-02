@@ -1,5 +1,5 @@
 {
- "note": "The API's own answers (api/tests/test_repair_shape_tools.py holds them to it): each example's shape, and each preview the question bank cad-repair-shape asks, without the description after.",
+ "note": "The API's own answers (api/tests/test_repair_shape_tools.py holds them to it): each example's shape, each preview the question bank cad-repair-shape asks, and each change of /v1/repairs/changes its questions take as well, without the description after.",
  "read": {
   "example": {
    "template": "repair",
@@ -3881,6 +3881,108 @@
      "problems": [],
      "waiting_on": []
     }
+   }
+  }
+ ],
+ "changes": [
+  {
+   "repair": "example",
+   "change": {
+    "action": "add_steps",
+    "count": 2
+   },
+   "status": 200,
+   "answer": {
+    "run_id": null,
+    "engine_version": "0.1.0",
+    "change": {
+     "action": "add_steps",
+     "quantity": null,
+     "value": null,
+     "unit": null,
+     "count": 2,
+     "angles": null
+    },
+    "words": "Six steps in place of four: the cut goes six plies deep, and two plies of the laminate's eight are left under the patch; the patch takes the angles of the plies removed.",
+    "before": {
+     "kind": "flush",
+     "steps": 4,
+     "plies_per_step": 1,
+     "plies_removed": 4,
+     "plies_left": 4,
+     "patch_plies": 4,
+     "patch_diameter": 100.0,
+     "repair_diameter": 125.0,
+     "load": 100.0,
+     "peak_shear": {
+      "value": 12.576568142135438,
+      "name": "Ledge of step 1",
+      "end": "end"
+     },
+     "elastic_limit_load": 238.53884192374085
+    },
+    "after": {
+     "kind": "flush",
+     "steps": 6,
+     "plies_per_step": 1,
+     "plies_removed": 6,
+     "plies_left": 2,
+     "patch_plies": 6,
+     "patch_diameter": 150.0,
+     "repair_diameter": 174.99999999999997,
+     "load": 100.0,
+     "peak_shear": {
+      "value": 12.576568142148416,
+      "name": "Ledge of step 1",
+      "end": "end"
+     },
+     "elastic_limit_load": 238.53884192349466
+    },
+    "units": {
+     "length": "mm",
+     "area": "mm^2",
+     "volume": "mm^3",
+     "modulus": "MPa",
+     "force": "N/mm",
+     "stress": "MPa"
+    }
+   }
+  },
+  {
+   "repair": "example",
+   "change": {
+    "action": "set",
+    "quantity": "step_length",
+    "value": 40,
+    "unit": "mm"
+   },
+   "status": 422,
+   "answer": {
+    "detail": "The repair is 290 mm across, so the panel must be longer and wider than that (it is 300 mm by 200 mm)"
+   }
+  },
+  {
+   "repair": "example",
+   "change": {
+    "action": "set",
+    "quantity": "bondline",
+    "value": 0.2,
+    "unit": "mm"
+   },
+   "status": 422,
+   "answer": {
+    "detail": "The bondline (0.2 mm) must be thinner than the plies of one step (0.1829 mm)"
+   }
+  },
+  {
+   "repair": "example-external",
+   "change": {
+    "action": "add_steps",
+    "count": 1
+   },
+   "status": 422,
+   "answer": {
+    "detail": "One new step needs the angles of 2 plies: the patch's plies are listed, from the laminate upward, and no angle is guessed"
    }
   }
  ]
