@@ -66,6 +66,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "the preview of the repair's change": "The change could not be previewed",
   "the sweep": "The sweep could not be run",
   "the preview of the change": "The change could not be previewed",
+  "finding a change to try": "No change to try could be worked out",
   "the reference pages": "Our reference pages could not be searched",
   "the proposals": "The message could not be read",
   "the reading of the question": "The question could not be read",
@@ -417,10 +418,13 @@ export const FOLLOWED_CHECK = "Nonlinear geometry: one solver gives this answer,
 export const FOLLOWED_MESH = "No mesh study is made of this run. The deflection settles on a coarse mesh; a peak stress beside a held edge rises as the mesh is refined, so solve again with a smaller element size before relying on the failure index.";
 /** The reference solver's check in one line, from the summary the package wrote when it is there, else from the result line the
  * pipeline reported ("57 of 57 recorded values agree with …"); null before the reference solver has run. "Verified" only when every
- * value agrees; otherwise the line says how many did, and `verified` is false so the page does not show it as a pass. `brief`, the
+ * value agrees; otherwise the line says how many did and, from the summary, which values differ and by how much against the largest
+ * compared beside them, and `verified` is false so the page does not show it as a pass. `brief`, the
  * product's view: no counts, which a customer is not asked to judge (the founder, 2026-11-17: "something the user shouldn't be trying to
- * verify"), only whether a second solver agrees. */
-export function verificationOf(result: string | null | undefined, beside?: { agree: string; tolerance: number } | null, brief = false): Verification | null {
+ * verify"), only whether a second solver agrees and, where it does not, which values differ and their share of the largest of their kind
+ * (the founder, 2026-12-02: "Name the values in the warning"; ADR-0137 amendment 1). */
+export function verificationOf(result: string | null | undefined, beside?: { agree: string; tolerance: number; differs?: string | null; differs_brief?: string | null } | null,
+  brief = false): Verification | null {
   // nonlinear geometry (ADR-0142): the counts in its result line are of the linear check of the model, not of the answer shown, which one
   // solver gives. Said as it is, and never as a pass.
   if (result?.startsWith("nonlinear geometry")) return { line: FOLLOWED_CHECK, verified: false, note: true };
@@ -429,11 +433,12 @@ export function verificationOf(result: string | null | undefined, beside?: { agr
   if (!counted) return null;
   const [agree, of] = [Number(counted[1]), Number(counted[2])];
   if (brief) return agree === of && of > 0 ? { line: "Checked by a second solver", verified: true }
-    : { line: "A second solver differs on some values: treat this result with care", verified: false };
+    : { line: beside?.differs_brief ? `A second solver differs on ${beside.differs_brief}` : "A second solver differs on some values: treat this result with care",
+      verified: false };
   const how = beside && /\d+\s+of\s+\d+/.test(beside.agree) ? `within ${Number((100 * beside.tolerance).toPrecision(3))} %` : "agree";
   return agree === of && of > 0
     ? { line: `Verified against reference solver: ${agree} of ${of} values ${how}`, verified: true }
-    : { line: `Reference solver check: ${agree} of ${of} values ${how}`, verified: false };
+    : { line: `Reference solver check: ${agree} of ${of} values ${how}` + (beside?.differs ? `. ${beside.differs}` : ""), verified: false };
 }
 
 /** The run's state in the side panel: the plain problem when it ended badly, else done with where the files are, else the headline. No

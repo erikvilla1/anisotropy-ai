@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, X } from "lucide-react";
-import { type JobStatus } from "@/lib/studio-api";
+import { type CalculixBeside, type JobStatus } from "@/lib/studio-api";
 import { runDetail, runHeadline, runProblem, runSteps, runTook, secondsText, stepSeconds, verificationOf } from "@/lib/studio-copy";
 import { QALine } from "./qa-line";
 
@@ -9,8 +9,11 @@ import { QALine } from "./qa-line";
  * `lib/studio-copy.ts`; under each finished step the seconds it took, and once the run is done how long it took in all (ADR-0064
  * amendment 1); one line on what is happening, the verification line once the reference solver has run, and a stopped run in plain
  * words. The pipeline's stage names and console stay in the job's record. */
-export function JobProgress({ job, brief = false, apiBase }: {
+export function JobProgress({ job, brief = false, apiBase, beside = null }: {
   job: JobStatus;
+  /** the done run's second-solver summary (`fields.summary.calculix`), once its fields are read: the product's line then names the values
+   *  that differ (ADR-0137 amendment 1); the development view keeps the job's own line */
+  beside?: CalculixBeside | null;
   /** the product's view: the second solver's check without its counts */ brief?: boolean;
   /** the API to read a done run's quality checks from (ADR-0137); without it, no quality line */ apiBase?: string;
 }) {
@@ -19,7 +22,7 @@ export function JobProgress({ job, brief = false, apiBase }: {
   const problem = runProblem(job);
   const detail = runDetail(job);
   const took = runTook(job);
-  const check = job.state === "running" || job.state === "done" ? verificationOf(job.result ?? (job.state === "done" ? job.message : null), null, brief) : null;
+  const check = job.state === "running" || job.state === "done" ? verificationOf(job.result ?? (job.state === "done" ? job.message : null), brief && job.state === "done" ? beside : null, brief) : null;
   return (
     <div className="studio-panel studio-run" data-testid="job-progress" data-state={job.state}>
       <h3>Analysis <span className={`studio-badge studio-badge-${job.state}`} data-testid="job-state">{runHeadline(job)}</span></h3>

@@ -52,7 +52,7 @@ export function StudioViewer({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <div className="studio-viewer">
       {message ? <p className="studio-alert" role="alert">{message}</p> : null}
-      {job ? <JobProgress job={job} brief={!offered.all} /> : null}
+      {job ? <JobProgress job={job} brief={!offered.all} beside={fields?.summary.calculix ?? null} /> : null}
       {/* a problem replaces the loading line, so a gone job does not say it is still loading (audit fea-screens-2) */}
       {fields ? <ResultsView fields={fields} explanation={explanation} job={job} apiBase={apiBaseUrl} preview={null} />
         : message ? null : <p className="studio-status" role="status">Loading results…</p>}

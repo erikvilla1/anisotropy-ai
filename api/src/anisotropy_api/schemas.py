@@ -1919,6 +1919,28 @@ class WingChangePreview(Contract):
     rules: list[dict[str, Any]]
 
 
+class WingSuggestion(Contract):
+    """One change to try after a wing's result (ADR-0165): `found` with the change, `none` with the reason. The lowest margin it answers
+    (the check, case, member, station, ply and mode), whether the wing passes, the basis of the pick (`passes`: the lightest change
+    that makes every margin zero or more; `closest`: none tried does, the one that raises the lowest margin most; `per_mass`: the most
+    margin for each unit of mass added), the suggestion as a change preview gives it (the changes, their sentences, the wing file they
+    give, the summary after, the margin and mass added, the part's design rules), what else was tried and why it was not picked, and
+    how long the hand calculations took. Every number is the engine's, in the file's units. Applying it is the engineer's tap."""
+
+    run_id: str | None = None
+    engine_version: str
+    state: Literal["found", "none"]
+    lowest: dict[str, Any] | None = None
+    passes: bool | None = None
+    units: dict[str, Any]
+    seconds: float
+    basis: Literal["passes", "closest", "per_mass"] | None = None
+    before: dict[str, Any] | None = None
+    suggestion: dict[str, Any] | None = None
+    tried: list[dict[str, Any]] = []
+    reason: str | None = None
+
+
 class WingAnswer(Contract):
     """The hand calculation of a wing (ADR-0118): the description as the engine read it, the results in the file's units as
     `wing_report` gives them, and what a page draws (`wing_views`)."""
@@ -2080,6 +2102,27 @@ class RepairChangeRequest(RepairRequest):
     in the unit as written, or steps added, removed or regrouped. The repair sent is never kept or changed."""
 
     change: RepairChange
+
+
+class RepairSuggestion(Contract):
+    """One change to try after a repair's result (ADR-0165 amendment 1): `found` with the change, `none` with the reason. The summary
+    of the repair as it is (its first limit by hand at `elastic_limit_load`, the load, its width across), whether it is past its first
+    limit at its load, the basis of the pick (`carries`: the change that carries the load with the smallest repair; `closest`: none
+    does, the one that raises the limit most; `largest`: an elastic repair's largest rise), the change as a preview gives it (the change,
+    its sentence, the repair file it gives, the summary after, the rise) and what else was tried. Every number is the engine's, in the
+    file's units. Applying it is the engineer's tap."""
+
+    run_id: str | None = None
+    engine_version: str
+    state: Literal["found", "none"]
+    before: dict[str, Any]
+    units: dict[str, Any]
+    seconds: float
+    basis: Literal["carries", "closest", "largest"] | None = None
+    past: bool | None = None
+    suggestion: dict[str, Any] | None = None
+    tried: list[dict[str, Any]] = []
+    reason: str | None = None
 
 
 class RepairChangePreview(Contract):

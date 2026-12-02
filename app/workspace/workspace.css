@@ -335,6 +335,8 @@
 .wing-chat-scroll { display: flex; flex-direction: column; gap: 14px; }
 .wing-chat .chat-studio-composer { margin: 0; }
 .wing-chat .chat-assistant h4 { margin-top: 2px; }
+/* One change to try (ADR-0165): the preview it carries stands apart from the reasons above it */
+.chat-suggestion > div { margin-top: 14px; }
 .wing-chat td[data-better="true"] { color: #8fd18f; }
 .wing-chat td[data-better="false"] { color: #e66767; }
 /* the repair's sweep (ADR-0136): the pick's row and the repair as it stands are marked in the table of values */

@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .case_pages import reaction_row, record_rows, signed
+from .report import differing_brief, differing_words
 from .femodel import build_model
 from .test_quantities import STRAIN_PROBES, chord_modulus, engineering_stress, extensometer_strain, gross_area, method_inputs
 from .units import from_si, to_si
@@ -66,11 +67,15 @@ def calculix_test_method(rows, record_units: str, units: str, nodes: tuple[str, 
 
 def calculix_summary(record_path: Path, units: str, extensometer: tuple[tuple[str, str], tuple[float, float], float] | None = None) -> dict:
     """The record's reaction, gauge ply stresses and `.frd` peaks next to ours, in `units` (the fields' system). The reaction and the
-    gauge rows come from the comparison the record already holds; `frd` is the record's block or None for a record made before it."""
+    gauge rows come from the comparison the record already holds; `frd` is the record's block or None for a record made before it;
+    `differs` names the values outside the record's tolerance with their size (ADR-0137 amendment 1), None when every value agrees;
+    `differs_brief` names them as a customer reads them: each quantity, where, and its share of the largest of its kind."""
     _, rows, record = record_rows(record_path)
     record_units = record["units"]
     out: dict = {"record": record_path.name, "units": units, "tolerance": float(record["expected"]["tolerance"]),
-                 "agree": f"{sum(r.agrees for r in rows)} of {len(rows)}", "reaction": None, "gauge_element": None, "gauge": [], "frd": None}
+                 "agree": f"{sum(r.agrees for r in rows)} of {len(rows)}", "differs": differing_words(rows, record_units, units) or None,
+                 "differs_brief": differing_brief(rows) or None,
+                 "reaction": None, "gauge_element": None, "gauge": [], "frd": None}
     reaction = reaction_row(rows)
     if reaction:
         r, sign = reaction  # the force the coupon carries, in the load's sense: under a force the held grip answers against it
