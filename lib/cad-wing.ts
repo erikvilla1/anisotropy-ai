@@ -4,6 +4,7 @@
 import { StudioError } from "./studio-api";
 import { marginText, shown, type WingDescription } from "./wing";
 import type { Judged, JudgedState } from "./cad-shape";
+import { handle, sizeText, type Handle } from "./cad-drag";
 
 /** One typed change to a wing's shape, as the API takes it (`WingShapeChange`, ADR-0150). Numbers travel as the engineer wrote them. */
 export type WingShapeChange =
@@ -283,4 +284,47 @@ export function surfaceAt(surface: [number, number][], x: number): number {
     if ((x >= x0 && x <= x1) || (x <= x0 && x >= x1)) return x1 === x0 ? z0 : z0 + ((x - x0) / (x1 - x0)) * (z1 - z0);
   }
   return 0;
+}
+
+// ------------------------------------------------------------------------------------------------------- the drag handles
+
+/** The step a dragged length of the wing snaps to, by its length unit: a centimetre (ten millimetres, half an inch, five hundredths of a
+ * foot). A spar snaps to a whole % of the chord. */
+const WING_STEPS: Record<string, number> = { m: 0.01, cm: 1, mm: 10, in: 0.5, ft: 0.05 };
+export const wingStep = (unit: string): number => WING_STEPS[unit] ?? 0.01;
+/** How far a dragged size may grow in one drag, as a multiple of the size it started from: the view is held still while a dot moves. */
+const WING_GROWTH = 4;
+const even = (value: number): number => Number(value.toFixed(9)); // 0.65 × 100 is 65.00000000000001
+const label = (shape: WingShapeMap, key: string, fallback: string): string => sizeOf(shape, key)?.label.replace(/\s*\(.*\)$/, "") ?? fallback;
+
+/** The wing's drag handles (ADR-0155 amendment 1), on the wing as drawn (x along the chord from the leading edge, y along the half span
+ * from the root, on the chord's plane): the half span at the middle of the tip, the chord at the root's trailing edge, each spar where it
+ * meets the root, in % of the chord, and each inner rib at the middle of its chord. A spar is held between the leading edge and the other
+ * spar, a rib between its neighbours: a dot never passes another. The root's and the tip's ribs have none; the half span moves the tip. */
+export function wingHandles(shape: WingShapeMap, sketch: WingSketch): Handle[] {
+  const unit = sketch.unit, step = wingStep(unit), c = sketch.chord, b = sketch.halfSpan;
+  const [front, rear] = sketch.spars.map((share) => even(share * 100));
+  const list: Handle[] = [
+    handle({ key: "half_span", label: label(shape, "half_span", "Half span"), unit, at: [c / 2, b], axis: 1, rate: 1, value: b, step, min: step, max: WING_GROWTH * b }),
+    handle({ key: "chord", label: label(shape, "chord", "Chord"), unit, at: [c, 0], axis: 0, rate: 1, value: c, step, min: step, max: WING_GROWTH * c }),
+    handle({ key: "front_spar", label: label(shape, "front_spar", "Front spar"), unit: "%", at: [(front / 100) * c, 0], axis: 0, rate: 100 / c, value: front, step: 1, min: 1, max: rear - 1 }),
+    handle({ key: "rear_spar", label: label(shape, "rear_spar", "Rear spar"), unit: "%", at: [(rear / 100) * c, 0], axis: 0, rate: 100 / c, value: rear, step: 1, min: front + 1, max: 99 }),
+  ];
+  const ribs = shape.ribs?.ribs ?? [];
+  ribs.forEach((r, i) => {
+    if (r.where !== null || r.fraction <= 0 || r.fraction >= 1) return;
+    const at = even(r.fraction * b);
+    const before = (ribs[i - 1]?.fraction ?? 0) * b, after = (ribs[i + 1]?.fraction ?? 1) * b;
+    list.push(handle({ key: `rib-${r.rib}`, label: `Rib ${r.rib}`, unit, at: [c / 2, at], axis: 1, rate: 1, value: at, step, min: before + step, max: after - step }));
+  });
+  return list;
+}
+
+/** The typed change a handle let go at `value` stands for: a size set in the wing's unit, a spar set in % of the chord, a rib moved to a
+ * place from the root. As if typed: the API converts and checks it. */
+export function wingDragChange(h: Handle, value: number): WingShapeChange {
+  const text = sizeText(value, h.step);
+  const rib = /^rib-(\d+)$/.exec(h.key);
+  if (rib) return { action: "move_rib", rib: Number(rib[1]), at: text, unit: h.unit };
+  return { action: "set", size: h.key, value: text, unit: h.unit };
 }

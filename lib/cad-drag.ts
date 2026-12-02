@@ -10,11 +10,13 @@ export const DRAG_KEYS = ["length", "width", "tab_length", "hole_diameter"] as c
 export type DragKey = (typeof DRAG_KEYS)[number];
 
 /** One handle: the size it changes, where it sits on the part's face (x across, y along, in the part's unit, from the corner the part is
- * drawn from), the axis it moves along, how far the size moves for a step of the dot (a diameter moves twice its edge), the size now, the
- * sizes it is held between while it is dragged, and the step it snaps to. */
-export type Handle = {
-  key: DragKey; label: string; unit: string;
-  at: [number, number]; axis: 0 | 1; rate: 1 | 2;
+ * drawn from) and at what height (`z`, when not the face's), the axis it moves along, how far the size moves for a step of the dot (a
+ * diameter moves twice its edge, an outer step's edge a share of the step length; negative when the dot moves out along the axis's minus
+ * side), the size now, the sizes it is held between while it is dragged, and the step it snaps to. The coupon's keys are `DragKey`s; the
+ * wing's and the repair's are their own (ADR-0155 amendment 1). */
+export type Handle<K extends string = string> = {
+  key: K; label: string; unit: string;
+  at: [number, number]; z?: number; axis: 0 | 1; rate: number;
   value: number; min: number; max: number; step: number;
 };
 
@@ -39,14 +41,11 @@ export function sizeText(value: number, step: number): string {
 /** The handles of a coupon drawn as `sketch`, in its length `unit`: length and width always; tab length when its tab lines are drawn; the
  * hole when it is drawn. A dog-bone has none: its outline is drawn from sizes no dot stands for, so its sizes are typed. `labels` names
  * each size as the shape map does. */
-export function handlesOf(sketch: Sketch, unit: string, labels: Partial<Record<DragKey, string>> = {}): Handle[] {
+export function handlesOf(sketch: Sketch, unit: string, labels: Partial<Record<DragKey, string>> = {}): Handle<DragKey>[] {
   if (sketch.dogbone !== null) return [];
   const { width: w, length: l, tabs, hole } = sketch;
-  const make = (key: DragKey, at: [number, number], axis: 0 | 1, rate: 1 | 2, value: number, min: number, max: number): Handle => {
-    const step = stepOf(key, unit);
-    const low = Math.max(step, round(min, step));
-    return { key, label: labels[key] ?? LABELS[key], unit, at, axis, rate, value, step, min: low, max: Math.max(low, down(max, step)) };
-  };
+  const make = (key: DragKey, at: [number, number], axis: 0 | 1, rate: 1 | 2, value: number, min: number, max: number): Handle<DragKey> =>
+    handle({ key, label: labels[key] ?? LABELS[key], unit, at, axis, rate, value, step: stepOf(key, unit), min, max });
   const handles = [
     make("length", [w / 2, l], 1, 1, l, (tabs !== null ? 2 * tabs : 0) + stepOf("length", unit), GROWTH * l),
     // beside the hole, the width's dot stands higher up the side, so the two are not on top of each other
@@ -55,6 +54,19 @@ export function handlesOf(sketch: Sketch, unit: string, labels: Partial<Record<D
   if (tabs !== null) handles.push(make("tab_length", [w / 2, tabs], 1, 1, tabs, stepOf("tab_length", unit), (l - stepOf("tab_length", unit)) / 2));
   if (hole !== null) handles.push(make("hole_diameter", [w / 2 + hole / 2, l / 2], 0, 2, hole, stepOf("hole_diameter", unit), w - stepOf("hole_diameter", unit)));
   return handles;
+}
+
+/** A handle with its least and greatest sizes on its step: the least at least one step, the greatest never under the least. */
+export function handle<K extends string>(h: Handle<K>): Handle<K> {
+  const low = Math.max(h.step, round(h.min, h.step));
+  return { ...h, min: low, max: Math.max(low, down(h.max, h.step)) };
+}
+
+/** A handle moved to `value`: its dot where the pointer put it, along its axis (the size's move over its rate), and the size it shows. */
+export function moved<K extends string>(h: Handle<K>, value: number): Handle<K> {
+  const at: [number, number] = [...h.at];
+  at[h.axis] += (value - h.value) / h.rate;
+  return { ...h, at, value };
 }
 
 const held = (handle: Handle, value: number): number => Math.min(handle.max, Math.max(handle.min, value));

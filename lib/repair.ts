@@ -169,6 +169,31 @@ export function withKind(repair: RepairDescription, kind: RepairKind): RepairDes
   return out;
 }
 
+/** `withKind`, giving back what the repair had when it was last of that kind (`before`): a flush repair's cover plies; a patch on top's
+ * outline, overlap and material, and its plies while the steps still take as many. Everything else is the repair as it is now, so a
+ * kind tried and put back loses nothing. */
+export function withKindKept(repair: RepairDescription, kind: RepairKind, before: RepairDescription | null): RepairDescription {
+  const out = withKind(repair, kind);
+  if (out === repair || !before || kindOf(before) !== kind) return out;
+  let kept: RepairDescription | null = null;
+  if (kind === "flush" && isTable(before.cover)) kept = { cover: before.cover };
+  if (kind === "external" && isTable(before.patch)) {
+    const made = tableOf(out, "patch"), old = before.patch;
+    const steps = tableOf(out, "steps");
+    const wanted = (typeof steps.count === "number" ? steps.count : 1) * (typeof steps.plies === "number" ? steps.plies : 1);
+    kept = { patch: { ...old, layup: Array.isArray(old.layup) && old.layup.length === wanted ? old.layup : made.layup } };
+  }
+  if (!kept) return out;
+  // the kept table goes where the example has it, after the steps
+  const result: RepairDescription = {};
+  for (const [key, value] of Object.entries(out)) {
+    if (key in kept) continue;
+    result[key] = value;
+    if (key === "steps") Object.assign(result, kept);
+  }
+  return Object.keys(kept).every((key) => key in result) ? result : { ...result, ...kept };
+}
+
 /** The repair as a repair file (TOML), which the engine reads back as the same description. */
 export const repairToml = (repair: RepairDescription): string => wingToml(repair);
 

@@ -4,14 +4,16 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Plus, X } from "lucide-react";
 import { markedRows } from "@/lib/cad-shape";
-import { lengthText, percentText, sizeOf, summaryRows, summaryWords, typedAt, typedChange, wingApplicable, wingJudgedWords, wingSendHeld, wingSketch, wingWords,
-  type WingRib, type WingShapeChange, type WingShapeMap, type WingSize } from "@/lib/cad-wing";
+import { lengthText, percentText, sizeOf, summaryRows, summaryWords, typedAt, typedChange, wingApplicable, wingDragChange, wingHandles, wingJudgedWords, wingSendHeld,
+  wingSketch, wingWords, type WingRib, type WingShapeChange, type WingShapeMap, type WingSize } from "@/lib/cad-wing";
 import { WING_HREF, workspace } from "@/lib/workspaces";
 import { WingCanvas } from "@/components/studio/wing-canvas";
 import { CanvasShell } from "./canvas-shell";
 import { Slot, useCanvasSlots } from "./canvas-slots";
 import { WingCadChat } from "./cad-wing-chat";
 import { useWingCad, WingCadProvider } from "./cad-wing-context";
+import { ValueBox } from "./cad-value-box";
+import { useHandles } from "./use-handles";
 import { StepPanel } from "./panels/step-panel";
 import { useWing, WingProvider } from "./wing-context";
 import { WingHistoryPanel } from "./wing-history";
@@ -116,33 +118,6 @@ export function WingCadRail() {
       </StepPanel>
       <WingHistoryPanel step={5} />
     </div>
-  );
-}
-
-/** A box for one value: typed and sent with Enter or on leaving it, put back with Escape. */
-function ValueBox({ id, label, value, unit, disabled, invalid, onCommit }: {
-  id: string; label: string; value: string; unit: string; disabled: boolean; invalid?: boolean; onCommit(typed: string): Promise<string | null>;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
-  async function commit() {
-    if (draft === null) return;
-    const typed = draft.trim();
-    if (!typed || typed === value) { setDraft(null); setRefused(null); return; }
-    const why = await onCommit(typed);
-    setRefused(why);
-    if (!why) setDraft(null);
-  }
-  return (
-    <>
-      <div className="cad-size-input">
-        <input id={id} data-testid={id} aria-label={label} aria-invalid={invalid || !!refused} value={draft ?? value} placeholder="–" disabled={disabled && draft === null}
-          onChange={(e) => setDraft(e.target.value)} onBlur={() => void commit()}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void commit(); } if (e.key === "Escape") { setDraft(null); setRefused(null); } }} />
-        <span className="cad-unit">{unit}</span>
-      </div>
-      {refused ? <span className="studio-field-error" role="alert" style={{ gridColumn: "1 / -1" }}>{refused}</span> : null}
-    </>
   );
 }
 
@@ -278,23 +253,31 @@ function RibRow({ rib, unit, disabled, send }: { rib: WingRib; unit: string; dis
 /** The centre of the wing's CAD page: the wing in 3D (the skin seen through, the spar webs, the ribs), and a change shown over it with the
  * wing as it is dashed; the change's card, with Apply, under it. */
 export function WingCadStage() {
-  const { shape, preview, problem, reading } = useWingCad();
+  const { shape, preview, problem, reading, stage, busy } = useWingCad();
   const canvas = useCanvasSlots();
   const now = wingSketch(shape);
   const after = preview ? wingSketch(preview.shape) : null;
   const shown = after ?? now;
+  // the handles stand on the wing drawn: the change shown, or the wing as it is (ADR-0155 amendment 1)
+  const base = preview ? preview.shape : shape;
+  const { props: handles, dragged, said } = useHandles(base && shown ? wingHandles(base, shown) : [], busy, async (handle, value) => {
+    const out = await stage([wingDragChange(handle, value)], "you");
+    return out.ok ? null : out.reasons.join(" ");
+  });
   return (
     <section className="studio-output" data-testid="cad-stage">
       {shown && shape ? (
-        <div className="studio-panel" data-testid="cad-part" data-preview={after ? "shown" : "none"}>
+        <div className="studio-panel" data-testid="cad-part" data-preview={after ? "shown" : "none"} data-dragging={dragged?.key ?? "none"}>
           {canvas ? null : <h3>The wing</h3>}
-          <WingCanvas sketch={shown} ghost={after ? now : null} />
+          <WingCanvas sketch={shown} ghost={after ? now : null} handles={handles} drag={dragged} />
           <Slot name="view">
             <div className="cv-model-words" data-testid="cad-part-card">
               <h3>The wing <span className="studio-badge">straight wing</span></h3>
               <p className="studio-muted" data-testid="cad-part-words">{wingWords(preview?.shape ?? shape)}</p>
               {summaryWords(shape.summary) ? <p className="studio-hint" data-testid="cad-part-summary">Hand calculation: {summaryWords(shape.summary)}</p> : null}
-              {after ? <p className="studio-hint">Dashed: the wing as it is now.</p> : null}
+              {after ? <p className="studio-hint">Dashed: the wing as it is now.</p>
+                : handles ? <p className="studio-hint" data-testid="cad-handles-hint">Drag a dot to change a size, a spar or a rib.</p> : null}
+              {said ? <p className="studio-field-error" role="alert" data-testid="cad-drag-refused">{said}</p> : null}
             </div>
           </Slot>
         </div>

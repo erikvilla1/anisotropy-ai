@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Edges, Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import type { DragKey } from "@/lib/cad-drag";
 import type { Sketch } from "@/lib/studio-sketch";
 import { HELD, LOADED } from "@/lib/studio-colors";
 import { useCanvasSlots } from "@/components/workspace/canvas-slots";
@@ -111,7 +110,7 @@ export function SketchCanvas({ sketch, ghost = null, handles = null }: { sketch:
   if (!hold) kept.current = framing;
   const view = kept.current;
   const handleView = useRef<HandleView>(null);
-  const handleDots = useRef(new Map<DragKey, HTMLDivElement>());
+  const handleDots = useRef(new Map<string, HTMLDivElement>());
   if (webgl === false) return <WebGLMissing />;
   if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
   return (
