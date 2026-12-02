@@ -24,7 +24,8 @@ TOOLS = ["list_materials", "material_values", "describe_coupon_form", "check_set
          "solve_coupon", "result_values", "result_extreme", "explain_result",
          "read_wing", "wing_results", "wing_rules", "wing_strengths", "search_wing_references", "preview_wing_change",
          "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "search_repair_references", "show_working",
-         "read_wing_shape", "preview_wing_shape_change", "read_repair_shape", "preview_repair_shape_change"]
+         "read_wing_shape", "preview_wing_shape_change", "read_repair_shape", "preview_repair_shape_change",
+         "suggest_change"]
 EXAMPLE_WING = (Path(__file__).resolve().parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
 
 
@@ -517,3 +518,18 @@ def test_a_wing_shape_change_names_its_action_and_the_ribs_as_its_feature(call, 
     assert WingShapeChange(action="move_rib", rib=3, at=40, unit="%").model_dump(exclude_none=True) == {"action": "move_rib", "rib": 3, "at": 40, "unit": "%"}
     empty, = call(("read_wing_shape", {"wing": {}}))
     assert isinstance(empty, Refused) and "the wing_after a preview returned" in empty and fake.calls == []
+
+
+SUGGESTION = fixture("answers.json", Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "suggestion")
+
+
+def test_after_a_result_one_change_is_suggested_with_r_before_and_after_from_the_apis_previews(call, fake):
+    held, gone = SUGGESTION["forced"], SUGGESTION["travel"]
+    forced, travel = call(("suggest_change", {"setup": held["content"]}), ("suggest_change", {"setup": gone["content"]}))
+    assert fake.calls[0][1:3] == ("/v1/workspace/suggestion", {"content": held["content"]})
+    assert forced["state"] == "suggested" and forced["applied"] is False and forced["suggestion"]["title"] == "Add two 0° plies"
+    assert forced["lowest"] == held["answer"]["lowest"] and forced["suggestion"]["after"] == held["answer"]["suggestion"]["after"]
+    assert [t["title"] for t in forced["tried"]] == ["Add two 0° plies", "Turn plies 4 and 5 from 90° to 0°", "Make it 25 % wider"]
+    assert forced["tried"][1]["R_after"] is None and "10 %" in forced["tried"][1]["reason"]
+    assert travel["state"] == "none" and travel["suggestion"] is None and travel["reason"].startswith("under a set travel the strain is set")
+    assert "Never suggest a change of your own" in INSTRUCTIONS and "only a change this tool previewed has a number" in INSTRUCTIONS

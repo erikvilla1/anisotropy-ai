@@ -21,6 +21,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 WING = REPO / "tests" / "fixtures" / "wing"  # the engine's answers for the wing (ADR-0128), written by scripts/wing-choices.py
 REPAIR = REPO / "tests" / "fixtures" / "repair"  # the engine's and the solver's answers for the repair (ADR-0136), written by scripts/repair-choices.py
 REPAIR_SWEEP = {"quantity": "step_length", "start": 3, "end": 25, "unit": "mm", "load": 230, "load_unit": "N/mm"}  # the sweep the fixture holds
+SUGGESTION = REPO / "tests" / "fixtures" / "suggestion"  # the API's answers for one suggestion after a result (ADR-0152), held by api/tests/test_suggestions.py
 SECTIONS = [{"id": "engine:5-failure", "document": "Laminate theory", "title": "5. Failure", "text": "Tsai-Hill combines the stresses of a ply."}]
 
 
@@ -173,6 +174,15 @@ class FakeApi:
                 if body == {**wing, "changes": preview["changes"]}:
                     return httpx.Response(200, json=preview["answer"])
             return httpx.Response(422, json={"detail": "not in this stand-in"})
+        if path == "/v1/workspace/suggestion":  # the API's own answers for a coupon under a force, one under its set travel, a held plate (ADR-0152)
+            held = fixture("answers.json", SUGGESTION)
+            for name in ("forced", "travel", "plate", "example"):
+                if body["content"] == held[name]["content"]:
+                    return httpx.Response(200, json=held[name]["answer"])
+            # any other setup, as a client's model states it in the real-model run: the answer of its kind, as the wing's is the example's
+            form = body["content"].get("form") or {}
+            kind = "plate" if form.get("test") == "plate" else "forced" if form.get("control") == "force" else "example"
+            return httpx.Response(200, json=held[kind]["answer"])
         return httpx.Response(404, json={"detail": "Not Found"})
 
 

@@ -1,0 +1,555 @@
+{
+ "note": "The API's own answers to POST /v1/workspace/suggestion (ADR-0152) on four setups: a coupon under a force, a coupon under its set travel, a plate held at one end and pulled at the other (the MCP server's tests and questions), and the page's example coupon (the question banks' results page). api/tests/test_suggestions.py holds them to the API, but for the seconds.",
+ "forced": {
+  "content": {
+   "form": {
+    "length": "",
+    "width": "",
+    "tab_length": "",
+    "library": "im7-8552",
+    "ply_1": "45",
+    "ply_2": "0",
+    "symmetric": "yes",
+    "ply_3": "-45",
+    "ply_4": "90",
+    "control": "force",
+    "value": "20000"
+   },
+   "plate": {
+    "supports": [],
+    "loads": [],
+    "regions": []
+   }
+  },
+  "answer": {
+   "state": "suggested",
+   "lowest": {
+    "criterion": "tsai_hill",
+    "name": "Tsai-Hill",
+    "factor": 0.8376783836304929,
+    "index": 1.193775582062899,
+    "fails": true,
+    "ply": 4,
+    "angle": 90.0,
+    "face": null,
+    "tied_plies": [
+     5
+    ],
+    "mode": "interactive",
+    "mode_words": "the combined stresses",
+    "driver": "transverse tension",
+    "element": 1074,
+    "place": "13 mm from the nearer tab line",
+    "basis": "gauge",
+    "basis_words": "the gauge section",
+    "touches_held": false,
+    "at_held_corner": false,
+    "followed": false,
+    "measure": "factor",
+    "outside": {
+     "criterion": "tsai_hill",
+     "factor": 0.7268311864037827,
+     "place": "at the edge of a gripped tab",
+     "touches_grip": true,
+     "near_tab": false
+    }
+   },
+   "suggestion": {
+    "rule": "across-carry",
+    "kind": "plies",
+    "title": "Add two 0° plies",
+    "why": "The load runs across the fibres of plies 4 and 5 (90°); plies at 0° carry it along theirs. They go in at the middle of the stack.",
+    "changes": [
+     {
+      "action": "row",
+      "key": "ply_5",
+      "value": "0"
+     }
+    ],
+    "rows": [
+     {
+      "action": "row",
+      "key": "ply_5",
+      "value": "0"
+     }
+    ],
+    "done": [
+     "Ply 5: blank → 0"
+    ],
+    "layup": {
+     "before": "[45/0/−45/90]s",
+     "after": "[45/0/−45/90/0]s"
+    },
+    "after": {
+     "criterion": "tsai_hill",
+     "name": "Tsai-Hill",
+     "factor": 1.4053329659592664,
+     "index": 0.7115751385775042,
+     "fails": false,
+     "ply": 4,
+     "angle": 90.0,
+     "face": null,
+     "tied_plies": [
+      7
+     ],
+     "mode": "interactive",
+     "mode_words": "the combined stresses",
+     "driver": "transverse tension",
+     "element": 1074,
+     "place": "13 mm from the nearer tab line",
+     "basis": "gauge",
+     "basis_words": "the gauge section",
+     "touches_held": false,
+     "at_held_corner": false,
+     "followed": false,
+     "measure": "factor",
+     "outside": {
+      "criterion": "tsai_hill",
+      "factor": 1.2280680660420469,
+      "place": "at the edge of a gripped tab",
+      "touches_grip": true,
+      "near_tab": false
+     }
+    },
+    "sizes_moved": [],
+    "digest_after": "6070fb8af0a377536293286aa8580324983df45f537c4a839f0ce642288114b4"
+   },
+   "tried": [
+    {
+     "rule": "across-carry",
+     "kind": "plies",
+     "title": "Add two 0° plies",
+     "state": "raises",
+     "after": {
+      "criterion": "tsai_hill",
+      "name": "Tsai-Hill",
+      "factor": 1.4053329659592664,
+      "index": 0.7115751385775042,
+      "fails": false,
+      "ply": 4,
+      "angle": 90.0,
+      "face": null,
+      "tied_plies": [
+       7
+      ],
+      "mode": "interactive",
+      "mode_words": "the combined stresses",
+      "driver": "transverse tension",
+      "element": 1074,
+      "place": "13 mm from the nearer tab line",
+      "basis": "gauge",
+      "basis_words": "the gauge section",
+      "touches_held": false,
+      "at_held_corner": false,
+      "followed": false,
+      "measure": "factor",
+      "outside": {
+       "criterion": "tsai_hill",
+       "factor": 1.2280680660420469,
+       "place": "at the edge of a gripped tab",
+       "touches_grip": true,
+       "near_tab": false
+      }
+     },
+     "reason": null
+    },
+    {
+     "rule": "turn-weak-ply",
+     "kind": "plies",
+     "title": "Turn plies 4 and 5 from 90° to 0°",
+     "state": "refused",
+     "after": null,
+     "reason": "it would leave fewer than 10 % of the plies at 90°"
+    },
+    {
+     "rule": "wider",
+     "kind": "shape",
+     "title": "Make it 25 % wider",
+     "state": "raises",
+     "after": {
+      "criterion": "tsai_hill",
+      "name": "Tsai-Hill",
+      "factor": 1.0469742366122765,
+      "index": 0.955133340468556,
+      "fails": false,
+      "ply": 4,
+      "angle": 90.0,
+      "face": null,
+      "tied_plies": [
+       5
+      ],
+      "mode": "interactive",
+      "mode_words": "the combined stresses",
+      "driver": "transverse tension",
+      "element": 584,
+      "place": "17 mm from the nearer tab line",
+      "basis": "gauge",
+      "basis_words": "the gauge section",
+      "touches_held": false,
+      "at_held_corner": false,
+      "followed": false,
+      "measure": "factor",
+      "outside": {
+       "criterion": "tsai_hill",
+       "factor": 0.8669096205298298,
+       "place": "at the edge of a gripped tab",
+       "touches_grip": true,
+       "near_tab": false
+      }
+     },
+     "reason": null
+    }
+   ],
+   "reason": null,
+   "loading": "force",
+   "digest": "e8d6bdb1bd496924120b878fb3cec71b52608fd9d2117a2130b680d3ddfa3053",
+   "previews": 3,
+   "seconds": 3.262
+  }
+ },
+ "travel": {
+  "content": {
+   "form": {
+    "length": "",
+    "width": "",
+    "tab_length": "",
+    "library": "im7-8552",
+    "ply_1": "0",
+    "ply_2": "90",
+    "symmetric": "yes"
+   },
+   "plate": {
+    "supports": [],
+    "loads": [],
+    "regions": []
+   }
+  },
+  "answer": {
+   "state": "none",
+   "lowest": {
+    "criterion": "tsai_hill",
+    "name": "Tsai-Hill",
+    "factor": 0.9903704668260738,
+    "index": 1.0097231626916208,
+    "fails": true,
+    "ply": 2,
+    "angle": 90.0,
+    "face": null,
+    "tied_plies": [
+     3
+    ],
+    "mode": "interactive",
+    "mode_words": "the combined stresses",
+    "driver": "transverse tension",
+    "element": 374,
+    "place": "7.1 mm from the nearer tab line",
+    "basis": "gauge",
+    "basis_words": "the gauge section",
+    "touches_held": false,
+    "at_held_corner": false,
+    "followed": false,
+    "measure": "factor",
+    "outside": {
+     "criterion": "tsai_hill",
+     "factor": 0.9806285344168054,
+     "place": "at the edge of a gripped tab",
+     "touches_grip": true,
+     "near_tab": false
+    }
+   },
+   "suggestion": null,
+   "tried": [],
+   "reason": "under a set travel the strain is set, and a ply fails at much the same strain whatever the plies or the size: no change raises R by much. Load it by a force to compare designs",
+   "loading": "travel",
+   "digest": "a15731937e39c7d9f4e66e3388e9a5ce1bf1cac61836415c28769e80cebe2aae",
+   "previews": 1,
+   "seconds": 0.537
+  }
+ },
+ "plate": {
+  "content": {
+   "form": {
+    "test": "plate",
+    "units": "mm-MPa",
+    "length": "250",
+    "width": "25",
+    "library": "im7-8552",
+    "ply_1": "45",
+    "ply_2": "0",
+    "ply_3": "-45",
+    "ply_4": "90",
+    "symmetric": "yes",
+    "element_size": "",
+    "date": "2026-12-01"
+   },
+   "plate": {
+    "supports": [
+     {
+      "region": "Edge-Bottom",
+      "dofs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "value": ""
+     }
+    ],
+    "loads": [
+     {
+      "region": "Edge-Top",
+      "kind": "force",
+      "dof": 2,
+      "total": "10000"
+     }
+    ],
+    "regions": []
+   }
+  },
+  "answer": {
+   "state": "suggested",
+   "lowest": {
+    "criterion": "tsai_hill",
+    "name": "Tsai-Hill",
+    "factor": 1.4581012801481599,
+    "index": 0.6858234154340695,
+    "fails": false,
+    "ply": 4,
+    "angle": 90.0,
+    "face": null,
+    "tied_plies": [
+     5
+    ],
+    "mode": "interactive",
+    "mode_words": "the combined stresses",
+    "driver": "transverse tension",
+    "element": 1,
+    "place": "at a held edge",
+    "basis": "whole",
+    "basis_words": "the whole model",
+    "touches_held": true,
+    "at_held_corner": true,
+    "followed": false,
+    "measure": "factor",
+    "outside": null
+   },
+   "suggestion": {
+    "rule": "across-carry",
+    "kind": "plies",
+    "title": "Add two 0° plies",
+    "why": "The load runs across the fibres of plies 4 and 5 (90°); plies at 0° carry it along theirs. They go in at the middle of the stack.",
+    "changes": [
+     {
+      "action": "row",
+      "key": "ply_5",
+      "value": "0"
+     }
+    ],
+    "rows": [
+     {
+      "action": "row",
+      "key": "ply_5",
+      "value": "0"
+     }
+    ],
+    "done": [
+     "Ply 5: blank → 0"
+    ],
+    "layup": {
+     "before": "[45/0/−45/90]s",
+     "after": "[45/0/−45/90/0]s"
+    },
+    "after": {
+     "criterion": "tsai_hill",
+     "name": "Tsai-Hill",
+     "factor": 2.462367678699688,
+     "index": 0.40611319286325015,
+     "fails": false,
+     "ply": 4,
+     "angle": 90.0,
+     "face": null,
+     "tied_plies": [
+      7
+     ],
+     "mode": "interactive",
+     "mode_words": "the combined stresses",
+     "driver": "transverse tension",
+     "element": 1,
+     "place": "at a held edge",
+     "basis": "whole",
+     "basis_words": "the whole model",
+     "touches_held": true,
+     "at_held_corner": true,
+     "followed": false,
+     "measure": "factor",
+     "outside": null
+    },
+    "sizes_moved": [],
+    "digest_after": "545d40b905730cff9cd78673ed13f9ad06e621e8ed7fd6aad2ef22962f5fe03a"
+   },
+   "tried": [
+    {
+     "rule": "across-carry",
+     "kind": "plies",
+     "title": "Add two 0° plies",
+     "state": "raises",
+     "after": {
+      "criterion": "tsai_hill",
+      "name": "Tsai-Hill",
+      "factor": 2.462367678699688,
+      "index": 0.40611319286325015,
+      "fails": false,
+      "ply": 4,
+      "angle": 90.0,
+      "face": null,
+      "tied_plies": [
+       7
+      ],
+      "mode": "interactive",
+      "mode_words": "the combined stresses",
+      "driver": "transverse tension",
+      "element": 1,
+      "place": "at a held edge",
+      "basis": "whole",
+      "basis_words": "the whole model",
+      "touches_held": true,
+      "at_held_corner": true,
+      "followed": false,
+      "measure": "factor",
+      "outside": null
+     },
+     "reason": null
+    },
+    {
+     "rule": "turn-weak-ply",
+     "kind": "plies",
+     "title": "Turn plies 4 and 5 from 90° to 0°",
+     "state": "refused",
+     "after": null,
+     "reason": "it would leave fewer than 10 % of the plies at 90°"
+    },
+    {
+     "rule": "wider",
+     "kind": "shape",
+     "title": "Make it 25 % wider",
+     "state": "raises",
+     "after": {
+      "criterion": "tsai_hill",
+      "name": "Tsai-Hill",
+      "factor": 1.821466259247705,
+      "index": 0.5490082481203995,
+      "fails": false,
+      "ply": 4,
+      "angle": 90.0,
+      "face": null,
+      "tied_plies": [
+       5
+      ],
+      "mode": "interactive",
+      "mode_words": "the combined stresses",
+      "driver": "transverse tension",
+      "element": 1,
+      "place": "at a held edge",
+      "basis": "whole",
+      "basis_words": "the whole model",
+      "touches_held": true,
+      "at_held_corner": true,
+      "followed": false,
+      "measure": "factor",
+      "outside": null
+     },
+     "reason": null
+    }
+   ],
+   "reason": null,
+   "loading": "force",
+   "digest": "bd8f7ad2f70c3436cb8d3cc12375e0a999662f9a1d98337111ca8498d7823aa4",
+   "previews": 3,
+   "seconds": 2.298
+  }
+ },
+ "example": {
+  "content": {
+   "form": {
+    "date": "2026-11-19",
+    "units": "mm-MPa",
+    "test": "unnotched tension",
+    "standard": "none",
+    "size_from": "the public IM7/8552 check fea/checks/unnotched-im7-8552/",
+    "team_model": "not built yet",
+    "test_data": "none",
+    "length": "250",
+    "width": "25",
+    "tab_length": "56",
+    "overhang": "0",
+    "hole_circumferential": "32",
+    "hole_radial": "6",
+    "hole_ring": "2",
+    "hole_growth": "1.2",
+    "material_kind": "plies",
+    "ply_1": "45",
+    "ply_2": "0",
+    "ply_3": "-45",
+    "ply_4": "90",
+    "symmetric": "yes",
+    "library": "im7-8552",
+    "G13": "4688.43",
+    "G23": "3000",
+    "criteria": "all",
+    "control": "displacement",
+    "value": "1",
+    "element_size": "2",
+    "grips": "coupling",
+    "region": "tabs"
+   },
+   "plate": {
+    "supports": [],
+    "loads": [],
+    "regions": []
+   }
+  },
+  "answer": {
+   "state": "none",
+   "lowest": {
+    "criterion": "tsai_hill",
+    "name": "Tsai-Hill",
+    "factor": 1.0334543874570223,
+    "index": 0.9676285786164766,
+    "fails": false,
+    "ply": 4,
+    "angle": 90.0,
+    "face": null,
+    "tied_plies": [
+     5
+    ],
+    "mode": "interactive",
+    "mode_words": "the combined stresses",
+    "driver": "transverse tension",
+    "element": 1074,
+    "place": "13 mm from the nearer tab line",
+    "basis": "gauge",
+    "basis_words": "the gauge section",
+    "touches_held": false,
+    "at_held_corner": false,
+    "followed": false,
+    "measure": "factor",
+    "outside": {
+     "criterion": "tsai_hill",
+     "factor": 0.8967008021313836,
+     "place": "at the edge of a gripped tab",
+     "touches_grip": true,
+     "near_tab": false
+    }
+   },
+   "suggestion": null,
+   "tried": [],
+   "reason": "under a set travel the strain is set, and a ply fails at much the same strain whatever the plies or the size: no change raises R by much. Load it by a force to compare designs",
+   "loading": "travel",
+   "digest": "74b95ed862cd4671184c5a3ba91ef8afc2cf979d845330621029c85fc235dc27",
+   "previews": 1,
+   "seconds": 0.864
+  }
+ }
+}

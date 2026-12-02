@@ -40,6 +40,8 @@ REACHED_BY = {
     "/v1/workspace/repair-plans/{plan_id}": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}/approve": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}/steps/{n}": lambda q: q["route"] == "repair-plan",
+    # one change to try after a result (ADR-0152): the card after each run, asked for in the chat, or the MCP server's tool
+    "/v1/workspace/suggestion": lambda q: q["route"] == "suggest" or q.get("mcp", {}).get("tool") == "suggest_change",
 }
 
 
