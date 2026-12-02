@@ -82,7 +82,7 @@ from .schemas import (
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import repair_shape_tools
+from . import draft, repair_shape_tools
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -3330,6 +3330,31 @@ def approve_a_repair_plan(plan_id: uuid.UUID, approval: RepairApproveRequest, ac
         return RepairApproveOutput(plan=_plan_output(request, engine, kept), repair=repair, runs=runs)
 
     return _deliver(request, response, actor, approval, compute, endpoint=REPAIR_PLANS + "/{plan_id}/approve", recorded=_approval_summary)
+
+
+# ----------------------------------------------------------------------------- the first draft from one sentence (ADR-0163)
+
+DRAFTS = "/v1/workspace/drafts"
+
+
+@app.post(DRAFTS, response_model=PlanOutput)
+def draft_a_part(problem: PlanRequest, actor: Actor, request: Request, response: Response) -> PlanOutput:
+    """A sentence that describes a part read into a first draft (ADR-0163), the planner's first step with CAD's tools: the template the part
+    starts from, its typed shape changes, each made on a copy of the template's part by the template's own functions, and the spans of
+    the sentence that are FEA's (`draft.py`). Then as a plan: one call to the model, one more with the reasons, then `proposed`, `question`
+    or `refused`; `unavailable` with no model; `capped` past the day's planned requests, every kind counted together. A draft names no
+    project and its `base` is the digest of the templates it was worked out on. Nothing is made or kept but the draft: the engineer applies
+    the shape on the CAD page, and FEA plans the rest. Recorded as a run, and each call to the model as a row of `model_calls`."""
+    engine = _records_engine(request)
+    every = _every_test(request)
+    offered = draft.starts(plates=_plates(request))
+    calls: list[ModelCall] = []
+
+    def compute() -> PlanOutput:
+        return _plan_and_keep(request, actor, engine, problem.ask, kind="draft", project_id=None, base=draft.starts_digest(offered),
+                              make=lambda assistant: draft.make_draft(assistant, problem.ask, offered, every, calls), calls=calls)
+
+    return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=DRAFTS)
 
 
 def _tool_ended(ended: str, report: Any, what: str, not_now: str) -> str:

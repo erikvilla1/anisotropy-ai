@@ -1226,8 +1226,9 @@ export type PlanRole = (typeof PLAN_ROLES)[number];
 export type PlanChange = { action?: string } & Record<string, unknown>;
 export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; quote: string | null; regions: string[]; change: PlanChange | null;
   question: string | null; state: StepState; note: string | null };
-/** What a plan plans on: a coupon's or a plate's setup, a wing project, or the repair the page holds (ADR-0144, step 5). */
-export const PLAN_KINDS = ["coupon", "plate", "wing", "repair"] as const;
+/** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), or a first draft of a
+ * part from one sentence, made on the CAD page only once applied there (ADR-0163). */
+export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft"] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 export type Plan = {
   id: string;
@@ -1265,11 +1266,12 @@ function readPlanStep(value: unknown): PlanStep | null {
     state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null };
 }
 
-/** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair; a step the
- * page cannot read is left out. */
+/** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair or is a
+ * draft; a step the page cannot read is left out. */
 export function readPlanOutput(payload: unknown): Plan {
   const kind = isObject(payload) && (PLAN_KINDS as readonly unknown[]).includes(payload.kind) ? payload.kind as PlanKind : null;
-  if (!isObject(payload) || !isText(payload.id) || !(isText(payload.project) || (kind === "repair" && payload.project === null)) || !isText(payload.ask)
+  const projectless = kind === "repair" || kind === "draft";
+  if (!isObject(payload) || !isText(payload.id) || !(isText(payload.project) || (projectless && payload.project === null)) || !isText(payload.ask)
     || !(PLAN_STATES as readonly unknown[]).includes(payload.state)) throw unreadable("the plan");
   const steps = (Array.isArray(payload.steps) ? payload.steps : []).map(readPlanStep).filter((s): s is PlanStep => s !== null).sort((a, b) => a.n - b.n);
   const unread = (Array.isArray(payload.unread) ? payload.unread : [])
@@ -1343,6 +1345,12 @@ export async function reportPlanStep(apiBase: string, project: string, plan: str
 /** True when an answer means there is no planner here and the page reads the sentence as before: no such route (404), or an API that
  * keeps no projects (`noProjectStore`). */
 export const noPlanner = (error: unknown): boolean => noProjectStore(error) || (error instanceof StudioError && error.status === 404);
+
+/** A first draft of a part from one sentence (ADR-0163): the template it starts from, its typed shape changes and FEA's words, checked by
+ * the server and counted with the day's planned requests. It names no project: the CAD page makes the part once the engineer applies it. */
+export async function askDraft(apiBase: string, ask: string, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}/v1/workspace/drafts`, { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the draft"));
+}
 
 const REPAIR_PLANS = "/v1/workspace/repair-plans";
 const repairPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${REPAIR_PLANS}/${encodeURIComponent(plan)}`;

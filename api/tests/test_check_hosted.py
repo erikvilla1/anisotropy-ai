@@ -34,6 +34,7 @@ class Site:
         self.cold = cold  # how many calls of the API are answered 503 with no cookie first: its container right after a rollout
         self.asked: list[tuple[str, str, bool]] = []  # method, path, whether Access's cookie came with it
         self.jobs = 0
+        self.sent: list[dict] = []  # the values of each coupon job asked for
 
 
 def _handler(site: Site):
@@ -77,7 +78,7 @@ def _handler(site: Site):
             if self.path == "/api/v1/workspace/assistant":
                 return self._json(200, {"model": None}, given)
             if self.path == "/api/v1/coupon-jobs" and method == "POST":
-                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                site.sent.append(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))["values"])
                 if site.refusals:
                     return self._json(429, {"detail": site.refusals.pop(0)}, given)
                 site.jobs += 1
@@ -100,12 +101,12 @@ def run(monkeypatch, tmp_path, capsys):
     """Runs the check against a stand-in site: its exit code, what it printed and the site as it was left."""
     servers = []
 
-    def go(site: Site, timeout="900", token=True):
+    def go(site: Site, timeout="900", token=True, rows=None):
         server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(site))
         servers.append(server)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         values = tmp_path / "values.json"
-        values.write_text("{}", encoding="utf-8")
+        values.write_text(json.dumps(rows or {}), encoding="utf-8")
         for name, value in (("CF_ACCESS_CLIENT_ID", "id"), ("CF_ACCESS_CLIENT_SECRET", "secret")):
             monkeypatch.setenv(name, value) if token else monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -130,6 +131,14 @@ def test_a_site_with_no_redirect_is_checked_as_before(run):
     assert [(method, path) for method, path, _ in site.asked[:2]] == [("GET", "/"), ("GET", "/api/version")]
     assert "The home page answers" in out and "One public coupon job ran through the queue" in out
     assert "early-access" not in out
+
+
+def test_the_coupon_job_is_sent_with_no_material_code_so_the_machine_names_the_material(run):
+    # 2026-12-02: once IM7/8552's default dataset changed (ADR-0164), the fixed code IM7 of the studio's values was refused on the
+    # hosted machine, whose earlier check coupon holds IM7 for the measured means (ADR-0038: a code means one thing on a machine).
+    code, out, site = run(Site(), rows={"library": "im7-8552", "material_code": "IM7", "layup_code": "L1"})
+    assert code == 0, out
+    assert site.sent == [{"library": "im7-8552", "layup_code": "L1"}]
 
 
 def test_behind_the_early_access_redirect_the_check_takes_access_s_cookie_and_reads_the_home_page_with_it(run):

@@ -1,0 +1,22 @@
+{
+ "id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "kind": "draft",
+ "project": null,
+ "ask": "a 2 m wing",
+ "state": "question",
+ "steps": [],
+ "done": [],
+ "base": "d0e90ae6e077e7e06e9f57c5d407274a853b2530953a2fe34d4a1ebd12286cb5",
+ "question": "Do you mean the span tip to tip or the half span?",
+ "unread": [],
+ "reason": null,
+ "writer": "anthropic",
+ "model": "claude-opus-5-5",
+ "job": null,
+ "version": null,
+ "requests_left": 28,
+ "created_at": "2026-11-26T09:00:00+00:00",
+ "approved_at": null,
+ "withheld": false,
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000002"
+}
