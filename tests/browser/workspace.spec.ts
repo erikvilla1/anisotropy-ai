@@ -52,13 +52,13 @@ async function quietApi(page: import("@playwright/test").Page, store: Record<str
   });
 }
 
-test("the workspace opens on the start box, three tiles and the projects, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124)", async ({ page }) => {
+test("the workspace opens on the start box, two tiles and the projects, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124)", async ({ page }) => {
   const store: Record<string, Record<string, unknown>> = {};
   await quietApi(page, store);
   await page.goto("/workspace");
   const tiles = page.getByTestId("workspace-tiles");
-  await expect(tiles.locator("[data-workspace]")).toHaveCount(3);
-  await expect(tiles.locator("[data-workspace] h3")).toHaveText(["FEA", "CAD", "Laminate"]); // the founder's order; each section's one name
+  await expect(tiles.locator("[data-workspace]")).toHaveCount(2);
+  await expect(tiles.locator("[data-workspace] h3")).toHaveText(["FEA", "CAD"]); // the two main sections; the laminate is a feature of a part (ADR-0159)
   await expect(tiles.locator("[data-workspace=cad]")).toContainText("Make the part from a template"); // built, no longer planned (ADR-0149)
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("What do you want to work on?");
   await expect(page.getByRole("textbox", { name: "What do you want to work on?" })).toBeVisible();
@@ -75,8 +75,22 @@ test("the workspace opens on the start box, three tiles and the projects, the se
   await expect(page.getByTestId("ws-stage").getByTestId("fea-start-stage")).toBeVisible();
   await expect(page.getByTestId("ws-assistant").getByTestId("fea-start-chat")).toBeVisible();
   await expect(shell.locator(".cv-kind > span")).toHaveText("FEA");
+  // until what is analysed is picked, only the model tree's own button works on the rail, and there is nothing to change (ADR-0159)
+  await expect(page.getByTestId("tree-toggle")).toBeEnabled();
+  await expect(page.getByTestId("tree-tab-geometry")).toBeDisabled();
+  await expect(page.getByTestId("tree-tab-layup")).toBeDisabled();
+  await expect(page.getByTestId("change-kind")).toHaveCount(0);
   await page.getByTestId("fea-start-kinds").locator("[data-kind=coupon]").click();
   await expect(shell.locator(".cv-kind > span")).toHaveText("FEA · Coupon test");
+  // the pick can be made again: Change goes back to it, and picking the coupon again brings its tree back (ADR-0159)
+  await expect(page.getByTestId("tree-model-kind")).toContainText("Coupon test");
+  await page.getByTestId("change-kind").click();
+  await expect(page.getByTestId("ws-rail").getByTestId("fea-start-rail")).toBeVisible();
+  await expect(shell.locator(".cv-kind > span")).toHaveText("FEA");
+  await expect(page.getByTestId("tree-tab-layup")).toBeDisabled();
+  await page.getByTestId("fea-start-kinds").locator("[data-kind=coupon]").click();
+  await expect(shell.locator(".cv-kind > span")).toHaveText("FEA · Coupon test");
+  await expect(page.getByTestId("tree-tab-layup")).toBeEnabled();
   await expect(page.getByTestId("ws-assistant").getByTestId("chat-kind")).toHaveText("Coupon test");
   await expect(page.getByTestId("chat-set-up")).toBeVisible();
   await expect(page.getByTestId("ws-rail").getByTestId("tension-screen")).toBeVisible(); // the product's view: the material and the layup (ADR-0090)
@@ -101,7 +115,8 @@ test("the workspace opens on the start box, three tiles and the projects, the se
   await expect(page.getByTestId("project-name")).toHaveValue("OHT study");
 
   await page.getByRole("link", { name: "All projects" }).click(); // a laminate project is kept beside it and opens its own workspace (part 5)
-  await page.getByTestId("workspace-tiles").locator("[data-workspace=laminate]").click();
+  await expect(page.getByTestId("workspace-tiles").locator("[data-workspace=laminate]")).toHaveCount(0); // no tile: its page stays (ADR-0159)
+  await page.goto("/workspace/laminate");
   await expect(page).toHaveURL(/\/workspace\/laminate\/?$/);
   await expect(page.getByTestId("laminate-rail").getByTestId("panel-units")).toBeVisible();
   await expect(page.getByTestId("ws-stage").getByTestId("empty-stack")).toBeVisible();
@@ -230,14 +245,14 @@ test("the old addresses go to the workspace with their query, and the service pa
   await expect(page.getByTestId("chat-question")).toHaveAttribute("data-step", "units");
 });
 
-test("the start box opens the section a message asks for, with the message, and offers the three when it names none (ADR-0124)", async ({ page }) => {
+test("the start box opens the section a message asks for, with the message, and offers the two main sections when it names none (ADR-0124, ADR-0159)", async ({ page }) => {
   await quietApi(page);
   await page.goto("/workspace");
   const box = page.getByRole("textbox", { name: "What do you want to work on?" });
   await box.fill("hello there");
   await box.press("Enter");
   const pick = page.getByTestId("workspace-pick");
-  await expect(pick.locator("[data-workspace]")).toHaveText(["FEA", "CAD", "Laminate"]);
+  await expect(pick.locator("[data-workspace]")).toHaveText(["FEA", "CAD"]);
   await box.fill("I want to test an IM7/8552 unnotched tension coupon");
   await expect(pick).toHaveCount(0); // a new message: the question goes
   await box.press("Enter");

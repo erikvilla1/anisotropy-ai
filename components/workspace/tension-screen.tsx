@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { ENABLED, hiddenItem, isUnsymmetricLayup, notOffered } from "@/lib/enabled-tests";
 import { isActive, StudioError } from "@/lib/studio-api";
 import { ANALYSIS_UNAVAILABLE, checkText, customerText, downloadable, runStatus, sentence } from "@/lib/studio-copy";
@@ -26,6 +27,8 @@ import { StepFile } from "./step-file";
 import { stepControlShown } from "@/lib/step-file";
 import { ResultsTab } from "./results-tab";
 import { HistoryTab } from "./history-tab";
+import { goTo } from "./go-to";
+import { workspace } from "@/lib/workspaces";
 
 const TENSION = "unnotched tension";
 const OWN = "own";
@@ -136,6 +139,10 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const loadsInUse = pull && !inUse.value ? { ...inUse, value: String(pull.value) } : inUse;
   const material = own ? (form.own_name || "My own material") : libraryOptions.find((m) => m.id === form.library)?.name ?? null;
   const notation = layupNotation(form);
+  // the laminate is a feature of the part, not a section of its own: its hand check (ABD, ply stresses, first-ply failure) opens with
+  // this layup and, when it is a library one, this material, read by the laminate chat as if typed; the link navigates, goTo only
+  // keeps the laminate project and the message for it
+  const laminateCheck = () => goTo("laminate", { prompt: `ABD matrix of a ${notation} laminate${!own && form.library ? `, ${form.library}` : ""}` }, () => {});
   const plies = PLY_KEYS.filter((key) => (form[key] ?? "").trim()).length * ((form.symmetric ?? "").trim() === "yes" ? 2 : 1);
   const state = (id: TabId) => tabState(id, checklist);
   /** A tab whose part is drawn on the model lights it while it is open (ADR-0111). */
@@ -260,6 +267,13 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
           {layupError ? <span className="chat-error" role="alert">{layupError}</span> : null}
           <span className="studio-hint">{isPlate ? "0° runs along the plate's length, y." : "0° runs along the load."}</span>
         </form>
+        {notation && !isPlate ? (
+          <div className="studio-buttons">
+            <Link href={workspace("laminate").href} className="studio-text-button" onClick={laminateCheck} data-testid="laminate-check">
+              Laminate hand check: ABD matrix, ply stresses and first-ply failure
+            </Link>
+          </div>
+        ) : null}
         {warned("layup")}
       </StepPanel>
 

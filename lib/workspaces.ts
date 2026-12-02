@@ -28,6 +28,10 @@ export const WORKSPACES: readonly Workspace[] = [
     href: `${WORKSPACE_ROOT}/laminate` },
 ];
 
+/** The workspace's two main sections, the tiles on `/workspace`: FEA and CAD. The laminate is a feature of a part (its hand check opens
+ * from the layup, or from a request such as "ABD matrix of a [0/90]s laminate"), so it keeps its page but has no tile. */
+export const MAIN_SECTIONS: readonly Workspace[] = WORKSPACES.filter((w) => w.id !== "laminate");
+
 export function workspace(id: WorkspaceId): Workspace {
   const found = WORKSPACES.find((w) => w.id === id);
   if (!found) throw new Error(`no workspace ${id}`);

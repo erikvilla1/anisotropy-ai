@@ -52,8 +52,10 @@ const typing = (target: EventTarget | null) => {
  * while a project is set up and closes once when `results` first turns true; the engineer's own opening or closing stands after that. T
  * opens and closes the tree, / puts the cursor in the chat, Esc closes the details and then the tree. Below 900 px the card and the chat are
  * one sheet under the model, switched between by two buttons; the tree opens over the page. */
-export function CanvasShell({ title, kind, tree, stage, assistant, status, stages = [], results = false, keepTree = false, blankTabs = [] }: {
+export function CanvasShell({ title, kind, tree, stage, assistant, status, stages = [], results = false, keepTree = false, blankTabs = [], onChangeKind }: {
   title: ReactNode; kind: string; tree: ReactNode; stage: ReactNode; assistant: ReactNode;
+  /** the project's kind of work can be picked again: a Change button beside the kind, in the card and at the tree's top */
+  onChangeKind?: () => void;
   /** the project's stages, ticked as they are done (ADR-0134 amendment 1) */
   stages?: readonly Stage[];
   /** under the project's name in the card: what the project is at, before the stage's own stages */
@@ -210,6 +212,8 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
 
   const slots = useMemo<CanvasSlots>(() => ({ places, register: refs.at, details, setDetails, free }), [places, refs, details, free]);
   const shown = tabs.length ? tabs : blankTabs;
+  // a project not set up yet: only the model tree's own button works until the kind of work is picked, so nothing opens on an empty tab
+  const locked = !tabs.length && blank;
   return (
     <CanvasSlotsProvider value={slots}>
       <div ref={shell} className="ws-shell cv-shell" data-layout="canvas" data-tree={treeOpen ? "open" : "closed"} data-assistant={assistantOpen ? "open" : "closed"}
@@ -227,7 +231,8 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
           {shown.map((tab) => {
             const Icon = iconOf(tab.id);
             return (
-              <button key={tab.id} type="button" className="cv-icon" title={tab.title} data-state={tab.state ?? "none"} data-testid={`tree-tab-${tab.id}`}
+              <button key={tab.id} type="button" className="cv-icon" title={locked ? `${tab.title}: pick what you are analysing first` : tab.title}
+                data-state={tab.state ?? "none"} data-testid={`tree-tab-${tab.id}`} disabled={locked} aria-disabled={locked}
                 aria-pressed={treeOpen && active === tab.id} onClick={() => openTab(tab.id)}>
                 <Icon size={17} aria-hidden={true} /><span className="sr-only">{tab.title} tab</span>
               </button>
@@ -243,6 +248,12 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
               <X size={15} aria-hidden={true} /><span className="sr-only">Close the model tree</span>
             </button>
           </div>
+          {onChangeKind ? (
+            <div className="cv-tree-kind" data-testid="tree-model-kind">
+              <span>{kind}</span>
+              <button type="button" className="studio-text-button" onClick={onChangeKind} data-testid="change-kind-tree">Change</button>
+            </div>
+          ) : null}
           {tree}
         </aside>
 
@@ -271,7 +282,8 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
               <div className="cv-project-head">
                 <p className="cv-eyebrow-plain">Project</p>
                 <div className="ws-title cv-title">{title}</div>
-                <p className="cv-kind" data-testid="cv-kind"><span>{kind}</span></p>
+                <p className="cv-kind" data-testid="cv-kind"><span>{kind}</span>
+                  {onChangeKind ? <> · <button type="button" className="cv-kind-change" onClick={onChangeKind} data-testid="change-kind">Change</button></> : null}</p>
               </div>
               {stages.length ? (
                 <ol className="cv-stages" aria-label="Stages" data-testid="cv-stages">

@@ -15,7 +15,7 @@ import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
 import { wingAbout, wingMaterial } from "@/lib/wing";
 import { readIntent, readRepair, saysMore, sectionOf, type WorkTarget } from "@/lib/work-intent";
-import { feaKind, WING_HREF, workspace, WORKSPACES, type WorkspaceId } from "@/lib/workspaces";
+import { feaKind, MAIN_SECTIONS, WING_HREF, workspace, type WorkspaceId } from "@/lib/workspaces";
 import { goTo } from "./go-to";
 
 function testTitle(test: string): string {
@@ -147,7 +147,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
       <div className="studio-heading">
         <span className="eyebrow">WORKSPACE</span>
         <h1>What do you want to work on?</h1>
-        <p>Say it in a line, or pick a section.</p>
+        <p>Say it in a line, or start in FEA or CAD.</p>
       </div>
       <div className="ws-start-box" data-testid="workspace-start">
         <form onSubmit={(e) => { e.preventDefault(); start(); }}>
@@ -161,13 +161,13 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
           <div className="ws-start-pick" data-testid="workspace-pick" role="status">
             <p>Which section should take this?</p>
             <div className="ws-start-chips">
-              {WORKSPACES.map((w) => <button type="button" key={w.id} data-workspace={w.id} onClick={() => carry(w.id, unplaced)}>{w.title}</button>)}
+              {MAIN_SECTIONS.map((w) => <button type="button" key={w.id} data-workspace={w.id} onClick={() => carry(w.id, unplaced)}>{w.title}</button>)}
             </div>
           </div>
         ) : null}
       </div>
-      <div className="ws-tiles ws-tiles-3" data-testid="workspace-tiles">
-        {WORKSPACES.map((w) => (
+      <div className="ws-tiles" data-testid="workspace-tiles">
+        {MAIN_SECTIONS.map((w) => (
           <button type="button" key={w.id} className="ws-tile" data-workspace={w.id} data-planned={w.planned ? "true" : undefined} onClick={() => create(w.id)}>
             <span className="eyebrow">{w.eyebrow}</span>
             <h3><Plus size={15} /> {w.title}</h3>
