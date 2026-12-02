@@ -14,6 +14,7 @@ from mcp import Client
 
 from anisotropy_mcp.api import Api
 from anisotropy_mcp.server import build
+from same_request import plain_change, plain_changes
 
 REPO = Path(__file__).resolve().parents[2]
 STUDIO = REPO / "tests" / "fixtures" / "studio"
@@ -45,6 +46,12 @@ def wing_sections(question: str, limit: int) -> list[dict]:
 def repair_sections(question: str, limit: int) -> list[dict]:
     found = theory().find(question, among=theory().repair_sections(), limit=limit)
     return [{"id": s.id, "document": s.document, "title": s.title, "text": s.shown} for s, _ in found]
+
+
+def repair_kind(body: dict) -> str:
+    """Which example a repair request is of, as the stand-in holds them: the one bonded on top, or the flush one."""
+    sent = body.get("toml") if isinstance(body.get("toml"), str) else json.dumps(body.get("repair"))
+    return "example-external" if 'kind = "external"' in sent or '"kind": "external"' in sent else "example"
 
 
 def fixture(name: str, folder: Path = STUDIO) -> dict:
@@ -116,9 +123,10 @@ class FakeApi:
                 return httpx.Response(422, json={"detail": "not in this stand-in"})
             if path == "/v1/workspace/shape":
                 return httpx.Response(200, json=held["read"])
+            sent = plain_changes(body["changes"], "preview_shape_change")  # "200" and "200 mm" are the API's 200 (same_request.py)
             for asked, answer in ((held["changes"], held["preview"]), (held["failing_changes"], held["failing"]),
                                   (held["refused_changes"], held["refused"])):
-                if body["changes"] == asked:
+                if sent == plain_changes(asked, "preview_shape_change"):
                     return httpx.Response(200, json=answer)
             return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path == "/v1/workspace/theory-sections":
@@ -133,8 +141,13 @@ class FakeApi:
             if self.no_solver:
                 return httpx.Response(503, json={"detail": "The slice cannot be solved right now. Try again in a minute."})
             return httpx.Response(200, json=fixture("example-solve.json", REPAIR))
-        if path == "/v1/repairs/changes":  # the two changes the fixtures hold; any other is refused as the engine refuses nine steps
-            change = body["change"]
+        if path == "/v1/repairs/changes":  # the changes the fixtures hold, of the flush example and of the one bonded on top
+            change, kind = plain_change(body["change"], "preview_repair_change"), repair_kind(body)
+            for held in fixture("repair-shape.json", FIXTURES)["changes"]:  # the API's own answers, the bank's questions' (ADR-0151)
+                if held["repair"] == kind and plain_change(held["change"], "preview_repair_change") == change:
+                    return httpx.Response(held["status"], json=held["answer"])
+            if kind != "example":
+                return httpx.Response(422, json={"detail": "not in this stand-in"})
             if change == {"action": "add_steps", "count": 1}:
                 return httpx.Response(200, json=fixture("example-step-change.json", REPAIR))
             if change == {"action": "set", "quantity": "step_length", "value": 0.5, "unit": "in"}:
@@ -148,11 +161,12 @@ class FakeApi:
             return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path in ("/v1/repairs/shape-map", "/v1/repairs/shape-changes"):  # the API's own answers for the examples' shapes (ADR-0151)
             held = fixture("repair-shape.json", FIXTURES)
-            kind = "example-external" if 'kind = "external"' in body["toml"] else "example"
+            kind = repair_kind(body)
             if path == "/v1/repairs/shape-map":
                 return httpx.Response(200, json=held["read"][kind])
+            sent = plain_changes(body["changes"], "preview_repair_shape_change")
             for preview in held["previews"]:
-                if preview["repair"] == kind and preview["changes"] == body["changes"]:
+                if preview["repair"] == kind and plain_changes(preview["changes"], "preview_repair_shape_change") == sent:
                     return httpx.Response(200, json=preview["answer"])
             return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path == "/v1/wings/analyze":  # the example wing's answer, whatever wing file is sent
@@ -169,9 +183,10 @@ class FakeApi:
             if path == "/v1/wings/shape-map":
                 return httpx.Response(200, json=held["read"]) if body == {"toml": example_wing()} else httpx.Response(422, json={"detail": "not in this stand-in"})
             named = {preview["name"]: preview for preview in held["previews"]}
+            sent = {**body, "changes": plain_changes(body.get("changes"), "preview_wing_shape_change")}
             for preview in held["previews"]:  # a preview of the example, or of the wing after another preview
                 wing = {"toml": example_wing()} if preview["wing"] == "example" else {"wing": named[preview["wing"]]["answer"]["wing"]}
-                if body == {**wing, "changes": preview["changes"]}:
+                if sent == {**wing, "changes": plain_changes(preview["changes"], "preview_wing_shape_change")}:
                     return httpx.Response(200, json=preview["answer"])
             return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path == "/v1/workspace/suggestion":  # the API's own answers for a coupon under a force, one under its set travel, a held plate (ADR-0152)

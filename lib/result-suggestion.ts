@@ -144,3 +144,13 @@ const SUGGEST = [
   /^\s*what\s+(?:(?:should|do)\s+(?:i|we)\s+)?try\s+next\b|^\s*what\s+next\s*[?.!]*\s*$/i,
 ];
 export const asksSuggestion = (text: string): boolean => SUGGEST.some((pattern) => pattern.test(text));
+
+/** What the chat says beside the part of a message that asks for a change to try, when the same message sets the coupon up ("suggest one
+ * change for my [45/0/-45/90]s IM7/8552 coupon pulled with 20 kN"): the setup's reader leaves that part unread, since it is no row, and
+ * the chat asks for the change itself once the engineer applies the rows it proposes (ADR-0152 amendment 1). */
+export const SUGGESTED_ONCE_APPLIED = "one change to try follows once you apply these";
+
+/** The proposal card's unread lines with the ask for a change to try said as answered after Apply, not as something that cannot be set. */
+export function suggestionOnApply<T extends { quote: string; words: string }>(lines: T[]): T[] {
+  return lines.map((line) => (asksSuggestion(line.quote) ? { ...line, words: SUGGESTED_ONCE_APPLIED } : line));
+}

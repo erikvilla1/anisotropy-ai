@@ -29,6 +29,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "mcp-server" / "tests"), str(R
 from assistant_live_common import AT_ONCE, OverBudget, Spend, Store, key_of, reply, resolve  # noqa: E402
 from anisotropy_api.theory import find  # noqa: E402  (the standard library only: no API package is installed here)
 from conftest import FakeApi  # noqa: E402
+from same_request import plain_args, same_rows  # noqa: E402
 from test_server import VALUES  # noqa: E402
 
 from anisotropy_mcp.api import Api  # noqa: E402
@@ -51,6 +52,11 @@ REPAIR_EXTERNAL = ("I am working on Anisotropy's example of a stepped patch bond
 SHAPE_SETUP = json.loads((ROOT / "mcp-server" / "tests" / "fixtures" / "shape-setup.json").read_text(encoding="utf-8"))["setup"]
 SHAPE = ("I am making a coupon in Anisotropy's CAD: IM7/8552 from the library, [0/90]s, its sizes not set yet. Its setup, as the workspace "
          f"keeps it, is {json.dumps(SHAPE_SETUP)}: give the shape tools this as the setup.")
+# A plate a suggestion is asked for (ADR-0152): the setup the suggestion's stand-in holds, handed over as the workspace keeps it.
+PLATE_SETUP = json.loads((ROOT / "tests" / "fixtures" / "suggestion" / "answers.json").read_text(encoding="utf-8"))["plate"]["content"]
+PLATE = ("I am working on a plate in Anisotropy's workspace: IM7/8552 from the library, [45/0/-45/90]s, 250 by 25 mm. Its setup, as the "
+         f"workspace keeps it, is {json.dumps(PLATE_SETUP)}: give the tools this as the setup.")
+OPENINGS = {"setup": SETUP, "wing": WING, "repair": REPAIR, "repair-external": REPAIR_EXTERNAL, "shape": SHAPE, "plate": PLATE}
 
 
 def block(content: dict[str, Any]) -> dict[str, Any] | None:
@@ -87,19 +93,32 @@ SHOWN = 20000  # what the judge is shown of each tool result, in characters: the
 
 
 def called_as_asked(calls: list[dict[str, Any]], asked: dict[str, Any], defaults: dict[str, dict[str, Any]], final: str = "") -> bool:
-    """Whether the model called the bank's tool with its arguments: an argument left out counts as the tool's default, `example` and a
-    free-worded argument count when given at all. A question the bank expects refused, answered from what the model already held (the
-    solve names the elements; the result names its criteria), is as asked when the answer tells the refusal in the bank's words (`said`,
-    else `says`), whatever it called to give the page's default with it (rule 11): the judge then reads the answer."""
+    """Whether the model called the bank's tool with its arguments, or another tool the bank takes as well (`also`) with its own: an
+    argument left out counts as the tool's default, `example` and a free-worded argument count when given at all, changes are compared as
+    the API answers them (a number written as text, the file's own unit named: `same_request.py`), and a setup on the rows the question
+    turns on (`rows`) when the bank names them. A question the bank expects refused, answered from what the model already held (the solve
+    names the elements; the result names its criteria), is as asked when the answer tells the refusal in the bank's words (`said`, else
+    `says`), whatever it called to give the page's default with it (rule 11): the judge then reads the answer."""
     told = asked.get("said") or [said for said in asked.get("says", []) if not said.startswith('"')]
     if asked.get("refused") and told and all(said in final for said in told):
         return True
+    rows = asked.get("rows")
+
+    def agrees(key: str, value: Any, given: dict[str, Any]) -> bool:
+        if value == "example" or key in FREE_WORDS:
+            return key in given
+        if key == "setup" and rows:
+            return same_rows(given.get(key), value, rows)
+        return given.get(key) == value
+
+    wanted = [(asked["tool"], asked["args"])] + [(also["tool"], also["args"]) for also in asked.get("also", [])]
     for call in calls:
-        if call["name"] != asked["tool"]:
-            continue
-        given = {**defaults.get(call["name"], {}), **call["input"]}
-        if all((key in given) if value == "example" or key in FREE_WORDS else given.get(key) == value for key, value in asked["args"].items()):
-            return True
+        for tool, args in wanted:
+            if call["name"] != tool:
+                continue
+            given = plain_args({**defaults.get(tool, {}), **call["input"]}, tool)
+            if all(agrees(key, value, given) for key, value in plain_args(args, tool).items()):
+                return True
     return False
 
 
@@ -127,7 +146,9 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
         defaults = {t["name"]: {key: p["default"] for key, p in t["input_schema"].get("properties", {}).items() if "default" in p} for t in tools}
         messages: list[dict[str, Any]] = []
         held: list[dict[str, Any]] = []
-        before = {"solved": SETUP + " Solve it.", "setup": SETUP}.get(context or "")  # what the engineer said before the question
+        # what the engineer said before the question, which the judge reads as the engineer's own: a coupon described or solved, or the
+        # wing, the repair or the setup the conversation opens with
+        before = SETUP + " Solve it." if context == "solved" else OPENINGS.get(context or "")
         if context == "solved":
             solved = await session.call_tool("solve_coupon", {"values": VALUES})
             held.append({"name": "solve_coupon", "input": {"values": VALUES}, "returned": shown(solved.content[0].text)})
@@ -135,7 +156,7 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
                          {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_context_1", "name": "solve_coupon", "input": {"values": VALUES}}]},
                          {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_context_1", "content": solved.content[0].text}]},
                          {"role": "assistant", "content": "It is solved; its result is r1."}]
-        opening = {"setup": SETUP, "wing": WING, "repair": REPAIR, "repair-external": REPAIR_EXTERNAL, "shape": SHAPE}.get(context or "")
+        opening = OPENINGS.get(context or "")
         messages.append({"role": "user", "content": f"{opening}\n\n{question['ask']}" if opening else question["ask"]})
         calls: list[dict[str, Any]] = []
         final = ""
@@ -159,7 +180,8 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
                 calls.append({"name": use["name"], "input": use["input"], "refused": bool(result.is_error), "returned": shown(text)})
                 results.append({"type": "tool_result", "tool_use_id": use["id"], "content": text, **({"is_error": True} if result.is_error else {})})
             messages.append({"role": "user", "content": results})
-    faults = [] if called_as_asked(calls, asked, defaults, final) else [f"did not call {asked['tool']} with {json.dumps(asked['args'])}; called {called(calls)}"]
+    also = "".join(f" or {a['tool']} with {json.dumps(a['args'])}" for a in asked.get("also", []))
+    faults = [] if called_as_asked(calls, asked, defaults, final) else [f"did not call {asked['tool']} with {json.dumps(asked['args'])}{also}; called {called(calls)}"]
     return {"id": question["id"], "tools": calls, "held": held, "before": before, "final": final, "faults": faults}
 
 

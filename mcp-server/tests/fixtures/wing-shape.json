@@ -4620,6 +4620,640 @@
     },
     "digest": "d72480de2eee0cb13b6c2c64fc925fdbcc3c6365338bde6c3b2f9a95b1388b53"
    }
+  },
+  {
+   "name": "ribs-again",
+   "wing": "example",
+   "changes": [
+    {
+     "action": "feature",
+     "feature": "ribs",
+     "on": true,
+     "sizes": {
+      "rib_spacing": 400
+     },
+     "unit": "mm"
+    }
+   ],
+   "answer": {
+    "ok": false,
+    "done": [],
+    "notes": [],
+    "refused": [
+     {
+      "change": 1,
+      "reason": "the ribs are there already: change their spacing, or add, move or remove a rib"
+     }
+    ],
+    "wing": {
+     "title": "Example straight wing",
+     "source": "An example made for the engine's tests and documents, not a design of ours or of anyone's. Every number is a round value chosen for the example; the material comes from the library.",
+     "units": "SI",
+     "geometry": {
+      "half_span": 2.0,
+      "chord": 0.45,
+      "airfoil": "naca-2412",
+      "front_spar": 0.25,
+      "rear_spar": 0.65,
+      "rib_spacing": 0.5
+     },
+     "material": {
+      "library": "im7-8552",
+      "strengths": "B-basis"
+     },
+     "skin": {
+      "half_stack": [
+       0,
+       45,
+       -45,
+       0
+      ],
+      "core_thickness": 6.0,
+      "core": "divinycell-h45"
+     },
+     "spar": {
+      "half_stack": [
+       45,
+       -45,
+       0,
+       0
+      ]
+     },
+     "rib": {
+      "half_stack": [
+       45,
+       -45
+      ]
+     },
+     "aerodynamics": {
+      "aerodynamic_center": 0.25,
+      "pitching_moment_coefficient": -0.05,
+      "lift_curve_slope": 6.0
+     },
+     "envelope": {
+      "gross_weight": 2700.0,
+      "positive_load_factor": 3.8,
+      "negative_load_factor": -1.52,
+      "airspeed": "equivalent",
+      "speed_unit": "m/s",
+      "altitudes": [
+       0.0,
+       3000.0
+      ],
+      "ultimate_factor": 1.5,
+      "proof_factor": 1.25,
+      "criterion": "max_stress",
+      "speeds": {
+       "stall_flaps": 20.0,
+       "stall_clean": 23.0,
+       "cruise": 50.0,
+       "dive": 70.0,
+       "flutter": 84.0,
+       "positive_maneuver": 44.8,
+       "negative_maneuver": 28.4
+      },
+      "gust": {
+       "cruise_gust_speed": 15.24,
+       "dive_gust_speed": 7.62,
+       "lift_curve_slope_per_rad": 5.0,
+       "wing_area": 1.8
+      },
+      "aileron": {
+       "span_start": 1.2,
+       "span_end": 1.9,
+       "down_delta_cl": 0.3,
+       "down_delta_cm": -0.06,
+       "up_delta_cl": -0.3,
+       "up_delta_cm": 0.06,
+       "roll_pull_up_fraction": 0.6667
+      }
+     }
+    },
+    "shape": {
+     "template": "wing",
+     "title": "Example straight wing",
+     "units": {
+      "system": "SI",
+      "length": "m"
+     },
+     "sizes": [
+      {
+       "key": "half_span",
+       "label": "Half span (m)",
+       "names": [
+        "half span",
+        "semi-span",
+        "one wing's length",
+        "longer",
+        "shorter"
+       ],
+       "unit": "m",
+       "rule": "above 0",
+       "value": 2.0
+      },
+      {
+       "key": "span",
+       "label": "Span, tip to tip (m)",
+       "names": [
+        "span",
+        "wingspan",
+        "wing span",
+        "tip to tip"
+       ],
+       "unit": "m",
+       "rule": "above 0",
+       "value": 4,
+       "derived": "twice the half span: a change of it changes the half span"
+      },
+      {
+       "key": "chord",
+       "label": "Chord (m)",
+       "names": [
+        "chord",
+        "width",
+        "wider",
+        "narrower",
+        "deeper"
+       ],
+       "unit": "m",
+       "rule": "above 0",
+       "value": 0.45
+      },
+      {
+       "key": "airfoil",
+       "label": "Airfoil",
+       "names": [
+        "airfoil",
+        "aerofoil",
+        "profile",
+        "section",
+        "NACA"
+       ],
+       "unit": "",
+       "rule": "a NACA four-digit name, such as naca-2412",
+       "value": "naca-2412"
+      },
+      {
+       "key": "front_spar",
+       "label": "Front spar (share of the chord)",
+       "names": [
+        "front spar",
+        "forward spar",
+        "front spar position"
+       ],
+       "unit": "share of the chord",
+       "rule": "between 0 and 1, the front ahead of the rear",
+       "value": 0.25,
+       "from_leading_edge": 0.1125
+      },
+      {
+       "key": "rear_spar",
+       "label": "Rear spar (share of the chord)",
+       "names": [
+        "rear spar",
+        "aft spar",
+        "back spar",
+        "rear spar position"
+       ],
+       "unit": "share of the chord",
+       "rule": "between 0 and 1, the front ahead of the rear",
+       "value": 0.65,
+       "from_leading_edge": 0.2925
+      },
+      {
+       "key": "rib_spacing",
+       "label": "Rib spacing (m)",
+       "names": [
+        "rib spacing",
+        "rib pitch",
+        "distance between ribs"
+       ],
+       "unit": "m",
+       "rule": "above 0",
+       "value": 0.5
+      }
+     ],
+     "ribs": {
+      "by": "spacing",
+      "layup": true,
+      "spacing": 0.5,
+      "ribs": [
+       {
+        "rib": 1,
+        "fraction": 0,
+        "at": 0,
+        "where": "root"
+       },
+       {
+        "rib": 2,
+        "fraction": 0.25,
+        "at": 0.5,
+        "where": null
+       },
+       {
+        "rib": 3,
+        "fraction": 0.5,
+        "at": 1,
+        "where": null
+       },
+       {
+        "rib": 4,
+        "fraction": 0.75,
+        "at": 1.5,
+        "where": null
+       },
+       {
+        "rib": 5,
+        "fraction": 1,
+        "at": 2,
+        "where": "tip"
+       }
+      ],
+      "unit": "m"
+     },
+     "spar_caps": null,
+     "features": [
+      {
+       "id": "ribs",
+       "title": "Ribs",
+       "on": true,
+       "needs": [
+        "rib_spacing"
+       ],
+       "fixed": null
+      },
+      {
+       "id": "spar_caps",
+       "title": "Spar caps",
+       "on": false,
+       "needs": [
+        "front_cap_width",
+        "rear_cap_width"
+       ],
+       "fixed": "spar caps are added or taken away on the Layup step, with their plies; CAD changes their widths"
+      }
+     ],
+     "zones": [],
+     "notes": [
+      "Spar positions are shares of the chord: a change of chord moves the spars with it. Spar cap widths are lengths.",
+      "Ribs and zones are placed by shares of the half span: a change of span moves them with it, and ribs placed by a spacing stay that far apart.",
+      "Thicknesses are not sizes here: they come from the plies, set in FEA.",
+      "The aileron's stations and the gust's wing area are stated with the loads: a change of span or chord leaves them as they are."
+     ],
+     "digest": "135b727e1d57e1fff0770deeb0135b6b4af85b7260ff8581c206fa627726cbe9"
+    },
+    "parts": null,
+    "judged": {
+     "state": "unchecked",
+     "problems": [],
+     "waiting_on": []
+    },
+    "before": {
+     "passes": true,
+     "governing": {
+      "case": 6,
+      "label": "Positive high angle of attack",
+      "altitude": 0.0,
+      "check": "skin plies",
+      "margin_ultimate": 0.058960773811636
+     },
+     "lowest": {
+      "skin plies": 0.058960773811636,
+      "spar plies": 0.260553124853258,
+      "skin buckling": 0.3924188997396927,
+      "web buckling": 1.6217296010400388
+     },
+     "mass": 2.2250849396272634,
+     "tip_deflection": 207.68501705067902,
+     "first_bending_frequency": 19.63053512421818,
+     "strength_basis": "B-basis",
+     "units": {
+      "mass": "kg",
+      "deflection": "mm"
+     }
+    },
+    "after": null,
+    "digest": "135b727e1d57e1fff0770deeb0135b6b4af85b7260ff8581c206fa627726cbe9"
+   }
+  },
+  {
+   "name": "ribs-spacing-in-words",
+   "wing": "example",
+   "changes": [
+    {
+     "action": "feature",
+     "feature": "ribs",
+     "on": false
+    },
+    {
+     "action": "feature",
+     "feature": "ribs",
+     "on": true,
+     "sizes": {
+      "rib_spacing": "0.4 m"
+     }
+    }
+   ],
+   "answer": {
+    "ok": false,
+    "done": [],
+    "notes": [],
+    "refused": [
+     {
+      "change": 2,
+      "reason": "a rib spacing is a length: give its value"
+     }
+    ],
+    "wing": {
+     "title": "Example straight wing",
+     "source": "An example made for the engine's tests and documents, not a design of ours or of anyone's. Every number is a round value chosen for the example; the material comes from the library.",
+     "units": "SI",
+     "geometry": {
+      "half_span": 2.0,
+      "chord": 0.45,
+      "airfoil": "naca-2412",
+      "front_spar": 0.25,
+      "rear_spar": 0.65,
+      "rib_spacing": 0.5
+     },
+     "material": {
+      "library": "im7-8552",
+      "strengths": "B-basis"
+     },
+     "skin": {
+      "half_stack": [
+       0,
+       45,
+       -45,
+       0
+      ],
+      "core_thickness": 6.0,
+      "core": "divinycell-h45"
+     },
+     "spar": {
+      "half_stack": [
+       45,
+       -45,
+       0,
+       0
+      ]
+     },
+     "rib": {
+      "half_stack": [
+       45,
+       -45
+      ]
+     },
+     "aerodynamics": {
+      "aerodynamic_center": 0.25,
+      "pitching_moment_coefficient": -0.05,
+      "lift_curve_slope": 6.0
+     },
+     "envelope": {
+      "gross_weight": 2700.0,
+      "positive_load_factor": 3.8,
+      "negative_load_factor": -1.52,
+      "airspeed": "equivalent",
+      "speed_unit": "m/s",
+      "altitudes": [
+       0.0,
+       3000.0
+      ],
+      "ultimate_factor": 1.5,
+      "proof_factor": 1.25,
+      "criterion": "max_stress",
+      "speeds": {
+       "stall_flaps": 20.0,
+       "stall_clean": 23.0,
+       "cruise": 50.0,
+       "dive": 70.0,
+       "flutter": 84.0,
+       "positive_maneuver": 44.8,
+       "negative_maneuver": 28.4
+      },
+      "gust": {
+       "cruise_gust_speed": 15.24,
+       "dive_gust_speed": 7.62,
+       "lift_curve_slope_per_rad": 5.0,
+       "wing_area": 1.8
+      },
+      "aileron": {
+       "span_start": 1.2,
+       "span_end": 1.9,
+       "down_delta_cl": 0.3,
+       "down_delta_cm": -0.06,
+       "up_delta_cl": -0.3,
+       "up_delta_cm": 0.06,
+       "roll_pull_up_fraction": 0.6667
+      }
+     }
+    },
+    "shape": {
+     "template": "wing",
+     "title": "Example straight wing",
+     "units": {
+      "system": "SI",
+      "length": "m"
+     },
+     "sizes": [
+      {
+       "key": "half_span",
+       "label": "Half span (m)",
+       "names": [
+        "half span",
+        "semi-span",
+        "one wing's length",
+        "longer",
+        "shorter"
+       ],
+       "unit": "m",
+       "rule": "above 0",
+       "value": 2.0
+      },
+      {
+       "key": "span",
+       "label": "Span, tip to tip (m)",
+       "names": [
+        "span",
+        "wingspan",
+        "wing span",
+        "tip to tip"
+       ],
+       "unit": "m",
+       "rule": "above 0",
+       "value": 4,
+       "derived": "twice the half span: a change of it changes the half span"
+      },
+      {
+       "key": "chord",
+       "label": "Chord (m)",
+       "names": [
+        "chord",
+        "width",
+        "wider",
+        "narrower",
+        "deeper"
+       ],
+       "unit": "m",
+       "rule": "above 0",
+       "value": 0.45
+      },
+      {
+       "key": "airfoil",
+       "label": "Airfoil",
+       "names": [
+        "airfoil",
+        "aerofoil",
+        "profile",
+        "section",
+        "NACA"
+       ],
+       "unit": "",
+       "rule": "a NACA four-digit name, such as naca-2412",
+       "value": "naca-2412"
+      },
+      {
+       "key": "front_spar",
+       "label": "Front spar (share of the chord)",
+       "names": [
+        "front spar",
+        "forward spar",
+        "front spar position"
+       ],
+       "unit": "share of the chord",
+       "rule": "between 0 and 1, the front ahead of the rear",
+       "value": 0.25,
+       "from_leading_edge": 0.1125
+      },
+      {
+       "key": "rear_spar",
+       "label": "Rear spar (share of the chord)",
+       "names": [
+        "rear spar",
+        "aft spar",
+        "back spar",
+        "rear spar position"
+       ],
+       "unit": "share of the chord",
+       "rule": "between 0 and 1, the front ahead of the rear",
+       "value": 0.65,
+       "from_leading_edge": 0.2925
+      },
+      {
+       "key": "rib_spacing",
+       "label": "Rib spacing (m)",
+       "names": [
+        "rib spacing",
+        "rib pitch",
+        "distance between ribs"
+       ],
+       "unit": "m",
+       "rule": "above 0",
+       "value": 0.5
+      }
+     ],
+     "ribs": {
+      "by": "spacing",
+      "layup": true,
+      "spacing": 0.5,
+      "ribs": [
+       {
+        "rib": 1,
+        "fraction": 0,
+        "at": 0,
+        "where": "root"
+       },
+       {
+        "rib": 2,
+        "fraction": 0.25,
+        "at": 0.5,
+        "where": null
+       },
+       {
+        "rib": 3,
+        "fraction": 0.5,
+        "at": 1,
+        "where": null
+       },
+       {
+        "rib": 4,
+        "fraction": 0.75,
+        "at": 1.5,
+        "where": null
+       },
+       {
+        "rib": 5,
+        "fraction": 1,
+        "at": 2,
+        "where": "tip"
+       }
+      ],
+      "unit": "m"
+     },
+     "spar_caps": null,
+     "features": [
+      {
+       "id": "ribs",
+       "title": "Ribs",
+       "on": true,
+       "needs": [
+        "rib_spacing"
+       ],
+       "fixed": null
+      },
+      {
+       "id": "spar_caps",
+       "title": "Spar caps",
+       "on": false,
+       "needs": [
+        "front_cap_width",
+        "rear_cap_width"
+       ],
+       "fixed": "spar caps are added or taken away on the Layup step, with their plies; CAD changes their widths"
+      }
+     ],
+     "zones": [],
+     "notes": [
+      "Spar positions are shares of the chord: a change of chord moves the spars with it. Spar cap widths are lengths.",
+      "Ribs and zones are placed by shares of the half span: a change of span moves them with it, and ribs placed by a spacing stay that far apart.",
+      "Thicknesses are not sizes here: they come from the plies, set in FEA.",
+      "The aileron's stations and the gust's wing area are stated with the loads: a change of span or chord leaves them as they are."
+     ],
+     "digest": "135b727e1d57e1fff0770deeb0135b6b4af85b7260ff8581c206fa627726cbe9"
+    },
+    "parts": null,
+    "judged": {
+     "state": "unchecked",
+     "problems": [],
+     "waiting_on": []
+    },
+    "before": {
+     "passes": true,
+     "governing": {
+      "case": 6,
+      "label": "Positive high angle of attack",
+      "altitude": 0.0,
+      "check": "skin plies",
+      "margin_ultimate": 0.058960773811636
+     },
+     "lowest": {
+      "skin plies": 0.058960773811636,
+      "spar plies": 0.260553124853258,
+      "skin buckling": 0.3924188997396927,
+      "web buckling": 1.6217296010400388
+     },
+     "mass": 2.2250849396272634,
+     "tip_deflection": 207.68501705067902,
+     "first_bending_frequency": 19.63053512421818,
+     "strength_basis": "B-basis",
+     "units": {
+      "mass": "kg",
+      "deflection": "mm"
+     }
+    },
+    "after": null,
+    "digest": "135b727e1d57e1fff0770deeb0135b6b4af85b7260ff8581c206fa627726cbe9"
+   }
   }
  ]
 }
