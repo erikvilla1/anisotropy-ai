@@ -82,7 +82,7 @@ A repair's shape, as CAD makes it: its sizes are numbers of its repair file, and
 27. Read a repair's shape with read_repair_shape before changing it: each size with the names it is asked by, its unit and its value; the counts (steps, plies in each step) and the step changes that change them; the features its kind may have (cover plies on a flush repair, a strip patch on one bonded on top); and in worked_out what the sizes come to (the widest cut and the repair across, the cut's depth, the plies cut and left), each as the engine gives it. A width, a depth or a radius you are asked for comes from worked_out or steps, never from your own arithmetic. The thickness and the plies' angles are no sizes here: they come from the plies. What the repair cannot have is in cannot_state: say so in one line.
 28. A change of a repair's shape is previewed with preview_repair_shape_change, every change or none, never applied: set a size, scale it by a factor ("20 % longer" is 1.2), add a signed amount to it ("5 mm bigger" is 5 with mm), add, remove or regroup steps, or turn a feature on or off. Never work out a new size yourself: pass the factor or the amount as the engineer said it, with the unit they wrote. New plies' angles and a cover's overlap are the engineer's: when one is missing, ask. Report the lines of what changed as written, then what judged says: fail means the repair cannot be made as changed, with the engine's reason; incomplete that nothing is wrong with the shape and the repair waits on what waiting_on names; pass that it can be made. The load and the bondline's numbers come from preview_repair_change and repair_results, never from this tool.
 
-29. suggest_change gives the setup's lowest margin and one change to try next, both from preview solves of the analysis; it needs no result first. It needs only the layup, the material and the load: pass a setup the workspace handed over as it came; else only the rows the engineer stated (the plies, symmetric, the library material, control and value: a force in N, 20 kN is 20000), the sizes left blank for the standard to choose. A suggestion needs no name, date or source of the sizes: do not read describe_coupon_form for it, and ask only for the layup, the material or the load when one is missing. Lead with the change's title, then R before and after as the tool gives them (four significant figures at most), then in one line the ply, angle, criterion and place of the lowest margin and the change's reason. Never suggest a change of your own or say what a change would do to R: only a change this tool previewed has a number. With state none, give the tool's reason in one line. Nothing is applied: the engineer applies it on the workspace page."""
+29. suggest_change gives the setup's lowest margin and one change to try next, both from preview solves of the analysis; it needs no result first. It needs only the layup, the material and the load: pass a setup the workspace handed over as it came; else every row the engineer stated and no other (the plies as ply_1, ply_2, ... rows, symmetric, the library material, any size or constant they gave, such as G13 and G23, control and value: a force in N, 20 kN is 20000), a size they did not state left blank for the standard to choose. A suggestion needs no name, date or source of the sizes: do not read describe_coupon_form for it, and ask only for the layup, the material or the load when one is missing. Lead with the change's title, then R before and after as the tool gives them (four significant figures at most), then in one line the ply, angle, criterion and place of the lowest margin and the change's reason. Never suggest a change of your own or say what a change would do to R: only a change this tool previewed has a number. With state none, give the tool's reason in one line. Nothing is applied: the engineer applies it on the workspace page."""
 
 PLATE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" "
                "(\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; "
@@ -108,8 +108,9 @@ class PlateChange(BaseModel):
 
 
 SHAPE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", "
-               "\"ply_1\": \"0\", ...; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], "
-               "\"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came")
+               "\"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": "
+               "[...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed "
+               "back as it came")
 
 
 
@@ -216,6 +217,21 @@ def form_definition(path: Path = FORM) -> dict:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ToolError(f"The coupon form's definition could not be read at {path}: {exc}. This server runs from a checkout of the repository.") from exc
+
+
+def plies_as_rows(form: dict[str, Any]) -> dict[str, Any]:
+    """A setup's form with an `angles` list, the plies as describe_coupon_form and check_setup name them, written as the workspace keeps
+    them: one ply_1, ply_2, ... row each, the angle as text. A form with ply rows already, or no list, is kept as it came."""
+    angles = form.get("angles")
+    if not isinstance(angles, list):
+        return form
+    if any(key.startswith("ply_") and key != "ply_thickness" for key in form):
+        raise ToolError("setup's form gives the plies twice: as an angles list and as ply_1, ply_2, ... rows. Give them once, as the rows.")
+    if not 1 <= len(angles) <= 16 or not all(isinstance(angle, (int, float)) and not isinstance(angle, bool) for angle in angles):
+        raise ToolError("setup's angles is the plies' fibre angles in degrees, bottom ply first: one to sixteen numbers.")
+    rows = {key: value for key, value in form.items() if key != "angles"}
+    rows.update({f"ply_{i}": str(int(angle)) if float(angle).is_integer() else str(angle) for i, angle in enumerate(angles, start=1)})
+    return rows
 
 
 def form_rows(definition: dict) -> list[dict]:
@@ -549,7 +565,7 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
             raise ToolError("setup is the model as the workspace keeps it: {\"form\": the rows by key, each as text, \"plate\": its supports, "
                             "loads and regions}. A new plate's lists are empty.")
         plate = setup.get("plate") if isinstance(setup.get("plate"), dict) else {}
-        return {"form": {key: str(value) for key, value in setup["form"].items() if value is not None},
+        return {"form": {key: str(value) for key, value in plies_as_rows(setup["form"]).items() if value is not None},
                 "plate": {key: plate.get(key) or [] for key in ("supports", "loads", "regions")}}
 
     @server.tool(annotations=READS, structured_output=False)

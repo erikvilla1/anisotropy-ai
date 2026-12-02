@@ -7,7 +7,7 @@ import json
 import pytest
 
 from conftest import FIXTURES
-from same_request import number, plain_args, plain_change, plain_changes, same_rows
+from same_request import number, plain_args, plain_change, plain_changes, plain_setup, same_rows
 
 
 def test_text_that_is_a_number_is_that_number_and_other_text_stays():
@@ -45,6 +45,21 @@ def test_a_repairs_number_written_as_text_reaches_the_api_as_a_number(call, fake
     assert shape["changes"][0]["value"] == 40 and not isinstance(shape["changes"][0]["value"], str)
     assert change["change"]["count"] == 2 and not isinstance(change["change"]["count"], str)
 
+
+
+def test_a_setups_plies_given_as_an_angles_list_reach_the_api_as_the_ply_rows(call, fake):
+    # as a client wrote it in the real-model check of 2026-12-02: the plies as check_setup's values name them, not as the workspace keeps them
+    written = {"form": {"test": "unnotched tension", "angles": [45, 0, -45, 90], "symmetric": "yes", "library": "im7-8552", "control": "force",
+                        "value": "20000"}}
+    rows = {"form": {"test": "unnotched tension", "ply_1": "45", "ply_2": "0", "ply_3": "-45", "ply_4": "90", "symmetric": "yes",
+                     "library": "im7-8552", "control": "force", "value": "20000"}}
+    call(("suggest_change", {"setup": written}), ("suggest_change", {"setup": rows}))
+    first, second = (body for _, path, body, _ in fake.calls if path == "/v1/workspace/suggestion")
+    assert first == second and first["content"]["form"] == rows["form"]
+    assert plain_setup(written) == rows and plain_args({"setup": written}, "suggest_change") == {"setup": rows}
+    assert plain_setup({"form": {**rows["form"], "angles": [0]}})["form"]["angles"] == [0]  # the plies twice is no request the API answers alike
+    refused = call(("suggest_change", {"setup": {"form": {**rows["form"], "angles": [0, 90]}}}))
+    assert "gives the plies twice" in str(refused)
 
 WRITTEN = [  # what a client's model sent in the real-model check of 2026-12-02, and what the API answers it with
     ("preview_shape_change", {"changes": [{"action": "set", "size": "tab_length", "value": 200, "unit": "mm"}]}, '"state":"fail"'),

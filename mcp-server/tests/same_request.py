@@ -3,7 +3,8 @@
 unit that is the file's own ("m" on a wing, "mm" on a coupon) is the request the API takes it for, not one "not in this stand-in".
 `api/tests/test_same_requests.py` holds the rules to the API: each variant gives the API's own answer unchanged, but a repair's
 number written as text, which the repair's API refuses and the MCP server's own types turn into the number before the API sees it
-(`mcp-server/tests/test_same_request.py`). The standard library only, so the API's tests load it by its path."""
+(`mcp-server/tests/test_same_request.py`), and a setup's plies given as an `angles` list, which the MCP server writes as the ply rows
+the workspace keeps before the API sees them. The standard library only, so the API's tests load it by its path."""
 
 from __future__ import annotations
 
@@ -50,9 +51,27 @@ def plain_changes(changes: Any, tool: str) -> Any:
     return [plain_change(change, tool) for change in changes] if isinstance(changes, list) else changes
 
 
+def plain_setup(setup: Any) -> Any:
+    """A setup with its plies given as an `angles` list written as the ply rows the workspace keeps ("ply_1": "45", ...), as the MCP
+    server sends it (`plies_as_rows`); any other setup as it was."""
+    if not isinstance(setup, dict) or not isinstance(setup.get("form"), dict):
+        return setup
+    form = setup["form"]
+    angles = form.get("angles")
+    if (not isinstance(angles, list) or not 1 <= len(angles) <= 16
+            or not all(isinstance(angle, (int, float)) and not isinstance(angle, bool) for angle in angles)
+            or any(key.startswith("ply_") and key != "ply_thickness" for key in form)):
+        return setup
+    rows = {key: value for key, value in form.items() if key != "angles"}
+    rows.update({f"ply_{i}": str(int(angle)) if float(angle).is_integer() else str(angle) for i, angle in enumerate(angles, start=1)})
+    return {**setup, "form": rows}
+
+
 def plain_args(args: dict[str, Any], tool: str) -> dict[str, Any]:
-    """A tool's arguments with its changes (a list, or the repair tool's one) in the form the API answers alike."""
+    """A tool's arguments with its changes (a list, or the repair tool's one) and its setup in the form the API answers alike."""
     out = dict(args)
+    if "setup" in out:
+        out["setup"] = plain_setup(out["setup"])
     if "changes" in out:
         out["changes"] = plain_changes(out["changes"], tool)
     if "change" in out:
