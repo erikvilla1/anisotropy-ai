@@ -148,7 +148,7 @@ def test_a_change_is_previewed_on_a_copy_and_judged_after_beside_the_wing_as_it_
     body = longer.json()
     assert body["ok"] and body["done"] == ["Half span (m): 2 → 2.4 (2 × 1.2)"] and body["refused"] == []
     assert body["wing"]["geometry"]["half_span"] == 2.4 and live.asked == [body["wing"]]  # the shape built is the wing after
-    assert body["judged"]["state"] == "warn" and "−0.118 at ultimate load" in body["judged"]["problems"][0]["message"]
+    assert body["judged"]["state"] == "warn" and "−0.116 at ultimate load" in body["judged"]["problems"][0]["message"]
     assert body["before"]["passes"] and not body["after"]["passes"] and body["after"]["governing"]["margin_ultimate"] < 0
     assert body["shape"]["sizes"][0]["value"] == 2.4 and body["digest"] == wing_digest(tomllib.loads(EXAMPLE))
     assert set(body["timings"]) == {"before", "hand_calculation", "shape"}

@@ -122,8 +122,9 @@ test("the stack's description and the failure check are optional, and whole when
 });
 
 test("a library selection sends the dataset reference, not the rounded display values", () => {
-  const im7 = findLibraryOption("im7-8552::ncamp-im7-8552-2019-rtd-measured-v1")!;
-  assert.equal(im7.E1_GPa, "162.096");
+  const im7 = findLibraryOption("im7-8552::ncamp-im7-8552-2019-rtd-normalized-v1")!; // the default dataset (ADR-0164)
+  assert.equal(im7.E1_GPa, "158.51"); // 22.99 Msi
+  assert.equal(findLibraryOption("im7-8552::ncamp-im7-8552-2019-rtd-measured-v1")!.E1_GPa, "162.096"); // the measured means stay offered
   assert.equal(im7.thickness_mm, "0.18288");
   assert.match(im7.citation, /CAM-RP-2009-015/);
   assert.match(im7.citation, /^Hexcel 8552 IM7 .*; E₁ from p\. 30$/); // the report names no authors; it records no printed page
@@ -134,7 +135,7 @@ test("a library selection sends the dataset reference, not the rounded display v
   const form = exampleForm();
   form.material = { ...form.material, library: im7.value, E1_GPa: im7.E1_GPa, source_reference: "" };
   const parsed = buildAnalysisRequest(form);
-  assert.deepEqual(parsed.request!.material, { library_id: "im7-8552", dataset_id: "ncamp-im7-8552-2019-rtd-measured-v1" });
+  assert.deepEqual(parsed.request!.material, { library_id: "im7-8552", dataset_id: "ncamp-im7-8552-2019-rtd-normalized-v1" });
   form.material.library = "not-a-dataset";
   assert.ok(buildAnalysisRequest(form).errors!["material.library"]);
   assert.deepEqual(apiFieldErrors({ detail: [{ loc: ["body", "material", "library", "library_id"], msg: "unknown library material" }] }), { "material.library": "unknown library material" });

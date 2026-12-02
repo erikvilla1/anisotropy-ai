@@ -810,7 +810,7 @@
       "answer": {
         "heading": "Yes, the wing can be made from these sizes",
         "says": [
-          "Lowest margin +0.059"
+          "Lowest margin +0.061"
         ]
       }
     },
@@ -823,7 +823,7 @@
       "answer": {
         "opens": "Yes",
         "says": [
-          "+0.059",
+          "+0.061",
           "From the hand calculation"
         ]
       }
@@ -845,7 +845,7 @@
       "page": "cad-wing",
       "route": "wing-cad-summary",
       "answer": {
-        "heading": "Lowest margin +0.059",
+        "heading": "Lowest margin +0.061",
         "says": [
           "Skin plies, case 6"
         ]

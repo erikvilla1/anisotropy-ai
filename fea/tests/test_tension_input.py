@@ -19,6 +19,7 @@ from anisotropy_fea.intake import FIELDS, FORM_VERSION, IntakeError, read_values
 from anisotropy_fea.spec import load_spec
 from anisotropy_fea.tension_input import complete_plate, complete_tension, d3039_class, transverse_estimates
 from anisotropy_fea.write_abaqus import write_abaqus
+from anisotropy_engine.library import library_material
 
 from test_checks import TOOLS
 
@@ -126,11 +127,16 @@ def test_the_reference_pick_builds_the_public_d3039_check_and_the_checklist_says
     assert np.array_equal(model.mesh.xy, check.mesh.xy) and np.array_equal(model.mesh.corners, check.mesh.corners)
     assert sorted(model.node_sets) == sorted(check.node_sets) and all(np.array_equal(model.node_sets[k], check.node_sets[k]) for k in check.node_sets)
     assert model.boundaries == check.boundaries
-    for part in ("geometry", "mesh", "layup", "material", "grips", "loading", "probes", "strain", "test_method"):
+    for part in ("geometry", "mesh", "layup", "grips", "loading", "probes", "strain", "test_method"):
         assert getattr(model.spec, part) == getattr(check.spec, part), part
+    # the public check names the measured means; the pick names the material alone and takes the library's default (ADR-0164)
+    default = library_material(check.spec.material.library).dataset_id
+    assert model.spec.material == check.spec.material.model_copy(update={"dataset": default})
     ours = tmp_path / "ours-abaqus.inp"
     ours.write_text(write_abaqus(model), encoding="utf-8")
-    equivalence = deck_equivalence(read_deck(CHECK.parent / "decks" / "d3039-im7-8552-abaqus.inp", "mm-MPa"), read_deck(ours, "mm-MPa"), 1e-9, "mm-MPa")
+    public = tmp_path / "public-on-the-default.inp"
+    public.write_text(write_abaqus(build_model(check.spec.model_copy(update={"material": model.spec.material}))), encoding="utf-8")
+    equivalence = deck_equivalence(read_deck(public, "mm-MPa"), read_deck(ours, "mm-MPa"), 1e-9, "mm-MPa")
     assert equivalence.same_model, [item.what for item in equivalence.differences]
 
 

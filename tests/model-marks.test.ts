@@ -27,13 +27,13 @@ test("the founder's question of the spar is the web ply's stress nearest its str
   const said = wingSaid("What is the highest stress in the spar?");
   const c = WING.report.cases.find((x) => x.number === 6)!.checks["spar plies"];
   assert.equal(said.kind, "result");
-  // the governing ply's stresses at limit load, as the engine keeps them: τ12 −41.82, σ1 −78.43, σ2 15.58 MPa in the front web's 45° ply
+  // the governing ply's stresses at limit load, as the engine keeps them: τ12 −42.58, σ1 −76.22, σ2 16.02 MPa in the front web's 45° ply
   assert.deepEqual(said.data, { topic: "stress", check: "spar plies", mode: "in-plane shear", value: Math.abs(c.ply_stress![2]), margin: c.margin_ultimate });
   assert.equal(said.heading, `${shown(Math.abs(c.ply_stress![2]))} MPa in-plane shear, front spar at the root`);
-  assert.equal(said.heading, "41.82 MPa in-plane shear, front spar at the root");
+  assert.equal(said.heading, "42.58 MPa in-plane shear, front spar at the root");
   const lines = said.lines.join(" ");
   for (const words of ["In its 45° ply", "by maximum stress", "at limit load in case 6", `${shown(c.ply_stress![0])} along the fibres`, `${shown(c.ply_stress![1])} across them`,
-    "Its strength for in-plane shear: 79.08 MPa, B-estimate", `Strength ratio R ${shown(c.strength_ratio)} at limit load`, "margin +0.261 at ultimate load", "34 cases run"]) {
+    "Its strength for in-plane shear: 79.08 MPa, B-estimate", `Strength ratio R ${shown(c.strength_ratio)} at limit load`, "margin +0.238 at ultimate load", "34 cases run"]) {
     assert.ok(lines.includes(words), `${words} in “${lines}”`);
   }
   // the strength the line names is the one the ratio is taken against: R = F6 / |τ12| under maximum stress
@@ -51,7 +51,7 @@ test("the founder's question of the spar is the web ply's stress nearest its str
 test("a stress asked of the skin, of no part, of the caps or of the ribs, and loose typing", () => {
   const skin = wingSaid("highest stress in the skin");
   // its place along the span would take the heading past 60 characters, so it opens the first line
-  assert.equal(skin.heading, "947.1 MPa compression along the fibres, upper skin");
+  assert.equal(skin.heading, "945.2 MPa compression along the fibres, upper skin");
   assert.ok(skin.lines[0].startsWith("At the root, in its 0° ply, the stress nearest its strength"), skin.lines[0]);
   // R = F1c / |σ1| under maximum stress, the strength the line names
   const s = WING.report.cases.find((x) => x.number === 6)!.checks["skin plies"];
@@ -62,7 +62,7 @@ test("a stress asked of the skin, of no part, of the caps or of the ribs, and lo
   assert.deepEqual(skin.suggest, { label: "Preview 2 more 0° plies in the skin", message: "add 2 0° plies to the skin" });
   // no part named: the ply nearest its strength of the whole box, which is the skin's in the example
   assert.equal(wingSaid("whats the max stress").heading, skin.heading);
-  assert.equal(wingSaid("how stressed is the spar web").heading, "41.82 MPa in-plane shear, front spar at the root");
+  assert.equal(wingSaid("how stressed is the spar web").heading, "42.58 MPa in-plane shear, front spar at the root");
   // the caps are checked with the skins; on the wing with caps the cap's own ply is named, its mark on the skin of its side
   const caps = wingSaid("what is the stress in the spar caps", CAPS);
   assert.equal(caps.kind, "result");
@@ -79,7 +79,7 @@ test("a stress asked of the skin, of no part, of the caps or of the ribs, and lo
 
 test("which part fails first and the tip's bend mark the model: the governing wall at its station, the case's shape at true scale", () => {
   const which = wingSaid("which part fails first");
-  assert.equal(which.heading, "Upper skin first: +0.059");
+  assert.equal(which.heading, "Upper skin first: +0.061");
   const g = WING.report.governing!;
   const check = WING.report.cases.find((c) => c.number === g.case && c.altitude === g.altitude)!.checks[g.check];
   assert.deepEqual(which.mark, { member: "upper skin", station: check.station, point: check.point, case: WING.report.cases.findIndex((c) => c.number === g.case && c.altitude === g.altitude), shape: false });
@@ -87,7 +87,7 @@ test("which part fails first and the tip's bend mark the model: the governing wa
   const spot = governingSpot(WING.report, WING.views)!;
   assert.deepEqual(checkSpot(WING.views, which.mark!.member!, which.mark!.station!, which.mark!.point), [spot.x, spot.y, spot.z]);
   const tip = wingSaid("How far does the tip bend?");
-  assert.equal(tip.heading, "Tip deflection 207.7 mm, case 6");
+  assert.equal(tip.heading, "Tip deflection 212 mm, case 6");
   const top = WING.report.cases.reduce((a, b) => (Math.abs(b.tip_deflection) > Math.abs(a.tip_deflection) ? b : a));
   assert.deepEqual(tip.mark, { member: null, station: null, point: null, case: WING.report.cases.indexOf(top), shape: true });
   assert.equal(tip.steps?.at(-1), "Showed its shape on the wing, at true scale");
@@ -141,27 +141,27 @@ test("the patch analysis: the card's verdict, short, as the heading, the numbers
   // by hand: the hand calculation's numbers, the offer to solve, and the largest shear marked
   const hand = repairAnswer(ask, HAND);
   const handVerdict = repairVerdict(ANSWER.report);
-  assert.equal(hand.heading, "Adhesive elastic at 100 N/mm; limit 238.5 N/mm by hand");
+  assert.equal(hand.heading, "Adhesive elastic at 100 N/mm; limit 237.1 N/mm by hand");
   assert.equal(hand.lines[0], `${handVerdict.text}${handVerdict.value}${handVerdict.after}`, "the card's own sentence follows");
-  assert.ok(hand.lines[1].startsWith("Largest bondline shear 12.58 MPa under 100 N/mm, by hand, at the inner end of the ledge of step 1"));
+  assert.ok(hand.lines[1].startsWith("Largest bondline shear 12.65 MPa under 100 N/mm, by hand, at the inner end of the ledge of step 1"));
   assert.equal(hand.offer, "solve");
   assert.deepEqual(hand.mark, { peak: "shear" });
   assert.equal(hand.suggest, undefined);
   // solved: the slice's limit beside the hand's, its peaks, its first ply, and one more step offered
   const solved = repairAnswer(ask, SOLVED);
-  assert.equal(solved.heading, "Elastic at 100 N/mm; first limit at 260.8 N/mm");
-  assert.equal(solved.lines[0], "The adhesive reaches its elastic limit in shear at 260.8 N/mm; by hand 238.5 N/mm.", "the limit line says what the card says");
+  assert.equal(solved.heading, "Elastic at 100 N/mm; first limit at 259.8 N/mm");
+  assert.equal(solved.lines[0], "The adhesive reaches its elastic limit in shear at 259.8 N/mm; by hand 237.1 N/mm.", "the limit line says what the card says");
   const lines = solved.lines.join(" ");
-  for (const words of ["elastic limit in shear at 260.8 N/mm; by hand 238.5 N/mm", "Largest shear 11.5 MPa, 37.29 mm from the middle", "Largest peel 4.112 MPa",
-    "laminate ply 6 (−45°), transverse tension, at 466.1 N/mm", "Not the repair's strength"]) assert.ok(lines.includes(words), `${words} in “${lines}”`);
+  for (const words of ["elastic limit in shear at 259.8 N/mm; by hand 237.1 N/mm", "Largest shear 11.55 MPa, 37.29 mm from the middle", "Largest peel 4.164 MPa",
+    "laminate ply 6 (−45°), transverse tension, at 460.3 N/mm", "Not the repair's strength"]) assert.ok(lines.includes(words), `${words} in “${lines}”`);
   assert.deepEqual(solved.steps, ["Read the hand calculation and the solved slice", "Checked the adhesive, the plies and the bond", "Marked the largest shear on the cut along the load"]);
   assert.deepEqual(solved.suggest, { label: "Preview one more step", message: "add a step" });
   assert.equal(readRepairAsk(solved.suggest!.message).route, "repair-change");
   // with the bond followed, the card's first limit is its onset, as the founder chose (2026-12-01)
   const followed = repairAnswer(ask, FOLLOWED);
-  assert.equal(followed.heading, "Elastic at 100 N/mm; first limit at 184 N/mm");
-  assert.equal(followed.lines[0], "The bond starts to soften first, at 184 N/mm.");
-  assert.ok(followed.lines.some((l) => l === "With the bond followed, it first softens at 184 N/mm and lets go at 1,340 N/mm in this model."));
+  assert.equal(followed.heading, "Elastic at 100 N/mm; first limit at 182.8 N/mm");
+  assert.equal(followed.lines[0], "The bond starts to soften first, at 182.8 N/mm.");
+  assert.ok(followed.lines.some((l) => l === "With the bond followed, it first softens at 182.8 N/mm and lets go at 1,330 N/mm in this model."));
   assert.equal(followed.lines.at(-1), "None of these is the repair's strength: what the analysis leaves out is listed under the results.");
   for (const said of [hand, solved, followed]) {
     assert.deepEqual(bannedIn([said.heading, ...said.lines, ...(said.steps ?? [])].join("\n")), []);
@@ -182,7 +182,7 @@ test("the peak an answer marks is the part and point the report puts it at, on t
   assert.ok(gap(line.r[part.point!]) < 0.05, `${line.r[part.point!]} beside the peak's ${SOLVE.report.bond.peak_shear.r} mm`);
   // its words are the point's own, and the slice's peak is named there
   const words = repairPartWords(ANSWER.report, solved, SOLVE.report, part);
-  assert.ok(words.lines.join(" ").includes("11.5 MPa"), words.lines.join(" "));
+  assert.ok(words.lines.join(" ").includes("11.55 MPa"), words.lines.join(" "));
   const spot = peakSpots(ANSWER.report, solved, SOLVE.report, frame).find((s) => s.key === "shear")!;
   assert.equal(spot.at[0], SOLVE.report.bond.peak_shear.r);
   const peel = peakPart(ANSWER.report, solved, SOLVE.report, "peel")!;
