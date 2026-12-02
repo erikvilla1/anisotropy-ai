@@ -499,7 +499,7 @@ def test_the_page_gets_each_walls_lowest_ply_margin_along_the_span_and_its_case(
                            ("rear web", "spar_ratio", 1)):
         ratio = np.array([getattr(case.stations, field)[k] for case in result.cases])
         for s in (0, 17, 49):
-            c = int(np.argmin(ratio[:, s]))
+            c = int(np.flatnonzero(ratio[:, s] <= ratio[:, s].min() * (1 + 1e-9))[0])  # tied cases: the first in order
             assert members[name]["margin"][s] == pytest.approx(ratio[c, s] / 1.5 - 1, rel=1e-3)
             assert members[name]["case"][s] == result.cases[c].case.number
         assert members[name]["margin"][50] is None and members[name]["case"][50] is None  # nothing loads the tip
@@ -509,6 +509,14 @@ def test_the_page_gets_each_walls_lowest_ply_margin_along_the_span_and_its_case(
         assert drawn == pytest.approx(lowest, rel=1e-3)
     governing_case, governing = result.governing
     assert members["upper skin"]["case"][0] == governing_case.case.number == 6 and governing.member == "upper skin"
+    # cases 6 and 7 bend the wing alike (3.8 g); at the root the upper skin's 0° ply takes nothing from their torques, so they tie
+    # there. A ratio of case 7 lower in its last digits, as another machine may give, still names case 6.
+    import dataclasses
+    six, seven = result.cases[5], result.cases[6]
+    assert seven.case.number == 7 and seven.stations.skin_ratio[0, 0] == pytest.approx(six.stations.skin_ratio[0, 0], rel=1e-12)
+    nudged = dataclasses.replace(seven, stations=dataclasses.replace(seven.stations, skin_ratio=seven.stations.skin_ratio * (1 - 1e-14)))
+    other = dataclasses.replace(result, cases=result.cases[:6] + (nudged,) + result.cases[7:])
+    assert wing_views(other, "SI")["members"][0]["case"][0] == 6
     assert wing_views(run(), "SI")["members"] == wing_views(result, "SI")["members"]
 
 

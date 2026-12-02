@@ -538,9 +538,13 @@ def _cap_points(section) -> list[tuple[str, np.ndarray, np.ndarray]]:
     return found
 
 
+TIE = 1e-9  # ratios this close (relative) are the same: cases with the same loads differ only in their last digits from machine to machine
+
+
 def _members(result: WingResult) -> list[dict]:
     """Each wall's plies along the span over every case (ADR-0153): at every station, the lowest margin at ultimate load of the
-    wall's weakest ply (a skin's caps included) and the number of the case it comes from; None where no case loads the wall."""
+    wall's weakest ply (a skin's caps included) and the number of the case it comes from; None where no case loads the wall. Where
+    cases tie (the same loads at another speed or altitude), the first in the report's order is named, on every machine."""
     if not result.cases:
         return []
     numbers = np.array([r.case.number for r in result.cases])
@@ -548,8 +552,9 @@ def _members(result: WingResult) -> list[dict]:
     for name, field, k in (("upper skin", "skin_ratio", 0), ("lower skin", "skin_ratio", 1), ("front web", "spar_ratio", 0),
                            ("rear web", "spar_ratio", 1)):
         ratio = np.array([getattr(r.stations, field)[k] for r in result.cases])  # (cases, stations)
-        worst = np.argmin(ratio, axis=0)
-        lowest = ratio[worst, np.arange(ratio.shape[1])]
+        lowest = ratio.min(axis=0)
+        with np.errstate(invalid="ignore"):
+            worst = np.argmax(ratio <= lowest * (1 + TIE), axis=0)  # the first case within TIE of the lowest
         found.append({"name": name, "margin": _drawn(lowest / result.envelope.ultimate_factor - 1),
                       "case": [int(numbers[c]) if math.isfinite(v) else None for c, v in zip(worst, lowest)]})
     return found
