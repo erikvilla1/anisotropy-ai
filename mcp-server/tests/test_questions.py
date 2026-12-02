@@ -51,9 +51,11 @@ ALSO = [(feature, question, also) for feature, question in ASKED for also in que
 
 @pytest.mark.parametrize(("feature", "question", "also"), ALSO, ids=lambda v: v["ask"] if isinstance(v, dict) and "ask" in v else v.get("tool") if isinstance(v, dict) else v)
 def test_another_tool_a_question_takes_answers_from_the_api_as_its_bank_says(call, feature, question, also):
-    """A question two tools answer rightly (`also`: a repair's change of steps is both a shape change and the repair's own change, ADR-0136
-    and ADR-0151) is answered by the other tool too, as the bank says; the real-model check counts either call as asked."""
-    assert also["tool"] in TOOLS and also["tool"] != question["mcp"]["tool"], f"{feature}: “{question['ask']}”: also names {also['tool']}"
+    """A question two calls answer rightly (`also`: a repair's change of steps is both a shape change and the repair's own change, ADR-0136
+    and ADR-0151; ribs taken out and put back every 0.4 m is the spacing set, ADR-0121 amendment 10) is answered by the other call too,
+    as the bank says; the real-model check counts either call as asked."""
+    other = also["tool"] != question["mcp"]["tool"] or also["args"] != question["mcp"]["args"]
+    assert also["tool"] in TOOLS and other, f"{feature}: “{question['ask']}”: also names {also['tool']} with the bank's own arguments"
     answer = call((also["tool"], also["args"]))[-1]
     text = compact(answer)
     found = [f"refused: {text[:200]}" if isinstance(answer, Refused) != bool(also.get("refused")) else None]

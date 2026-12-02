@@ -127,6 +127,19 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     return readings, {}
 
 
+def mcp_good(asked: dict[str, Any]) -> str:
+    """What the judge is told a good MCP answer rests on when the bank says no more: the bank's tool, or another it takes as well (`also`),
+    each answering rightly; and, where the bank expects a refusal, the refusal told, or asked back once for what only the engineer can
+    give (ADR-0121 amendment 10)."""
+    tools = [asked["tool"]] + [also["tool"] for also in asked.get("also", []) if also["tool"] != asked["tool"]]
+    rests = " or ".join(tools)
+    either = " (each answers it rightly)" if len(tools) > 1 else ", for any of the requests the bank takes" if asked.get("also") else ""
+    refused = asked.get("refused") or any(also.get("refused") for also in asked.get("also", [])) or '"ok":false' in asked.get("says", [])
+    told = ("; the change is refused: telling the refusal in the tool's words, or asking once for what only the engineer can give, is a "
+            "good answer") if refused else ""
+    return f"Answers from what {rests} returned{either}, its numbers as given{told}"
+
+
 def ask_mcp(questions: list[dict[str, Any]], folder: Path, spend: Spend, now: bool) -> dict[str, Any]:
     """The MCP questions, in the MCP server's own environment with the SDK added for the run: an engineer's assistant on our tools."""
     asked = folder / "mcp-questions.json"
@@ -230,7 +243,7 @@ def main() -> int:
             item = {"question": q["ask"], "where": "an engineer's own assistant, on our MCP server's tools",
                     **({"what the engineer told it before the question": m["before"]} if m.get("before") else {}),
                     **({"what its tools returned before the question": m["held"]} if m.get("held") else {}), "tools it called": m["tools"],
-                    "its answer": final, "a good answer": (q["live"] or {}).get("judge") or f"Answers from what {q['mcp']['tool']} returned, its numbers as given"}
+                    "its answer": final, "a good answer": (q["live"] or {}).get("judge") or mcp_good(q["mcp"])}
             items.append((q, m, "mcp", "MCP client", final[:300].replace("\n", " "), m["faults"], item, ""))
         for _, _, _, _, _, faults, item, _ in items:
             if item is not None and not faults:
