@@ -127,13 +127,13 @@ test("the Material step shows the chosen library material's numbers as the engin
   };
   // IM7/8552 (NCAMP): the mockup's numbers, printed by the one number rule
   assert.deepEqual(shown(reference), {
-    stiffness: ["E1 162.1 GPa", "E2 8.963 GPa", "G12 4.688 GPa", "G13 4.688 GPa", "G23 2.988 GPa", "ν12 0.316", "Ply 0.1829 mm"],
-    strengths: ["F1t 2559 MPa", "F1c 1731 MPa", "F2t 64.05 MPa", "F2c 285.7 MPa", "F6 91.15 MPa"],
+    stiffness: ["E1 158.5 GPa", "E2 8.963 GPa", "G12 4.688 GPa", "G13 4.688 GPa", "G23 2.988 GPa", "ν12 0.316", "Ply 0.1829 mm"],
+    strengths: ["F1t 2501 MPa", "F1c 1716 MPa", "F2t 64.05 MPa", "F2c 285.7 MPa", "F6 91.15 MPa"],
   });
   // in inches the moduli are in Msi and the strengths in psi, as the engine converted them: the page converts nothing
   assert.deepEqual(shown({ ...reference, units: "in-psi" })?.stiffness,
-    ["E1 23.51 Msi", "E2 1.3 Msi", "G12 0.68 Msi", "G13 0.68 Msi", "G23 0.4333 Msi", "ν12 0.316", "Ply 0.0072 in"]);
-  assert.equal(shown({ ...reference, units: "in-psi" })?.strengths?.[0], "F1t 371100 psi");
+    ["E1 22.99 Msi", "E2 1.3 Msi", "G12 0.68 Msi", "G13 0.68 Msi", "G23 0.4333 Msi", "ν12 0.316", "Ply 0.0072 in"]);
+  assert.equal(shown({ ...reference, units: "in-psi" })?.strengths?.[0], "F1t 362700 psi");
   // a record with no ply thickness has no Ply line (the field to type it is below); one with no strengths has no strength column
   assert.deepEqual(shown({ ...reference, library: "as4-8552" })?.stiffness.map((l) => l.split(" ")[0]), ["E1", "E2", "G12", "G13", "G23", "ν12"]);
   assert.equal(shown({ ...reference, library: "as4-8552s-pw" })?.strengths, null);

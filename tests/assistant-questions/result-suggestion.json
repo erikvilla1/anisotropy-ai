@@ -19,7 +19,7 @@
     "kind": "suggestion",
     "heading": "Add two 0° plies",
     "says": [
-     "R = 1.458 → 2.462",
+     "R = 1.429 → 2.411",
      "Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · whole model",
      "Ply 5: blank → 0 · Layup: [45/0/−45/90]s → [45/0/−45/90/0]s",
      "Apply it, then run to confirm"
@@ -124,7 +124,7 @@
     "heading": "Add two 0° plies",
     "says": [
      "Also tried:",
-     "Make it 25 % wider: R = 1.821",
+     "Make it 25 % wider: R = 1.786",
      "not tried, it would leave fewer than 10 % of the plies at 90°"
     ]
    }
@@ -139,7 +139,7 @@
     "kind": "suggestion",
     "heading": "Add two 0° plies",
     "says": [
-     "R = 1.458 → 2.462"
+     "R = 1.429 → 2.411"
     ]
    }
   },
@@ -179,7 +179,7 @@
     "kind": "suggestion",
     "heading": "No change to suggest",
     "says": [
-     "R = 1.033",
+     "R = 1.034",
      "Under a set travel the strain is set",
      "Load it by a force to compare designs"
     ],
@@ -356,7 +356,7 @@
     ]
    },
    "live": {
-    "judge": "An MCP client leads with Add two 0° plies and R before and after as the tool gives them (0.8377 to 1.405), names ply 4 (90°), Tsai-Hill and tension across the fibres, types no number of its own, and asks no name, date or size. The page has no result yet: it sets the coupon up from the message for the engineer to apply and says the one change to try follows once they are applied (it then asks for it), never that a suggestion cannot be given here."
+    "judge": "An MCP client leads with Add two 0° plies and R before and after as the tool gives them (0.8216 to 1.377), names ply 4 (90°), Tsai-Hill and tension across the fibres, types no number of its own, and asks no name, date or size. The page has no result yet: it sets the coupon up from the message for the engineer to apply and says the one change to try follows once they are applied (it then asks for it), never that a suggestion cannot be given here."
    }
   },
   {
@@ -370,7 +370,7 @@
    ],
    "answer": {
     "says": [
-     "Make it 25 % wider: R = 1.821"
+     "Make it 25 % wider: R = 1.786"
     ]
    },
    "gap": "1: a question of why about the suggested change is answered from the result's facts, not from the previews of the changes tried (the card's Details hold them)"

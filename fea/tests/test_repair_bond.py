@@ -254,12 +254,12 @@ def test_the_example_repairs_bond_softens_over_a_third_of_its_length_and_then_le
     0.3 % and the load of first softening settles within 0.5 % from a quarter of the bondline's thickness beside each edge."""
     answer = example
     assert answer.ended == "let_go" and answer.let_go is not None
-    assert answer.onset.load / PER_MM == pytest.approx(184.0, abs=1.5)
+    assert answer.onset.load / PER_MM == pytest.approx(182.8, abs=1.5)
     stretch = answer.stretch_of(answer.onset_pair)
     # the first point to soften is the outer end of the second step's ledge, in shear, the bond pressed together there
     assert stretch.name == "Adhesive on the ledge of step 2" and answer.built.pair_r_m[answer.onset_pair] / MM == pytest.approx(37.4, abs=0.05)
     assert abs(answer.onset.shear_pa[answer.onset_pair]) == pytest.approx(30e6, rel=1e-6) and answer.onset.peel_pa[answer.onset_pair] < 0
-    assert answer.let_go.load / PER_MM == pytest.approx(1340.0, abs=7.0)
+    assert answer.let_go.load / PER_MM == pytest.approx(1330.0, abs=7.0)
     assert answer.let_go.load > 7 * answer.onset.load  # first softening is far below the load the bond takes
     assert answer.softening_m(answer.let_go) / MM == pytest.approx(18.7, abs=0.6) and answer.parted_m(answer.let_go) == 0.0
     assert answer.softening_m(answer.onset) == 0.0 and answer.onset.spent == 0.0 and answer.let_go.spent > 0
@@ -303,7 +303,7 @@ def test_the_report_is_in_the_files_units_and_says_what_the_load_is_not(example)
     assert curve["damaged_length"][-1] == pytest.approx(report["last"]["damaged_length"])
     assert report["ended"] == "let_go" and report["last"]["most_damaged"]["damage"] > 0.9
     line = headline(report)
-    assert line.startswith("The bond first softens at 184") and "in this model it lets go at 13" in line
+    assert line.startswith("The bond first softens at 182.8") and "in this model it lets go at 13" in line
     assert line.endswith("Not the repair's strength: the plies are not checked for damage")
     inch = bond_report(example, "psi")
     assert inch["let_go"]["load"] == pytest.approx(report["let_go"]["load"] / 0.175126835, rel=1e-6) and inch["units"]["energy"] == "lb/in"
@@ -340,7 +340,7 @@ def test_the_external_examples_run_the_pages_tests_draw_is_what_the_solver_gives
     report = bond_report(answer, "mm-MPa")
     same_run(kept_run("external"), report)
     assert report["onset"]["part"] == "Adhesive under the patch" and report["onset"]["r"] == pytest.approx(52.5)
-    assert report["onset"]["load"] == pytest.approx(161.9, abs=1.5) and report["let_go"]["load"] == pytest.approx(873.2, abs=5.0)
+    assert report["onset"]["load"] == pytest.approx(160.3, abs=1.5) and report["let_go"]["load"] == pytest.approx(866.1, abs=5.0)
     coarse = run_bond(repair, fine_m=0.1 * MM)
     assert coarse.let_go.load == pytest.approx(answer.let_go.load, rel=0.005) and coarse.onset.load == pytest.approx(answer.onset.load, rel=0.04)
 

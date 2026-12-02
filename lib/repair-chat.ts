@@ -533,7 +533,8 @@ function bondAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: R
   const words = bondWords(bond), u = bond.units, force = unitText(u.force), length = unitText(u.length);
   const data = { onset: bond.onset.load, let_go: bond.let_go?.load ?? null };
   if (ask.onset) {
-    return said("result", `The bond first softens at ${shown(bond.onset.load)} ${force}, ${shown(bond.onset.r)} ${length} from the middle`, [
+    // "Bond", not "The bond": with a four-figure load the heading keeps to the 60 characters a heading is given (ADR-0121)
+    return said("result", `Bond first softens at ${shown(bond.onset.load)} ${force}, ${shown(bond.onset.r)} ${length} from the middle`, [
       `In ${inSentence(bond.onset.part)}: ${words.onsetStress}`,
       bond.let_go ? `${words.headline}. ${LET_GO_IS_NOT_THE_STRENGTH}` : words.short,
     ], data, "repair-solve");

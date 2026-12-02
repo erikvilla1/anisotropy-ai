@@ -471,13 +471,13 @@ def test_the_spars_kept_stresses_are_the_laminates_own_at_the_governing_point():
 
 def test_the_example_wings_spar_answer_is_its_shear_over_the_shear_strength():
     # The answer the assistant will give (plan slice 1): the front web's 45 degree ply at the root in the pull-up case, in-plane
-    # shear of 41.8 MPa at limit load against F6, R = F6 / |tau12| = 1.89 and the margin at ultimate load from it.
+    # shear of 42.6 MPa at limit load against F6, R = F6 / |tau12| = 1.86 and the margin at ultimate load from it.
     data, wing, envelope = load_wing(EXAMPLE)
     report = wing_report(analyze_wing(wing, envelope), "SI", "m/s")
     spar = report["cases"][5]["checks"]["spar plies"]
     F6 = next(row["value"] for row in report["material"]["strengths"] if row["role"] == "F6")
     assert (spar["member"], spar["ply_angle"], spar["mode"], spar["station"]) == ("front spar", 45.0, "in-plane shear", 0.0)
-    assert spar["ply_stress"][2] == pytest.approx(-41.82, abs=0.01) and F6 == pytest.approx(79.08, abs=0.01)
+    assert spar["ply_stress"][2] == pytest.approx(-42.58, abs=0.01) and F6 == pytest.approx(79.08, abs=0.01)
     assert spar["strength_ratio"] == pytest.approx(F6 / abs(spar["ply_stress"][2]), rel=1e-12)
     assert spar["margin_ultimate"] == pytest.approx(spar["strength_ratio"] / 1.5 - 1, rel=1e-12)
     skin = report["cases"][5]["checks"]["skin plies"]
@@ -721,7 +721,7 @@ def test_the_example_wing_takes_its_strengths_at_b_basis_from_the_statistical_re
     from anisotropy_engine.wing.wing_file import wing_material
 
     basis_id = strength_dataset("im7-8552", "B-basis")
-    assert basis_id == "ncamp-im7-8552-2019-rtd-bbasis-v1"
+    assert basis_id == "ncamp-im7-8552-2019-rtd-bbasis-v2"  # the set beside the normalized means, listed before v1 (ADR-0164)
     b_wing, envelope = wing_from_dict(example())
     m_wing, _ = wing_from_dict(example(**{"material.strengths": "mean"}))
     plain_wing, _ = wing_from_dict(example(**{"material.strengths": None}))

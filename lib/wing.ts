@@ -459,7 +459,7 @@ function stationWords(check: WingCheck, units: Record<string, string>): string {
 }
 
 /** The wing's verdict on the project card: holds or fails, the lowest margin at ultimate load and the part and station it is at
- * ("Holds. Lowest margin +0.059, upper skin at the root."). A wing whose ultimate margins all hold but a proof margin does not is
+ * ("Holds. Lowest margin +0.061, upper skin at the root."). A wing whose ultimate margins all hold but a proof margin does not is
  * said to fail on that proof margin. Cases still waiting for inputs are named, since they are not judged. */
 export function wingVerdict(report: WingReport): CardVerdict {
   const ran = report.cases.length;

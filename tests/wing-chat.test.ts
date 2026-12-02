@@ -67,8 +67,8 @@ test("a question is never a change: rules, strengths, tests and results go to th
 
 test("a question of the results is answered from the engine's report, the number as the page prints it, its basis in one line", () => {
   const which = wingAnswer(readWingAsk("which part fails first"), EXAMPLE);
-  assert.equal(which.heading, "Upper skin first: +0.059");
-  assert.match(which.lines[0], /^Lowest margin \+0\.059 on B-basis strengths: skin strength, upper skin, at the root, 0° ply/);
+  assert.equal(which.heading, "Upper skin first: +0.061");
+  assert.match(which.lines[0], /^Lowest margin \+0\.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply/);
   assert.equal(which.lines[1], "At ultimate load, on B-basis strengths, by the hand calculation of the 34 cases run.");
   assert.equal(wingAnswer(readWingAsk("does it pass?"), EXAMPLE).heading, "Yes: passes the 34 cases run");
   const web = wingAnswer(readWingAsk("what is the margin of safety of the web?"), EXAMPLE);
@@ -80,7 +80,7 @@ test("a question of the results is answered from the engine's report, the number
   const tip = wingAnswer(readWingAsk("what is the tip deflection"), EXAMPLE);
   const largest = EXAMPLE.cases.reduce((a, b) => (Math.abs(b.tip_deflection) > Math.abs(a.tip_deflection) ? b : a));
   assert.equal(tip.heading, `Tip deflection ${Number(largest.tip_deflection.toPrecision(4))} mm, case ${largest.number}`);
-  assert.equal(wingAnswer(readWingAsk("first bending frequency?"), EXAMPLE).heading, "First bending frequency 19.63 Hz");
+  assert.equal(wingAnswer(readWingAsk("first bending frequency?"), EXAMPLE).heading, "First bending frequency 19.43 Hz");
 });
 
 test("a question of a rule answers yes or no from the wing's own rules, or gives the wing's limit and where it is set", () => {
@@ -112,7 +112,7 @@ test("a question of why names the wing's own facts on what it asks, and says whe
   const said = wingAnswer(readWingAsk("why does the web buckle first?"), EXAMPLE);
   assert.equal(said.kind, "reference");
   assert.match(said.lines[0], /^Web buckling \+\d\.\d{3}: front spar/);
-  assert.match(said.lines[1], /^Skin strength governs this wing, not web buckling: \+0\.059\.$/);
+  assert.match(said.lines[1], /^Skin strength governs this wing, not web buckling: \+0\.061\.$/);
 });
 
 test("every heading is short, and none names a tool or a file", () => {

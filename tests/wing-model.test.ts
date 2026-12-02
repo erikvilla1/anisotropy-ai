@@ -85,29 +85,31 @@ test("the deformed shape is the case's own at true scale: the tip's shear centre
   const tip = views.half_span, sc = views.shear_center, zc = views.centroid[1];
   const [x, , z] = deformed(views, shape, sc, tip, zc);
   assert.ok(Math.abs(x - sc) < 1e-12);
-  assert.ok(Math.abs(z - zc - c.tip_deflection / 1000) < 1e-4 * c.tip_deflection / 1000, `the tip rises ${z - zc} m against ${c.tip_deflection} mm`);
+  // the drawing carries a deflection to four figures, so the tip is within half a unit of the fourth (212.0 mm against 211.96)
+  const fourth = 10 ** (Math.floor(Math.log10(Math.abs(c.tip_deflection))) - 3) / 2 / 1000;
+  assert.ok(Math.abs(z - zc - c.tip_deflection / 1000) <= fourth * (1 + 1e-9), `the tip rises ${z - zc} m against ${c.tip_deflection} mm`);
   // the leading edge rises above the trailing edge by the chord turned through the twist, nose up
   const le = deformed(views, shape, 0, tip, zc), te = deformed(views, shape, views.chord, tip, zc);
   const turned = Math.atan2(le[2] - te[2], te[0] - le[0]) * 180 / Math.PI;
   assert.ok(Math.abs(turned - c.tip_twist) < 1e-3 * c.tip_twist, `turned ${turned}° against ${c.tip_twist}°`);
   deformed(views, shape, 0.1, 0, 0.02).forEach((v, i) => assert.ok(Math.abs(v - [0.1, 0, 0.02][i]) < 1e-12)); // the root is held
-  assert.equal(shapeWords(report, SIX), "Case 6 at true scale: the tip rises 207.7 mm and twists 1.09° nose up.");
+  assert.equal(shapeWords(report, SIX), "Case 6 at true scale: the tip rises 212 mm and twists 1.11° nose up.");
 });
 
 test("a wall clicked states its own station's lowest ply margin and case, then its lowest along the span, as the engine sends them", () => {
   const root = partWords(report, views, { kind: "member", name: "upper skin", station: 0 }, SIX);
   assert.equal(root.title, "Upper skin");
   assert.deepEqual(root.lines, [
-    "At the root: lowest ply margin +0.059 at ultimate load, case 6, Positive high angle of attack, at 0 m.",
-    "Along the span its lowest is +0.059, at the root, in case 6, Positive high angle of attack, at 0 m.",
+    "At the root: lowest ply margin +0.061 at ultimate load, case 6, Positive high angle of attack, at 0 m.",
+    "Along the span its lowest is +0.061, at the root, in case 6, Positive high angle of attack, at 0 m.",
   ]);
   // the verdict and the wall agree: the report's governing margin is the upper skin's lowest
-  assert.equal(drawnMargin(report.governing!.margin_ultimate), "+0.059");
+  assert.equal(drawnMargin(report.governing!.margin_ultimate), "+0.061");
   const web = partWords(report, views, { kind: "member", name: "front web", station: 21 }, SIX);
   const member = views.members!.find((m) => m.name === "front web")!;
   assert.equal(web.title, "Front spar web");
   assert.equal(web.lines[0], `0.84 m from the root: lowest ply margin ${drawnMargin(member.margin[21])} at ultimate load, case ${member.case[21]}, ${report.cases.find((c) => c.number === member.case[21] && c.altitude === member.altitude[21])!.label}, at 0 m.`);
-  assert.match(web.lines[1], /^Along the span its lowest is \+0\.261, at the root, in case 6/);
+  assert.match(web.lines[1], /^Along the span its lowest is \+0\.238, at the root, in case 6/);
   const tip = partWords(report, views, { kind: "member", name: "rear web", station: 50 }, SIX);
   assert.equal(tip.lines[0], "At the tip: no case loads it.");
   // a margin near the tip is printed to the drawing's four digits, not padded to three decimals
@@ -133,7 +135,7 @@ test("a rib states how the hand calculation uses it and the buckling margins of 
 test("the verdict's spot sits where the report puts the lowest margin, on the upper skin's outer face at the root", () => {
   const spot = governingSpot(report, views)!;
   const check = report.cases[SIX].checks["skin plies"];
-  assert.equal(spot.words, "Lowest margin +0.059");
+  assert.equal(spot.words, "Lowest margin +0.061");
   assert.equal(spot.y, 0);
   assert.equal(spot.x, check.point![0]);
   assert.ok(spot.z > check.point![1], "on the outer face, above the skin's mid-surface");

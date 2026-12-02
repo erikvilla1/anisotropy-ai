@@ -285,7 +285,7 @@ export function partWords(report: WingReport, views: WingViews, part: WingPart, 
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** The deformed shape in words, from the report's own tip values: "Case 6 at true scale: the tip rises 207.7 mm and twists 1.09° nose up." */
+/** The deformed shape in words, from the report's own tip values: "Case 6 at true scale: the tip rises 212 mm and twists 1.11° nose up." */
 export function shapeWords(report: WingReport, caseIndex: number): string {
   const c = report.cases[caseIndex];
   if (!c) return "";

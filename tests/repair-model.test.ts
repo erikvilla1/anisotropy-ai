@@ -137,10 +137,10 @@ test("the adhesive clicked on the cut states its own point's shear and peel, and
   // the point at the ledge's outer end, its values as the solver sent them
   assert.equal(words.lines[0], `${shown(line.r[39])} mm from the middle, along the load: shear ${shown(line.shear[39])} MPa, peel ${shown(line.peel![39])} MPa at 100 N/mm, in the solved slice.`);
   assert.equal(line.shear[39], SLICE.bond.lines.find((l) => l.name === "Adhesive on the ledge of step 2")!.shear[39]);
-  assert.equal(words.lines[1], "The slice's largest shear is here: 11.5 MPa, a mean over 0.1 mm of bond, 37.29 mm from the middle.");
-  assert.match(words.lines[2], /^Its largest peel: 4\.922 MPa, /);
+  assert.equal(words.lines[1], "The slice's largest shear is here: 11.55 MPa, a mean over 0.1 mm of bond, 37.29 mm from the middle.");
+  assert.match(words.lines[2], /^Its largest peel: 4\.972 MPa, /);
   const under = FLUSH.report.regions.findIndex((g) => g.name === "Adhesive under the cover plies");
-  assert.equal(partWords(FLUSH.report, values, SLICE, { region: under, point: null }).lines[2], "The slice's largest peel is here: 4.112 MPa, a mean over 0.1 mm of bond, 62.45 mm from the middle.");
+  assert.equal(partWords(FLUSH.report, values, SLICE, { region: under, point: null }).lines[2], "The slice's largest peel is here: 4.164 MPa, a mean over 0.1 mm of bond, 62.45 mm from the middle.");
   const face = FLUSH.report.regions.findIndex((g) => g.name === "Adhesive on the cut face of step 2");
   assert.match(partWords(FLUSH.report, values, SLICE, { region: face, point: null }).lines[0], /^The solved slice leaves the adhesive on the cut faces open/);
 });
@@ -149,8 +149,8 @@ test("by hand the adhesive states the lap's shear and where its largest is, and 
   const values = bondValues(FLUSH.report, FLUSH.views, null)!;
   const region = FLUSH.report.regions.findIndex((g) => g.name === "Adhesive on the ledge of step 1");
   const words = partWords(FLUSH.report, values, null, { region, point: 0 });
-  assert.equal(words.lines[0], "37.5 mm from the middle, along the load: shear 12.58 MPa at 100 N/mm, by hand.");
-  assert.equal(words.lines[1], "The hand calculation's largest shear is here: 12.58 MPa, at the inner end of the ledge of step 1.");
+  assert.equal(words.lines[0], "37.5 mm from the middle, along the load: shear 12.65 MPa at 100 N/mm, by hand.");
+  assert.equal(words.lines[1], "The hand calculation's largest shear is here: 12.65 MPa, at the inner end of the ledge of step 1.");
   assert.equal(words.lines[2], "The hand calculation has no peel stress: solve the slice for it.");
   const face = FLUSH.report.regions.findIndex((g) => g.name === "Adhesive on the cut face of step 1");
   assert.equal(partWords(FLUSH.report, values, null, { region: face, point: null }).lines[0], "The hand calculation's lap runs along the ledges, so this adhesive has no stress by hand.");
@@ -163,10 +163,10 @@ test("a ply states what it is and, in the solved slice, the load at which it rea
   assert.equal(words.title, "Laminate ply 6 (−45°)");
   assert.deepEqual(words.lines, [
     "A −45° laminate ply, 0.183 mm thick, cut 50 mm across at the middle, out to the panel's edges.",
-    "In the solved slice it reaches a strength by maximum stress at 466.1 N/mm, in transverse tension, 37.46 mm from the middle; it is linear, so that is 4.661 times the 100 N/mm applied.",
+    "In the solved slice it reaches a strength by maximum stress at 460.3 N/mm, in transverse tension, 37.46 mm from the middle; it is linear, so that is 4.603 times the 100 N/mm applied.",
     "It is the first ply to reach a strength.",
   ]);
-  assert.equal(SLICE.first_ply!.load.toFixed(1), "466.1");
+  assert.equal(SLICE.first_ply!.load.toFixed(1), "460.3");
   const cover = FLUSH.report.regions.findIndex((g) => g.kind === "cover");
   assert.equal(partWords(FLUSH.report, bondValues(FLUSH.report, FLUSH.views, null), null, { region: cover, point: null }).lines[1],
     "The hand calculation takes the plies together as bars; solve the slice for this ply's stresses.");
@@ -176,11 +176,11 @@ test("the peaks are marked where the report puts them, on the cut along the load
   const frame = repairFrame(FLUSH.report, FLUSH.views, FLUSH.repair);
   const solved = peakSpots(FLUSH.report, bondValues(FLUSH.report, FLUSH.views, SLICE), SLICE, frame);
   const ledge = FLUSH.report.regions.find((g) => g.name === "Adhesive on the ledge of step 2")!;
-  assert.deepEqual(solved.map((s) => s.words), ["Peak shear 11.5 MPa", "Peak peel 4.112 MPa"]);
+  assert.deepEqual(solved.map((s) => s.words), ["Peak shear 11.55 MPa", "Peak peel 4.164 MPa"]);
   assert.deepEqual(solved[0].at, [SLICE.bond.peak_shear.r, 0, ((ledge.z0 + ledge.z1) / 2) * 16]);
   const hand = peakSpots(FLUSH.report, bondValues(FLUSH.report, FLUSH.views, null), null, frame);
   assert.equal(hand.length, 1);
-  assert.equal(hand[0].words, "Peak shear 12.58 MPa, by hand");
+  assert.equal(hand[0].words, "Peak shear 12.65 MPa, by hand");
   assert.equal(hand[0].at[0], 37.5); // the inner end of the ledge of step 1, as the report says
   assert.deepEqual(peakSpots(FLUSH.report, null, null, frame), []);
 });

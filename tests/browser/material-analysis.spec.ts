@@ -92,7 +92,7 @@ test("IM7 / 8552 offers the NASA 2023 dataset beside the NCAMP record without ch
   await expect(page.getByText("26 materials", { exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "Search materials" }).fill("IM7 / 8552");
   await expect(page.getByRole("heading", { name: "IM7 / 8552", exact: true })).toBeVisible();
-  await expect(page.locator('[data-property="E1t"]')).toContainText("23.51 Msi");
+  await expect(page.locator('[data-property="E1t"]')).toContainText("22.99 Msi"); // the normalized means, listed first (ADR-0164)
   // The report prints in US units with the density in g/cm³: the header tags the US column, the density row says where it was printed.
   await expect(page.getByRole("columnheader", { name: "English / imperial as printed" })).toBeVisible();
   await expect(page.locator('[data-property="density-LT"]')).toContainText("printed in metric units");

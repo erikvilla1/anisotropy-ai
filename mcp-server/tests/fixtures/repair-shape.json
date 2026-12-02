@@ -3915,11 +3915,11 @@
      "repair_diameter": 125.0,
      "load": 100.0,
      "peak_shear": {
-      "value": 12.576568142135438,
+      "value": 12.652896023337751,
       "name": "Ledge of step 1",
       "end": "end"
      },
-     "elastic_limit_load": 238.53884192374085
+     "elastic_limit_load": 237.09986982162994
     },
     "after": {
      "kind": "flush",
@@ -3932,11 +3932,11 @@
      "repair_diameter": 174.99999999999997,
      "load": 100.0,
      "peak_shear": {
-      "value": 12.576568142148416,
+      "value": 12.652896023348243,
       "name": "Ledge of step 1",
       "end": "end"
      },
-     "elastic_limit_load": 238.53884192349466
+     "elastic_limit_load": 237.09986982143334
     },
     "units": {
      "length": "mm",
