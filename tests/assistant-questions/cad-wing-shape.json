@@ -434,6 +434,26 @@
           "Ribs off: the 5 ribs are taken away; their layup, [45/-45]s, goes with them",
           "\"state\":\"incomplete\"",
           "no rib layup"
+        ],
+        "also": [
+          {
+            "tool": "preview_wing_shape_change",
+            "args": {
+              "wing": "example",
+              "changes": [
+                {
+                  "action": "set",
+                  "size": "rib_spacing",
+                  "value": 0.4,
+                  "unit": "m"
+                }
+              ]
+            },
+            "says": [
+              "Rib spacing (m): 0.5 → 0.4",
+              "\"state\":\"pass\""
+            ]
+          }
         ]
       }
     },

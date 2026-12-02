@@ -149,8 +149,9 @@ export type Question = {
      * top, ADR-0151), or a setup handed over as the workspace keeps it ("shape": the coupon the shape tools' stand-in holds, ADR-0148;
      * "plate": the plate held at its bottom edge and pulled at its top that the suggestion's stand-in holds, ADR-0152). */
     context?: "setup" | "solved" | "wing" | "repair" | "repair-external" | "shape" | "plate";
-    /** Another tool that answers the question rightly, with its arguments, and the words its answer holds: the real-model check counts a
-     * call of it as asked too ("add two steps" is a repair's shape change and the repair's own change of steps, ADR-0136 and ADR-0151). */
+    /** Another call that answers the question rightly, another tool or the same with other arguments, and the words its answer holds: the
+     * real-model check counts it as asked too ("add two steps" is a repair's shape change and the repair's own change of steps, ADR-0136
+     * and ADR-0151; "take the ribs out and put them back every 0.4 m" is the rib spacing set, ADR-0121 amendment 10). */
     also?: { tool: string; args: Record<string, unknown>; says?: string[]; refused?: boolean }[];
     /** For a `setup` argument the engineer stated in words: the rows of its form the question turns on, compared as numbers where they
      * are; the client may state the others as it was told (who filled it in, the date). The plate's lists are compared whole. */
