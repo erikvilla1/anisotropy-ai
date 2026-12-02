@@ -854,6 +854,26 @@ export async function shapeWing(apiBaseUrl: string, request: { wing: WingDescrip
   return payload as unknown as WingShape;
 }
 
+/** A wing's shape as CAD reads it (ADR-0150, ADR-0156), with what the engine says of it; unchecked: `readWingShapeMap` reads it. */
+export async function readWingShape(apiBaseUrl: string, wing: WingDescription, signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBaseUrl)}/v1/wings/shape-map`, { method: "POST", headers, body: JSON.stringify({ wing }), signal }, "reading the wing's shape");
+}
+
+/** Typed shape changes previewed on a wing, nothing kept; unchecked: `readWingShapePreview` reads it. */
+export async function previewWingShapeChanges(apiBaseUrl: string, wing: WingDescription, changes: unknown[], signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBaseUrl)}/v1/wings/shape-changes`, { method: "POST", headers, body: JSON.stringify({ wing, changes }), signal }, "previewing the wing's shape");
+}
+
+/** A repair's shape as CAD reads it (ADR-0151, ADR-0157), with what the engine says of it; unchecked: `readRepairShapeMap` reads it. */
+export async function readRepairShape(apiBaseUrl: string, repair: RepairDescription, signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBaseUrl)}/v1/repairs/shape-map`, { method: "POST", headers, body: JSON.stringify({ repair }), signal }, "reading the repair's shape");
+}
+
+/** Typed shape changes previewed on a repair, nothing kept; unchecked: `readRepairShapePreview` reads it. */
+export async function previewRepairShapeChanges(apiBaseUrl: string, repair: RepairDescription, changes: unknown[], signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBaseUrl)}/v1/repairs/shape-changes`, { method: "POST", headers, body: JSON.stringify({ repair, changes }), signal }, "previewing the repair's shape");
+}
+
 /** The repair page's hand calculation (ADR-0135): the description as it stands, or a repair file's text; the engine reads it and answers
  * with what it works out to, what the page draws and what a solve of the slice still needs. A refusal names the value that is wrong. */
 export async function analyzeRepair(apiBaseUrl: string, request: { repair: RepairDescription } | { toml: string }, signal?: AbortSignal): Promise<RepairAnswer> {

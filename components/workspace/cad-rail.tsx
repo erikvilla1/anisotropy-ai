@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Check, Plus, X } from "lucide-react";
 import { classChanges, classWords, markedRows, shownSize, type ShapeFeature, type ShapeSize } from "@/lib/cad-shape";
+import { REPAIR_CAD_HREF, WING_CAD_HREF } from "@/lib/workspaces";
 import { useProject } from "@/components/studio/project-context";
 import { HistoryTab } from "./history-tab";
 import { useCad } from "./cad-context";
@@ -12,7 +14,8 @@ const NUMBER = /^\s*(?:\d+(?:\.\d+)?|\.\d+)\s*$/;
 const shortLabel = (size: ShapeSize) => size.label.replace(/\s*\(.*\)$/, "");
 const unitWord = (size: ShapeSize) => (size.unit === "deg" ? "°" : size.unit);
 
-/** The templates a part starts from on the CAD page (ADR-0149): a coupon, and a flat plate where plates are offered (ADR-0089 amendment 7). */
+/** The templates a part starts from on the CAD page (ADR-0149): a coupon, a flat plate where plates are offered (ADR-0089 amendment 7), and
+ * a wing, which is a project of its own (ADR-0122) shaped on its own CAD page (ADR-0156). */
 export function TemplatePick({ big = false }: { big?: boolean }) {
   const { plates } = useProject();
   const { startTemplate } = useCad();
@@ -27,6 +30,12 @@ export function TemplatePick({ big = false }: { big?: boolean }) {
           <strong>{c.title}</strong><span>{c.detail}</span>
         </button>
       ))}
+      <Link className="cad-template" href={WING_CAD_HREF} data-template="wing" data-testid="cad-template-wing">
+        <strong>Wing</strong><span>A straight composite wing: half span, chord, airfoil, two spars and ribs you can place one by one.</span>
+      </Link>
+      <Link className="cad-template" href={REPAIR_CAD_HREF} data-template="repair" data-testid="cad-template-repair">
+        <strong>Patch repair</strong><span>A stepped patch repair in a laminate panel: flush in a stepped cut or bonded on top, its hole, steps, overlap and bondline.</span>
+      </Link>
     </div>
   );
 }
@@ -52,6 +61,7 @@ export function CadRail() {
       <StepPanel id="template" title="Template" step={1} state="pass" word={shape?.template === "plate" ? "flat plate" : "coupon"}>
         <p className="studio-hint" data-testid="cad-template-now">{shape?.template === "plate" ? "A flat plate" : "A coupon"}{shape?.test ? `, ${shape.test}` : ""}.</p>
         {(shape?.notes ?? []).map((n) => <p key={n} className="studio-hint">{n}</p>)}
+        <p className="studio-hint"><Link href={WING_CAD_HREF} data-testid="cad-open-wing">Shape a wing instead</Link> · <Link href={REPAIR_CAD_HREF} data-testid="cad-open-repair">a patch repair</Link></p>
       </StepPanel>
       <StepPanel id="sizes" title="Sizes" step={2} state={!shape ? "none" : shape.judged?.state === "fail" ? "fail" : shape.judged?.state === "warn" ? "warn" : "pass"}
         word="set">

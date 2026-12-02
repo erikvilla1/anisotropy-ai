@@ -32,6 +32,10 @@ import { routeWingAsk, wingAnswer, WING_ROUTES, type WingAsk } from "../../lib/w
 import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type RepairHeld } from "../../lib/repair-chat";
 import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-chat";
 import { readShapeMap, type ShapeMap } from "../../lib/cad-shape";
+import { readWingShapeMap, type WingShapeMap } from "../../lib/cad-wing";
+import { routeWingCadAsk, wingCadAnswer, WING_CAD_ROUTES, type WingCadAsk } from "../../lib/cad-wing-chat";
+import { readRepairShapeMap, type RepairShapeMap } from "../../lib/cad-repair";
+import { repairCadAnswer, REPAIR_CAD_ROUTES, routeRepairCadAsk, type RepairCadAsk } from "../../lib/cad-repair-chat";
 import type { WingDescription, WingReport } from "../../lib/wing";
 import { planFaults, planHeading, planSeen, type PlanSeen, type PlanWant } from "./plan-faults";
 import { asksSuggestion, NO_RESULT_YET, readSuggestion, suggestionLines, suggestionOnApply, type Suggestion } from "../../lib/result-suggestion";
@@ -45,15 +49,18 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs"] as const;
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-wing", "cad-repair", "cad-repair-external"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
  * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its
  * bond cannot hold the load, on two meshes, ADR-0141; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
  * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
- * "cad-plate" a flat plate and "cad-tabs" a coupon with bonded tabs; `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149). */
-export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES] as const;
+ * "cad-plate" a flat plate and "cad-tabs" a coupon with bonded tabs; `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149), then the wing's CAD
+ * assistant (page "cad-wing", the example wing; `routeWingCadAsk` in `lib/cad-wing-chat.ts`, ADR-0156), then the repair's CAD assistant (pages
+ * "cad-repair", the flush example, and "cad-repair-external", the example bonded on top; `routeRepairCadAsk` in `lib/cad-repair-chat.ts`,
+ * ADR-0157). */
+export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
@@ -208,6 +215,17 @@ const cadShape = (name: string): ShapeMap => readShapeMap(JSON.parse(readFileSyn
 const CAD_HELD: Record<string, { shape: ShapeMap | null; plates: boolean }> = {
   "cad-new": { shape: null, plates: false }, cad: { shape: cadShape("coupon-blank"), plates: false }, "cad-sized": { shape: cadShape("coupon"), plates: false },
   "cad-plate": { shape: cadShape("plate"), plates: true }, "cad-tabs": { shape: cadShape("coupon-tabs"), plates: false },
+};
+/** The wing on the CAD page (ADR-0156): the example wing's shape as the API reads it (the MCP server's fixture, which
+ * `api/tests/test_wing_shape_api.py` holds to the API). */
+const WING_CAD_HELD: Record<string, WingShapeMap> = {
+  "cad-wing": readWingShapeMap(JSON.parse(readFileSync("mcp-server/tests/fixtures/wing-shape.json", "utf8")).read),
+};
+/** The patch repair on the CAD page (ADR-0157): the two examples' shapes as the API reads them (the MCP server's fixture, which
+ * `api/tests/test_repair_shape_tools.py` holds to the API). */
+const REPAIR_SHAPES = JSON.parse(readFileSync("mcp-server/tests/fixtures/repair-shape.json", "utf8")).read;
+const REPAIR_CAD_HELD: Record<string, RepairShapeMap> = {
+  "cad-repair": readRepairShapeMap(REPAIR_SHAPES.example), "cad-repair-external": readRepairShapeMap(REPAIR_SHAPES["example-external"]),
 };
 const RESULTS = { fields: studio("fields.json") as Fields, facts: !!studio("explanation.json").facts, explanation: studio("explanation.json") };
 const IMPORTED = { fields: imported("fields.json") as Fields, facts: !!imported("explanation.json").facts, explanation: imported("explanation.json") };
@@ -421,9 +439,9 @@ export function startAnswer(routed: StartRoute): Said {
 
 /** A talk: the earlier messages, then the question, each routed and answered on the same scene; the chat's own memory of the last
  * question and the element last spoken of is kept as the component keeps it (`thread` and `about` in coupon-chat.tsx). */
-export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk } {
+export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk } {
   const s = scene(question, modelReads);
-  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk } | null = null;
+  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
   for (const text of [...(question.after ?? []), question.ask]) {
@@ -440,6 +458,22 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       if (routed.route === "cad-change") shown = true; // the page shows it over the part and waits for Apply
       if (routed.route === "cad-apply" || routed.route === "cad-ignore") shown = false;
       last = { route: routed.route, said: cadAnswer(routed, held.shape), routed };
+      continue;
+    }
+    if (question.page in WING_CAD_HELD) { // the wing's CAD assistant reads by its own patterns, with no model yet (ADR-0156)
+      const shape = WING_CAD_HELD[question.page];
+      const routed = routeWingCadAsk(text, shape, { pending: shown });
+      if (routed.route === "wing-cad-change") shown = true; // the page shows it over the wing and waits for Apply
+      if (routed.route === "wing-cad-apply" || routed.route === "wing-cad-ignore") shown = false;
+      last = { route: routed.route, said: wingCadAnswer(routed, shape), routed };
+      continue;
+    }
+    if (question.page in REPAIR_CAD_HELD) { // the repair's CAD assistant reads by its own patterns, with no model yet (ADR-0157)
+      const shape = REPAIR_CAD_HELD[question.page];
+      const routed = routeRepairCadAsk(text, shape, { pending: shown });
+      if (routed.route === "repair-cad-change") shown = true; // the page shows it over the repair and waits for Apply
+      if (routed.route === "repair-cad-apply" || routed.route === "repair-cad-ignore") shown = false;
+      last = { route: routed.route, said: repairCadAnswer(routed, shape), routed };
       continue;
     }
     if (question.page === "wing" || question.page === "wing-caps") { // the wing's chat reads by its own patterns (ADR-0128); with a model, and the wing kept as on the hosted site, a planned request is the API's (ADR-0144, step 5)

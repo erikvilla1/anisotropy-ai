@@ -8,7 +8,7 @@ import { applicable, judgedWords, type ShapePreview } from "@/lib/cad-shape";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { PLATE_TEST } from "@/lib/studio-form";
 import { saysMore } from "@/lib/work-intent";
-import { workspace } from "@/lib/workspaces";
+import { REPAIR_CAD_HREF, WING_CAD_HREF, workspace } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useCad } from "./cad-context";
@@ -102,6 +102,10 @@ export function CadChat() {
           router.push(workspace("fea").href);
           return;
         }
+        // a wing is shaped on its own CAD page (ADR-0156), on the wing project the section opens for it
+        if (ask.target === "wing") { goTo("wing", {}, () => router.push(WING_CAD_HREF)); return; }
+        // a patch repair too (ADR-0157): the repair this browser keeps, the one the repair's FEA page holds
+        if (ask.target === "repair") { router.push(REPAIR_CAD_HREF); return; }
         goTo(ask.target, { prompt: text }, router.push);
         return;
       case "cad-change": {
