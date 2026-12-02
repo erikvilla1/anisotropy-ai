@@ -15,8 +15,11 @@ gives the token no cookie, the check says so as a warning, with the names of the
 through /api/, which the rule leaves alone (amendment 6).
 
 The values are the public IM7/8552 coupon's form rows, as the studio sends them (tests/fixtures/studio/values.json; never a team
-coupon, ADR-0042). The job is started with the actor `test` and no PDF; it keeps its coupon under the service token's owner (none) and
-replaces it each time. Exit 0 when every step passed; 1 with the step that failed and what the site answered.
+coupon, ADR-0042), sent with no material code, so the machine names the material as it does for a blank row (ADR-0038 amendment 1). A
+code means one thing on a machine: a fixed code is refused once the library's default dataset for the material changes (2026-12-02,
+ADR-0164: "IM7 already names another material on this machine"). The job is started with the actor `test` and no PDF; it keeps its
+coupon under the service token's owner (none) and replaces it each time. Exit 0 when every step passed; 1 with the step that failed and
+what the site answered.
 """
 
 from __future__ import annotations
@@ -211,6 +214,7 @@ def main() -> int:
 
     # 3. one public coupon job, through the queue to a solver, to its result
     values = json.loads(args.values.read_text(encoding="utf-8"))
+    values.pop("material_code", None)  # the machine names the material, so a new default dataset takes a code of its own (see above)
     deadline = time.monotonic() + args.timeout  # for the job from the first time it is asked for: a wait for an earlier job is part of it
     while True:
         t0 = time.monotonic()
