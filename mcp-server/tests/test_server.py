@@ -13,7 +13,7 @@ from mcp import Client
 from anisotropy_mcp import results
 from anisotropy_mcp.api import Api
 from anisotropy_mcp.server import INSTRUCTIONS, RESULTS_KEPT, ShapeChange, WingShapeChange, build, example_values, form_definition, form_rows
-from anisotropy_mcp.server import RepairShapeChange, page_number, repair_working
+from anisotropy_mcp.server import RepairShapeChange, page_number, repair_working, wing_working
 from conftest import SECTIONS, Refused, fixture
 
 VALUES = {"filled_by": "A. Engineer", "date": "2026-11-17", "test": "unnotched tension", "size_from": "an example", "length": 250, "width": 25, "tab_length": 56,
@@ -364,6 +364,14 @@ def test_a_wings_ply_check_names_the_stress_nearest_its_strength_which_need_not_
     assert spar["stress_nearest_its_strength"] == {"value": abs(spar["ply_stress"][2]), "unit": "MPa", "what": "in-plane shear", "symbol": "τ12"}
     assert skin["stress_nearest_its_strength"] == {"value": abs(skin["ply_stress"][0]), "unit": "MPa", "what": "compression along the fibres", "symbol": "σ1"}
     assert "stress_nearest_its_strength" not in lowest["skin buckling"], "a buckling check has no ply stress"
+    assert spar["working"] == ["The ply's stresses at limit load: σ1 −78.4318, σ2 15.5774, τ12 −41.8244 MPa.",
+                               "Strength ratio by maximum stress: R = F6 / |τ12| = 79.0829 / 41.8244 = 1.891.",
+                               "Margin at ultimate load: MS = R / 1.5 − 1 = +0.261; at proof load R / 1.25 − 1 = +0.513."], "the page's words (wingWorking)"
+    assert lowest["web buckling"]["working"] == ["Buckling ratio at limit load: R = 3.93259.",
+                                                 "Margin at ultimate load: MS = R / 1.5 − 1 = +1.622; at proof load R / 1.25 − 1 = +2.146."]
+    check = WING["report"]["cases"][5]["checks"]["skin plies"]
+    assert wing_working(check, True, WING["report"], {"ultimate_factor": 1.4, "criterion": "max_stress"}) == [], "a margin that does not close is not worked"
+    assert wing_working(check, True, WING["report"], {"ultimate_factor": 1.5, "criterion": "tsai_hill"})[1] == "Strength ratio by Tsai-Hill: R = 1.588."
     assert "stress_nearest_its_strength" in INSTRUCTIONS and "working lines as written" in INSTRUCTIONS
 
 

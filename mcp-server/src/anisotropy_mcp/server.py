@@ -54,7 +54,7 @@ Rules:
 11. A question that leaves out the ply or the quantity means every ply and the stresses along the fibres, across them and in shear; ask back only for what has no such default, once, with the choices named. For an element that is not in the model, say the range in one line and give the values at the element where first ply failure is read, saying so. For the working of a criterion the result does not have, say in one line which it has and show the working of the one that fails first.
 
 A wing: the wing tools read a wing file on this machine by its full path, or `example` for Anisotropy's example wing, and the API works it by hand in under a second.
-12. A number about the wing comes from wing_results (margins, mass, deflection, frequencies), wing_rules (the design rules and their limits) or wing_strengths (the strengths the margins use, each with its basis and the report's page). A margin is given as the wing page prints it, with its sign and three decimals (+0.059); write it so. Name the strengths' basis beside a margin: B-basis, B-estimate or test mean. The highest stress in a part is its ply check's stress_nearest_its_strength: lead with it, its words and the part's place and ply, then the strength it is held to and the margin; the ply's other two stresses may follow in one line. Never lead with another of the three because it is larger, and never give a von Mises or principal stress.
+12. A number about the wing comes from wing_results (margins, mass, deflection, frequencies), wing_rules (the design rules and their limits) or wing_strengths (the strengths the margins use, each with its basis and the report's page). A margin is given as the wing page prints it, with its sign and three decimals (+0.059); write it so. Name the strengths' basis beside a margin: B-basis, B-estimate or test mean. The highest stress in a part is its ply check's stress_nearest_its_strength: lead with it in its words and call it the stress nearest its strength, the one the part is judged by, never just the largest stress, since another of the ply's three may be larger; then its place and ply, the strength it is held to and the margin; the other two may follow in one line. Never give a von Mises or principal stress. Asked for the working of a margin or how it was found, give that check's working lines as written, in order; never write a relation in words alone or work its arithmetic yourself.
 13. Answer a wing question the way the wing page does: the answer first, in one sentence (the part, yes or no, or the value, with its basis), then at most three short lines of what it rests on. No table and nothing the engineer did not ask about unless they ask for more. Say parts and checks in words; never name a tool's fields.
 14. For why, how, a design rule's purpose, a test method or an allowable, use search_wing_references and answer from its sections, naming the section. A value is never taken from a section: a rule's limit comes from wing_rules, a strength from wing_strengths.
 15. A change of plies is previewed with preview_wing_change: plies of one angle added to or taken from one part over a stretch of the half span, in pairs (a symmetric laminate). Pass only what the engineer stated; when the count, the angle or the part is missing, ask. Report the engine's sentence, the lowest margin before and after, the mass and the rules the change leaves unmet. Nothing is applied: the engineer applies it on the wing page or in the file.
@@ -566,6 +566,45 @@ MODE_STRESS = {"longitudinal tension": (0, "σ1", "tension along the fibres"), "
                "in-plane shear": (2, "τ12", "in-plane shear")}  # the stress of ply_stress each mode reads, in the wing page's words (lib/wing-chat.ts)
 
 
+MODE_PLAIN = {"longitudinal tension": "F1t / σ1", "longitudinal compression": "F1c / (−σ1)", "transverse tension": "F2t / σ2",
+              "transverse compression": "F2c / (−σ2)", "in-plane shear": "F6 / |τ12|"}  # R by maximum stress, as the page writes it
+CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
+
+
+def margin_text(value: float) -> str:
+    """A margin as the wing page prints it: its sign and three decimals (`marginText`, lib/wing.ts)."""
+    return f"{'+' if value >= 0 else MINUS}{abs(value):.3f}"
+
+
+def wing_working(check: dict, plies: bool, report: dict, envelope: dict) -> list[str]:
+    """The working of one check's lowest margin, each relation with the report's numbers put in, in the page's words (`wingWorking`,
+    lib/model-working.ts; ADR-0160): the ply's stresses at limit load, R by maximum stress (or the engine's R, or the buckling ratio),
+    and the margins. Written only when each relation closes, so no number here is ours. Empty when the margin does not close."""
+    ratio, ms, ultimate = check.get("strength_ratio"), check.get("margin_ultimate"), envelope.get("ultimate_factor")
+    if ratio is None or ms is None or not ultimate or not closes(ratio / ultimate - 1, ms):
+        return []
+    stress, lines = unit_text((report.get("units") or {}).get("stress", "")), []
+    if plies:
+        values = check.get("ply_stress")
+        if not values:
+            return []
+        lines.append(f"The ply's stresses at limit load: σ1 {put_in(values[0])}, σ2 {put_in(values[1])}, τ12 {put_in(values[2])} {stress}.")
+        mode = check.get("mode") or ""
+        strength = next((s for s in (report.get("material") or {}).get("strengths") or [] if s.get("role") == MODE_STRENGTH.get(mode)), None)
+        read = MODE_STRESS.get(mode)
+        if envelope.get("criterion") == "max_stress" and read and strength and closes(strength["value"] / abs(values[read[0]]), ratio):
+            lines.append(f"Strength ratio by maximum stress: R = {MODE_PLAIN[mode]} = {put_in(strength['value'])} / {put_in(abs(values[read[0]]))} = {worked(ratio)}.")
+        else:
+            criterion = CRITERION_WORDS.get(envelope.get("criterion") or "", envelope.get("criterion"))
+            lines.append(f"Strength ratio{f' by {criterion}' if criterion else ''}: R = {worked(ratio)}.")
+    else:
+        lines.append(f"Buckling ratio at limit load: R = {put_in(ratio)}.")
+    proof, at_proof = envelope.get("proof_factor"), check.get("margin_proof")
+    proof_line = f"; at proof load R / {put_in(proof)} − 1 = {margin_text(at_proof)}" if proof and at_proof is not None and closes(ratio / proof - 1, at_proof) else ""
+    lines.append(f"Margin at ultimate load: MS = R / {put_in(ultimate)} − 1 = {margin_text(ms)}{proof_line}.")
+    return lines
+
+
 def results_of(report: dict, wing: dict | None = None) -> dict:
     """The wing's hand calculation as a client's model reads it: the verdict, what governs and where, each check's lowest margin with its
     case and strength ratio, the largest tip deflection and twist, the design summary, the aeroelastic speeds and the cases waiting, and
@@ -581,7 +620,9 @@ def results_of(report: dict, wing: dict | None = None) -> dict:
                                 **{key: check.get(key) for key in ("member", "station", "ply_angle", "mode", "ply_stress", "strength_ratio")},
                                 "margin_proof": check.get("margin_proof")}
     strengths = {s.get("role"): s for s in (report.get("material") or {}).get("strengths") or []}
-    for found in lowest.values():  # margins as the wing page prints them, once the lowest are found on the engine's own numbers
+    envelope = (wing or {}).get("envelope") or {}
+    for name, found in lowest.items():  # the working on the engine's own numbers, then margins as the wing page prints them
+        work = wing_working(found, name in ("skin plies", "spar plies"), report, envelope)
         found["margin_ultimate"], found["margin_proof"] = margin(found["margin_ultimate"]), margin(found["margin_proof"])
         held_to = strengths.get(MODE_STRENGTH.get(found.get("mode") or ""))  # the strength a ply check's mode is held to, as the report states it
         if found.get("ply_stress") and held_to:
@@ -591,6 +632,7 @@ def results_of(report: dict, wing: dict | None = None) -> dict:
             index, symbol, words = read
             found["stress_nearest_its_strength"] = {"value": abs(found["ply_stress"][index]), "unit": (report.get("units") or {}).get("stress"),
                                                     "what": words, "symbol": symbol}
+        found["working"] = work
     governing = report.get("governing")
     governing = governing and {**governing, "margin_ultimate": margin(governing.get("margin_ultimate"))}
 
@@ -600,7 +642,6 @@ def results_of(report: dict, wing: dict | None = None) -> dict:
 
     design = {key: value for key, value in (report.get("design") or {}).items() if key != "stretches"}
     material = report.get("material") or {}
-    envelope = (wing or {}).get("envelope") or {}
     factors = {key: envelope.get(key) for key in ("ultimate_factor", "proof_factor", "criterion")} if envelope else None
     return {"wing": report.get("wing"), "units": report.get("units"), "passes": report.get("passes"), "cases_run": len(cases),
             "strengths": material.get("strength_basis"), "governing": governing, "lowest_by_check": lowest,
@@ -609,10 +650,10 @@ def results_of(report: dict, wing: dict | None = None) -> dict:
             "note": "The hand calculation: the box between the spars as a thin-walled beam. Margins are at ultimate load; a margin is the strength "
                     "ratio over the factor (`factors`), less one: MS = R / ultimate_factor - 1, and at proof load R / proof_factor - 1. A ply check's "
                     "`ply_stress` is its governing ply's [stress along the fibres, across them, in-plane shear] at limit load in the stress unit, "
-                    "negative in compression. `stress_nearest_its_strength` is the one of them its mode reads, by size and in words: it is the part's "
-                    "highest stress, the one the part is judged by, though another of the three may be larger. By maximum stress R is that mode's "
-                    "`strength` (its role, value, basis and report page; every strength in wing_strengths) over the size of that stress. A buckling check's R is its buckling load over its load at limit "
-                    "load. Mass is one side of the wing, the box alone (no ribs). The finite element check is started from the wing page."}
+                    "negative in compression. `stress_nearest_its_strength` is the one of them its mode reads, by size and in words: the stress "
+                    "nearest its strength, the one the part is judged by, though another of the three may be larger. By maximum stress R is that "
+                    "mode's `strength` (its role, value, basis and report page; every strength in wing_strengths) over the size of that stress. A "
+                    "buckling check's R is its buckling load over its load at limit load. `working` writes each relation with the numbers put in. Mass is one side of the wing, the box alone (no ribs). The finite element check is started from the wing page."}
 
 
 def build(api: Api, form_path: Path = FORM) -> MCPServer:
