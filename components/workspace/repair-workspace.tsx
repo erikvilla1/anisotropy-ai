@@ -2,6 +2,7 @@
 
 import { feaKind, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
+import { ModelMarksProvider } from "./model-mark";
 import { RepairAssistant } from "./repair-assistant";
 import { RepairProvider, useRepair } from "./repair-context";
 import { RepairRail } from "./repair-rail";
@@ -13,7 +14,10 @@ import { RepairStage } from "./repair-stage";
 export function RepairWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <RepairProvider apiBaseUrl={apiBaseUrl}>
-      <RepairColumns />
+      {/* one selection shared by the chat and the 3D model (results plan, slice 5; ADR-0159) */}
+      <ModelMarksProvider>
+        <RepairColumns />
+      </ModelMarksProvider>
     </RepairProvider>
   );
 }

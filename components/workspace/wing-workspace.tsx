@@ -2,6 +2,7 @@
 
 import { feaKind, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
+import { ModelMarksProvider } from "./model-mark";
 import { WingAssistant } from "./wing-assistant";
 import { useWing, WingProvider } from "./wing-context";
 import { WingRail } from "./wing-rail";
@@ -13,7 +14,10 @@ import { WingStage } from "./wing-stage";
 export function WingWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <WingProvider apiBaseUrl={apiBaseUrl}>
-      <WingColumns />
+      {/* one selection shared by the chat and the 3D model (results plan, slice 5; ADR-0159) */}
+      <ModelMarksProvider>
+        <WingColumns />
+      </ModelMarksProvider>
     </WingProvider>
   );
 }

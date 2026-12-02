@@ -28,7 +28,7 @@ import { routeStart, START_ROUTES, TARGET_TITLES, type StartRoute } from "../../
 import { privateAnswerOnStart } from "../../lib/chat-private";
 import { ASKED_KINDS } from "../../lib/workspaces";
 import { hasWork, newProject } from "../../lib/project-store";
-import { routeWingAsk, wingAnswer, WING_ROUTES, type WingAsk } from "../../lib/wing-chat";
+import { routeWingAsk, wingAnswer, workingAgain, WING_ROUTES, type WingAsk, type WingSaid } from "../../lib/wing-chat";
 import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type RepairHeld } from "../../lib/repair-chat";
 import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-chat";
 import { readShapeMap, type ShapeMap } from "../../lib/cad-shape";
@@ -460,6 +460,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
   let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
+  let worked: WingSaid | null = null; // the wing's last answer with a working, which "show me the working" shows again (wing-chat.tsx, ADR-0160)
   for (const text of [...(question.after ?? []), question.ask]) {
     if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns (ADR-0136); with a model, a planned request is the API's (ADR-0144, step 5)
       const held = REPAIR_HELD[question.page];
@@ -495,7 +496,9 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
     if (question.page === "wing" || question.page === "wing-caps") { // the wing's chat reads by its own patterns (ADR-0128); with a model, and the wing kept as on the hosted site, a planned request is the API's (ADR-0144, step 5)
       const routed = routeWingAsk(text, modelReads);
       const shown = WING_ANSWERS[question.page];
-      last = { route: routed.route, said: wingAnswer(routed, shown.report, shown.wing), routed };
+      const answer: WingSaid = workingAgain(routed, worked) ?? wingAnswer(routed, shown.report, shown.wing);
+      if (answer.working) worked = answer;
+      last = { route: routed.route, said: answer, routed };
       continue;
     }
     if (question.page === "workspace") { // the start box of the workspace (ADR-0124), which drafts a part with a model reading (ADR-0163)

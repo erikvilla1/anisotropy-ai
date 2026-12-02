@@ -8,14 +8,18 @@ import { ArrowUp, MessagesSquare } from "lucide-react";
 import { approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, sweepRepair,
   type AssistantInfo, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import {
-  previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk,
-  type RepairAsk, type RepairChangePreview, type RepairSaid, type RepairSweepAnswer,
+  previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
+  type RepairAsk, type RepairChangePreview, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer,
 } from "@/lib/repair-chat";
+import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, repairRuns, type KindFlow } from "@/lib/plan-kinds";
-import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, sameRepair, sliceWords,
+import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, sameRepair, sliceWords,
   type RepairDescription } from "@/lib/repair";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import { REPAIR_HREF } from "@/lib/workspaces";
+import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
+import { AnswerWorking } from "./answer-working";
+import { useModelMarks } from "./model-mark";
 import { heldOf, pliesUnderWay, useRepair } from "./repair-context";
 import { RepairPlanCard } from "./repair-plan";
 import { Outcome, Sweep, type Worked } from "./repair-sweep";
@@ -68,6 +72,18 @@ export function RepairChat() {
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const live = useRef({ entries, repair });
   live.current = { entries, repair };
+  // one selection with the 3D repair (results plan, slice 5; ADR-0159): an answer that points at the bond marks it there, and a part
+  // asked about from the model is answered here and becomes the subject of the questions after it
+  const marks = useModelMarks<RepairMark, RepairSubject>();
+  const subject = marks.subject;
+  useEffect(() => {
+    const asked = marks.asked;
+    if (!asked) return;
+    next.current += 2;
+    const id = next.current;
+    setEntries((list) => [...list, { id: id - 1, role: "user", text: `Tell me about ${inSentence(asked.subject.title)}` },
+      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject) }]);
+  }, [marks.asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each part asked about
   // a message just sent is brought to the top of the column, so its answer is read from its first line as it arrives
   const newest = useRef<HTMLDivElement>(null);
   const asked = entries.filter((e) => e.role === "user").length;
@@ -120,10 +136,16 @@ export function RepairChat() {
     if (prompt) send(prompt);
   }, [modelKnown]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function send(value = input) {
-    const message = value.trim();
+  function send(typed?: string) {
+    const message = (typed ?? input).trim();
     if (!message) return;
-    setInput("");
+    if (typed === undefined) setInput("");
+    if (subject && (pointsAtPick(message) || readRepairAsk(message, kindOf(repair), last.current).route === "repair-unread")) { // "the shear here": the part picked
+      next.current += 2;
+      const id = next.current;
+      setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said: subjectAnswer(subject) }]);
+      return;
+    }
     const planner = !!apiBaseUrl && !!model?.proposes && !plannerOff.current;
     const asking = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;
@@ -137,6 +159,7 @@ export function RepairChat() {
   function answerUsual(message: string, ask: RepairAsk = readRepairAsk(message, kindOf(repair), last.current)) {
     last.current = ask;
     let said = repairAnswer(ask, heldOf(repairContext));
+    if (said.mark) marks.show(said.mark); // the peak it names, picked on the model with its numbers
     next.current += 2;
     const id = next.current;
     if (said.kind === "undo") {
@@ -251,7 +274,8 @@ export function RepairChat() {
                   ) : (
                     <Answer entry={e} stale={!!e.from && !e.outcome && !sameRepair(e.from, repair)} current={sameRepair(repair, e.preview?.repair ?? e.sweep?.picked ?? repair)}
                       onApply={(next) => apply(e, next)} onDismiss={() => update(e.id, { outcome: "dismissed" })}
-                      onUndo={() => { if (e.from) { replace(e.from); update(e.id, { outcome: "undone" }); } }} onSolve={() => startSolve()} onFollow={() => startBond()} onCarry={() => startPlies()} />
+                      onUndo={() => { if (e.from) { replace(e.from); update(e.id, { outcome: "undone" }); } }} onSolve={() => startSolve()} onFollow={() => startBond()} onCarry={() => startPlies()}
+                      onShow={(mark) => marks.show(mark)} onSuggest={(suggest) => send(suggest.message)} />
                   )}
                 </div>
               </div>
@@ -262,22 +286,26 @@ export function RepairChat() {
           ) : null}
         </div>
       ) : null}
-      <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea ref={composer} aria-label="Message the repair assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about the repair, one change, or a sweep, e.g. “add a step” or “make each step 0.5 in”"
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
-        <div className="composer-footer">
-          <span className="chat-note">Nothing changes until you tap Apply or Approve</span>
-          <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUp size={18} /></button>
-        </div>
-      </form>
+      <div className="chat-foot">
+        <ChatSubject subject={subject} whole="the whole repair" onClear={() => marks.setSubject(null)} />
+        <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <textarea ref={composer} aria-label="Message the repair assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+            placeholder="Ask about the repair, one change, or a sweep, e.g. “add a step” or “make each step 0.5 in”"
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+          <div className="composer-footer">
+            <span className="chat-note">Nothing changes until you tap Apply or Approve</span>
+            <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUp size={18} /></button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
 
-type Handlers = { onApply(next: RepairDescription | null | undefined): void; onDismiss(): void; onUndo(): void; onSolve(): void; onFollow(): void; onCarry(): void };
+type Handlers = { onApply(next: RepairDescription | null | undefined): void; onDismiss(): void; onUndo(): void; onSolve(): void; onFollow(): void; onCarry(): void;
+  onShow(mark: RepairMark): void; onSuggest(suggest: RepairSuggest): void };
 
-function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, onFollow, onCarry }: { entry: Said; stale: boolean; current: boolean } & Handlers) {
+function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, onFollow, onCarry, onShow, onSuggest }: { entry: Said; stale: boolean; current: boolean } & Handlers) {
   const { said } = entry;
   if (said.kind === "preview" || said.kind === "sweep") {
     if (entry.problem) return <><h4>{said.kind === "sweep" ? "Not swept" : "Not previewed"}</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
@@ -301,9 +329,11 @@ function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, on
   const heading = reference ? (first ? first.title : entry.waiting ? "Looking in our reference pages…" : "Our pages do not cover that yet") : said.heading;
   return (
     <>
-      <h4 data-testid="repair-chat-heading">{heading}</h4>
+      <AnswerSteps steps={said.steps} />
+      <h4 data-testid="repair-chat-heading"><Figured heading={heading} large={!reference && !!said.mark} /></h4>
       {reference && first ? <p>{prose(first.text)[0]}</p> : null}
-      {said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{line}</p>)}
+      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{line}</p>)}
+      <AnswerWorking working={said.working} open={said.kind === "working"} />
       {reference && !first && !entry.waiting ? <p className="chat-note">Ask why the shear stress peaks where it does, what peel stress is, or what a sweep&apos;s pick means.</p> : null}
       {first ? (
         <details className="chat-details" open={false}>
@@ -312,6 +342,7 @@ function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, on
           {references.slice(1).map((s) => <p key={s.id} className="chat-note">See also: {s.document}, {s.title}</p>)}
         </details>
       ) : null}
+      <AnswerTaps marked={!!said.mark} suggest={said.suggest} onShow={() => said.mark && onShow(said.mark)} onSuggest={() => said.suggest && onSuggest(said.suggest)} />
       <div className="chat-actions">
         {said.offer === "solve" ? <button type="button" className="studio-button" onClick={onSolve} data-testid="repair-chat-solve">Solve the slice</button> : null}
         {said.offer === "bond" ? <button type="button" className="studio-button" onClick={onFollow} data-testid="repair-chat-bond">Follow the bond</button> : null}
