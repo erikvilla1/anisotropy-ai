@@ -30,7 +30,7 @@ from .mesh import KernelError
 from .model import Deck, NodeKey, all_boundaries, coupled_nodes, expanded_layers, node_name, reference_node, resolve_nodes
 from .recovery import FailureField, element_ply_states, ply_ratio_per_ply
 from .results import MembraneSolution, ShellSolution, Solution
-from .units import UNIT_LABEL, from_si
+from .units import UNIT_LABEL, from_si, to_si
 
 # Component names per result group, in the order the record lists them.
 COMPONENTS: dict[str, tuple[str, ...]] = {
@@ -136,6 +136,118 @@ def summarize(rows: list[ComparisonRow]) -> list[GroupSummary]:
             mean_relative_to_scale=float(differences.mean() / scale) if scale else math.nan,
             max_relative_to_scale=float(differences.max() / scale) if scale else math.nan))
     return out
+
+
+# Each compared component in plain words, in the order COMPONENTS lists them: what a check names when values differ.
+QUANTITY_WORDS: dict[str, tuple[str, ...]] = {
+    "rf": ("reaction along x", "reaction along y"),
+    "u": ("displacement along x", "displacement along y"),
+    "strain": ("strain along x", "strain along y", "shear strain"),
+    "section_force": ("force per length along x", "force per length along y", "shear force per length"),
+    "ply_stress_local": ("stress along the fibres", "stress across the fibres", "shear stress"),
+    "ply_strain_local": ("strain along the fibres", "strain across the fibres", "shear strain"),
+    "ply_mises": ("von Mises stress",),
+    "fpf": ("first-ply-failure ratio",),
+    "w": ("deflection",),
+    "rotation": ("rotation about x", "rotation about y"),
+    "rf_z": ("reaction across the plate",),
+    "curvature": ("curvature along x", "curvature along y", "twisting curvature"),
+    "moment": ("moment about x", "moment about y", "twisting moment"),
+    "shear_force": ("transverse shear force along x", "transverse shear force along y"),
+}
+assert set(QUANTITY_WORDS) == set(COMPONENTS) and all(len(QUANTITY_WORDS[g]) == len(COMPONENTS[g]) for g in COMPONENTS)
+STRAIN_GROUPS = ("strain", "ply_strain_local")  # unitless strains, said in microstrain
+# what each group's largest value is, in a customer's words: a difference is said as a share of it (ADR-0137 amendment 1)
+KIND_WORDS = {"rf": "reaction", "u": "displacement", "strain": "strain", "section_force": "force per length", "ply_stress_local": "stress",
+              "ply_strain_local": "strain", "ply_mises": "stress", "fpf": "ratio", "w": "deflection", "rotation": "rotation", "rf_z": "reaction",
+              "curvature": "curvature", "moment": "moment per length", "shear_force": "shear force per length"}
+assert set(KIND_WORDS) == set(COMPONENTS)
+
+
+@dataclass(frozen=True)
+class Differing:
+    """The values of one quantity at one place that differ from the reference solver's by more than the record allows."""
+
+    quantity: str  # QUANTITY_WORDS, e.g. "shear strain"
+    group: str  # the result group of the worst value
+    name: str  # the node, node set, element or criterion
+    count: int
+    plies: tuple[int, ...]  # the plies among them, bottom ply 1; empty outside the ply groups
+    worst: ComparisonRow  # the one furthest apart
+    of_largest: float  # the largest |difference| among them over the largest value compared in its own group
+
+
+def differing(rows: list[ComparisonRow]) -> list[Differing]:
+    """The values that do not agree, one entry per quantity and place, in the order the record lists them. A laminate's shear strain
+    and its plies' are one quantity, so a coupon whose second solver finds a small shear the laminate does not have reads as one line.
+    Each difference is set against the largest value compared in its group (either solver's), as the record's floor is."""
+    scale = {group: max(max(abs(r.reference), abs(r.kernel)) for r in rows if r.group == group) for group in dict.fromkeys(r.group for r in rows)}
+    found: dict[tuple[str, str], list[ComparisonRow]] = {}
+    for row in rows:
+        if not row.agrees:
+            found.setdefault((QUANTITY_WORDS[row.group][row.component], row.name), []).append(row)
+    out = []
+    for (quantity, name), members in found.items():
+        worst = max(members, key=lambda r: abs(r.difference))
+        of_largest = max(abs(r.difference) / scale[r.group] if scale[r.group] else math.inf for r in members)
+        out.append(Differing(quantity, worst.group, name, len(members), tuple(sorted({r.ply for r in members if r.ply is not None})), worst, of_largest))
+    return out
+
+
+def _place(entry: Differing) -> str:
+    label = entry.name.rsplit(".", 1)[-1] if "." in entry.name else entry.name
+    if entry.group == "fpf":
+        return f"by {entry.name.replace('_', '-')}"
+    if entry.group in ("u", "w", "rotation") or (entry.group in ("rf", "rf_z") and label.isdigit()):
+        return f"at node {label}"
+    if entry.group in ("rf", "rf_z"):
+        return f"at {entry.name}"
+    return f"at element {label}"
+
+
+def _value(value: float, group: str, record_units: str, units: str) -> tuple[str, str]:
+    """A compared value as a check says it: a strain in microstrain, anything else in `units` (converted from the record's)."""
+    if group in STRAIN_GROUPS:
+        return f"{value * 1e6:.4g}", "microstrain"
+    kind = GROUP_KIND[group]
+    if kind is None:
+        return f"{value:.4g}", ""
+    shown = from_si(to_si(value, kind, record_units), kind, units) if record_units != units else value
+    return f"{shown:.4g}", UNIT_LABEL[units][kind]
+
+
+def _share(of_largest: float) -> str:
+    """A difference as a share of the largest value, in two figures and never in exponent form: 0.095, 4.1, 96, 100."""
+    percent = 100 * of_largest
+    return f"{percent:.0f}" if percent >= 10 else f"{percent:.2g}"
+
+
+def differing_words(rows: list[ComparisonRow], record_units: str, units: str | None = None) -> str:
+    """The values that differ, in one sentence a customer can read: each quantity and where it is, the two solvers' furthest-apart values
+    and that difference against the largest value compared beside it. "" when every value agrees. No solver is named (ADR-0091)."""
+    entries = differing(rows)
+    if not entries:
+        return ""
+    units = units or record_units
+    parts = []
+    for e in entries:
+        theirs, unit = _value(e.worst.reference, e.group, record_units, units)
+        ours, _ = _value(e.worst.kernel, e.group, record_units, units)
+        plies = f"{len(e.plies)} {'ply' if len(e.plies) == 1 else 'plies'}"
+        among = (f" ({plies} and the laminate)" if e.count > len(e.plies) else f" ({plies})") if e.plies else (f" ({e.count} values)" if e.count > 1 else "")
+        parts.append(f"the {e.quantity} {_place(e)}{among}, the second solver's {theirs} against our {ours}{' ' + unit if unit else ''} at most, "
+                     f"{_share(e.of_largest)} % of the largest value compared beside it")
+    count = sum(e.count for e in entries)
+    head = f"The {count} that differ {'are one quantity' if len(entries) == 1 else f'are {len(entries)} quantities'}: "
+    return head + "; ".join(parts) + "."
+
+
+def differing_brief(rows: list[ComparisonRow]) -> str:
+    """The values that differ as a customer reads them (the founder, 2026-12-02: "Name the values in the warning"): each quantity, where
+    it is and its largest difference as a share of the largest value of its kind compared, with no counts and no raw values (ADR-0111
+    amendment 2), e.g. "the shear strain at element 739, at most 0.095 % of the largest strain compared". "" when every value agrees."""
+    return "; ".join(f"the {e.quantity} {_place(e)}, at most {_share(e.of_largest)} % of the largest {KIND_WORDS[e.group]} compared"
+                     for e in differing(rows))
 
 
 def not_reported(record: dict) -> int:
