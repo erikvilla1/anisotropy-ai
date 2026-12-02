@@ -565,7 +565,7 @@ def hand_check_rule():
     return item.condition.min_free_length_widths if item.condition else None, tuple(item.applies_to or ()), item.tolerance.relative
 
 
-def clt_section(deck, solution, record: dict, rows: list[ComparisonRow], units: str, test_code: str | None = None, audit_ref: str = "") -> str:
+def clt_section(deck, solution, record: dict | None, rows: list[ComparisonRow], units: str, test_code: str | None = None, audit_ref: str = "") -> str:
     labels = UNIT_LABEL[units]
     try:
         check = laminate_check(deck, solution)
@@ -653,7 +653,7 @@ def clt_section(deck, solution, record: dict, rows: list[ComparisonRow], units: 
     reaction_ref = number(same_grip.reference) if same_grip is not None else "--"
     state_rows.append(rf"Reaction $R_y$ at the moving grip & {escape(labels['force'])} & {number(from_si(check.reaction_N, 'force', units))} & "
                       rf"{number(kernel_reaction)} & {diff(check.reaction_N, check.kernel_reaction_N)} & {reaction_ref} \\")
-    solver_name = {"calculix": "CalculiX", "abaqus": "Abaqus"}.get(record["solver"]["name"], record["solver"]["name"])
+    solver_name = "CalculiX" if record is None else {"calculix": "CalculiX", "abaqus": "Abaqus"}.get(record["solver"]["name"], record["solver"]["name"])
     out.append(long_table(["Quantity", "Unit", "Laminate theory", f"Kernel, element {escape(gauge.name.rsplit('.', 1)[-1])}", "Difference",
                            escape(solver_name)], state_rows, r"Ylrrrr", r"\footnotesize"))
     ply_rows = []
@@ -667,7 +667,9 @@ def clt_section(deck, solution, record: dict, rows: list[ComparisonRow], units: 
                r"a difference marked -- is a component whose laminate-theory value is zero):")
     out.append(long_table(["Ply", "Angle (deg)", "Comp.", "Laminate theory", "Kernel", "Difference", escape(solver_name)], ply_rows,
                           r"rrlrrr>{\raggedleft\arraybackslash}X", r"\footnotesize"))
-    if not has_reference:
+    if record is None:  # CalculiX did not finish on this attempt (coupon documents, ADR-0064 amendment 4)
+        out.append(r"{\small\color{muted}CalculiX did not finish on this attempt, so its column is empty (Chapter~\ref{ch:verification}).}")
+    elif not has_reference:
         out.append(r"{\small\color{muted}The record holds no values at this element, so the reference column holds only the reaction; the "
                    r"per-element comparison is in Section~\ref{sec:comparison}.}")
     return "\n\n".join(out)

@@ -29,6 +29,9 @@ are written to ours/verification/<coupon>-team-summary.toml for the case page. C
     Appendices                 the comparison rule, what the record holds, the files in the package
 
 Every number is computed while the document is built, from the coupon's spec, decks and record (local, ADR-0042); nothing is typed in.
+A run whose second solver did not finish builds it without a record (`sources(..., not_run=why)`): Chapter 6 then says the CalculiX
+check is open and why, keeps the mesh study and the CalculiX deck to run, and the appendices of the record are left out (ADR-0064
+amendment 4).
 """
 
 from __future__ import annotations
@@ -68,7 +71,7 @@ escape, code, inline, number, heading = documents.escape, documents.code, docume
 from anisotropy_engine.library import library_material  # noqa: E402
 from anisotropy_fea import __version__ as fea_version  # noqa: E402
 from anisotropy_fea import paths  # noqa: E402
-from anisotropy_fea.abaqus_reader import parse_deck  # noqa: E402
+from anisotropy_fea.abaqus_reader import parse_deck, read_deck  # noqa: E402
 from anisotropy_fea.audit import CRITERION, form_tables, gauge_text, load_rubric, our_results, read_form, regressions, score, write_form  # noqa: E402
 from anisotropy_fea.case_pages import calculix_record, reaction_row, read_case  # noqa: E402
 from anisotropy_fea.convergence import convergence_study  # noqa: E402
@@ -110,23 +113,28 @@ class Sources:
     coupon: str
     spec: Path  # the team's build, <coupon>.toml
     twin: Path  # the CalculiX twin, the spec the record names
-    record: Path  # the CalculiX record of the twin
+    record: Path | None  # the CalculiX record of the twin; None when CalculiX did not finish on this attempt (`not_run` says why)
     manifest: Path | None  # the team comparison's manifest, when the team built the coupon
     documents: Path  # where the package folders go, one per delivery
     team_files: Path  # what the team sent: decks, reports, returned audit forms, decks rebuilt from our guide
     latex: Path  # where the LaTeX and its figures go
+    not_run: str | None = None  # why the second solver's check was not run on this attempt, in the customer's words (ADR-0064 amendment 4)
 
 
-def sources(coupon: str, root: Path) -> Sources:
+def sources(coupon: str, root: Path, not_run: str | None = None) -> Sources:
+    """The files of one coupon's document. With `not_run`, why CalculiX did not finish on the attempt the package delivers: the document
+    is built without a record, from the twin `tools/run_coupon.py` names (<coupon>-nodal.toml), with that check open (ADR-0064 amendment 4)."""
     folder = paths.MODELS / coupon / paths.OURS
     spec, record = folder / f"{coupon}.toml", paths.records_dir(folder) / f"{coupon}-calculix.toml"
-    for path in (spec, record):
+    twin = folder / f"{coupon}-nodal.toml"
+    for path in (spec, twin if not_run is not None else record):
         if not path.is_file():
             raise SystemExit(f"{coupon}: no {path.relative_to(ROOT).as_posix()}")
-    twin = (record.parent / load_record(record)["spec"]).resolve()
+    if not_run is None:
+        twin = (record.parent / load_record(record)["spec"]).resolve()
     manifest = root / coupon / paths.OURS / paths.VERIFICATION / paths.MANIFEST
-    return Sources(coupon, spec, twin, record, manifest if manifest.is_file() else None, root / coupon / paths.DOCUMENTS,
-                   root / coupon / paths.TEAM_FILES, root / coupon / paths.OURS / paths.LATEX)
+    return Sources(coupon, spec, twin.resolve(), None if not_run is not None else record, manifest if manifest.is_file() else None,
+                   root / coupon / paths.DOCUMENTS, root / coupon / paths.TEAM_FILES, root / coupon / paths.OURS / paths.LATEX, not_run)
 
 
 # --------------------------------------------------------------------------------------------- chapter 1, the problem
@@ -921,9 +929,11 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
 VERDICT_WORDS = {"met": "met", "deviation": "deviation", "advisory": "not followed", "note": "note", "na": "does not apply"}
 
 
-def calculix_method(src, record: dict, rows, units: str) -> dict | None:
-    """CalculiX's chord modulus at the twin's strain-measurement nodes, from the record (ADR-0072); None without a strain measurement or
-    when the record does not hold those nodes."""
+def calculix_method(src, record: dict | None, rows, units: str) -> dict | None:
+    """CalculiX's chord modulus at the twin's strain-measurement nodes, from the record (ADR-0072); None without a strain measurement,
+    without a record or when the record does not hold those nodes."""
+    if record is None:
+        return None
     found = extensometer_of(load_spec(src.twin))
     return calculix_test_method(rows, record["units"], units, *found) if found is not None else None
 
@@ -1239,6 +1249,27 @@ def convergence_section(spec, units: str, study: dict | None = None) -> str:
     return "\n\n".join(out)
 
 
+VERIFICATION_INTRO = (r"Verification asks whether another solver gives the same answer on the same model. It is not validation: that needs a "
+                      r"test of a real coupon, and none exists yet for this one.")
+
+
+def open_verification_chapter(src: Sources, units: str, spec=None, study: dict | None = None) -> str:
+    """Chapter 6 of an attempt on which CalculiX did not finish (ADR-0064 amendment 4): the check is open, why, what stands without it,
+    the mesh study, and the deck to run it with."""
+    return "\n\n".join([
+        VERIFICATION_INTRO,
+        r"\section{CalculiX, an independent solver: not run on this attempt}\label{sec:summary}",
+        escape(f"CalculiX did not finish on this attempt: {src.not_run}. No number of our engine has been compared with it, so this report "
+               "is not cross-checked by a second solver, and an engineer should look at the results of Chapter 5 before they are used. They "
+               "stand on our engine alone: the hand calculation of Chapter 2 sits beside them, and the mesh study below says how far they "
+               "depend on the mesh."),
+        r"To run the check yourself: the CalculiX twin of Section~\ref{sec:twin} is in the package, in \texttt{2-our-model/calculix/}, with "
+        r"the same twin written as an Abaqus deck for our engine. Run the CalculiX deck on a machine with more memory than this run had (in "
+        r"PrePoMax 2.6: File, Import, run it, then File, Open results), and compare its reaction and gauge stresses with Chapter 5.",
+        *([convergence_section(spec, units, study)] if spec is not None else []),
+    ])
+
+
 def verification_chapter(src: Sources, deck, solution, record: dict, rows, problems, summaries, units: str, map_drawn: bool, full_tables: bool, c,
                          figures: Path, coupled_reaction: float | None = None, spec=None, study: dict | None = None) -> str:
     solver = record["solver"]
@@ -1256,8 +1287,7 @@ def verification_chapter(src: Sources, deck, solution, record: dict, rows, probl
              "solver's deck, say may under-report on shell nodes; whether the difference between its reaction and ours is the two models' "
              "stiffness or that reporting is UNVERIFIED.")
     missing = unrecorded_probes(src, rows, units)
-    out = [r"Verification asks whether another solver gives the same answer on the same model. It is not validation: that needs a test of a real "
-           r"coupon, and none exists yet for this one.",
+    out = [VERIFICATION_INTRO,
            r"\section{CalculiX, an independent solver}\label{sec:summary}",
            rf"CalculiX {escape(str(solver['version']))} is an open-source finite element program with its own element ({escape(solver['element_type'])}). "
            r"It ran the CalculiX twin of Section~\ref{sec:twin}; our kernel ran the same twin written as an Abaqus deck, "
@@ -1307,7 +1337,9 @@ def demoted(text: str) -> str:
 
 
 def reading_chapter(src: Sources, card: dict[str, str], c) -> str:
-    reading = (documents.reading_section(src.record, title="Our reading of the CalculiX comparison")[0] if src.record.with_suffix(".md").is_file()
+    reading = (escape(f"There is no CalculiX comparison to read on this attempt: CalculiX did not finish ({src.not_run}). ") +
+               r"Chapter~\ref{ch:verification} says what stands without it." if src.record is None
+               else documents.reading_section(src.record, title="Our reading of the CalculiX comparison")[0] if src.record.with_suffix(".md").is_file()
                else r"No reading of the CalculiX comparison has been written for this coupon yet: Chapter~\ref{ch:verification} gives every "
                     r"compared number, and Section~\ref{sec:open} what is not shown.")
     out = [r"\section{Reading}\label{sec:reading}", r"\subsection{The CalculiX comparison}", demoted(reading)]
@@ -1386,9 +1418,21 @@ def record_points(rows, probes: dict[str, str] | None = None, grips: bool = True
     return ", ".join(p for p in (held, labels("u", "node"), labels("strain", "element")) if p)
 
 
-def title_page(card: dict[str, str], record: dict, rows, summary: dict, c, units: str, scored, rubric_version: str,
-               probes: dict[str, str] | None = None, study: dict | None = None) -> str:
+def verified_words(record: dict, rows, summary: dict, probes: dict[str, str] | None, reaction) -> str:
+    """The cover's paragraph on the CalculiX check: where the record has values, how many agree, and our reaction against CalculiX's."""
     solver = record["solver"]
+    agreeing = sum(r.agrees for r in rows)
+    expected = record["expected"]
+    return (rf"\textbf{{Verified against CalculiX}} {escape(str(solver['version']))} ({escape(solver['element_type'])}) at "
+            rf"{escape(record_points(rows, probes, not summary.get('plate_without_grips')))}, where our record of its run has values: {agreeing} of {len(rows)} compared values agree, each within "
+            rf"{number(100 * expected['tolerance'], 3)}\% of the larger of its CalculiX value and {number(100 * expected.get('floor', 0.0), 3)}\% "
+            r"of its group's largest value (Chapter~\ref{ch:verification})"
+            + (rf"; our engine's reaction is {abs(100 * (abs(reaction.kernel) - abs(reaction.reference)) / abs(reaction.reference)):.3g}\% "
+               rf"{'larger' if abs(reaction.kernel) >= abs(reaction.reference) else 'smaller'} than CalculiX's" if reaction else "") + ".")
+
+
+def title_page(card: dict[str, str], record: dict | None, rows, summary: dict, c, units: str, scored, rubric_version: str,
+               probes: dict[str, str] | None = None, study: dict | None = None, not_run: str | None = None) -> str:
     reaction = (reaction_row(rows) or (None, 1.0))[0]
     labels = documents.UNIT_LABEL[units]
     verdict = []
@@ -1429,14 +1473,11 @@ def title_page(card: dict[str, str], record: dict, rows, summary: dict, c, units
         verdict.append(rf"\textbf{{Test method.}} Checked against {escape(tm['designation'])} (Section~\ref{{sec:test-method}}): the stress on the "
                        rf"{escape(red['area'])} is {number(abs(tm['stress']), 3)} {escape(tm['units']['stress'])}"
                        + (rf", the {escape(red['modulus'])} {number(s['chord']['modulus'], 3)} {escape(tm['units']['modulus'])}" if s else "") + ".")
-    agreeing = sum(r.agrees for r in rows)
-    expected = record["expected"]
-    verdict.append(rf"\textbf{{Verified against CalculiX}} {escape(str(solver['version']))} ({escape(solver['element_type'])}) at "
-                   rf"{escape(record_points(rows, probes, not summary.get('plate_without_grips')))}, where our record of its run has values: {agreeing} of {len(rows)} compared values agree, each within "
-                   rf"{number(100 * expected['tolerance'], 3)}\% of the larger of its CalculiX value and {number(100 * expected.get('floor', 0.0), 3)}\% "
-                   r"of its group's largest value (Chapter~\ref{ch:verification})"
-                   + (rf"; our engine's reaction is {abs(100 * (abs(reaction.kernel) - abs(reaction.reference)) / abs(reaction.reference)):.3g}\% "
-                      rf"{'larger' if abs(reaction.kernel) >= abs(reaction.reference) else 'smaller'} than CalculiX's" if reaction else "") + ".")
+    if record is None:  # CalculiX did not finish on this attempt (ADR-0064 amendment 4)
+        verdict.append(r"\textbf{Not checked by a second solver.} " + escape(f"CalculiX did not finish on this attempt: {not_run}. ")
+                       + r"The results stand on our engine alone; an engineer should look at them before they are used (Chapter~\ref{ch:verification}).")
+    else:
+        verdict.append(verified_words(record, rows, summary, probes, reaction))
     if c is not None:
         verdict.append(team.verdict(c))
     judged = [s for s in scored if s.result is not None]
@@ -1629,13 +1670,20 @@ def build_document(src: Sources, pdf: bool, theory: bool, full_tables: bool = Fa
     deck_file = committed if committed.is_file() else src.latex / f"{src.spec.stem}-abaqus.inp"
     deck = to_si(parse_deck(text, source_path=deck_file.name), deck_units)
     solution = solve_deck(deck)
-    record = load_record(src.record)
-    rows, problems = comparison_rows(record)
-    summaries = summarize(rows)
-    rec_deck, rec_solution = solve_record(record)
+    if src.record is not None:
+        record = load_record(src.record)
+        rows, problems = comparison_rows(record)
+        summaries = summarize(rows)
+        rec_deck, rec_solution = solve_record(record)
+    else:  # CalculiX did not finish on this attempt (ADR-0064 amendment 4): the twin's kernel deck alone, for the hand check beside it
+        record, rows, problems, summaries = None, [], [], []
+        rec_deck = read_deck(paths.deck_path(src.twin, "abaqus"), deck_units)
+        rec_solution = solve_deck(rec_deck)
     c = team.Comparison(src.manifest) if src.manifest is not None else None
     if c is not None and c.spec_path != src.spec.resolve():
         raise SystemExit(f"{documents.rel(src.manifest)}: ours.spec must be the coupon's spec {documents.rel(src.spec)}")
+    if c is not None and record is None:
+        raise SystemExit(f"{src.coupon}: the team comparison sets the team's model beside CalculiX's, which did not finish on this attempt")
 
     out_dir = src.latex  # the LaTeX and its figures; what goes to the team is the package folder in documents/ (ADR-0043)
     figures = out_dir / "figures"
@@ -1646,8 +1694,10 @@ def build_document(src: Sources, pdf: bool, theory: bool, full_tables: bool = Fa
     package = team.package_folder(src.documents, src.coupon)
     if c is not None:
         c.package = package
-    documents.difference_figure(rows, figures / "differences.png")
-    map_drawn = documents.element_map(rows, summaries, element_centroids(rec_solution, deck_units), rec_solution, deck_units, figures / "element-map.png")
+    map_drawn = False
+    if record is not None:
+        documents.difference_figure(rows, figures / "differences.png")
+        map_drawn = documents.element_map(rows, summaries, element_centroids(rec_solution, deck_units), rec_solution, deck_units, figures / "element-map.png")
     study = study if study is not None else convergence_study(spec)  # once: the results, the cover and the verification chapter cite the same study (ADR-0068)
     results, summary = results_chapter(spec, deck, solution, units, figures, calculix_method(src, record, rows, units), study)
     abaqus = abaqus_chapter(src, spec, deck, solution, deck_units, committed, c, figures)
@@ -1684,10 +1734,11 @@ def build_document(src: Sources, pdf: bool, theory: bool, full_tables: bool = Fa
         r"\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}",
         rf"\fancyhead[L]{{\sffamily\footnotesize\color{{muted}}Anisotropy \textperiodcentered{{}} Coupon report \textperiodcentered{{}} {escape(headline)}}}",
         r"\fancyhead[R]{\sffamily\footnotesize\color{muted}\thepage}",
-        r"\fancyfoot[C]{\sffamily\scriptsize\color{muted}Compared with CalculiX at the probes of Chapter 6; not validated against a coupon test.}",
+        r"\fancyfoot[C]{\sffamily\scriptsize\color{muted}" + ("Compared with CalculiX at the probes of Chapter 6" if record is not None
+                                                                else "Not compared with a second solver on this attempt (Chapter 6)") + r"; not validated against a coupon test.}",
         r"\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\sffamily\scriptsize\color{muted}\thepage}\renewcommand{\headrulewidth}{0pt}}",
         r"\begin{document}",
-        title_page(card, record, rows, summary, c, units, scored, rubric.version, probe_names(src), study),
+        title_page(card, record, rows, summary, c, units, scored, rubric.version, probe_names(src), study, src.not_run),
         r"\tableofcontents",
         chapter("ch:problem"), problem_chapter(spec, card, c, units, figures, src.spec, tension_choices(src.team_files)),
         chapter("ch:physics"), physics_text,
@@ -1695,15 +1746,17 @@ def build_document(src: Sources, pdf: bool, theory: bool, full_tables: bool = Fa
         chapter("ch:abaqus"), abaqus,
         chapter("ch:results"), results,
         chapter("ch:verification"),
+        open_verification_chapter(src, deck_units, spec, study) if record is None else
         verification_chapter(src, deck, solution, record, rows, problems, summaries, deck_units, map_drawn, full_tables, c, figures,
                              from_si(summary["reaction_N"], "force", deck_units) if "reaction_N" in summary else None, spec, study),
         chapter("ch:reading"), reading_chapter(src, card, c),
         chapter("ch:audit"), audit.chapter(rubric, scored, audited + compared, form, deck_units, escape, code, team.table, documents.kv_table,
                                            team_built=c is not None, every_output=every_layer(spec), job=job_command(src.coupon)),
         r"\appendix",
-        r"\chapter{How the CalculiX numbers were mapped and judged}\label{sec:method}",
-        documents.method_section(record, listings=False).replace(r"\subsection{", r"\section{"),  # sections of the appendix chapter, A.1, A.2
-        r"\chapter{The CalculiX record}\label{app:record}", record_appendix(record, rows, package_name, src.record),
+        *([] if record is None else [  # no record: nothing was mapped or judged (ADR-0064 amendment 4)
+            r"\chapter{How the CalculiX numbers were mapped and judged}\label{sec:method}",
+            documents.method_section(record, listings=False).replace(r"\subsection{", r"\section{"),  # sections of the appendix chapter, A.1, A.2
+            r"\chapter{The CalculiX record}\label{app:record}", record_appendix(record, rows, package_name, src.record)]),
         r"\chapter{The files in the package}\label{sec:files}", files_appendix(src, spec, c, package),
     ]
     if documents.truncated(rows, full_tables) and (full_tables or len(rows) <= documents.FULL_TABLE_LIMIT):
