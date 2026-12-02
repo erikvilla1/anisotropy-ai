@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { IMPORTED_TABS, MODEL_TREE, TAB_OF_STEP, builtFor, importedLines, listLine, loadLine, meshLine, plateMissing, sizeLine, tabOfKey, tabState, tabToFix } from "../lib/model-tree";
+import { IMPORTED_TABS, MODEL_TREE, TAB_OF_STEP, builtFor, fromCadRows, importedLines, listLine, loadLine, meshLine, plateMissing, sizeLine, tabOfKey, tabState, tabToFix } from "../lib/model-tree";
 import { blankForm, type Checklist } from "../lib/studio-form";
 import { SHOWN_BUILT, TENSION_KEYS } from "../lib/tension-screen";
 import { bannedIn } from "../lib/studio-copy";
@@ -57,6 +57,16 @@ test("each closed tab says its values in one line, from the rows given or the so
   assert.equal(meshLine(form, { element_size: "2" }, 1500), "2 mm elements, 1500 in all");
   assert.equal(meshLine({ ...form, units: "in-psi", element_size: "0.08" }, {}, null), "0.08 in elements");
   assert.equal(meshLine(form, {}, null), null);
+});
+
+test("a coupon's Geometry tab shows the sizes CAD holds, each as written or as the standard chose it, in the coupon's unit (ADR-0154)", () => {
+  const form = blankForm();
+  assert.deepEqual(fromCadRows(form, {}).map((r) => [r.key, r.label, r.text, r.chosen]),
+    [["length", "Length", null, false], ["width", "Width", null, false], ["tab_length", "Tab length", null, false]], "nothing written or chosen yet");
+  const rows = fromCadRows({ ...form, width: "15.0" }, { length: "250", width: "25", tab_length: "56" });
+  assert.deepEqual(rows.map((r) => [r.text, r.chosen]), [["250 mm", true], ["15 mm", false], ["56 mm", true]], "the engineer's row wins over the choice");
+  assert.equal(fromCadRows({ ...form, units: "in-psi", length: "10" }, {})[0].text, "10 in");
+  assert.equal(fromCadRows({ ...form, length: "long" }, {})[0].text, "long mm", "a row typed as words is shown as typed, never as NaN");
 });
 
 test("an imported model's tabs are the tree's own, each line the reader's report; a plate says what it still needs (ADR-0111 amendment 1, ADR-0089 amendment 7)", () => {

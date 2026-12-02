@@ -2079,16 +2079,19 @@ html[data-tour-lock] .site-header[data-scroll] {
   margin-top: 32px;
 }
 
-/* The site's note (components/site-note.tsx; ADR-0077 amendment 81): "All content and values displayed to be changed" on
- * every page but the home page, the workspace and the pages that stand alone. A small chip in monospace capitals, white on
- * near-black with a hairline so it reads on a white page and on the black footer alike, fixed in the window's bottom left
- * corner on the page's margin. Out of the flow and taking no press; not printed. */
+/* The site's note (components/site-note.tsx; ADR-0077 amendments 81 and 82): "All content and values displayed to be
+ * changed" on every page but the home page, the workspace and the pages that stand alone. A small chip in monospace
+ * capitals, white on near-black, at the page's top: in the white space under the header's bar and over the page's first
+ * line, on the page's left margin (amendment 82; fixed in the window's bottom left corner under amendment 81). It is
+ * placed against the page, not the window, so it scrolls away with the page's top. `--note-top` is the header's height at
+ * each width (84, 86, 75 and 70 px) and the gap under it; the space it stands in is 44 px at the least (the contact page
+ * on a phone, opened from 32), which the chip's 22 to 27 px fit. Out of the flow and taking no press; not printed. */
 .site-note {
-  position: fixed;
+  --note-top: calc(84px + 8px);
+  position: absolute;
+  top: var(--note-top);
   left: 32px;
-  bottom: 16px;
-  z-index: 90;
-  max-width: calc(100vw - 64px);
+  z-index: 5;
   margin: 0;
   padding: 5px 8px;
   border: 1px solid #ffffff40;
@@ -2098,15 +2101,32 @@ html[data-tour-lock] .site-header[data-scroll] {
   line-height: 1.35;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: #ffffff;
   pointer-events: none;
 }
+@media (max-width: 1200px) {
+  .site-note {
+    --note-top: calc(86px + 8px);
+  }
+}
+@media (max-width: 1023px) {
+  .site-note {
+    --note-top: calc(75px + 8px);
+  }
+}
 @media (max-width: 640px) {
   .site-note {
+    --note-top: calc(70px + 4px);
     left: 20px;
-    bottom: 12px;
-    max-width: calc(100vw - 40px);
+    padding: 3px 6px;
     font-size: 10px;
+  }
+}
+@media (max-width: 360px) {
+  .site-note {
+    font-size: 8.5px;
+    letter-spacing: 0.03em;
   }
 }
 @media print {
@@ -2114,4 +2134,3 @@ html[data-tour-lock] .site-header[data-scroll] {
     display: none;
   }
 }
-

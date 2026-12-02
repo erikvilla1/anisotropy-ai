@@ -41,6 +41,9 @@ export type FeaAnalysis = "none" | "coupon";
 /** The wing's page (ADR-0118), a page of the FEA section since the wing joined it (ADR-0118 amendment 1). */
 export const WING_HREF = `${WORKSPACE_ROOT}/wing`;
 
+/** The wing on the CAD page (ADR-0156): the same wing project as its FEA page, its shape changed by hand or by asking. */
+export const WING_CAD_HREF = `${WORKSPACE_ROOT}/cad/wing`;
+
 /** The repair's page (ADR-0135), a page of the FEA section like the wing's. */
 export const REPAIR_HREF = `${WORKSPACE_ROOT}/repair`;
 
