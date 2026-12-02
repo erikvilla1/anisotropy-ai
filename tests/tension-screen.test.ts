@@ -32,6 +32,18 @@ test("the screen sends its own rows only, and leaves the rest to the package", (
   assert.deepEqual([changed.element_size, changed.control, changed.value, changed.standard], [1.5, "force", 5000, D3039]);
 });
 
+test("an open-hole coupon sends its test, no standard and its hole, and needs its size and hole from CAD (ADR-0089 amendment 9)", () => {
+  const holed = { ...reference, test: "open-hole tension", standard: "none" };
+  assert.equal(underD3039(holed), false);
+  assert.deepEqual(tensionMissing(holed), ["Length (mm)", "Width (mm)", "Tab length (mm)", "Hole diameter (mm)"]);
+  const sized = { ...holed, length: "300", width: "36", tab_length: "50", hole_diameter: "6", hole_circumferential: "96", grips: "coupling" };
+  assert.equal(tensionReady(sized), true);
+  const values = tensionValues(sized);
+  assert.deepEqual([values.input, values.test, values.standard, values.hole_diameter, values.width], ["tension", "open-hole tension", "none", 6, 36]);
+  for (const key of ["hole_circumferential", "grips"]) assert.equal(values[key], undefined, key); // the hole's rings are the package's
+  assert.equal(tensionValues({ ...reference, hole_diameter: "6" }).hole_diameter, undefined, "a tension coupon sends no hole");
+});
+
 test("a coupon in inches sends its units, and the inch default element size is left to the package (ADR-0090 amendment 2)", () => {
   // the second site check (2026-11-25): "switch to inches" sent a 0.0787 in element size with no units, read as 0.0787 mm
   const inches = { ...blankForm("in-psi"), library: "im7-8552", ply_1: "45", ply_2: "0", ply_3: "-45", ply_4: "90", symmetric: "yes" };

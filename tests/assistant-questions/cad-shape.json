@@ -340,7 +340,8 @@
           }
         },
         "says": [
-          "\"features\":[]"
+          "\"id\":\"hole\"",
+          "\"on\":false"
         ],
         "context": "shape"
       }

@@ -54,7 +54,8 @@ def test_a_customers_coupon_is_read_by_its_three_sizes_with_the_sizes_the_packag
     assert sizes["length"]["value"] is None and sizes["length"]["chosen"] == {"value": 250.0, "reason": f"{STANDARD}, Table 2, balanced and symmetric"}
     assert sizes["length"]["unit"] == "mm" and sizes["length"]["rule"] == "above 0" and sizes["tab_length"]["rule"] == "at least 0"
     assert sizes["width"]["label"] == "Width (mm)" and "wider" in sizes["width"]["names"]
-    assert reading["features"] == [] and reading["zones"] == ["Laminate"]  # a customer's coupon has no tabs or hole to turn on (ADR-0089)
+    # a customer's coupon has no tabs to turn on (ADR-0089); a centre hole makes it the open-hole coupon (amendment 9)
+    assert [(f["id"], f["on"], f["fixed"]) for f in reading["features"]] == [("hole", False, None)] and reading["zones"] == ["Laminate"]
     assert reading["standard_sizes"]["standard"] == STANDARD
     assert {c["class"]: c["sizes"] for c in reading["standard_sizes"]["classes"]}["balanced and symmetric"] == {"width": 25.0, "length": 250.0}
     assert reading["digest"] == setup_tools.content_digest(COUPON) and "regions" not in reading
@@ -103,6 +104,32 @@ def test_every_test_offers_a_coupons_tabs_and_dog_bone_and_an_open_hole_coupon_k
     assert off.refused == [{"change": 1, "reason": "an open-hole tension coupon always has its hole: choose another test for a coupon without one"}]
 
 
+def test_a_customers_tension_coupon_becomes_the_open_hole_coupon_with_a_hole_and_the_tension_coupon_again_without_it():
+    """Offered since ADR-0089 amendment 9: with the list closed, a centre hole added in CAD makes a tension coupon the open-hole coupon,
+    under no standard, its size the one the standard chose written so the part keeps it; the open-hole coupon is read by the tension
+    screen's three sizes and its hole, which a set changes; taken off, the hole leaves the tension coupon. The test is no row a change
+    sets, so it is switched by the hole alone, and said first."""
+    holed = tools.change_shape(COUPON, [{"action": "feature", "feature": "hole", "on": True, "sizes": {"hole_diameter": "6"}, "unit": "mm"}],
+                               checklist=CHOSEN)
+    assert holed.ok and holed.done == ["Test: unnotched tension → open-hole tension", "Standard: the software's choice → none",
+                                       "Length (mm): blank → 250", "Width (mm): blank → 25", "Tab length (mm): blank → 56", "Hole diameter (mm): blank → 6"]
+    assert [r["key"] for r in holed.rows][:2] == ["test", "standard"]
+    form = holed.content["form"]
+    assert [form[k] for k in ("test", "standard", "length", "width", "tab_length", "hole_diameter")] == ["open-hole tension", "none", "250", "25", "56", "6"]
+    reading = tools.shape_map(holed.content)
+    assert list(sizes_of(reading)) == ["length", "width", "tab_length", "hole_diameter"] and sizes_of(reading)["hole_diameter"]["feature"] == "hole"
+    assert [(f["id"], f["on"], f["fixed"]) for f in reading["features"]] == [("hole", True, None)]
+    bigger = tools.change_shape(holed.content, [{"action": "set", "size": "hole_diameter", "value": 8, "unit": "mm"}])
+    assert bigger.ok and bigger.done == ["Hole diameter (mm): 6 → 8"]
+    off = tools.change_shape(holed.content, [{"action": "feature", "feature": "hole", "on": False}])
+    assert off.ok and off.done == ["Test: open-hole tension → unnotched tension", "Hole diameter (mm): 6 → blank"]
+    assert off.content["form"]["test"] == "unnotched tension" and off.content["form"]["length"] == "250"  # its size stays as written
+    assert tools.shape_map(off.content)["features"] == [{"id": "hole", "title": "Hole", "on": False, "sizes": ["hole_diameter"],
+                                                          "needs": ["hole_diameter"], "fixed": None}]
+    # a founder's view keeps the hole the open-hole test's own: the test is picked on the Test row there
+    assert tools.change_shape(COUPON, [{"action": "feature", "feature": "hole", "on": True, "sizes": {"hole_diameter": "6"}}], every=True).refused
+
+
 # ------------------------------------------------------------------------------------------- changing the shape
 
 def test_a_size_is_set_scaled_or_added_to_with_the_arithmetic_on_its_line():
@@ -149,7 +176,7 @@ def test_a_feature_needs_its_sizes_and_none_is_chosen_for_you():
     nothing = tools.change_shape(PLATE, [{"action": "feature", "feature": "tabs", "on": True, "sizes": {"tab_length": 0}}])
     assert nothing.refused == [{"change": 1, "reason": "those sizes leave the tabs off"}]
     tabs = tools.change_shape(COUPON, [{"action": "feature", "feature": "tabs", "on": True, "sizes": {"tab_thickness": 1.5}}])
-    assert tabs.refused == [{"change": 1, "reason": "tabs is not a feature of this coupon; it has none to turn on or off"}]
+    assert tabs.refused == [{"change": 1, "reason": "tabs is not a feature of this coupon; it has hole"}]  # its centre hole (ADR-0089 am. 9)
 
 
 @pytest.mark.parametrize(("change", "reason"), [

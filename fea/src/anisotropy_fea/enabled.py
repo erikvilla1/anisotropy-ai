@@ -2,6 +2,8 @@
 
 One workflow first: the unnotched tension coupon, under ASTM D3039 or under no standard, is built in Anisotropy and in Abaqus and
 every output is compared until they match; the other tests wait, hidden and kept, and each comes back through the same workflow.
+The open-hole tension coupon came back that way (amendment 9): its stress at the hole met Lekhnitskii's exact answer in the product
+and in the files it exports, and its answer is read at the hole's edge (ADR-0085 amendment 2). It runs under no standard.
 This module is the one list. The form's definition carries it to the page (`tools/export_form_definition.py`, the `enabled` block),
 which offers nothing else; the setup check refuses anything else by row (ADR-0089, part 2).
 
@@ -22,7 +24,7 @@ from .standards import NONE, PROFILES
 ALL_TESTS_VARIABLE = "ANISOTROPY_ALL_TESTS"
 SWITCH_WORDS = ("on", "off")
 
-TESTS: tuple[str, ...] = ("unnotched tension",)  # the Test row's words the workspace offers
+TESTS: tuple[str, ...] = ("unnotched tension", "open-hole tension")  # the Test row's words the workspace offers (open-hole since amendment 9)
 STANDARDS: tuple[str, ...] = ("astm-d3039",)  # the profiles offered, by id; "none" (no standard) is always offered
 MATERIAL_KINDS: tuple[str, ...] = ("plies",)  # a laminate of plies; one isotropic material (the plastic of ASTM D638) waits
 DOGBONE = False  # the dog-bone's rows (ADR-0075) wait with D638: a tension coupon is a straight strip
@@ -30,7 +32,7 @@ DOGBONE = False  # the dog-bone's rows (ADR-0075) wait with D638: a tension coup
 # The words a customer reads when something is held back (ADR-0091 amendment 2): what is not offered, and what is. Every refusal of a
 # hidden test, standard or material holds NOT_OFFERED, which the API matches (anisotropy_api.coupon_jobs.NOT_OFFERED).
 NOT_OFFERED = "not offered yet"
-OFFERED = "This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard."
+OFFERED = "This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon under no standard."
 NOT_AVAILABLE = f"{NOT_OFFERED}. {OFFERED}"
 # a tension coupon's layup reads the same from both faces (the founder, 2026-11-11: "do a for right now"; ADR-0089 amendment 4): an
 # unsymmetric one bends as it is pulled, which the package, its every-output file and the comparison with Abaqus do not cover yet
@@ -110,7 +112,7 @@ def offered_words(key: str, words: tuple[str, ...] | list[str], every: bool) -> 
     return tuple(words)
 
 
-TEST_HELP = {"unnotched tension": "unnotched tension, a plain strip pulled"}  # the Test row's words explained, for the tests offered
+TEST_HELP = {"unnotched tension": "unnotched tension, a plain strip pulled", "open-hole tension": "open-hole tension, a strip with a centre hole pulled"}  # the Test row's words explained, for the tests offered
 
 
 def offered_help(key: str, help_text: str, every: bool) -> str:

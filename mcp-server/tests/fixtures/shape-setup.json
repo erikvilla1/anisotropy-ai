@@ -79,7 +79,20 @@
     "feature": null
    }
   ],
-  "features": [],
+  "features": [
+   {
+    "id": "hole",
+    "title": "Hole",
+    "on": false,
+    "sizes": [
+     "hole_diameter"
+    ],
+    "needs": [
+     "hole_diameter"
+    ],
+    "fixed": null
+   }
+  ],
   "zones": [
    "Laminate"
   ],
@@ -119,6 +132,7 @@
   },
   "notes": [
    "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+   "The hole stays at the centre of the part: it moves with the length and the width.",
    "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
   ],
   "digest": "a15731937e39c7d9f4e66e3388e9a5ce1bf1cac61836415c28769e80cebe2aae",
@@ -209,7 +223,20 @@
      "feature": null
     }
    ],
-   "features": [],
+   "features": [
+    {
+     "id": "hole",
+     "title": "Hole",
+     "on": false,
+     "sizes": [
+      "hole_diameter"
+     ],
+     "needs": [
+      "hole_diameter"
+     ],
+     "fixed": null
+    }
+   ],
    "zones": [
     "Laminate"
    ],
@@ -249,6 +276,7 @@
    },
    "notes": [
     "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+    "The hole stays at the centre of the part: it moves with the length and the width.",
     "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
    ],
    "digest": "a798e4dc40736f57924ecdbfda347d86fa73154f006563e1d1f3dec246eb9737"
@@ -358,7 +386,20 @@
      "feature": null
     }
    ],
-   "features": [],
+   "features": [
+    {
+     "id": "hole",
+     "title": "Hole",
+     "on": false,
+     "sizes": [
+      "hole_diameter"
+     ],
+     "needs": [
+      "hole_diameter"
+     ],
+     "fixed": null
+    }
+   ],
    "zones": [
     "Laminate"
    ],
@@ -398,6 +439,7 @@
    },
    "notes": [
     "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+    "The hole stays at the centre of the part: it moves with the length and the width.",
     "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
    ],
    "digest": "93f72b8d8d63b78d9205d0caa5e904308a9fa07d72d931b23ca9f09b341c161f"
@@ -518,7 +560,20 @@
      "feature": null
     }
    ],
-   "features": [],
+   "features": [
+    {
+     "id": "hole",
+     "title": "Hole",
+     "on": false,
+     "sizes": [
+      "hole_diameter"
+     ],
+     "needs": [
+      "hole_diameter"
+     ],
+     "fixed": null
+    }
+   ],
    "zones": [
     "Laminate"
    ],
@@ -558,6 +613,7 @@
    },
    "notes": [
     "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+    "The hole stays at the centre of the part: it moves with the length and the width.",
     "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
    ],
    "digest": "a15731937e39c7d9f4e66e3388e9a5ce1bf1cac61836415c28769e80cebe2aae"

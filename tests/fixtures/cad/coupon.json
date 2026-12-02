@@ -80,7 +80,20 @@
     "feature": null
    }
   ],
-  "features": [],
+  "features": [
+   {
+    "id": "hole",
+    "title": "Hole",
+    "on": false,
+    "sizes": [
+     "hole_diameter"
+    ],
+    "needs": [
+     "hole_diameter"
+    ],
+    "fixed": null
+   }
+  ],
   "zones": [
    "Laminate"
   ],
@@ -120,6 +133,7 @@
   },
   "notes": [
    "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+   "The hole stays at the centre of the part: it moves with the length and the width.",
    "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
   ],
   "digest": "cb6491146f41da88779635920504da8cbdb4e780ed68657082f3b21a35739d82",
@@ -212,7 +226,20 @@
        "feature": null
       }
      ],
-     "features": [],
+     "features": [
+      {
+       "id": "hole",
+       "title": "Hole",
+       "on": false,
+       "sizes": [
+        "hole_diameter"
+       ],
+       "needs": [
+        "hole_diameter"
+       ],
+       "fixed": null
+      }
+     ],
      "zones": [
       "Laminate"
      ],
@@ -252,6 +279,7 @@
      },
      "notes": [
       "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "The hole stays at the centre of the part: it moves with the length and the width.",
       "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
      ],
      "digest": "fa5ca82cc0900e07dd7be0ce639f3a47c32ce535cf10819552306ff0a76284fb"
@@ -364,7 +392,20 @@
        "feature": null
       }
      ],
-     "features": [],
+     "features": [
+      {
+       "id": "hole",
+       "title": "Hole",
+       "on": false,
+       "sizes": [
+        "hole_diameter"
+       ],
+       "needs": [
+        "hole_diameter"
+       ],
+       "fixed": null
+      }
+     ],
      "zones": [
       "Laminate"
      ],
@@ -404,6 +445,7 @@
      },
      "notes": [
       "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "The hole stays at the centre of the part: it moves with the length and the width.",
       "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
      ],
      "digest": "1e552afaaa1746209ab4c1d2b06b115b8c1bc69c5b93403b576360ac1c7fa356"
@@ -527,7 +569,20 @@
        "feature": null
       }
      ],
-     "features": [],
+     "features": [
+      {
+       "id": "hole",
+       "title": "Hole",
+       "on": false,
+       "sizes": [
+        "hole_diameter"
+       ],
+       "needs": [
+        "hole_diameter"
+       ],
+       "fixed": null
+      }
+     ],
      "zones": [
       "Laminate"
      ],
@@ -567,6 +622,7 @@
      },
      "notes": [
       "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "The hole stays at the centre of the part: it moves with the length and the width.",
       "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
      ],
      "digest": "cb6491146f41da88779635920504da8cbdb4e780ed68657082f3b21a35739d82"
@@ -586,6 +642,184 @@
       "ply_1": "0",
       "ply_2": "90",
       "symmetric": "yes"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  },
+  {
+   "changes": [
+    {
+     "action": "feature",
+     "feature": "hole",
+     "on": true,
+     "sizes": {
+      "hole_diameter": "6"
+     },
+     "unit": "mm"
+    }
+   ],
+   "preview": {
+    "ok": true,
+    "done": [
+     "Test: unnotched tension → open-hole tension",
+     "Standard: the software's choice → none",
+     "Length (mm): blank → 250",
+     "Width (mm): blank → 25",
+     "Tab length (mm): blank → 56",
+     "Hole diameter (mm): blank → 6"
+    ],
+    "refused": [],
+    "rows": [
+     {
+      "action": "row",
+      "key": "test",
+      "value": "open-hole tension"
+     },
+     {
+      "action": "row",
+      "key": "standard",
+      "value": "none"
+     },
+     {
+      "action": "row",
+      "key": "length",
+      "value": "250"
+     },
+     {
+      "action": "row",
+      "key": "width",
+      "value": "25"
+     },
+     {
+      "action": "row",
+      "key": "tab_length",
+      "value": "56"
+     },
+     {
+      "action": "row",
+      "key": "hole_diameter",
+      "value": "6"
+     }
+    ],
+    "digest": "cb6491146f41da88779635920504da8cbdb4e780ed68657082f3b21a35739d82",
+    "shape": {
+     "template": "coupon",
+     "test": "open-hole tension",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": "250",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": "25",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": "56",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": null
+      },
+      {
+       "key": "hole_diameter",
+       "label": "Hole diameter (mm)",
+       "names": [
+        "hole diameter",
+        "hole size",
+        "hole"
+       ],
+       "value": "6",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "hole"
+      }
+     ],
+     "features": [
+      {
+       "id": "hole",
+       "title": "Hole",
+       "on": true,
+       "sizes": [
+        "hole_diameter"
+       ],
+       "needs": [
+        "hole_diameter"
+       ],
+       "fixed": null
+      }
+     ],
+     "zones": [
+      "Laminate"
+     ],
+     "standard_sizes": null,
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "The hole stays at the centre of the part: it moves with the length and the width.",
+      "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
+     ],
+     "digest": "bed5f1abe742062ca507f23a2c5c81926a15390ad99927d2d243bfe7e544b192"
+    },
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "length": "250",
+      "width": "25",
+      "tab_length": "56",
+      "library": "im7-8552",
+      "ply_1": "0",
+      "ply_2": "90",
+      "symmetric": "yes",
+      "test": "open-hole tension",
+      "standard": "none",
+      "hole_diameter": "6"
      },
      "plate": {
       "supports": [],

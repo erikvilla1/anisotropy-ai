@@ -722,14 +722,16 @@ def tension_keys() -> list[str]:
 def tension_values(form: dict[str, str]) -> dict[str, Any]:
     """The values the tension screen sends (`tensionValues`): its own rows only, numbers parsed, blanks left out, and `"input":
     "tension"` so the fea package chooses the rest; the default units unsaid, a library material without the own constants, an own
-    material without a library id, and the element size left to the package while it is the blank form's."""
+    material without a library id, and the element size left to the package while it is the blank form's. An open-hole coupon (ADR-0089
+    amendment 9) sends its test and its hole too."""
     definition = setup_tools.form_definition()
     values: dict[str, Any] = {"form_version": definition["form_version"], "input": TENSION_INPUT}
     units = setup_tools.units_of(form)
     if units != definition["units"]:
         values["units"] = units
     own = not (form.get("library") or "").strip()
-    for key in tension_keys():
+    open_hole = (form.get("test") or "").strip() == setup_tools.OPEN_HOLE_TEST
+    for key in [*tension_keys(), *(("test", "hole_diameter") if open_hole else ())]:
         if (key == "library") if own else (key in OWN_MATERIAL_KEYS and key not in LIBRARY_TOO):
             continue
         if key == "standard" and not (form.get("test") or "").strip():

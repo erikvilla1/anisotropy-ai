@@ -7,6 +7,7 @@
 import { OTHERS_LINES, PRIVATE_TITLES, privateAsked, type PrivateTopic } from "./chat-private";
 import { readIntent, readRepair } from "./work-intent";
 import { classWords, drawable, judgedWords, sendHeld, shownSize, type FeatureId, type ShapeChange, type ShapeMap } from "./cad-shape";
+import { ENABLED } from "./enabled-tests";
 
 /** Every way the CAD assistant answers a message, in the order `routeCadAsk` tries them. The question banks ask at least one question
  * that takes each (ADR-0121). */
@@ -103,6 +104,8 @@ const FEATURE_WORDS: [FeatureId, RegExp][] = [
 /** Features no template has yet, as the engineer may name them. */
 const NOT_A_FEATURE = /\b(winglets?|ribs?|spars?|fillets?|chamfers?|slots?|notch(?:es)?|cut-?outs?|bosses|boss|flanges?|stiffeners?|ply drops?|cores?|second hole|two holes|more holes)\b/;
 const ON = /\b(add|adding|put|place|give (?:it|the \w+)|with|use|bond|turn on|include|drill|cut|make)\b/;
+/** A change said relative to the size there now, by an amount, a percent or a factor: never the size itself. */
+const RELATIVE = /\b(?:bigger|larger|smaller|wider|narrower|longer|shorter|thicker|thinner|increase[sd]?|decrease[sd]?|reduce[sd]?|enlarge|grow|shrink|twice|half|double|halve|triple|times)\b|%|\bby\s+\d/;
 const OFF = /\b(remove|removing|take (?:off|out|away)|delete|drop|no|without|turn off|get rid of|lose|plain)\b/;
 const THICKNESS = /\b(thick(?:er|ness)?|thin(?:ner)?)\b/;
 
@@ -157,13 +160,21 @@ function readFeature(clause: string, shape: ShapeMap): Read {
   if (!feature) {
     // a coupon's tab length is the length its grips hold: "tabs 60 mm long" sets it, and a relative change of it is a size change
     if (id === "tabs" && !off && sizesNamed(clause, shape).includes("tab_length")) return null;
-    if (id === "hole") return { refused: shape.template === "plate" ? "A plate takes one hole, at its centre." : "A hole isn't offered on this coupon. A flat plate can have one at its centre." };
+    // an open-hole coupon is its own test (ADR-0089 amendment 9): chosen under Test in FEA, where its hole is then set here
+    if (id === "hole") return { refused: shape.template === "plate" ? "A plate takes one hole, at its centre."
+      : ENABLED.tests.includes("open-hole tension") && (!shape.test || shape.test === "unnotched tension") // a coupon started here is a tension coupon
+        ? "This tension coupon has no hole. For one with a centre hole, choose Open-hole tension under Test in FEA, then give its hole here."
+        : "A hole isn't offered on this coupon. A flat plate can have one at its centre." };
     if (id === "tabs") return { refused: "Bonded tabs aren't offered on this coupon. Its ends are held by the grips over the tab length, which you can change." };
     return { refused: `A dog-bone outline isn't offered on this ${templateName(shape)}.` };
+  }
+  if (id === "hole" && !feature.on && !off && RELATIVE.test(clause)) { // "make the hole 2 mm bigger" with no hole: nothing to make bigger
+    return { refused: `The ${templateName(shape)} has no hole yet. Add one first, for example: “add a 6 ${shape.units.length} hole”.` };
   }
   if (feature.fixed && off) return { refused: `${feature.fixed[0].toUpperCase()}${feature.fixed.slice(1)}.` };
   if (off) return feature.on ? { changes: [{ action: "feature", feature: id, on: false }] } : { refused: `The ${templateName(shape)} has no ${feature.title.toLowerCase()} to take off.` };
   if (feature.on) { // there already: its sizes given are set, and a relative change of one is a size change
+    if (RELATIVE.test(clause)) return null; // "make the hole 2 mm bigger" adds 2 mm to it, read with the other sizes' changes
     const keys = Object.keys(given.sizes).filter((key) => feature.sizes.includes(key));
     if (!keys.length) return null;
     return { changes: keys.map((key) => ({ action: "set" as const, size: key, value: given.sizes[key], ...(key === "tab_bevel" ? {} : unitPart) })) };

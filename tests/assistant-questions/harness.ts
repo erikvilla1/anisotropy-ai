@@ -52,19 +52,19 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-wing", "cad-repair", "cad-repair-external",
-  "workspace"] as const;
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
+  "cad-repair", "cad-repair-external", "workspace"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
- * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its
- * bond cannot hold the load, on two meshes, ADR-0141; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
+ * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its bond
+ * cannot hold the load, on two meshes, ADR-0141; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
  * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
- * "cad-plate" a flat plate and "cad-tabs" a coupon with bonded tabs; `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149), then the wing's CAD
- * assistant (page "cad-wing", the example wing; `routeWingCadAsk` in `lib/cad-wing-chat.ts`, ADR-0156), then the repair's CAD assistant (pages
- * "cad-repair", the flush example, and "cad-repair-external", the example bonded on top; `routeRepairCadAsk` in `lib/cad-repair-chat.ts`,
- * ADR-0157), then the workspace's start box (page "workspace", `routeWorkspace` in `lib/draft.ts`: a part and more drafted first with a
- * model reading, ADR-0163). */
+ * "cad-plate" a flat plate, "cad-tabs" a coupon with bonded tabs and "cad-open-hole" an open-hole coupon (ADR-0089 amendment 9);
+ * `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149), then the wing's CAD assistant (page "cad-wing", the example wing; `routeWingCadAsk` in
+ * `lib/cad-wing-chat.ts`, ADR-0156), then the repair's CAD assistant (pages "cad-repair", the flush example, and "cad-repair-external",
+ * the example bonded on top; `routeRepairCadAsk` in `lib/cad-repair-chat.ts`, ADR-0157), then the workspace's start box (page "workspace",
+ * `routeWorkspace` in `lib/draft.ts`: a part and more drafted first with a model reading, ADR-0163). */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
   ...WORKSPACE_ROUTES] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number];
@@ -223,6 +223,7 @@ const cadShape = (name: string): ShapeMap => readShapeMap(JSON.parse(readFileSyn
 const CAD_HELD: Record<string, { shape: ShapeMap | null; plates: boolean }> = {
   "cad-new": { shape: null, plates: false }, cad: { shape: cadShape("coupon-blank"), plates: false }, "cad-sized": { shape: cadShape("coupon"), plates: false },
   "cad-plate": { shape: cadShape("plate"), plates: true }, "cad-tabs": { shape: cadShape("coupon-tabs"), plates: false },
+  "cad-open-hole": { shape: cadShape("coupon-open-hole"), plates: false },
 };
 /** One change to try on the wing's and the repair's pages (ADR-0165 and its amendment 1): the API's answers for the example with spar caps
  * and for the two example repairs, which `api/tests/test_wings_api.py` and `api/tests/test_repairs_api.py` hold to the API. The page with

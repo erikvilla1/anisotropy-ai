@@ -372,6 +372,19 @@ export const SIZE_CHIPS: Record<string, { words: string; rows: StudioForm }> = {
   "in-psi": { words: "10 × 1 in, 2.2 in tabs (ASTM D3039 proportions)", rows: { length: "10", width: "1", tab_length: "2.2", size_from: "the proportions of ASTM D3039" } },
   "in-ksi": { words: "10 × 1 in, 2.2 in tabs (ASTM D3039 proportions)", rows: { length: "10", width: "1", tab_length: "2.2", size_from: "the proportions of ASTM D3039" } },
 };
+/** The same for an open-hole coupon (ADR-0089 amendment 9): the proportions of ASTM D5766, a 36 mm strip with a 6 mm hole, as stated figures. */
+export const OPEN_HOLE_SIZE_CHIPS: Record<string, { words: string; rows: StudioForm }> = {
+  "mm-MPa": { words: "300 × 36 mm, 50 mm tabs, 6 mm hole (ASTM D5766 proportions)",
+    rows: { length: "300", width: "36", tab_length: "50", hole_diameter: "6", size_from: "the proportions of ASTM D5766" } },
+  "m-Pa": { words: "0.3 × 0.036 m, 0.05 m tabs, 0.006 m hole (ASTM D5766 proportions)",
+    rows: { length: "0.3", width: "0.036", tab_length: "0.05", hole_diameter: "0.006", size_from: "the proportions of ASTM D5766" } },
+  "in-psi": { words: "12 × 1.5 in, 2 in tabs, 0.25 in hole (ASTM D5766 proportions)",
+    rows: { length: "12", width: "1.5", tab_length: "2", hole_diameter: "0.25", size_from: "the proportions of ASTM D5766" } },
+  "in-ksi": { words: "12 × 1.5 in, 2 in tabs, 0.25 in hole (ASTM D5766 proportions)",
+    rows: { length: "12", width: "1.5", tab_length: "2", hole_diameter: "0.25", size_from: "the proportions of ASTM D5766" } },
+};
+/** The size chip of the coupon's test: an open-hole coupon's has its hole. */
+export const sizeChipOf = (form: StudioForm, units: string) => (form.test === OPEN_HOLE_TEST ? OPEN_HOLE_SIZE_CHIPS : SIZE_CHIPS)[units];
 export const LOAD_CHIPS: Record<string, { words: string; control: string; value: string }[]> = {
   "mm-MPa": [{ words: "Displacement 1 mm", control: "displacement", value: "1" }, { words: "Displacement 0.5 mm", control: "displacement", value: "0.5" },
              { words: "Force 10 kN", control: "force", value: "10000" }],
