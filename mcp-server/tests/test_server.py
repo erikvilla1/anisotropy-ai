@@ -13,6 +13,7 @@ from mcp import Client
 from anisotropy_mcp import results
 from anisotropy_mcp.api import Api
 from anisotropy_mcp.server import INSTRUCTIONS, RESULTS_KEPT, ShapeChange, build, example_values, form_definition, form_rows
+from anisotropy_mcp.server import RepairShapeChange
 from conftest import SECTIONS, Refused, fixture
 
 VALUES = {"filled_by": "A. Engineer", "date": "2026-11-17", "test": "unnotched tension", "size_from": "an example", "length": 250, "width": 25, "tab_length": 56,
@@ -22,7 +23,8 @@ EXPLANATION = fixture("explanation.json")
 TOOLS = ["list_materials", "material_values", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
          "solve_coupon", "result_values", "result_extreme", "explain_result",
          "read_wing", "wing_results", "wing_rules", "wing_strengths", "search_wing_references", "preview_wing_change",
-         "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "search_repair_references", "show_working"]
+         "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "search_repair_references", "show_working",
+         "read_repair_shape", "preview_repair_shape_change"]
 EXAMPLE_WING = (Path(__file__).resolve().parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
 
 
@@ -427,6 +429,39 @@ def test_a_shape_change_names_its_action_and_a_known_feature():
     assert ShapeChange(action="feature", feature="hole", on=True, sizes={"hole_diameter": 6}).model_dump(exclude_none=True) == {
         "action": "feature", "feature": "hole", "on": True, "sizes": {"hole_diameter": 6}}
 
+
+
+REPAIR_SHAPE = fixture("repair-shape.json", Path(__file__).resolve().parent / "fixtures")
+
+
+def test_a_repairs_shape_is_read_from_its_file_as_the_api_reads_it(call, fake):
+    read, = call(("read_repair_shape", {"repair": "example"}))
+    assert read["kind"] == "flush" and read["judged"]["state"] == "pass" and fake.calls[-1][1] == "/v1/repairs/shape-map"
+    assert "toml" in fake.calls[-1][2] and "[steps]" in fake.calls[-1][2]["toml"]  # the file's text, as every repair tool sends it
+    assert {s["key"]: s["value"] for s in read["sizes"]}["step_length"] == 12.5
+    assert {w["key"]: w["value"] for w in read["worked_out"]}["depth"] == 0.7315  # the engine's number, as the repair's page prints it
+    assert read["sizes"] == REPAIR_SHAPE["read"]["example"]["sizes"]  # a size as written is never rounded
+    assert "Never work out a new size yourself" in INSTRUCTIONS and "never from your own arithmetic" in INSTRUCTIONS
+
+
+def test_a_repairs_shape_change_is_previewed_never_applied_and_judged_by_the_engine(call, fake):
+    longer, wide = call(("preview_repair_shape_change", {"repair": "example", "changes": [{"action": "scale", "size": "step_length", "factor": 1.2}]}),
+                        ("preview_repair_shape_change", {"repair": "example", "changes": [{"action": "set", "size": "step_length", "value": 40, "unit": "mm"}]}))
+    assert longer["ok"] and longer["applied"] is False and longer["done"] == ["Step length (mm): 12.5 → 15 (12.5 × 1.2)"]
+    assert fake.calls[0][2]["changes"] == [{"action": "scale", "size": "step_length", "factor": 1.2}]  # the factor as said: the API works the size out
+    assert longer["judged"]["state"] == "pass" and {s["key"]: s["value"] for s in longer["shape_after"]["sizes"]}["step_length"] == 15.0
+    assert wide["ok"] and wide["judged"]["state"] == "fail" and "The repair is 290 mm across" in wide["judged"]["problems"][0]["message"]
+    refused, = call(("preview_repair_shape_change", {"repair": "example-external", "changes": [{"action": "add_steps", "count": 1}]}))
+    assert not refused["ok"] and "no angle is guessed" in refused["refused"][0]["reason"]
+
+
+def test_a_repairs_shape_change_names_its_action_and_a_known_feature():
+    with pytest.raises(ValueError):
+        RepairShapeChange(action="stretch", size="step_length")
+    with pytest.raises(ValueError):
+        RepairShapeChange(action="feature", feature="slot", on=True)
+    assert RepairShapeChange(action="feature", feature="cover", on=True, angles=[45], sizes={"cover_overlap": 10}).model_dump(exclude_none=True) == {
+        "action": "feature", "angles": [45.0], "feature": "cover", "on": True, "sizes": {"cover_overlap": 10.0}}
 
 def test_a_plate_tool_needs_a_setup_with_its_rows(call):
     refused, = call(("read_plate", {"setup": {"plate": {}}}))

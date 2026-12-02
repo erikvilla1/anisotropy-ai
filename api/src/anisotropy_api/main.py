@@ -80,6 +80,8 @@ from .schemas import (
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools
+from . import repair_shape_tools
+from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
 # What a request's calls to the model cost, on the answer to a request with no signed-in email only: the site check's service token (ADR-0138)
@@ -3052,6 +3054,54 @@ def repair_shape_endpoint(problem: RepairRequest, actor: Actor, request: Request
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairShapeAnswer(run_id=None if run_id is None else str(run_id), step=step, parts=parts)
 
+
+
+# ----------------------------------------------------------------------------- a repair's shape, as CAD reads and changes it (ADR-0151)
+
+REPAIR_SHAPE_MAP = "/v1/repairs/shape-map"
+REPAIR_SHAPE_CHANGES = "/v1/repairs/shape-changes"
+
+
+def _repair_described(request: Request, actor: str, problem: RepairRequest) -> dict[str, Any]:
+    """The description a request carries: its JSON object, or its TOML text read; 422 when the text is not TOML. The engine's reading is
+    `repair_shape_tools.judged`'s: a repair it refuses is judged, not refused here."""
+    try:
+        return tomllib.loads(problem.toml) if problem.toml is not None else problem.repair
+    except tomllib.TOMLDecodeError as exc:
+        detail = f"The repair file is not TOML: {exc}"
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+
+
+@app.post(REPAIR_SHAPE_MAP)
+def read_repair_shape(problem: RepairRequest, actor: Actor, request: Request, response: Response) -> dict[str, Any]:
+    """A repair's shape as CAD reads it (ADR-0151), for a reader with no page: each size with its label, the words it is asked by, its
+    unit and its value as written; the counts and the changes that change them; the features its kind may have; the plies; what the
+    engine works the sizes out to; the zones; what the description cannot state; and what the engine says of the shape (`judged`). In
+    milliseconds, so the page may ask on every change. Nothing is kept; the read is recorded with its actor (ADR-0026)."""
+    data = _repair_described(request, actor, problem)
+    answer = repair_shape_tools.repair_shape_map(data)
+    run_id = _record(request, actor, problem, response={"kind": answer["kind"], "state": answer["judged"]["state"]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return answer
+
+
+@app.post(REPAIR_SHAPE_CHANGES, response_model=RepairShapeChangesOutput)
+def preview_repair_shape_changes(problem: RepairShapeChangesRequest, actor: Actor, request: Request, response: Response) -> RepairShapeChangesOutput:
+    """Typed shape changes previewed on a repair (ADR-0151): a size set, scaled or added to, steps added, removed or regrouped, a feature
+    turned on or off, every one made on a copy or none with the reason, and the shape after judged by the engine's own reading. A change of
+    one quantity and its numbers before and after stays `/v1/repairs/changes` (ADR-0136), whose engine changes these wrap. Nothing is kept:
+    the engineer applies the description after on the page. Recorded with its actor: the changes, what the engine said and the lines."""
+    data = _repair_described(request, actor, problem)
+    changed = repair_shape_tools.change_repair_shape(data, [c.as_dict() for c in problem.changes])
+    judgement = repair_shape_tools.judged(changed.repair)
+    shape = repair_shape_tools.repair_shape_map(changed.repair, judgement)
+    run_id = _record(request, actor, problem, response={"ok": changed.ok, "state": judgement.state, "done": changed.done})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return RepairShapeChangesOutput(ok=changed.ok, done=changed.done, refused=changed.refused, digest=planner_kinds.repair_digest(data),
+                                    shape=shape, judged=judgement.as_dict(), repair=changed.repair)
 
 # ----------------------------------------------------------------------------- a repair's plans (ADR-0144, build step 5)
 

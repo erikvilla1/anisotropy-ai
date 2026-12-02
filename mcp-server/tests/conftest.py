@@ -139,6 +139,15 @@ class FakeApi:
             if body["sweep"] == REPAIR_SWEEP:
                 return httpx.Response(200, json={**fixture("example-sweep.json", REPAIR), "check": fixture("example-sweep-check.json", REPAIR)})
             return httpx.Response(422, json={"detail": "not in this stand-in"})
+        if path in ("/v1/repairs/shape-map", "/v1/repairs/shape-changes"):  # the API's own answers for the examples' shapes (ADR-0151)
+            held = fixture("repair-shape.json", FIXTURES)
+            kind = "example-external" if 'kind = "external"' in body["toml"] else "example"
+            if path == "/v1/repairs/shape-map":
+                return httpx.Response(200, json=held["read"][kind])
+            for preview in held["previews"]:
+                if preview["repair"] == kind and preview["changes"] == body["changes"]:
+                    return httpx.Response(200, json=preview["answer"])
+            return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path == "/v1/wings/analyze":  # the example wing's answer, whatever wing file is sent
             return httpx.Response(200, json=fixture("example-answer.json", WING))
         if path == "/v1/wings/changes":  # two 0° plies on the skin, root to 40 %; caps the example does not have are refused as the engine refuses them
