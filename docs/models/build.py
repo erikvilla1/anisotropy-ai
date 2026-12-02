@@ -71,6 +71,7 @@ from anisotropy_fea.report import (GROUP_KIND, ComparisonRow, GroupSummary, comp
                                    laminate_check, model_facts, not_reported, solve_record, summarize)
 from anisotropy_fea.spec import TEST_CODES, coupon_card, load_spec, outline_of, spec_material  # noqa: E402
 from anisotropy_fea.units import UNIT_LABEL, from_si, unit_factors  # noqa: E402  (UNIT_LABEL: one table for the documents and the studio)
+from anisotropy_fea.write_calculix import STIFF_NORMAL_MARK  # noqa: E402
 
 escape, code, inline, number, convert, heading = manual.escape, manual.code, manual.inline, manual.number, manual.convert, manual.heading
 GROUP_TITLE = {"rf": "Reactions", "u": "Displacements", "strain": "Membrane strain at element centroids",
@@ -514,7 +515,9 @@ def rebuild_section(record: dict, record_path: Path, deck, solution, units: str)
         hole = (g.width / 2, g.length / 2, g.hole_diameter) if g.hole_diameter else None  # the spec's hole is central
         material = spec_material(spec)
         material_lines, material_source = material.citation_lines, f"{material.source}; rights class {material.rights}"
-        transverse = transverse_text(spec.material.transverse, units)
+        reference = (base / record["deck_reference"]).resolve()
+        stiff = reference.is_file() and STIFF_NORMAL_MARK in reference.read_text(encoding="utf-8")
+        transverse = transverse_text(spec.material.transverse, units, stiff)
         outline = outline_of(spec)
     else:
         spec_path = None
@@ -534,13 +537,17 @@ def roundoff(values, scale: float):
     return np.where(np.abs(values) <= 1e-9 * scale, 0.0, values)
 
 
-def transverse_text(t, units: str) -> str:
-    """What the spec states out of plane, and what the CalculiX deck makes of it, in one sentence."""
+def transverse_text(t, units: str, stiff: bool = False) -> str:
+    """What the spec states out of plane, and what the CalculiX deck makes of it, in one sentence. `stiff`: the deck writes a stiff
+    normal in place of the stated constants (ADR-0030 amendment 11)."""
     if t is None:  # an isotropic material states E and nu alone (ADR-0075)
         return ("None: the material is isotropic, stated by E and nu alone, and both decks write it so "
                 "(Abaqus *Elastic, CalculiX *ELASTIC, TYPE=ISO)")
     mpa = lambda v: from_si(v, "stress", units)  # noqa: E731  the loaded spec is in SI
     stated =f"G13 {mpa(t.G13):g} and G23 {mpa(t.G23):g} {UNIT_LABEL[units]['stress']}, stated in the model's inputs. "
+    if stiff:
+        return stated + ("The CalculiX deck writes a stiff normal in their place: E3, G13 and G23 a million times E2 and G12, and nu13 = nu23 = 0, "
+                         "so its normal stays straight as in our membrane kernel; its out-of-plane stresses are not compared (ADR-0030 amendment 11)")
     if t.plane_stress:
         return stated + ("CalculiX's brick also needs E3, nu13 and nu23: the deck writes E3 = E2 (transverse isotropy) and nu13 = nu23 = 0 "
                          "(plane_stress = true), so that its response in the plane is the plane-stress one of Abaqus LAMINA and of our engine")

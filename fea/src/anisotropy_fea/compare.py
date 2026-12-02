@@ -56,6 +56,10 @@ from .femodel import FEModel
 from .units import deck_units_of, unit_factors
 
 SOLVER_FIELDS = ("name", "version", "element_type", "run_by", "run_date", "machine", "source")
+DAT_COMPONENTS = ("xx", "yy", "zz", "xy", "xz", "yz")  # the order a CalculiX .dat prints a stress or strain row in
+COMPARED = ("xx", "yy", "xy")  # the components a record holds; our kernel has no others
+NOT_COMPARED = ("zz", "xz", "yz")  # never read into a record: a twin with a stiff normal makes them mean nothing (ADR-0030 amendment 11)
+IN_PLANE = [DAT_COMPONENTS.index(c) for c in COMPARED]  # [0, 1, 3]
 RECORD_FIELDS = ("title", "units", "spec", "deck_kernel", "deck_reference", "deck_kernel_sha256", "deck_reference_sha256", "solver", "expected")
 CONVENTION_FIELDS = ("calculix_version", "layer_order", "points_per_layer_thickness", "in_plane_points", "point_order", "stress_axes", "shear_strain", "detected_on", "detected_by",
                      "pressure_label", "pressure_direction", "shell_set_totals")
@@ -218,7 +222,8 @@ def reference_quantities(model: FEModel, dat: DatResults, conventions: dict,
                          element_probes: list[str] | None = None, node_probes: list[str] | None = None, reactions: bool = True) -> dict:
     """The `[expected]` tables a CalculiX run gives for a model: reactions, the displacements of the node probes named (all by
     default), and for the element probes named (all by default) the mean strain, per-ply stresses and per-ply strains.
-    Node and element keys carry the model's instance name, as the kernel deck written from the same model does."""
+    Node and element keys carry the model's instance name, as the kernel deck written from the same model does. Only the
+    `COMPARED` components of a stress or strain are read; `NOT_COMPARED` (zz, xz, yz) never enter a record."""
     instance = model.instance
     shear = 2.0 if conventions["shear_strain"] == "tensor" else 1.0
     per_layer = int(conventions["points_per_layer_thickness"])
@@ -258,17 +263,17 @@ def reference_quantities(model: FEModel, dat: DatResults, conventions: dict,
         if bending:
             thickness = sum(p.thickness_m for p in plies)
             interfaces = (np.concatenate([[-thickness / 2.0], -thickness / 2.0 + np.cumsum([p.thickness_m for p in plies])])) / unit
-            stresses = layer_face_values(S.values[:, [0, 1, 3]], z, len(plies), per_layer, interfaces)
-            strains = layer_face_values(E.values[:, [0, 1, 3]], z, len(plies), per_layer, interfaces)
+            stresses = layer_face_values(S.values[:, IN_PLANE], z, len(plies), per_layer, interfaces)
+            strains = layer_face_values(E.values[:, IN_PLANE], z, len(plies), per_layer, interfaces)
             stress_local[label] = {f"{k + 1}:{face}": [float(v) for v in stress_transformation(angles[k]) @ s]
                                    for k, pair in enumerate(stresses) for face, s in zip(("bottom", "top"), pair)}
             strain_local[label] = {f"{k + 1}:{face}": [float(v) for v in strain_transformation(angles[k]) @ (e * np.array([1.0, 1.0, shear]))]
                                    for k, pair in enumerate(strains) for face, e in zip(("bottom", "top"), pair)}
             continue
-        mean = E.values[:, [0, 1, 3]].mean(axis=0)
+        mean = E.values[:, IN_PLANE].mean(axis=0)
         strain[label] = [float(mean[0]), float(mean[1]), float(shear * mean[2])]
-        stresses = layer_values(S.values[:, [0, 1, 3]], z, len(plies), per_layer)
-        strains = layer_values(E.values[:, [0, 1, 3]], z, len(plies), per_layer)
+        stresses = layer_values(S.values[:, IN_PLANE], z, len(plies), per_layer)
+        strains = layer_values(E.values[:, IN_PLANE], z, len(plies), per_layer)
         stress_local[label] = {str(k + 1): [float(v) for v in stress_transformation(angles[k]) @ s] for k, s in enumerate(stresses)}
         strain_local[label] = {str(k + 1): [float(v) for v in strain_transformation(angles[k]) @ (e * np.array([1.0, 1.0, shear]))]
                                for k, e in enumerate(strains)}

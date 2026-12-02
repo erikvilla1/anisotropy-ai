@@ -95,6 +95,7 @@ from anisotropy_fea.write_cae_script import CaeScriptError, write_cae_script  # 
 from anisotropy_fea.working import GIVEN_DIGITS, given, tex as hand_tex  # noqa: E402
 from anisotropy_fea.intake import FIELDS  # noqa: E402
 from anisotropy_fea.tension_input import INPUT as TENSION_INPUT, complete_tension  # noqa: E402
+from anisotropy_fea.write_calculix import STIFF_NORMAL_MARK  # noqa: E402
 
 CHAPTER_STYLE = "\n".join([
     r"\titleformat{\chapter}[display]{\sffamily\huge\bfseries\color{ink}}{\color{accent}\large\MakeUppercase{\chaptertitlename}\ \thechapter}{0.6ex}{}",
@@ -708,8 +709,9 @@ def twin_differences(spec, twin) -> list[tuple[str, str, str]]:
 
 def abaqus_chapter(src: Sources, spec, deck, solution, units: str, committed: Path, c, figures: Path) -> str:
     material = spec_material(spec)
-    transverse = documents.transverse_text(spec.material.transverse, units)
     ccx = paths.deck_path(src.twin, "ccx")
+    stiff = ccx.is_file() and STIFF_NORMAL_MARK in ccx.read_text(encoding="utf-8")  # the deck says whether it writes a stiff normal (ADR-0030 amendment 11)
+    transverse = documents.transverse_text(spec.material.transverse, units, stiff)
     compared = paths.deck_path(src.twin, "abaqus")
     g = spec.geometry
     hole = (g.width / 2, g.length / 2, g.hole_diameter) if g.hole_diameter else None  # the spec's hole is central
