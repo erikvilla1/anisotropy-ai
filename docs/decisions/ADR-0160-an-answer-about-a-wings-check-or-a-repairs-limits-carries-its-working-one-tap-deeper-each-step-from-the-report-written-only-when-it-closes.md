@@ -29,7 +29,7 @@
 - **Closes or is not written.** Each relation is checked on the report's numbers to a relative 10⁻⁶; a working whose step does not close, or that lacks a value (a run made before the engine kept a ply's stresses), is not shown.
 - **Figures.** Values put in to six significant figures, results to four, as ADR-0103.
 - **Where it shows.** Every answer about a check of the wing, and the repair's answers about its limits (the analysis, the elastic limit, shear, peel, the first ply, what comes first), carry the working under a "Show the working" tap. "Show me the working", "how was that calculated?", "give me the formula for the web buckling margin" answer with it open: the last answer's working, else the check named, the part named, or the governing check. On the repair, "what are the steps?" stays the patch's steps.
-- **The MCP server** gives what a client's model needs to write the same working: each check's strength ratio and the wing's factors in `wing_results`, the adhesive's strengths and the first ply's ratio in `repair_results`, and the relations in their notes.
+- **The MCP server** gives what a client's model needs to write the same working: each check's strength ratio, each ply check's strength (its role, value, basis and page) and the wing's factors in `wing_results`, the adhesive's strengths and the first ply's ratio in `repair_results`, and the relations in their notes.
 
 ## As built (2026-12-02)
 
@@ -48,7 +48,12 @@
   - every formula typesets with KaTeX in strict mode; no working names a tool (ADR-0091); headings within 60 characters.
 - The banks (ADR-0121): five wing questions and four repair questions of the working. `npx tsx --test tests/assistant-questions.test.ts` 30 pass; `api/tests/test_assistant_questions.py` 34 pass; `mcp-server/tests/test_questions.py` 95 pass.
 - `tests/browser/wing.spec.ts` and `repair.spec.ts`: the working folded, shown on a tap with the report's values, asked for in words after the answer, the check named; the repair's by hand and solved. The wing, repair, workspace and plan suites: 60 pass; the coupon's working tests: 2 pass. `npm test` 766 pass.
-- Not yet run: the real-model Assistant check (ADR-0121, check 2), once after this slice, as the founder chose on 2026-12-01.
+- The real-model Assistant check (ADR-0121, check 2), run once after this slice as the founder chose on 2026-12-01 (run 46807006007, $0.70, the wing's and the repair's banks put to an MCP client): wing 2 hold, 10 weak, 3 fail; repair 2, 7, 3. The working questions that failed, and what changed after it:
+  - "show me the working" on the wing: the answer could not give the compressive strength behind R = 1.588. `wing_results` now names each ply check's `strength` from the report, so a client can write R = F / |σ| without a second call.
+  - "how was that calculated?" after the spar question: the check puts each question to the client alone, without the turn before it, and no other bank gives the client a follow-up. The question stays for the page and leaves the MCP client.
+  - "show me the working" and "Give me the patch analysis" on the solved repair: the client is told of the repair, not of a solve, and gave the hand calculation's working; the bank expected a solve it had no reason to start, and the second question asks the client exactly what its unsolved twin asks. The first now expects the hand calculation's working; the second leaves the MCP client.
+  - "how wide is the repair?" (not this slice): the client read the width from `read_repair_shape`, which answers it rightly since the CAD work; the bank takes it as well.
+  - Unchanged and not this slice: "which ASTM test gives the compression allowable?" fails as before. The weak answers are the client's length and basis line.
 
 ## Consequences
 

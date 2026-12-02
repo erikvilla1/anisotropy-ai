@@ -419,6 +419,17 @@
     "says": [
      "\"repair_diameter\":125.0",
      "\"plies_removed\":4"
+    ],
+    "also": [
+     {
+      "tool": "read_repair_shape",
+      "args": {
+       "repair": "example"
+      },
+      "says": [
+       "\"key\":\"repair_diameter\",\"label\":\"Repair, across (to the cover plies' edge)\",\"value\":125.0"
+      ]
+     }
     ]
    },
    "live": {
@@ -1403,18 +1414,6 @@
      "fails at"
     ]
    },
-   "mcp": {
-    "tool": "repair_results",
-    "context": "repair",
-    "args": {
-     "repair": "example",
-     "solve": true
-    },
-    "says": [
-     "\"elastic_limit_load\":238.5",
-     "\"first_as_the_load_grows\":{\"what\":\"adhesive\""
-    ]
-   },
    "live": {
     "judge": "Answers the analysis, not a change: under 100 N/mm the repair is elastic; the adhesive reaches its elastic limit in shear first, at 260.8 N/mm on the solved slice (238.5 N/mm by hand); gives the largest shear and peel and the first ply; says none of these is the repair's strength; from repair_results with the slice solved"
    },
@@ -1520,13 +1519,11 @@
     "tool": "repair_results",
     "context": "repair",
     "args": {
-     "repair": "example",
-     "solve": true
+     "repair": "example"
     },
     "says": [
      "\"adhesive_strengths\":{\"shear\":30.0,\"peel\":40.0}",
-     "\"elastic_limit_load_in_shear\":260.8",
-     "\"strength_ratio\":4.661"
+     "\"elastic_limit_load\":238.5"
     ]
    },
    "live": {

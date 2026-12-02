@@ -460,6 +460,10 @@ def shape_shown(shape: dict) -> dict:
     return {key: shape.get(key) for key in ("title", "units", "sizes", "ribs", "spar_caps", "features", "zones", "notes")}
 
 
+MODE_STRENGTH = {"longitudinal tension": "F1t", "longitudinal compression": "F1c", "transverse tension": "F2t", "transverse compression": "F2c",
+                 "in-plane shear": "F6"}  # the strength each failure mode of a ply is held to (the engine's failure.py)
+
+
 def results_of(report: dict, wing: dict | None = None) -> dict:
     """The wing's hand calculation as a client's model reads it: the verdict, what governs and where, each check's lowest margin with its
     case and strength ratio, the largest tip deflection and twist, the design summary, the aeroelastic speeds and the cases waiting, and
@@ -474,8 +478,12 @@ def results_of(report: dict, wing: dict | None = None) -> dict:
                 lowest[name] = {"margin_ultimate": ultimate, "case": case["number"], "label": case["label"],
                                 **{key: check.get(key) for key in ("member", "station", "ply_angle", "mode", "ply_stress", "strength_ratio")},
                                 "margin_proof": check.get("margin_proof")}
+    strengths = {s.get("role"): s for s in (report.get("material") or {}).get("strengths") or []}
     for found in lowest.values():  # margins as the wing page prints them, once the lowest are found on the engine's own numbers
         found["margin_ultimate"], found["margin_proof"] = margin(found["margin_ultimate"]), margin(found["margin_proof"])
+        held_to = strengths.get(MODE_STRENGTH.get(found.get("mode") or ""))  # the strength a ply check's mode is held to, as the report states it
+        if found.get("ply_stress") and held_to:
+            found["strength"] = {key: held_to.get(key) for key in ("role", "value", "basis", "page")}
     governing = report.get("governing")
     governing = governing and {**governing, "margin_ultimate": margin(governing.get("margin_ultimate"))}
 
@@ -495,7 +503,7 @@ def results_of(report: dict, wing: dict | None = None) -> dict:
                     "ratio over the factor (`factors`), less one: MS = R / ultimate_factor - 1, and at proof load R / proof_factor - 1. A ply check's "
                     "`ply_stress` is its governing ply's [stress along the fibres, across them, in-plane shear] at limit load in the stress unit, "
                     "negative in compression: the stress its mode names is the one nearest its strength, and by maximum stress R is that mode's "
-                    "strength (wing_strengths) over the size of that stress. A buckling check's R is its buckling load over its load at limit "
+                    "`strength` (its role, value, basis and report page; every strength in wing_strengths) over the size of that stress. A buckling check's R is its buckling load over its load at limit "
                     "load. Mass is one side of the wing, the box alone (no ribs). The finite element check is started from the wing page."}
 
 
