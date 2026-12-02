@@ -1,0 +1,50 @@
+# A benchmark test (ADR-0166): NCAMP's unnotched tension laminates of Hexcel 8552 IM7, set up as the workspace's tension screen sends
+# them and solved by our engine on every change (tests/test_benchmarks.py). Each case holds the values a customer types, NCAMP's means
+# with their table and page, and the value our engine gave when this file was set. Only public sources are held here.
+
+title = "NCAMP IM7/8552 unnotched tension, laminates UNT1 to UNT3"
+quantity = "the chord modulus between 1000 and 3000 microstrain over the 25 mm extensometer"
+read = "test_method.strain.chord.modulus"  # where the run's summary holds it, in GPa for the screen's mm-MPa
+unit = "GPa"
+dataset = "ncamp-im7-8552-2019-rtd-normalized-v1"  # the library dataset the screen's "im7-8552" opens on (ADR-0164)
+source = "NCAMP statistical analysis report NCP-RP-2009-028 Rev B, Hexcel 8552 IM7 unidirectional prepreg, 2019"
+source_url = "https://www.wichita.edu/industry_and_defense/NIAR/Documents/NCP-RP-2009-028-Rev-B-HEXCEL-8552-IM7-Uni-SAR-4-16-2019.pdf"
+source_units = "in-psi"  # NCAMP prints the moduli in Msi
+layups_from = "NCAMP data report CAM-RP-2009-015 Rev B, Table 1-2, p. 19"
+mark = 0.05  # the pass mark, fixed before the first run: within 5 % of NCAMP's as-measured mean
+held_to = 0.001  # within 0.1 % of the value set below
+set_on = "2026-12-02"
+set_at = "fca74e3c"  # main's commit on that day
+
+[[case]]
+name = "UNT1"
+layup = "[45/0/-45/90]2s, 25/50/25"
+table = "5-2"
+page = 59
+measured = 8.34  # Msi, the as-measured mean of 16 specimens, CV 2.68 %
+normalized = 8.39  # Msi, normalized to the 0.0072 in ply, CV 5.73 %
+value = 59.654219853737665
+values = { input = "tension", library = "im7-8552", angles = [45, 0, -45, 90, 45, 0, -45, 90], symmetric = "yes" }
+loadings = [{ control = "displacement", value = 1.0 }, { control = "force", value = 13350.0 }]
+
+[[case]]
+name = "UNT2"
+layup = "[45/-45/0/45/-45/90/45/-45/45/-45]s, 10/80/10"
+table = "5-4"
+page = 61
+measured = 5.23  # Msi, 18 specimens, CV 3.31 %
+normalized = 5.22  # Msi, CV 5.27 %
+value = 37.34457578282632
+values = { input = "tension", library = "im7-8552", angles = [45, -45, 0, 45, -45, 90, 45, -45, 45, -45], symmetric = "yes" }
+loadings = [{ control = "displacement", value = 1.0 }, { control = "force", value = 10400.0 }]
+
+[[case]]
+name = "UNT3"
+layup = "[0/45/0/90/0/-45/0/45/0/-45]s, 50/40/10"
+table = "5-6"
+page = 63
+measured = 13.20  # Msi, 22 specimens, CV 5.63 %
+normalized = 13.15  # Msi, CV 6.04 %
+value = 92.40858393557153
+values = { input = "tension", library = "im7-8552", angles = [0, 45, 0, 90, 0, -45, 0, 45, 0, -45], symmetric = "yes" }
+loadings = [{ control = "displacement", value = 1.0 }, { control = "force", value = 25900.0 }]
