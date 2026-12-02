@@ -1,0 +1,235 @@
+"""The first draft from one sentence (ADR-0163): a sentence that describes a part read by one call to the model into the template it starts
+from, its typed shape changes and the spans of the sentence that are FEA's; the checks that keep a draft or refuse it; and the route,
+which keeps a draft with the plans, with no project, counted with the day's planned requests. The contract with the page is
+`tests/fixtures/planner/draft-*.json`, written from these tests' answers with ANISOTROPY_WRITE_PLANNER_FIXTURES=1. A scripted client plays
+the model, as api/tests/test_planner.py does; nothing here calls one."""
+
+import dataclasses
+import json
+import uuid
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from anisotropy_api import access, draft
+from anisotropy_api.assistant import DRAFT_SYSTEM
+from anisotropy_api.main import app
+
+from access_tokens import service_token
+from conftest import needs_test_database
+from test_planner import calls, planning, scripted  # noqa: F401  (the fixture)
+from test_planner_kinds import contract
+
+WING = "a 5 m wing, carbon skin, check it at 4 g"  # the plan's own example (the plan doc, "How the AI will feel inside"), at 5 m
+COUPON = "a coupon 300 mm long and 30 mm wide, IM7/8552 [0/90]2s, pull it 1 mm and tell me if it holds"
+REPAIR = "a flush repair of a 30 mm hole with 5 steps, then follow the bond at 300 N/mm"
+OFFERED = draft.starts(plates=True)
+
+
+def args(**given):
+    """A step's arguments as the schema has the model write them: every one, null where the tool takes none."""
+    return {name: given.get(name) for name in draft.ARGS}
+
+
+def step(tool: str, quote: str, **given):
+    return {"tool": tool, "args": args(**given), "quote": quote}
+
+
+def drafted(template, *steps, fea=(), question=None, unread=()):
+    return {"template": template, "steps": list(steps), "fea": list(fea), "question": question, "unread": list(unread)}
+
+
+WING_GOOD = drafted("wing", step("set", "a 5 m wing", size="span", value="5", unit="m"), fea=["carbon skin", "check it at 4 g"])
+COUPON_GOOD = drafted("coupon", step("set", "300 mm long", size="length", value="300", unit="mm"),
+                      step("set", "30 mm wide", size="width", value="30", unit="mm"),
+                      fea=["IM7/8552 [0/90]2s", "pull it 1 mm", "tell me if it holds"])
+REPAIR_GOOD = drafted("repair", step("set", "a 30 mm hole", size="damage", value="30", unit="mm"),
+                      step("set_steps", "with 5 steps", count="5"), fea=["follow the bond at 300 N/mm"])
+
+
+def check(raw, sentence):
+    return draft.check_draft(raw, sentence, OFFERED, every=True)
+
+
+# ------------------------------------------------------------------------------------------------- what the model is shown
+
+def test_the_model_sees_each_template_as_the_cad_page_starts_it_and_every_tool():
+    view = draft.draft_view(WING, OFFERED, every=True)
+    assert view["sentence"] == WING
+    by_id = {t["id"]: t for t in view["templates"]}
+    assert list(by_id) == ["coupon", "plate", "wing", "repair", "repair_on_top"]
+    assert {s["key"]: s["value"] for s in by_id["wing"]["sizes"]}["half_span"] == 2.0  # the example wing the page holds
+    assert {s["key"] for s in by_id["coupon"]["sizes"]} >= {"length", "width", "tab_length"}
+    assert all(s["value"] is None for s in by_id["coupon"]["sizes"])  # a blank coupon, as CAD starts one: no size chosen here
+    assert [c["key"] for c in by_id["repair"]["counts"]] == ["steps", "plies_per_step"]
+    assert set(view["tools"]) == set(draft.TOOLS)
+    assert "plate" not in {t["id"] for t in draft.draft_view(WING, draft.starts(plates=False), every=True)["templates"]}
+    schema = draft.draft_schema(OFFERED)
+    assert schema["properties"]["template"]["anyOf"][0]["enum"] == list(OFFERED)
+    assert "never choose a value for the engineer" in DRAFT_SYSTEM and "never convert, compute" in DRAFT_SYSTEM
+
+
+def test_the_coupon_starts_blank_with_its_test_as_the_page_starts_it():
+    coupon = draft.blank_content("unnotched tension")
+    assert coupon["form"]["test"] == "unnotched tension" and coupon["form"]["units"] == "mm-MPa"
+    assert coupon["form"]["length"] == "" and coupon["plate"] == {}
+
+
+# ------------------------------------------------------------------------------------------------- the checks
+
+def test_the_plans_wing_sentence_is_the_wing_its_span_and_the_words_for_fea():
+    out = check(WING_GOOD, WING)
+    assert out.ok, out.reasons
+    assert [(s["role"], s["tool"]) for s in out.steps] == [("Geometry", "template"), ("Geometry", "set"), ("Setup", "fea")]
+    assert out.steps[0]["change"] == {"template": "wing", "page": "wing"}
+    assert out.steps[1]["change"] == {"action": "set", "size": "span", "value": "5", "unit": "m"}
+    assert out.steps[1]["line"] == "Span, tip to tip (m): 4 → 5, so the half span is 2.5 m"  # the engine's own line
+    assert out.steps[2]["change"] == {"words": "carbon skin, check it at 4 g"}
+
+
+def test_the_plans_own_2_m_wing_is_refused_in_the_engines_words_and_a_size_as_it_is_needs_no_change():
+    # the plan's sentence word for word: a span of 2 m leaves the example's aileron past the tip, which the engine refuses
+    two = check(drafted("wing", step("set", "a 2 m wing", size="span", value="2", unit="m")), "a 2 m wing, carbon skin, check it at 4 g")
+    assert two.reasons == ["the wing it makes: The aileron must lie between the root and the tip"]
+    same = check(drafted("wing", step("set", "a 2 m half span", size="half_span", value="2", unit="m")), "a wing with a 2 m half span")
+    assert same.ok, same.reasons
+    assert (same.steps[1]["line"], same.steps[1]["change"]) == ("Half span: 2 m, as the template has it", None)
+
+
+def test_a_coupon_sentence_is_its_sizes_and_fea_gets_the_rest_in_the_sentences_order():
+    out = check({**COUPON_GOOD, "fea": ["tell me if it holds", "IM7/8552 [0/90]2s", "pull it 1 mm"]}, COUPON)
+    assert out.ok, out.reasons
+    assert [s["change"] for s in out.steps[1:3]] == [{"action": "set", "size": "length", "value": "300", "unit": "mm"},
+                                                     {"action": "set", "size": "width", "value": "30", "unit": "mm"}]
+    assert out.steps[-1]["change"]["words"] == "IM7/8552 [0/90]2s, pull it 1 mm, tell me if it holds"
+
+
+def test_a_repair_sentence_is_the_engines_own_changes_with_numbers_as_numbers():
+    out = check(REPAIR_GOOD, REPAIR)
+    assert out.ok, out.reasons
+    assert out.steps[1]["change"] == {"action": "set", "size": "damage", "value": 30, "unit": "mm"}
+    assert out.steps[2]["change"] == {"action": "set_steps", "count": 5}
+    assert out.steps[2]["line"].startswith("Steps: 4 → 5")
+
+
+def test_a_template_alone_is_a_draft_and_a_part_on_top_is_the_other_repair():
+    alone = check(drafted("wing", fea=["check it at 4 g"]), "a wing, check it at 4 g")
+    assert alone.ok and [s["tool"] for s in alone.steps] == ["template", "fea"]
+    on_top = check(drafted("repair_on_top", step("set", "a 20 mm hole", size="damage", value="20", unit="mm")), "a patch on top over a 20 mm hole")
+    assert on_top.ok, on_top.reasons
+    assert on_top.steps[0]["change"] == {"template": "repair_on_top", "page": "repair"}
+
+
+def test_a_percentage_and_a_multiple_become_a_factor_by_the_table():
+    longer = check(drafted("wing", step("scale", "20 % longer", size="half_span", percent="20", grow=True)), "the example wing but 20 % longer")
+    assert longer.ok and longer.steps[1]["change"] == {"action": "scale", "size": "half_span", "factor": "1.2"}
+    twice = check(drafted("wing", step("scale", "twice the chord", size="chord", times="twice")), "a wing with twice the chord")
+    assert twice.ok and twice.steps[1]["change"]["factor"] == "2"
+    narrower = check(drafted("repair", step("scale", "steps 10% shorter", size="step_length", percent="10", grow=False)),
+                     "a flush repair with steps 10% shorter")
+    assert narrower.ok and narrower.steps[1]["change"]["factor"] == 0.9
+
+
+def test_a_number_or_a_unit_the_sentence_does_not_write_is_refused():
+    made_up = check(drafted("wing", step("set", "a 5 m wing", size="half_span", value="1", unit="m")), WING)
+    assert not made_up.ok and "1 is not a number the sentence writes" in made_up.reasons[0]
+    wrong_unit = check(drafted("coupon", step("set", "300 mm long", size="length", value="300", unit="m")), COUPON)
+    assert not wrong_unit.ok and "300 mm" in wrong_unit.reasons[0]
+    no_unit = check(drafted("coupon", step("set", "300 mm long", size="length", value="300")), COUPON)
+    assert not no_unit.ok and "with no unit" in no_unit.reasons[0]
+    computed = check(drafted("wing", step("scale", "20 % longer", size="half_span", times="1.2")), "the wing 20 % longer")
+    assert not computed.ok and "1.2 is not a number the sentence writes" in computed.reasons[0]
+
+
+def test_a_tool_the_template_does_not_take_and_a_change_its_part_refuses_are_refused():
+    rib = check(drafted("coupon", step("add_rib", "a rib at 0.5 m", at="0.5", unit="m")), "a coupon with a rib at 0.5 m")
+    assert not rib.ok and rib.reasons == ["the add_rib step: add_rib is not a tool of the coupon template"]
+    spar = check(drafted("wing", step("set", "the rear spar at 10%", size="rear_spar", value="10", unit="%")), "a wing with the rear spar at 10%")
+    assert not spar.ok and spar.reasons[0].startswith("the wing it makes: ")  # the engine's own refusal: the rear spar ahead of the front one
+
+
+def test_words_that_are_not_the_sentences_own_are_refused():
+    quote = check(drafted("wing", step("set", "a five metre wing", size="span", value="5", unit="m")), WING)
+    assert not quote.ok and quote.reasons[0].startswith("the set step's quote ")
+    fea = check(drafted("wing", fea=["check it at 5 g"]), WING)
+    assert not fea.ok and fea.reasons[0].startswith("FEA's words ")
+
+
+def test_no_template_names_why_and_a_question_back_stands_alone():
+    none = check(drafted(None, unread=[{"quote": "a pressure vessel", "reason": "not_offered"}]), "a pressure vessel at 10 bar")
+    assert not none.ok and none.unread == [{"quote": "a pressure vessel", "reason": "not_offered"}]
+    asked = check(drafted(None, question="Do you mean the span tip to tip or the half span?"), "a 2 m wing")
+    assert asked.ok and asked.question == "Do you mean the span tip to tip or the half span?" and asked.steps == []
+
+
+# ------------------------------------------------------------------------------------------------- the route
+
+DRAFTS = "/v1/workspace/drafts"
+
+
+def a_draft(client, ask: str = WING, **headers):
+    asked = client.post(DRAFTS, json={"ask": ask}, headers=headers)
+    assert asked.status_code == 200, asked.text
+    return asked
+
+
+@needs_test_database
+def test_a_draft_is_proposed_kept_with_no_project_and_its_call_kept(planning, monkeypatch):
+    model = scripted(monkeypatch, WING_GOOD)
+    body = a_draft(planning.client).json()
+    assert (body["kind"], body["state"], body["project"]) == ("draft", "proposed", None)
+    assert [s["tool"] for s in body["steps"]] == ["template", "set", "fea"]
+    assert body["base"] == draft.starts_digest(draft.starts(plates=True))
+    asked = model.asked[0]
+    assert asked["system"][0]["text"] == DRAFT_SYSTEM if isinstance(asked["system"], list) else asked["system"] == DRAFT_SYSTEM
+    assert json.loads(asked["messages"][0]["content"])["sentence"] == WING if isinstance(asked["messages"][0]["content"], str) else True
+    assert [c.feature for c in calls(planning.engine)] == ["plan_steps"]
+    with planning.engine.connect() as connection:
+        row = connection.execute(text("SELECT kind, project_id, state FROM agent_plans")).one()
+    assert tuple(row) == ("draft", None, "proposed")
+    contract("draft-proposed.json", body)
+
+
+@needs_test_database
+def test_a_draft_refused_twice_says_why_and_a_question_is_the_contracts(planning, monkeypatch):
+    made_up = drafted("wing", step("set", "a 5 m wing", size="half_span", value="1", unit="m"))
+    scripted(monkeypatch, made_up, made_up)
+    refused = a_draft(planning.client).json()
+    assert refused["state"] == "refused" and "1 is not a number the sentence writes" in refused["reason"] and refused["steps"] == []
+    scripted(monkeypatch, drafted(None, question="Do you mean the span tip to tip or the half span?"))
+    asked = a_draft(planning.client, "a 2 m wing").json()
+    assert (asked["state"], asked["question"]) == ("question", "Do you mean the span tip to tip or the half span?")
+    contract("draft-question.json", asked)
+
+
+@needs_test_database
+def test_drafts_are_counted_with_the_days_planned_requests_and_none_past_the_cap(planning, monkeypatch):
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, agent_requests_per_user_per_day=1))
+    model = scripted(monkeypatch, WING_GOOD, WING_GOOD)
+    first = a_draft(planning.client).json()
+    assert (first["state"], first["requests_left"]) == ("proposed", 0)
+    capped = a_draft(planning.client).json()
+    assert (capped["state"], capped["kind"], capped["steps"]) == ("capped", "draft", [])
+    assert len(model.asked) == 1, "past the cap no model is called"
+
+
+@needs_test_database
+def test_with_no_model_a_draft_is_unavailable_and_a_service_tokens_is_not_counted(planning, monkeypatch):
+    none = a_draft(planning.client).json()
+    assert none["state"] == "unavailable" and none["steps"] == []
+    scripted(monkeypatch, WING_GOOD)
+    service = planning.client.post(DRAFTS, json={"ask": WING}, headers={access.HEADER: service_token()}).json()
+    assert service["state"] == "proposed" and service["requests_left"] is None
+
+
+@needs_test_database
+def test_a_draft_names_no_project_and_the_older_kinds_keep_their_rule(planning):
+    insert = text("INSERT INTO agent_plans (id, kind, project_id, actor, ask, state, steps, base, unread, writer, created_at, updated_at) "
+                  "VALUES (:id, :kind, :project, 'browser', 'a wing', 'proposed', '[]', :base, '[]', 'template', now(), now())")
+    with planning.engine.begin() as connection:
+        connection.execute(insert, {"id": str(uuid.uuid4()), "kind": "draft", "project": None, "base": "0" * 64})
+    for kind, project in (("draft", str(uuid.uuid4())), ("coupon", None), ("beam", None)):
+        with pytest.raises(IntegrityError) as refused, planning.engine.begin() as connection:
+            connection.execute(insert, {"id": str(uuid.uuid4()), "kind": kind, "project": project, "base": "0" * 64})
+        assert "agent_plans_project_by_kind" in str(refused.value) or "agent_plans_kind_known" in str(refused.value)

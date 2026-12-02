@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { takeHandoff } from "@/lib/handoff";
+import { tabStorage } from "@/components/studio/project-context";
 import Link from "next/link";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, sweepRepair,
@@ -57,6 +59,7 @@ export function RepairChat() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
+  const [modelKnown, setModelKnown] = useState(!apiBaseUrl);
   const [planning, setPlanning] = useState(false);
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -80,7 +83,7 @@ export function RepairChat() {
   useEffect(() => {
     if (!apiBaseUrl) return;
     let current = true;
-    void assistantInfo(apiBaseUrl).then((info) => { if (current) setModel(info); });
+    void assistantInfo(apiBaseUrl).then((info) => { if (current) { setModel(info); setModelKnown(true); } });
     return () => { current = false; };
   }, [apiBaseUrl]);
 
@@ -107,8 +110,18 @@ export function RepairChat() {
     return last;
   }
 
-  function send() {
-    const message = input.trim();
+  // a message carried from another page (a first draft applied on the CAD page, ADR-0163, or "send it to FEA" with more said) is sent
+  // once, as typed here, when the page knows whether a model reads here
+  const carried = useRef(false);
+  useEffect(() => {
+    if (carried.current || !modelKnown) return;
+    carried.current = true;
+    const { prompt } = takeHandoff(tabStorage());
+    if (prompt) send(prompt);
+  }, [modelKnown]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function send(value = input) {
+    const message = value.trim();
     if (!message) return;
     setInput("");
     const planner = !!apiBaseUrl && !!model?.proposes && !plannerOff.current;

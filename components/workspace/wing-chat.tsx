@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { takeHandoff } from "@/lib/handoff";
+import { tabStorage } from "@/components/studio/project-context";
 import { ArrowUp, CircleAlert, MessagesSquare } from "lucide-react";
 import { approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, wingReferences, type AssistantInfo, type Plan,
   type ReferenceSection } from "@/lib/studio-api";
@@ -10,7 +12,7 @@ import { isUuid, uploadOf } from "@/lib/project-store";
 import { wingKey } from "@/lib/wing-versions";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import type { WingDescription, WingFeCheck } from "@/lib/wing";
-import { useWing } from "./wing-context";
+import { OPENING, useWing } from "./wing-context";
 import { WingPlanCard } from "./wing-plan";
 import { showPanel } from "./panels/step-panel";
 
@@ -54,6 +56,7 @@ export function WingChat() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
+  const [modelKnown, setModelKnown] = useState(!apiBaseUrl);
   const [planning, setPlanning] = useState(false);
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -70,12 +73,22 @@ export function WingChat() {
   useEffect(() => {
     if (!apiBaseUrl) return;
     let current = true;
-    void assistantInfo(apiBaseUrl).then((info) => { if (current) setModel(info); });
+    void assistantInfo(apiBaseUrl).then((info) => { if (current) { setModel(info); setModelKnown(true); } });
     return () => { current = false; };
   }, [apiBaseUrl]);
 
-  function send() {
-    const message = input.trim();
+  // a message carried from another page (a first draft applied on the CAD page, ADR-0163, or "send it to FEA" with more said) is sent
+  // once, as typed here, when the page knows whether a model reads here and has opened its wing
+  const carried = useRef(false);
+  useEffect(() => {
+    if (carried.current || !modelKnown || project.id === OPENING.id) return;
+    carried.current = true;
+    const { prompt } = takeHandoff(tabStorage());
+    if (prompt) send(prompt);
+  }, [modelKnown, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function send(value = input) {
+    const message = value.trim();
     if (!message) return;
     setInput("");
     const planner = !!apiBaseUrl && !!model?.proposes && kept && isUuid(project.id) && !plannerOff.current;

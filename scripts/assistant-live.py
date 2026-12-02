@@ -74,7 +74,7 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     Returns the readings by question; on a dry run, none, and the first round's requests still to pay for."""
     from fastapi.testclient import TestClient
 
-    from anisotropy_api import planner
+    from anisotropy_api import draft, planner
     from anisotropy_api.assistant import ClaudeAssistant
     from anisotropy_api.main import app
 
@@ -88,9 +88,17 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         return {"state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question, "unread": made.unread,
                 "reason": made.reason, "writer": made.writer, "model": made.model}
 
+    def drafts(body: dict[str, Any]) -> dict[str, Any]:
+        """The first draft the route would answer (ADR-0163), on the templates a founder is offered: one call, one more with the reasons."""
+        made = draft.make_draft(app.state.assistant, body["ask"], draft.starts(plates=True), True, [])
+        return {"kind": "draft", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
+                "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
+
     def post(request: dict[str, Any]) -> dict[str, Any]:
         if request["reader"] == "plans":
             return plans(request["body"])
+        if request["reader"] == "drafts":
+            return drafts(request["body"])
         response = api.post(f"/v1/workspace/{request['reader']}", json=request["body"])
         if response.status_code != 200:
             raise RuntimeError(f"/v1/workspace/{request['reader']} answered {response.status_code}: {response.text[:300]}")

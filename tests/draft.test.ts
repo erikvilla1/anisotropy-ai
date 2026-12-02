@@ -1,0 +1,76 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DRAFT_KEY, draftOf, draftOutcome, draftPart, putDraft, routeWorkspace, takeDraft, withAnswer, type Draft } from "../lib/draft";
+import { readPlanOutput } from "../lib/studio-api";
+
+// ADR-0163: a first draft of a part from one sentence, sent from the start box, shown on the template's CAD page
+
+const fixture = (name: string) => readPlanOutput(JSON.parse(readFileSync(`tests/fixtures/planner/${name}`, "utf8")));
+const MODEL = { modelReads: true, plates: true };
+
+test("a sentence that names a part a template makes and says more is drafted; a name alone, a question or another test is not", () => {
+  assert.equal(draftPart("a 5 m wing, carbon skin, check it at 4 g", true), "wing"); // the plan's own example, with a span the engine can make
+  assert.equal(draftPart("a coupon 300 mm long and 30 mm wide, IM7/8552 [0/90]2s, pull it 1 mm and tell me if it holds", true), "coupon");
+  assert.equal(draftPart("a flush repair of a 30 mm hole with 5 steps, then follow the bond at 300 N/mm", true), "repair");
+  assert.equal(draftPart("a 200 mm flat plate with a 6 mm hole, pull it 10 kN", true), "coupon"); // a plate is made on the coupon's page
+  assert.equal(draftPart("a 200 mm flat plate with a 6 mm hole, pull it 10 kN", false), null, "where plates are not offered");
+  assert.equal(draftPart("a wing", true), null, "a name alone opens the section as before");
+  assert.equal(draftPart("I want to test some coupons", true), null);
+  assert.equal(draftPart("what is the stress in a 300 mm coupon?", true), null, "a question asks about the work, not for it");
+  assert.equal(draftPart("an open-hole coupon 36 mm wide, IM7/8552", true), null, "the template makes the unnotched tension coupon only");
+  assert.equal(draftPart("compression test of a 140 mm coupon", true), null);
+  assert.equal(draftPart("ABD matrix of a [0/90]s laminate", true), null, "a laminate problem is no part");
+});
+
+test("the start box drafts only with a model reading; otherwise it opens the work as before", () => {
+  const wing = "a 5 m wing, carbon skin, check it at 4 g";
+  assert.deepEqual(routeWorkspace(wing, MODEL), { route: "draft", page: "wing" });
+  assert.deepEqual(routeWorkspace(wing, { modelReads: false, plates: true }), { route: "workspace-open", target: "wing" });
+  assert.deepEqual(routeWorkspace("a flush repair of a 30 mm hole with 5 steps", { modelReads: false, plates: true }), { route: "workspace-open", target: "fea" });
+  assert.deepEqual(routeWorkspace("I want to test some coupons", MODEL), { route: "workspace-open", target: "coupon" });
+  assert.deepEqual(routeWorkspace("Laminate", MODEL), { route: "workspace-open", target: "laminate" });
+  assert.deepEqual(routeWorkspace("What is a mesh convergence study?", MODEL), { route: "workspace-pick" });
+});
+
+test("a proposed draft is read into the template, its typed changes in order and the words FEA is given", () => {
+  const plan = fixture("draft-proposed.json");
+  assert.equal(plan.kind, "draft");
+  assert.equal(plan.project, null, "a draft names no project");
+  const draft = draftOf(plan);
+  assert.ok(draft);
+  assert.equal(draft.template, "wing");
+  assert.equal(draft.page, "wing");
+  assert.deepEqual(draft.changes, [{ action: "set", size: "span", value: "5", unit: "m" }]);
+  assert.equal(draft.words, "carbon skin, check it at 4 g");
+  assert.deepEqual(draft.lines, ["Start from the wing template", "Span, tip to tip (m): 4 → 5, so the half span is 2.5 m", "In FEA: “carbon skin, check it at 4 g”"]);
+  assert.deepEqual(draftOutcome(plan), { show: "open", draft });
+});
+
+test("a question back is shown under the box and its answer goes with the sentence; a refusal says why; anything else opens as before", () => {
+  const asked = fixture("draft-question.json");
+  assert.deepEqual(draftOutcome(asked), { show: "question", heading: "One question first", words: "Do you mean the span tip to tip or the half span?" });
+  assert.equal(withAnswer("a 2 m wing.", "tip to tip"), "a 2 m wing. tip to tip");
+  const refused = { ...asked, state: "refused" as const, question: null, reason: "1 is not a number the sentence writes" };
+  assert.deepEqual(draftOutcome(refused), { show: "refused", heading: "No first draft for that", words: "1 is not a number the sentence writes" });
+  for (const state of ["unavailable", "capped"] as const) assert.deepEqual(draftOutcome({ ...asked, state, question: null }), { show: "as-before" });
+  const proposed = fixture("draft-proposed.json");
+  assert.deepEqual(draftOutcome({ ...proposed, steps: proposed.steps.filter((s) => s.tool !== "template") }), { show: "as-before" }, "no template, no draft");
+});
+
+test("a draft waits in this tab for the page it was made for, once, for ten minutes at most", () => {
+  const kept = new Map<string, string>();
+  const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+  const draft = draftOf(fixture("draft-proposed.json")) as Draft;
+  assert.ok(putDraft(storage, draft, 1000));
+  assert.equal(takeDraft(storage, "coupon", 2000), null, "a draft for the wing's page stays for it");
+  assert.ok(kept.has(DRAFT_KEY));
+  assert.deepEqual(takeDraft(storage, "wing", 2000), draft);
+  assert.equal(takeDraft(storage, "wing", 3000), null, "read once");
+  putDraft(storage, draft, 0);
+  assert.equal(takeDraft(storage, "wing", 11 * 60 * 1000), null, "the engineer has moved on");
+  assert.equal(kept.has(DRAFT_KEY), false);
+  storage.setItem(DRAFT_KEY, "not json");
+  assert.equal(takeDraft(storage, "wing"), null);
+  assert.equal(takeDraft(null, "wing"), null);
+});

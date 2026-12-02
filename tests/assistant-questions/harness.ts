@@ -37,7 +37,8 @@ import { routeWingCadAsk, wingCadAnswer, WING_CAD_ROUTES, type WingCadAsk } from
 import { readRepairShapeMap, type RepairShapeMap } from "../../lib/cad-repair";
 import { repairCadAnswer, REPAIR_CAD_ROUTES, routeRepairCadAsk, type RepairCadAsk } from "../../lib/cad-repair-chat";
 import type { WingDescription, WingReport } from "../../lib/wing";
-import { planFaults, planHeading, planSeen, type PlanSeen, type PlanWant } from "./plan-faults";
+import { draftFaults, planFaults, planHeading, planSeen, type DraftWant, type PlanSeen, type PlanWant } from "./plan-faults";
+import { routeWorkspace, WORKSPACE_ROUTES, type WorkspaceAsk } from "../../lib/draft";
 import { asksSuggestion, NO_RESULT_YET, readSuggestion, suggestionLines, suggestionOnApply, type Suggestion } from "../../lib/result-suggestion";
 
 export const FOLDER = "tests/assistant-questions";
@@ -49,7 +50,8 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-wing", "cad-repair", "cad-repair-external"] as const;
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-wing", "cad-repair", "cad-repair-external",
+  "workspace"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
@@ -59,8 +61,10 @@ export const PAGES = ["blank", "setup", "ready", "results", "imported", "past", 
  * "cad-plate" a flat plate and "cad-tabs" a coupon with bonded tabs; `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149), then the wing's CAD
  * assistant (page "cad-wing", the example wing; `routeWingCadAsk` in `lib/cad-wing-chat.ts`, ADR-0156), then the repair's CAD assistant (pages
  * "cad-repair", the flush example, and "cad-repair-external", the example bonded on top; `routeRepairCadAsk` in `lib/cad-repair-chat.ts`,
- * ADR-0157). */
-export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES] as const;
+ * ADR-0157), then the workspace's start box (page "workspace", `routeWorkspace` in `lib/draft.ts`: a part and more drafted first with a
+ * model reading, ADR-0163). */
+export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
+  ...WORKSPACE_ROUTES] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
@@ -117,6 +121,8 @@ export type Live = {
   start?: "coupon" | "none";
   /** The plan a sentence of a change and a run is made into (ADR-0144): its state, steps, rows, regions and words (`plan-faults.ts`). */
   plan?: PlanWant;
+  /** The first draft a sentence of a part and more is made into (ADR-0163): its state, template, changes and FEA's words (`plan-faults.ts`). */
+  draft?: DraftWant;
   /** Anything else the judge should hold the answer to, in words. */
   judge?: string;
 };
@@ -437,11 +443,21 @@ export function startAnswer(routed: StartRoute): Said {
   }
 }
 
+/** What the start box does with a sentence before any model (`components/workspace/chooser.tsx`): a draft is the API's (`modelAnswer`),
+ * so here it only names who makes it. */
+export function workspaceAnswer(routed: WorkspaceAsk): Said {
+  switch (routed.route) {
+    case "draft": return said("draft", "A first draft", [`Made by the API, then shown on the ${routed.page} CAD page`], { page: routed.page });
+    case "workspace-open": return said("said", `Opens ${TARGET_TITLES[routed.target]}`, [], { target: routed.target });
+    case "workspace-pick": return said("ask", "Which section should take this?", ["FEA", "CAD", "Laminate"]);
+  }
+}
+
 /** A talk: the earlier messages, then the question, each routed and answered on the same scene; the chat's own memory of the last
  * question and the element last spoken of is kept as the component keeps it (`thread` and `about` in coupon-chat.tsx). */
-export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk } {
+export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk } {
   const s = scene(question, modelReads);
-  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk } | null = null;
+  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
   for (const text of [...(question.after ?? []), question.ask]) {
@@ -480,6 +496,11 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       const routed = routeWingAsk(text, modelReads);
       const shown = WING_ANSWERS[question.page];
       last = { route: routed.route, said: wingAnswer(routed, shown.report, shown.wing), routed };
+      continue;
+    }
+    if (question.page === "workspace") { // the start box of the workspace (ADR-0124), which drafts a part with a model reading (ADR-0163)
+      const routed = routeWorkspace(text, { modelReads, plates: true });
+      last = { route: routed.route, said: workspaceAnswer(routed), routed };
       continue;
     }
     if (question.page === "start") { // the FEA assistant of a blank project, which reads no setup (ADR-0124)
@@ -554,7 +575,7 @@ function rules(question: Question, answer: Said): string[] {
 
 /** A request the page sends a model's reader in the API, as the page builds it (coupon-chat.tsx): the reading of a question of the results,
  * the setup's proposals, or the answer in words to a question of why. */
-export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans"; body: Record<string, unknown> };
+export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts"; body: Record<string, unknown> };
 
 /** What the page sends a model for a question, with a model reading as on the hosted site, in the order it sends them: a question of the
  * results is read first, and the setup's proposals are asked only when that reading kept nothing (`readWithModel`). None when the page
@@ -566,6 +587,8 @@ export function modelRequests(question: Question): ModelRequest[] {
   // the coupon chat sends one of meaning with no kind, since its work is set up (ADR-0121 amendment 5)
   if (route === "general") return [{ reader: "questions", body: { question: question.ask, kinds: question.page === "start" ? [...ASKED_KINDS] : [] } }];
   if (route === "why") return s.facts ? [{ reader: "result-answers", body: { question: question.ask, facts: s.facts } }] : [];
+  // a part and more typed in the start box is drafted first (ADR-0163)
+  if (route === "draft") return [{ reader: "drafts", body: { ask: question.ask } }];
   // a sentence of a change and a run is planned on the project the page keeps (ADR-0144), and a reply to the plan's question with the
   // sentence it answers, as planFor in coupon-chat.tsx sends it; with no earlier sentence in the bank there is nothing to send
   if (route === "plan") {
@@ -605,6 +628,14 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
         : [customerText(plan.reason) ?? (plan.state === "capped" ? "Today's plans are used. Messages are read the usual way until midnight UTC."
           : "It could not be done with the steps on offer.")];
       return said("plan", planHeading(plan), [...lines, ...unread], { plan });
+    }
+    if (r.reader === "drafts") { // as the start box and the CAD page's first card show it (ADR-0163)
+      if (!r.response) return said("failed", "No first draft right now", ["The draft could not be made. Try again."]);
+      const plan = planSeen(r.response);
+      if (plan.state === "unavailable" || plan.state === "capped") return workspaceAnswer(routeWorkspace(text, { modelReads: false, plates: true }));
+      if (plan.state === "question") return said("draft", "One question first", [customerText(plan.question) ?? "Which size do you mean?"], { plan });
+      if (plan.state === "refused") return said("draft", "No first draft for that", [customerText(plan.reason) ?? "It could not be made from the templates on offer."], { plan });
+      return said("draft", "A first draft", plan.steps.map((s) => s.line ?? s.tool), { plan });
     }
     if (r.reader === "questions") { // as fea-start.tsx shows it: the prose, the sections it was answered from, and a kind of work offered
       if (!r.response) return said("failed", "The question could not be answered", ["Try again."]);
@@ -696,6 +727,10 @@ export function liveFaults(question: Question, readings: Reading[], answer: Said
     }
   }
   if (live.start !== undefined && answer.data.start !== live.start) out.push(`offers ${String(answer.data.start)}, expected ${live.start}`);
+  if (readings.some((r) => r.reader === "drafts")) { // the contract every draft keeps, and the draft the bank expects (`plan-faults.ts`)
+    const got = readings.find((r) => r.reader === "drafts")?.response;
+    out.push(...draftFaults(live.draft, got ? planSeen(got) : null));
+  }
   if (readings.some((r) => r.reader === "plans")) { // the contract every plan keeps, and the plan the bank expects (`plan-faults.ts`)
     const got = readings.find((r) => r.reader === "plans")?.response;
     out.push(...planFaults(live.plan, got ? planSeen(got) : null, scene(question, true).form));

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, Check, MessagesSquare, X } from "lucide-react";
 import { cadAnswer, cadExamples, routeCadAsk, type CadSaid } from "@/lib/cad-chat";
 import { applicable, judgedWords, type ShapePreview } from "@/lib/cad-shape";
+import { takeDraft, type Draft } from "@/lib/draft";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { PLATE_TEST } from "@/lib/studio-form";
 import { saysMore } from "@/lib/work-intent";
@@ -12,6 +13,7 @@ import { REPAIR_CAD_HREF, WING_CAD_HREF, workspace } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useCad } from "./cad-context";
+import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
 
 /** A message that asks FEA to run or solve: carried there, where its assistant runs a setup that is ready, or checks it. */
 const RUN = /\b(run|solve)\b/i;
@@ -48,6 +50,23 @@ export function CadChat() {
   async function applyNow() {
     const done = await latest.current.apply();
     reply(done.tone === "done" ? "Applied" : "Not applied", <p>{done.words}</p>);
+  }
+
+  // a first draft from the start box (ADR-0163): the template started, then its changes shown over the part once it is read; applied,
+  // the part goes on to FEA with the draft's words
+  const fea = (draft: Draft) => toFea(draft, workspace("fea").href, router.push);
+  const beginDraft = useDraft(cad, !blank, {
+    shown: (preview) => reply("Shown over the part", changeBody(preview), "cad-reply-change"),
+    refused: (reasons) => reply("The draft can't be made on this part", <ul className="chat-lines">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>, "cad-reply-refused"),
+    problem: (words) => { const [heading, rest] = firstSentence(words); reply(heading, rest ? <p>{rest}</p> : null, "cad-reply-problem"); },
+    asIs: (draft) => reply("The template as it is", <DraftNext draft={draft} onGo={() => fea(draft)} />, "cad-draft-next"),
+    applied: fea,
+  });
+  function startDraft(draft: Draft) {
+    add({ role: "user", text: draft.ask });
+    reply("A first draft", <DraftLines draft={draft} />, "cad-draft");
+    if (blank) { toldTemplate.current = true; latest.current.startTemplate(draft.template === "plate" ? "plate" : "coupon"); }
+    beginDraft(draft);
   }
 
   function changeBody(preview: ShapePreview): ReactNode {
@@ -136,6 +155,8 @@ export function CadChat() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    const draft = takeDraft(tabStorage(), "coupon");
+    if (draft) { startDraft(draft); return; }
     if (blank) reply("What part are you making?", <p>Pick a template, or say “a coupon”{plates ? " or “a flat plate”" : ""}.</p>, "cad-hello");
     else reply("Change the part by asking", <ul className="chat-lines">{cadExamples(null).map((l) => <li key={l}>{l}</li>)}</ul>, "cad-hello");
     const carried = takeHandoff(tabStorage());
