@@ -14,6 +14,12 @@ import { useCad } from "./cad-context";
 
 type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
 
+/** Why the part could not be read, as an answer: its first sentence the heading, the rest under it. */
+function firstSentence(words: string): [string, string] {
+  const split = /^(.+?)\.\s+(.+)$/.exec(words);
+  return split ? [split[1], split[2]] : [words.replace(/\.$/, ""), ""];
+}
+
 function Said({ said }: { said: CadSaid }) {
   return <>{said.lines.length ? <ul className="chat-lines">{said.lines.map((l) => <li key={l}>{l}</li>)}</ul> : null}</>;
 }
@@ -50,14 +56,15 @@ export function CadChat() {
     );
   }
 
-  // a message that needs the part, sent before it is read, is answered once it is
+  // a message that needs the part, sent while it is being read, is answered once the reading ends, with the part or with why it could not
+  // be read: a message is never left unanswered
   const waiting = useRef<string | null>(null);
   useEffect(() => {
-    if (!cad.shape || waiting.current === null) return;
+    if (cad.reading || waiting.current === null) return;
     const text = waiting.current;
     waiting.current = null;
     void answer(text);
-  }, [cad.shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cad.reading, cad.shape, cad.problem]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(value = input) {
     const text = value.trim();
@@ -70,7 +77,11 @@ export function CadChat() {
   async function answer(text: string) {
     const { shape, pending } = latest.current;
     const ask = routeCadAsk(text, shape, { blank, pending: pending.length > 0, plates });
-    if (ask.route === "cad-unread" && !shape && !blank && latest.current.problem === null) { waiting.current = text; return; }
+    if (ask.route === "cad-unread" && !shape && !blank) {
+      const { reading, problem } = latest.current;
+      if (reading) { waiting.current = text; return; }
+      if (problem !== null) { const [heading, rest] = firstSentence(problem); reply(heading, rest ? <p>{rest}</p> : null, "cad-reply-problem"); return; }
+    }
     switch (ask.route) {
       case "cad-apply": void applyNow(); return;
       case "cad-ignore": { latest.current.discard(); const said = cadAnswer(ask, shape); reply(said.heading, <p>{said.lines.join(" ")}</p>, "cad-reply-action"); return; }

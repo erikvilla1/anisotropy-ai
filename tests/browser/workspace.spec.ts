@@ -246,11 +246,18 @@ test("the start box opens the section a message asks for, with the message, and 
   await expect(page).toHaveURL(/\/workspace\/laminate\/?$/);
   await expect(page.getByTestId("laminate-chat").locator(".chat-user").first()).toHaveText("ABD matrix of a [0/90]s laminate");
 
-  await page.goto("/workspace");
-  await page.getByTestId("workspace-tiles").locator("[data-workspace=cad]").click();
-  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
-  await expect(page.getByTestId("cad-rail")).toContainText("Template"); // the part starts from a template (ADR-0149)
+  await page.goto("/workspace/cad"); // CAD's own address: the coupon FEA has open, one project (ADR-0149)
+  await expect(page.getByTestId("cad-rail")).toContainText("A coupon.");
   const cad = page.getByLabel("Message the CAD assistant", { exact: true });
+  await cad.fill("draw a bracket");
+  await cad.press("Enter");
+  await expect(page.getByTestId("cad-reply-problem").last()).toContainText("The part's shape could not be read"); // no shape route here: still answered
+
+  await page.goto("/workspace");
+  await page.getByTestId("workspace-tiles").locator("[data-workspace=cad]").click(); // the tile: a new part, never over that coupon
+  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
+  await expect(page.getByTestId("cad-rail")).toContainText("Template");
+  await expect(page.getByTestId("cad-rail")).not.toContainText("A coupon.");
   await cad.fill("draw a bracket");
   await cad.press("Enter");
   await expect(page.getByTestId("cad-reply-unread").last()).toContainText("No part started yet");

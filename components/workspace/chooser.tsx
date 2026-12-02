@@ -120,7 +120,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   function create(id: WorkspaceId) {
     if (id === "fea") open(newFeaProject()); // FEA starts blank; the chat or a pick sets it up (ADR-0124)
     else if (id === "laminate") open(newLaminateProject());
-    else router.push(workspace(id).href); // CAD keeps no projects yet
+    else goTo("cad", {}, router.push); // a part starts from a template, on a blank project FEA then analyses (ADR-0149)
   }
 
   // the start box (ADR-0124): a request opens its section with the message; a question about FEA goes to FEA, which answers it; a

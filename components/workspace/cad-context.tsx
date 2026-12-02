@@ -46,7 +46,7 @@ const READ_MS = 250; // a settled setup is read this long after its last change
 export function CadProvider({ children }: { children: ReactNode }) {
   const { apiBaseUrl, project, form, plate, setForm, setPlate, setAnalysis, versions, openNow } = useProject();
   const [shape, setShape] = useState<ShapeMap | null>(null);
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(project.analysis !== "none" && !!apiBaseUrl); // a started part is being read from the first render, so a message carried in waits for it
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [preview, setPreview] = useState<ShapePreview | null>(null);
