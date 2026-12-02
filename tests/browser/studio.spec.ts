@@ -3320,7 +3320,7 @@ test("no workspace page names a tool, its machinery or a record, in its head, it
   await page.goto("/workspace");
   await expect(page.getByTestId("workspace-projects")).toHaveAttribute("data-source", "browser"); // the stand-in keeps no projects, and says so
   await expect(page.getByTestId("projects-source")).toHaveText("Projects are saved in this browser only; clearing its site data removes them.");
-  await expect(page.getByTestId("workspace-tiles").locator("[data-workspace]")).toHaveCount(3); // FEA, CAD and Laminate (ADR-0124)
+  await expect(page.getByTestId("workspace-tiles").locator("[data-workspace]")).toHaveCount(2); // FEA and CAD (ADR-0124, ADR-0159)
   await expectNoBannedWords(page, "the chooser");
   await page.getByTestId("workspace-tiles").locator("[data-workspace=fea]").click();
   await expect(page.getByTestId("fea-start-chat")).toBeVisible();

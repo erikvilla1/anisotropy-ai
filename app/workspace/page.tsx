@@ -5,7 +5,7 @@ import "./workspace.css";
 
 export const metadata: Metadata = {
   title: "Workspace",
-  description: "Say what you want to work on, or pick FEA, CAD or Laminate; your projects and analyses.",
+  description: "Say what you want to work on, or start in FEA or CAD; your projects and analyses.",
 };
 
 /** The workspace's front door (ADR-0062, ADR-0124): a box that reads what you want to work on, one tile per section, the projects kept

@@ -39,7 +39,7 @@ export function FeaWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 
 function FeaColumns({ apiBaseUrl, onSwitch }: { apiBaseUrl: string; onSwitch: (target: "laminate" | "cad" | "wing", carried: string) => void }) {
   const router = useRouter();
-  const { project, form, rename, allTests, imported, past, run } = useProject();
+  const { project, form, rename, allTests, imported, past, run, setAnalysis } = useProject();
   // CAD asked for from a coupon or a plate opens on this same project, the part CAD holds (ADR-0154), with the message when it says more
   // than "CAD"; another section opens its own project, as before (ADR-0124)
   const switchTo = (target: "laminate" | "cad" | "wing", carried: string) => {
@@ -52,12 +52,16 @@ function FeaColumns({ apiBaseUrl, onSwitch }: { apiBaseUrl: string; onSwitch: (t
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const blank = project.analysis === "none" && !imported.open && !past.open; // nothing set up yet (ADR-0124)
+  // the kind of work picked can be picked again: the project goes back to the pick, its rows kept for when a coupon is picked again;
+  // not while a run is under way, an imported model or a past analysis is open
+  const changeable = !blank && !imported.open && !past.open && !isActive(run.job?.state);
   if (!mounted) return null;
   // the tension screen (ADR-0090) leaves the test, the size and the pull to the software: the strip shows what it chose once checked
   return (
     <CanvasShell
       // a run's results close the tree once, so the model has the room (ADR-0111 amendment 3); an imported model or a past run does not
       results={Boolean(run.fields) && !imported.open && !past.open}
+      onChangeKind={changeable ? () => setAnalysis("none") : undefined}
       blankTabs={blank ? MODEL_TREE.map((t) => ({ id: t.id, title: t.title })) : []}
       status={<ProjectStatus blank={blank} />}
       stages={blank || imported.open || past.open ? [] : stagesOf(run)}
