@@ -718,11 +718,14 @@ HOLED = {"length": 200, "width": 100, "element_size": 5, "hole_diameter": 20, "h
 def test_a_pulled_plate_with_a_hole_is_answered_at_the_hole_with_nothing_said_of_its_held_edge(tmp_path):
     """A 100 by 200 mm plate with a 20 mm hole, clamped at one end and pulled at the other: its first failure is at the edge of the hole,
     the plate's own stress concentration with a finite value its ring of elements resolves, far from the clamped end: no mark, nothing said.
-    0.6239 with the 32 nodes and 6 rings stated, 0.5757 since the hole gets the 64 and 12 that resolve it (ADR-0030 amendment 10)."""
+    0.6239 with the 32 nodes and 6 rings stated, 0.5757 since the hole gets the 64 and 12 that resolve it (ADR-0030 amendment 10), both
+    read at the centroids of the first ring; 0.5436 read at the hole's edge itself, the strain carried there from the centroids behind it
+    (ADR-0085 amendment 2)."""
     data = solved_plate(tmp_path, **HOLED)
     s = answered_whole(data)
     first = s["fpf"]["tsai_hill"]
-    assert first["factor"] == pytest.approx(0.5757, abs=5e-5) and 10.0 < math.dist(first["xy"], [50.0, 100.0]) < 11.0  # the first ring round the hole
+    assert first["factor"] == pytest.approx(0.5436, abs=5e-5) and first["edge_point"] is not None
+    assert 9.98 < math.dist(first["xy"], [50.0, 100.0]) <= 10.0  # the middle of an element side on the hole's edge
     assert not first["touches_held"] and not first["at_held_corner"]
     said_as_marked(data)
 

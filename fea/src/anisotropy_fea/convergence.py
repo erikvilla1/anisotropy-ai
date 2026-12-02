@@ -22,9 +22,9 @@ import numpy as np
 
 from .abaqus_reader import read_deck
 from .femodel import FEModel, build_model
-from .fields import elements_touching_grips, gauge_failures
+from .fields import answer_edges, elements_touching_grips, gauge_failures
 from .mesher import MeshError
-from .recovery import deck_f12_star, element_ply_states, strength_ratios
+from .recovery import at_edges, deck_f12_star, element_ply_states, strength_ratios
 from .results import ShellSolution
 from .spec import IN_PLANE_KINDS, MOST_ELEMENTS, CouponSpec, SpecError, mesh_counts
 from .units import deck_units_of, from_si
@@ -100,10 +100,11 @@ def mesh_values(spec: CouponSpec, factor: int, model: FEModel, deck, solution) -
         peaks.append({"ply": k + 1, "angle": angles[k], "s1": float(from_si(stress_12[e, k, 0], "stress", units)), "element": int(mesh.element_keys[e][1]),
                       "touches_grip": e in gripped})
     f12 = deck_f12_star(deck)
+    edges = answer_edges(deck, solution)  # the answer is read at the free edges too (ADR-0085 amendment 2)
     failures = {}
     for criterion in spec.output.fpf_criteria:
         try:
-            failures[criterion] = strength_ratios(solution, criterion, f12, field)
+            failures[criterion] = at_edges(strength_ratios(solution, criterion, f12, field), solution, edges, f12)
         except Exception as exc:  # a criterion the deck's strengths do not allow: the summary leaves it out the same way (build_model.py)
             if "allow" not in str(exc) and "strength" not in str(exc).lower():
                 raise
