@@ -51,7 +51,7 @@ As decided. The fea checks: `fea/src/anisotropy_fea/qa.py`, `fea/tools/run_coupo
 
 ## Amendment 1, 2026-12-02 (the second solver's warning names the values that differ, with their size)
 
-**Context.** The B02 tension benchmark's 50/40/10 laminate, [0/45/0/90/0/-45/0/45/0/-45]s, warned "120 of 133 compared values agree with the second solver within 3 %; an engineer should look at the others before this result is used". All 13 that differ were the in-plane shear strain at the gauge element: the second solver's 6.9 microstrain against ours, 0.01, beside 7280 microstrain along the coupon. The laminate is balanced, so laminate theory gives no shear, and Abaqus and Ansys on the same exported mesh agreed with ours. The warning gave the engineer no way to see that in one line. The benchmark thread asked for the values to be named, and for the QA record to carry the same line.
+**Context.** The B02 tension benchmark's 50/40/10 laminate, [0/45/0/90/0/-45/0/45/0/-45]s, warned "120 of 133 compared values agree with the second solver within 3 %; an engineer should look at the others before this result is used". All 13 that differ were the in-plane shear strain at the gauge element: the second solver's 6.9 microstrain against ours, 0.01, beside 7280 microstrain along the coupon. The laminate is balanced, so laminate theory gives no shear. The warning gave the engineer no way to see that in one line. The benchmark thread asked for the values to be named, and for the QA record to carry the same line.
 
 **Options.**
 1. *Name each quantity that differs, where it is, the two solvers' values furthest apart and that difference against the largest value compared beside it (chosen).* The engineer judges a 0.1 % shear and a 30 % stress at a glance.
