@@ -557,7 +557,9 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
                        "a coarser mesh solves", (row("element_size"), row("mesh_nx")))
         if spec.mesh.mesher == "gmsh":
             version = gmsh()
-            notes.note("mesh", "pass" if version else "fail", f"Gmsh {version} meshes the hole" if version else
+            hole = spec.mesh.hole  # as the element size keeps it (ADR-0030 amendment 8): the rows a plate does not show
+            notes.note("mesh", "pass" if version else "fail", f"Gmsh {version} meshes the hole, {hole.circumferential} nodes around it and "
+                       f"{hole.radial_layers} element rings" if version else
                        "Gmsh is not installed: the open-hole mesh cannot be made (from fea/: uv sync --extra mesh)", (row("hole_diameter"),))
         # criterion
         criteria = list(spec.output.fpf_criteria)
