@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, X } from "lucide-react";
 import { applicable, classChanges, classWords, drawable, judgedWords, sendHeld, shownSize, sketchForm, type ShapeMap } from "@/lib/cad-shape";
@@ -148,6 +148,8 @@ export function CadStatus() {
   const router = useRouter();
   const { project } = useProject();
   const { shape, problem, pending } = useCad();
+  // FEA's page is fetched ahead, so Send to FEA opens it at once (a first visit fetched on the press took over 5 s on a test runner)
+  useEffect(() => { if (project.analysis !== "none") router.prefetch(workspace("fea").href); }, [router, project.analysis]);
   if (project.analysis === "none") return <p className="cv-status" data-testid="cad-status" data-state="blank">Pick a template to start a part.</p>;
   const held = sendHeld(shape, pending.length);
   return (

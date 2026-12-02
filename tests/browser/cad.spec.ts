@@ -133,7 +133,7 @@ test("a customer starts a coupon, gives it the standard's sizes by asking, sees 
   await box.fill("send it to FEA");
   await box.press("Enter");
   await expect(page.getByTestId("cad-reply-ask").last().locator("h4")).toHaveText("Apply the change shown first");
-  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/cad\/?$/, { timeout: 15_000 });
   await expect.poll(() => Object.keys(store).length).toBe(1); // the project is kept on the service as it was, without the change
   expect(JSON.stringify(Object.values(store)[0].content)).not.toContain("250");
 
@@ -154,7 +154,7 @@ test("a customer starts a coupon, gives it the standard's sizes by asking, sees 
   await expect(page.getByTestId("cad-send-fea")).toBeEnabled();
   await expect(page.getByTestId("cad-send-held")).toHaveCount(0);
   await page.getByTestId("cad-send-fea").click();
-  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/fea\/?$/, { timeout: 15_000 }); // another page: its first visit is fetched
   const open = await page.evaluate(() => JSON.parse(window.localStorage.getItem("anisotropy.projects.v1") ?? "[]")[0]);
   expect([open.analysis, open.form.length, open.form.width]).toEqual(["coupon", "250", "15"]); // the same project, the part as applied
 
@@ -168,7 +168,7 @@ test("a customer starts a coupon, gives it the standard's sizes by asking, sees 
   await expect(geometry.locator("input")).toHaveCount(0); // no size is changed here
   await expect(sent.getByTestId("from-cad-zones")).toContainText("one zone, the laminate");
   await sent.getByTestId("edit-in-cad").click();
-  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/cad\/?$/, { timeout: 15_000 });
   await expect(page.getByTestId("cad-size-length")).toHaveValue("250");
   await expect(page.getByTestId("cad-size-width")).toHaveValue("15");
   expect(Object.keys(store)).toHaveLength(1); // one project throughout
@@ -187,7 +187,7 @@ test("FEA's Geometry tab leaves a coupon's sizes to the standard until checked, 
   const message = page.getByLabel("Message the coupon assistant", { exact: true });
   await message.fill("make it 20% longer in CAD"); // the coupon holds work, and CAD opens on it at once: nothing is left behind
   await message.press("Enter");
-  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/cad\/?$/, { timeout: 15_000 });
   await expect(page.getByTestId("project-name")).toHaveValue("Coupon from FEA");
   await expect(page.getByTestId("cad-reply-change").last().getByTestId("cad-reply-lines").locator("li")).toHaveText(["Length (mm): blank → 300 (the chosen 250 × 1.2)"]);
   expect(asked.previews).toEqual([[{ action: "scale", size: "length", factor: "1.2" }]]); // the message carried, read by CAD's own reader
