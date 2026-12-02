@@ -6,8 +6,9 @@ import { ArrowUp, FolderOpen, History, Plus } from "lucide-react";
 import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
-import { listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
+import { listJobs, listProjects, noProjectStore, type SignedIn } from "@/lib/studio-api";
 import { browserStorage, tabStorage, useAllTests } from "@/components/studio/project-context";
+import { useSignedIn } from "@/components/workspace/account";
 import { isTestEnabled } from "@/lib/enabled-tests";
 import { problemLines } from "@/lib/laminate-chat";
 import { TEST_CHOICES } from "@/lib/studio-chat";
@@ -70,6 +71,15 @@ const SOURCE_WORDS: Record<Source, string> = {
   down: "Saved projects could not be loaded. Showing the ones in this browser. Reload to try again.",
 };
 
+/** Whose the list is (ADR-0159): the signed-in email; or, where the API checks no sign-in, that everyone who opens the site shares it. */
+function AccountLine({ who }: { who: SignedIn }) {
+  if (!who.checked) {
+    return <p className="studio-alert" role="status" data-testid="projects-account" data-checked="false">
+      This site is not checking who is signed in, so everyone who opens it sees and changes the same projects.</p>;
+  }
+  return who.email ? <p className="studio-muted" data-testid="projects-account" data-checked="true">Signed in as {who.email}.</p> : null;
+}
+
 /** `/workspace` (ADR-0062): the projects of both kinds, the last changed first, one tile per kind of work, and under them the person's
  * own finished analyses with each one's answer, opened again as they were solved (ADR-0109). The list is this browser's
  * merged with the server's (part 6): a project kept on another machine appears here, and the later change wins. Opening a project moves
@@ -79,6 +89,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [source, setSource] = useState<Source>(apiBaseUrl ? "checking" : "browser");
   const allTests = useAllTests(apiBaseUrl);
+  const who = useSignedIn(apiBaseUrl);
   // the person's own finished analyses, newest first (ADR-0109); null while loading, "down" when they could not be read
   const [runs, setRuns] = useState<PastRun[] | "down" | null>(null);
   const [allRuns, setAllRuns] = useState(false);
@@ -180,6 +191,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
         {source === "down"
           ? <p className="studio-alert" role="status" data-testid="projects-source">{SOURCE_WORDS.down}</p>
           : <p className="studio-muted" data-testid="projects-source">{SOURCE_WORDS[source]}</p>}
+        {who && source === "server" ? <AccountLine who={who} /> : null}
         {projects.length ? (
           <table className="studio-table">
             <thead><tr><th>Project</th><th>Kind</th><th>About</th><th>Material</th><th>Last change</th><th></th></tr></thead>

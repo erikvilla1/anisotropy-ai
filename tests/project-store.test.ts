@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  couponProjects, isUuid, KEPT, laminateProjects, mergedNow, mergeProjects, newLaminateProject, newProject, newWingProject, hasWork, opening, projectOfRecord, PROJECTS_KEY,
+  accountOf, ACCOUNT_KEY, couponProjects, isUuid, noteAccount, projectsKey, KEPT, laminateProjects, mergedNow, mergeProjects, newLaminateProject, newProject, newWingProject, hasWork, opening, projectOfRecord, PROJECTS_KEY,
   projectTitle, readProjects, reduce, reduceLaminate, reduceWing, uploadOf, upsert, wingProjects, writeProjects, type Project, type StorageLike,
 } from "../lib/project-store";
 import { EXAMPLE_WING, withValue } from "../lib/wing";
@@ -299,4 +299,33 @@ test("in one tab, generated lists of projects are listed, stored and opened exac
     writeProjects(opening(readProjects(now), opened), now);
     assert.equal(now.map.get(PROJECTS_KEY), onMain.map.get(PROJECTS_KEY), `case ${n}: stored and opened`);
   }
+});
+
+test("each account's projects are kept apart in one browser, and a site with no sign-in keeps its one list where it was (ADR-0159)", () => {
+  const store = memory();
+  const shared = newProject(blankForm(), "2026-12-01T10:00:00.000Z", "shared");
+  writeProjects([shared], store); // before accounts, or with no sign-in checked: the old key
+  assert.equal(accountOf(store), "");
+  assert.ok(store.map.has(PROJECTS_KEY));
+  assert.equal(noteAccount(store, null), false); // told none, having noted none: nothing changed
+
+  assert.equal(noteAccount(store, " Kai@Example.com "), true); // the first sign-in noted: the page is drawn again
+  assert.equal(store.map.get(ACCOUNT_KEY), "kai@example.com");
+  assert.deepEqual(readProjects(store), []); // the list kept with no account is not handed to an account
+  const kais = newProject(blankForm(), "2026-12-01T11:00:00.000Z", "kais");
+  writeProjects([kais], store);
+  assert.ok(store.map.has(projectsKey("kai@example.com")));
+  assert.equal(noteAccount(store, "kai@example.com"), false); // the same account, whatever its case: nothing to draw again
+
+  assert.equal(noteAccount(store, "partner@example.com"), true); // someone else signs in on this browser
+  assert.deepEqual(readProjects(store), []); // and sees none of Kai's
+  writeProjects([newProject(blankForm(), "2026-12-01T12:00:00.000Z", "theirs")], store);
+  assert.equal(noteAccount(store, "kai@example.com"), true);
+  assert.deepEqual(readProjects(store).map((p) => p.id), ["kais"]); // Kai's list is where Kai left it
+
+  assert.equal(noteAccount(store, null), true); // the sign-in check turned off: back to the one shared list
+  assert.deepEqual(readProjects(store).map((p) => p.id), ["shared"]);
+  const blocked: StorageLike = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+  assert.equal(accountOf(blocked), "");
+  assert.equal(noteAccount(blocked, "kai@example.com"), false); // nothing kept in the browser, so nothing to draw again
 });
