@@ -55,9 +55,11 @@ CHECK_DECKS = CHECKS / "decks"
 CONVENTIONS = CHECKS / "calculix-conventions.toml"
 RUBRIC = ROOT / "docs" / "audit" / "rubric.toml"  # what every coupon audit checks (ADR-0043)
 # folders that hold no coupon test of their own: under checks/ (a repair's cases are repair files, not coupon specs, ADR-0132; a
-# large-displacement case holds its plate beside what is expected of it, ADR-0142), and .local/fea/checks/ (local runs of the checks)
-NOT_TESTS = {"cases", "decks", "checks", "repair_cases", "large_displacement_cases"}
+# large-displacement case holds its plate beside what is expected of it, ADR-0142; a benchmark holds the values a customer types,
+# ADR-0166), and .local/fea/checks/ (local runs of the checks)
+NOT_TESTS = {"cases", "decks", "checks", "repair_cases", "large_displacement_cases", "benchmarks"}
 LARGE_CASES = CHECKS / "large_displacement_cases"
+BENCHMARKS = CHECKS / "benchmarks"  # the benchmark tests' files, read by tests/test_benchmarks.py (ADR-0166)
 TEAM_FILES, OURS, DOCUMENTS = "team", "ours", "documents"  # a coupon's three parts (ADR-0040 amendment 3)
 VERIFICATION, RUNS, LATEX = "verification", "runs", "latex"  # inside ours/
 MANIFEST = "team-comparison.toml"  # the team comparison's manifest, in ours/verification/ (ADR-0035); not a record
