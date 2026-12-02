@@ -16,10 +16,12 @@ const CAPS = JSON.parse(readFileSync("tests/fixtures/wing/caps-answer.json", "ut
 /** The preview of "Add 2 0 plies to the spar caps from the root to 40% span" on the example with the caps the page adds (ADR-0128): it gives
  * the zone CAPS holds. Written and checked like ANSWER. */
 const PREVIEW = JSON.parse(readFileSync("tests/fixtures/wing/caps-preview.json", "utf-8"));
+/** One change to try for the wing with spar caps (ADR-0165), as the API answers it: the engine's pick, written by scripts/wing-choices.py. */
+const SUGGESTION = JSON.parse(readFileSync("tests/fixtures/wing/caps-suggestion.json", "utf-8"));
 /** What the reference search answers in these tests: a section of the design rules as the API cuts it. */
 const SECTION = { id: "rules:the-10-rule", document: "Design rules for laminates", title: "The 10 % rule",
   text: "Each of the four directions 0°, +45°, −45° and 90° should hold at least a tenth of the plies.\n\nThe default is 10 %, set per wing up to 25 %." };
-const WINGS = /\/v1\/wings\/(analyze|shape|changes|checks(\/[0-9a-f-]+)?)$|\/v1\/wake$|\/v1\/workspace\/theory-sections$/;
+const WINGS = /\/v1\/wings\/(analyze|shape|changes|suggestion|checks(\/[0-9a-f-]+)?)$|\/v1\/wake$|\/v1\/workspace\/theory-sections$/;
 const CHECK_ID = "0f3a2c9e-6b1d-4d2a-9c1e-7a5b3d2f1e00";
 /** How the check stands at each look: queued when started, then running at its second stage, then done with the report. */
 const LOOKS = [
@@ -42,6 +44,7 @@ const shapes: Sent[] = []; // what Download STEP sent, in the test that runs
 const checks: Sent[] = []; // what the finite element check was started with
 const changes: (Sent & { change?: Record<string, unknown> })[] = []; // what the chat asked to preview
 const searched: { question: string; about?: string }[] = []; // what the chat asked the reference pages
+const suggested: Sent[] = []; // what the chat asked one change to try for
 let looks = LOOKS; // what each look at the check answers, the last one repeated
 let looked = 0;
 
@@ -51,6 +54,7 @@ async function playWings(page: Page, answer: (body: Sent) => { status: number; b
   checks.length = 0;
   changes.length = 0;
   searched.length = 0;
+  suggested.length = 0;
   looked = 0;
   await page.route(/\/v1\/.*/, (route: Route) => {
     const request = route.request();
@@ -70,6 +74,10 @@ async function playWings(page: Page, answer: (body: Sent) => { status: number; b
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ run_id: null, sections: [SECTION] }) });
     }
     const body = request.postDataJSON() as Sent;
+    if (path.endsWith("/suggestion")) {
+      suggested.push(body);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(SUGGESTION) });
+    }
     if (path.endsWith("/changes")) { // the engine refuses a change to caps the wing does not have, in its own words
       changes.push(body);
       return body.wing?.spar_caps
@@ -601,6 +609,31 @@ test("the wing's chat answers from the wing's own numbers and pages, and preview
   await expect(newest).toHaveAttribute("data-by", "assistant");
   await expect(newest).toContainText("the assistant: “Add 2 0 plies to the spar caps from the root to 40% span”");
   await expect(newest).toContainText("Spar cap zones along the span: blank → root to 40 % [0/0/0/45/-45/0]s");
+});
+
+test("one change to try is asked in words: the engine's pick with its margins and mass, the others under Details, and Apply works the wing it gives (ADR-0165)", async ({ page }) => {
+  const sent = await playWings(page, (body) => ({ status: 200, body: body.wing?.spar_caps ? CAPS : ANSWER }));
+  await page.goto("/workspace/wing");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  await page.getByTestId("wing-spar_caps").getByTestId("wing-add-caps").click();
+  await expect.poll(() => sent.at(-1)?.wing?.spar_caps).toBeTruthy();
+  const chat = page.getByTestId("wing-chat");
+  const box = chat.getByLabel("Message the wing assistant");
+  await box.fill("what should I change?");
+  await box.press("Enter");
+  const card = chat.getByTestId("wing-suggestion");
+  await expect(card.getByTestId("wing-chat-heading")).toHaveText("Add 2 0° plies to the spar caps from the root to 25 % span");
+  await expect(card.getByTestId("wing-suggestion-margins")).toHaveText("Lowest margin +0.894 → +1.114 · 0.0513 kg added, one side");
+  await expect(card.getByTestId("wing-suggestion-basis")).toHaveText("The most margin for the mass it adds, of the changes tried.");
+  expect(suggested.at(-1)?.wing).toEqual(sent.at(-1)?.wing); // the wing as it stands, and nothing else
+  await expect(card.getByTestId("wing-preview-words")).toHaveText(SUGGESTION.suggestion.words);
+  await expect(card.getByTestId("wing-preview-table").locator("tbody tr").first().locator("td").last()).toHaveAttribute("data-better", "true");
+  await card.locator("summary", { hasText: "Details" }).click();
+  await expect(card).toContainText("Add 2 0° plies to the skin from the root to 25 % span: lowest margin +1.115, 0.0781 kg added.");
+  expect(sent.at(-1)?.wing).not.toEqual(SUGGESTION.suggestion.wing); // nothing changes before Apply
+  await card.getByTestId("wing-apply").click();
+  await expect.poll(() => sent.at(-1)?.wing).toEqual(SUGGESTION.suggestion.wing); // the wing the engine changed, worked again
+  await expect(card).toContainText("Applied as a new version");
 });
 
 test("the wing workspace names no tool, no machinery and no record, with every panel open, the shape built and the check made (ADR-0091, ADR-0118, ADR-0119)", async ({ page }) => {

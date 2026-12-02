@@ -5,8 +5,9 @@ import { takeHandoff } from "@/lib/handoff";
 import { tabStorage } from "@/components/studio/project-context";
 import Link from "next/link";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, sweepRepair,
-  type AssistantInfo, type Plan, type ReferenceSection } from "@/lib/studio-api";
+import { approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, suggestRepairChange,
+  sweepRepair, type AssistantInfo, type Plan, type ReferenceSection } from "@/lib/studio-api";
+import { repairSuggestionLines, repairSuggestionPreview, type RepairSuggestion } from "@/lib/repair-suggestion";
 import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
   type RepairAsk, type RepairChangePreview, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer,
@@ -36,6 +37,8 @@ type Entry =
     id: number; role: "assistant"; message: string; said: RepairSaid;
     /** a change or a sweep: the repair it was worked on, the API's answer, and what the engineer did with it */
     from?: RepairDescription; preview?: RepairChangePreview; sweep?: RepairSweepAnswer; outcome?: "applied" | "dismissed" | "undone";
+    /** one change to try (ADR-0165 amendment 1): the API's answer; its pick is `preview` */
+    suggestion?: RepairSuggestion;
     /** the sections of our pages the question's words find, once the API answers */
     references?: ReferenceSection[];
     /** a solve, or a run of the bond, started from the chat has ended */
@@ -158,6 +161,7 @@ export function RepairChat() {
   /** A message read by the page's own patterns, as before the planner. */
   function answerUsual(message: string, ask: RepairAsk = readRepairAsk(message, kindOf(repair), last.current)) {
     last.current = ask;
+    if (ask.route === "repair-suggest") { suggestFor(message, repair, true); return; } // one change to try (ADR-0165 amendment 1), worked by the engine
     let said = repairAnswer(ask, heldOf(repairContext));
     if (said.mark) marks.show(said.mark); // the peak it names, picked on the model with its numbers
     next.current += 2;
@@ -186,6 +190,24 @@ export function RepairChat() {
     } else if (said.kind === "plies") {
       startPlies(id);
     }
+  }
+
+  /** One change to try (ADR-0165 amendment 1): the engine works the repair by hand, its rules offer longer steps, one more step, a longer
+   * overlap and a thicker bondline (never past 0.25 mm), each on a copy, and the pick comes back as a preview the engineer applies or not.
+   * Asked in words, or unasked once a plan's run is shown. */
+  function suggestFor(message: string, on: RepairDescription, echo: boolean) {
+    next.current += 2;
+    const id = next.current;
+    const worked = !!answer || !echo;
+    const said: RepairSaid = worked ? { kind: "suggestion", heading: "Finding one change to try…", lines: [], data: {} }
+      : { kind: "suggestion", heading: "No result to suggest from yet", lines: ["A change is suggested from the repair's result: fill in the steps until the repair is worked, then ask again."], data: {} };
+    const entry: Said = { id, role: "assistant", message, said, from: on, waiting: worked };
+    setEntries((list) => [...list, ...(echo ? [{ id: id - 1, role: "user" as const, text: message }] : []), entry]);
+    if (!worked) return;
+    if (!apiBaseUrl) { update(id, { waiting: false, problem: offline }); return; }
+    suggestRepairChange(apiBaseUrl, on)
+      .then((suggestion) => update(id, { suggestion, preview: repairSuggestionPreview(suggestion) ?? undefined, waiting: false }))
+      .catch((error) => update(id, { waiting: false, problem: error instanceof StudioError ? error.message : "No change could be worked out right now. Try again." }));
   }
 
   /** A sentence planned by the API on the repair the page holds (ADR-0144, step 5): a repair is not a kept project, so the description
@@ -230,6 +252,7 @@ export function RepairChat() {
       const runs = repairRuns(approval.plan, approval.runs);
       adoptPlan({ repair: approval.repair, solve: runs.solve ? { cutFaces: runs.cutFaces, solve: runs.solve } : null, bond: runs.bond });
       updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approval.plan, runs: approval.runs, left: JSON.stringify(approval.repair) }));
+      suggestFor("One change to try", approval.repair, false); // the plan's result, then one change to try (ADR-0165 amendment 1)
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -307,6 +330,7 @@ type Handlers = { onApply(next: RepairDescription | null | undefined): void; onD
 
 function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, onFollow, onCarry, onShow, onSuggest }: { entry: Said; stale: boolean; current: boolean } & Handlers) {
   const { said } = entry;
+  if (said.kind === "suggestion") return <Suggested entry={entry} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
   if (said.kind === "preview" || said.kind === "sweep") {
     if (entry.problem) return <><h4>{said.kind === "sweep" ? "Not swept" : "Not previewed"}</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
     if (entry.preview) return <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
@@ -406,6 +430,27 @@ function Carried({ entry }: { entry: Said }) {
       <p>{words.softens}</p>
       {words.gives ? <p>{words.gives}</p> : null}
       <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
+    </div>
+  );
+}
+
+/** One change to try (ADR-0165 amendment 1): the change as the heading, the first limit before and after in bold, the basis of the pick
+ * and why, then the change's preview card with Apply, and what else was tried under Details. */
+function Suggested({ entry, stale, current, onApply, onDismiss, onUndo }: { entry: Said; stale: boolean; current: boolean; onApply(): void; onDismiss(): void; onUndo(): void }) {
+  if (entry.problem) return <><h4>No suggestion right now</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
+  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{l}</p>)}
+    {entry.waiting ? <p className="chat-typing">Working each change on a copy of the repair…</p> : null}</>;
+  const lines = repairSuggestionLines(entry.suggestion);
+  return (
+    <div className="chat-suggestion" data-testid="repair-suggestion" data-state={entry.suggestion.state}>
+      <h4 data-testid="repair-chat-heading">{lines.heading}</h4>
+      {lines.line ? <p><strong data-testid="repair-suggestion-limits">{lines.line}</strong></p> : null}
+      {lines.basis ? <p className="chat-note" data-testid="repair-suggestion-basis">{lines.basis}</p> : null}
+      {lines.why ? <p>{lines.why}</p> : null}
+      {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
+      {lines.details.length ? (
+        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{d}</p>)}</details>
+      ) : null}
     </div>
   );
 }

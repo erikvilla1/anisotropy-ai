@@ -155,6 +155,11 @@ def test_the_pages_wing_choices_and_the_browser_tests_answer_are_what_the_script
     assert close(previewed["wing"], caps["wing"]), "the change previewed gives the zone the caps answer holds"
     skin = json.loads(module.SKIN_PREVIEW.read_text(encoding="utf-8"))  # the MCP server's stand-in answer
     assert close(skin, module.preview(skin=True)), hint
+    kept = json.loads(module.SUGGESTION.read_text(encoding="utf-8"))  # one change to try (ADR-0165), for the page's tests
+    assert close(kept, json.loads(json.dumps(module.suggestion()))), hint
+    sent = client.post("/v1/wings/suggestion", json={"wing": module.with_caps(example())}).json()
+    assert close({key: sent[key] for key in kept if key not in ("run_id", "seconds")}, {key: kept[key] for key in kept if key not in ("run_id", "seconds")}), \
+        "the page test's suggestion is the API's"
 
 
 def test_the_wing_file_the_page_saves_reads_back_as_the_example():
@@ -290,6 +295,41 @@ def test_a_change_is_recorded_by_the_change_and_its_summaries_never_the_wing_it_
     run = recording.get(f"/v1/runs/{answer.json()['run_id']}").json()
     assert run["endpoint"] == CHANGES and run["status"] == "solved" and run["inputs"]["change"] == FOUNDERS
     assert set(run["response"]) == {"change", "words", "before", "after"} and run["response"]["words"] == answer.json()["words"]
+
+
+# One change to try after a wing's result (ADR-0165): the engine's suggestion passed on, the wing sent never kept, and the record holding
+# the state, the change's title and its margins and mass, not the wing.
+SUGGESTION = "/v1/wings/suggestion"
+
+
+def test_a_suggestion_is_the_engines_and_the_wing_sent_is_unchanged():
+    from anisotropy_engine.wing.suggestion import suggest
+    sent = capped()
+    answer = client.post(SUGGESTION, json={"wing": sent})
+    assert answer.status_code == 200, answer.text
+    body, expected = answer.json(), suggest(capped())
+    assert body["state"] == expected["state"] == "found" and body["basis"] == expected["basis"] == "per_mass"
+    assert body["suggestion"]["title"] == expected["suggestion"]["title"] == "Add 2 0° plies to the spar caps from the root to 25 % span"
+    assert body["suggestion"]["wing"] == expected["suggestion"]["wing"] and close(body["suggestion"]["after"], expected["suggestion"]["after"])
+    assert [t["title"] for t in body["tried"]] == [t["title"] for t in expected["tried"]]
+    assert sent == capped(), "the wing sent is never changed"
+    from_text = client.post(SUGGESTION, json={"toml": EXAMPLE.read_text(encoding="utf-8")})
+    assert from_text.status_code == 200 and from_text.json()["suggestion"]["changes"][0]["part"] == "skin"
+
+
+def test_a_wing_the_engine_cannot_read_gets_no_suggestion_but_its_words():
+    refused = client.post(SUGGESTION, json={"wing": {**example(), "geometry": {**example()["geometry"], "half_span": -1}}})
+    assert refused.status_code == 422 and refused.json()["detail"]
+
+
+@needs_test_database
+def test_a_suggestion_is_recorded_by_its_state_and_margins_never_the_wing_it_gives(recording):
+    answer = recording.post(SUGGESTION, json={"wing": capped()})
+    assert answer.status_code == 200 and answer.json()["run_id"]
+    run = recording.get(f"/v1/runs/{answer.json()['run_id']}").json()
+    assert run["endpoint"] == SUGGESTION and run["status"] == "solved"
+    assert set(run["response"]) == {"state", "basis", "reason", "title", "margin_before", "margin_after", "mass_added", "tried", "seconds"}
+    assert run["response"]["title"] == answer.json()["suggestion"]["title"] and "wing" not in run["response"]
 
 
 def test_a_wings_question_searches_its_theory_and_the_reference_pages_and_a_coupons_does_not():

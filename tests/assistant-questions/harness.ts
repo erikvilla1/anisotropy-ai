@@ -29,7 +29,9 @@ import { privateAnswerOnStart } from "../../lib/chat-private";
 import { ASKED_KINDS } from "../../lib/workspaces";
 import { hasWork, newProject } from "../../lib/project-store";
 import { routeWingAsk, wingAnswer, workingAgain, WING_ROUTES, type WingAsk, type WingSaid } from "../../lib/wing-chat";
-import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type RepairHeld } from "../../lib/repair-chat";
+import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type RepairHeld, type RepairSaid } from "../../lib/repair-chat";
+import { readRepairSuggestion, repairSuggestionLines, type RepairSuggestion } from "../../lib/repair-suggestion";
+import { readWingSuggestion, wingSuggestionLines, type WingSuggestion } from "../../lib/wing-suggestion";
 import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-chat";
 import { readShapeMap, type ShapeMap } from "../../lib/cad-shape";
 import { readWingShapeMap, type WingShapeMap } from "../../lib/cad-wing";
@@ -222,6 +224,26 @@ const CAD_HELD: Record<string, { shape: ShapeMap | null; plates: boolean }> = {
   "cad-new": { shape: null, plates: false }, cad: { shape: cadShape("coupon-blank"), plates: false }, "cad-sized": { shape: cadShape("coupon"), plates: false },
   "cad-plate": { shape: cadShape("plate"), plates: true }, "cad-tabs": { shape: cadShape("coupon-tabs"), plates: false },
 };
+/** One change to try on the wing's and the repair's pages (ADR-0165 and its amendment 1): the API's answers for the example with spar caps
+ * and for the two example repairs, which `api/tests/test_wings_api.py` and `api/tests/test_repairs_api.py` hold to the API. The page with
+ * the example wing has none stored: its question is asked on "wing-caps". */
+const WING_SUGGESTED: Record<string, WingSuggestion> = { "wing-caps": readWingSuggestion(JSON.parse(readFileSync("tests/fixtures/wing/caps-suggestion.json", "utf8"))) };
+const REPAIR_SUGGESTED: Record<string, RepairSuggestion> = Object.fromEntries(["example", "external"].map((name) =>
+  [name, readRepairSuggestion(JSON.parse(readFileSync(`tests/fixtures/repair/${name}-suggestion.json`, "utf8")))]));
+function wingSuggested(page: string): WingSaid {
+  const answer = WING_SUGGESTED[page];
+  if (!answer) return { kind: "none", heading: "No suggestion stored for this page", lines: [], data: {} };
+  const card = wingSuggestionLines(answer);
+  return { kind: "suggestion", heading: card.heading, lines: [card.line, card.basis, card.why, ...card.details].filter((l): l is string => !!l),
+           data: { state: answer.state, basis: answer.basis, change: answer.suggestion?.changes[0] ?? null } };
+}
+function repairSuggested(page: string): RepairSaid {
+  const answer = REPAIR_SUGGESTED[page === "repair-external" ? "external" : "example"];
+  const card = repairSuggestionLines(answer);
+  return { kind: "suggestion", heading: card.heading, lines: [card.line, card.basis, card.why, ...card.details].filter((l): l is string => !!l),
+           data: { state: answer.state, basis: answer.basis, change: answer.suggestion?.change ?? null } };
+}
+
 /** The wing on the CAD page (ADR-0156): the example wing's shape as the API reads it (the MCP server's fixture, which
  * `api/tests/test_wing_shape_api.py` holds to the API). */
 const WING_CAD_HELD: Record<string, WingShapeMap> = {
@@ -466,7 +488,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       const held = REPAIR_HELD[question.page];
       const routed: RepairAsk = routeRepairAsk(text, held.report?.kind ?? "flush", asked, modelReads);
       asked = routed.route === "repair-plan" ? undefined : routed; // a plan's sentence is no reading a fragment leans on (repair-chat.tsx)
-      last = { route: routed.route, said: repairAnswer(routed, held), routed };
+      // one change to try (ADR-0165 amendment 1): as suggestFor in repair-chat.tsx, the card of the API's answer for the repair on the page
+      last = { route: routed.route, said: routed.route === "repair-suggest" && held.report ? repairSuggested(question.page) : repairAnswer(routed, held), routed };
       continue;
     }
     if (question.page in CAD_HELD) { // the CAD assistant reads by its own patterns, with no model yet (ADR-0149)
@@ -496,7 +519,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
     if (question.page === "wing" || question.page === "wing-caps") { // the wing's chat reads by its own patterns (ADR-0128); with a model, and the wing kept as on the hosted site, a planned request is the API's (ADR-0144, step 5)
       const routed = routeWingAsk(text, modelReads);
       const shown = WING_ANSWERS[question.page];
-      const answer: WingSaid = workingAgain(routed, worked) ?? wingAnswer(routed, shown.report, shown.wing);
+      // one change to try (ADR-0165): as suggestFor in wing-chat.tsx, the card of the API's answer for the wing on the page
+      const answer: WingSaid = routed.route === "wing-suggest" ? wingSuggested(question.page) : workingAgain(routed, worked) ?? wingAnswer(routed, shown.report, shown.wing);
       if (answer.working) worked = answer;
       last = { route: routed.route, said: answer, routed };
       continue;
