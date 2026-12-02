@@ -135,6 +135,39 @@ export const qualifiedCarbonIM7: CitedMaterial = {
   })),
 };
 
+// The same 2019 report with NCAMP's normalized room-temperature dry means for the fibre-dominated values, the default dataset for IM7 / 8552
+// since 2026-12-02 (ADR-0164, the founder's choice). NCAMP normalizes a fibre-dominated value to the 0.0072 in cured ply thickness (p. 26):
+// a laminate built of 0.0072 in plies then has the fibre stiffness of the tested panels, whose measured plies were thinner, where the measured
+// modulus on the nominal ply is about 2 % stiff along the fibres. Matrix-dominated values have no normalized column in Table 2-1 and stay
+// as measured. The measured-means record above stays in the library, so a project that names it opens with the values it used.
+const im7NormalizedValues: Record<string, { value: number; page: number; detail: string }> = {
+  E1t: { value: 22.99, page: 30, detail: "Table 2-1 (p. 28) and the LT summary (p. 30): RTD normalized mean, by the 0.0072 in CPT; measured 23.51 Msi; [0]6; 18 specimens, 3 lots" },
+  F1t: { value: 362.69, page: 30, detail: "Table 2-1 (p. 28) and the LT summary (p. 30): RTD normalized mean, by the 0.0072 in CPT; measured 371.08 ksi; [0]6; 18 specimens, 3 lots" },
+  E1c: { value: 20.04, page: 32, detail: "Table 2-1 (p. 28) and the LC summary (p. 32): RTD normalized mean, by the 0.0072 in CPT; measured 20.44 Msi; [0]14; 15 specimens, 3 lots" },
+  "F1c-derived": { value: 248.94, page: 28, detail: "Table 2-1, RTD normalized column, by the 0.0072 in CPT; derived from [90/0] cross-ply tests with a back-out factor; measured 251.13 ksi" },
+};
+const normalizedBasis = (basis: string) => basis === "Derived lamina mean" ? "Derived lamina mean · normalized" : "Normalized mean";
+export const qualifiedCarbonIM7Normalized: CitedMaterial = {
+  ...qualifiedCarbonIM7,
+  datasetId: "ncamp-im7-8552-2019-rtd-normalized-v1", dataset: "NCAMP 2019 · normalized means", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
+  application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12, with the fibre-dominated values normalized to the 0.0072 in nominal cured ply thickness as NCAMP reports them. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
+  recordDetails: [
+    qualifiedCarbonIM7.recordDetails![0], qualifiedCarbonIM7.recordDetails![1],
+    "The report gives fibre-dominated values both measured and normalized by the 0.0072 in nominal cured ply thickness (Table 2-1, p. 28; the normalization, p. 26). This record takes the normalized RTD means for E1t, F1t, E1c and the derived longitudinal compressive strength, so a laminate of 0.0072 in plies has the fibre stiffness of the tested panels. The other values have no normalized column and are as measured.",
+    "The measured-means dataset (NCAMP 2019 · measured means) holds the measured column for the same properties; a project that names it keeps those values.",
+    ...qualifiedCarbonIM7.recordDetails!.slice(3),
+  ],
+  properties: im7Rows.map(([key, label, value, unit, sourcePage, method, detail, direction, basis]) => {
+    const normalized = im7NormalizedValues[key];
+    const row = normalized ? { value: normalized.value, sourcePage: normalized.page, detail: normalized.detail, basis: normalizedBasis(basis) } : { value, sourcePage, detail, basis };
+    return {
+      key, label, value: row.value, unit, sourcePage: row.sourcePage, method, direction, basis: row.basis, symbol: propertySymbol(key),
+      conditions: `70 °F (21.1 °C), dry as fabricated; ${row.detail}.`, sourceValue: row.value, sourceUnit: unit,
+      evidence: `${label}; original report p. ${row.sourcePage}; ${row.detail}`,
+    };
+  }),
+};
+
 // Shared builder for NCAMP qualification records entered from the measured RTD column.
 type NcampRow = [key: string, label: string, value: number, unit: string, page: number, method: string, detail: string, direction: string, basis: string];
 const ncampProperties = (rows: NcampRow[], environment: string): CitedProperty[] =>
@@ -170,7 +203,7 @@ const im7BasisRows: NcampRow[] = [
 ];
 export const qualifiedCarbonIM7BBasis: CitedMaterial = {
   id: "im7-8552", name: "IM7 / 8552", family: "Carbon / epoxy", architecture: "Unidirectional · autoclave",
-  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v1", dataset: "NCAMP 2019 · B-basis", strengthBasis: "B-basis",
+  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v1", dataset: "NCAMP 2019 · B-basis · measured E1t", strengthBasis: "B-basis",
   conditions: im7Conditions, reviewedOn: "2026-11-20", recordRevision: "2026-11-20.1", elasticInputs,
   application: "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are the measured means.",
   source: references["im7-stats"],
@@ -183,6 +216,24 @@ export const qualifiedCarbonIM7BBasis: CitedMaterial = {
     "NCAMP states the values may not be used for certification unless the certifying agency allows it, and that the data is not applicable when the material is not procured to NMS 128/2 (data report, p. 9).",
   ],
   properties: ncampProperties(im7BasisRows, rtd70),
+};
+
+// The B-basis strengths beside the default normalized means (ADR-0164): the same record with E1t the normalized mean of Table 3-3
+// (p. 37, "23.51 (22.99)"), so its moduli stay the default means' own, as ADR-0126 decided. The record above stays in the library
+// with its values, listed after this one, so a project that names it opens with the values it used.
+export const qualifiedCarbonIM7BBasisNormalized: CitedMaterial = {
+  ...qualifiedCarbonIM7BBasis,
+  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v2", dataset: "NCAMP 2019 · B-basis", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
+  application: "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are means: E1t normalized to the 0.0072 in ply, the others as measured.",
+  recordDetails: [
+    ...qualifiedCarbonIM7BBasis.recordDetails!,
+    "E1t is the normalized mean of Table 3-3 (p. 37), 22.99 Msi (measured 23.51 Msi), the same value as the default normalized-means record, so a laminate's stiffness does not change with the strengths chosen. The earlier record with the measured E1t (NCAMP 2019 · B-basis · measured E1t) stays in the library; a project that names it keeps its values.",
+  ],
+  properties: qualifiedCarbonIM7BBasis.properties.map(p => p.key !== "E1t" ? p : {
+    ...p, value: 22.99, sourceValue: 22.99, basis: "Normalized mean",
+    conditions: `${rtd70}; Table 3-3, RTD normalized mean (measured 23.51 Msi); the same value as the data report's.`,
+    evidence: `${p.label}; original report p. 37; Table 3-3, RTD normalized mean (measured 23.51 Msi); the same value as the data report's`,
+  }),
 };
 
 // Solvay Cycom 5320-1 / T650 unidirectional tape, NCAMP 2017 (Rev A) report.

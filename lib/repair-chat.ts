@@ -8,11 +8,14 @@
  * with what it does give. Nothing here computes a result. Pure: no React, no browser, so `tests/repair-chat.test.ts` runs it.
  */
 import {
-  ADHESIVE_FIELDS, bondWords, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH,
-  NOT_THE_STRENGTH, PANEL_FIELDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, REPAIR_UNIT_LABELS, shown, sliceWords, unitsOf, unitText, valueAt,
+  ADHESIVE_FIELDS, answerWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH,
+  NOT_THE_STRENGTH, PANEL_FIELDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
+import { repairWorking, type ShownWorking } from "./model-working";
+import type { RepairPart } from "./repair-model";
+import { asksWorking } from "./result-working";
 
 /** Every way the repair's chat answers a message; `repair-plan` is a change or a sweep and another step in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -32,7 +35,8 @@ export type RepairChange =
 /** A sweep as the engine's `RepairSweep` takes it: the range and the load are the message's, each in its unit as written. */
 export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: number; unit?: string; load?: number; load_unit?: string };
 /** What a question of the result asks for. */
-export type RepairTopic = "shear" | "limit" | "elastic" | "peel" | "ply" | "first" | "forces" | "size" | "steps" | "layup" | "stated" | "verdict" | "bond" | "carries";
+export type RepairTopic = "shear" | "limit" | "elastic" | "peel" | "ply" | "first" | "forces" | "size" | "steps" | "layup" | "stated" | "verdict" | "bond" | "carries"
+  | "analysis" | "working";
 
 export type RepairAsk =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
@@ -327,6 +331,10 @@ function topicOf(text: string): RepairTopic | null {
   return null;
 }
 
+/** The analysis as a whole, asked for (results plan, slice 5; ADR-0159): "give me the patch analysis", "summarize the repair", "what are
+ * the results", "how does the repair look". */
+const ANALYSIS = /\b(?:patch|repair|bond(?:ed)?|full|whole|complete)\s+analysis\b|^(?:(?:please\s+)?(?:give|show|tell)\s+me\s+)?(?:the\s+)?analysis$|\bsumm?ar(?:y|i[sz]e)\b|\boverview\b|^(?:(?:please\s+)?(?:give|show|tell)\s+me\s+)?(?:the|all the)\s+(?:results|numbers)$|^what are the (?:results|numbers)$|^how (?:does|did|is) (?:the repair|the patch|it) (?:do|doing|look|looking|perform|performing)$/;
+
 /** "what is peel stress?", "what does the pick mean?", "explain shear lag": a definition, from the pages. "What is the peel stress?",
  * with its article, asks for this repair's value. */
 const DEFINING = /^(?:what's|whats|what is|what are)\s+(?:a |an )?(?!the\b)[a-z]|\bwhat does (?:a |an |the )?[\w\s'-]+ mean\b|\bwhat(?:'s| is) the difference\b|\bdifference between\b|\bwhat (?:is|are) (?:the )?(?:[\w\s'-]+ )?for\b|^(?:explain|define|describe|tell me about)\b/;
@@ -365,6 +373,12 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   const follows = following(text, before);
   if (follows) return follows;
   if (/^(?:undo|revert|go back|put it back|change it back)(?: that| it| the last change| the change| please)*$/.test(text)) return { route: "repair-command", command: "undo" };
+  // "show me the working", "how was the elastic limit calculated?" (results plan, slice 6; ADR-0160); "what are the steps?" is the patch's
+  if (asksWorking(text) && (!/\bsteps?\b/.test(text) || /\bstep[- ]by[- ]step\b|\b(?:formula|working|proof|derivation|calculat|equation|math)/.test(text))) {
+    return { route: "repair-result", topic: "working" };
+  }
+  // "give me the patch analysis" (the founder's words, 2026-12-01): the analysis as it stands, not a change, though it opens with "give"
+  if (ANALYSIS.test(text) && !/\b(?:progressive|damage|hashin|failure|sweep|run|start|follow|carry|solve|report|pdf|step file|cad)\b/.test(text)) return { route: "repair-result", topic: "analysis" };
   // "what is the maximum load it carries" asks for a load of this repair; "maximum" alone would read as a sweep's pick
   if (LARGEST_LOAD.test(text) && !BOND_FAILS.test(text) && !/\bsweep\b|\bstays? elastic\b/.test(text) && !SET.test(text)) return { route: "repair-result", topic: "carries" };
   const sweep = sweepOf(text, kind);
@@ -449,7 +463,17 @@ export function routeRepairAsk(message: string, kind: RepairKind, before: Repair
 /** What the chat says: its kind, the answer as the heading, the lines under it (the basis first), what it read, the step it points to
  * and what the engineer may start from it. */
 export type RepairOffer = "solve" | "report" | "bond" | "plies";
-export type RepairSaid = { kind: string; heading: string; lines: string[]; data: Record<string, unknown>; panel?: string; offer?: RepairOffer };
+/** Where an answer points on the 3D repair (results plan, slice 5; ADR-0159): the largest shear or peel stress of the bond, as the solved
+ * slice or the hand calculation puts it; the stage finds its part and point (`peakPart` in `lib/repair-model.ts`). */
+export type RepairMark = { peak: "shear" | "peel" };
+/** One next step an answer offers (ADR-0159): a message the chat sends when it is tapped, read and previewed as any message. */
+export type RepairSuggest = { label: string; message: string };
+export type RepairSaid = {
+  kind: string; heading: string; lines: string[]; data: Record<string, unknown>; panel?: string; offer?: RepairOffer;
+  steps?: string[]; mark?: RepairMark; suggest?: RepairSuggest;
+  /** the working behind its limits, from the report (results plan, slice 6; ADR-0160) */
+  working?: ShownWorking;
+};
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}, panel?: string, offer?: RepairOffer): RepairSaid =>
   ({ kind, heading, lines, data, ...(panel ? { panel } : {}), ...(offer ? { offer } : {}) });
@@ -509,7 +533,8 @@ function bondAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held: R
   const words = bondWords(bond), u = bond.units, force = unitText(u.force), length = unitText(u.length);
   const data = { onset: bond.onset.load, let_go: bond.let_go?.load ?? null };
   if (ask.onset) {
-    return said("result", `The bond first softens at ${shown(bond.onset.load)} ${force}, ${shown(bond.onset.r)} ${length} from the middle`, [
+    // "Bond", not "The bond": with a four-figure load the heading keeps to the 60 characters a heading is given (ADR-0121)
+    return said("result", `Bond first softens at ${shown(bond.onset.load)} ${force}, ${shown(bond.onset.r)} ${length} from the middle`, [
       `In ${inSentence(bond.onset.part)}: ${words.onsetStress}`,
       bond.let_go ? `${words.headline}. ${LET_GO_IS_NOT_THE_STRENGTH}` : words.short,
     ], data, "repair-solve");
@@ -606,6 +631,15 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
     ? said("none", heading, [`The solve of the slice still needs ${held.needs.map((n) => n.words).join("; ")}.`], {}, "repair-solve")
     : said("none", heading, [staleLine(held)], {}, "repair-solve", "solve"));
   switch (ask.topic) {
+    case "analysis": return analysisAnswer(held, report);
+    case "working": {
+      if (!answer || lap.load === undefined) return noLoad();
+      const working = workingOf(held);
+      if (!working) return said("none", "No working to show yet", ["The working is of the load at the adhesive's elastic limit: state the adhesive's shear strength under Adhesive."], { topic: "working" }, "repair-adhesive");
+      return { ...said("working", `${working.title}: the working`, [working.where, ...working.words], { topic: "working", source: slice ? "slice" : "hand" }),
+        working, steps: [`Read the hand calculation${slice ? " and the solved slice" : ""}`, "Wrote out each limit from the report", "Marked the largest shear on the cut along the load"],
+        mark: { peak: "shear" } };
+    }
     case "bond": return bondAnswer(ask, held);
     case "carries": {
       const carried = carriesAnswer(ask, held);
@@ -737,6 +771,70 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
   }
 }
 
+/** The patch analysis as it stands (results plan, slice 5; ADR-0159): the card's verdict as the heading (`repairVerdict`, ADR-0161), then
+ * one line each for the adhesive's elastic limit, the bond's largest shear and peel, the first ply, the bond followed and the plies
+ * damaging, as far as each has been run for the repair as it is; what the page did to answer, the largest shear marked on the model, and
+ * one next step: solve the slice when only the hand calculation is held, else one more step previewed. Every number is the engine's or
+ * the solver's, worded as the page's other answers word it. */
+function analysisAnswer(held: RepairHeld, report: RepairReport): RepairSaid {
+  const answer = report.lap.answer, slice = held.slice, bond = held.bond ?? null, plies = held.plies ?? null;
+  if (!answer || report.lap.load === undefined) return said("none", "No load stated yet", ["State a load per unit width, under Panel and load, to work the bondline."], {}, "repair-loads");
+  const v = repairVerdict(report, { slice, bond, plies });
+  // the card's verdict, short enough for a heading (criterion 8): the load stated and the first limit's load; the card's own sentence
+  // follows, unless the slice's limit line below says the same (the adhesive first, on the slice alone)
+  const load = `${shown(report.lap.load)} ${unitText(report.units.force)}`, whole = !!(plies || bond || slice?.first);
+  const heading = v.value === null ? v.lead.replace(/\.$/, "")
+    : whole ? (v.tone === "past" ? `Past its first limit, ${v.value}, at ${load}` : `Elastic at ${load}; first limit at ${v.value}`)
+    : (v.tone === "past" ? `Adhesive past its limit, ${v.value} by hand, at ${load}` : `Adhesive elastic at ${load}; limit ${v.value} by hand`);
+  const lines: string[] = slice && !bond && !plies && slice.first?.what === "adhesive" ? [] : [`${v.text}${v.value ?? ""}${v.after}`];
+  if (slice) {
+    const words = sliceWords(slice);
+    lines.push(words.limit.replace(` ${NOT_THE_STRENGTH}`, ""), words.shear, sentenceOf(words.peel), sentenceOf(words.ply));
+  } else {
+    const hand = answerWords(report);
+    lines.push(`${hand.headline}, by hand, ${peakPlace(report)}.`,
+      held.needs.length ? `The solved slice adds the peel stress and each ply; it still needs ${held.needs.map((n) => n.words).join("; ")}.` : "The solved slice adds the peel stress and each ply: a few seconds.");
+  }
+  if (bond) lines.push(`With the bond followed, it first softens at ${shown(bond.onset.load)} ${unitText(bond.units.force)}${bond.let_go ? ` and lets go at ${shown(bond.let_go.load)} ${unitText(bond.units.force)}` : ""} in this model.`);
+  if (plies) lines.push(`With the plies damaging as well, ${pliesWords(plies).card.replace(/ Not the repair's strength\.$/, "")}`);
+  lines.push(bond || plies ? "None of these is the repair's strength: what the analysis leaves out is listed under the results." : NOT_THE_STRENGTH);
+  const read = ["the hand calculation", ...(slice ? ["the solved slice"] : []), ...(bond ? ["the bond followed"] : []), ...(plies ? ["the plies damaging"] : [])];
+  const steps = [`Read ${read.length > 1 ? `${read.slice(0, -1).join(", ")} and ${read[read.length - 1]}` : read[0]}`,
+    slice ? "Checked the adhesive, the plies and the bond" : "Checked the adhesive's shear along the lap", "Marked the largest shear on the cut along the load"];
+  return {
+    ...said("analysis", heading, lines, { source: slice ? "slice" : "hand", first: v.value }, "repair-solve", slice || held.needs.length ? undefined : "solve"),
+    steps, mark: { peak: "shear" },
+    ...(slice ? { suggest: { label: "Preview one more step", message: "add a step" } } : {}),
+  };
+}
+
+/** The working of the repair as the page holds it (ADR-0160): its limits from the report, the solved slice when it is the repair's as it stands. */
+export function workingOf(held: RepairHeld): ShownWorking | null {
+  if (!held.report) return null;
+  const strength = (path: string) => { const v = valueAt(held.repair, path); return typeof v === "number" ? v : null; };
+  return repairWorking({ report: held.report, slice: held.slice, shearStrength: strength("adhesive.shear_strength"), peelStrength: strength("adhesive.peel_strength"),
+    runs: { bond: !!held.bond, plies: !!held.plies } });
+}
+
+/** The answers whose number the working shows: the analysis, the elastic limit, the largest shear and peel, the first ply and what comes first. */
+const WORKED: ReadonlySet<RepairTopic> = new Set(["analysis", "limit", "elastic", "verdict", "shear", "peel", "ply", "first"]);
+function withWorking(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): RepairSaid {
+  if (ask.route !== "repair-result" || !WORKED.has(ask.topic) || answer.kind === "none" || answer.working) return answer;
+  const working = workingOf(held);
+  return working ? { ...answer, working } : answer;
+}
+
+const sentenceOf = (text: string): string => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/** A part picked on the 3D repair that the chat is about until it is cleared (results plan, slice 5; ADR-0159): its key, its words as the
+ * model gives them (`partWords` in `lib/repair-model.ts`) and the part itself. */
+export type RepairSubject = { key: string; title: string; lines: string[]; part: RepairPart };
+
+/** The chat's answer about the part picked: its title and its own values, as the model's words give them. */
+export function subjectAnswer(subject: RepairSubject): RepairSaid {
+  return said("part", subject.title, subject.lines, { part: subject.key });
+}
+
 /** The repair's own number on what a question of why or how names, to stand beside the pages' words. */
 function whyFacts(topic: RepairTopic, held: RepairHeld): string[] {
   if (topic === "bond") {
@@ -803,7 +901,7 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
       return said("plan", "A plan to approve", ["Nothing changes until you approve it."]);
     default:
       if (!held.report) return said("none", "The repair is being worked", ["Ask again once its answer is shown."]);
-      return resultAnswer(ask, held, held.report);
+      return withWorking(ask, resultAnswer(ask, held, held.report), held);
   }
 }
 

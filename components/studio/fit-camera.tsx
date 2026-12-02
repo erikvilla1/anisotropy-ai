@@ -10,6 +10,10 @@ const FILL = 0.92;
 /** The home view's direction from the model: the mockup's, a little above the plate and along its length (ADR-0134 amendment 1). */
 const HOME = new THREE.Vector3(0.44, -0.77, 0.47).normalize();
 const TOP = new THREE.Vector3(0, -1e-3, 1).normalize(); // a hair off the vertical, so "up" (z) still turns the view
+/** Square on to the plane y = 0 from the side y < 0, a little above and a little along x: a cut along the load, as the repair's (ADR-0158). */
+const SECTION = new THREE.Vector3(0.12, -1, 0.2).normalize();
+/** A view a model frames. */
+export type FitView = "home" | "top" | "section";
 
 /** Where the camera stands to see a box from `dir` (z up) so that the box's picture fills `fx` of the view's half width or `fy` of its half
  * height, whichever is tighter, with the picture's middle at the view's middle: the target moved across the view and the distance scaled
@@ -44,7 +48,7 @@ export function fitView(dir: THREE.Vector3, centre: THREE.Vector3, corners: THRE
  * model's box in it. It frames again each time `at` changes (the view buttons, a model of another size), and when the clear part changes
  * size while the engineer has not turned or zoomed the view themselves. Without a shell it frames in the whole canvas. */
 export function FitCamera({ at, view, min, max, free }: {
-  at: string; view: "home" | "top"; min: readonly [number, number, number]; max: readonly [number, number, number]; free: FreeArea | null;
+  at: string; view: FitView; min: readonly [number, number, number]; max: readonly [number, number, number]; free: FreeArea | null;
 }) {
   const { camera, controls, size, invalidate } = useThree();
   const moved = useRef(false);
@@ -75,7 +79,7 @@ export function FitCamera({ at, view, min, max, free }: {
       for (const cx of [min[0], max[0]]) for (const cy of [min[1], max[1]]) for (const cz of [min[2], max[2]]) corners.push(new THREE.Vector3(cx, cy, cz));
       const fx = FILL * (room ? (W - room.left - room.right) / W : 1);
       const fy = FILL * (room ? (H - room.top - room.bottom) / H : 1);
-      const dir = view === "top" ? TOP : HOME;
+      const dir = view === "top" ? TOP : view === "section" ? SECTION : HOME;
       const { target, distance } = fitView(dir, centre, corners, cam.fov, cam.aspect, fx, fy);
       cam.position.copy(target).addScaledVector(dir, distance);
       cam.up.set(0, 0, 1);

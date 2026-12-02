@@ -50,6 +50,7 @@ class Check:
     ply_angle_deg: float | None
     mode: str | None
     point_m: tuple[float, float] | None = None  # (x from the leading edge, z up from the chord line) of the governing ply's point
+    ply_stress_Pa: tuple[float, float, float] | None = None  # [sigma1, sigma2, tau12] of the governing ply at limit load (ADR-0153)
 
 
 @dataclass(frozen=True)
@@ -166,6 +167,10 @@ class _Weakest:
     mode: np.ndarray  # object
     x: np.ndarray
     z: np.ndarray
+    stress: np.ndarray  # (cases, stations, 3): [sigma1, sigma2, tau12] of the weakest ply at limit load, Pa
+
+
+WEAKEST_FIELDS = ("ratio", "label", "angle", "mode", "x", "z", "stress")
 
 
 def _set_weakest(points: PointSet, moment: np.ndarray, shear: np.ndarray, torsion_flow: np.ndarray, criterion: str,
@@ -189,7 +194,7 @@ def _set_weakest(points: PointSet, moment: np.ndarray, shear: np.ndarray, torsio
     chosen, modes = scaled_strength_ratios(criterion, lamina, weakest.reshape(-1, 3), f12_star)
     angles = np.array(member.angles_deg)[ply % len(member.angles_deg)]
     return _Weakest(chosen.reshape(point.shape), np.full(point.shape, points.label, dtype=object), angles,
-                    np.array(modes, dtype=object).reshape(point.shape), points.x_m[point], points.z_m[point])
+                    np.array(modes, dtype=object).reshape(point.shape), points.x_m[point], points.z_m[point], weakest)
 
 
 def _wall_weakest(section: BoxSection, wall: int, moment, shear, torsion_flow, criterion, f12_star) -> _Weakest:
@@ -203,7 +208,7 @@ def _wall_weakest(section: BoxSection, wall: int, moment, shear, torsion_flow, c
             best = found
             continue
         better = found.ratio < best.ratio
-        for name in ("ratio", "label", "angle", "mode", "x", "z"):
+        for name in WEAKEST_FIELDS:
             getattr(best, name)[better] = getattr(found, name)[better]
     return best
 
@@ -217,7 +222,7 @@ def _ply_check(name: CheckName, walls: tuple[_Weakest, _Weakest], c: int, y, env
     w = walls[k]
     value = float(ratio[k, s])
     return Check(name, value, *_margins(value, envelope), float(y[s]), str(w.label[c, s]), float(w.angle[c, s]), w.mode[c, s],
-                 (float(w.x[c, s]), float(w.z[c, s])))
+                 (float(w.x[c, s]), float(w.z[c, s])), tuple(float(v) for v in w.stress[c, s]))
 
 
 def aeroelastic_checks(wing: Wing, envelope: FlightEnvelope, section: BoxSection) -> Aeroelastic:
@@ -389,7 +394,8 @@ def analyze_wing(wing: Wing, envelope: FlightEnvelope, stations: int = 51) -> Wi
     again = again.reshape(-1)
     n_cases, n_stations = loads.moment.shape
     walls = [_Weakest(np.empty((n_cases, n_stations)), np.empty((n_cases, n_stations), dtype=object), np.empty((n_cases, n_stations)),
-                      np.empty((n_cases, n_stations), dtype=object), np.empty((n_cases, n_stations)), np.empty((n_cases, n_stations)))
+                      np.empty((n_cases, n_stations), dtype=object), np.empty((n_cases, n_stations)), np.empty((n_cases, n_stations)),
+                      np.empty((n_cases, n_stations, 3)))
              for _ in range(4)]
     skin_load = np.empty((2, n_cases, n_stations))
     web_flow = np.empty((2, n_cases, n_stations))
@@ -403,7 +409,7 @@ def analyze_wing(wing: Wing, envelope: FlightEnvelope, stations: int = 51) -> Wi
         # Skins and webs: at every point of each stretch of wall, the bending load there and the shear flow of the shear and the torque.
         for wall in range(4):
             found = _wall_weakest(s, wall, *distinct, criterion, f12_star)
-            for name in ("ratio", "label", "angle", "mode", "x", "z"):
+            for name in WEAKEST_FIELDS:
                 getattr(walls[wall], name)[:, cols] = getattr(found, name)[again]
         # The buckling loads at each station: of the rib bay it lies in (ADR-0150), worked once for each bay length of the stretch.
         skin_cr, web_cr = _bay_buckling(s, None if bays is None else bays[cols], g.half_span_m)

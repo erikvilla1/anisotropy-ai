@@ -157,6 +157,13 @@
 .cv-stages li[data-state=todo] .cv-stage-mark { background: transparent; box-shadow: inset 0 0 0 1.5px #4a4c52; }
 .cv-stages li[data-state=now] .cv-stage-mark { background: transparent; box-shadow: inset 0 0 0 1.5px var(--cv-load); }
 .cv-status { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+/* The verdict under the stages (results plan, slice 2): a dot for its tone, one sentence, its number set apart */
+.cv-card-verdict { display: flex; align-items: baseline; gap: 10px; margin: 0; padding-top: 8px; border-top: 1px solid var(--cv-hair); font-size: 13px; line-height: 1.45; color: var(--text); }
+.cv-card-verdict-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
+.cv-card-verdict[data-tone=holds] .cv-card-verdict-dot { background: #4ade80; }
+.cv-card-verdict[data-tone=past] .cv-card-verdict-dot { background: var(--cv-load); }
+.cv-card-verdict-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.cv-card-verdict-note, .cv-card-verdict[data-stale=true] { color: var(--muted); }
 .cv-project .studio-run { margin: 0; padding: 0; border: 0; background: transparent; }
 .cv-project .studio-run h3 { font-size: 13px; margin: 0; }
 .cv-project .studio-stepper { margin: 8px 0 4px; }
@@ -261,6 +268,37 @@
 .wing-card-views .wing-toolbar select { max-width: 100%; flex: 1 1 160px; }
 .wing-card-views .wing-legend { font-size: 12px; gap: 3px 8px; margin-top: 8px; }
 .cv-answer .wing-answer { padding: 0; border: 0; border-radius: 0; background: transparent; display: grid; gap: 6px; }
+/* The wing in 3D (ADR-0162): across the whole window like every scene, its key and View menu in the card, a clicked part's numbers over it */
+.cv-stage .wing-model-stage { position: absolute; inset: 0; display: block; }
+.cv-stage .wing-model { position: absolute; inset: 0; }
+.wing-spot { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; }
+.wing-spot span { display: block; transform: translate(12px, -50%); padding: 4px 9px; border: 1px solid rgba(245, 165, 36, 0.55); border-radius: 8px; background: rgba(20, 20, 23, 0.92); color: #ededee;
+  font-size: 12px; font-weight: 500; white-space: nowrap; }
+/* the repair in 3D (ADR-0158): the peak peel's words in the point clicked's blue, under its mark so the two peaks' words do not meet */
+.repair-spot-peel span { transform: translate(12px, 40%); border-color: rgba(147, 197, 253, 0.55); }
+.wing-control-row select { min-width: 0; max-width: 100%; }
+.wing-stage-switch { display: inline-flex; gap: 2px; margin-bottom: 10px; padding: 2px; border-radius: 9px; background: rgba(255, 255, 255, 0.035); }
+.wing-stage-switch button { padding: 4px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12.5px; }
+.wing-stage-switch button:hover:not(:disabled) { color: var(--text); }
+.wing-stage-switch button[aria-pressed="true"] { color: var(--text); background: var(--cv-soft-2); }
+.wing-stage-switch button:disabled { opacity: 0.5; }
+.wing-card-views .wing-used-legend { margin-top: 0; }
+.wing-card-views .wing-used-legend .cv-legend-note { white-space: normal; }
+.wing-card-views .wing-shape-words { margin: 8px 0 0; color: var(--text); }
+.wing-card-views .wing-model-hint { margin: 8px 0 0; white-space: normal; }
+.wing-model-controls { display: grid; gap: 10px; }
+.cv-view-menu-body .wing-control-row, .wing-control-row { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: start; gap: 8px; color: var(--muted); }
+.wing-control-row > span:first-child { padding-top: 4px; }
+.wing-control-row .cv-seg { display: flex; flex-wrap: wrap; gap: 2px; }
+.wing-control-row .cv-seg button { padding: 4px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.wing-control-row .cv-seg button:hover { color: var(--text); background: var(--cv-soft); }
+.wing-control-row .cv-seg button[aria-pressed="true"] { color: var(--text); background: var(--cv-soft-2); }
+.wing-parts { display: flex; flex-wrap: wrap; gap: 2px 12px; padding-top: 4px; }
+.wing-parts .studio-text-button { color: var(--muted); font-size: 12.5px; }
+.wing-parts .studio-text-button[aria-pressed="true"], .wing-parts .studio-text-button:hover { color: var(--text); }
+.wing-part-readout { width: min(320px, calc(100% - 16px)); }
+.wing-part-readout p { margin: 6px 0 0; line-height: 1.5; color: #cfcfcf; }
+.wing-part-readout p:last-child { color: var(--muted); font-size: 12px; }
 .cv-answer .wing-answer h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.38; }
 .cv-answer .wing-answer p { margin: 0; font-size: 13px; line-height: 1.5; color: #cfcfcf; }
 .cv-details-body .wing-fe, .cv-details-body .studio-panel { margin: 0; }
@@ -271,7 +309,11 @@
 /* the chat's box gives way so its composer is the panel's own child: it sticks at the foot however long the words above it run */
 .cv-shell .cv-chat .wing-chat { display: contents; }
 .cv-shell .cv-chat .wing-chat-scroll { margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--cv-hair); }
-.cv-shell .cv-chat .wing-chat .chat-studio-composer { flex: none; margin: auto 0 0; position: sticky; bottom: 0; z-index: 1; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 -14px 14px -4px var(--cv-panel-solid); }
+/* its foot (the part asked about and the composer) is opaque, and covers the strip under it too, so no words show through as they scroll */
+.cv-shell .cv-chat .wing-chat .chat-foot { flex: none; margin: auto 0 0; position: sticky; bottom: 0; z-index: 1; background: var(--cv-panel-solid);
+  box-shadow: 0 16px 0 0 var(--cv-panel-solid), 0 -14px 14px -4px var(--cv-panel-solid); }
+.cv-shell .cv-chat .wing-chat .chat-foot .chat-studio-composer { margin: 0; }
+.cv-shell .cv-chat .wing-chat .chat-foot .chat-subject { margin: 0 2px 8px; }
 
 /* The assistant: a floating panel full height on the right */
 .cv-shell .cv-chat { position: absolute; top: var(--cv-gap); right: var(--cv-gap); bottom: var(--cv-gap); z-index: 7; width: var(--cv-chat); min-width: 0; min-height: 0; display: flex; flex-direction: column;
@@ -321,6 +363,18 @@
 .cv-chat .composer-footer .chat-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .cv-chat .send-button { width: 38px; height: 38px; border-radius: 11px; background: var(--cv-on); color: var(--cv-on-ink); }
 .cv-chat .send-button:disabled { opacity: 0.35; }
+/* an answer about the 3D model (results plan, slice 5; ADR-0159): the steps the page took, ticked; its two taps; the part asked about */
+.cv-chat .chat-steps { display: grid; gap: 3px; margin: 0 0 8px; padding: 0; list-style: none; }
+.cv-chat .chat-steps li { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+.cv-chat .chat-steps svg { flex: none; color: #7fd49a; }
+.cv-chat .chat-figure { display: block; margin: 2px 0 4px; font-size: 30px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; color: var(--text); }
+.cv-chat .chat-answer-actions { align-items: center; }
+.cv-chat .chat-answer-actions .studio-text-button { display: inline-flex; align-items: center; gap: 5px; }
+.cv-chat .chat-suggest { padding: 6px 11px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px rgba(147, 197, 253, 0.45); color: #cfe2ff; font-size: 12.5px; text-align: left; }
+.cv-chat .chat-suggest:hover { background: rgba(147, 197, 253, 0.1); }
+.cv-chat .chat-subject { flex: none; display: flex; align-items: center; gap: 6px; margin: 4px 18px 0; font-size: 12.5px; color: #cfe2ff; }
+.cv-chat .chat-subject .icon-button { width: 22px; height: 22px; }
+.cv-readout .cv-readout-ask { margin-top: 8px; }
 
 /* The sheet holds the card and the chat; on a wide window it is not a box of its own, so each floats where it is placed */
 .cv-sheet { display: contents; }
@@ -384,3 +438,16 @@
   .cv-chat .chat-studio-composer { margin: 4px 10px 10px; }
   .cv-view-menu-body { width: min(340px, calc(100vw - 32px)); }
 }
+
+/* The working behind an answer (results plan, slice 6; ADR-0160): one quiet tap under the answer, the steps under it in a dark card as the
+   approved mockup draws "the working", the words muted and the formulas in the text colour. */
+.cv-chat .chat-working-block { margin: 6px 0 2px; min-width: 0; }
+.cv-chat .chat-working-toggle { display: inline-flex; align-items: center; gap: 5px; }
+.cv-chat .chat-working-block .chat-working-steps { margin: 6px 0 4px; padding: 12px 14px; border-radius: 12px; background: #0e0e10; border: 1px solid #232327; gap: 14px; }
+.cv-chat .chat-working-block .chat-working-steps > li { border-left: 0; padding-left: 0; }
+.cv-chat .chat-working-block .chat-working-steps h5 { font-size: 13px; }
+.cv-chat .chat-working-block .chat-working-steps p,
+.cv-chat .chat-working-block > .chat-note { font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.cv-chat .chat-working-block .chat-working-given { width: 100%; margin: 6px 0; font-size: 12.5px; }
+.cv-chat .chat-working-block .chat-working-equation { margin: 8px 0; }
+.cv-chat .chat-working-block .chat-working-formula { margin: 8px 0; color: var(--text); }

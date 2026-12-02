@@ -228,12 +228,21 @@ HELD_EDGE_SENTENCE = ("That element is at a held edge, where the stress changes 
 WITHDRAWN = ("fpf_away", "earliest_away", "held_corners")  # the summary's keys of the reading away from the held corners (ADR-0108 amendments 2 to 5)
 
 
+REVIEWS_DATASET = "ncamp-im7-8552-2019-rtd-measured-v1"  # the IM7/8552 dataset the reviews' plates, and main's numbers, were solved with
+
+
+def on_the_reviews_dataset(spec):
+    """The spec on the dataset main's numbers were made with: the form names IM7/8552 alone, which since ADR-0164 takes the normalized
+    means, and these tests hold the plate's marks and words against main's numbers on the measured ones."""
+    return spec.model_copy(update={"material": spec.material.model_copy(update={"dataset": REVIEWS_DATASET})})
+
+
 def plate_deck(tmp_path, **changes):
     """The pulled strip's values with `changes`, as a deck and its linear solve."""
     path = tmp_path / "values.json"
     path.write_text(json.dumps({**PULLED_PLATE, **changes}), encoding="utf-8")
     values = check_form(read_values(path))
-    spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    spec = on_the_reviews_dataset(spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json"))
     deck_path = tmp_path / "plate.inp"
     deck_path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
     deck = read_deck(deck_path, spec.units)

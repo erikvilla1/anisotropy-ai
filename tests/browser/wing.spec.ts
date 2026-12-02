@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { bannedIn } from "../../lib/studio-copy";
+import { marginText } from "../../lib/wing";
 
 /** The wing workspace (ADR-0118), with the API played from the engine's own answer to the example wing
  * (tests/fixtures/wing/example-answer.json, written by scripts/wing-choices.py and checked against the API by
@@ -93,10 +94,20 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await page.getByTestId("fea-start-kinds").locator("[data-kind=wing]").click();
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Wing analysis");
+  // the card carries the verdict; the answer in full is under Details (results plan, slice 2)
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest margin +0.061, upper skin at the root.");
+  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "holds");
   const answer = page.getByTestId("wing-answer");
-  await expect(answer.getByRole("heading", { level: 2 })).toHaveText("Passes the 34 cases run");
-  await expect(answer).toContainText("Lowest margin +0.059 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression");
+  await expect(answer).toBeHidden();
+  await expect(answer.locator("h2")).toHaveText("Passes the 34 cases run"); // under Details, so not by its role
+  await expect(answer).toContainText("Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression");
   expect(sent[0].wing).toEqual(ANSWER.wing); // the description itself, as the wing file reads
+  // the stage is the wing in 3D, with the verdict's spot marked on it; the drawings are one tap away (ADR-0162)
+  await expect(page.getByTestId("wing-model")).toBeVisible();
+  await expect(page.getByTestId("wing-spot")).toHaveText("Lowest margin +0.061");
+  await expect(page.getByTestId("wing-legend")).toContainText("Strength used at ultimate load");
+  await page.getByTestId("wing-show-charts").click();
+  await expect(page.getByTestId("wing-model")).toHaveCount(0);
   await expect(page.getByTestId("wing-planform")).toBeVisible();
   await expect(page.getByTestId("wing-section")).toBeVisible();
   await expect(page.getByTestId("wing-margin-chart")).toBeVisible();
@@ -112,13 +123,162 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(page.getByTestId("wing-views-note")).toContainText("Case 8, Negative high angle of attack");
 });
 
+/** The middle of the part of the window the model is framed in (ADR-0134 amendment 1): where the camera puts the middle of the wing. */
+async function framedMiddle(page: Page): Promise<{ x: number; y: number }> {
+  const stage = (await page.getByTestId("ws-stage").boundingBox())!;
+  const free = await page.getByTestId("workspace-shell").evaluate((el) => ["l", "r", "t", "b"].map((e) => parseFloat((el as HTMLElement).style.getPropertyValue(`--free-${e}`)) || 0));
+  return { x: stage.x + (free[0] + stage.width - free[1]) / 2, y: stage.y + (free[2] + stage.height - free[3]) / 2 };
+}
+
+test("the wing in 3D: a part clicked names its own station's lowest ply margin and case, as the engine's answer holds them (ADR-0162)", async ({ page }) => {
+  await playWings(page);
+  await page.goto("/workspace/wing");
+  const model = page.getByTestId("wing-model");
+  await expect(model).toBeVisible();
+  await expect(page.getByTestId("wing-stage")).toHaveAttribute("data-shows", "model");
+  await expect(model.locator("canvas")).toBeVisible();
+  // the middle of the view is the middle of the wing: the upper skin of the box, about half way out
+  const middle = await framedMiddle(page);
+  await page.waitForTimeout(300); // the first frame drawn
+  await page.mouse.click(middle.x, middle.y);
+  const part = page.getByTestId("wing-part");
+  await expect(part).toHaveAttribute("data-part", "upper skin");
+  const station = Number(await part.getAttribute("data-station"));
+  const member = ANSWER.views.members.find((m: { name: string }) => m.name === "upper skin");
+  const y = ANSWER.views.stations[station];
+  expect(y).toBeGreaterThan(0.4);
+  expect(y).toBeLessThan(1.6);
+  const label = ANSWER.report.cases.find((c: { number: number; altitude: number }) => c.number === member.case[station] && c.altitude === member.altitude[station]).label;
+  await expect(part.getByTestId("wing-part-title")).toHaveText("Upper skin");
+  await expect(part).toContainText(`${y} m from the root: lowest ply margin ${marginText(member.margin[station])} at ultimate load, case ${member.case[station]}, ${label}, at 0 m.`);
+  await expect(part).toContainText("Along the span its lowest is +0.061, at the root, in case 6, Positive high angle of attack, at 0 m.");
+  await expect(model).toHaveAttribute("data-picked", "upper skin");
+  // a wall picked from the View menu's list says its lowest along the span: the spar's is the report's spar check
+  await page.getByTestId("view-menu").locator("summary").click();
+  await page.getByTestId("wing-part-front-web").click();
+  await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
+  const spar = ANSWER.report.cases[5].checks["spar plies"];
+  await expect(part).toContainText(`Along the span its lowest is ${marginText(spar.margin_ultimate)}, at the root, in case 6, Positive high angle of attack, at 0 m.`);
+  // the governing case's deformed shape at true scale, from the report's own tip values
+  await page.getByTestId("wing-deformed").click();
+  await expect(model).toHaveAttribute("data-shape", "6");
+  const six = ANSWER.report.cases[5];
+  await expect(page.getByTestId("wing-shape-words")).toHaveText(`Case 6 at true scale: the tip rises ${Number(six.tip_deflection.toPrecision(4))} mm and twists ${Number(six.tip_twist.toPrecision(3))}° nose up.`);
+  await page.getByTestId("wing-case").selectOption({ label: "8 Negative high angle of attack, 0 m" });
+  await expect(model).toHaveAttribute("data-shape", "8");
+  await expect(page.getByTestId("wing-shape-words")).toContainText("Case 8 at true scale: the tip drops");
+  await page.getByTestId("wing-inside").click();
+  await expect(model).toHaveAttribute("data-inside", "true");
+  await expect(page.getByTestId("view-menu").locator(".cv-view-v")).toHaveText("3D wing · case 8 shape · inside");
+  await page.getByTestId("wing-part-close").click();
+  await expect(part).toHaveCount(0);
+  await expect(model).toHaveAttribute("data-picked", "");
+});
+
+test("an answer that names a part marks it on the 3D wing, and a part clicked becomes what the chat is about (ADR-0159)", async ({ page }) => {
+  await playWings(page);
+  await page.goto("/workspace/wing");
+  const model = page.getByTestId("wing-model");
+  await expect(model).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const chat = page.getByTestId("wing-chat");
+  const box = chat.getByLabel("Message the wing assistant");
+  const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
+  const part = page.getByTestId("wing-part");
+
+  // the founder's question: the spar's ply stress nearest its strength, its steps, the web marked on the model with its numbers
+  const spar = ANSWER.report.cases[5].checks["spar plies"];
+  const stress = await ask("What is the highest stress in the spar?");
+  await expect(stress.getByTestId("wing-chat-heading")).toHaveText(`${Math.abs(Number(spar.ply_stress[2].toPrecision(4)))} MPa in-plane shear, front spar at the root`);
+  await expect(stress.getByTestId("chat-steps").locator("li")).toHaveText(["Read the hand calculation of the 34 cases run", "Found the spar webs' ply nearest its strength", "Marked it on the wing"]);
+  await expect(model).toHaveAttribute("data-picked", "front web");
+  await expect(model).toHaveAttribute("data-inside", "true"); // the web is inside the box: the upper faces set aside to show it
+  await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
+  await expect(part).toContainText(`Along the span its lowest is ${marginText(spar.margin_ultimate)}, at the root, in case 6`);
+  // the mark is shown again on a tap, after the part was closed
+  await page.getByTestId("wing-part-close").click();
+  await expect(model).toHaveAttribute("data-picked", "");
+  await stress.getByTestId("chat-show-mark").click();
+  await expect(model).toHaveAttribute("data-picked", "front web");
+  // its one next step is a change the chat previews
+  await expect(stress.getByTestId("chat-suggest")).toHaveText("Preview 2 more 45° plies in the spar webs");
+
+  // the tip's bend shows its case's shape at true scale
+  const tip = await ask("How far does the tip bend?");
+  await expect(tip.getByTestId("wing-chat-heading")).toHaveText("Tip deflection 212 mm, case 6");
+  await expect(model).toHaveAttribute("data-shape", "6");
+  await expect(tip.getByTestId("chat-suggest")).toHaveText("Which part fails first?");
+  await tip.getByTestId("chat-suggest").click();
+  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.061");
+  await expect(model).toHaveAttribute("data-picked", "upper skin");
+  await expect(model).toHaveAttribute("data-inside", "false");
+
+  // a part asked about from the model: its own numbers in the chat, and the questions after it are about it until it is cleared
+  await page.getByTestId("view-menu").locator("summary").click();
+  await page.getByTestId("wing-part-front-web").click();
+  await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
+  await part.getByTestId("wing-part-ask").click();
+  await expect(chat.getByTestId("chat-subject")).toContainText("About: Front spar web");
+  const told = chat.getByTestId("wing-chat-answer").last();
+  await expect(told.getByTestId("wing-chat-heading")).toHaveText("Front spar web");
+  await expect(chat.locator(".chat-user").last()).toHaveText("Tell me about the front spar web");
+  const here = await ask("what's the stress here?");
+  await expect(here.getByTestId("wing-chat-heading")).toHaveText(`${Math.abs(Number(spar.ply_stress[2].toPrecision(4)))} MPa in-plane shear, front spar at the root`);
+  const its = await ask("its margin?");
+  await expect(its.getByTestId("wing-chat-heading")).toHaveText("Front spar web");
+  await chat.getByTestId("chat-subject-clear").click();
+  await expect(chat.getByTestId("chat-subject")).toHaveCount(0);
+  const whole = await ask("what's the max stress");
+  await expect(whole.getByTestId("wing-chat-heading")).toHaveText("945.2 MPa compression along the fibres, upper skin");
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+});
+
+test("an answer's working is one tap under it, typeset from the report, and \"how was that calculated?\" shows it (ADR-0160)", async ({ page }) => {
+  await playWings(page);
+  await page.goto("/workspace/wing");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const chat = page.getByTestId("wing-chat");
+  const box = chat.getByLabel("Message the wing assistant");
+  const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
+
+  // the founder's spar answer: its working folded under it, then shown on a tap, every value the report's
+  const stress = await ask("What is the highest stress in the spar?");
+  const working = stress.getByTestId("chat-working");
+  await expect(working.getByTestId("chat-working-toggle")).toHaveText("Show the working");
+  await expect(working.getByTestId("chat-working-step")).toHaveCount(0);
+  await working.getByTestId("chat-working-toggle").click();
+  await expect(working.getByTestId("chat-working-toggle")).toHaveText("Hide the working");
+  await expect(working.getByTestId("chat-working-step")).toHaveCount(3);
+  await expect(working.getByTestId("chat-working-where")).toHaveText("Front spar at the root, its 45° ply, case 6 (Positive high angle of attack), by the hand calculation.");
+  await expect(working.getByTestId("chat-working-value")).toHaveText(["−76.2191 MPa", "16.0247 MPa", "−42.5824 MPa", "79.0829 MPa", "1.5", "1.25"]);
+  await expect(working.getByTestId("chat-working-equation").first()).toContainText("1.857");
+  await expect(working.getByTestId("chat-working-source")).toHaveText(["From: Laminate theory, 13. Wing.", "From: Laminate theory, 5. Failure.", "From: Laminate theory, 13. Wing."]);
+
+  // asked for in words after it: the same answer's working, open
+  const again = await ask("how was that calculated?");
+  await expect(again.getByTestId("wing-chat-heading")).toHaveText("Spar web strength +0.238, case 6: the working");
+  await expect(again.getByTestId("chat-working")).toHaveAttribute("data-open", "true");
+  await expect(again.getByTestId("chat-working-toggle")).toHaveCount(0);
+  await expect(again.getByTestId("chat-working-step")).toHaveCount(3);
+  // a check named: its own working
+  const web = await ask("give me the formula for the web buckling margin");
+  await expect(web.getByTestId("wing-chat-heading")).toHaveText("Web buckling +1.573, case 6: the working");
+  await expect(web.getByTestId("chat-working-step")).toHaveCount(2);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+});
+
 test("a change is worked once the typing settles, a value that is not a number is not sent, and a refusal keeps the last answer", async ({ page }) => {
   const sent = await playWings(page, (body) => {
     const envelope = body.wing?.envelope as Record<string, unknown> | undefined;
     return envelope?.gross_weight === 0.1 ? { status: 422, body: { detail: "The gross weight is too small for any case to fly" } } : { status: 200, body: ANSWER };
   });
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  // the charts, not the 3D wing: under the test runner's software graphics each frame of the 3D view takes a seventh of a second, and
+  // the frames drawn as the page settles would stretch the gap between two keystrokes past the time the typing takes to settle
+  // (ADR-0162, ADR-0158)
+  await expect(page.getByTestId("wing-model")).toHaveAttribute("data-drawn", "true");
+  await page.getByTestId("wing-show-charts").click();
   const before = sent.length;
   // the shape is CAD's (ADR-0156); every other value of the wing is typed here
   const weight = page.getByLabel("Gross weight");
@@ -142,7 +302,7 @@ test("a change is worked once the typing settles, a value that is not a number i
 test("the wing saves as a wing file and a wing file opens through the engine", async ({ page }) => {
   const sent = await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByTestId("wing-save").click();
   const file = await download;
@@ -162,7 +322,8 @@ test("missing speeds leave their cases out, listed with what they need, and the 
   const views = { ...ANSWER.views, cases: ANSWER.views.cases.slice(5, 6) };
   await playWings(page, () => ({ status: 200, body: { ...ANSWER, report, views } }));
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer").getByRole("heading", { level: 2 })).toHaveText("Passes the 1 case run");
+  await expect(page.getByTestId("wing-answer").locator("h2")).toHaveText("Passes the 1 case run");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds in the 1 case run. Lowest margin +0.061, upper skin at the root.");
   await expect(page.getByTestId("wing-not-run")).toContainText("3 Cruise at 0 m: needs the cruise speed");
   await expect(page.getByTestId("wing-assistant")).toContainText("1 case wait for inputs");
 });
@@ -170,7 +331,7 @@ test("missing speeds leave their cases out, listed with what they need, and the 
 test("Download STEP saves the shape the API built from the wing as it stands, and lists each part's thickness (ADR-0116, ADR-0118)", async ({ page }) => {
   await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await page.getByTestId("panel-wing-shape").locator("summary").click();
   const download = page.waitForEvent("download");
   await page.getByTestId("wing-step").click();
@@ -203,7 +364,7 @@ test("the finite element check runs in the background, shows its stage, then set
   looks = LOOKS;
   await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await page.getByTestId("panel-wing-fe").locator("summary").click();
   await page.getByTestId("wing-fe-start").click();
   await expect(page.getByTestId("wing-fe-status")).toHaveText("Solving the flight loads (2 of 3)…");
@@ -232,7 +393,7 @@ test("a check the model cannot make says why, in the words it was refused with (
   looks = [{ state: "refused", stage: null, stages_done: ["build"], report: null, message: "The wing has ribs but no rib layup: add a [rib] table with its half_stack" } as never];
   await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await page.getByTestId("panel-wing-fe").locator("summary").click();
   await page.getByTestId("wing-fe-start").click();
   await expect(page.getByTestId("wing-fe-status")).toHaveText("The wing has ribs but no rib layup: add a [rib] table with its half_stack");
@@ -247,7 +408,7 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.getByRole("textbox", { name: "What do you want to work on?" }).fill("design a wing"); // the start box opens it (ADR-0124)
   await page.getByRole("textbox", { name: "What do you want to work on?" }).press("Enter");
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const history = page.getByTestId("panel-wing-history");
   await expect(history.locator(".ws-panel-note")).toHaveText("version 1"); // the wing as it started
   await page.getByTestId("project-name").fill("First wing");
@@ -316,7 +477,7 @@ test("each layup shows its design rules, met or a warning, and the limits typed 
     rules: ANSWER.report.rules.map((r: { met: boolean }) => ({ ...r, met: true })) } };
   const sent = await playWings(page, (body) => ({ status: 200, body: (body.wing?.design_rules as Record<string, unknown> | undefined)?.max_in_a_row === 3 ? allMet : ANSWER }));
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const layup = page.getByTestId("panel-wing-layup");
   await expect(layup).toHaveAttribute("data-state", "warn");
   await expect(layup.locator("summary")).toContainText("3 design rules not met");
@@ -338,7 +499,7 @@ test("each layup shows its design rules, met or a warning, and the limits typed 
 test("spar caps are added over the webs, a zone along the span changes their plies, and the rules come for each stretch and the drop (ADR-0125)", async ({ page }) => {
   const sent = await playWings(page, (body) => ({ status: 200, body: body.wing?.spar_caps ? CAPS : ANSWER }));
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const caps = page.getByTestId("wing-spar_caps");
   await caps.getByTestId("wing-add-caps").click();
   await expect.poll(() => sent.at(-1)?.wing?.spar_caps).toEqual({ front_width: 0.045, rear_width: 0.045, half_stack: [0, 0, 45, -45, 0] });
@@ -358,6 +519,7 @@ test("spar caps are added over the webs, a zone along the span changes their pli
   await expect(caps.getByTestId("wing-rule-cap-at-40-drop_ratio")).toContainText("7.32 mm of run-out at 20 to 1");
   await expect(caps.getByTestId("wing-rule-cap-at-40-drop_cover")).toContainText("The outside ply runs on");
   await expect(page.getByTestId("wing-rules-skin").locator("li")).toHaveCount(4); // the skin itself does not change
+  await page.getByTestId("wing-show-charts").click();
   await expect(page.getByTestId("wing-section").getByTestId("wing-cap-upper-front-spar-cap")).toBeAttached();
   await expect(page.getByTestId("wing-planform").locator("line.wing-change")).toHaveCount(1);
   await expect(page.getByTestId("wing-design")).toContainText("spar caps 1.13");
@@ -404,7 +566,7 @@ test("the margins use the material's B-basis strengths, each shown with its basi
 test("the wing's chat answers from the wing's own numbers and pages, and previews a change that changes the wing only on Apply (ADR-0128)", async ({ page }) => {
   const sent = await playWings(page, (body) => ({ status: 200, body: body.wing?.spar_caps ? CAPS : ANSWER }));
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const chat = page.getByTestId("wing-chat");
   const box = chat.getByLabel("Message the wing assistant");
   const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
@@ -415,7 +577,7 @@ test("the wing's chat answers from the wing's own numbers and pages, and preview
   await expect(rule.locator("summary")).toHaveText("Why: Design rules, The 10 % rule"); // the page explains, the wing's rule judges
   expect(searched.at(-1)).toEqual({ question: "does my skin meet the 10% rule?", about: "wing", limit: 2 });
   const which = await ask("which part fails first");
-  await expect(which.getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.059");
+  await expect(which.getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.061");
 
   const refused = await ask("Add 2 0 plies to the spar caps from the root to 40% span");
   await expect(refused.getByRole("alert")).toHaveText("The wing has no spar caps: add them on the Layup step first."); // the engine's words alone
@@ -445,7 +607,7 @@ test("the wing workspace names no tool, no machinery and no record, with every p
   looks = LOOKS;
   await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const folded = page.locator("details.ws-panel:not([open]) > summary");
   while (await folded.count()) await folded.first().click(); // every folded panel opened, one at a time
   const download = page.waitForEvent("download");

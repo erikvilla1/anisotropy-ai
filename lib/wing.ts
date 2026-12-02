@@ -297,6 +297,9 @@ export const CHECK_WORDS: Record<WingCheckName, string> = {
 export type WingCheck = {
   strength_ratio: number | null; margin_ultimate: number | null; margin_proof: number | null; station: number | null; member: string | null;
   ply_angle: number | null; mode: string | null; point: [number, number] | null;
+  /** [σ1, σ2, τ12] of the governing ply at limit load, in the stress unit; null for a buckling check, absent from a run made before
+   * the engine kept it (ADR-0153). */
+  ply_stress?: [number, number, number] | null;
 };
 export type WingCase = {
   number: number; label: string; group: string; altitude: number; speed: number; load_factor: number; aileron: string | null;
@@ -359,7 +362,13 @@ export type WingViews = {
     number: number; altitude: number; margins: Record<WingCheckName, (number | null)[]>; deflection: (number | null)[]; twist: (number | null)[];
     root: { name: string; load: (number | null)[]; shear_flow: (number | null)[] }[];
   }[];
+  /** Each wall's plies along the span over every case (ADR-0153): at every station the lowest margin at ultimate load of its weakest
+   * ply (a skin's caps included) and the case it comes from, by its number and altitude; null where no case loads it. Absent from a
+   * run made before. */
+  members?: WingMember[];
 };
+export type WingMemberName = "upper skin" | "lower skin" | "front web" | "rear web";
+export type WingMember = { name: WingMemberName; margin: (number | null)[]; case: (number | null)[]; altitude: (number | null)[] };
 export type WingAnswer = { run_id: string | null; engine_version: string; wing: WingDescription; report: WingReport; views: WingViews };
 /** A part of the wing's shape for a CAD program (ADR-0116): the thickness to thicken its surface to, in the file's units, and how far
  * inside its surface its mid-surface lies (ADR-0125: a skin or cap face drawn on the caps' reference surface; 0 for the rest). */
@@ -437,6 +446,41 @@ export function answerWords(report: WingReport): { verdict: string; detail: stri
   const facts = [`${ran} case${ran === 1 ? "" : "s"} run`];
   if (waiting) facts.push(`${waiting} waiting for inputs`);
   return { verdict, detail, facts };
+}
+
+/** The verdict the project card carries (results plan, slice 2): one short sentence, its lead in bold and one number set apart, every
+ * word and number picked from the engine's report. The full answer stays under Details and with the assistant. */
+export type CardVerdict = { lead: string; text: string; value: string | null; after: string; tone: "holds" | "past" | "none" };
+
+/** Where a check is along the span, in a few words: "at the root" or "0.75 m from the root". */
+function stationWords(check: WingCheck, units: Record<string, string>): string {
+  if (check.station === null) return "";
+  return check.station === 0 ? "at the root" : `${shown(check.station, 3)} ${unitText(units.length)} from the root`;
+}
+
+/** The wing's verdict on the project card: holds or fails, the lowest margin at ultimate load and the part and station it is at
+ * ("Holds. Lowest margin +0.061, upper skin at the root."). A wing whose ultimate margins all hold but a proof margin does not is
+ * said to fail on that proof margin. Cases still waiting for inputs are named, since they are not judged. */
+export function wingVerdict(report: WingReport): CardVerdict {
+  const ran = report.cases.length;
+  if (!report.governing || !ran) return { lead: "No case could run yet.", text: "Every case still needs a value.", value: null, after: "", tone: "none" };
+  const waiting = report.not_run.length;
+  const g = report.governing;
+  let check = report.cases.find((c) => c.number === g.case && c.altitude === g.altitude)?.checks[g.check];
+  let margin = g.margin_ultimate, kind = "Lowest margin";
+  if (report.passes === false && margin !== null && margin >= 0) {
+    // the lowest ultimate margin holds, so a margin below zero is elsewhere (a proof margin): name the lowest of them all
+    for (const c of report.cases) {
+      for (const name of CHECK_NAMES) {
+        for (const [value, words] of [[c.checks[name].margin_ultimate, "Lowest margin"], [c.checks[name].margin_proof, "Lowest proof margin"]] as const) {
+          if (value !== null && value < (margin as number)) { margin = value; check = c.checks[name]; kind = words; }
+        }
+      }
+    }
+  }
+  const lead = report.passes ? (waiting ? `Holds in the ${ran} case${ran === 1 ? "" : "s"} run.` : "Holds.") : "Fails.";
+  const where = check ? [check.member, stationWords(check, report.units)].filter(Boolean).join(" ") : "";
+  return { lead, text: `${kind} `, value: marginText(margin), after: where ? `, ${where}.` : ".", tone: report.passes ? "holds" : "past" };
 }
 
 // ------------------------------------------------------------------------------- the finite element check (ADR-0119)

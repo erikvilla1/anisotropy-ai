@@ -4,7 +4,7 @@
     "source": "Constructed analytical check; material values from the library dataset ncamp-im7-8552-2019-rtd-measured-v1. The same problem as engine/validation/cases/library-im7-8552-axial-check.toml.",
     "units": "SI",
     "f12_star": -0.5,
-    "material": {"library": "im7-8552"},
+    "material": {"library": "im7-8552", "dataset": "ncamp-im7-8552-2019-rtd-measured-v1"},
     "laminate": {"layup": [0]},
     "applied": {"stress": [100.0, 0.0, 0.0]},
     "expected": {

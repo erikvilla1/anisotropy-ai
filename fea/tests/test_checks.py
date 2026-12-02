@@ -161,7 +161,7 @@ def test_a_modulus_in_the_wrong_unit_warns(tmp_path):
     own = {**own, "own_E1": own["own_E1"] / 1e3, "own_E2": own["own_E2"] / 1e3, "own_G12": own["own_G12"] / 1e3}  # GPa typed on the MPa rows
     checked, _, _ = checklist(tmp_path, PUBLIC_FILL, **own)
     items = by_id(checked)
-    assert items["units"].state == "warn" and "E1 = 162.096 MPa" in items["units"].message and "GPa typed as MPa" in items["units"].message
+    assert items["units"].state == "warn" and "E1 = 158.51 MPa" in items["units"].message and "GPa typed as MPa" in items["units"].message
     assert items["units"].rows == ("Own material: E1 (MPa)", "Own material: E2 (MPa)", "Own material: G12 (MPa)") and checked.state == "ready"
 
 
@@ -320,7 +320,7 @@ def test_the_preview_says_what_is_drawn_held_and_loaded(tmp_path):
     assert [p["angle"] for p in data["plies"]] == [45, 0, -45, 90, 90, -45, 0, 45] and data["plies"][0]["z_bottom"] == pytest.approx(-4 * 0.18288)
     assert data["plies"][-1]["z_top"] == pytest.approx(4 * 0.18288) and data["plies"][0]["material"] == "IM7-8552-Lamina"
     material = data["material"]
-    assert material["name"] == "IM7-8552-Lamina" and material["rights"] == "open-publisher" and material["E1"] == pytest.approx(162096.0, rel=1e-3)
+    assert material["name"] == "IM7-8552-Lamina" and material["rights"] == "open-publisher" and material["E1"] == pytest.approx(158510.0, rel=1e-3)
     assert material["strengths"]["F1t"] > 0 and material["criteria"] == ["max_stress", "tsai_hill"] and material["plies"] == 8
     assert data["probes"]["nodes"]["centre"]["xy"] == [12.5, 125.0] and data["probes"]["elements"]["near_grip"]["index"] >= 0
     assert data["quality"]["summary"]["acceptable"] and len(data["quality"]["per_element"]["aspect_ratio"]) == 1200
@@ -359,5 +359,5 @@ def test_a_coupon_stated_in_inches_is_checked_and_named_in_inches(tmp_path):
     msi = {key: own[key] * 1e6 / 6894.757293168 / 1e6 for key in ("own_E1", "own_E2", "own_G12")}  # the moduli in Msi, typed on the psi rows
     checked, _, _ = checklist(tmp_path / "psi", in_inches({**PUBLIC_FILL, **own}), **msi)
     items = by_id(checked)
-    assert items["units"].state == "warn" and "E1 = 23.51 psi" in items["units"].message and "Msi typed as psi, or the reverse" in items["units"].message
+    assert items["units"].state == "warn" and "E1 = 22.99 psi" in items["units"].message and "Msi typed as psi, or the reverse" in items["units"].message
     assert items["units"].rows == ("Own material: E1 (psi)", "Own material: E2 (psi)", "Own material: G12 (psi)") and checked.state == "ready"

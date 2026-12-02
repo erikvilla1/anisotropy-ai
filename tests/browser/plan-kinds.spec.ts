@@ -107,7 +107,7 @@ test.describe("pictured", () => {
     const proposed = planner("wing-plan-answered");
     const { sent, check, approval } = await playWingPlans(page, proposed);
     await page.goto("/workspace/wing");
-    await expect(page.getByTestId("wing-answer")).toBeVisible();
+    await expect(page.getByTestId("card-verdict")).toBeVisible();
     const chat = page.getByTestId("wing-chat");
     const box = chat.getByLabel("Message the wing assistant");
     await box.fill(proposed.ask);
@@ -137,7 +137,7 @@ test.describe("pictured", () => {
     await expect(card.locator("[data-tool=answer]")).toHaveAttribute("data-state", "planned");
     await expect(card.getByTestId("plan-heading")).toHaveText("Plan running · 2 of 4 done");
     const verdict = answerWords(approval.runs[0].answer.report).verdict;
-    await expect(page.getByTestId("wing-answer").getByRole("heading", { level: 2 })).toHaveText(verdict); // the plan's hand calculation, shown as the page's own
+    await expect(page.getByTestId("wing-answer").locator("h2")).toHaveText(verdict); // the plan's hand calculation, shown as the page's own
     await expect(card.getByTestId("plan-run-analyze")).toBeVisible();
     expect(sent.analyzed).toBe(analyzedBefore); // not worked again: the approval's own answer is the page's
     await card.scrollIntoViewIfNeeded();
@@ -167,7 +167,7 @@ test.describe("pictured", () => {
     const refused = planner("wing-plan-refused");
     const { sent } = await playWingPlans(page, refused);
     await page.goto("/workspace/wing");
-    await expect(page.getByTestId("wing-answer")).toBeVisible();
+    await expect(page.getByTestId("card-verdict")).toBeVisible();
     const chat = page.getByTestId("wing-chat");
     await chat.getByLabel("Message the wing assistant").fill(refused.ask);
     await chat.getByLabel("Message the wing assistant").press("Enter");
@@ -229,7 +229,7 @@ test.describe("pictured", () => {
     await expect.poll(() => (sent.analyzed.at(-1)?.steps as { length?: number } | undefined)?.length).toBe(4); // the page's repair is the pick
     expect(sent.analyzed.at(-1)).toEqual(approval.repair);
     await expect(card.locator("[data-tool=answer]")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
-    await expect(card.getByTestId("plan-answer-heading")).toHaveText("The adhesive's elastic limit in shear, at 260.8 N/mm");
+    await expect(card.getByTestId("plan-answer-heading")).toHaveText("The adhesive's elastic limit in shear, at 259.8 N/mm");
     await expect(card.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps");
     await expect.poll(() => sent.reported.map((r) => `${r.n} ${r.state}`).sort()).toEqual(["5 done"]); // read from what the page holds at once: it ends without running
     const solve = JSON.parse(await page.evaluate(() => localStorage.getItem("anisotropy.repair-solve.v1") ?? "null"));

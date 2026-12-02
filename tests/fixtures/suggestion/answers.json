@@ -26,8 +26,8 @@
    "lowest": {
     "criterion": "tsai_hill",
     "name": "Tsai-Hill",
-    "factor": 0.8376783836304929,
-    "index": 1.193775582062899,
+    "factor": 0.8216233214264786,
+    "index": 1.2171027451653014,
     "fails": true,
     "ply": 4,
     "angle": 90.0,
@@ -48,7 +48,7 @@
     "measure": "factor",
     "outside": {
      "criterion": "tsai_hill",
-     "factor": 0.7268311864037827,
+     "factor": 0.7125605195294762,
      "place": "at the edge of a gripped tab",
      "touches_grip": true,
      "near_tab": false
@@ -83,8 +83,8 @@
     "after": {
      "criterion": "tsai_hill",
      "name": "Tsai-Hill",
-     "factor": 1.4053329659592664,
-     "index": 0.7115751385775042,
+     "factor": 1.3769397328958042,
+     "index": 0.726248198166907,
      "fails": false,
      "ply": 4,
      "angle": 90.0,
@@ -105,7 +105,7 @@
      "measure": "factor",
      "outside": {
       "criterion": "tsai_hill",
-      "factor": 1.2280680660420469,
+      "factor": 1.2026879992007948,
       "place": "at the edge of a gripped tab",
       "touches_grip": true,
       "near_tab": false
@@ -123,8 +123,8 @@
      "after": {
       "criterion": "tsai_hill",
       "name": "Tsai-Hill",
-      "factor": 1.4053329659592664,
-      "index": 0.7115751385775042,
+      "factor": 1.3769397328958042,
+      "index": 0.726248198166907,
       "fails": false,
       "ply": 4,
       "angle": 90.0,
@@ -145,7 +145,7 @@
       "measure": "factor",
       "outside": {
        "criterion": "tsai_hill",
-       "factor": 1.2280680660420469,
+       "factor": 1.2026879992007948,
        "place": "at the edge of a gripped tab",
        "touches_grip": true,
        "near_tab": false
@@ -169,8 +169,8 @@
      "after": {
       "criterion": "tsai_hill",
       "name": "Tsai-Hill",
-      "factor": 1.0469742366122765,
-      "index": 0.955133340468556,
+      "factor": 1.0269255863148898,
+      "index": 0.9737803920033661,
       "fails": false,
       "ply": 4,
       "angle": 90.0,
@@ -181,7 +181,7 @@
       "mode": "interactive",
       "mode_words": "the combined stresses",
       "driver": "transverse tension",
-      "element": 584,
+      "element": 585,
       "place": "17 mm from the nearer tab line",
       "basis": "gauge",
       "basis_words": "the gauge section",
@@ -191,7 +191,7 @@
       "measure": "factor",
       "outside": {
        "criterion": "tsai_hill",
-       "factor": 0.8669096205298298,
+       "factor": 0.8499258092660751,
        "place": "at the edge of a gripped tab",
        "touches_grip": true,
        "near_tab": false
@@ -229,8 +229,8 @@
    "lowest": {
     "criterion": "tsai_hill",
     "name": "Tsai-Hill",
-    "factor": 0.9903704668260738,
-    "index": 1.0097231626916208,
+    "factor": 0.9904463025235212,
+    "index": 1.0096458510190176,
     "fails": true,
     "ply": 2,
     "angle": 90.0,
@@ -251,7 +251,7 @@
     "measure": "factor",
     "outside": {
      "criterion": "tsai_hill",
-     "factor": 0.9806285344168054,
+     "factor": 0.9803968287458045,
      "place": "at the edge of a gripped tab",
      "touches_grip": true,
      "near_tab": false
@@ -313,8 +313,8 @@
    "lowest": {
     "criterion": "tsai_hill",
     "name": "Tsai-Hill",
-    "factor": 1.4581012801481599,
-    "index": 0.6858234154340695,
+    "factor": 1.4294737850280135,
+    "index": 0.6995581244467544,
     "fails": false,
     "ply": 4,
     "angle": 90.0,
@@ -364,8 +364,8 @@
     "after": {
      "criterion": "tsai_hill",
      "name": "Tsai-Hill",
-     "factor": 2.462367678699688,
-     "index": 0.40611319286325015,
+     "factor": 2.4114845929259943,
+     "index": 0.41468230936804035,
      "fails": false,
      "ply": 4,
      "angle": 90.0,
@@ -398,8 +398,8 @@
      "after": {
       "criterion": "tsai_hill",
       "name": "Tsai-Hill",
-      "factor": 2.462367678699688,
-      "index": 0.40611319286325015,
+      "factor": 2.4114845929259943,
+      "index": 0.41468230936804035,
       "fails": false,
       "ply": 4,
       "angle": 90.0,
@@ -438,8 +438,8 @@
      "after": {
       "criterion": "tsai_hill",
       "name": "Tsai-Hill",
-      "factor": 1.821466259247705,
-      "index": 0.5490082481203995,
+      "factor": 1.785704422942211,
+      "index": 0.5600030929824057,
       "fails": false,
       "ply": 4,
       "angle": 90.0,
@@ -515,8 +515,8 @@
    "lowest": {
     "criterion": "tsai_hill",
     "name": "Tsai-Hill",
-    "factor": 1.0334543874570223,
-    "index": 0.9676285786164766,
+    "factor": 1.033968183603132,
+    "index": 0.9671477477336284,
     "fails": false,
     "ply": 4,
     "angle": 90.0,
@@ -537,7 +537,7 @@
     "measure": "factor",
     "outside": {
      "criterion": "tsai_hill",
-     "factor": 0.8967008021313836,
+     "factor": 0.896718589737762,
      "place": "at the edge of a gripped tab",
      "touches_grip": true,
      "near_tab": false

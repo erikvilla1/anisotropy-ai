@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Minus, Plus, X } from "lucide-react";
 import { markedRows } from "@/lib/cad-shape";
@@ -8,7 +9,6 @@ import { anglesText, countOf, countValue, featureOf, lengthText, repairApplicabl
   repairWords, shortLabel, sizeOf, thicknessScale, typedAngles, typedChange, typedCount, workedRows, type RepairShapeChange, type RepairShapeCount, type RepairShapeMap, type RepairShapeSize } from "@/lib/cad-repair";
 import { answerWords, kindOf, REPAIR_KINDS, shown, type RepairKind } from "@/lib/repair";
 import { REPAIR_HREF, workspace } from "@/lib/workspaces";
-import { RepairCanvas } from "@/components/studio/repair-canvas";
 import { CanvasShell } from "./canvas-shell";
 import { Slot, useCanvasSlots } from "./canvas-slots";
 import { RepairCadChat } from "./cad-repair-chat";
@@ -17,6 +17,13 @@ import { ValueBox } from "./cad-value-box";
 import { useHandles } from "./use-handles";
 import { StepPanel } from "./panels/step-panel";
 import { RepairProvider, useRepair } from "./repair-context";
+
+/** The repair in 3D loads only in the browser, after the page, as the coupon's sketch does (components/studio/sketch.tsx): three.js stays
+ * off the path that hydrates the page and shows the check's word on the repair, which on a slow machine it held for seconds. */
+const RepairCanvas = dynamic(() => import("@/components/studio/repair-canvas").then((module) => module.RepairCanvas), {
+  ssr: false,
+  loading: () => <div className="studio-scene-loading" role="status">Loading the 3D view…</div>,
+});
 
 /** The sizes in the order the tree lists them: the panel, the damage or hole, the steps' length, the overlap, the bondline. */
 const SIZE_ORDER = ["panel_length", "panel_width", "damage", "step_length", "cover_overlap", "patch_overlap", "bondline"];
