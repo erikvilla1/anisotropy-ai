@@ -631,7 +631,7 @@ def test_the_example_wing_takes_its_strengths_at_b_basis_from_the_statistical_re
     from anisotropy_engine.wing.wing_file import wing_material
 
     basis_id = strength_dataset("im7-8552", "B-basis")
-    assert basis_id == "ncamp-im7-8552-2019-rtd-bbasis-v1"
+    assert basis_id == "ncamp-im7-8552-2019-rtd-bbasis-v2"  # the set beside the normalized means, listed before v1 (ADR-0164)
     b_wing, envelope = wing_from_dict(example())
     m_wing, _ = wing_from_dict(example(**{"material.strengths": "mean"}))
     plain_wing, _ = wing_from_dict(example(**{"material.strengths": None}))

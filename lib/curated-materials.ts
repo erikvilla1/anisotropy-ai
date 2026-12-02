@@ -1,7 +1,7 @@
 import publishedReferences from "./published-material-references.json";
 import type { MaterialFeed } from "./material-evidence";
 import { dualUnits, englishStressUnit, propertyDisplayValue } from "./property-units";
-import { qualifiedCarbon, qualifiedCarbonIM7, qualifiedCarbonIM7Normalized, qualifiedCarbonIM7BBasis, nasaCarbonIM7, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, handbookEA9396, qualifiedGlass, glassSupportingReferences } from "./qualification-materials";
+import { qualifiedCarbon, qualifiedCarbonIM7, qualifiedCarbonIM7Normalized, qualifiedCarbonIM7BBasis, qualifiedCarbonIM7BBasisNormalized, nasaCarbonIM7, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, handbookEA9396, qualifiedGlass, glassSupportingReferences } from "./qualification-materials";
 import { modernGlassAdditions, supplierAdditions } from "./material-property-additions";
 import { textbookMaterials } from "./textbook-materials";
 import { textbookPages, textbookSource } from "./textbook-source";
@@ -301,7 +301,8 @@ export function exportFileName(material: CitedMaterial) {
 export function materialDatasets(material: CitedMaterial): CitedMaterial[] {
   if (material.id === "as4-3501") return [as4Textbook, as4Model];
   // IM7 / 8552 opens on NCAMP's normalized means (ADR-0164); the measured means stay listed, so a project that names them still opens
-  if (material.id === "im7-8552") return [qualifiedCarbonIM7Normalized, qualifiedCarbonIM7, qualifiedCarbonIM7BBasis, nasaCarbonIM7];
+  // the B-basis strengths likewise: the set beside the normalized means first, the one with the measured E1t kept after it
+  if (material.id === "im7-8552") return [qualifiedCarbonIM7Normalized, qualifiedCarbonIM7, qualifiedCarbonIM7BBasisNormalized, qualifiedCarbonIM7BBasis, nasaCarbonIM7];
   return material.id === "7781-e765" ? [qualifiedGlass, ncamp] : [material];
 }
 
