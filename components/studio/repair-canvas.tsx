@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Edges, Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { thicknessScale, type RepairSketch } from "@/lib/cad-repair";
+import type { Handle } from "@/lib/cad-drag";
+import { HandleDots, HandleTracker, type HandleProps, type HandleView } from "./drag-handles";
 import { useCanvasSlots } from "@/components/workspace/canvas-slots";
 import { FitCamera } from "./fit-camera";
 import { PRESENTATION_MATERIAL, PresentationLighting } from "./scene-lighting";
@@ -14,6 +16,7 @@ const EDGE_COLOR = "#b4b4b4";
 const PATCH_COLOR = "#c8b37a";
 const COVER_COLOR = "#a9c3d6";
 const GHOST_COLOR = "#8f949b"; // the repair as it is, dashed under a change shown over it (ADR-0149, ADR-0157)
+const DRAG_COLOR = "#f2f2f2"; // the size a dot is dragged to (ADR-0155 amendment 1)
 
 type P = [number, number, number];
 /** One ply of the patch or the cover in the drawing: a disc (or, for a strip, a band across the panel) from `z0` to `z1`. */
@@ -75,10 +78,25 @@ function RepairGhost({ ghost, scale }: { ghost: RepairSketch; scale: number }) {
   );
 }
 
+/** Where a dot is dragged to, drawn over the repair as it is: the panel's outline at the length or width dragged to, the cut's or the
+ * hole's edge at the diameter dragged to, and the widest step's or the overlap's edge where its dot is. Only the size dragged moves: what
+ * else it moves is the API's to say on release. */
+function RepairDragged({ sketch, drag, z }: { sketch: RepairSketch; drag: Handle; z: number }) {
+  const line = { color: DRAG_COLOR, lineWidth: 2 } as const;
+  const L = (drag.key === "panel_length" ? drag.value : sketch.length) / 2, W = (drag.key === "panel_width" ? drag.value : sketch.width) / 2;
+  if (drag.key === "panel_length" || drag.key === "panel_width") return <Line name="repair-dragged" points={[[-L, -W, z], [L, -W, z], [L, W, z], [-L, W, z], [-L, -W, z]]} {...line} />;
+  const radius = drag.key === "damage" ? drag.value / 2 : Math.abs(drag.at[drag.axis]);
+  if (sketch.strip && drag.key !== "damage") return <Line name="repair-dragged" points={[[-radius, -W, z], [-radius, W, z], [radius, W, z], [radius, -W, z], [-radius, -W, z]]} {...line} />;
+  return <Line name="repair-dragged" points={circle(radius, z)} {...line} />;
+}
+
 /** The patch repair on the CAD page (ADR-0157): the panel seen through, the patch's plies step by step (filling the cut, or bonded on top
  * over the hole), and the cover plies; with a change shown, the repair as changed over the repair as it is, dashed. The thickness is drawn
- * many times over, and the key says how many. Not meshed: FEA builds and meshes it. */
-export function RepairCanvas({ sketch, ghost = null }: { sketch: RepairSketch; ghost?: RepairSketch | null }) {
+ * many times over, and the key says how many. Its sizes have drag handles on the laminate's top face (`handles`, ADR-0155 amendment 1):
+ * while one is dragged the view stays where it was and the size dragged to is drawn over the repair. Not meshed: FEA builds and meshes it. */
+export function RepairCanvas({ sketch, ghost = null, handles = null, drag = null }: {
+  sketch: RepairSketch; ghost?: RepairSketch | null; handles?: HandleProps | null; drag?: Handle | null;
+}) {
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const canvas = useCanvasSlots();
   useEffect(() => { setWebgl(webglAvailable()); }, []);
@@ -88,6 +106,9 @@ export function RepairCanvas({ sketch, ghost = null }: { sketch: RepairSketch; g
   const length = Math.max(sketch.length, ghost?.length ?? 0), width = Math.max(sketch.width, ghost?.width ?? 0);
   const size = Math.max(length, width);
   const height = Math.max(top, ...layers.map((l) => l.z1));
+  const handleView = useRef<HandleView>(null);
+  const handleDots = useRef(new Map<string, HTMLDivElement>());
+  const hold = handles?.dragging != null;
   if (webgl === false) return <WebGLMissing />;
   if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
   return (
@@ -115,9 +136,12 @@ export function RepairCanvas({ sketch, ghost = null }: { sketch: RepairSketch; g
             </mesh>
           )))}
           {ghost ? <RepairGhost ghost={ghost} scale={scale} /> : null}
-          <OrbitControls makeDefault target={[0, 0, 0]} enableDamping={false} />
+          {drag ? <RepairDragged sketch={sketch} drag={drag} z={height + size * 2e-3} /> : null}
+          {handles?.list.length ? <HandleTracker handles={handles.list} z={top} view={handleView} dots={handleDots} /> : null}
+          <OrbitControls makeDefault target={[0, 0, 0]} enableDamping={false} enabled={!hold} />
           {canvas ? <FitCamera at={`${length}x${width}`} view="home" min={[-length / 2, -width / 2, 0]} max={[length / 2, width / 2, height]} free={canvas.free} /> : null}
         </Canvas>
+        {handles?.list.length ? <HandleDots handles={handles} z={top} view={handleView} dots={handleDots} /> : null}
       </div>
       <p className="studio-scene-key" data-testid="repair-scene-key">
         <span><span className="studio-key-swatch" style={{ borderColor: PATCH_COLOR }} aria-hidden="true" /> the patch, step by step</span>

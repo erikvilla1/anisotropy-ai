@@ -135,3 +135,63 @@ test("a change the check refuses is shown but cannot be applied, and a rib moved
   expect(asked.previews.at(-1)).toEqual([{ action: "move_rib", rib: 3, at: "0.8" }]);
   await expect(page.getByTestId("cad-rib-remove-1")).toHaveCount(0); // the root's rib stays
 });
+
+test("a rib is dragged along the half span: drawn where its dot is while it moves, sent once as the rib moved when let go; a key steps a spar (ADR-0155 amendment 1)", async ({ page }) => {
+  const asked = await api(page);
+  await page.goto("/workspace/cad/wing");
+  await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "pass");
+  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size, a spar or a rib.");
+  const rib = page.getByTestId("cad-handle-rib-3");
+  await expect(rib).toHaveAttribute("aria-valuenow", "1");
+  await expect(page.getByTestId("cad-handle-front_spar")).toHaveAttribute("aria-valuenow", "25");
+  await expect(page.getByTestId("cad-handle-rib-1")).toHaveCount(0); // the root's rib and the tip's stay where they are
+  await expect(page.getByTestId("cad-handle-rib-5")).toHaveCount(0);
+
+  // the span's direction on the screen, from the dots of the ribs either side of rib 3, a metre apart
+  await expect(rib).toBeVisible();
+  await rib.hover();
+  const centre = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const [x2, y2] = await centre("cad-handle-rib-2"), [x4, y4] = await centre("cad-handle-rib-4");
+  const metre = [x4 - x2, y4 - y2];
+  let [x, y] = await centre("cad-handle-rib-3");
+  const sent = asked.previews.length;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(page.getByTestId("cad-part")).toHaveAttribute("data-dragging", "rib-3");
+  const valueNow = async () => Number(await rib.getAttribute("aria-valuenow"));
+  x -= 0.2 * metre[0]; y -= 0.2 * metre[1];
+  await page.mouse.move(x, y);
+  for (let i = 0; i < 80 && (await valueNow()) !== 0.8; i++) {
+    const k = (await valueNow()) < 0.8 ? 0.005 : -0.005;
+    x += k * metre[0]; y += k * metre[1];
+    await page.mouse.move(x, y);
+  }
+  await expect(rib).toHaveAttribute("aria-valuenow", "0.8");
+  await expect(page.getByTestId("cad-handle-value")).toHaveText("Rib 3 0.8 m");
+  expect(asked.previews.length).toBe(sent); // nothing is sent while the dot moves
+  await page.mouse.up();
+  await expect(page.getByTestId("cad-change-lines")).toHaveText(/^Rib 3 moved from 1 m \(50 % of the half span\) to 0\.8 m/);
+  expect(asked.previews.slice(sent)).toEqual([[{ action: "move_rib", rib: 3, at: "0.8", unit: "m" }]]); // one typed change, on release
+  await expect(page.getByTestId("cad-part")).toHaveAttribute("data-dragging", "none");
+  await page.getByTestId("cad-discard").click();
+  await expect(rib).toHaveAttribute("aria-valuenow", "1");
+
+  // a spar by the keyboard: thirty steps of 1 % aft, then Enter; the check refuses a rear spar at 95 %
+  const rear = page.getByTestId("cad-handle-rear_spar");
+  await rear.focus();
+  for (let i = 0; i < 3; i++) await rear.press("Shift+ArrowRight");
+  await expect(page.getByTestId("cad-handle-value")).toHaveText("Rear spar 95 %");
+  await rear.press("Enter");
+  await expect(page.getByTestId("cad-change")).toHaveAttribute("data-state", "refused");
+  expect(asked.previews.at(-1)).toEqual([{ action: "set", size: "rear_spar", value: "95", unit: "%" }]);
+  await page.getByTestId("cad-discard").click();
+
+  // Escape puts a dot back, and nothing is sent
+  const front = page.getByTestId("cad-handle-front_spar");
+  await front.focus();
+  await front.press("Shift+ArrowRight");
+  await expect(page.getByTestId("cad-handle-value")).toHaveText("Front spar 35 %");
+  await front.press("Escape");
+  await expect(front).toHaveAttribute("aria-valuenow", "25");
+  expect(asked.previews.length).toBe(sent + 2);
+});

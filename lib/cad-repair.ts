@@ -5,6 +5,7 @@
 import { StudioError } from "./studio-api";
 import { shown, type RepairDescription } from "./repair";
 import type { Judged, JudgedState } from "./cad-shape";
+import { handle, sizeText, type Handle } from "./cad-drag";
 
 /** One typed change to a repair's shape, as the API takes it (`RepairShapeChange`, ADR-0151). The API reads numbers as numbers: a value
  * typed in the tree is read as the number written, and its unit goes with it as written, for the engine to convert. */
@@ -266,3 +267,48 @@ export function thicknessScale(sketch: RepairSketch): number {
   const steps = [1, 2, 5, 10, 20, 50, 100, 200];
   return steps.filter((s) => s <= Math.max(1, wanted)).pop() ?? 1;
 }
+
+// ------------------------------------------------------------------------------------------------------- the drag handles
+
+/** The steps a dragged size of the repair snaps to, by its length unit: the panel's sizes to a millimetre, the rest to half of one (a
+ * hundredth of an inch, five hundredths for the panel). */
+const REPAIR_STEPS: Record<string, { panel: number; fine: number }> = {
+  mm: { panel: 1, fine: 0.5 }, cm: { panel: 0.1, fine: 0.05 }, m: { panel: 0.001, fine: 0.0005 }, in: { panel: 0.05, fine: 0.01 }, ft: { panel: 0.005, fine: 0.001 },
+};
+const REPAIR_GROWTH = 4;
+
+/** The repair's drag handles (ADR-0155 amendment 1), on the repair as drawn (x along the load, y across, the panel's middle at 0, on the
+ * laminate's top face at height `z`): the panel's length at its end and its width at its side, each moving twice its edge; the damage at
+ * the edge of the cut or the hole, a diameter; the step length at the widest step's edge, which moves the steps between it and the
+ * innermost one, so a share of it; and the overlap at the cover plies' edge (flush) or the innermost step's (on top). The panel is held
+ * wider than the repair; a strip's width is the panel's. */
+export function repairHandles(shape: RepairShapeMap, sketch: RepairSketch, z: number): Handle[] {
+  const unit = sketch.unit, { panel, fine } = REPAIR_STEPS[unit] ?? REPAIR_STEPS.mm;
+  const L = sketch.length, W = sketch.width, n = sketch.steps.length;
+  const outer = sketch.steps[0]?.radius ?? sketch.hole, inner = sketch.steps[n - 1]?.radius ?? sketch.hole;
+  const reach = Math.max(outer, sketch.cover?.radius ?? 0);
+  const name = (key: string, fallback: string) => { const s = sizeOf(shape, key); return s ? shortLabel(s.label) : fallback; };
+  const list: Handle[] = [
+    handle({ key: "panel_length", label: name("panel_length", "Panel length"), unit, at: [L / 2, 0], z, axis: 0, rate: 2, value: L, step: panel, min: 2 * reach + panel, max: REPAIR_GROWTH * L }),
+    handle({ key: "panel_width", label: name("panel_width", "Panel width"), unit, at: [0, W / 2], z, axis: 1, rate: 2, value: W, step: panel,
+      min: sketch.strip ? panel : 2 * reach + panel, max: REPAIR_GROWTH * W }),
+    handle({ key: "damage", label: name("damage", "Damage"), unit, at: [sketch.hole, 0], z, axis: 0, rate: 2, value: 2 * sketch.hole, step: fine, min: fine, max: Math.min(L, W) - fine }),
+  ];
+  const length = sizeValue(shape, "step_length");
+  if (n >= 2 && length !== null && length > 0) {
+    list.push(handle({ key: "step_length", label: name("step_length", "Step length"), unit, at: [-outer, 0], z, axis: 0, rate: -1 / (n - 1), value: length, step: fine, min: fine, max: REPAIR_GROWTH * length }));
+  }
+  const overlap = sketch.kind === "flush" ? (sketch.cover ? "cover_overlap" : null) : "patch_overlap";
+  const by = overlap ? sizeValue(shape, overlap) : null;
+  if (overlap && by !== null && by > 0) {
+    const edge = sketch.kind === "flush" ? sketch.cover!.radius : inner;
+    // on top, the innermost step's edge is a dot of its own away from the hole's: across the panel, or along a strip's band
+    const at: [number, number] = sketch.kind === "flush" ? [edge, 0] : sketch.strip ? [edge, -W / 4] : [0, -edge];
+    const axis = sketch.kind === "external" && !sketch.strip ? 1 : 0;
+    list.push(handle({ key: overlap, label: name(overlap, "Overlap"), unit, at, z, axis, rate: axis === 1 ? -1 : 1, value: by, step: fine, min: fine, max: REPAIR_GROWTH * by }));
+  }
+  return list;
+}
+
+/** The typed change a handle let go at `value` stands for: the size set, in the repair's own unit, as if typed. */
+export const repairDragChange = (h: Handle, value: number): RepairShapeChange => ({ action: "set", size: h.key, value: Number(sizeText(value, h.step)) });

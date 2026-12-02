@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Minus, Plus, X } from "lucide-react";
 import { markedRows } from "@/lib/cad-shape";
-import { anglesText, countOf, countValue, featureOf, lengthText, repairApplicable, repairJudgedWords, repairSendHeld, repairSketch, repairWords, shortLabel, sizeOf,
-  typedAngles, typedChange, typedCount, workedRows, type RepairShapeChange, type RepairShapeCount, type RepairShapeMap, type RepairShapeSize } from "@/lib/cad-repair";
+import { anglesText, countOf, countValue, featureOf, lengthText, repairApplicable, repairDragChange, repairHandles, repairJudgedWords, repairSendHeld, repairSketch,
+  repairWords, shortLabel, sizeOf, thicknessScale, typedAngles, typedChange, typedCount, workedRows, type RepairShapeChange, type RepairShapeCount, type RepairShapeMap, type RepairShapeSize } from "@/lib/cad-repair";
 import { answerWords, kindOf, REPAIR_KINDS, shown, type RepairKind } from "@/lib/repair";
 import { REPAIR_HREF, workspace } from "@/lib/workspaces";
 import { RepairCanvas } from "@/components/studio/repair-canvas";
@@ -14,6 +14,7 @@ import { Slot, useCanvasSlots } from "./canvas-slots";
 import { RepairCadChat } from "./cad-repair-chat";
 import { RepairCadProvider, useRepairCad } from "./cad-repair-context";
 import { ValueBox } from "./cad-value-box";
+import { useHandles } from "./use-handles";
 import { StepPanel } from "./panels/step-panel";
 import { RepairProvider, useRepair } from "./repair-context";
 
@@ -329,25 +330,34 @@ function PlyLines({ shape }: { shape: RepairShapeMap }) {
 /** The centre of the repair's CAD page: the repair in 3D (the panel seen through, the patch step by step, the cover plies), and a change
  * shown over it with the repair as it is dashed; the change's card, with Apply, under it. */
 export function RepairCadStage() {
-  const { shape, preview, problem, reading } = useRepairCad();
+  const { shape, preview, problem, reading, stage, busy } = useRepairCad();
   const { answer, stale } = useRepair();
   const canvas = useCanvasSlots();
   const now = repairSketch(shape);
   const after = preview ? repairSketch(preview.shape) : null;
   const drawn = after ?? now;
+  // the handles stand on the repair drawn, on the laminate's top face as drawn: the change shown, or the repair as it is (ADR-0155 amendment 1)
+  const base = preview ? preview.shape : shape;
+  const list = base && drawn ? repairHandles(base, drawn, drawn.thickness * thicknessScale(drawn)) : [];
+  const { props: handles, dragged, said } = useHandles(list, busy, async (handle, value) => {
+    const out = await stage([repairDragChange(handle, value)], "you");
+    return out.ok ? null : out.reasons.join(" ");
+  });
   const hand = answer && !stale ? answerWords(answer.report).headline : null;
   return (
     <section className="studio-output" data-testid="cad-stage">
       {drawn && shape ? (
-        <div className="studio-panel" data-testid="cad-part" data-preview={after ? "shown" : "none"}>
+        <div className="studio-panel" data-testid="cad-part" data-preview={after ? "shown" : "none"} data-dragging={dragged?.key ?? "none"}>
           {canvas ? null : <h3>The repair</h3>}
-          <RepairCanvas sketch={drawn} ghost={after ? now : null} />
+          <RepairCanvas sketch={drawn} ghost={after ? now : null} handles={handles} drag={dragged} />
           <Slot name="view">
             <div className="cv-model-words" data-testid="cad-part-card">
               <h3>The repair <span className="studio-badge">{(preview?.shape ?? shape).kind === "external" ? "on top" : "flush"}</span></h3>
               <p className="studio-muted" data-testid="cad-part-words">{repairWords(preview?.shape ?? shape)}</p>
               {hand ? <p className="studio-hint" data-testid="cad-part-summary">Hand calculation: {hand}.</p> : null}
-              {after ? <p className="studio-hint">Dashed: the repair as it is now.</p> : null}
+              {after ? <p className="studio-hint">Dashed: the repair as it is now.</p>
+                : handles ? <p className="studio-hint" data-testid="cad-handles-hint">Drag a dot to change a size.</p> : null}
+              {said ? <p className="studio-field-error" role="alert" data-testid="cad-drag-refused">{said}</p> : null}
             </div>
           </Slot>
         </div>

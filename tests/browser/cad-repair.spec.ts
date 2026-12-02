@@ -139,3 +139,52 @@ test("a bondline the check refuses is shown but cannot be applied; the other kin
   await expect(page.getByTestId("cad-change-lines")).toHaveText("Patch outline: round → strip across the panel's width");
   await expect(page.getByTestId("cad-apply")).toBeEnabled();
 });
+
+test("the panel's end is dragged out and the cut's edge stepped by the keyboard: nothing sent while a dot moves, one typed change when it is let go (ADR-0155 amendment 1)", async ({ page }) => {
+  const asked = await api(page);
+  await page.goto("/workspace/cad/repair");
+  await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "pass");
+  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size.");
+  const length = page.getByTestId("cad-handle-panel_length");
+  await expect(length).toHaveAttribute("aria-valuenow", "300");
+  await expect(page.getByTestId("cad-handle-step_length")).toHaveAttribute("aria-valuenow", "12.5");
+  await expect(page.getByTestId("cad-handle-cover_overlap")).toHaveAttribute("aria-valuenow", "12.5");
+
+  // the panel's end, out along the load: its middle stays, so the end moves half the length. The load's direction on the screen is from
+  // the cut's dot to the end's, 137.5 mm apart on the middle line
+  await expect(length).toBeVisible();
+  await length.hover();
+  const centre = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const [xd, yd] = await centre("cad-handle-damage");
+  let [x, y] = await centre("cad-handle-panel_length");
+  const mm = [(x - xd) / 137.5, (y - yd) / 137.5];
+  const sent = asked.previews.length;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(page.getByTestId("cad-part")).toHaveAttribute("data-dragging", "panel_length");
+  const valueNow = async () => Number(await length.getAttribute("aria-valuenow"));
+  x += 50 * mm[0]; y += 50 * mm[1];
+  await page.mouse.move(x, y);
+  for (let i = 0; i < 120 && (await valueNow()) !== 400; i++) {
+    const k = (await valueNow()) < 400 ? 0.25 : -0.25;
+    x += k * mm[0]; y += k * mm[1];
+    await page.mouse.move(x, y);
+  }
+  await expect(length).toHaveAttribute("aria-valuenow", "400");
+  await expect(page.getByTestId("cad-handle-value")).toHaveText("Panel length 400 mm");
+  expect(asked.previews.length).toBe(sent);
+  await page.mouse.up();
+  await expect(page.getByTestId("cad-change-lines")).toHaveText("Panel length (mm): 300 → 400");
+  expect(asked.previews.slice(sent)).toEqual([[{ action: "set", size: "panel_length", value: 400 }]]);
+  await page.getByTestId("cad-discard").click();
+
+  // the cut's edge by the keyboard: ten steps of half a millimetre on its diameter, then Enter
+  const damage = page.getByTestId("cad-handle-damage");
+  await damage.focus();
+  await damage.press("Shift+ArrowRight");
+  await expect(page.getByTestId("cad-handle-value")).toHaveText("Deepest cut, diameter 30 mm");
+  await damage.press("Enter");
+  await expect(page.getByTestId("cad-change-lines")).toHaveText("Deepest cut, diameter (mm): 25 → 30");
+  expect(asked.previews.at(-1)).toEqual([{ action: "set", size: "damage", value: 30 }]);
+  await expect(page.getByTestId("cad-apply")).toBeEnabled();
+});

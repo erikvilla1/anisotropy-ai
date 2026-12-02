@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Edges, Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { nacaOutline, surfaceAt, type WingSketch } from "@/lib/cad-wing";
+import type { Handle } from "@/lib/cad-drag";
+import { HandleDots, HandleTracker, type HandleProps, type HandleView } from "./drag-handles";
 import { useCanvasSlots } from "@/components/workspace/canvas-slots";
 import { FitCamera } from "./fit-camera";
 import { PRESENTATION_MATERIAL, PresentationLighting } from "./scene-lighting";
@@ -15,6 +17,7 @@ const SPAR_COLOR = "#c8b37a";
 const RIB_COLOR = "#a9c3d6";
 const CAP_COLOR = "#d98a4a";
 const GHOST_COLOR = "#8f949b"; // the wing as it is, dashed under a change shown over it (ADR-0149, ADR-0156)
+const DRAG_COLOR = "#f2f2f2"; // the size a dot is dragged to (ADR-0155 amendment 1)
 
 type P = [number, number, number];
 
@@ -62,13 +65,39 @@ function WingGhost({ ghost }: { ghost: WingSketch }) {
   );
 }
 
+/** Where a dot is dragged to, drawn over the wing as it is: the tip at the half span dragged to, the root and the tip at the chord dragged
+ * to, a spar at its place, a rib at its place. Only the size dragged moves: what else it moves is the API's to say on release. */
+function WingDragged({ sketch, drag }: { sketch: WingSketch; drag: Handle }) {
+  const { outline, upper } = useWingParts(sketch);
+  const c = sketch.chord, b = sketch.halfSpan, v = drag.value;
+  const line = { color: DRAG_COLOR, lineWidth: 2 } as const;
+  const ring = (y: number, k = 1): P[] => [...outline, outline[0]].map(([x, z]) => [x * k, y, z * k]);
+  if (drag.key === "half_span") return <group name="wing-dragged"><Line points={ring(v)} {...line} /><Line points={[[0, 0, 0], [0, v, 0]]} {...line} /><Line points={[[c, 0, 0], [c, v, 0]]} {...line} /></group>;
+  if (drag.key === "chord") {
+    const k = v / c;
+    return <group name="wing-dragged"><Line points={ring(0, k)} {...line} /><Line points={ring(b, k)} {...line} /><Line points={[[v, 0, 0], [v, b, 0]]} {...line} /></group>;
+  }
+  if (drag.key === "front_spar" || drag.key === "rear_spar") {
+    const share = v / 100, z = surfaceAt(upper, share) * c + Math.max(b, c) * 2e-3;
+    return <Line name="wing-dragged" points={[[share * c, 0, z], [share * c, b, z]]} {...line} />;
+  }
+  return <Line name="wing-dragged" points={ring(v)} {...line} />;
+}
+
 /** The wing on the CAD page (ADR-0156): the skin seen through, the two spar webs, the ribs and the spar caps' edges, drawn from the sizes
- * the API read; with a change shown, the wing as changed over the wing as it is, dashed. Not meshed: FEA meshes it. */
-export function WingCanvas({ sketch, ghost = null }: { sketch: WingSketch; ghost?: WingSketch | null }) {
+ * the API read; with a change shown, the wing as changed over the wing as it is, dashed. Its sizes, spars and inner ribs have drag handles
+ * (`handles`, ADR-0155 amendment 1): while one is dragged the view stays where it was and the size dragged to is drawn over the wing.
+ * Not meshed: FEA meshes it. */
+export function WingCanvas({ sketch, ghost = null, handles = null, drag = null }: {
+  sketch: WingSketch; ghost?: WingSketch | null; handles?: HandleProps | null; drag?: Handle | null;
+}) {
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const canvas = useCanvasSlots();
   useEffect(() => { setWebgl(webglAvailable()); }, []);
   const parts = useWingParts(sketch);
+  const handleView = useRef<HandleView>(null);
+  const handleDots = useRef(new Map<string, HTMLDivElement>());
+  const hold = handles?.dragging != null;
   const c = sketch.chord, b = sketch.halfSpan;
   const span = Math.max(b, ghost?.halfSpan ?? 0), chord = Math.max(c, ghost?.chord ?? 0);
   const size = Math.max(span, chord);
@@ -108,9 +137,12 @@ export function WingCanvas({ sketch, ghost = null }: { sketch: WingSketch; ghost
             ));
           }) : null}
           {ghost ? <WingGhost ghost={ghost} /> : null}
-          <OrbitControls makeDefault target={[centre[0], centre[1], 0]} enableDamping={false} />
+          {drag ? <WingDragged sketch={sketch} drag={drag} /> : null}
+          {handles?.list.length ? <HandleTracker handles={handles.list} z={0} view={handleView} dots={handleDots} /> : null}
+          <OrbitControls makeDefault target={[centre[0], centre[1], 0]} enableDamping={false} enabled={!hold} />
           {canvas ? <FitCamera at={`${chord}x${span}`} view="home" min={[0, 0, -depth]} max={[chord, span, depth]} free={canvas.free} /> : null}
         </Canvas>
+        {handles?.list.length ? <HandleDots handles={handles} z={0} view={handleView} dots={handleDots} /> : null}
       </div>
       <p className="studio-scene-key">
         <span><span className="studio-key-swatch" style={{ borderColor: SPAR_COLOR }} aria-hidden="true" /> the spar webs</span>

@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { StudioError } from "../lib/studio-api";
 import {
-  countOf, countValue, readRepairShapeMap, readRepairShapePreview, repairApplicable, repairSendHeld, repairSketch, repairWords, sizeOf, thicknessScale, typedAngles,
-  typedChange, typedCount, workedRows,
+  countOf, countValue, readRepairShapeMap, readRepairShapePreview, repairApplicable, repairDragChange, repairHandles, repairSendHeld, repairSketch, repairWords, sizeOf,
+  thicknessScale, typedAngles, typedChange, typedCount, workedRows,
 } from "../lib/cad-repair";
+import { dragged, keyed, moved } from "../lib/cad-drag";
 import { repairCadAnswer, repairCadExamples, repairSizesNamed, routeRepairCadAsk } from "../lib/cad-repair-chat";
 
 // The patch repair on the CAD page (ADR-0157): the repair's shape map and its previews as the API answered them (tests/fixtures/cad/repair.json,
@@ -82,4 +83,22 @@ test("the assistant reads the steps named with a length as the step length, and 
   // a change of kind waits for the change shown; FEA waits too, in the same words as the button
   assert.equal(routeRepairCadAsk("send it to fea", flush, { pending: true }).route, "repair-cad-ask");
   assert.ok(repairCadExamples(external).includes("“make the patch a strip across the panel”"));
+});
+
+test("the repair's dots: the panel's end and side, the cut's edge, the widest step's edge and the cover plies' edge; let go, one typed change (ADR-0155 amendment 1)", () => {
+  const handles = repairHandles(flush, repairSketch(flush)!, 1);
+  assert.deepEqual(handles.map((h) => [h.key, h.at, h.value, h.min, h.max]), [
+    ["panel_length", [150, 0], 300, 126, 1200], ["panel_width", [0, 100], 200, 126, 800], // never narrower than the repair, 125 mm across
+    ["damage", [12.5, 0], 25, 0.5, 199.5], ["step_length", [-50, 0], 12.5, 0.5, 50], ["cover_overlap", [62.5, 0], 12.5, 0.5, 50],
+  ]);
+  const [length, , damage, step] = handles;
+  assert.equal(dragged(length, 50), 400); // the panel is drawn about its middle: its end moves half the length
+  assert.equal(keyed(damage, "ArrowRight", true), 30);
+  assert.equal(dragged(step, -7.5), 15); // the widest edge 7.5 mm out, over three steps between it and the cut
+  assert.deepEqual(moved(step, 15).at, [-57.5, 0]); // 12.5 + 3 × 15
+  assert.deepEqual(repairDragChange(damage, 30), { action: "set", size: "damage", value: 30 });
+  const onTop = repairHandles(external, repairSketch(external)!, 1);
+  assert.deepEqual(onTop.map((h) => h.key), ["panel_length", "panel_width", "damage", "step_length", "patch_overlap"]);
+  assert.deepEqual(onTop.at(-1)!.at, [0, -25]); // the innermost step's edge, across the panel from the hole's dot
+  assert.equal(dragged(onTop.at(-1)!, -5), 17.5);
 });
