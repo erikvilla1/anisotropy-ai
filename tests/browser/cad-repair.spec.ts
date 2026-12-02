@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
+import { dragTo } from "./drag";
 
 // The patch repair on the CAD page (ADR-0157): the repair this browser keeps read, a change typed in the tree or asked of the assistant
 // shown over the repair and made the repair's only on Apply; Send to FEA opens the repair's FEA page on the same repair, whose shape it
@@ -156,21 +157,13 @@ test("the panel's end is dragged out and the cut's edge stepped by the keyboard:
   await length.hover();
   const centre = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
   const [xd, yd] = await centre("cad-handle-damage");
-  let [x, y] = await centre("cad-handle-panel_length");
+  const [x, y] = (await centre("cad-handle-panel_length")).map(Math.round);
   const mm = [(x - xd) / 137.5, (y - yd) / 137.5];
   const sent = asked.previews.length;
   await page.mouse.move(x, y);
   await page.mouse.down();
   await expect(page.getByTestId("cad-part")).toHaveAttribute("data-dragging", "panel_length");
-  const valueNow = async () => Number(await length.getAttribute("aria-valuenow"));
-  x += 50 * mm[0]; y += 50 * mm[1];
-  await page.mouse.move(x, y);
-  for (let i = 0; i < 120 && (await valueNow()) !== 400; i++) {
-    const k = (await valueNow()) < 400 ? 0.25 : -0.25;
-    x += k * mm[0]; y += k * mm[1];
-    await page.mouse.move(x, y);
-  }
-  await expect(length).toHaveAttribute("aria-valuenow", "400");
+  expect(await dragTo(page, length, [x, y], [mm[0] / 2, mm[1] / 2], 400)).toBe(400); // the end moves half what the length does
   await expect(page.getByTestId("cad-handle-value")).toHaveText("Panel length 400 mm");
   expect(asked.previews.length).toBe(sent);
   await page.mouse.up();

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
+import { dragTo } from "./drag";
 
 // The wing on the CAD page (ADR-0156): the example wing's shape read, a change typed in the tree or asked of the assistant shown over the
 // wing and kept only on Apply, as a version of the same wing project FEA's wing page opens. The shape routes (ADR-0150) answer from the
@@ -153,20 +154,12 @@ test("a rib is dragged along the half span: drawn where its dot is while it move
   const centre = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
   const [x2, y2] = await centre("cad-handle-rib-2"), [x4, y4] = await centre("cad-handle-rib-4");
   const metre = [x4 - x2, y4 - y2];
-  let [x, y] = await centre("cad-handle-rib-3");
+  const [x, y] = (await centre("cad-handle-rib-3")).map(Math.round);
   const sent = asked.previews.length;
   await page.mouse.move(x, y);
   await page.mouse.down();
   await expect(page.getByTestId("cad-part")).toHaveAttribute("data-dragging", "rib-3");
-  const valueNow = async () => Number(await rib.getAttribute("aria-valuenow"));
-  x -= 0.2 * metre[0]; y -= 0.2 * metre[1];
-  await page.mouse.move(x, y);
-  for (let i = 0; i < 80 && (await valueNow()) !== 0.8; i++) {
-    const k = (await valueNow()) < 0.8 ? 0.005 : -0.005;
-    x += k * metre[0]; y += k * metre[1];
-    await page.mouse.move(x, y);
-  }
-  await expect(rib).toHaveAttribute("aria-valuenow", "0.8");
+  expect(await dragTo(page, rib, [x, y], metre, 0.8)).toBe(0.8);
   await expect(page.getByTestId("cad-handle-value")).toHaveText("Rib 3 0.8 m");
   expect(asked.previews.length).toBe(sent); // nothing is sent while the dot moves
   await page.mouse.up();
