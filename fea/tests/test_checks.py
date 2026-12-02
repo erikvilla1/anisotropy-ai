@@ -166,16 +166,20 @@ def test_a_modulus_in_the_wrong_unit_warns(tmp_path):
 
 
 def test_a_structured_twin_past_where_spooles_failed_warns(tmp_path):
-    # 2026-11-08: a 4000-element, 6-ply structured coupon (24,000 layer bricks, 55,733 equations) stopped SPOOLES in CalculiX 2.21 and 2.22; 2975 by 6
-    # solved, and so did the open-hole check's mesh of about 25,000 bricks (50,162 equations), so the count is a warning, not a refusal.
-    # The public coupon's mesh with 24 elements across instead of 12: 24 by 120 = 2880 elements by 8 plies = 23,040 bricks
-    checked, model, _ = checklist(tmp_path, PUBLIC_FILL, mesh_nx=24)
+    # 2026-11-08: a 4000-element, 6-ply structured coupon (55,733 equations) stopped SPOOLES in CalculiX 2.21 and 2.22; 2975 elements solved, and so
+    # did the open-hole check's mesh (50,162 equations), so the count is a warning, not a refusal. 2026-12-02: the same 4000-element mesh stopped
+    # alike with 2 and 16 plies (CalculiX solves the plies as one brick), and 2975 elements of 16 plies solved: the mesh counts, not the plies.
+    # The D3039 check's coupon at 4000 elements solved, so the stop follows the mesh's shape too, and the count only warns.
+    # The public coupon's mesh with 26 elements across instead of 12: 26 by 120 = 3120 elements
+    checked, model, _ = checklist(tmp_path, PUBLIC_FILL, mesh_nx=26)
     items = by_id(checked)
     assert checked.state == "ready" and model is not None and items["mesh"].state == "warn"
-    assert "23040 solid elements" in items["mesh"].message and "may stop while verifying" in items["mesh"].message and "a coarser mesh solves" in items["mesh"].message
+    assert "the mesh has 3120 elements" in items["mesh"].message and "whatever the plies" in items["mesh"].message
+    assert "may stop while verifying" in items["mesh"].message and "a coarser mesh solves" in items["mesh"].message
     assert items["mesh"].rows == ("Element size (mm)", "Your Abaqus mesh: elements across the width")
-    fine, _, _ = checklist(tmp_path, PUBLIC_FILL)  # 1200 by 8 = 9600 bricks, within what SPOOLES ordered
-    assert by_id(fine)["mesh"].state == "pass" and "may stop while verifying" not in by_id(fine)["mesh"].message
+    for nx in (None, 24):  # its own mesh, and 2880 elements of 8 plies (warned as 23,040 "solid elements" before 2026-12-02)
+        fine, _, _ = checklist(tmp_path, PUBLIC_FILL, **({} if nx is None else {"mesh_nx": nx}))
+        assert by_id(fine)["mesh"].state == "pass" and "may stop while verifying" not in by_id(fine)["mesh"].message
     hole, _, _ = checklist(tmp_path, OHT_FILL)  # a Gmsh mesh: no such warning, SPOOLES ordered the open-hole check's
     assert "SPOOLES" not in by_id(hole)["mesh"].message
 

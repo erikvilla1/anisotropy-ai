@@ -1,0 +1,4741 @@
+{
+ "about": "Answers of the API (ADR-0151) for the repair's CAD page tests (ADR-0157): the shape of each repair the tests hold, and each change they make; written by scripts/make-repair-cad-fixtures.ts from a running API; write them again when the API's answers change",
+ "reads": [
+  {
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "cover": {
+     "layup": [
+      45
+     ],
+     "overlap": 12.5
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "shape": {
+    "template": "repair",
+    "kind": "flush",
+    "kind_title": "Flush, in a stepped cut",
+    "units": {
+     "system": "mm-MPa",
+     "length": "mm"
+    },
+    "sizes": [
+     {
+      "key": "panel_length",
+      "label": "Panel length",
+      "names": [
+       "panel length",
+       "panel's length",
+       "length of the panel",
+       "panel longer",
+       "panel shorter"
+      ],
+      "value": 300,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "panel_width",
+      "label": "Panel width",
+      "names": [
+       "panel width",
+       "panel's width",
+       "width of the panel",
+       "panel wider",
+       "panel narrower"
+      ],
+      "value": 200,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "damage",
+      "label": "Deepest cut, diameter",
+      "names": [
+       "damage",
+       "damage's diameter",
+       "hole",
+       "hole diameter",
+       "hole size",
+       "cutout",
+       "deepest cut"
+      ],
+      "value": 25,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "step_length",
+      "label": "Step length",
+      "names": [
+       "step length",
+       "each step",
+       "steps longer",
+       "steps shorter",
+       "ledge"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "cover_overlap",
+      "label": "Overlap past the widest cut",
+      "names": [
+       "cover overlap",
+       "cover plies' overlap",
+       "cover ply overlap",
+       "overlap"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": "cover"
+     },
+     {
+      "key": "bondline",
+      "label": "Bondline thickness",
+      "names": [
+       "bondline",
+       "bond line",
+       "bondline thickness",
+       "adhesive thickness",
+       "glue line"
+      ],
+      "value": 0.1,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     }
+    ],
+    "counts": [
+     {
+      "key": "steps",
+      "label": "Steps",
+      "names": [
+       "steps",
+       "number of steps",
+       "how many steps"
+      ],
+      "value": 4,
+      "chosen": null,
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "add_steps",
+       "remove_steps",
+       "set_steps",
+       "regroup_steps"
+      ]
+     },
+     {
+      "key": "plies_per_step",
+      "label": "Plies in each step",
+      "names": [
+       "plies in each step",
+       "plies per step",
+       "plies in a step"
+      ],
+      "value": null,
+      "chosen": {
+       "value": 1,
+       "reason": "one unless said, as a repair file reads it"
+      },
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "regroup"
+      ]
+     }
+    ],
+    "features": [
+     {
+      "id": "cover",
+      "title": "Cover plies",
+      "on": true,
+      "sizes": [
+       "cover_overlap"
+      ],
+      "needs": [
+       "cover_overlap",
+       "angles"
+      ],
+      "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+     }
+    ],
+    "plies": {
+     "laminate": {
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "material": "im7-8552"
+     },
+     "patch": {
+      "layup": null,
+      "chosen": {
+       "layup": [
+        90,
+        -45,
+        0,
+        45
+       ],
+       "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+      },
+      "material": null,
+      "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+     },
+     "cover": {
+      "layup": [
+       45
+      ]
+     },
+     "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+    },
+    "worked_out": [
+     {
+      "key": "thickness",
+      "label": "Laminate thickness",
+      "value": 1.46304,
+      "unit": "mm"
+     },
+     {
+      "key": "depth",
+      "label": "Depth of the cut",
+      "value": 0.73152,
+      "unit": "mm"
+     },
+     {
+      "key": "plies_removed",
+      "label": "Laminate plies cut",
+      "value": 4,
+      "unit": null
+     },
+     {
+      "key": "plies_left",
+      "label": "Laminate plies left under the patch",
+      "value": 4,
+      "unit": null
+     },
+     {
+      "key": "through",
+      "label": "Cut through every ply",
+      "value": false,
+      "unit": null
+     },
+     {
+      "key": "patch_diameter",
+      "label": "Widest cut, across",
+      "value": 100,
+      "unit": "mm"
+     },
+     {
+      "key": "repair_diameter",
+      "label": "Repair, across (to the cover plies' edge)",
+      "value": 125,
+      "unit": "mm"
+     }
+    ],
+    "steps": [
+     {
+      "step": 1,
+      "radius": 50,
+      "patch_plies": [
+       45
+      ],
+      "cuts_laminate_plies": [
+       8
+      ]
+     },
+     {
+      "step": 2,
+      "radius": 37.5,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": [
+       7
+      ]
+     },
+     {
+      "step": 3,
+      "radius": 25,
+      "patch_plies": [
+       -45
+      ],
+      "cuts_laminate_plies": [
+       6
+      ]
+     },
+     {
+      "step": 4,
+      "radius": 12.5,
+      "patch_plies": [
+       90
+      ],
+      "cuts_laminate_plies": [
+       5
+      ]
+     }
+    ],
+    "zones": {
+     "laminate": [
+      "Laminate ply 1 (45°)",
+      "Laminate ply 2 (0°)",
+      "Laminate ply 3 (-45°)",
+      "Laminate ply 4 (90°)",
+      "Laminate ply 5 (90°)",
+      "Laminate ply 6 (-45°)",
+      "Laminate ply 7 (0°)",
+      "Laminate ply 8 (45°)"
+     ],
+     "adhesive": [
+      "Adhesive on the floor",
+      "Adhesive on the cut face of step 4",
+      "Adhesive on the ledge of step 3",
+      "Adhesive on the cut face of step 3",
+      "Adhesive on the ledge of step 2",
+      "Adhesive on the cut face of step 2",
+      "Adhesive on the ledge of step 1",
+      "Adhesive on the cut face of step 1",
+      "Adhesive under the cover plies"
+     ],
+     "patch": [
+      "Patch ply 1 (90°)",
+      "Patch ply 2 (-45°)",
+      "Patch ply 3 (0°)",
+      "Patch ply 4 (45°)"
+     ],
+     "cover": [
+      "Cover ply 1 (45°)"
+     ]
+    },
+    "cannot_state": [
+     "steps of different lengths: every step has the one step length",
+     "a scarf, a taper with no ledges",
+     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+     "a curved laminate",
+     "a backing under a cut that goes through every ply",
+     "an external patch laid shortest ply first, or a patch on both faces",
+     "damage left in place under an external patch",
+     "a repair away from the panel's middle"
+    ],
+    "notes": [
+     "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+     "The repair stays at the middle of the panel, and every step has the same length.",
+     "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+     "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+    ],
+    "digest": "fadb0848b195301cf87b3b6fb225af3fb4f3e0e78753f2715ed6bd36458ee41a",
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    }
+   }
+  },
+  {
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "kind": "external",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "patch": {
+     "layup": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "overlap": 12.5,
+     "shape": "round"
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "shape": {
+    "template": "repair",
+    "kind": "external",
+    "kind_title": "Bonded on top, over a hole",
+    "units": {
+     "system": "mm-MPa",
+     "length": "mm"
+    },
+    "sizes": [
+     {
+      "key": "panel_length",
+      "label": "Panel length",
+      "names": [
+       "panel length",
+       "panel's length",
+       "length of the panel",
+       "panel longer",
+       "panel shorter"
+      ],
+      "value": 300,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "panel_width",
+      "label": "Panel width",
+      "names": [
+       "panel width",
+       "panel's width",
+       "width of the panel",
+       "panel wider",
+       "panel narrower"
+      ],
+      "value": 200,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "damage",
+      "label": "Hole diameter",
+      "names": [
+       "damage",
+       "damage's diameter",
+       "hole",
+       "hole diameter",
+       "hole size",
+       "cutout",
+       "deepest cut"
+      ],
+      "value": 25,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "step_length",
+      "label": "Step length",
+      "names": [
+       "step length",
+       "each step",
+       "steps longer",
+       "steps shorter",
+       "ledge"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "patch_overlap",
+      "label": "Overlap past the hole",
+      "names": [
+       "patch overlap",
+       "patch's overlap",
+       "overlap past the hole",
+       "overlap"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "bondline",
+      "label": "Bondline thickness",
+      "names": [
+       "bondline",
+       "bond line",
+       "bondline thickness",
+       "adhesive thickness",
+       "glue line"
+      ],
+      "value": 0.1,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     }
+    ],
+    "counts": [
+     {
+      "key": "steps",
+      "label": "Steps",
+      "names": [
+       "steps",
+       "number of steps",
+       "how many steps"
+      ],
+      "value": 4,
+      "chosen": null,
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "add_steps",
+       "remove_steps",
+       "set_steps",
+       "regroup_steps"
+      ]
+     },
+     {
+      "key": "plies_per_step",
+      "label": "Patch plies in each step",
+      "names": [
+       "plies in each step",
+       "plies per step",
+       "plies in a step"
+      ],
+      "value": null,
+      "chosen": {
+       "value": 1,
+       "reason": "one unless said, as a repair file reads it"
+      },
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "regroup"
+      ]
+     }
+    ],
+    "features": [
+     {
+      "id": "strip",
+      "title": "Strip patch",
+      "on": false,
+      "sizes": [],
+      "needs": [],
+      "detail": "the patch is a band across the panel's whole width, stepped along the load only; turned off, it is round"
+     }
+    ],
+    "plies": {
+     "laminate": {
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "material": "im7-8552"
+     },
+     "patch": {
+      "layup": [
+       0,
+       0,
+       0,
+       0
+      ],
+      "chosen": null,
+      "material": null,
+      "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+     },
+     "cover": null,
+     "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+    },
+    "worked_out": [
+     {
+      "key": "thickness",
+      "label": "Laminate thickness",
+      "value": 1.46304,
+      "unit": "mm"
+     },
+     {
+      "key": "patch_thickness",
+      "label": "Patch thickness",
+      "value": 0.73152,
+      "unit": "mm"
+     },
+     {
+      "key": "patch_diameter",
+      "label": "Patch, across (its longest plies)",
+      "value": 125,
+      "unit": "mm"
+     }
+    ],
+    "steps": [
+     {
+      "step": 1,
+      "radius": 62.5,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": []
+     },
+     {
+      "step": 2,
+      "radius": 50,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": []
+     },
+     {
+      "step": 3,
+      "radius": 37.5,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": []
+     },
+     {
+      "step": 4,
+      "radius": 25,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": []
+     }
+    ],
+    "zones": {
+     "laminate": [
+      "Laminate ply 1 (45°)",
+      "Laminate ply 2 (0°)",
+      "Laminate ply 3 (-45°)",
+      "Laminate ply 4 (90°)",
+      "Laminate ply 5 (90°)",
+      "Laminate ply 6 (-45°)",
+      "Laminate ply 7 (0°)",
+      "Laminate ply 8 (45°)"
+     ],
+     "adhesive": [
+      "Adhesive under the patch"
+     ],
+     "patch": [
+      "Patch ply 1 (0°)",
+      "Patch ply 2 (0°)",
+      "Patch ply 3 (0°)",
+      "Patch ply 4 (0°)"
+     ]
+    },
+    "cannot_state": [
+     "steps of different lengths: every step has the one step length",
+     "a scarf, a taper with no ledges",
+     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+     "a curved laminate",
+     "a backing under a cut that goes through every ply",
+     "an external patch laid shortest ply first, or a patch on both faces",
+     "damage left in place under an external patch",
+     "a repair away from the panel's middle"
+    ],
+    "notes": [
+     "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+     "The repair stays at the middle of the panel, and every step has the same length.",
+     "Steps are counted from the laminate up: step 1 is the patch's longest, on the bondline, and each step above it is shorter by the step length at each edge. The hole goes through every ply.",
+     "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+    ],
+    "digest": "475b657b09cb3584f3ee69d229ee9cb0a5c0403073356340cf72db41c00a8113",
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    }
+   }
+  },
+  {
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "cover": {
+     "layup": [
+      45
+     ],
+     "overlap": 12.5
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 400,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "shape": {
+    "template": "repair",
+    "kind": "flush",
+    "kind_title": "Flush, in a stepped cut",
+    "units": {
+     "system": "mm-MPa",
+     "length": "mm"
+    },
+    "sizes": [
+     {
+      "key": "panel_length",
+      "label": "Panel length",
+      "names": [
+       "panel length",
+       "panel's length",
+       "length of the panel",
+       "panel longer",
+       "panel shorter"
+      ],
+      "value": 400,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "panel_width",
+      "label": "Panel width",
+      "names": [
+       "panel width",
+       "panel's width",
+       "width of the panel",
+       "panel wider",
+       "panel narrower"
+      ],
+      "value": 200,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "damage",
+      "label": "Deepest cut, diameter",
+      "names": [
+       "damage",
+       "damage's diameter",
+       "hole",
+       "hole diameter",
+       "hole size",
+       "cutout",
+       "deepest cut"
+      ],
+      "value": 25,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "step_length",
+      "label": "Step length",
+      "names": [
+       "step length",
+       "each step",
+       "steps longer",
+       "steps shorter",
+       "ledge"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "cover_overlap",
+      "label": "Overlap past the widest cut",
+      "names": [
+       "cover overlap",
+       "cover plies' overlap",
+       "cover ply overlap",
+       "overlap"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": "cover"
+     },
+     {
+      "key": "bondline",
+      "label": "Bondline thickness",
+      "names": [
+       "bondline",
+       "bond line",
+       "bondline thickness",
+       "adhesive thickness",
+       "glue line"
+      ],
+      "value": 0.1,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     }
+    ],
+    "counts": [
+     {
+      "key": "steps",
+      "label": "Steps",
+      "names": [
+       "steps",
+       "number of steps",
+       "how many steps"
+      ],
+      "value": 4,
+      "chosen": null,
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "add_steps",
+       "remove_steps",
+       "set_steps",
+       "regroup_steps"
+      ]
+     },
+     {
+      "key": "plies_per_step",
+      "label": "Plies in each step",
+      "names": [
+       "plies in each step",
+       "plies per step",
+       "plies in a step"
+      ],
+      "value": null,
+      "chosen": {
+       "value": 1,
+       "reason": "one unless said, as a repair file reads it"
+      },
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "regroup"
+      ]
+     }
+    ],
+    "features": [
+     {
+      "id": "cover",
+      "title": "Cover plies",
+      "on": true,
+      "sizes": [
+       "cover_overlap"
+      ],
+      "needs": [
+       "cover_overlap",
+       "angles"
+      ],
+      "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+     }
+    ],
+    "plies": {
+     "laminate": {
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "material": "im7-8552"
+     },
+     "patch": {
+      "layup": null,
+      "chosen": {
+       "layup": [
+        90,
+        -45,
+        0,
+        45
+       ],
+       "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+      },
+      "material": null,
+      "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+     },
+     "cover": {
+      "layup": [
+       45
+      ]
+     },
+     "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+    },
+    "worked_out": [
+     {
+      "key": "thickness",
+      "label": "Laminate thickness",
+      "value": 1.46304,
+      "unit": "mm"
+     },
+     {
+      "key": "depth",
+      "label": "Depth of the cut",
+      "value": 0.73152,
+      "unit": "mm"
+     },
+     {
+      "key": "plies_removed",
+      "label": "Laminate plies cut",
+      "value": 4,
+      "unit": null
+     },
+     {
+      "key": "plies_left",
+      "label": "Laminate plies left under the patch",
+      "value": 4,
+      "unit": null
+     },
+     {
+      "key": "through",
+      "label": "Cut through every ply",
+      "value": false,
+      "unit": null
+     },
+     {
+      "key": "patch_diameter",
+      "label": "Widest cut, across",
+      "value": 100,
+      "unit": "mm"
+     },
+     {
+      "key": "repair_diameter",
+      "label": "Repair, across (to the cover plies' edge)",
+      "value": 125,
+      "unit": "mm"
+     }
+    ],
+    "steps": [
+     {
+      "step": 1,
+      "radius": 50,
+      "patch_plies": [
+       45
+      ],
+      "cuts_laminate_plies": [
+       8
+      ]
+     },
+     {
+      "step": 2,
+      "radius": 37.5,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": [
+       7
+      ]
+     },
+     {
+      "step": 3,
+      "radius": 25,
+      "patch_plies": [
+       -45
+      ],
+      "cuts_laminate_plies": [
+       6
+      ]
+     },
+     {
+      "step": 4,
+      "radius": 12.5,
+      "patch_plies": [
+       90
+      ],
+      "cuts_laminate_plies": [
+       5
+      ]
+     }
+    ],
+    "zones": {
+     "laminate": [
+      "Laminate ply 1 (45°)",
+      "Laminate ply 2 (0°)",
+      "Laminate ply 3 (-45°)",
+      "Laminate ply 4 (90°)",
+      "Laminate ply 5 (90°)",
+      "Laminate ply 6 (-45°)",
+      "Laminate ply 7 (0°)",
+      "Laminate ply 8 (45°)"
+     ],
+     "adhesive": [
+      "Adhesive on the floor",
+      "Adhesive on the cut face of step 4",
+      "Adhesive on the ledge of step 3",
+      "Adhesive on the cut face of step 3",
+      "Adhesive on the ledge of step 2",
+      "Adhesive on the cut face of step 2",
+      "Adhesive on the ledge of step 1",
+      "Adhesive on the cut face of step 1",
+      "Adhesive under the cover plies"
+     ],
+     "patch": [
+      "Patch ply 1 (90°)",
+      "Patch ply 2 (-45°)",
+      "Patch ply 3 (0°)",
+      "Patch ply 4 (45°)"
+     ],
+     "cover": [
+      "Cover ply 1 (45°)"
+     ]
+    },
+    "cannot_state": [
+     "steps of different lengths: every step has the one step length",
+     "a scarf, a taper with no ledges",
+     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+     "a curved laminate",
+     "a backing under a cut that goes through every ply",
+     "an external patch laid shortest ply first, or a patch on both faces",
+     "damage left in place under an external patch",
+     "a repair away from the panel's middle"
+    ],
+    "notes": [
+     "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+     "The repair stays at the middle of the panel, and every step has the same length.",
+     "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+     "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+    ],
+    "digest": "abcf9f2c95567931773507d17685aa13322591f60d11f60ea43fc8f8f386612d",
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    }
+   }
+  },
+  {
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 6,
+     "length": 12.5
+    },
+    "cover": {
+     "layup": [
+      45
+     ],
+     "overlap": 12.5
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "shape": {
+    "template": "repair",
+    "kind": "flush",
+    "kind_title": "Flush, in a stepped cut",
+    "units": {
+     "system": "mm-MPa",
+     "length": "mm"
+    },
+    "sizes": [
+     {
+      "key": "panel_length",
+      "label": "Panel length",
+      "names": [
+       "panel length",
+       "panel's length",
+       "length of the panel",
+       "panel longer",
+       "panel shorter"
+      ],
+      "value": 300,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "panel_width",
+      "label": "Panel width",
+      "names": [
+       "panel width",
+       "panel's width",
+       "width of the panel",
+       "panel wider",
+       "panel narrower"
+      ],
+      "value": 200,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "damage",
+      "label": "Deepest cut, diameter",
+      "names": [
+       "damage",
+       "damage's diameter",
+       "hole",
+       "hole diameter",
+       "hole size",
+       "cutout",
+       "deepest cut"
+      ],
+      "value": 25,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "step_length",
+      "label": "Step length",
+      "names": [
+       "step length",
+       "each step",
+       "steps longer",
+       "steps shorter",
+       "ledge"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "cover_overlap",
+      "label": "Overlap past the widest cut",
+      "names": [
+       "cover overlap",
+       "cover plies' overlap",
+       "cover ply overlap",
+       "overlap"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": "cover"
+     },
+     {
+      "key": "bondline",
+      "label": "Bondline thickness",
+      "names": [
+       "bondline",
+       "bond line",
+       "bondline thickness",
+       "adhesive thickness",
+       "glue line"
+      ],
+      "value": 0.1,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     }
+    ],
+    "counts": [
+     {
+      "key": "steps",
+      "label": "Steps",
+      "names": [
+       "steps",
+       "number of steps",
+       "how many steps"
+      ],
+      "value": 6,
+      "chosen": null,
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "add_steps",
+       "remove_steps",
+       "set_steps",
+       "regroup_steps"
+      ]
+     },
+     {
+      "key": "plies_per_step",
+      "label": "Plies in each step",
+      "names": [
+       "plies in each step",
+       "plies per step",
+       "plies in a step"
+      ],
+      "value": null,
+      "chosen": {
+       "value": 1,
+       "reason": "one unless said, as a repair file reads it"
+      },
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "regroup"
+      ]
+     }
+    ],
+    "features": [
+     {
+      "id": "cover",
+      "title": "Cover plies",
+      "on": true,
+      "sizes": [
+       "cover_overlap"
+      ],
+      "needs": [
+       "cover_overlap",
+       "angles"
+      ],
+      "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+     }
+    ],
+    "plies": {
+     "laminate": {
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "material": "im7-8552"
+     },
+     "patch": {
+      "layup": null,
+      "chosen": {
+       "layup": [
+        -45,
+        90,
+        90,
+        -45,
+        0,
+        45
+       ],
+       "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+      },
+      "material": null,
+      "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+     },
+     "cover": {
+      "layup": [
+       45
+      ]
+     },
+     "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+    },
+    "worked_out": [
+     {
+      "key": "thickness",
+      "label": "Laminate thickness",
+      "value": 1.46304,
+      "unit": "mm"
+     },
+     {
+      "key": "depth",
+      "label": "Depth of the cut",
+      "value": 1.09728,
+      "unit": "mm"
+     },
+     {
+      "key": "plies_removed",
+      "label": "Laminate plies cut",
+      "value": 6,
+      "unit": null
+     },
+     {
+      "key": "plies_left",
+      "label": "Laminate plies left under the patch",
+      "value": 2,
+      "unit": null
+     },
+     {
+      "key": "through",
+      "label": "Cut through every ply",
+      "value": false,
+      "unit": null
+     },
+     {
+      "key": "patch_diameter",
+      "label": "Widest cut, across",
+      "value": 150,
+      "unit": "mm"
+     },
+     {
+      "key": "repair_diameter",
+      "label": "Repair, across (to the cover plies' edge)",
+      "value": 175,
+      "unit": "mm"
+     }
+    ],
+    "steps": [
+     {
+      "step": 1,
+      "radius": 75,
+      "patch_plies": [
+       45
+      ],
+      "cuts_laminate_plies": [
+       8
+      ]
+     },
+     {
+      "step": 2,
+      "radius": 62.5,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": [
+       7
+      ]
+     },
+     {
+      "step": 3,
+      "radius": 50,
+      "patch_plies": [
+       -45
+      ],
+      "cuts_laminate_plies": [
+       6
+      ]
+     },
+     {
+      "step": 4,
+      "radius": 37.5,
+      "patch_plies": [
+       90
+      ],
+      "cuts_laminate_plies": [
+       5
+      ]
+     },
+     {
+      "step": 5,
+      "radius": 25,
+      "patch_plies": [
+       90
+      ],
+      "cuts_laminate_plies": [
+       4
+      ]
+     },
+     {
+      "step": 6,
+      "radius": 12.5,
+      "patch_plies": [
+       -45
+      ],
+      "cuts_laminate_plies": [
+       3
+      ]
+     }
+    ],
+    "zones": {
+     "laminate": [
+      "Laminate ply 1 (45°)",
+      "Laminate ply 2 (0°)",
+      "Laminate ply 3 (-45°)",
+      "Laminate ply 4 (90°)",
+      "Laminate ply 5 (90°)",
+      "Laminate ply 6 (-45°)",
+      "Laminate ply 7 (0°)",
+      "Laminate ply 8 (45°)"
+     ],
+     "adhesive": [
+      "Adhesive on the floor",
+      "Adhesive on the cut face of step 6",
+      "Adhesive on the ledge of step 5",
+      "Adhesive on the cut face of step 5",
+      "Adhesive on the ledge of step 4",
+      "Adhesive on the cut face of step 4",
+      "Adhesive on the ledge of step 3",
+      "Adhesive on the cut face of step 3",
+      "Adhesive on the ledge of step 2",
+      "Adhesive on the cut face of step 2",
+      "Adhesive on the ledge of step 1",
+      "Adhesive on the cut face of step 1",
+      "Adhesive under the cover plies"
+     ],
+     "patch": [
+      "Patch ply 1 (-45°)",
+      "Patch ply 2 (90°)",
+      "Patch ply 3 (90°)",
+      "Patch ply 4 (-45°)",
+      "Patch ply 5 (0°)",
+      "Patch ply 6 (45°)"
+     ],
+     "cover": [
+      "Cover ply 1 (45°)"
+     ]
+    },
+    "cannot_state": [
+     "steps of different lengths: every step has the one step length",
+     "a scarf, a taper with no ledges",
+     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+     "a curved laminate",
+     "a backing under a cut that goes through every ply",
+     "an external patch laid shortest ply first, or a patch on both faces",
+     "damage left in place under an external patch",
+     "a repair away from the panel's middle"
+    ],
+    "notes": [
+     "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+     "The repair stays at the middle of the panel, and every step has the same length.",
+     "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+     "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+    ],
+    "digest": "4340cdabfaae36fdea898bd005f0ce2ddefac5929ef7e8a223d70acdd1ea10d5",
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    }
+   }
+  },
+  {
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "cover": {
+     "layup": [
+      45
+     ],
+     "overlap": 12.5
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.2,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "shape": {
+    "template": "repair",
+    "kind": "flush",
+    "kind_title": "Flush, in a stepped cut",
+    "units": {
+     "system": "mm-MPa",
+     "length": "mm"
+    },
+    "sizes": [
+     {
+      "key": "panel_length",
+      "label": "Panel length",
+      "names": [
+       "panel length",
+       "panel's length",
+       "length of the panel",
+       "panel longer",
+       "panel shorter"
+      ],
+      "value": 300,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "panel_width",
+      "label": "Panel width",
+      "names": [
+       "panel width",
+       "panel's width",
+       "width of the panel",
+       "panel wider",
+       "panel narrower"
+      ],
+      "value": 200,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "damage",
+      "label": "Deepest cut, diameter",
+      "names": [
+       "damage",
+       "damage's diameter",
+       "hole",
+       "hole diameter",
+       "hole size",
+       "cutout",
+       "deepest cut"
+      ],
+      "value": 25,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "step_length",
+      "label": "Step length",
+      "names": [
+       "step length",
+       "each step",
+       "steps longer",
+       "steps shorter",
+       "ledge"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "cover_overlap",
+      "label": "Overlap past the widest cut",
+      "names": [
+       "cover overlap",
+       "cover plies' overlap",
+       "cover ply overlap",
+       "overlap"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": "cover"
+     },
+     {
+      "key": "bondline",
+      "label": "Bondline thickness",
+      "names": [
+       "bondline",
+       "bond line",
+       "bondline thickness",
+       "adhesive thickness",
+       "glue line"
+      ],
+      "value": 0.2,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     }
+    ],
+    "counts": [
+     {
+      "key": "steps",
+      "label": "Steps",
+      "names": [
+       "steps",
+       "number of steps",
+       "how many steps"
+      ],
+      "value": 4,
+      "chosen": null,
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "add_steps",
+       "remove_steps",
+       "set_steps",
+       "regroup_steps"
+      ]
+     },
+     {
+      "key": "plies_per_step",
+      "label": "Plies in each step",
+      "names": [
+       "plies in each step",
+       "plies per step",
+       "plies in a step"
+      ],
+      "value": null,
+      "chosen": {
+       "value": 1,
+       "reason": "one unless said, as a repair file reads it"
+      },
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "regroup"
+      ]
+     }
+    ],
+    "features": [
+     {
+      "id": "cover",
+      "title": "Cover plies",
+      "on": true,
+      "sizes": [
+       "cover_overlap"
+      ],
+      "needs": [
+       "cover_overlap",
+       "angles"
+      ],
+      "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+     }
+    ],
+    "plies": {
+     "laminate": {
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "material": "im7-8552"
+     },
+     "patch": {
+      "layup": null,
+      "chosen": {
+       "layup": null,
+       "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+      },
+      "material": null,
+      "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+     },
+     "cover": {
+      "layup": [
+       45
+      ]
+     },
+     "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+    },
+    "worked_out": null,
+    "steps": null,
+    "zones": null,
+    "cannot_state": [
+     "steps of different lengths: every step has the one step length",
+     "a scarf, a taper with no ledges",
+     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+     "a curved laminate",
+     "a backing under a cut that goes through every ply",
+     "an external patch laid shortest ply first, or a patch on both faces",
+     "damage left in place under an external patch",
+     "a repair away from the panel's middle"
+    ],
+    "notes": [
+     "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+     "The repair stays at the middle of the panel, and every step has the same length.",
+     "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+     "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+    ],
+    "digest": "998133afb1ab0a4d64e1830fe86d5a780503f18f70223b90adcb3ff7394c32f4",
+    "judged": {
+     "state": "fail",
+     "problems": [
+      {
+       "item": "The shape",
+       "state": "fail",
+       "message": "The bondline (0.2 mm) must be thinner than the plies of one step (0.1829 mm)"
+      }
+     ],
+     "waiting_on": []
+    }
+   }
+  },
+  {
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "kind": "external",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "patch": {
+     "layup": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "overlap": 12.5,
+     "shape": "strip"
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "shape": {
+    "template": "repair",
+    "kind": "external",
+    "kind_title": "Bonded on top, over a hole",
+    "units": {
+     "system": "mm-MPa",
+     "length": "mm"
+    },
+    "sizes": [
+     {
+      "key": "panel_length",
+      "label": "Panel length",
+      "names": [
+       "panel length",
+       "panel's length",
+       "length of the panel",
+       "panel longer",
+       "panel shorter"
+      ],
+      "value": 300,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "panel_width",
+      "label": "Panel width",
+      "names": [
+       "panel width",
+       "panel's width",
+       "width of the panel",
+       "panel wider",
+       "panel narrower"
+      ],
+      "value": 200,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "damage",
+      "label": "Hole diameter",
+      "names": [
+       "damage",
+       "damage's diameter",
+       "hole",
+       "hole diameter",
+       "hole size",
+       "cutout",
+       "deepest cut"
+      ],
+      "value": 25,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "step_length",
+      "label": "Step length",
+      "names": [
+       "step length",
+       "each step",
+       "steps longer",
+       "steps shorter",
+       "ledge"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "patch_overlap",
+      "label": "Overlap past the hole",
+      "names": [
+       "patch overlap",
+       "patch's overlap",
+       "overlap past the hole",
+       "overlap"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "bondline",
+      "label": "Bondline thickness",
+      "names": [
+       "bondline",
+       "bond line",
+       "bondline thickness",
+       "adhesive thickness",
+       "glue line"
+      ],
+      "value": 0.1,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     }
+    ],
+    "counts": [
+     {
+      "key": "steps",
+      "label": "Steps",
+      "names": [
+       "steps",
+       "number of steps",
+       "how many steps"
+      ],
+      "value": 4,
+      "chosen": null,
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "add_steps",
+       "remove_steps",
+       "set_steps",
+       "regroup_steps"
+      ]
+     },
+     {
+      "key": "plies_per_step",
+      "label": "Patch plies in each step",
+      "names": [
+       "plies in each step",
+       "plies per step",
+       "plies in a step"
+      ],
+      "value": null,
+      "chosen": {
+       "value": 1,
+       "reason": "one unless said, as a repair file reads it"
+      },
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "regroup"
+      ]
+     }
+    ],
+    "features": [
+     {
+      "id": "strip",
+      "title": "Strip patch",
+      "on": true,
+      "sizes": [],
+      "needs": [],
+      "detail": "the patch is a band across the panel's whole width, stepped along the load only; turned off, it is round"
+     }
+    ],
+    "plies": {
+     "laminate": {
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "material": "im7-8552"
+     },
+     "patch": {
+      "layup": [
+       0,
+       0,
+       0,
+       0
+      ],
+      "chosen": null,
+      "material": null,
+      "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+     },
+     "cover": null,
+     "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+    },
+    "worked_out": [
+     {
+      "key": "thickness",
+      "label": "Laminate thickness",
+      "value": 1.46304,
+      "unit": "mm"
+     },
+     {
+      "key": "patch_thickness",
+      "label": "Patch thickness",
+      "value": 0.73152,
+      "unit": "mm"
+     },
+     {
+      "key": "patch_diameter",
+      "label": "Patch length, along the load",
+      "value": 125,
+      "unit": "mm"
+     }
+    ],
+    "steps": [
+     {
+      "step": 1,
+      "radius": 62.5,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": []
+     },
+     {
+      "step": 2,
+      "radius": 50,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": []
+     },
+     {
+      "step": 3,
+      "radius": 37.5,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": []
+     },
+     {
+      "step": 4,
+      "radius": 25,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": []
+     }
+    ],
+    "zones": {
+     "laminate": [
+      "Laminate ply 1 (45°)",
+      "Laminate ply 2 (0°)",
+      "Laminate ply 3 (-45°)",
+      "Laminate ply 4 (90°)",
+      "Laminate ply 5 (90°)",
+      "Laminate ply 6 (-45°)",
+      "Laminate ply 7 (0°)",
+      "Laminate ply 8 (45°)"
+     ],
+     "adhesive": [
+      "Adhesive under the patch"
+     ],
+     "patch": [
+      "Patch ply 1 (0°)",
+      "Patch ply 2 (0°)",
+      "Patch ply 3 (0°)",
+      "Patch ply 4 (0°)"
+     ]
+    },
+    "cannot_state": [
+     "steps of different lengths: every step has the one step length",
+     "a scarf, a taper with no ledges",
+     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+     "a curved laminate",
+     "a backing under a cut that goes through every ply",
+     "an external patch laid shortest ply first, or a patch on both faces",
+     "damage left in place under an external patch",
+     "a repair away from the panel's middle"
+    ],
+    "notes": [
+     "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+     "The repair stays at the middle of the panel, and every step has the same length.",
+     "Steps are counted from the laminate up: step 1 is the patch's longest, on the bondline, and each step above it is shorter by the step length at each edge. The hole goes through every ply.",
+     "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+    ],
+    "digest": "847487414c3c79e128b960f99e5f7bfc3ccf4d917563eafac1a6972e8339cda9",
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    }
+   }
+  },
+  {
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 30
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "cover": {
+     "layup": [
+      45
+     ],
+     "overlap": 12.5
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "shape": {
+    "template": "repair",
+    "kind": "flush",
+    "kind_title": "Flush, in a stepped cut",
+    "units": {
+     "system": "mm-MPa",
+     "length": "mm"
+    },
+    "sizes": [
+     {
+      "key": "panel_length",
+      "label": "Panel length",
+      "names": [
+       "panel length",
+       "panel's length",
+       "length of the panel",
+       "panel longer",
+       "panel shorter"
+      ],
+      "value": 300,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "panel_width",
+      "label": "Panel width",
+      "names": [
+       "panel width",
+       "panel's width",
+       "width of the panel",
+       "panel wider",
+       "panel narrower"
+      ],
+      "value": 200,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "damage",
+      "label": "Deepest cut, diameter",
+      "names": [
+       "damage",
+       "damage's diameter",
+       "hole",
+       "hole diameter",
+       "hole size",
+       "cutout",
+       "deepest cut"
+      ],
+      "value": 30,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "step_length",
+      "label": "Step length",
+      "names": [
+       "step length",
+       "each step",
+       "steps longer",
+       "steps shorter",
+       "ledge"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     },
+     {
+      "key": "cover_overlap",
+      "label": "Overlap past the widest cut",
+      "names": [
+       "cover overlap",
+       "cover plies' overlap",
+       "cover ply overlap",
+       "overlap"
+      ],
+      "value": 12.5,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": "cover"
+     },
+     {
+      "key": "bondline",
+      "label": "Bondline thickness",
+      "names": [
+       "bondline",
+       "bond line",
+       "bondline thickness",
+       "adhesive thickness",
+       "glue line"
+      ],
+      "value": 0.1,
+      "chosen": null,
+      "unit": "mm",
+      "rule": "above 0",
+      "feature": null
+     }
+    ],
+    "counts": [
+     {
+      "key": "steps",
+      "label": "Steps",
+      "names": [
+       "steps",
+       "number of steps",
+       "how many steps"
+      ],
+      "value": 4,
+      "chosen": null,
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "add_steps",
+       "remove_steps",
+       "set_steps",
+       "regroup_steps"
+      ]
+     },
+     {
+      "key": "plies_per_step",
+      "label": "Plies in each step",
+      "names": [
+       "plies in each step",
+       "plies per step",
+       "plies in a step"
+      ],
+      "value": null,
+      "chosen": {
+       "value": 1,
+       "reason": "one unless said, as a repair file reads it"
+      },
+      "rule": "a whole number, 1 or more",
+      "changed_by": [
+       "regroup"
+      ]
+     }
+    ],
+    "features": [
+     {
+      "id": "cover",
+      "title": "Cover plies",
+      "on": true,
+      "sizes": [
+       "cover_overlap"
+      ],
+      "needs": [
+       "cover_overlap",
+       "angles"
+      ],
+      "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+     }
+    ],
+    "plies": {
+     "laminate": {
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "material": "im7-8552"
+     },
+     "patch": {
+      "layup": null,
+      "chosen": {
+       "layup": [
+        90,
+        -45,
+        0,
+        45
+       ],
+       "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+      },
+      "material": null,
+      "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+     },
+     "cover": {
+      "layup": [
+       45
+      ]
+     },
+     "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+    },
+    "worked_out": [
+     {
+      "key": "thickness",
+      "label": "Laminate thickness",
+      "value": 1.46304,
+      "unit": "mm"
+     },
+     {
+      "key": "depth",
+      "label": "Depth of the cut",
+      "value": 0.73152,
+      "unit": "mm"
+     },
+     {
+      "key": "plies_removed",
+      "label": "Laminate plies cut",
+      "value": 4,
+      "unit": null
+     },
+     {
+      "key": "plies_left",
+      "label": "Laminate plies left under the patch",
+      "value": 4,
+      "unit": null
+     },
+     {
+      "key": "through",
+      "label": "Cut through every ply",
+      "value": false,
+      "unit": null
+     },
+     {
+      "key": "patch_diameter",
+      "label": "Widest cut, across",
+      "value": 105,
+      "unit": "mm"
+     },
+     {
+      "key": "repair_diameter",
+      "label": "Repair, across (to the cover plies' edge)",
+      "value": 130,
+      "unit": "mm"
+     }
+    ],
+    "steps": [
+     {
+      "step": 1,
+      "radius": 52.5,
+      "patch_plies": [
+       45
+      ],
+      "cuts_laminate_plies": [
+       8
+      ]
+     },
+     {
+      "step": 2,
+      "radius": 40,
+      "patch_plies": [
+       0
+      ],
+      "cuts_laminate_plies": [
+       7
+      ]
+     },
+     {
+      "step": 3,
+      "radius": 27.5,
+      "patch_plies": [
+       -45
+      ],
+      "cuts_laminate_plies": [
+       6
+      ]
+     },
+     {
+      "step": 4,
+      "radius": 15,
+      "patch_plies": [
+       90
+      ],
+      "cuts_laminate_plies": [
+       5
+      ]
+     }
+    ],
+    "zones": {
+     "laminate": [
+      "Laminate ply 1 (45°)",
+      "Laminate ply 2 (0°)",
+      "Laminate ply 3 (-45°)",
+      "Laminate ply 4 (90°)",
+      "Laminate ply 5 (90°)",
+      "Laminate ply 6 (-45°)",
+      "Laminate ply 7 (0°)",
+      "Laminate ply 8 (45°)"
+     ],
+     "adhesive": [
+      "Adhesive on the floor",
+      "Adhesive on the cut face of step 4",
+      "Adhesive on the ledge of step 3",
+      "Adhesive on the cut face of step 3",
+      "Adhesive on the ledge of step 2",
+      "Adhesive on the cut face of step 2",
+      "Adhesive on the ledge of step 1",
+      "Adhesive on the cut face of step 1",
+      "Adhesive under the cover plies"
+     ],
+     "patch": [
+      "Patch ply 1 (90°)",
+      "Patch ply 2 (-45°)",
+      "Patch ply 3 (0°)",
+      "Patch ply 4 (45°)"
+     ],
+     "cover": [
+      "Cover ply 1 (45°)"
+     ]
+    },
+    "cannot_state": [
+     "steps of different lengths: every step has the one step length",
+     "a scarf, a taper with no ledges",
+     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+     "a curved laminate",
+     "a backing under a cut that goes through every ply",
+     "an external patch laid shortest ply first, or a patch on both faces",
+     "damage left in place under an external patch",
+     "a repair away from the panel's middle"
+    ],
+    "notes": [
+     "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+     "The repair stays at the middle of the panel, and every step has the same length.",
+     "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+     "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+    ],
+    "digest": "0e3bead9a4082bc8d8d53751fc889b4bae3ff35fb039b4d1c3a07fe9d39255fc",
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    }
+   }
+  }
+ ],
+ "previews": [
+  {
+   "name": "panel-longer",
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "cover": {
+     "layup": [
+      45
+     ],
+     "overlap": 12.5
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "changes": [
+    {
+     "action": "set",
+     "size": "panel_length",
+     "value": 400
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "done": [
+     "Panel length (mm): 300 → 400"
+    ],
+    "refused": [],
+    "digest": "fadb0848b195301cf87b3b6fb225af3fb4f3e0e78753f2715ed6bd36458ee41a",
+    "shape": {
+     "template": "repair",
+     "kind": "flush",
+     "kind_title": "Flush, in a stepped cut",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "panel_length",
+       "label": "Panel length",
+       "names": [
+        "panel length",
+        "panel's length",
+        "length of the panel",
+        "panel longer",
+        "panel shorter"
+       ],
+       "value": 400,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "panel_width",
+       "label": "Panel width",
+       "names": [
+        "panel width",
+        "panel's width",
+        "width of the panel",
+        "panel wider",
+        "panel narrower"
+       ],
+       "value": 200,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "damage",
+       "label": "Deepest cut, diameter",
+       "names": [
+        "damage",
+        "damage's diameter",
+        "hole",
+        "hole diameter",
+        "hole size",
+        "cutout",
+        "deepest cut"
+       ],
+       "value": 25,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "step_length",
+       "label": "Step length",
+       "names": [
+        "step length",
+        "each step",
+        "steps longer",
+        "steps shorter",
+        "ledge"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "cover_overlap",
+       "label": "Overlap past the widest cut",
+       "names": [
+        "cover overlap",
+        "cover plies' overlap",
+        "cover ply overlap",
+        "overlap"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "cover"
+      },
+      {
+       "key": "bondline",
+       "label": "Bondline thickness",
+       "names": [
+        "bondline",
+        "bond line",
+        "bondline thickness",
+        "adhesive thickness",
+        "glue line"
+       ],
+       "value": 0.1,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      }
+     ],
+     "counts": [
+      {
+       "key": "steps",
+       "label": "Steps",
+       "names": [
+        "steps",
+        "number of steps",
+        "how many steps"
+       ],
+       "value": 4,
+       "chosen": null,
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "add_steps",
+        "remove_steps",
+        "set_steps",
+        "regroup_steps"
+       ]
+      },
+      {
+       "key": "plies_per_step",
+       "label": "Plies in each step",
+       "names": [
+        "plies in each step",
+        "plies per step",
+        "plies in a step"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 1,
+        "reason": "one unless said, as a repair file reads it"
+       },
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "regroup"
+       ]
+      }
+     ],
+     "features": [
+      {
+       "id": "cover",
+       "title": "Cover plies",
+       "on": true,
+       "sizes": [
+        "cover_overlap"
+       ],
+       "needs": [
+        "cover_overlap",
+        "angles"
+       ],
+       "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      }
+     ],
+     "plies": {
+      "laminate": {
+       "layup": [
+        45,
+        0,
+        -45,
+        90,
+        90,
+        -45,
+        0,
+        45
+       ],
+       "material": "im7-8552"
+      },
+      "patch": {
+       "layup": null,
+       "chosen": {
+        "layup": [
+         90,
+         -45,
+         0,
+         45
+        ],
+        "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+       },
+       "material": null,
+       "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+      },
+      "cover": {
+       "layup": [
+        45
+       ]
+      },
+      "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+     },
+     "worked_out": [
+      {
+       "key": "thickness",
+       "label": "Laminate thickness",
+       "value": 1.46304,
+       "unit": "mm"
+      },
+      {
+       "key": "depth",
+       "label": "Depth of the cut",
+       "value": 0.73152,
+       "unit": "mm"
+      },
+      {
+       "key": "plies_removed",
+       "label": "Laminate plies cut",
+       "value": 4,
+       "unit": null
+      },
+      {
+       "key": "plies_left",
+       "label": "Laminate plies left under the patch",
+       "value": 4,
+       "unit": null
+      },
+      {
+       "key": "through",
+       "label": "Cut through every ply",
+       "value": false,
+       "unit": null
+      },
+      {
+       "key": "patch_diameter",
+       "label": "Widest cut, across",
+       "value": 100,
+       "unit": "mm"
+      },
+      {
+       "key": "repair_diameter",
+       "label": "Repair, across (to the cover plies' edge)",
+       "value": 125,
+       "unit": "mm"
+      }
+     ],
+     "steps": [
+      {
+       "step": 1,
+       "radius": 50,
+       "patch_plies": [
+        45
+       ],
+       "cuts_laminate_plies": [
+        8
+       ]
+      },
+      {
+       "step": 2,
+       "radius": 37.5,
+       "patch_plies": [
+        0
+       ],
+       "cuts_laminate_plies": [
+        7
+       ]
+      },
+      {
+       "step": 3,
+       "radius": 25,
+       "patch_plies": [
+        -45
+       ],
+       "cuts_laminate_plies": [
+        6
+       ]
+      },
+      {
+       "step": 4,
+       "radius": 12.5,
+       "patch_plies": [
+        90
+       ],
+       "cuts_laminate_plies": [
+        5
+       ]
+      }
+     ],
+     "zones": {
+      "laminate": [
+       "Laminate ply 1 (45°)",
+       "Laminate ply 2 (0°)",
+       "Laminate ply 3 (-45°)",
+       "Laminate ply 4 (90°)",
+       "Laminate ply 5 (90°)",
+       "Laminate ply 6 (-45°)",
+       "Laminate ply 7 (0°)",
+       "Laminate ply 8 (45°)"
+      ],
+      "adhesive": [
+       "Adhesive on the floor",
+       "Adhesive on the cut face of step 4",
+       "Adhesive on the ledge of step 3",
+       "Adhesive on the cut face of step 3",
+       "Adhesive on the ledge of step 2",
+       "Adhesive on the cut face of step 2",
+       "Adhesive on the ledge of step 1",
+       "Adhesive on the cut face of step 1",
+       "Adhesive under the cover plies"
+      ],
+      "patch": [
+       "Patch ply 1 (90°)",
+       "Patch ply 2 (-45°)",
+       "Patch ply 3 (0°)",
+       "Patch ply 4 (45°)"
+      ],
+      "cover": [
+       "Cover ply 1 (45°)"
+      ]
+     },
+     "cannot_state": [
+      "steps of different lengths: every step has the one step length",
+      "a scarf, a taper with no ledges",
+      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a curved laminate",
+      "a backing under a cut that goes through every ply",
+      "an external patch laid shortest ply first, or a patch on both faces",
+      "damage left in place under an external patch",
+      "a repair away from the panel's middle"
+     ],
+     "notes": [
+      "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+      "The repair stays at the middle of the panel, and every step has the same length.",
+      "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+      "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+     ],
+     "digest": "abcf9f2c95567931773507d17685aa13322591f60d11f60ea43fc8f8f386612d",
+     "judged": {
+      "state": "pass",
+      "problems": [],
+      "waiting_on": []
+     }
+    },
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    },
+    "repair": {
+     "title": "Example stepped patch repair",
+     "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+     "units": "mm-MPa",
+     "parent": {
+      "library": "im7-8552",
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "nu23": 0.45,
+      "fibre_tension_energy": 80,
+      "fibre_compression_energy": 80,
+      "matrix_tension_energy": 0.3,
+      "matrix_shear_energy": 0.8
+     },
+     "damage": {
+      "diameter": 25
+     },
+     "steps": {
+      "count": 4,
+      "length": 12.5
+     },
+     "cover": {
+      "layup": [
+       45
+      ],
+      "overlap": 12.5
+     },
+     "adhesive": {
+      "shear_modulus": 1000,
+      "thickness": 0.1,
+      "shear_strength": 30,
+      "poisson": 0.35,
+      "peel_strength": 40,
+      "peel_energy": 0.5,
+      "shear_energy": 2
+     },
+     "panel": {
+      "length": 400,
+      "width": 200
+     },
+     "applied": {
+      "load": 100
+     }
+    }
+   }
+  },
+  {
+   "name": "two-steps",
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "cover": {
+     "layup": [
+      45
+     ],
+     "overlap": 12.5
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "changes": [
+    {
+     "action": "add_steps",
+     "count": 2
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "done": [
+     "Steps: 4 → 6; the patch takes the angles of the plies the new steps cut"
+    ],
+    "refused": [],
+    "digest": "fadb0848b195301cf87b3b6fb225af3fb4f3e0e78753f2715ed6bd36458ee41a",
+    "shape": {
+     "template": "repair",
+     "kind": "flush",
+     "kind_title": "Flush, in a stepped cut",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "panel_length",
+       "label": "Panel length",
+       "names": [
+        "panel length",
+        "panel's length",
+        "length of the panel",
+        "panel longer",
+        "panel shorter"
+       ],
+       "value": 300,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "panel_width",
+       "label": "Panel width",
+       "names": [
+        "panel width",
+        "panel's width",
+        "width of the panel",
+        "panel wider",
+        "panel narrower"
+       ],
+       "value": 200,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "damage",
+       "label": "Deepest cut, diameter",
+       "names": [
+        "damage",
+        "damage's diameter",
+        "hole",
+        "hole diameter",
+        "hole size",
+        "cutout",
+        "deepest cut"
+       ],
+       "value": 25,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "step_length",
+       "label": "Step length",
+       "names": [
+        "step length",
+        "each step",
+        "steps longer",
+        "steps shorter",
+        "ledge"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "cover_overlap",
+       "label": "Overlap past the widest cut",
+       "names": [
+        "cover overlap",
+        "cover plies' overlap",
+        "cover ply overlap",
+        "overlap"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "cover"
+      },
+      {
+       "key": "bondline",
+       "label": "Bondline thickness",
+       "names": [
+        "bondline",
+        "bond line",
+        "bondline thickness",
+        "adhesive thickness",
+        "glue line"
+       ],
+       "value": 0.1,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      }
+     ],
+     "counts": [
+      {
+       "key": "steps",
+       "label": "Steps",
+       "names": [
+        "steps",
+        "number of steps",
+        "how many steps"
+       ],
+       "value": 6,
+       "chosen": null,
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "add_steps",
+        "remove_steps",
+        "set_steps",
+        "regroup_steps"
+       ]
+      },
+      {
+       "key": "plies_per_step",
+       "label": "Plies in each step",
+       "names": [
+        "plies in each step",
+        "plies per step",
+        "plies in a step"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 1,
+        "reason": "one unless said, as a repair file reads it"
+       },
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "regroup"
+       ]
+      }
+     ],
+     "features": [
+      {
+       "id": "cover",
+       "title": "Cover plies",
+       "on": true,
+       "sizes": [
+        "cover_overlap"
+       ],
+       "needs": [
+        "cover_overlap",
+        "angles"
+       ],
+       "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      }
+     ],
+     "plies": {
+      "laminate": {
+       "layup": [
+        45,
+        0,
+        -45,
+        90,
+        90,
+        -45,
+        0,
+        45
+       ],
+       "material": "im7-8552"
+      },
+      "patch": {
+       "layup": null,
+       "chosen": {
+        "layup": [
+         -45,
+         90,
+         90,
+         -45,
+         0,
+         45
+        ],
+        "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+       },
+       "material": null,
+       "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+      },
+      "cover": {
+       "layup": [
+        45
+       ]
+      },
+      "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+     },
+     "worked_out": [
+      {
+       "key": "thickness",
+       "label": "Laminate thickness",
+       "value": 1.46304,
+       "unit": "mm"
+      },
+      {
+       "key": "depth",
+       "label": "Depth of the cut",
+       "value": 1.09728,
+       "unit": "mm"
+      },
+      {
+       "key": "plies_removed",
+       "label": "Laminate plies cut",
+       "value": 6,
+       "unit": null
+      },
+      {
+       "key": "plies_left",
+       "label": "Laminate plies left under the patch",
+       "value": 2,
+       "unit": null
+      },
+      {
+       "key": "through",
+       "label": "Cut through every ply",
+       "value": false,
+       "unit": null
+      },
+      {
+       "key": "patch_diameter",
+       "label": "Widest cut, across",
+       "value": 150,
+       "unit": "mm"
+      },
+      {
+       "key": "repair_diameter",
+       "label": "Repair, across (to the cover plies' edge)",
+       "value": 175,
+       "unit": "mm"
+      }
+     ],
+     "steps": [
+      {
+       "step": 1,
+       "radius": 75,
+       "patch_plies": [
+        45
+       ],
+       "cuts_laminate_plies": [
+        8
+       ]
+      },
+      {
+       "step": 2,
+       "radius": 62.5,
+       "patch_plies": [
+        0
+       ],
+       "cuts_laminate_plies": [
+        7
+       ]
+      },
+      {
+       "step": 3,
+       "radius": 50,
+       "patch_plies": [
+        -45
+       ],
+       "cuts_laminate_plies": [
+        6
+       ]
+      },
+      {
+       "step": 4,
+       "radius": 37.5,
+       "patch_plies": [
+        90
+       ],
+       "cuts_laminate_plies": [
+        5
+       ]
+      },
+      {
+       "step": 5,
+       "radius": 25,
+       "patch_plies": [
+        90
+       ],
+       "cuts_laminate_plies": [
+        4
+       ]
+      },
+      {
+       "step": 6,
+       "radius": 12.5,
+       "patch_plies": [
+        -45
+       ],
+       "cuts_laminate_plies": [
+        3
+       ]
+      }
+     ],
+     "zones": {
+      "laminate": [
+       "Laminate ply 1 (45°)",
+       "Laminate ply 2 (0°)",
+       "Laminate ply 3 (-45°)",
+       "Laminate ply 4 (90°)",
+       "Laminate ply 5 (90°)",
+       "Laminate ply 6 (-45°)",
+       "Laminate ply 7 (0°)",
+       "Laminate ply 8 (45°)"
+      ],
+      "adhesive": [
+       "Adhesive on the floor",
+       "Adhesive on the cut face of step 6",
+       "Adhesive on the ledge of step 5",
+       "Adhesive on the cut face of step 5",
+       "Adhesive on the ledge of step 4",
+       "Adhesive on the cut face of step 4",
+       "Adhesive on the ledge of step 3",
+       "Adhesive on the cut face of step 3",
+       "Adhesive on the ledge of step 2",
+       "Adhesive on the cut face of step 2",
+       "Adhesive on the ledge of step 1",
+       "Adhesive on the cut face of step 1",
+       "Adhesive under the cover plies"
+      ],
+      "patch": [
+       "Patch ply 1 (-45°)",
+       "Patch ply 2 (90°)",
+       "Patch ply 3 (90°)",
+       "Patch ply 4 (-45°)",
+       "Patch ply 5 (0°)",
+       "Patch ply 6 (45°)"
+      ],
+      "cover": [
+       "Cover ply 1 (45°)"
+      ]
+     },
+     "cannot_state": [
+      "steps of different lengths: every step has the one step length",
+      "a scarf, a taper with no ledges",
+      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a curved laminate",
+      "a backing under a cut that goes through every ply",
+      "an external patch laid shortest ply first, or a patch on both faces",
+      "damage left in place under an external patch",
+      "a repair away from the panel's middle"
+     ],
+     "notes": [
+      "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+      "The repair stays at the middle of the panel, and every step has the same length.",
+      "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+      "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+     ],
+     "digest": "4340cdabfaae36fdea898bd005f0ce2ddefac5929ef7e8a223d70acdd1ea10d5",
+     "judged": {
+      "state": "pass",
+      "problems": [],
+      "waiting_on": []
+     }
+    },
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    },
+    "repair": {
+     "title": "Example stepped patch repair",
+     "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+     "units": "mm-MPa",
+     "parent": {
+      "library": "im7-8552",
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "nu23": 0.45,
+      "fibre_tension_energy": 80,
+      "fibre_compression_energy": 80,
+      "matrix_tension_energy": 0.3,
+      "matrix_shear_energy": 0.8
+     },
+     "damage": {
+      "diameter": 25
+     },
+     "steps": {
+      "count": 6,
+      "length": 12.5
+     },
+     "cover": {
+      "layup": [
+       45
+      ],
+      "overlap": 12.5
+     },
+     "adhesive": {
+      "shear_modulus": 1000,
+      "thickness": 0.1,
+      "shear_strength": 30,
+      "poisson": 0.35,
+      "peel_strength": 40,
+      "peel_energy": 0.5,
+      "shear_energy": 2
+     },
+     "panel": {
+      "length": 300,
+      "width": 200
+     },
+     "applied": {
+      "load": 100
+     }
+    }
+   }
+  },
+  {
+   "name": "thick-bondline",
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "cover": {
+     "layup": [
+      45
+     ],
+     "overlap": 12.5
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "changes": [
+    {
+     "action": "set",
+     "size": "bondline",
+     "value": 0.2,
+     "unit": "mm"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "done": [
+     "Bondline thickness (mm): 0.1 → 0.2"
+    ],
+    "refused": [],
+    "digest": "fadb0848b195301cf87b3b6fb225af3fb4f3e0e78753f2715ed6bd36458ee41a",
+    "shape": {
+     "template": "repair",
+     "kind": "flush",
+     "kind_title": "Flush, in a stepped cut",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "panel_length",
+       "label": "Panel length",
+       "names": [
+        "panel length",
+        "panel's length",
+        "length of the panel",
+        "panel longer",
+        "panel shorter"
+       ],
+       "value": 300,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "panel_width",
+       "label": "Panel width",
+       "names": [
+        "panel width",
+        "panel's width",
+        "width of the panel",
+        "panel wider",
+        "panel narrower"
+       ],
+       "value": 200,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "damage",
+       "label": "Deepest cut, diameter",
+       "names": [
+        "damage",
+        "damage's diameter",
+        "hole",
+        "hole diameter",
+        "hole size",
+        "cutout",
+        "deepest cut"
+       ],
+       "value": 25,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "step_length",
+       "label": "Step length",
+       "names": [
+        "step length",
+        "each step",
+        "steps longer",
+        "steps shorter",
+        "ledge"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "cover_overlap",
+       "label": "Overlap past the widest cut",
+       "names": [
+        "cover overlap",
+        "cover plies' overlap",
+        "cover ply overlap",
+        "overlap"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "cover"
+      },
+      {
+       "key": "bondline",
+       "label": "Bondline thickness",
+       "names": [
+        "bondline",
+        "bond line",
+        "bondline thickness",
+        "adhesive thickness",
+        "glue line"
+       ],
+       "value": 0.2,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      }
+     ],
+     "counts": [
+      {
+       "key": "steps",
+       "label": "Steps",
+       "names": [
+        "steps",
+        "number of steps",
+        "how many steps"
+       ],
+       "value": 4,
+       "chosen": null,
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "add_steps",
+        "remove_steps",
+        "set_steps",
+        "regroup_steps"
+       ]
+      },
+      {
+       "key": "plies_per_step",
+       "label": "Plies in each step",
+       "names": [
+        "plies in each step",
+        "plies per step",
+        "plies in a step"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 1,
+        "reason": "one unless said, as a repair file reads it"
+       },
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "regroup"
+       ]
+      }
+     ],
+     "features": [
+      {
+       "id": "cover",
+       "title": "Cover plies",
+       "on": true,
+       "sizes": [
+        "cover_overlap"
+       ],
+       "needs": [
+        "cover_overlap",
+        "angles"
+       ],
+       "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      }
+     ],
+     "plies": {
+      "laminate": {
+       "layup": [
+        45,
+        0,
+        -45,
+        90,
+        90,
+        -45,
+        0,
+        45
+       ],
+       "material": "im7-8552"
+      },
+      "patch": {
+       "layup": null,
+       "chosen": {
+        "layup": null,
+        "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+       },
+       "material": null,
+       "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+      },
+      "cover": {
+       "layup": [
+        45
+       ]
+      },
+      "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+     },
+     "worked_out": null,
+     "steps": null,
+     "zones": null,
+     "cannot_state": [
+      "steps of different lengths: every step has the one step length",
+      "a scarf, a taper with no ledges",
+      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a curved laminate",
+      "a backing under a cut that goes through every ply",
+      "an external patch laid shortest ply first, or a patch on both faces",
+      "damage left in place under an external patch",
+      "a repair away from the panel's middle"
+     ],
+     "notes": [
+      "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+      "The repair stays at the middle of the panel, and every step has the same length.",
+      "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+      "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+     ],
+     "digest": "998133afb1ab0a4d64e1830fe86d5a780503f18f70223b90adcb3ff7394c32f4",
+     "judged": {
+      "state": "fail",
+      "problems": [
+       {
+        "item": "The shape",
+        "state": "fail",
+        "message": "The bondline (0.2 mm) must be thinner than the plies of one step (0.1829 mm)"
+       }
+      ],
+      "waiting_on": []
+     }
+    },
+    "judged": {
+     "state": "fail",
+     "problems": [
+      {
+       "item": "The shape",
+       "state": "fail",
+       "message": "The bondline (0.2 mm) must be thinner than the plies of one step (0.1829 mm)"
+      }
+     ],
+     "waiting_on": []
+    },
+    "repair": {
+     "title": "Example stepped patch repair",
+     "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+     "units": "mm-MPa",
+     "parent": {
+      "library": "im7-8552",
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "nu23": 0.45,
+      "fibre_tension_energy": 80,
+      "fibre_compression_energy": 80,
+      "matrix_tension_energy": 0.3,
+      "matrix_shear_energy": 0.8
+     },
+     "damage": {
+      "diameter": 25
+     },
+     "steps": {
+      "count": 4,
+      "length": 12.5
+     },
+     "cover": {
+      "layup": [
+       45
+      ],
+      "overlap": 12.5
+     },
+     "adhesive": {
+      "shear_modulus": 1000,
+      "thickness": 0.2,
+      "shear_strength": 30,
+      "poisson": 0.35,
+      "peel_strength": 40,
+      "peel_energy": 0.5,
+      "shear_energy": 2
+     },
+     "panel": {
+      "length": 300,
+      "width": 200
+     },
+     "applied": {
+      "load": 100
+     }
+    }
+   }
+  },
+  {
+   "name": "strip",
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "kind": "external",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "patch": {
+     "layup": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "overlap": 12.5,
+     "shape": "round"
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "changes": [
+    {
+     "action": "feature",
+     "feature": "strip",
+     "on": true
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "done": [
+     "Patch outline: round → strip across the panel's width"
+    ],
+    "refused": [],
+    "digest": "475b657b09cb3584f3ee69d229ee9cb0a5c0403073356340cf72db41c00a8113",
+    "shape": {
+     "template": "repair",
+     "kind": "external",
+     "kind_title": "Bonded on top, over a hole",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "panel_length",
+       "label": "Panel length",
+       "names": [
+        "panel length",
+        "panel's length",
+        "length of the panel",
+        "panel longer",
+        "panel shorter"
+       ],
+       "value": 300,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "panel_width",
+       "label": "Panel width",
+       "names": [
+        "panel width",
+        "panel's width",
+        "width of the panel",
+        "panel wider",
+        "panel narrower"
+       ],
+       "value": 200,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "damage",
+       "label": "Hole diameter",
+       "names": [
+        "damage",
+        "damage's diameter",
+        "hole",
+        "hole diameter",
+        "hole size",
+        "cutout",
+        "deepest cut"
+       ],
+       "value": 25,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "step_length",
+       "label": "Step length",
+       "names": [
+        "step length",
+        "each step",
+        "steps longer",
+        "steps shorter",
+        "ledge"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "patch_overlap",
+       "label": "Overlap past the hole",
+       "names": [
+        "patch overlap",
+        "patch's overlap",
+        "overlap past the hole",
+        "overlap"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "bondline",
+       "label": "Bondline thickness",
+       "names": [
+        "bondline",
+        "bond line",
+        "bondline thickness",
+        "adhesive thickness",
+        "glue line"
+       ],
+       "value": 0.1,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      }
+     ],
+     "counts": [
+      {
+       "key": "steps",
+       "label": "Steps",
+       "names": [
+        "steps",
+        "number of steps",
+        "how many steps"
+       ],
+       "value": 4,
+       "chosen": null,
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "add_steps",
+        "remove_steps",
+        "set_steps",
+        "regroup_steps"
+       ]
+      },
+      {
+       "key": "plies_per_step",
+       "label": "Patch plies in each step",
+       "names": [
+        "plies in each step",
+        "plies per step",
+        "plies in a step"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 1,
+        "reason": "one unless said, as a repair file reads it"
+       },
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "regroup"
+       ]
+      }
+     ],
+     "features": [
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": true,
+       "sizes": [],
+       "needs": [],
+       "detail": "the patch is a band across the panel's whole width, stepped along the load only; turned off, it is round"
+      }
+     ],
+     "plies": {
+      "laminate": {
+       "layup": [
+        45,
+        0,
+        -45,
+        90,
+        90,
+        -45,
+        0,
+        45
+       ],
+       "material": "im7-8552"
+      },
+      "patch": {
+       "layup": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "chosen": null,
+       "material": null,
+       "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+      },
+      "cover": null,
+      "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+     },
+     "worked_out": [
+      {
+       "key": "thickness",
+       "label": "Laminate thickness",
+       "value": 1.46304,
+       "unit": "mm"
+      },
+      {
+       "key": "patch_thickness",
+       "label": "Patch thickness",
+       "value": 0.73152,
+       "unit": "mm"
+      },
+      {
+       "key": "patch_diameter",
+       "label": "Patch length, along the load",
+       "value": 125,
+       "unit": "mm"
+      }
+     ],
+     "steps": [
+      {
+       "step": 1,
+       "radius": 62.5,
+       "patch_plies": [
+        0
+       ],
+       "cuts_laminate_plies": []
+      },
+      {
+       "step": 2,
+       "radius": 50,
+       "patch_plies": [
+        0
+       ],
+       "cuts_laminate_plies": []
+      },
+      {
+       "step": 3,
+       "radius": 37.5,
+       "patch_plies": [
+        0
+       ],
+       "cuts_laminate_plies": []
+      },
+      {
+       "step": 4,
+       "radius": 25,
+       "patch_plies": [
+        0
+       ],
+       "cuts_laminate_plies": []
+      }
+     ],
+     "zones": {
+      "laminate": [
+       "Laminate ply 1 (45°)",
+       "Laminate ply 2 (0°)",
+       "Laminate ply 3 (-45°)",
+       "Laminate ply 4 (90°)",
+       "Laminate ply 5 (90°)",
+       "Laminate ply 6 (-45°)",
+       "Laminate ply 7 (0°)",
+       "Laminate ply 8 (45°)"
+      ],
+      "adhesive": [
+       "Adhesive under the patch"
+      ],
+      "patch": [
+       "Patch ply 1 (0°)",
+       "Patch ply 2 (0°)",
+       "Patch ply 3 (0°)",
+       "Patch ply 4 (0°)"
+      ]
+     },
+     "cannot_state": [
+      "steps of different lengths: every step has the one step length",
+      "a scarf, a taper with no ledges",
+      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a curved laminate",
+      "a backing under a cut that goes through every ply",
+      "an external patch laid shortest ply first, or a patch on both faces",
+      "damage left in place under an external patch",
+      "a repair away from the panel's middle"
+     ],
+     "notes": [
+      "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+      "The repair stays at the middle of the panel, and every step has the same length.",
+      "Steps are counted from the laminate up: step 1 is the patch's longest, on the bondline, and each step above it is shorter by the step length at each edge. The hole goes through every ply.",
+      "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+     ],
+     "digest": "847487414c3c79e128b960f99e5f7bfc3ccf4d917563eafac1a6972e8339cda9",
+     "judged": {
+      "state": "pass",
+      "problems": [],
+      "waiting_on": []
+     }
+    },
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    },
+    "repair": {
+     "title": "Example stepped patch repair",
+     "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+     "units": "mm-MPa",
+     "kind": "external",
+     "parent": {
+      "library": "im7-8552",
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "nu23": 0.45,
+      "fibre_tension_energy": 80,
+      "fibre_compression_energy": 80,
+      "matrix_tension_energy": 0.3,
+      "matrix_shear_energy": 0.8
+     },
+     "damage": {
+      "diameter": 25
+     },
+     "steps": {
+      "count": 4,
+      "length": 12.5
+     },
+     "patch": {
+      "layup": [
+       0,
+       0,
+       0,
+       0
+      ],
+      "overlap": 12.5,
+      "shape": "strip"
+     },
+     "adhesive": {
+      "shear_modulus": 1000,
+      "thickness": 0.1,
+      "shear_strength": 30,
+      "poisson": 0.35,
+      "peel_strength": 40,
+      "peel_energy": 0.5,
+      "shear_energy": 2
+     },
+     "panel": {
+      "length": 300,
+      "width": 200
+     },
+     "applied": {
+      "load": 100
+     }
+    }
+   }
+  },
+  {
+   "name": "hole-dragged",
+   "repair": {
+    "title": "Example stepped patch repair",
+    "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+    "units": "mm-MPa",
+    "parent": {
+     "library": "im7-8552",
+     "layup": [
+      45,
+      0,
+      -45,
+      90,
+      90,
+      -45,
+      0,
+      45
+     ],
+     "nu23": 0.45,
+     "fibre_tension_energy": 80,
+     "fibre_compression_energy": 80,
+     "matrix_tension_energy": 0.3,
+     "matrix_shear_energy": 0.8
+    },
+    "damage": {
+     "diameter": 25
+    },
+    "steps": {
+     "count": 4,
+     "length": 12.5
+    },
+    "cover": {
+     "layup": [
+      45
+     ],
+     "overlap": 12.5
+    },
+    "adhesive": {
+     "shear_modulus": 1000,
+     "thickness": 0.1,
+     "shear_strength": 30,
+     "poisson": 0.35,
+     "peel_strength": 40,
+     "peel_energy": 0.5,
+     "shear_energy": 2
+    },
+    "panel": {
+     "length": 300,
+     "width": 200
+    },
+    "applied": {
+     "load": 100
+    }
+   },
+   "changes": [
+    {
+     "action": "set",
+     "size": "damage",
+     "value": 30
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "done": [
+     "Deepest cut, diameter (mm): 25 → 30"
+    ],
+    "refused": [],
+    "digest": "fadb0848b195301cf87b3b6fb225af3fb4f3e0e78753f2715ed6bd36458ee41a",
+    "shape": {
+     "template": "repair",
+     "kind": "flush",
+     "kind_title": "Flush, in a stepped cut",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "panel_length",
+       "label": "Panel length",
+       "names": [
+        "panel length",
+        "panel's length",
+        "length of the panel",
+        "panel longer",
+        "panel shorter"
+       ],
+       "value": 300,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "panel_width",
+       "label": "Panel width",
+       "names": [
+        "panel width",
+        "panel's width",
+        "width of the panel",
+        "panel wider",
+        "panel narrower"
+       ],
+       "value": 200,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "damage",
+       "label": "Deepest cut, diameter",
+       "names": [
+        "damage",
+        "damage's diameter",
+        "hole",
+        "hole diameter",
+        "hole size",
+        "cutout",
+        "deepest cut"
+       ],
+       "value": 30,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "step_length",
+       "label": "Step length",
+       "names": [
+        "step length",
+        "each step",
+        "steps longer",
+        "steps shorter",
+        "ledge"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "cover_overlap",
+       "label": "Overlap past the widest cut",
+       "names": [
+        "cover overlap",
+        "cover plies' overlap",
+        "cover ply overlap",
+        "overlap"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "cover"
+      },
+      {
+       "key": "bondline",
+       "label": "Bondline thickness",
+       "names": [
+        "bondline",
+        "bond line",
+        "bondline thickness",
+        "adhesive thickness",
+        "glue line"
+       ],
+       "value": 0.1,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      }
+     ],
+     "counts": [
+      {
+       "key": "steps",
+       "label": "Steps",
+       "names": [
+        "steps",
+        "number of steps",
+        "how many steps"
+       ],
+       "value": 4,
+       "chosen": null,
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "add_steps",
+        "remove_steps",
+        "set_steps",
+        "regroup_steps"
+       ]
+      },
+      {
+       "key": "plies_per_step",
+       "label": "Plies in each step",
+       "names": [
+        "plies in each step",
+        "plies per step",
+        "plies in a step"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 1,
+        "reason": "one unless said, as a repair file reads it"
+       },
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "regroup"
+       ]
+      }
+     ],
+     "features": [
+      {
+       "id": "cover",
+       "title": "Cover plies",
+       "on": true,
+       "sizes": [
+        "cover_overlap"
+       ],
+       "needs": [
+        "cover_overlap",
+        "angles"
+       ],
+       "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      }
+     ],
+     "plies": {
+      "laminate": {
+       "layup": [
+        45,
+        0,
+        -45,
+        90,
+        90,
+        -45,
+        0,
+        45
+       ],
+       "material": "im7-8552"
+      },
+      "patch": {
+       "layup": null,
+       "chosen": {
+        "layup": [
+         90,
+         -45,
+         0,
+         45
+        ],
+        "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+       },
+       "material": null,
+       "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+      },
+      "cover": {
+       "layup": [
+        45
+       ]
+      },
+      "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+     },
+     "worked_out": [
+      {
+       "key": "thickness",
+       "label": "Laminate thickness",
+       "value": 1.46304,
+       "unit": "mm"
+      },
+      {
+       "key": "depth",
+       "label": "Depth of the cut",
+       "value": 0.73152,
+       "unit": "mm"
+      },
+      {
+       "key": "plies_removed",
+       "label": "Laminate plies cut",
+       "value": 4,
+       "unit": null
+      },
+      {
+       "key": "plies_left",
+       "label": "Laminate plies left under the patch",
+       "value": 4,
+       "unit": null
+      },
+      {
+       "key": "through",
+       "label": "Cut through every ply",
+       "value": false,
+       "unit": null
+      },
+      {
+       "key": "patch_diameter",
+       "label": "Widest cut, across",
+       "value": 105,
+       "unit": "mm"
+      },
+      {
+       "key": "repair_diameter",
+       "label": "Repair, across (to the cover plies' edge)",
+       "value": 130,
+       "unit": "mm"
+      }
+     ],
+     "steps": [
+      {
+       "step": 1,
+       "radius": 52.5,
+       "patch_plies": [
+        45
+       ],
+       "cuts_laminate_plies": [
+        8
+       ]
+      },
+      {
+       "step": 2,
+       "radius": 40,
+       "patch_plies": [
+        0
+       ],
+       "cuts_laminate_plies": [
+        7
+       ]
+      },
+      {
+       "step": 3,
+       "radius": 27.5,
+       "patch_plies": [
+        -45
+       ],
+       "cuts_laminate_plies": [
+        6
+       ]
+      },
+      {
+       "step": 4,
+       "radius": 15,
+       "patch_plies": [
+        90
+       ],
+       "cuts_laminate_plies": [
+        5
+       ]
+      }
+     ],
+     "zones": {
+      "laminate": [
+       "Laminate ply 1 (45°)",
+       "Laminate ply 2 (0°)",
+       "Laminate ply 3 (-45°)",
+       "Laminate ply 4 (90°)",
+       "Laminate ply 5 (90°)",
+       "Laminate ply 6 (-45°)",
+       "Laminate ply 7 (0°)",
+       "Laminate ply 8 (45°)"
+      ],
+      "adhesive": [
+       "Adhesive on the floor",
+       "Adhesive on the cut face of step 4",
+       "Adhesive on the ledge of step 3",
+       "Adhesive on the cut face of step 3",
+       "Adhesive on the ledge of step 2",
+       "Adhesive on the cut face of step 2",
+       "Adhesive on the ledge of step 1",
+       "Adhesive on the cut face of step 1",
+       "Adhesive under the cover plies"
+      ],
+      "patch": [
+       "Patch ply 1 (90°)",
+       "Patch ply 2 (-45°)",
+       "Patch ply 3 (0°)",
+       "Patch ply 4 (45°)"
+      ],
+      "cover": [
+       "Cover ply 1 (45°)"
+      ]
+     },
+     "cannot_state": [
+      "steps of different lengths: every step has the one step length",
+      "a scarf, a taper with no ledges",
+      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a curved laminate",
+      "a backing under a cut that goes through every ply",
+      "an external patch laid shortest ply first, or a patch on both faces",
+      "damage left in place under an external patch",
+      "a repair away from the panel's middle"
+     ],
+     "notes": [
+      "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+      "The repair stays at the middle of the panel, and every step has the same length.",
+      "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+      "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+     ],
+     "digest": "0e3bead9a4082bc8d8d53751fc889b4bae3ff35fb039b4d1c3a07fe9d39255fc",
+     "judged": {
+      "state": "pass",
+      "problems": [],
+      "waiting_on": []
+     }
+    },
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    },
+    "repair": {
+     "title": "Example stepped patch repair",
+     "source": "An example made for tests and documents, not a repair of ours or of anyone's, and not a design. Every size is a round value chosen for the example; the ply material comes from the library, and the adhesive's values are round numbers of our own, not a product's. So is nu23, the ply's Poisson's ratio across its fibres, which the library record does not hold: a round value for the example, not a measured property.",
+     "units": "mm-MPa",
+     "parent": {
+      "library": "im7-8552",
+      "layup": [
+       45,
+       0,
+       -45,
+       90,
+       90,
+       -45,
+       0,
+       45
+      ],
+      "nu23": 0.45,
+      "fibre_tension_energy": 80,
+      "fibre_compression_energy": 80,
+      "matrix_tension_energy": 0.3,
+      "matrix_shear_energy": 0.8
+     },
+     "damage": {
+      "diameter": 30
+     },
+     "steps": {
+      "count": 4,
+      "length": 12.5
+     },
+     "cover": {
+      "layup": [
+       45
+      ],
+      "overlap": 12.5
+     },
+     "adhesive": {
+      "shear_modulus": 1000,
+      "thickness": 0.1,
+      "shear_strength": 30,
+      "poisson": 0.35,
+      "peel_strength": 40,
+      "peel_energy": 0.5,
+      "shear_energy": 2
+     },
+     "panel": {
+      "length": 300,
+      "width": 200
+     },
+     "applied": {
+      "load": 100
+     }
+    }
+   }
+  }
+ ]
+}

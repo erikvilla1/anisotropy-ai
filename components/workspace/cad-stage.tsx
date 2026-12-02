@@ -83,8 +83,8 @@ export function CadStage() {
           {canvas ? null : <h3>The part</h3>}
           <SketchScene sketch={shown} ghost={dragging || after ? now : null} handles={handles.length ? {
             list: handles, dragging: drag?.key ?? null, disabled: busy,
-            onMove: (key, value) => { setDragSaid(null); setDrag({ key, value }); },
-            onRelease: (key, value) => void release(key, value),
+            onMove: (key, value) => { setDragSaid(null); setDrag({ key: key as DragKey, value }); },
+            onRelease: (key, value) => void release(key as DragKey, value),
             onCancel: () => { if (!releasing.current) setDrag(null); },
           } : null} />
           <Slot name="view">

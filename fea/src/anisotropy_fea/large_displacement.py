@@ -47,7 +47,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .calculix import CalculixResult, DatResults, parse_dat, run_calculix
+from .calculix import CalculixResult, DatResults, parse_dat, point_heights, run_calculix
 from .femodel import FEModel, build_model
 from .spec import CouponSpec, SpecError, spec_from_table, to_si
 from .units import deck_units_of, unit_factors
@@ -63,13 +63,14 @@ class LargeDisplacementError(ValueError):
 @dataclass(frozen=True)
 class Level:
     """The model at one fraction of its load, in SI: the total force on each support region (N), the displacement of each node probe
-    (m), and at each element probe's integration points the place before the load (m), the Lagrangian strain and the true stress (Pa),
-    components xx, yy, zz, xy, xz, yz in the fixed global axes (or the ply's own, when the spec does not ask for global ones)."""
+    (m), and at each element probe's integration points the height above the mid-surface before the load (m, from the point's number,
+    `calculix.point_heights`), the Lagrangian strain and the true stress (Pa), components xx, yy, zz, xy, xz, yz in the fixed global axes
+    (or the ply's own, when the spec does not ask for global ones)."""
 
     fraction: float
     reaction: dict[str, np.ndarray]
     displacement: dict[str, np.ndarray]
-    points: dict[str, np.ndarray]
+    heights: dict[str, np.ndarray]
     strain: dict[str, np.ndarray]
     stress: dict[str, np.ndarray]
 
@@ -128,10 +129,11 @@ def read_history(model: FEModel, dat: DatResults) -> tuple[Level, ...]:
     """The levels a `.dat` holds, by the fraction of the load each block was printed at, in SI. A run that stopped before the whole
     load leaves the levels it reached."""
     f = unit_factors(deck_units_of(model.spec.units))  # the .dat is in the deck's system
+    layers = [ply.thickness_m for ply in model.section.plies]
     fractions = sorted({block.time for block in dat.blocks})
     levels = []
     for fraction in fractions:
-        reaction, displacement, points, strain, stress = {}, {}, {}, {}, {}
+        reaction, displacement, heights, strain, stress = {}, {}, {}, {}, {}
         for block in dat.blocks:
             if block.time != fraction:
                 continue
@@ -140,14 +142,13 @@ def read_history(model: FEModel, dat: DatResults) -> tuple[Level, ...]:
                 reaction[block.set_name] = block.values[0] * f["force"]
             elif block.quantity == "displacements" and probe is not None:
                 displacement[probe] = block.values[0] * f["length"]
-            elif block.quantity == "global coordinates" and probe is not None:
-                points[probe] = block.values * f["length"]
             elif block.quantity == "strains" and probe is not None:
                 strain[probe] = block.values
+                heights[probe] = point_heights(block.ids[:, 1], layers)  # the deck prints no COORD (calculix.point_heights says why)
             elif block.quantity == "stresses" and probe is not None:
                 stress[probe] = block.values * f["stress"]
         levels.append(Level(float(fraction), _by_name(reaction, model.support_sets), _by_name(displacement, model.probe_nodes),
-                            _by_name(points, model.probe_elements), _by_name(strain, model.probe_elements), _by_name(stress, model.probe_elements)))
+                            _by_name(heights, model.probe_elements), _by_name(strain, model.probe_elements), _by_name(stress, model.probe_elements)))
     return tuple(levels)
 
 
@@ -178,7 +179,7 @@ def reading_of(level: Level, reading: Reading, spec: CouponSpec, units: str) -> 
         elif reading.what == "reaction":
             value = level.reaction[reading.of][reading.component - 1] / f["force"]
         else:
-            z = level.points[reading.of][:, 2] / f["length"]
+            z = level.heights[reading.of] / f["length"]
             rows = np.flatnonzero(np.abs(z - reading.height) <= 1e-4 * max(abs(reading.height), np.abs(z).max()))
             if rows.size == 0:
                 raise LargeDisplacementError(f"{reading.name}: no integration point of {reading.of} at height {reading.height:g}; heights printed: "

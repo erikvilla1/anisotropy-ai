@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
-  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, unitsOf, valueAt, withKind, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
+  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
+  withTypedMaterial, withValue, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -42,6 +42,22 @@ test("the two kinds: a description says which it is, and changing kind keeps wha
   assert.equal(back.patch, undefined); // a flush patch repeats the plies removed unless it says otherwise
   assert.equal(withKind(EXAMPLE_REPAIR, "flush"), EXAMPLE_REPAIR); // the same kind changes nothing
   assert.deepEqual(DAMAGE_FIELDS.flush.map((f) => f.path), DAMAGE_FIELDS.external.map((f) => f.path));
+});
+
+test("a kind tried and put back loses nothing: the cover plies come back, and the patch on top keeps its outline and plies while the steps take as many", () => {
+  const onTop = withKind(EXAMPLE_REPAIR, "external");
+  const back = withKindKept(onTop, "flush", EXAMPLE_REPAIR);
+  assert.deepEqual(back.cover, EXAMPLE_REPAIR.cover);
+  assert.deepEqual(Object.keys(back), Object.keys(EXAMPLE_REPAIR)); // the cover after the steps, as the example has it
+  assert.equal(withKindKept(onTop, "flush", null).cover, undefined); // nothing kept: as withKind
+  const strip = { ...onTop, patch: { ...(onTop.patch as Record<string, unknown>), shape: "strip", layup: [0, 90, 90, 0] } } as RepairDescription;
+  const again = withKindKept(back, "external", strip);
+  assert.deepEqual(again.patch, strip.patch);
+  assert.deepEqual(Object.keys(again), Object.keys(onTop));
+  const more = withValue(back, "steps.count", 6); // six steps take six plies: the four kept do not fit, the outline does
+  const six = withKindKept(more, "external", strip).patch as Record<string, unknown>;
+  assert.equal(six.shape, "strip");
+  assert.equal((six.layup as number[]).length, 6);
 });
 
 test("a ply material is the library's, typed in full, or the laminate's own; changing how it is named guesses no constant", () => {

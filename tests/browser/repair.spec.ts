@@ -158,7 +158,8 @@ test("the words for a patch repair open its page from the FEA start, and a quest
 test("a change is worked once the typing settles, a refusal keeps the last answer in the engine's words, and the repair is kept over a reload", async ({ page }) => {
   const sent = await playRepairs(page, (body) => {
     const steps = (body.repair?.steps ?? {}) as Record<string, unknown>;
-    return steps.count === 9 ? { status: 422, body: { detail: "9 steps of 1 plies remove 9 plies, and the laminate has 8" } } : { status: 200, body: ANSWER };
+    const layup = (body.repair?.parent as Record<string, unknown> | undefined)?.layup;
+    return Array.isArray(layup) && layup.length === 3 ? { status: 422, body: { detail: "4 steps of 1 plies remove 4 plies, and the laminate has 3" } } : { status: 200, body: ANSWER };
   });
   await page.goto("/workspace/repair");
   await expect(page.getByTestId("card-verdict")).toBeVisible();
@@ -176,12 +177,13 @@ test("a change is worked once the typing settles, a refusal keeps the last answe
   await page.waitForTimeout(600);
   expect(sent.length).toBe(before + 1); // what does not read is not sent
   await load.fill("120");
-  await page.getByTestId("repair-steps-count").fill("9");
-  await expect(page.getByTestId("repair-problem")).toHaveText("The repair calculation: 9 steps of 1 plies remove 9 plies, and the laminate has 8");
+  const plies = page.getByTestId("repair-parent-layup");
+  await plies.fill("45, 0, -45"); // the shape is CAD's now (ADR-0157): a laminate too thin for its steps is refused the same way
+  await expect(page.getByTestId("repair-problem")).toHaveText("The repair calculation: 4 steps of 1 plies remove 4 plies, and the laminate has 3");
   await expect(page.getByTestId("repair-answer")).toContainText("The results shown are for the last repair that could be worked.");
   await expect(page.getByTestId("repair-headline")).toHaveText("Largest bondline shear 12.58 MPa under 100 N/mm");
   await expect(page.getByTestId("repair-solve-button")).toBeDisabled(); // a repair the engine refuses is not solved
-  await page.getByTestId("repair-steps-count").fill("4");
+  await plies.fill("45, 0, -45, 90, 90, -45, 0, 45");
   await expect(page.getByTestId("repair-problem")).toHaveCount(0);
   await page.getByTestId("project-name").fill("Skin repair at frame 12");
   await expect.poll(() => sent.at(-1)?.repair?.title).toBe("Skin repair at frame 12");
@@ -658,7 +660,7 @@ test("the other kind of repair, a patch bonded on top, has its own steps and its
   await expect(page.getByTestId("repair-kind")).toHaveValue("external");
   await expect(page.getByTestId("panel-repair-cover")).toHaveCount(0); // a patch on top has no cover plies
   await expect(page.getByTestId("repair-patch-layup")).toHaveValue("0, 45, -45, 0, 0, 90");
-  await expect(page.getByTestId("repair-patch-overlap")).toHaveValue("15");
+  await expect(page.getByTestId("repair-from-cad").locator("[data-key=patch_overlap] dd")).toHaveText("15 mm");
   await expect(page.getByTestId("repair-cut-faces")).toHaveCount(0); // nothing is cut in steps
   await page.getByTestId("repair-show-drawings").click();
   await expect(page.getByTestId("repair-slice-caption")).toContainText("inward to the hole's edge, 12.5 mm from the middle");
@@ -784,25 +786,25 @@ test("“add a step” and “make each step 0.5 in” are previewed by the engi
   await expect(added.getByRole("heading")).toHaveText("Preview: not applied yet");
   expect(await table.evaluate((el) => el.scrollWidth <= el.parentElement!.clientWidth + 1)).toBe(true); // the table fits the chat's column
   // nothing has changed yet: the repair is still the example, and it was not worked again
-  await expect(page.getByTestId("repair-steps-count")).toHaveValue("4");
+  await expect(page.getByTestId("repair-from-cad").locator("[data-key=steps] dd")).toHaveText("4");
   expect(sent.length).toBe(worked);
   await added.getByTestId("repair-apply").click();
   await expect(added.getByTestId("repair-applied")).toContainText("Applied: the repair is worked again.");
-  await expect(page.getByTestId("repair-steps-count")).toHaveValue("5");
+  await expect(page.getByTestId("repair-from-cad").locator("[data-key=steps] dd")).toHaveText("5");
   await expect.poll(() => sent.at(-1)?.repair).toEqual(STEP_CHANGE.repair); // the changed repair is worked by hand like any other
   await added.getByTestId("repair-undo").click();
   await expect(added.getByTestId("repair-undone")).toHaveText("Undone: the repair is as it was.");
-  await expect(page.getByTestId("repair-steps-count")).toHaveValue("4");
+  await expect(page.getByTestId("repair-from-cad").locator("[data-key=steps] dd")).toHaveText("4");
   // the plan's other change, with its unit: the engine converts it, the page does not
   const longer = await ask(page, "make each step 0.5 in");
   await expect(longer.getByTestId("repair-preview-words")).toHaveText("The step length goes from 12.5 mm to 12.7 mm (0.5 in as written).");
   expect(changes[1].change).toEqual({ action: "set", quantity: "step_length", value: 0.5, unit: "in" });
   await longer.getByTestId("repair-apply").click();
-  await expect(page.getByTestId("repair-steps-length")).toHaveValue("12.7");
+  await expect(page.getByTestId("repair-from-cad").locator("[data-key=step_length] dd")).toHaveText("12.7 mm");
   const undone = await ask(page, "undo");
   await expect(undone.getByTestId("repair-chat-heading")).toHaveText("Undone");
   await expect(undone).toContainText("The repair is as it was before “make each step 0.5 in”.");
-  await expect(page.getByTestId("repair-steps-length")).toHaveValue("12.5");
+  await expect(page.getByTestId("repair-from-cad").locator("[data-key=step_length] dd")).toHaveText("12.5 mm");
   // a change the engine refuses is said in its words and changes nothing; a change with no value asks for one and sends nothing
   chat.change = () => ({ status: 422, body: { detail: "9 steps of 1 plies remove 9 plies, and the laminate has 8" } });
   const refused = await ask(page, "make it 9 steps");
@@ -853,9 +855,9 @@ test("a sweep names the smallest repair whose adhesive stays elastic at the load
   expect(bannedIn(words)).toEqual([]);
   // the pick is applied like any change, and undone
   await swept.getByTestId("repair-apply").click();
-  await expect(page.getByTestId("repair-steps-length")).toHaveValue("4");
+  await expect(page.getByTestId("repair-from-cad").locator("[data-key=step_length] dd")).toHaveText("4 mm");
   await swept.getByTestId("repair-undo").click();
-  await expect(page.getByTestId("repair-steps-length")).toHaveValue("12.5");
+  await expect(page.getByTestId("repair-from-cad").locator("[data-key=step_length] dd")).toHaveText("12.5 mm");
   // a pick whose slice could not be solved says it is not checked; a pick the slice does not hold says so
   chat.sweep = () => ({ status: 200, body: { ...SWEEP, check: { state: "failed", holds: null, words: ["The pick's slice could not be solved right now, so the pick is not checked by a solved slice."] } } });
   const unchecked = await ask(page, "smallest repair that stays elastic at 230 N/mm");

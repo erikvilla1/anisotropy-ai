@@ -3,8 +3,8 @@ units = "mm-MPa"
 spec = "../plate-pressure-isotropic.toml"
 deck_kernel = "../decks/plate-pressure-isotropic-abaqus.inp"
 deck_reference = "../decks/plate-pressure-isotropic-ccx.inp"
-deck_kernel_sha256 = "29e2fd44b5fd7ad8e354ef945500c7da5cf62f35bd54cef9beda36a97cb6c8b9"
-deck_reference_sha256 = "323f11d222ad4530080693a6898f7459223ab004bab9e94852be3bdf8fe4e4cc"
+deck_kernel_sha256 = "9acdd3ffd1566f11d0658e984c68e1d8c80881b26553e464428835b2992fbb12"
+deck_reference_sha256 = "df23021a3854a0bc35b52835a22fc0cbc54d94abf1613eb5ff730e1753ea6319"
 
 [solver]
 name = "calculix"

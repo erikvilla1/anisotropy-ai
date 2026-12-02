@@ -50,7 +50,7 @@ import numpy as np
 from anisotropy_engine.cases import Comparison
 from anisotropy_engine.rotation import strain_transformation, stress_transformation
 
-from .calculix import DatResults
+from .calculix import DatResults, point_heights
 from .cases import GROUPS, PLY_GROUPS, element_name, fe_results, validate_case
 from .femodel import FEModel
 from .units import deck_units_of, unit_factors
@@ -249,11 +249,14 @@ def reference_quantities(model: FEModel, dat: DatResults, conventions: dict,
         if element_probes is not None and name not in element_probes:
             continue
         label = element_name((instance, index + 1))
-        S, E, C = dat.stresses(f"Probe-{name}"), dat.strains(f"Probe-{name}"), dat.coordinates(f"Probe-{name}")
-        z = C.values[:, 2]
+        S, E = dat.stresses(f"Probe-{name}"), dat.strains(f"Probe-{name}")
+        if not np.array_equal(S.ids, E.ids):
+            raise RecordError(f"the stresses and strains of Probe-{name} do not name the same integration points")
+        unit = unit_factors(deck_units_of(model.spec.units))["length"]  # the .dat is in the deck's system
+        # each point's height from its number, as CalculiX numbers them; the deck prints no COORD, which CalculiX 2.21 cannot give past three layers
+        z = point_heights(S.ids[:, 1], [p.thickness_m / unit for p in plies], per_layer, int(conventions["in_plane_points"]))
         if bending:
             thickness = sum(p.thickness_m for p in plies)
-            unit = unit_factors(deck_units_of(model.spec.units))["length"]  # the .dat is in the deck's system
             interfaces = (np.concatenate([[-thickness / 2.0], -thickness / 2.0 + np.cumsum([p.thickness_m for p in plies])])) / unit
             stresses = layer_face_values(S.values[:, [0, 1, 3]], z, len(plies), per_layer, interfaces)
             strains = layer_face_values(E.values[:, [0, 1, 3]], z, len(plies), per_layer, interfaces)

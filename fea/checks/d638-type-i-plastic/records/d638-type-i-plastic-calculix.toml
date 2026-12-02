@@ -3,8 +3,8 @@ units = "mm-MPa"
 spec = "../d638-type-i-plastic.toml"
 deck_kernel = "../decks/d638-type-i-plastic-abaqus.inp"
 deck_reference = "../decks/d638-type-i-plastic-ccx.inp"
-deck_kernel_sha256 = "5b4f17995fa5141b81ea62970999d50d0804c8dd9a708d8344387160c8fc19ed"
-deck_reference_sha256 = "417a71d7b1dde23feb35c3fc272be5efa22f44442230e6207488f3a145772d5a"
+deck_kernel_sha256 = "dc22603b3722d3673db09ab21a69e6e0c2fcecd758f7f6feb981e714b872b580"
+deck_reference_sha256 = "fc4b159b3f4b17390b7f4b393a57f31b8a555a80528897e5ddb2f82d3bd9c7bb"
 
 [solver]
 name = "calculix"

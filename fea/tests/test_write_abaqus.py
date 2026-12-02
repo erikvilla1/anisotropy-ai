@@ -16,7 +16,7 @@ from anisotropy_fea.model import section_plies, validate_deck
 from anisotropy_fea import paths  # where the files live (ADR-0036)
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.spec import load_spec, parse_spec, spec_plies, to_si
-from anisotropy_fea.write_abaqus import MAX_LINE, _comment, line_bytes, number, write_abaqus
+from anisotropy_fea.write_abaqus import MAX_LINE, PER_LINE, _comment, line_bytes, number, write_abaqus
 
 NODAL = paths.spec_path("unnotched-im7-8552-nodal").read_text(encoding="utf-8")
 
@@ -130,6 +130,11 @@ def test_every_abaqus_deck_keeps_the_input_rules_abaqus_standard_enforces(spec_p
     assert max(line_bytes(line) for line in lines) <= MAX_LINE
     tables = [variables_line(lines, i) for i, line in enumerate(lines) if line.lower().startswith("*el print")]
     assert tables and all("," not in variables for variables in tables)
+    # at most 16 entries on a data line: Abaqus 2025 reads no more, and leaves the rest of a longer section-point list out without a warning
+    assert all(len(line.split(",")) <= PER_LINE for line in lines if line and not line.startswith("*"))
+    # the section forces of every element are in the field output, which PRESELECT leaves out for a shell (ADR-0045 amendment 3)
+    fields = [i for i, line in enumerate(lines) if line == "*Element Output, directions=YES"]
+    assert any("SF" in [v.strip() for v in lines[i + 1].split(",")] or "SF" in [v.strip() for v in lines[i + 2].split(",")] for i in fields)
 
 
 def variables_line(lines: list[str], i: int) -> str:
@@ -145,15 +150,43 @@ def test_the_stress_and_strain_tables_of_a_membrane_coupon_list_every_layers_mid
     membrane coupon, and leaves a bending coupon's tables at Abaqus's default, the faces."""
     needs_mesher(spec_path)
     model = build_model(load_spec(spec_path))
-    lines = write_abaqus(model).splitlines()
-    expected = ", ".join(str(3 * k + 2) for k in range(len(model.section.plies)))
+    assert_every_middle_is_listed(model, write_abaqus(model).splitlines(), spec_path.name)
+
+
+def assert_every_middle_is_listed(model, lines: list[str], name: str) -> None:
+    """Each probe's S and E tables of a membrane coupon list the middle of every layer, 16 to a request; the faces, Abaqus's default, for bending."""
+    expected = [3 * k + 2 for k in range(len(model.section.plies))]
+    listed: dict[tuple[str, str], list[int]] = {}
     for i, line in enumerate(lines):
         if not line.lower().startswith("*el print"):
             continue
         if model.bending or lines[i + 1] in ("SF", "SE"):
-            assert lines[i + 1] in ("SF", "SE", "S", "E"), f"{spec_path.name}: line {i + 1}"
+            assert lines[i + 1] in ("SF", "SE", "S", "E"), f"{name}: line {i + 1}"
         else:
-            assert lines[i + 1] == expected and lines[i + 2] in ("S", "E"), f"{spec_path.name}: line {i + 1}"
+            assert lines[i + 2] in ("S", "E") and len(lines[i + 1].split(",")) <= PER_LINE, f"{name}: line {i + 1}"
+            listed.setdefault((line, lines[i + 2]), []).extend(int(v) for v in lines[i + 1].split(","))
+    assert all(points == expected for points in listed.values()), name
+
+
+def test_a_coupon_of_more_than_sixteen_plies_asks_for_every_ply_sixteen_points_to_a_request():
+    """B02's 20-ply laminate (NCAMP UNT2): Abaqus 2025 reads 16 section points of a longer line, so a 20-point list would print plies
+    1 to 16 alone, in the print and in the field output (ADR-0045 amendment 3). Each list holds at most 16, and the plies past them
+    have a request of their own; the section forces SF and SE are asked once."""
+    every = "abaqus = { field_preselect = true, node_print = true, el_print = true, every_layer = true }"  # every ply in the field output, as a coupon job asks
+    text = NODAL.replace("angles = [45, 0, -45, 90]", "angles = [45, -45, 0, 45, -45, 90, 45, -45, 45, -45]").replace(
+        "abaqus = { field_preselect = true, node_print = true, el_print = true }", every)
+    model = build_model(to_si(parse_spec(text)))
+    assert len(model.section.plies) == 20
+    lines = write_abaqus(model).splitlines()
+    assert_every_middle_is_listed(model, lines, "20 plies")
+    assert lines.count("2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38, 41, 44, 47") == 2 * len(model.probe_elements) + 1  # S and E of each probe; the field
+    assert lines.count("50, 53, 56, 59") == 2 * len(model.probe_elements) + 1
+    fields = [i for i, line in enumerate(lines) if line == "*Element Output, directions=YES"]
+    assert [lines[i + 1:i + 3] for i in fields] == [["2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38, 41, 44, 47", "S, E, SF, SE"], ["50, 53, 56, 59", "S, E"]]
+    plain = write_abaqus(build_model(to_si(parse_spec(NODAL.replace("abaqus = { field_preselect = true, node_print = true, el_print = true }", every)))))
+    assert plain.count("*Element Output, directions=YES") == 1 and "2, 5, 8, 11, 14, 17, 20, 23\nS, E, SF, SE" in plain  # 8 plies: one list, as before
+    preselect = write_abaqus(build_model(to_si(parse_spec(NODAL))))  # no ply in the field output: the section forces still are, for every element
+    assert preselect.count("*Element Output, directions=YES") == 1 and "*Output, field\n*Element Output, directions=YES\nSF\n*End Step" in preselect
 
 
 def test_a_long_heading_comment_is_wrapped_at_spaces_by_bytes_and_nothing_else_changes():
