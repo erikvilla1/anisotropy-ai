@@ -1,6 +1,6 @@
 # ADR-0163: A first draft of a part is made from one sentence: the model picks a template and writes its sizes as typed shape changes, the CAD page shows them, and Apply sends the part and the rest of the sentence to FEA
 
-- Status: Proposed
+- Status: Proposed; a blank coupon or plate drafted in inches starts in inches, a share of a blank size is asked back, and no number of the sentence drops out of a draft, amendment 1
 - Date: 2026-12-02
 - Decided by: Founder, 2026-12-01: "keep going", on slice 6 of the Claude Doc "CAD first, AI inside: the plan for wings, coupons and patch repairs", which reads: "The first draft from one sentence. The start box sends the sentence to the planner, which now has CAD tools. Two approvals, then the run and the answer." The plan's principles: "CAD first, then FEA", "templates, not from scratch", "the AI inside". The split into a draft and FEA's own plan, the words and every choice below are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (the planner, its checks and its daily cap), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (the model's words decide nothing), [ADR-0148](ADR-0148-cad-reads-and-changes-a-coupons-or-a-plates-shape-through-its-size-rows-by-typed-shape-changes-that-the-fea-setup-check-judges.md), [ADR-0150](ADR-0150-cad-reads-and-changes-a-wings-shape-in-its-wing-file-by-typed-shape-changes-with-its-ribs-as-a-list-judged-by-the-engine-the-shape-and-the-hand-calculation.md) and [ADR-0151](ADR-0151-cad-reads-and-changes-a-repairs-shape-through-its-repair-file-by-typed-shape-changes-that-wrap-the-engines-repair-changes-and-the-engine-judges.md) (the typed shape changes), [ADR-0149](ADR-0149-the-cad-page-edits-the-project-fea-opens-shows-each-typed-shape-change-over-the-part-and-keeps-it-only-on-apply.md) (the CAD page), [ADR-0124](ADR-0124-the-workspace-has-three-sections-fea-cad-and-laminate-fea-opens-blank-and-the-chat-sets-it-up-for-the-work-asked-for.md) (the start box), [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) (question banks), `api/src/anisotropy_api/draft.py`, `api/alembic/versions/0019_draft_plans.py`, `lib/draft.ts`, `components/workspace/chooser.tsx`, `components/workspace/draft-card.tsx`
@@ -53,3 +53,24 @@
 - The real-model check or the founder's own sentences show drafts refused or asked back for sentences an engineer finds plain (more than one in five of the bank's proposed drafts).
 - Engineers edit most drafted sizes again in CAD before FEA, or skip the draft with "Open it without a draft" more often than they apply it.
 - The two approvals read as one too many: the founder asks for the run to start from the CAD page's Apply.
+
+## Amendment 1, 2026-12-02 (inches, a share of a blank size, and no number dropped; from the real-model check, for the founder to confirm)
+
+**Context.** The real-model Assistant check on the draft bank (9 questions asked, run 46828215033 on e1644c2) found two answers that fail:
+- "a 10 in coupon, 1 in wide, pull it 0.04 in": the model set the length and the width in inches, as told. The blank coupon is in mm, so the engine refused them ("in belongs to US units (in, lbf, psi), and this model is stated in SI units (mm, N, MPa): give it in mm"). The model's second try left the sizes out, and the draft showed only the template and "In FEA: “pull it 0.04 in”". The engineer's sizes were lost without a word.
+- "the coupon template but 20% wider, IM7/8552 [0]8, pull it 1 mm": the template's width is blank, so 20 % wider of it cannot be made. The draft came out as the blank coupon, with no width and no word about it.
+
+**Options.**
+1. *Convert inches to mm.* Rejected: the draft never converts (the Decision above).
+2. *Refuse a sentence in inches.* Rejected: the coupon form states its rows in in-psi and in-ksi as well, and an engineer working in inches would set its Units row before typing the sizes.
+3. *Start a blank coupon or plate in the unit system its sizes are written in.* Chosen: "in-ksi" when the sentence writes ksi, otherwise "in-psi". Nothing is converted. Mixed inches and mm keep the template's mm, where the engine refuses the inches in its own words.
+4. *A share of a blank size: let the model pick a width, or refuse.* Rejected: the first chooses a size for the engineer, and the second gives no way on. The draft asks back instead, and the answer goes with the sentence, as any question back does.
+
+**Decision.**
+- **Inches.** A blank coupon or plate whose drafted sizes are all in inches starts in in-psi, or in-ksi when the sentence writes ksi. The template step says so ("Start from the coupon template, stated in in, psi and lbf") and carries `units`. The coupon's CAD page starts the template in that system (`startTemplate`, from `blankForm` of those units). The model is shown that a blank part takes inches as written.
+- **A share of a blank size.** A scale of, or an addition to, a size the template leaves blank, and the sentence does not set first, is asked back: "The coupon template has no width yet, so “20% wider” has nothing to start from. What width should it have?"
+- **No number dropped.** A draft is kept only when every number the sentence writes is in a step's quote or in FEA's words. Otherwise it goes back to the model once with “10 in” is in no step and in none of FEA's words, and then, if still missing, no draft is made and the answer says why. The system words say so too.
+
+**As built (2026-12-02).** `api/src/anisotropy_api/draft.py` (`blank_units`, `blank_share`, `left_out`, `blank_content`'s units, the coupon's view), `DRAFT_SYSTEM` in `assistant.py`, `lib/draft.ts` (`Draft.units`), `components/workspace/cad-context.tsx` and `cad-chat.tsx`. Tests: `api/tests/test_draft.py` (three new), `tests/draft.test.ts` (one new).
+
+**Evidence.** `cd api && uv run pytest -q tests/test_draft.py tests/test_planner.py tests/test_planner_kinds.py tests/test_model_costs.py tests/test_assistant_questions.py`: 136 passed. `npx tsx --test tests/draft.test.ts`: 6 passed. No evidence yet of a real model's answers to the two questions under these checks: the Assistant check runs again before the merge.

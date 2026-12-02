@@ -15,8 +15,10 @@ export type DraftPage = "coupon" | "wing" | "repair";
 export const PAGE_OF: Record<DraftTemplate, DraftPage> = { coupon: "coupon", plate: "coupon", wing: "wing", repair: "repair", repair_on_top: "repair" };
 
 /** A draft as a CAD page takes it: the sentence, the template, its typed changes in order (the shape changes of the page's own kind), every
- * line of the plan as the API wrote it, and the words FEA is given once the part is applied (empty when the sentence gives FEA none). */
-export type Draft = { id: string; ask: string; template: DraftTemplate; page: DraftPage; changes: Record<string, unknown>[]; lines: string[]; words: string };
+ * line of the plan as the API wrote it, the words FEA is given once the part is applied (empty when the sentence gives FEA none), and the
+ * unit system a blank coupon or plate starts in when its sizes are written in inches (empty for the template's own, ADR-0163 amendment 1). */
+export type Draft = { id: string; ask: string; template: DraftTemplate; page: DraftPage; changes: Record<string, unknown>[]; lines: string[]; words: string;
+  units: string };
 
 /** The draft a proposed plan holds, or null when it is no draft the page can make: no template step, or a template it does not know. */
 export function draftOf(plan: Plan): Draft | null {
@@ -27,8 +29,9 @@ export function draftOf(plan: Plan): Draft | null {
   const known = template as DraftTemplate;
   const changes = plan.steps.filter((s) => s.tool !== "template" && s.tool !== "fea" && s.change).map((s) => s.change as Record<string, unknown>);
   const fea = plan.steps.find((s) => s.tool === "fea")?.change?.words;
+  const units = first?.change?.units;
   return { id: plan.id, ask: plan.ask, template: known, page: PAGE_OF[known], changes, lines: plan.steps.map((s) => s.line),
-    words: typeof fea === "string" ? fea.trim() : "" };
+    words: typeof fea === "string" ? fea.trim() : "", units: typeof units === "string" ? units : "" };
 }
 
 /** What the start box does with the API's answer: open the draft on its CAD page, say the question asked back or why there is no draft
@@ -115,7 +118,7 @@ export function takeDraft(storage: SessionLike | null | undefined, page: DraftPa
     if (typeof draft.ask !== "string" || !(DRAFT_TEMPLATES as readonly unknown[]).includes(draft.template) || !Array.isArray(draft.changes)
       || !Array.isArray(draft.lines)) return null;
     return { id: String(draft.id ?? ""), ask: draft.ask, template: draft.template as DraftTemplate, page, changes: draft.changes, lines: draft.lines.map(String),
-      words: typeof draft.words === "string" ? draft.words : "" };
+      words: typeof draft.words === "string" ? draft.words : "", units: typeof draft.units === "string" ? draft.units : "" };
   } catch {
     return null;
   }

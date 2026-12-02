@@ -37,7 +37,7 @@ from . import repair_shape_tools, setup_tools, shape_tools, wing_shape_tools
 from .assistant import DRAFT_SYSTEM
 from .planner import Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, plan_with, said_back
 from .planner_kinds import _count, _first_error, _number, _step
-from .proposals import UNREAD_REASONS, _plain
+from .proposals import COUPON_UNITS, UNREAD_REASONS, _plain, unit_named
 from .schemas import RepairShapeChange, ShapeChange
 
 WING_CHOICES = setup_tools.REPO / "lib" / "wing-choices.json"
@@ -101,10 +101,10 @@ def _choices(path: str) -> dict[str, Any]:
     return json.loads(open(path, encoding="utf-8").read())
 
 
-def blank_content(test: str) -> dict[str, Any]:
+def blank_content(test: str, units: str | None = None) -> dict[str, Any]:
     """A coupon's or a plate's setup as the CAD page starts its template: every row blank but the defaults the form states, in the form's
-    own unit system (`blankForm`, lib/studio-form.ts), with the template's test."""
-    units = str(setup_tools.form_definition().get("units") or "mm-MPa")
+    own unit system or the one given (`blankForm`, lib/studio-form.ts), with the template's test."""
+    units = units or str(setup_tools.form_definition().get("units") or "mm-MPa")
     form: dict[str, str] = {}
     for f in setup_tools._fields():
         value = (f.get("defaults") or {}).get(units, f.get("default"))
@@ -152,6 +152,9 @@ def template_view(template: str, start: dict[str, Any], every: bool) -> dict[str
     shape = shape_of(template, start, every)
     view: dict[str, Any] = {"id": template, "title": TITLES[template], "about": ABOUT[template], "tools": list(ACTIONS[template]),
                             "units": shape.get("units"), "sizes": _sizes(shape)}
+    if PAGES[template] == "coupon":  # a blank part: its unit system is the sentence's (ADR-0163 amendment 1)
+        view["units"] = {**(shape.get("units") or {}), "inches": "sizes written in inches start this blank part in inches: copy them as "
+                                                                  "written, with in; never convert"}
     if shape.get("counts"):
         view["counts"] = [{"key": c["key"], "label": c["label"], "names": list(c.get("names") or []), "value": c.get("value"),
                            "changed_by": list(c.get("changed_by") or [])} for c in shape["counts"]]
@@ -426,6 +429,58 @@ def fea_message(spans: list[str]) -> str:
     return ", ".join(s.strip().rstrip(",;.") for s in spans)
 
 
+# A number the sentence writes as a token of its own ("10", "0.04", the "8552" of "IM7/8552"; not the "7" of "IM7"), with the unit or
+# word written after it, to name it by.
+WRITTEN_NUMBER = re.compile(r'(?<![\w.])\d+(?:\.\d+)?(?:\s*(?:%|"|[a-z]+(?:/[a-z]+)?))?')
+
+
+def left_out(sentence: str, spans: list[str]) -> list[str]:
+    """The numbers the sentence writes that no step's quote and none of FEA's words hold (ADR-0163 amendment 1): a size the sentence
+    gives is drafted, given to FEA or asked about, never dropped without a word ("a 10 in coupon" drafted as the blank coupon)."""
+    said = _plain(sentence)
+    held: list[tuple[int, int]] = []
+    for span in spans:
+        part = _plain(span)
+        at = said.find(part) if part else -1
+        while at >= 0:
+            held.append((at, at + len(part)))
+            at = said.find(part, at + 1)
+    return [m.group().strip() for m in WRITTEN_NUMBER.finditer(said) if not any(a <= m.start() and m.end() <= b for a, b in held)]
+
+
+def blank_units(template: str, changes: list[dict[str, Any]], sentence: str) -> str | None:
+    """The unit system a blank coupon or plate starts in when every length its sizes are written in is in inches (ADR-0163 amendment 1),
+    as an engineer sets the form's Units row before typing them: "in-ksi" when the sentence writes ksi, else "in-psi". None otherwise:
+    the template's own system, where a size in inches is refused in the engine's words. Nothing is converted."""
+    if PAGES[template] != "coupon":
+        return None
+    systems = set()
+    for change in changes:
+        written = [change.get("unit")] + [s.get("unit") for s in change.get("sizes") or [] if isinstance(s, dict)]
+        for unit in written:
+            named = unit_named(str(unit)) if unit else None
+            if named in COUPON_UNITS and COUPON_UNITS[named][0] == "length":
+                systems.add(COUPON_UNITS[named][1])
+    if systems != {"US"}:
+        return None
+    return "in-ksi" if re.search(r"\bksi\b", sentence, re.IGNORECASE) else "in-psi"
+
+
+def blank_share(template: str, changes: list[tuple[dict[str, Any], str]], shape: dict[str, Any]) -> str | None:
+    """The question asked back when a change makes a share of, or adds to, a size the template leaves blank and the sentence does not
+    set first ("the coupon template but 20% wider"): there is nothing to start from, and the draft never chooses one (ADR-0163
+    amendment 1). None when every such size has a value."""
+    blank = {s["key"]: s for s in shape.get("sizes") or [] if s.get("value") is None}
+    for change, quote in changes:
+        size = change.get("size")
+        if change.get("action") == "set":
+            blank.pop(size, None)
+        elif change.get("action") in ("scale", "add") and size in blank:
+            name = re.sub(r"\s*\(.*\)$", "", str(blank[size].get("label") or size)).lower()
+            return f"The {TITLES[template].lower()} template has no {name} yet, so “{quote}” has nothing to start from. What {name} should it have?"
+    return None
+
+
 def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str, Any]], every: bool) -> Checked:
     """The checks a draft passes before it is kept: a question asked back stands alone and decides nothing; the template is one on
     offer; each change is a tool it takes, with the sentence's own numbers and units and its own quote; the changes are made on a copy
@@ -468,16 +523,29 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
         changes.append((change, str(raw_step["quote"]).strip()))
     if out.reasons:
         return out
-    shape = shape_of(template, offered[template], every)
+    out.reasons += [f"“{n}” is in no step and in none of FEA's words: a size the sentence gives is drafted, or asked about"
+                    for n in left_out(sentence, [quote for _, quote in changes] + spans)]
+    if out.reasons:
+        return out
+    start = offered[template]
+    units = blank_units(template, [c for c, _ in changes], sentence)
+    if units:
+        start = blank_content(start["form"]["test"], units)
+    shape = shape_of(template, start, every)
+    asked = blank_share(template, changes, shape)
+    if asked:
+        out.question = asked
+        return out
     made_changes = [c for c, _ in changes if as_it_is(c, shape) is None]
     if made_changes:
-        made = made_on(template, offered[template], made_changes, every)
+        made = made_on(template, start, made_changes, every)
         if not made.ok:
             out.reasons += [f"change {r['change']}: {r['reason']}" if r.get("change") else str(r["reason"]) for r in made.refused]
             return out
         lines = iter(made.done)
-    out.steps = [_step(1, "Geometry", "template", f"Start from the {TITLES[template].lower()} template", change={"template": template,
-                                                                                                                 "page": PAGES[template]})]
+    stated = f", stated in {setup_tools.form_definition()['unit_systems'][units]['words']}" if units else ""
+    out.steps = [_step(1, "Geometry", "template", f"Start from the {TITLES[template].lower()} template{stated}",
+                       change={"template": template, "page": PAGES[template], **({"units": units} if units else {})})]
     for change, quote in changes:
         kept = as_it_is(change, shape)
         n = len(out.steps) + 1

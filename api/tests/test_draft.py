@@ -90,7 +90,8 @@ def test_the_plans_wing_sentence_is_the_wing_its_span_and_the_words_for_fea():
 
 def test_the_plans_own_2_m_wing_is_refused_in_the_engines_words_and_a_size_as_it_is_needs_no_change():
     # the plan's sentence word for word: a span of 2 m leaves the example's aileron past the tip, which the engine refuses
-    two = check(drafted("wing", step("set", "a 2 m wing", size="span", value="2", unit="m")), "a 2 m wing, carbon skin, check it at 4 g")
+    two = check(drafted("wing", step("set", "a 2 m wing", size="span", value="2", unit="m"), fea=["carbon skin", "check it at 4 g"]),
+                "a 2 m wing, carbon skin, check it at 4 g")
     assert two.reasons == ["the wing it makes: The aileron must lie between the root and the tip"]
     same = check(drafted("wing", step("set", "a 2 m half span", size="half_span", value="2", unit="m")), "a wing with a 2 m half span")
     assert same.ok, same.reasons
@@ -111,6 +112,48 @@ def test_a_repair_sentence_is_the_engines_own_changes_with_numbers_as_numbers():
     assert out.steps[1]["change"] == {"action": "set", "size": "damage", "value": 30, "unit": "mm"}
     assert out.steps[2]["change"] == {"action": "set_steps", "count": 5}
     assert out.steps[2]["line"].startswith("Steps: 4 → 5")
+
+
+def test_a_coupon_in_inches_starts_the_blank_coupon_in_inches_and_converts_nothing():
+    # the real-model check, 2026-12-02: "a 10 in coupon, 1 in wide" was refused on the coupon in mm, and the model's second try dropped
+    # the sizes; a blank coupon now starts in the units its sizes are written in, as the engineer sets the Units row first (ADR-0163 am. 1)
+    sentence = "a 10 in coupon, 1 in wide, pull it 0.04 in"
+    out = check(drafted("coupon", step("set", "a 10 in coupon", size="length", value="10", unit="in"),
+                        step("set", "1 in wide", size="width", value="1", unit="in"), fea=["pull it 0.04 in"]), sentence)
+    assert out.ok, out.reasons
+    assert out.steps[0]["change"] == {"template": "coupon", "page": "coupon", "units": "in-psi"}
+    assert out.steps[0]["line"] == "Start from the coupon template, stated in in, psi and lbf"
+    assert [s["change"] for s in out.steps[1:3]] == [{"action": "set", "size": "length", "value": "10", "unit": "in"},
+                                                     {"action": "set", "size": "width", "value": "1", "unit": "in"}]
+    assert out.steps[1]["line"].startswith("Length (in)")
+    assert draft.blank_units("coupon", [{"action": "set", "size": "length", "value": "10", "unit": "in"}], "pull it 10 ksi") == "in-ksi"
+    mixed = [{"action": "set", "size": "length", "value": "10", "unit": "in"}, {"action": "set", "size": "width", "value": "25", "unit": "mm"}]
+    assert draft.blank_units("coupon", mixed, "") is None  # mixed: the template's own units, where the engine refuses the inches in words
+    assert draft.blank_units("wing", mixed[:1], "") is None  # only a blank coupon or plate takes the sentence's units
+    view = {t["id"]: t for t in draft.draft_view(sentence, OFFERED, every=True)["templates"]}
+    assert "inches" in view["coupon"]["units"] and "inches" not in (view["wing"].get("units") or {})
+
+
+def test_a_share_of_a_size_the_template_leaves_blank_is_asked_back_never_chosen():
+    sentence = "the coupon template but 20% wider, IM7/8552 [0]8, pull it 1 mm"
+    out = check(drafted("coupon", step("scale", "20% wider", size="width", percent="20", grow=True), fea=["IM7/8552 [0]8", "pull it 1 mm"]),
+                sentence)
+    assert out.question == "The coupon template has no width yet, so “20% wider” has nothing to start from. What width should it have?"
+    assert out.steps == [] and out.reasons == []
+    answered = sentence + ". 25 mm wide"  # the answer goes with the sentence: set first, then the share of it
+    then = check(drafted("coupon", step("set", "25 mm wide", size="width", value="25", unit="mm"),
+                         step("scale", "20% wider", size="width", percent="20", grow=True), fea=["IM7/8552 [0]8", "pull it 1 mm"]), answered)
+    assert then.ok, then.reasons
+    assert then.question is None and [s["tool"] for s in then.steps] == ["template", "set", "scale", "fea"]
+
+
+def test_a_number_the_sentence_writes_is_never_dropped_from_a_draft_without_a_word():
+    sentence = "a 10 in coupon, 1 in wide, pull it 0.04 in"
+    dropped = check(drafted("coupon", fea=["pull it 0.04 in"]), sentence)
+    assert dropped.reasons == ["“10 in” is in no step and in none of FEA's words: a size the sentence gives is drafted, or asked about",
+                               "“1 in” is in no step and in none of FEA's words: a size the sentence gives is drafted, or asked about"]
+    assert draft.left_out("IM7/8552 [0/90]2s, a coupon 300 mm long", ["IM7/8552 [0/90]2s", "300 mm long"]) == []  # the 7 of IM7 is no number
+    assert draft.left_out("a coupon 300 mm long", []) == ["300 mm"]
 
 
 def test_a_template_alone_is_a_draft_and_a_part_on_top_is_the_other_repair():

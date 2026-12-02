@@ -65,7 +65,7 @@ export function CadChat() {
   function startDraft(draft: Draft) {
     add({ role: "user", text: draft.ask });
     reply("A first draft", <DraftLines draft={draft} />, "cad-draft");
-    if (blank) { toldTemplate.current = true; latest.current.startTemplate(draft.template === "plate" ? "plate" : "coupon"); }
+    if (blank) { toldTemplate.current = true; latest.current.startTemplate(draft.template === "plate" ? "plate" : "coupon", draft.units || undefined); }
     beginDraft(draft);
   }
 

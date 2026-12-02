@@ -197,9 +197,10 @@ DRAFT_SYSTEM = (
     "unit exactly as written beside it, or null when it writes none; never convert, compute, round, complete or guess a number: a "
     "percentage stays a percentage, with grow saying which way, and a multiple stays as written. Then list under fea the spans of the "
     "sentence that ask for the plies, the material, the supports, the loads, a run or check of the analysis, or an answer about its "
-    "result, each copied character for character: FEA plans them once the shape is applied. When the words fit two templates or two "
-    "sizes, draft nothing and ask one short question naming the ones they fit, ending with a question mark; otherwise the question is "
-    "null." + PLAN_STEPS + VOICE + DECIDES
+    "result, each copied character for character: FEA plans them once the shape is applied. Every number the sentence writes is in a "
+    "step's quote or in FEA's words; sizes written in inches go on a blank coupon or plate as written, with in. When the words fit two "
+    "templates or two sizes, draft nothing and ask one short question naming the ones they fit, ending with a question mark; otherwise "
+    "the question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 
 

@@ -45,6 +45,20 @@ test("a proposed draft is read into the template, its typed changes in order and
   assert.equal(draft.words, "carbon skin, check it at 4 g");
   assert.deepEqual(draft.lines, ["Start from the wing template", "Span, tip to tip (m): 4 → 5, so the half span is 2.5 m", "In FEA: “carbon skin, check it at 4 g”"]);
   assert.deepEqual(draftOutcome(plan), { show: "open", draft });
+  assert.equal(draft.units, "", "the template's own unit system");
+});
+
+test("a blank coupon drafted in inches starts in inches on its CAD page (ADR-0163 amendment 1)", () => {
+  const plan = fixture("draft-proposed.json");
+  const inches = { ...plan, steps: [{ ...plan.steps[0], line: "Start from the coupon template, stated in in, psi and lbf",
+    change: { template: "coupon", page: "coupon", units: "in-psi" } }, ...plan.steps.slice(1)] };
+  const draft = draftOf(inches) as Draft;
+  assert.equal(draft.units, "in-psi");
+  assert.equal(draft.page, "coupon");
+  const kept = new Map<string, string>();
+  const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+  putDraft(storage, draft, 0);
+  assert.equal(takeDraft(storage, "coupon", 1)?.units, "in-psi");
 });
 
 test("a question back is shown under the box and its answer goes with the sentence; a refusal says why; anything else opens as before", () => {
