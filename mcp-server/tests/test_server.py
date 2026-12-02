@@ -12,7 +12,7 @@ from mcp import Client
 
 from anisotropy_mcp import results
 from anisotropy_mcp.api import Api
-from anisotropy_mcp.server import INSTRUCTIONS, RESULTS_KEPT, ShapeChange, build, example_values, form_definition, form_rows
+from anisotropy_mcp.server import INSTRUCTIONS, RESULTS_KEPT, ShapeChange, WingShapeChange, build, example_values, form_definition, form_rows
 from anisotropy_mcp.server import RepairShapeChange
 from conftest import SECTIONS, Refused, fixture
 
@@ -24,7 +24,7 @@ TOOLS = ["list_materials", "material_values", "describe_coupon_form", "check_set
          "solve_coupon", "result_values", "result_extreme", "explain_result",
          "read_wing", "wing_results", "wing_rules", "wing_strengths", "search_wing_references", "preview_wing_change",
          "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "search_repair_references", "show_working",
-         "read_repair_shape", "preview_repair_shape_change"]
+         "read_wing_shape", "preview_wing_shape_change", "read_repair_shape", "preview_repair_shape_change"]
 EXAMPLE_WING = (Path(__file__).resolve().parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
 
 
@@ -466,3 +466,54 @@ def test_a_repairs_shape_change_names_its_action_and_a_known_feature():
 def test_a_plate_tool_needs_a_setup_with_its_rows(call):
     refused, = call(("read_plate", {"setup": {"plate": {}}}))
     assert isinstance(refused, Refused) and "setup is the model as the workspace keeps it" in refused
+
+
+WING_SHAPE = fixture("wing-shape.json", Path(__file__).resolve().parent / "fixtures")
+WING_PREVIEWS = {preview["name"]: preview for preview in WING_SHAPE["previews"]}
+
+
+def test_a_wings_shape_is_read_with_its_sizes_ribs_and_parts_as_the_api_reads_it(call, fake):
+    read, = call(("read_wing_shape", {"wing": "example"}))
+    assert fake.calls[-1][1:3] == ("/v1/wings/shape-map", {"toml": EXAMPLE_WING})
+    sizes = {s["key"]: s for s in read["sizes"]}
+    assert sizes["half_span"]["value"] == 2.0 and sizes["chord"]["label"] == "Chord (m)" and "width" in sizes["chord"]["names"]
+    assert sizes["front_spar"]["from_leading_edge"] == 0.1125 and [r["at"] for r in read["ribs"]["ribs"]] == [0, 0.5, 1, 1.5, 2]
+    assert read["judged"] == {"state": "pass", "problems": [], "waiting_on": []} and len(read["parts"]["parts"]) == 9
+    assert read["summary"]["governing"]["margin_ultimate"] == round(WING_SHAPE["read"]["summary"]["governing"]["margin_ultimate"], 3)
+    assert "digest" not in read  # the page's, not the client's model's
+    for rule in ("Read the wing's shape with read_wing_shape before changing it", "A wing's length is its half span",
+                 "preview_wing_shape_change, every change or none, never applied", "pass its wing_after back as the wing"):
+        assert rule in INSTRUCTIONS
+
+
+def test_a_wing_shape_change_is_previewed_never_applied_and_judged_after(call, fake):
+    longer, = call(("preview_wing_shape_change", {"wing": "example", "changes": WING_PREVIEWS["longer"]["changes"]}))
+    assert fake.calls[-1][2] == {"toml": EXAMPLE_WING, "changes": [{"action": "scale", "size": "half_span", "factor": 1.2}]}  # the factor as said
+    assert longer["ok"] and longer["applied"] is False and longer["done"] == ["Half span (m): 2 → 2.4 (2 × 1.2)"]
+    assert longer["judged"]["state"] == "warn" and "below zero" in longer["judged"]["problems"][0]["message"]
+    assert longer["before"]["governing"]["margin_ultimate"] > 0 > longer["after"]["governing"]["margin_ultimate"]
+    assert longer["wing_after"]["geometry"]["half_span"] == 2.4 and longer["shape_after"]["sizes"][0]["value"] == 2.4
+    again, = call(("preview_wing_shape_change", {"wing": longer["wing_after"], "changes": WING_PREVIEWS["longer-then-rib"]["changes"]}))
+    assert fake.calls[-1][2]["wing"] == longer["wing_after"] and again["ok"] and again["done"][0].startswith("Rib 3 moved from 1 m")
+
+
+def test_a_wing_shape_change_the_wing_cannot_take_fails_or_is_refused_in_the_engines_words(call, fake):
+    aft, refused, waiting = call(("preview_wing_shape_change", {"wing": "example", "changes": WING_PREVIEWS["rear-spar-far-aft"]["changes"]}),
+                                 ("preview_wing_shape_change", {"wing": "example", "changes": WING_PREVIEWS["root-rib"]["changes"]}),
+                                 ("preview_wing_shape_change", {"wing": "example", "changes": WING_PREVIEWS["ribs-anew"]["changes"]}))
+    assert aft["ok"] and aft["judged"]["state"] == "fail" and aft["judged"]["problems"][0]["item"] == "The hand calculation" and aft["after"] is None
+    assert not refused["ok"] and refused["wing_after"] is None and refused["judged"]["state"] == "unchecked"
+    assert refused["refused"][0]["reason"].startswith("rib 1 is the root's")
+    assert waiting["judged"]["state"] == "incomplete" and "no rib layup" in waiting["judged"]["waiting_on"][0]["message"]
+    unknown, = call(("preview_wing_shape_change", {"wing": "example", "changes": [{"action": "set", "size": "chord", "value": 0.61}]}))
+    assert isinstance(unknown, Refused) and "not in this stand-in" in unknown  # the API's refusal, in its words
+
+
+def test_a_wing_shape_change_names_its_action_and_the_ribs_as_its_feature(call, fake):
+    with pytest.raises(ValueError):
+        WingShapeChange(action="stretch", size="chord")
+    with pytest.raises(ValueError):
+        WingShapeChange(action="feature", feature="hole", on=True)
+    assert WingShapeChange(action="move_rib", rib=3, at=40, unit="%").model_dump(exclude_none=True) == {"action": "move_rib", "rib": 3, "at": 40, "unit": "%"}
+    empty, = call(("read_wing_shape", {"wing": {}}))
+    assert isinstance(empty, Refused) and "the wing_after a preview returned" in empty and fake.calls == []

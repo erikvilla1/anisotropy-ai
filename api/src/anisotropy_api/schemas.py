@@ -15,6 +15,7 @@ from anisotropy_engine.summary import FailureSummary, LaminateSummary
 from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.repair import RepairChange, RepairSweep
 from anisotropy_engine.wing.changes import PlyChange
+from anisotropy_engine.wing.shape_changes import MAX_SHAPE_CHANGES as MAX_WING_SHAPE_CHANGES, WingShapeChange
 
 
 class Contract(BaseModel):
@@ -1920,6 +1921,36 @@ class WingShapeAnswer(Contract):
     run_id: str | None = None
     step: str
     parts: dict[str, Any]
+
+
+class WingShapeChangesRequest(WingRequest):
+    """Typed changes to a wing's shape to preview (ADR-0150): the wing as for its hand calculation, and the changes, made in order on a
+    copy, every one or none. The wing sent is never kept or changed."""
+
+    changes: Annotated[list[WingShapeChange], Field(min_length=1, max_length=MAX_WING_SHAPE_CHANGES)]
+
+
+class WingShapeChangesOutput(Contract):
+    """Shape changes worked out on a wing before they are applied (ADR-0150): `ok` (every change made) or each refusal with the change it
+    came from; one line per change, with its arithmetic; notes on what the changes leave as it was; the wing file after; its shape as CAD
+    reads it; the parts its shape was built of; what the description, the shape and the hand calculation say of it (`judged`); the hand
+    calculation's summary before and after; the digest of the wing as sent; and how long it took, in all and by part."""
+
+    run_id: str | None = None
+    engine_version: str
+    ok: bool
+    done: list[str]
+    notes: list[str]
+    refused: list[dict[str, Any]]
+    wing: dict[str, Any]
+    shape: dict[str, Any]
+    parts: dict[str, Any] | None
+    judged: dict[str, Any]
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+    digest: str
+    seconds: float
+    timings: dict[str, float]
 
 
 

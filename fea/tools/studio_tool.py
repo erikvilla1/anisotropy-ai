@@ -11,6 +11,7 @@
     uv run python tools/studio_tool.py model <values.json> --program ansys --out <dir> # the model as a file for Abaqus or Ansys, no solve
     uv run python tools/studio_tool.py model <values.json> --program step --out <dir>  # the model's shape as a STEP file for a CAD program
     uv run python tools/studio_tool.py step <panel.step> --values <values.json> --out <dir>  # a flat panel read from a STEP file into a plate's size rows
+    uv run python tools/studio_tool.py wing-shape <wing.json> --out <dir>   # a wing's shape built from its description, nothing meshed or written
 
 `check` judges a values file the way `tools/run_coupon.py` will (`checks.setup_checklist`) and exits 0 whatever it finds: the
 checklist says. `coupons` reads each coupon's spec and case page. `values` is the inverse of the form's reading
@@ -39,8 +40,11 @@ step.json: the state `read` with the sizes found, each as the row would hold it 
 the file's, and the rows it would set; `refused` with what the file holds instead, or with the reason the plate's own check gives for
 those sizes; `blocked` when the values are not a plate's; `unavailable` without Gmsh. Nothing is changed and nothing is kept: the page
 applies the rows. It is asked for as a process of its own and never of `serve`, so a file that stops or stalls the geometry kernel
-takes nothing else with it, and with `--limit-s` it ends itself after that time whatever becomes of its caller (`hold_to`). Nothing here
-computes a result: the modules named do.
+takes nothing else with it, and with `--limit-s` it ends itself after that time whatever becomes of its caller (`hold_to`). `wing-shape`
+judges a wing's shape changed in CAD (ADR-0150): the engine reads the wing file (JSON, as the API holds it), the fea package builds its
+parts in Gmsh's OpenCASCADE with no mesh and no file, and wing-shape.json says `built` (the part table, and what the finite element
+check still needs, `waiting_on`), `refused` (the reason, the engine's or the shape's) or `unavailable` (no Gmsh here); `serve` answers
+it for a request {"wing": <path>, "out": <folder>}. Nothing here computes a result: the modules named do.
 """
 
 from __future__ import annotations
@@ -112,7 +116,8 @@ def serve(root: Path) -> None:
     """`live` kept warm for the API (ADR-0086): one JSON request per line on stdin, one JSON answer per line on stdout, until stdin closes.
     A request that fails is answered with its error and the worker stays; everything `live` prints goes to stderr, so stdout carries the
     answers alone. A request's own `root` is the coupons' folder for that request alone (ADR-0106); without one, this worker's. A request
-    with `"check": true` is the setup check alone, as the `check` command answers it (ADR-0148)."""
+    with `"check": true` is the setup check alone, as the `check` command answers it (ADR-0148); one with `"wing"` is a wing's shape, as
+    `wing-shape` answers it (ADR-0150)."""
     answers = sys.stdout
     sys.stdout = sys.stderr
     print(json.dumps({"ready": True, "imports": IMPORT_SECONDS}), file=answers, flush=True)
@@ -125,6 +130,9 @@ def serve(root: Path) -> None:
             if "deck" in request:  # a model brought in as a deck (ADR-0105): no rows, no coupon folder
                 answer = {"state": imported(Path(request["deck"]), request["units"], Path(request["out"]), request.get("name"), started=started)}
                 print(json.dumps(answer), file=answers, flush=True)
+                continue
+            if "wing" in request:  # a wing's shape changed in CAD (ADR-0150): built, nothing meshed or written; no rows, no coupon folder
+                print(json.dumps({"state": wing_shape(Path(request["wing"]), Path(request["out"]))}), file=answers, flush=True)
                 continue
             with enabled.every_test(request.get("every") is True):  # a founder's request (ADR-0089 amendment 5); the next is judged anew
                 if "model" in request:  # the model as a file for another program (ADR-0129): nothing is solved
@@ -275,6 +283,47 @@ def live(values_path: Path, out: Path, root: Path, started: float | None = None)
     write_json(out / "timings.json", timings)
     print(f"{checklist.state}: {checklist.designation}, solved by our kernel in {timings['solve']:.2f} s, {timings['total']:.2f} s in all")
     return checklist.state
+
+
+WING_SHAPE = "wing-shape.json"  # what `wing_shape` writes, which the API reads (live.LiveSolver.wing_shape)
+
+
+def wing_shape(wing_path: Path, out: Path) -> str:
+    """A wing's shape from its description, as CAD judges a change of it (ADR-0150): the engine reads the wing file (JSON), and
+    `wing_shape.build_wing_shape` builds its parts with no mesh and no STEP file. Writes wing-shape.json and returns its state: `built`,
+    with the part table in the file's units and `waiting_on`, what the finite element check still needs (`wing_model.check_describable`:
+    ribs without a layup, a core without its stiffness, too many layers); `refused`, with the engine's or the shape's reason; or
+    `unavailable`, no Gmsh here."""
+    from anisotropy_engine.wing.wing_file import wing_from_dict
+    from anisotropy_fea.mesher import gmsh_available
+    from anisotropy_fea.wing_model import WingModelError, check_describable
+    from anisotropy_fea.wing_shape import ShapeError, build_wing_shape, part_table
+
+    started = time.perf_counter()
+    data = json.loads(wing_path.read_text(encoding="utf-8"))
+    try:
+        wing, _ = wing_from_dict(data)
+    except (ValueError, TypeError, KeyError) as exc:
+        answer = {"state": "refused", "reason": str(exc) or exc.__class__.__name__}
+    else:
+        if gmsh_available() is None:
+            answer = {"state": "unavailable", "reason": "Gmsh is not available here; from fea/ run `uv sync --extra mesh`"}
+        else:
+            try:
+                shape = build_wing_shape(wing)
+            except (ShapeError, ValueError) as exc:
+                answer = {"state": "refused", "reason": str(exc) or exc.__class__.__name__}
+            else:
+                waiting_on = []
+                try:
+                    check_describable(wing)
+                except WingModelError as exc:
+                    waiting_on.append(str(exc))
+                answer = {"state": "built", **part_table(shape, data["units"]), "waiting_on": waiting_on}
+    answer["seconds"] = time.perf_counter() - started
+    write_json(out / WING_SHAPE, answer)
+    print(f"{answer['state']}: " + (answer.get("reason") or f"{len(answer.get('parts', []))} parts"))
+    return answer["state"]
 
 
 def model_file(values_path: Path, program: str, out: Path, root: Path) -> str:
@@ -548,6 +597,9 @@ def main() -> None:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time, whatever else "
                    "becomes of the process that started it (the API passes a little more than its own time allowed)")
+    p = commands.add_parser("wing-shape", help="a wing's shape built from its description (JSON), nothing meshed or written: wing-shape.json")
+    p.add_argument("wing", type=Path)
+    p.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     with enabled.every_test(args.every_test):
         answer_command(args)
@@ -572,6 +624,8 @@ def answer_command(args: argparse.Namespace) -> None:
         elif args.command == "step":
             hold_to(args.limit_s)
             step_read(args.file, args.values, args.out, args.root)
+        elif args.command == "wing-shape":
+            wing_shape(args.wing, args.out)
         elif args.command == "tow":
             answer = tow_answer(args.values)
             write_json(args.out / "tow.json", answer)

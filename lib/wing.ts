@@ -45,6 +45,11 @@ export function valueAt(wing: WingDescription, path: string): WingValue | undefi
   return here;
 }
 
+/** Whether the wing has ribs: placed by a spacing, or listed one by one as fractions of the half span (`geometry.ribs`, ADR-0150). */
+export function hasRibs(wing: WingDescription): boolean {
+  return valueAt(wing, "geometry.rib_spacing") !== undefined || valueAt(wing, "geometry.ribs") !== undefined;
+}
+
 /** A new description with the value at `path` set, the tables on the way made as needed; `undefined` removes the key, and a table
  * left empty by that goes too, so an emptied optional table (a gust, an aileron) leaves the file as if never written. */
 export function withValue(wing: WingDescription, path: string, value: WingValue | undefined): WingDescription {

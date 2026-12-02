@@ -50,6 +50,12 @@ def fixture(name: str, folder: Path = STUDIO) -> dict:
     return json.loads((folder / name).read_text(encoding="utf-8"))
 
 
+@cache
+def example_wing() -> str:
+    """Anisotropy's example wing file, as the wing tools send it for `example`."""
+    return (REPO / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
+
+
 class FakeApi:
     """Answers the routes the tools call, and keeps what was asked. `blocked` makes the solve answer a check that does not pass."""
 
@@ -156,6 +162,16 @@ class FakeApi:
                 return httpx.Response(422, json={"detail": "The wing has no spar caps: add them on the Layup step first."})
             if change == {"action": "add_plies", "part": "skin", "angle": 0, "count": 2, "start": 0, "end": 0.4, "placement": "beside"}:
                 return httpx.Response(200, json=fixture("skin-preview.json", WING))
+            return httpx.Response(422, json={"detail": "not in this stand-in"})
+        if path in ("/v1/wings/shape-map", "/v1/wings/shape-changes"):  # the API's own answers for the example wing's shape (ADR-0150)
+            held = fixture("wing-shape.json", FIXTURES)
+            if path == "/v1/wings/shape-map":
+                return httpx.Response(200, json=held["read"]) if body == {"toml": example_wing()} else httpx.Response(422, json={"detail": "not in this stand-in"})
+            named = {preview["name"]: preview for preview in held["previews"]}
+            for preview in held["previews"]:  # a preview of the example, or of the wing after another preview
+                wing = {"toml": example_wing()} if preview["wing"] == "example" else {"wing": named[preview["wing"]]["answer"]["wing"]}
+                if body == {**wing, "changes": preview["changes"]}:
+                    return httpx.Response(200, json=preview["answer"])
             return httpx.Response(422, json={"detail": "not in this stand-in"})
         return httpx.Response(404, json={"detail": "Not Found"})
 

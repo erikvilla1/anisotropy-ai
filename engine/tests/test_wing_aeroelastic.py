@@ -174,5 +174,5 @@ def test_a_wing_that_never_diverges_says_so():
 def test_a_rib_layup_needs_a_rib_spacing_and_is_read_from_the_file():
     wing, _ = wing_from_dict(example())
     assert wing.rib is not None and wing.rib.half_stack_deg == (45.0, -45.0)
-    with pytest.raises(ValueError, match="rib layup was given but no rib spacing"):
+    with pytest.raises(ValueError, match="rib layup was given but no ribs"):
         wing_from_dict(example(**{"geometry.rib_spacing": None}))

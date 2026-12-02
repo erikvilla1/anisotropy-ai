@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  answerWords, EXAMPLE_WING, FE_STOPPED, feProgress, feWords, handAndModel, marginText, newSparCaps, newZone, readNumber, readNumbers, ruleTitle, spanWords,
+  answerWords, EXAMPLE_WING, FE_STOPPED, feProgress, feWords, handAndModel, hasRibs, marginText, newSparCaps, newZone, readNumber, readNumbers, ruleTitle, spanWords,
   STRENGTH_LABELS, strengthWords, valueAt, WING_MATERIALS, wingFileName, wingToml, withValue, withZones, zonesOf, type WingFeCheck, type WingMaterialShown, type WingReport,
 } from "../lib/wing";
 
@@ -143,3 +143,9 @@ test("the margins say which strengths they use, and only a material with B-basis
   assert.equal(STRENGTH_LABELS.F6, "In-plane shear");
 });
 
+test("a wing has ribs by a spacing or listed one by one, and none without either (ADR-0150)", () => {
+  assert.equal(hasRibs(EXAMPLE_WING), true);
+  const listed = withValue(withValue(EXAMPLE_WING, "geometry.rib_spacing", undefined), "geometry.ribs", [0, 0.4, 1]);
+  assert.equal(hasRibs(listed), true);
+  assert.equal(hasRibs(withValue(listed, "geometry.ribs", undefined)), false);
+});
