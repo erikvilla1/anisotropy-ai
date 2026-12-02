@@ -19,6 +19,7 @@ ignore = [
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.File", "fastapi.Form", "fastapi.Body"]
 
 [lint.per-file-ignores]
-# These two import shared pytest fixtures by name from other test modules, and a test asks for a fixture by naming it as an argument.
+# These import shared pytest fixtures by name from other test modules, and a test asks for a fixture by naming it as an argument.
+"api/tests/test_draft.py" = ["F811"]
 "fea/tests/test_abaqus_tools.py" = ["F811"]
 "fea/tests/test_anisotropy_menu.py" = ["F811"]

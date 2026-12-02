@@ -1,0 +1,166 @@
+import { readFileSync } from "node:fs";
+import { test, expect, type Page } from "@playwright/test";
+
+// A first draft of a part from one sentence (ADR-0163): the start box sends a part and more to the API's draft, the template's CAD page
+// shows the draft's changes over the part, Apply is the first approval, and FEA's assistant gets the words. The draft is played from the
+// contract's fixtures (tests/fixtures/planner/draft-*.json); the wing's shape routes from the MCP server's fixture of the API's own answers.
+
+type Preview = { name: string; changes: unknown[]; answer: { ok: boolean; shape: Record<string, unknown>; judged: unknown } };
+const WING_SHAPE: { read: Record<string, unknown>; previews: Preview[] } = JSON.parse(readFileSync("mcp-server/tests/fixtures/wing-shape.json", "utf8"));
+const ANSWER = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8"));
+const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
+const plain = (changes: unknown) => JSON.stringify(changes, (key, value) => (key === "unit" && value === "m" ? undefined
+  : typeof value === "string" && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) ? Number(value) : value));
+
+const SENTENCE = "a wing with a 500 mm chord, carbon skin, check it at 4 g";
+/** The contract's proposed draft, made for a chord the wing's fixture holds a preview of. */
+function chordDraft() {
+  const draft = planner("draft-proposed");
+  const line = "Chord (m): 0.45 → 0.5 (500 mm)";
+  draft.ask = SENTENCE;
+  draft.steps[1] = { ...draft.steps[1], quote: "a 500 mm chord", line, change: { action: "set", size: "chord", value: "500", unit: "mm" } };
+  draft.done = [line];
+  return draft;
+}
+
+/** The blank coupon as the CAD page starts its template, and its one preview: the API's own answers (tests/fixtures/cad, ADR-0148). */
+type CouponPreview = { ok: boolean; done: string[]; refused: unknown[]; rows: { action: string; key: string; value: string }[]; shape: Record<string, unknown>; judged: unknown };
+const BLANK: { read: unknown; previews: { changes: unknown[]; preview: CouponPreview }[] } = JSON.parse(readFileSync("tests/fixtures/cad/coupon-blank.json", "utf8"));
+const SIZED = Object.fromEntries(BLANK.previews[0].preview.rows.filter((r) => r.action === "row").map((r) => [r.key, r.value]));
+const DIGEST = "d".repeat(64);
+const COUPON = "a coupon 250 long, 15 wide, 56 tabs, IM7/8552 [0/90]2s, pull it 1 mm";
+/** The contract's proposed draft as the coupon's: the blank coupon's three sizes, as the fixture's preview makes them. */
+function couponDraft() {
+  const draft = planner("draft-proposed");
+  const [length, width, tabs] = BLANK.previews[0].preview.done;
+  draft.ask = COUPON;
+  draft.steps = [
+    { ...draft.steps[0], line: "Start from the coupon template", change: { template: "coupon", page: "coupon" } },
+    ...BLANK.previews[0].changes.map((change, i) => ({ ...draft.steps[1], n: i + 2, quote: ["250 long", "15 wide", "56 tabs"][i], line: [length, width, tabs][i], change })),
+    { ...draft.steps[2], n: 5, line: "In FEA: “IM7/8552 [0/90]2s, pull it 1 mm”", change: { words: "IM7/8552 [0/90]2s, pull it 1 mm" } },
+  ];
+  draft.done = [length, width, tabs];
+  return draft;
+}
+
+type Api = { proposes: boolean; drafts: (ask: string) => unknown; asked: string[]; applied?: unknown[] };
+
+async function api(page: Page, scenario: Api) {
+  await page.route(/\/v1\/.*/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/wake") return json({ waking: false }, 202);
+    if (path === "/v1/coupons" || (path === "/v1/projects" && request.method() === "GET")) return json([]);
+    if (path === "/v1/workspace/shape") { // the blank coupon, or the coupon after the draft's sizes
+      const { content } = request.postDataJSON() as { content: { form: Record<string, string> } };
+      const sized = Object.entries(SIZED).every(([k, v]) => content.form[k] === v);
+      return json(sized ? { ...BLANK.previews[0].preview.shape, judged: BLANK.previews[0].preview.judged } : BLANK.read);
+    }
+    if (path === "/v1/workspace/shape-changes") {
+      const { changes } = request.postDataJSON() as { changes: unknown[] };
+      const found = JSON.stringify(changes) === JSON.stringify(BLANK.previews[0].changes);
+      return found ? json({ ...BLANK.previews[0].preview, digest: DIGEST }) : json({ detail: "no fixture for this change" }, 500);
+    }
+    const kept = /^\/v1\/projects\/([^/]+)$/.exec(path);
+    if (kept && request.method() === "PUT") return json({ id: kept[1], ...(request.postDataJSON() as object), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), jobs: [] }, 201);
+    if (/^\/v1\/projects\/[^/]+\/versions$/.test(path)) return json(request.method() === "GET" ? [] : { ...(request.postDataJSON() as object), n: 1, at: new Date().toISOString(), run: null }, 201);
+    if (path === "/v1/workspace/assistant") return json({ proposes: scenario.proposes, provider: "anthropic", model: "claude-stand-in" });
+    if (path === "/v1/workspace/drafts") {
+      const { ask } = request.postDataJSON() as { ask: string };
+      scenario.asked.push(ask);
+      return json(scenario.drafts(ask));
+    }
+    if (path === "/v1/wings/analyze") return json(ANSWER);
+    if (path === "/v1/wings/shape-map") {
+      const { wing } = request.postDataJSON() as { wing: { geometry: { chord: number } } };
+      if (wing.geometry.chord === 0.45) return json(WING_SHAPE.read);
+      const after = WING_SHAPE.previews.find((p) => p.name === "wider")!.answer;
+      return json({ ...after.shape, judged: after.judged });
+    }
+    if (path === "/v1/wings/shape-changes") {
+      const { changes } = request.postDataJSON() as { changes: unknown[] };
+      const found = WING_SHAPE.previews.find((p) => plain(p.changes) === plain(changes));
+      return found ? json(found.answer) : json({ detail: "no fixture for this change" }, 500);
+    }
+    return json({ detail: "not in this scenario" }, 404);
+  });
+}
+
+async function startWith(page: Page, sentence: string) {
+  await page.goto("/workspace");
+  const box = page.getByRole("textbox", { name: "What do you want to work on?" });
+  await box.fill(sentence);
+  await box.press("Enter");
+  return box;
+}
+
+test("a part and an analysis in one sentence is drafted: the wing's CAD page shows the draft over the wing, and Apply sends it to FEA with the words (ADR-0163)", async ({ page }) => {
+  const scenario: Api = { proposes: true, drafts: () => chordDraft(), asked: [] };
+  await api(page, scenario);
+  await startWith(page, SENTENCE);
+  await expect(page).toHaveURL(/\/workspace\/cad\/wing\/?$/);
+  expect(scenario.asked).toEqual([SENTENCE]);
+  const chat = page.getByTestId("cad-chat");
+  await expect(chat.locator(".chat-user")).toHaveText([SENTENCE]); // the sentence heads the talk, once
+  await expect(chat.getByTestId("cad-draft-lines")).toHaveText(
+    ["Start from the wing template", "Chord (m): 0.45 → 0.5 (500 mm)", "In FEA: “carbon skin, check it at 4 g”"].join(""));
+  await expect(chat.getByTestId("cad-reply-change")).toContainText("Chord (m): 0.45 → 0.5 (500 mm)"); // shown over the wing, nothing applied yet
+  await expect(page.getByTestId("cad-part")).toHaveAttribute("data-preview", "shown");
+  await expect(page).toHaveURL(/\/workspace\/cad\/wing\/?$/);
+
+  await chat.getByTestId("cad-chat-apply").click(); // the first approval: the shape
+  await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
+  await expect(page.getByTestId("wing-chat").locator(".chat-user").first()).toHaveText("carbon skin, check it at 4 g"); // FEA's assistant reads the words
+  expect(scenario.asked).toHaveLength(1);
+});
+
+test("a question back is said under the start box and answered there; a refusal says why and opens the work without a draft on request (ADR-0163)", async ({ page }) => {
+  const asked = planner("draft-question");
+  const scenario: Api = { proposes: true, asked: [], drafts: (ask) => ask === "a 2 m wing, check it at 3 g" ? { ...asked, ask }
+    : { ...asked, ask, state: "refused", question: null, reason: "The wing it makes: the aileron must lie between the root and the tip." } };
+  await api(page, scenario);
+  const box = await startWith(page, "a 2 m wing, check it at 3 g");
+  const said = page.getByTestId("workspace-draft");
+  await expect(said).toHaveAttribute("data-state", "question");
+  await expect(said).toContainText("One question first");
+  await expect(said).toContainText("Do you mean the span tip to tip or the half span?");
+  await expect(page).toHaveURL(/\/workspace\/?$/);
+  await expect(box).toHaveValue("");
+
+  await box.fill("tip to tip");
+  await box.press("Enter");
+  await expect(said).toHaveAttribute("data-state", "refused");
+  expect(scenario.asked).toEqual(["a 2 m wing, check it at 3 g", "a 2 m wing, check it at 3 g. tip to tip"]); // the answer goes with its sentence
+  await expect(said).toContainText("No first draft for that");
+  await expect(said).toContainText("the aileron must lie between the root and the tip");
+  await said.getByTestId("workspace-draft-as-before").click();
+  await expect(page).toHaveURL(/\/workspace\/wing\/?$/); // as the start box opens a wing without a draft (ADR-0124)
+});
+
+test("with no model reading, the start box opens the work as before and asks for no draft (ADR-0163, ADR-0124)", async ({ page }) => {
+  const scenario: Api = { proposes: false, asked: [], drafts: () => chordDraft() };
+  await api(page, scenario);
+  await startWith(page, SENTENCE);
+  await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
+  expect(scenario.asked).toEqual([]);
+});
+
+test("a coupon and its test in one sentence: the CAD page starts the coupon template, shows the draft's sizes over it, and Apply sends it to FEA with the words (ADR-0163)", async ({ page }) => {
+  const scenario: Api = { proposes: true, drafts: () => couponDraft(), asked: [] };
+  await api(page, scenario);
+  await startWith(page, COUPON);
+  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
+  const chat = page.getByTestId("cad-chat");
+  await expect(chat.locator(".chat-user")).toHaveText([COUPON]);
+  await expect(chat.getByTestId("cad-draft-lines").locator("li")).toHaveText(["Start from the coupon template", ...BLANK.previews[0].preview.done,
+    "In FEA: “IM7/8552 [0/90]2s, pull it 1 mm”"]);
+  await expect(chat.getByTestId("cad-hello")).toHaveCount(0); // the draft starts the template: no question of which part
+  await expect(chat.getByTestId("cad-reply-change").getByTestId("cad-reply-lines").locator("li")).toHaveText(BLANK.previews[0].preview.done);
+  await expect(page.getByTestId("cad-rail")).toContainText("A coupon."); // the template started, its sizes shown over it and not applied yet
+
+  await chat.getByTestId("cad-chat-apply").click();
+  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await expect(page.getByTestId("coupon-chat").locator(".chat-user").first()).toHaveText("IM7/8552 [0/90]2s, pull it 1 mm");
+  await expect(page.getByTestId("ws-rail").getByTestId("tension-screen")).toBeVisible(); // the same coupon, its sizes from CAD
+});

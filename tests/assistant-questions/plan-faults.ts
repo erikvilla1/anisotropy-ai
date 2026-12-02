@@ -131,3 +131,66 @@ export function planFaults(want: PlanWant | undefined, plan: PlanSeen | null, he
   for (const w of want.says ?? []) if (!words.includes(w.toLowerCase())) out.push(`does not say “${w}”`);
   return out;
 }
+
+/** What a bank's question expects of a first draft (ADR-0163, `live.draft`): its state, the template it starts from, the changes its
+ * steps make (each found among them, by the keys given; a number written as text and as a number are the same), the sizes no change sets,
+ * the words FEA is given, and words its reason or its question holds. */
+export type DraftWant = {
+  state: string | string[];
+  template?: string;
+  changes?: Record<string, unknown>[];
+  leaves?: string[];
+  words?: string[];
+  says?: string[];
+};
+
+const sameValue = (got: unknown, want: unknown): boolean => got === want || (got !== undefined && got !== null && got !== ""
+  && Number.isFinite(Number(want)) && Number(got) === Number(want)) || (typeof got === "string" && typeof want === "string" && got.toLowerCase() === want.toLowerCase());
+
+/** What the contract says of any draft seen, and what is wrong with it by what the bank's question expects: before an approval, the
+ * template first, each change a shape change of the part, and FEA's words last; none when it holds. */
+export function draftFaults(want: DraftWant | undefined, plan: PlanSeen | null): string[] {
+  if (!plan) return want ? [`no draft was made; expected ${[want.state].flat().join(" or ")}`] : [];
+  const out: string[] = [];
+  if (!(UNAPPROVED as readonly string[]).includes(plan.state)) out.push(`the draft is ${plan.state}, though nobody approved it`);
+  if (plan.state !== "proposed") {
+    if (plan.steps.length) out.push(`the ${plan.state} draft shows ${plan.steps.length} steps`);
+    if (plan.state === "question" && !/\?\s*$/.test(plan.question ?? "")) out.push("the question back is no question");
+    if (plan.state === "refused" && !(plan.reason ?? "").trim()) out.push("a refused draft gives no reason");
+  } else {
+    const tools = plan.steps.map((s) => s.tool);
+    if (tools[0] !== "template") out.push(`the draft starts with ${tools[0] ?? "nothing"}, not its template`);
+    if (tools.filter((t) => t === "template").length > 1) out.push("two templates");
+    const fea = tools.indexOf("fea");
+    if (fea >= 0 && fea !== tools.length - 1) out.push("FEA's words are not the last step");
+    for (const s of plan.steps) {
+      if (s.state !== "planned") out.push(`step ${s.tool} is ${s.state} before the approval`);
+      const role = s.tool === "fea" ? "Setup" : "Geometry";
+      if (s.role !== role) out.push(`step ${s.tool} has the role ${s.role}`);
+      if (["check", "run", "qa", "answer"].includes(s.tool)) out.push(`a ${s.tool} step: a draft makes the part only, FEA plans the run`);
+    }
+  }
+  if (!want) return out;
+  const states = [want.state].flat();
+  if (!states.includes(plan.state)) out.push(`the draft is ${plan.state}, expected ${states.join(" or ")}`);
+  if (plan.state === "proposed") {
+    const template = plan.steps.find((s) => s.tool === "template")?.change?.template;
+    if (want.template !== undefined && template !== want.template) out.push(`starts from ${String(template)}, expected ${want.template}`);
+    const made = plan.steps.filter((s) => s.tool !== "template" && s.tool !== "fea");
+    for (const change of want.changes ?? []) {
+      const found = made.some((s) => {
+        const got = { ...(s.change ?? {}), action: s.change?.action ?? s.tool } as Record<string, unknown>;
+        // a size the template already holds at that value needs no change: its step says so in its line
+        if (!s.change && typeof change.size === "string" && typeof s.line === "string") return s.line.includes("as the template has it") && s.tool === change.action;
+        return Object.entries(change).every(([key, value]) => sameValue(got[key], value));
+      });
+      if (!found) out.push(`no change ${JSON.stringify(change)}; changes: ${made.map((s) => JSON.stringify(s.change ?? s.line)).join(", ") || "none"}`);
+    }
+    for (const size of want.leaves ?? []) if (made.some((s) => s.change?.size === size)) out.push(`changes ${size}, which the sentence does not give`);
+    const words = String(plan.steps.find((s) => s.tool === "fea")?.change?.words ?? "").toLowerCase();
+    for (const w of want.words ?? []) if (!words.includes(w.toLowerCase())) out.push(`FEA is not given “${w}”; it is given “${words}”`);
+  }
+  const said = `${plan.reason ?? ""}\n${plan.question ?? ""}`.toLowerCase();
+  for (const w of want.says ?? []) if (!said.includes(w.toLowerCase())) out.push(`does not say “${w}”`);
+  return out;
+}

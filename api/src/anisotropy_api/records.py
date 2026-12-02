@@ -219,7 +219,7 @@ class ModelVersionRow(Base):
 # counted against the day's planned requests. What a plan plans on, as `planner.KINDS` names them: a repair is no kept project.
 PLAN_STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
 PLANS_UNCOUNTED = ("capped", "unavailable")
-PLAN_KINDS = ("coupon", "plate", "wing", "repair")
+PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft")  # a draft, like a repair's plan, names no project (ADR-0163)
 
 
 class AgentPlanRow(Base):
@@ -227,7 +227,8 @@ class AgentPlanRow(Base):
     what it plans on (`kind`), its state, its steps as they run (each with its own state and note), the setup it was worked out on
     (`base`, the digest of the content or of the repair's description), the question asked back or why there is no plan, the words not
     read, who wrote it, and the job and version its approval made. A coupon's, a plate's or a wing's goes with its project and is the
-    project owner's (`owns_project`); a repair's names no project, since the page holds the repair, and is its asker's (`owns_plan`)."""
+    project owner's (`owns_project`); a repair's names no project, since the page holds the repair, and is its asker's (`owns_plan`), and so
+    does a first draft (ADR-0163, migration 0019), whose part is made on the CAD page only once the engineer applies it."""
 
     __tablename__ = "agent_plans"
 
@@ -253,7 +254,7 @@ class AgentPlanRow(Base):
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(PLAN_STATES)})", name="agent_plans_state_known"),
                       CheckConstraint(f"kind IN ({_sql_list(PLAN_KINDS)})", name="agent_plans_kind_known"),
-                      CheckConstraint("(kind = 'repair') = (project_id IS NULL)", name="agent_plans_project_by_kind"))
+                      CheckConstraint("(kind IN ('repair', 'draft')) = (project_id IS NULL)", name="agent_plans_project_by_kind"))
 
 
 UPLOAD_VERDICTS = ("agrees", "differs", "incomplete", "refused")

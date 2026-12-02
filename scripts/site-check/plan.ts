@@ -30,6 +30,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   "cad-sized": "a coupon is given its plies in FEA first, and the check sets up the CAD page from a coupon just started",
   "cad-plate": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "cad-tabs": "a coupon with bonded tabs is a founder's test only, and the check signs in as a customer",
+  workspace: "the start box answers by opening a page, not in a chat the check reads; the real-model run asks its drafts of the API (ADR-0163)",
   "repair-plies": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
 };
 

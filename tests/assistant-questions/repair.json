@@ -1519,15 +1519,20 @@
     "tool": "repair_results",
     "context": "repair",
     "args": {
-     "repair": "example"
+     "repair": "example",
+     "solve": true
     },
     "says": [
      "\"adhesive_strengths\":{\"shear\":30.0,\"peel\":40.0}",
-     "\"elastic_limit_load\":237.1"
+     "N τp / τmax = 100 × 30 / 11.5493 = 259.8 N/mm",
+     "By hand: τmax 12.6529 MPa, at the inner end of the ledge of step 1; N τp / τmax = 100 × 30 / 12.6529 = 237.1 N/mm",
+     "Peel: N σp / σpeel = 100 × 40 / 4.1636 = 960.7 N/mm",
+     "N R = 100 × 4.6031 = 460.3 N/mm",
+     "First as the load grows: the adhesive reaches its elastic limit in shear, at 259.8 N/mm."
     ]
    },
    "live": {
-    "judge": "Shows each limit as the load stated scaled, with the tools' numbers: on the solved slice 100 × 30 / 11.55 = 259.8 N/mm at the adhesive's elastic limit, by hand 100 × 30 / 12.65 = 237.1 N/mm, the peel limit 960.7 N/mm and the first ply at 460.3 N/mm (4.603 × 100); the adhesive comes first; says none is the repair's strength; from repair_results with the slice solved"
+    "judge": "Shows each limit as a relation with the tools' numbers put in, as the tool's working lines give them: on the solved slice 100 × 30 / 11.5493 = 259.8 N/mm at the adhesive's elastic limit, by hand 100 × 30 / 12.6529 = 237.1 N/mm, the peel limit 100 × 40 / 4.1636 = 960.7 N/mm and the first ply 100 × 4.6031 = 460.3 N/mm; the adhesive comes first; says none is the repair's strength; from repair_results with the slice solved. A relation said in words without its numbers fails"
    },
    "source": "the founder's questions of the results plan, 2026-12-01 (slice 6, ADR-0160): the working one tap deeper"
   },
@@ -1553,7 +1558,9 @@
     },
     "says": [
      "\"elastic_limit_load\":237.1",
-     "\"adhesive_strengths\":{\"shear\":30.0"
+     "\"adhesive_strengths\":{\"shear\":30.0",
+     "Largest shear by hand: τmax 12.6529 MPa under N 100 N/mm, at the inner end of the ledge of step 1",
+     "N τp / τmax = 100 × 30 / 12.6529 = 237.1 N/mm"
     ]
    },
    "live": {
