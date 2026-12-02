@@ -36,7 +36,7 @@ const GROW = /\b(longer|wider|bigger|larger|increase[sd]?|grow|extend|lengthen|w
 const SHRINK = /\b(shorter|narrower|smaller|decrease[sd]?|reduce[sd]?|shrink|trim|cut|shorten|narrow|less)\b/;
 
 /** A unit as the API takes it: the short name of the length unit written, or undefined when none was written (the model's own). */
-function unitOf(word: string | undefined): string | undefined {
+export function unitOf(word: string | undefined): string | undefined {
   if (!word) return undefined;
   const w = word.toLowerCase();
   if (w === "\"" || w.startsWith("inch") || w === "in") return "in";
@@ -368,9 +368,9 @@ export function cadAnswer(ask: CadAsk, shape: ShapeMap | null): CadSaid {
     case "cad-ignore": return said("action", "Put away", ["Nothing changed."], { action: "ignore" });
     case "cad-template": return said("action", ask.template === "plate" ? "Started a flat plate" : "Started a coupon",
       [`Give it a length and a width under Sizes, or tell me, e.g. ${cadExamples(null)[1]}.`], { template: ask.template });
-    case "cad-section": return said("redirect", ask.target === "laminate" ? "Opens Laminate" : ask.target === "wing" ? "Opens Wing analysis" : "Opens FEA",
+    case "cad-section": return said("redirect", ask.target === "laminate" ? "Opens Laminate" : ask.target === "wing" ? "Opens the wing in CAD" : "Opens FEA",
       ask.target === "fea" ? ["Supports, loads, plies, the mesh and the run are set in FEA, on this same part."]
-        : ask.target === "wing" ? ["The wing comes to CAD next. For now it's set up on its own page under FEA."] : [], { target: ask.target });
+        : ask.target === "wing" ? ["A wing is a project of its own: its span, chord, airfoil, spars and ribs are shaped there."] : [], { target: ask.target });
     case "cad-sizes": {
       if (!shape) return said("ask", "The part isn't read yet", ["Try again in a moment."]);
       const keys = ask.keys.length ? ask.keys : shape.sizes.filter((s) => !s.feature || shape.features.find((f) => f.id === s.feature)?.on).map((s) => s.key);

@@ -13,13 +13,13 @@ const who = (v: WingVersion) => (v.by === "assistant" ? "the assistant" : "you")
 
 /** The wing's History (ADR-0122, as the model tree's of ADR-0113): every version newest first, who made it and why, what it changed and
  * the check made from it; any version can be gone back to, which is kept as a new version. */
-export function WingHistoryPanel() {
+export function WingHistoryPanel({ step = 11 }: { step?: number }) {
   const { versions } = useWing();
   const list = versions.list;
   const current = list[list.length - 1] ?? null;
   const before = list.length > 1 ? list[list.length - 2] : null;
   return (
-    <StepPanel id="wing-history" step={11} title="History" open={false} note={current ? `version ${current.n}` : undefined}>
+    <StepPanel id="wing-history" step={step} title="History" open={false} note={current ? `version ${current.n}` : undefined}>
       {current ? (
         <div data-testid="wing-history">
           <div className="studio-buttons">

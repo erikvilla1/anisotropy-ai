@@ -114,28 +114,29 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
 
 test("a change is worked once the typing settles, a value that is not a number is not sent, and a refusal keeps the last answer", async ({ page }) => {
   const sent = await playWings(page, (body) => {
-    const geometry = body.wing?.geometry as Record<string, unknown> | undefined;
-    return geometry?.chord === 0.1 ? { status: 422, body: { detail: "The airfoil has no height at 0.25 of the chord" } } : { status: 200, body: ANSWER };
+    const envelope = body.wing?.envelope as Record<string, unknown> | undefined;
+    return envelope?.gross_weight === 0.1 ? { status: 422, body: { detail: "The gross weight is too small for any case to fly" } } : { status: 200, body: ANSWER };
   });
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("wing-answer")).toBeVisible();
   const before = sent.length;
-  const span = page.getByLabel("Half span");
-  await span.fill("2.");
-  await span.fill("2.5");
+  // the shape is CAD's (ADR-0156); every other value of the wing is typed here
+  const weight = page.getByLabel("Gross weight");
+  await weight.fill("28");
+  await weight.fill("2800");
   await expect.poll(() => sent.length).toBe(before + 1); // one request for the settled value, not one a keystroke
-  expect((sent.at(-1)?.wing?.geometry as Record<string, unknown>).half_span).toBe(2.5);
-  await span.fill("two");
+  expect((sent.at(-1)?.wing?.envelope as Record<string, unknown>).gross_weight).toBe(2800);
+  await weight.fill("two");
   await expect(page.getByText("Not a number.")).toBeVisible();
   await page.waitForTimeout(600);
   expect(sent.length).toBe(before + 1);
-  await page.getByLabel("Chord", { exact: true }).fill("0.1");
-  await expect(page.getByTestId("wing-problem")).toContainText("The airfoil has no height at 0.25 of the chord");
+  await weight.fill("0.1");
+  await expect(page.getByTestId("wing-problem")).toContainText("The gross weight is too small for any case to fly");
   await expect(page.getByTestId("wing-answer")).toContainText("The results below are for the last wing that could be worked.");
   await expect(page.getByTestId("wing-stage")).toHaveAttribute("data-state", "stale");
   // the wing is kept in this browser: a reload shows the last values typed
   await page.reload();
-  await expect(page.getByLabel("Half span")).toHaveValue("2.5");
+  await expect(page.getByLabel("Gross weight")).toHaveValue("0.1");
 });
 
 test("the wing saves as a wing file and a wing file opens through the engine", async ({ page }) => {
@@ -218,10 +219,10 @@ test("the finite element check runs in the background, shows its stage, then set
   await expect(page.getByTestId("wing-fe-flutter")).toContainText("× the flutter speed asked for");
   await expect(page.getByTestId("wing-fe-buckling").locator("tbody tr")).toHaveCount(CHECK.buckling.length);
   // a change makes the check one of an earlier wing; it stays, marked so, and is kept through a reload
-  await page.getByLabel("Half span").fill("2.5");
+  await page.getByLabel("Gross weight").fill("2800");
   await expect(page.getByTestId("wing-fe")).toHaveAttribute("data-state", "stale");
   await expect(page.getByTestId("wing-fe-status")).toContainText("The wing has changed since");
-  await page.getByLabel("Half span").fill("2");
+  await page.getByLabel("Gross weight").fill("2700");
   await expect(page.getByTestId("wing-fe")).toHaveAttribute("data-state", "current");
   await page.reload();
   await expect(page.getByTestId("wing-fe-short")).toBeVisible(); // the check's headline in the card; its tables under Details (ADR-0134)
@@ -251,16 +252,16 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await expect(history.locator(".ws-panel-note")).toHaveText("version 1"); // the wing as it started
   await page.getByTestId("project-name").fill("First wing");
   await expect(history.locator(".ws-panel-note")).toHaveText("version 2");
-  await page.getByLabel("Chord", { exact: true }).fill("0.5");
+  await page.getByLabel("Gross weight").fill("2800"); // the shape is CAD's (ADR-0156): a value FEA holds
   await expect(history.locator(".ws-panel-note")).toHaveText("version 3");
   await history.locator("summary").click();
   await expect(page.getByTestId("wing-version-1")).toContainText("The wing as it started");
   await expect(page.getByTestId("wing-version-2")).toContainText("Name: Example straight wing → First wing");
-  await expect(page.getByTestId("wing-version-3")).toContainText("Chord: 0.45 → 0.5");
+  await expect(page.getByTestId("wing-version-3")).toContainText("Gross weight: 2700 → 2800");
   await page.getByTestId("wing-restore-2").click(); // going back is a version of its own
-  await expect(page.getByLabel("Chord", { exact: true })).toHaveValue("0.45");
+  await expect(page.getByLabel("Gross weight")).toHaveValue("2700");
   await expect(page.getByTestId("wing-version-4")).toContainText("Back to version 2");
-  await expect(page.getByTestId("wing-version-4")).toContainText("Chord: 0.5 → 0.45");
+  await expect(page.getByTestId("wing-version-4")).toContainText("Gross weight: 2800 → 2700");
   await expect(page.getByTestId("project-name")).toHaveValue("First wing");
   // the check names the wing project it is made for
   await page.getByTestId("panel-wing-fe").locator("summary").click();
@@ -281,13 +282,13 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.getByTestId("fea-start-chat").getByRole("textbox").press("Enter");
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/); // a second wing starts from the example, since the first holds work
   await expect(page.getByTestId("project-name")).toHaveValue("Example straight wing");
-  await page.getByLabel("Half span").fill("3");
+  await page.getByLabel("Gross weight").fill("3000");
   await expect(page.getByTestId("panel-wing-history").locator(".ws-panel-note")).toHaveText("version 2");
   await page.goto("/workspace");
   await expect(page.getByTestId("workspace-projects").locator("tr[data-kind=wing]")).toHaveCount(2);
   await page.getByTestId("workspace-projects").locator("tr[data-kind=wing]", { hasText: "First wing" }).getByRole("button", { name: "Open" }).click();
   await expect(page.getByTestId("project-name")).toHaveValue("First wing");
-  await expect(page.getByLabel("Half span")).toHaveValue("2");
+  await expect(page.getByLabel("Gross weight")).toHaveValue("2700");
   await expect(page.getByTestId("wing-fe-short")).toBeVisible(); // its check comes back with it
   await expect(page.getByTestId("panel-wing-history").locator(".ws-panel-note")).toHaveText("version 4");
 });

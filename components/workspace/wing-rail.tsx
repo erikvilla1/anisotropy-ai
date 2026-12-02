@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import {
-  AERO_FIELDS, AILERON_FIELDS, DESIGN_RULE_FIELDS, ENVELOPE_FIELDS, EXAMPLE_WING, GEOMETRY_FIELDS, GUST_FACTOR_FIELDS, GUST_SPEED_FIELDS, OWN_MATERIAL_FIELDS, OWN_MATERIAL_KEYS,
+  AERO_FIELDS, AILERON_FIELDS, DESIGN_RULE_FIELDS, ENVELOPE_FIELDS, EXAMPLE_WING, GUST_FACTOR_FIELDS, GUST_SPEED_FIELDS, OWN_MATERIAL_FIELDS, OWN_MATERIAL_KEYS,
   feProgress, hasRibs, newSparCaps, newZone, readNumber, readNumbers, ruleTitle, shown, SPAR_CAP_FIELDS, spanWords, SPEED_FIELDS, unitLabel, unitsOf, unitText, valueAt,
   WING_CORES, WING_MATERIALS, wingFileName, wingToml, withZones, zonesOf, type WingDescription, type WingField, type WingPart, type WingRule, type WingShape,
   type WingValue, type WingZone, type ZonedPart, STRENGTH_LABELS, strengthWords, type WingMaterialShown,
 } from "@/lib/wing";
 import { shapeWing, StudioError } from "@/lib/studio-api";
+import { WING_CAD_HREF } from "@/lib/workspaces";
 import { useWing } from "./wing-context";
 import { WingHistoryPanel } from "./wing-history";
 import { StepPanel } from "./panels/step-panel";
@@ -132,39 +135,6 @@ function WingFilePanel() {
       </div>
       {note ? <p className="studio-status" role="status" data-testid="wing-file-note">{note}</p> : null}
     </StepPanel>
-  );
-}
-
-function AirfoilField() {
-  const { wing, setValue } = useWing();
-  const airfoil = valueAt(wing, "geometry.airfoil");
-  const points = typeof airfoil === "object" && !Array.isArray(airfoil) ? airfoil : null;
-  const [text, setText] = useState(typeof airfoil === "string" ? airfoil : "");
-  const { revision } = useWing();
-  const shownRevision = useRef(revision);
-  useEffect(() => { // a replaced description shows its own airfoil
-    if (shownRevision.current === revision) return;
-    shownRevision.current = revision;
-    setText(typeof airfoil === "string" ? airfoil : "");
-  }, [revision, airfoil]);
-  if (points) {
-    const upper = Array.isArray(points.upper) ? points.upper.length : 0;
-    const lower = Array.isArray(points.lower) ? points.lower.length : 0;
-    return (
-      <div className="studio-field wing-field">
-        <span className="wing-label">Airfoil</span>
-        <span data-testid="wing-airfoil">{String(points.name)}: {upper} points on the upper surface, {lower} on the lower, from the wing file.</span>
-        <button type="button" className="studio-text-button" onClick={() => { setValue("geometry.airfoil", "naca-2412"); setText("naca-2412"); }}>Use a NACA four-digit airfoil instead</button>
-      </div>
-    );
-  }
-  return (
-    <div className="studio-field wing-field">
-      <label htmlFor="wing-airfoil">Airfoil</label>
-      <input id="wing-airfoil" type="text" autoComplete="off" value={text} data-testid="wing-airfoil"
-        onChange={(e) => { setText(e.target.value); setValue("geometry.airfoil", e.target.value.trim()); }} />
-      <span className="studio-hint">A NACA four-digit airfoil, such as naca-2412. Other airfoils come in a wing file as points.</span>
-    </div>
   );
 }
 
@@ -546,6 +516,37 @@ function ShapePanel() {
   );
 }
 
+/** The wing's Geometry on its FEA page once its shape is CAD's (ADR-0156): the sizes as the wing file holds them, read here, and Edit in
+ * CAD, which opens CAD on this same wing. Nothing here changes a size: a shape is changed in CAD, shown over the wing and applied there. */
+function WingFromCad() {
+  const { wing } = useWing();
+  const unit = unitLabel(wing, "length");
+  const airfoil = valueAt(wing, "geometry.airfoil");
+  const ribs = valueAt(wing, "geometry.ribs");
+  const spacing = valueAt(wing, "geometry.rib_spacing");
+  const rows: [string, string, string][] = [
+    ["half_span", "Half span", `${textOf(valueAt(wing, "geometry.half_span"))} ${unit}`],
+    ["chord", "Chord", `${textOf(valueAt(wing, "geometry.chord"))} ${unit}`],
+    ["airfoil", "Airfoil", typeof airfoil === "string" ? airfoil.toUpperCase().replace("-", " ")
+      : airfoil && typeof airfoil === "object" && !Array.isArray(airfoil) ? `${String(airfoil.name ?? "points")}, points from the wing file` : "–"],
+    ["front_spar", "Front spar", `${textOf(valueAt(wing, "geometry.front_spar"))} of the chord`],
+    ["rear_spar", "Rear spar", `${textOf(valueAt(wing, "geometry.rear_spar"))} of the chord`],
+    ["ribs", "Ribs", spacing !== undefined ? `every ${textOf(spacing)} ${unit}` : Array.isArray(ribs) ? `${ribs.length}, placed one by one` : "none"],
+  ];
+  return (
+    <div className="ws-from-cad" data-testid="wing-geometry-from-cad">
+      <div className="ws-from-cad-head">
+        <p className="ws-tree-caption">From CAD</p>
+        <Link href={WING_CAD_HREF} className="studio-text-button" data-testid="edit-in-cad">Edit in CAD <ArrowUpRight size={13} aria-hidden="true" /></Link>
+      </div>
+      <dl className="ws-tree-values" aria-label="The wing's shape from CAD">
+        {rows.map(([key, label, text]) => <div key={key} data-key={key}><dt>{label}</dt><dd>{text}</dd></div>)}
+      </dl>
+      <p className="studio-hint">The span, chord, airfoil, spars and ribs are changed in CAD. FEA fills the skins, spar webs and ribs with plies below.</p>
+    </div>
+  );
+}
+
 export function WingRail() {
   const { wing, answer, stale, working, problem } = useWing();
   const rules = useRulesState();
@@ -556,8 +557,7 @@ export function WingRail() {
     <div className="studio-form ws-rail-panels" data-testid="wing-rail">
       <WingFilePanel />
       <StepPanel id="wing-geometry" step={2} title="Geometry" note={`${textOf(valueAt(wing, "geometry.half_span"))} × ${textOf(valueAt(wing, "geometry.chord"))} ${unitLabel(wing, "length")}`}>
-        <AirfoilField />
-        <Fields fields={GEOMETRY_FIELDS} />
+        <WingFromCad />
       </StepPanel>
       <MaterialPanel />
       <StepPanel id="wing-layup" step={4} title="Layup" state={rules.state} word="rules met" note={rules.note}>
