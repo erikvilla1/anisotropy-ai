@@ -13,7 +13,9 @@ import {
   type BondReport, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
+import { repairWorking, type ShownWorking } from "./model-working";
 import type { RepairPart } from "./repair-model";
+import { asksWorking } from "./result-working";
 
 /** Every way the repair's chat answers a message; `repair-plan` is a change or a sweep and another step in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -34,7 +36,7 @@ export type RepairChange =
 export type RepairSweep = { quantity: SweepQuantity; start?: number; end?: number; unit?: string; load?: number; load_unit?: string };
 /** What a question of the result asks for. */
 export type RepairTopic = "shear" | "limit" | "elastic" | "peel" | "ply" | "first" | "forces" | "size" | "steps" | "layup" | "stated" | "verdict" | "bond" | "carries"
-  | "analysis";
+  | "analysis" | "working";
 
 export type RepairAsk =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
@@ -371,6 +373,10 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   const follows = following(text, before);
   if (follows) return follows;
   if (/^(?:undo|revert|go back|put it back|change it back)(?: that| it| the last change| the change| please)*$/.test(text)) return { route: "repair-command", command: "undo" };
+  // "show me the working", "how was the elastic limit calculated?" (results plan, slice 6; ADR-0160); "what are the steps?" is the patch's
+  if (asksWorking(text) && (!/\bsteps?\b/.test(text) || /\bstep[- ]by[- ]step\b|\b(?:formula|working|proof|derivation|calculat|equation|math)/.test(text))) {
+    return { route: "repair-result", topic: "working" };
+  }
   // "give me the patch analysis" (the founder's words, 2026-12-01): the analysis as it stands, not a change, though it opens with "give"
   if (ANALYSIS.test(text) && !/\b(?:progressive|damage|hashin|failure|sweep|run|start|follow|carry|solve|report|pdf|step file|cad)\b/.test(text)) return { route: "repair-result", topic: "analysis" };
   // "what is the maximum load it carries" asks for a load of this repair; "maximum" alone would read as a sweep's pick
@@ -465,6 +471,8 @@ export type RepairSuggest = { label: string; message: string };
 export type RepairSaid = {
   kind: string; heading: string; lines: string[]; data: Record<string, unknown>; panel?: string; offer?: RepairOffer;
   steps?: string[]; mark?: RepairMark; suggest?: RepairSuggest;
+  /** the working behind its limits, from the report (results plan, slice 6; ADR-0160) */
+  working?: ShownWorking;
 };
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}, panel?: string, offer?: RepairOffer): RepairSaid =>
@@ -623,6 +631,14 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
     : said("none", heading, [staleLine(held)], {}, "repair-solve", "solve"));
   switch (ask.topic) {
     case "analysis": return analysisAnswer(held, report);
+    case "working": {
+      if (!answer || lap.load === undefined) return noLoad();
+      const working = workingOf(held);
+      if (!working) return said("none", "No working to show yet", ["The working is of the load at the adhesive's elastic limit: state the adhesive's shear strength under Adhesive."], { topic: "working" }, "repair-adhesive");
+      return { ...said("working", `${working.title}: the working`, [working.where, ...working.words], { topic: "working", source: slice ? "slice" : "hand" }),
+        working, steps: [`Read the hand calculation${slice ? " and the solved slice" : ""}`, "Wrote out each limit from the report", "Marked the largest shear on the cut along the load"],
+        mark: { peak: "shear" } };
+    }
     case "bond": return bondAnswer(ask, held);
     case "carries": {
       const carried = carriesAnswer(ask, held);
@@ -791,6 +807,22 @@ function analysisAnswer(held: RepairHeld, report: RepairReport): RepairSaid {
   };
 }
 
+/** The working of the repair as the page holds it (ADR-0160): its limits from the report, the solved slice when it is the repair's as it stands. */
+export function workingOf(held: RepairHeld): ShownWorking | null {
+  if (!held.report) return null;
+  const strength = (path: string) => { const v = valueAt(held.repair, path); return typeof v === "number" ? v : null; };
+  return repairWorking({ report: held.report, slice: held.slice, shearStrength: strength("adhesive.shear_strength"), peelStrength: strength("adhesive.peel_strength"),
+    runs: { bond: !!held.bond, plies: !!held.plies } });
+}
+
+/** The answers whose number the working shows: the analysis, the elastic limit, the largest shear and peel, the first ply and what comes first. */
+const WORKED: ReadonlySet<RepairTopic> = new Set(["analysis", "limit", "elastic", "verdict", "shear", "peel", "ply", "first"]);
+function withWorking(ask: RepairAsk, answer: RepairSaid, held: RepairHeld): RepairSaid {
+  if (ask.route !== "repair-result" || !WORKED.has(ask.topic) || answer.kind === "none" || answer.working) return answer;
+  const working = workingOf(held);
+  return working ? { ...answer, working } : answer;
+}
+
 const sentenceOf = (text: string): string => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 
 /** A part picked on the 3D repair that the chat is about until it is cleared (results plan, slice 5; ADR-0159): its key, its words as the
@@ -868,7 +900,7 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
       return said("plan", "A plan to approve", ["Nothing changes until you approve it."]);
     default:
       if (!held.report) return said("none", "The repair is being worked", ["Ask again once its answer is shown."]);
-      return resultAnswer(ask, held, held.report);
+      return withWorking(ask, resultAnswer(ask, held, held.report), held);
   }
 }
 

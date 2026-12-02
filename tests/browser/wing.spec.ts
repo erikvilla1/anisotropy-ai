@@ -233,6 +233,40 @@ test("an answer that names a part marks it on the 3D wing, and a part clicked be
   expect(bannedIn(await chat.innerText())).toEqual([]);
 });
 
+test("an answer's working is one tap under it, typeset from the report, and \"how was that calculated?\" shows it (ADR-0160)", async ({ page }) => {
+  await playWings(page);
+  await page.goto("/workspace/wing");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const chat = page.getByTestId("wing-chat");
+  const box = chat.getByLabel("Message the wing assistant");
+  const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
+
+  // the founder's spar answer: its working folded under it, then shown on a tap, every value the report's
+  const stress = await ask("What is the highest stress in the spar?");
+  const working = stress.getByTestId("chat-working");
+  await expect(working.getByTestId("chat-working-toggle")).toHaveText("Show the working");
+  await expect(working.getByTestId("chat-working-step")).toHaveCount(0);
+  await working.getByTestId("chat-working-toggle").click();
+  await expect(working.getByTestId("chat-working-toggle")).toHaveText("Hide the working");
+  await expect(working.getByTestId("chat-working-step")).toHaveCount(3);
+  await expect(working.getByTestId("chat-working-where")).toHaveText("Front spar at the root, its 45° ply, case 6 (Positive high angle of attack), by the hand calculation.");
+  await expect(working.getByTestId("chat-working-value")).toHaveText(["−78.4318 MPa", "15.5774 MPa", "−41.8244 MPa", "79.0829 MPa", "1.5", "1.25"]);
+  await expect(working.getByTestId("chat-working-equation").first()).toContainText("1.891");
+  await expect(working.getByTestId("chat-working-source")).toHaveText(["From: Laminate theory, 13. Wing.", "From: Laminate theory, 5. Failure.", "From: Laminate theory, 13. Wing."]);
+
+  // asked for in words after it: the same answer's working, open
+  const again = await ask("how was that calculated?");
+  await expect(again.getByTestId("wing-chat-heading")).toHaveText("Spar web strength +0.261, case 6: the working");
+  await expect(again.getByTestId("chat-working")).toHaveAttribute("data-open", "true");
+  await expect(again.getByTestId("chat-working-toggle")).toHaveCount(0);
+  await expect(again.getByTestId("chat-working-step")).toHaveCount(3);
+  // a check named: its own working
+  const web = await ask("give me the formula for the web buckling margin");
+  await expect(web.getByTestId("wing-chat-heading")).toHaveText("Web buckling +1.622, case 6: the working");
+  await expect(web.getByTestId("chat-working-step")).toHaveCount(2);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+});
+
 test("a change is worked once the typing settles, a value that is not a number is not sent, and a refusal keeps the last answer", async ({ page }) => {
   const sent = await playWings(page, (body) => {
     const geometry = body.wing?.geometry as Record<string, unknown> | undefined;

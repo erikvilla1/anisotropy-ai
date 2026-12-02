@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, CircleAlert, MessagesSquare } from "lucide-react";
 import { approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, wingReferences, type AssistantInfo, type Plan,
   type ReferenceSection } from "@/lib/studio-api";
-import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, type WingAsk, type WingChangePreview, type WingMark,
-  type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
+import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, workingAgain, type WingAsk, type WingChangePreview,
+  type WingMark, type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
 import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, wingRuns, type KindFlow } from "@/lib/plan-kinds";
 import { isUuid, uploadOf } from "@/lib/project-store";
@@ -13,6 +13,7 @@ import { wingKey } from "@/lib/wing-versions";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import type { WingDescription, WingFeCheck } from "@/lib/wing";
 import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
+import { AnswerWorking } from "./answer-working";
 import { useModelMarks } from "./model-mark";
 import { useWing } from "./wing-context";
 import { WingPlanCard } from "./wing-plan";
@@ -122,7 +123,9 @@ export function WingChat() {
 
   /** A message read by the page's own patterns, as before the planner. */
   function answerUsual(message: string, ask: WingAsk = withSubject(readWingAsk(message), subject)) {
-    const said = wingAnswer(ask, answer?.report ?? null, wing);
+    // "show me the working" after an answer that has one is that answer's working (ADR-0160)
+    const last = [...live.current.entries].reverse().find((e): e is Extract<Entry, { role: "assistant" }> => e.role === "assistant" && !!e.said.working);
+    const said = workingAgain(ask, last?.said ?? null) ?? wingAnswer(ask, answer?.report ?? null, wing);
     if (said.mark) marks.show(said.mark); // the part it names, picked on the model with its numbers
     next.current += 2;
     const id = next.current;
@@ -279,7 +282,8 @@ function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
       <AnswerSteps steps={said.steps} />
       <h4 data-testid="wing-chat-heading"><Figured heading={heading} large={!reference && !!said.mark} /></h4>
       {reference && first ? <p>{prose(first.text)[0]}</p> : null}
-      {said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{line}</p>)}
+      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{line}</p>)}
+      <AnswerWorking working={said.working} open={said.kind === "working"} />
       {reference && !first && !entry.waiting ? <p className="chat-note">Ask about a design rule, a test method or an allowable, for example “what ply drop ratio should I use?”.</p> : null}
       {first ? (
         <details className="chat-details" open={false}>

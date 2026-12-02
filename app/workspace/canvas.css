@@ -438,3 +438,16 @@
   .cv-chat .chat-studio-composer { margin: 4px 10px 10px; }
   .cv-view-menu-body { width: min(340px, calc(100vw - 32px)); }
 }
+
+/* The working behind an answer (results plan, slice 6; ADR-0160): one quiet tap under the answer, the steps under it in a dark card as the
+   approved mockup draws "the working", the words muted and the formulas in the text colour. */
+.cv-chat .chat-working-block { margin: 6px 0 2px; min-width: 0; }
+.cv-chat .chat-working-toggle { display: inline-flex; align-items: center; gap: 5px; }
+.cv-chat .chat-working-block .chat-working-steps { margin: 6px 0 4px; padding: 12px 14px; border-radius: 12px; background: #0e0e10; border: 1px solid #232327; gap: 14px; }
+.cv-chat .chat-working-block .chat-working-steps > li { border-left: 0; padding-left: 0; }
+.cv-chat .chat-working-block .chat-working-steps h5 { font-size: 13px; }
+.cv-chat .chat-working-block .chat-working-steps p,
+.cv-chat .chat-working-block > .chat-note { font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.cv-chat .chat-working-block .chat-working-given { width: 100%; margin: 6px 0; font-size: 12.5px; }
+.cv-chat .chat-working-block .chat-working-equation { margin: 8px 0; }
+.cv-chat .chat-working-block .chat-working-formula { margin: 8px 0; color: var(--text); }

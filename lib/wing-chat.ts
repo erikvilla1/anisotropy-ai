@@ -6,11 +6,13 @@
  * API's search finds. Nothing here computes a result. Pure: no React, no browser, so `tests/wing-chat.test.ts` runs it.
  */
 import {
-  answerWords, CHECK_NAMES, CHECK_WORDS, marginText, ruleTitle, shown, STRENGTH_LABELS, strengthWords, unitText, whereWords,
+  answerWords, CHECK_NAMES, CHECK_WORDS, marginText, ruleTitle, shown, STRENGTH_LABELS, strengthWords, unitText, valueAt, whereWords,
   type WingCase, type WingCheck, type WingCheckName, type WingDescription, type WingMemberName, type WingPart, type WingReport, type WingRule,
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
+import { wingWorking, type ShownWorking, type WingFactors } from "./model-working";
+import { asksWorking } from "./result-working";
 
 /** Every way the wing's chat answers a message; `wing-plan` is a change of plies and a run or an answer in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
@@ -26,13 +28,14 @@ export type PlyChange = {
 };
 /** What a question of the results asks for. */
 export type ResultTopic = "verdict" | "which" | WingCheckName | "skin" | "web" | "mass" | "tip_deflection" | "tip_twist" | "frequency"
-  | "divergence" | "reversal" | "layup" | "stress";
+  | "divergence" | "reversal" | "layup" | "stress" | "working";
 
 export type WingAsk =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
   | { route: "wing-change"; change: PlyChange | null; whole: boolean; problem: string | null; asks: boolean }
   // `decides`: the message asks whether the wing is safe, airworthy or may be signed off, which the engineer decides (ADR-0139)
-  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean }
+  // `check`: for the working (ADR-0160), the one check a message names ("the formula for the web buckling margin")
+  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName }
   | { route: "wing-rules"; rules: WingRuleName[]; part: WingPart | null; limit: boolean }
   | { route: "wing-strengths"; part: WingPart | null }
   /** A question of why, how or which test: the reference pages answer it, beside the wing's own facts on what it names. */
@@ -169,6 +172,12 @@ export function readWingAsk(message: string): WingAsk {
   const text = plain(message);
   const change = changeOf(text);
   if (change) return change;
+  // "show me the working", "how was that calculated?" (results plan, slice 6; ADR-0160): the steps behind an answer, of the part named
+  if (asksWorking(text)) {
+    const named = topicOf(text);
+    return { route: "wing-result", topic: "working", yesNo: false, part: rulePart(text),
+      ...(named && (CHECK_NAMES as readonly string[]).includes(named) ? { check: named as WingCheckName } : {}) };
+  }
   if (/\b(?:step|cad)\b/.test(text) && /\b(?:export|download|save|get|give|make|send)\b/.test(text)) return { route: "wing-command", command: "step" };
   if (/\b(?:finite element|fe|fea) (?:check|model|run)\b|\bcheck (?:it )?with (?:the )?(?:finite element|fe)\b/.test(text) && /\b(?:run|start|check)\b/.test(text)) {
     return { route: "wing-command", command: "check" };
@@ -258,10 +267,11 @@ export type WingMark = {
 export type WingSuggest = { label: string; message?: string; panel?: string };
 
 /** What the chat says: its kind, the answer as the heading, the lines under it (the basis first), and what it read; for an answer about
- * a part of the wing, the steps the page took to find it, where it is on the model and one next step (ADR-0159). */
+ * a part of the wing, the steps the page took to find it, where it is on the model and one next step (ADR-0159), and the working behind
+ * its number, from the report (ADR-0160). */
 export type WingSaid = {
   kind: string; heading: string; lines: string[]; data: Record<string, unknown>; panel?: string;
-  steps?: string[]; mark?: WingMark; suggest?: WingSuggest;
+  steps?: string[]; mark?: WingMark; suggest?: WingSuggest; working?: ShownWorking;
 };
 
 const said = (kind: string, heading: string, lines: string[] = [], data: Record<string, unknown> = {}, panel?: string): WingSaid =>
@@ -336,17 +346,40 @@ function basisLine(report: WingReport): string {
 /** Said under the margins when the wing is asked whether it is safe or may fly: the checks run are not a decision to build or fly it. */
 const DECIDED_BY_ENGINEER = "Whether it may be built or flown is the engineer's call: these are the checks run, on the strengths shown.";
 
-/** An answer about a check, with what the page did to find it, where it is on the model and one next step (ADR-0159). */
-function pointed(answer: WingSaid, report: WingReport, check: WingCheckName, found: { case: WingCase }, steps: string): WingSaid {
+/** What the wing's checks are worked by, from its description: the factors on the limit load and the criterion; null without the
+ * ultimate factor. */
+export function factorsOf(wing: WingDescription | null): WingFactors | null {
+  if (!wing) return null;
+  const ultimate = valueAt(wing, "envelope.ultimate_factor"), proof = valueAt(wing, "envelope.proof_factor"), criterion = valueAt(wing, "envelope.criterion");
+  return typeof ultimate === "number" ? { ultimate, proof: typeof proof === "number" ? proof : null, criterion: typeof criterion === "string" ? criterion : null } : null;
+}
+
+/** An answer about a check, with what the page did to find it, where it is on the model, one next step (ADR-0159) and the working of
+ * its number (ADR-0160). */
+function pointed(answer: WingSaid, report: WingReport, check: WingCheckName, found: { case: WingCase }, steps: string, wing: WingDescription | null): WingSaid {
   const c = found.case.checks[check];
   const mark = checkMark(report, found, c);
   const suggest = suggestFor(check, c.mode, c.member);
-  return { ...answer, steps: readSteps(report, steps, mark.member !== null), ...(mark.member !== null ? { mark } : {}), ...(suggest ? { suggest } : {}) };
+  const factors = factorsOf(wing), working = factors ? wingWorking(report, check, found.case, factors) : null;
+  return { ...answer, steps: readSteps(report, steps, mark.member !== null), ...(mark.member !== null ? { mark } : {}), ...(suggest ? { suggest } : {}),
+    ...(working ? { working } : {}) };
+}
+
+/** The answer to "show me the working" (ADR-0160): the working itself, its heading what it is of, its lines the same steps in words. */
+export function workingSaid(working: ShownWorking, from: Pick<WingSaid, "mark" | "data"> = { data: {} }): WingSaid {
+  return { ...said("working", `${working.title}: the working`, [working.where, ...working.words], { topic: "working", ...("check" in from.data ? { check: from.data.check } : {}) }),
+    working, ...(from.mark ? { mark: from.mark } : {}) };
+}
+
+/** "Show me the working" after an answer that has one, naming no part: that answer's working, not the wing's governing check's. */
+export function workingAgain(ask: WingAsk, last: WingSaid | null): WingSaid | null {
+  if (ask.route !== "wing-result" || ask.topic !== "working" || ask.part || !last?.working) return null;
+  return workingSaid(last.working, last);
 }
 
 function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: WingReport, wing: WingDescription | null): WingSaid {
   const u = report.units, d = report.design;
-  if (!report.cases.length && ["verdict", "which", ...CHECK_NAMES, "skin", "web", "tip_deflection", "tip_twist", "stress"].includes(ask.topic)) {
+  if (!report.cases.length && ["verdict", "which", ...CHECK_NAMES, "skin", "web", "tip_deflection", "tip_twist", "stress", "working"].includes(ask.topic)) {
     return said("none", "No case could run yet", ["Every case still needs a value: the list under the results says which."], {}, "wing-loads");
   }
   const g = report.governing;
@@ -361,7 +394,7 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
         : ask.decides ? words.verdict : `${report.passes ? "Yes" : "No"}: ${words.verdict.charAt(0).toLowerCase()}${words.verdict.slice(1)}`;
       const answer = said("result", heading, [words.detail, basisLine(report), ...(ask.decides ? [DECIDED_BY_ENGINEER] : [])],
         { topic: ask.topic, check: g.check, margin: g.margin_ultimate });
-      return governing ? pointed(answer, report, g.check, { case: governing }, "Found the part with the lowest margin") : answer;
+      return governing ? pointed(answer, report, g.check, { case: governing }, "Found the part with the lowest margin", wing) : answer;
     }
     case "skin": case "web": {
       const checks: WingCheckName[] = ask.topic === "skin" ? ["skin plies", "skin buckling"] : ["spar plies", "web buckling"];
@@ -371,16 +404,17 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
       const name = ask.topic === "skin" ? "Skin" : "Web";
       const heading = ask.yesNo ? `${low.low!.margin >= 0 ? "Yes" : "No"}: ${name.toLowerCase()} margin ${marginText(low.low!.margin)}` : `${name}: lowest margin ${marginText(low.low!.margin)}`;
       return pointed(said("result", heading, [...checks.map((c) => checkLine(report, c)), basisLine(report)], { topic: ask.topic, check: low.check, margin: low.low!.margin }),
-        report, low.check, low.low!, `Found the ${ask.topic === "skin" ? "skins'" : "spar webs'"} lowest margin`);
+        report, low.check, low.low!, `Found the ${ask.topic === "skin" ? "skins'" : "spar webs'"} lowest margin`, wing);
     }
     case "skin plies": case "spar plies": case "skin buckling": case "web buckling": {
       const low = lowestOf(report, ask.topic);
       if (!low) return said("none", `${CHECK_WORDS[ask.topic]}: nothing loads it yet`);
       const heading = ask.yesNo ? `${low.margin >= 0 ? "Yes" : "No"}: ${CHECK_WORDS[ask.topic].toLowerCase()} ${marginText(low.margin)}` : `${CHECK_WORDS[ask.topic]}: ${marginText(low.margin)}`;
       return pointed(said("result", heading, [checkLine(report, ask.topic), basisLine(report)], { topic: ask.topic, check: ask.topic, margin: low.margin }),
-        report, ask.topic, low, `Found the lowest ${CHECK_WORDS[ask.topic].toLowerCase()} margin`);
+        report, ask.topic, low, `Found the lowest ${CHECK_WORDS[ask.topic].toLowerCase()} margin`, wing);
     }
     case "stress": return stressAnswer(ask.part ?? null, report, wing);
+    case "working": return workingAnswer(ask.part ?? null, ask.check ?? null, report, wing);
     case "mass": {
       const parts = [`skins ${shown(d.mass_skins, 3)}`, ...(d.mass_caps ? [`spar caps ${shown(d.mass_caps, 3)}`] : []), `spar webs ${shown(d.mass_spars, 3)}`,
         ...(d.mass_core ? [`core ${shown(d.mass_core, 3)}`] : [])];
@@ -455,7 +489,22 @@ function stressAnswer(part: WingPart | null, report: WingReport, wing: WingDescr
   ];
   const whose = part === "spar" ? "the spar webs' ply" : part === "skin" || part === "cap" ? "the skin's ply" : "the ply";
   return pointed(said("result", heading, lines,
-    { topic: "stress", check, mode: c.mode, value: Math.abs(stress[mode.index]), margin: c.margin_ultimate }), report, check, low!, `Found ${whose} nearest its strength`);
+    { topic: "stress", check, mode: c.mode, value: Math.abs(stress[mode.index]), margin: c.margin_ultimate }), report, check, low!, `Found ${whose} nearest its strength`, wing);
+}
+
+/** "Show me the working" (results plan, slice 6; ADR-0160): the working of the check named, else of the lowest margin of the part named
+ * (the skin's checks, or the spar webs'), else of the whole wing's governing check, every value and result the report's. */
+function workingAnswer(part: WingPart | null, check: WingCheckName | null, report: WingReport, wing: WingDescription | null): WingSaid {
+  if (part === "rib") return said("none", "A rib's own stresses are not worked", ["The hand calculation takes the ribs as the ends of the bays the skins and webs buckle in; it does not work a rib's own load."]);
+  const checks: readonly WingCheckName[] = check ? [check] : part === "spar" ? ["spar plies", "web buckling"] : part === "skin" || part === "cap" ? ["skin plies", "skin buckling"] : CHECK_NAMES;
+  const found = checks.map((check) => ({ check, low: lowestOf(report, check) })).filter((x) => x.low);
+  if (!found.length) return said("none", "Nothing loads those parts yet");
+  const { check: worked, low } = found.reduce((a, b) => (b.low!.margin < a.low!.margin ? b : a));
+  const factors = factorsOf(wing), working = factors ? wingWorking(report, worked, low!.case, factors) : null;
+  if (!working) return said("none", "No working for this answer", ["It was worked before the engine kept a ply's stresses: work the wing again to see its working."], { topic: "working" });
+  const answer = pointed(workingSaid(working, { data: { check: worked } }), report, worked, low!,
+    check ? `Found the lowest ${CHECK_WORDS[worked].toLowerCase()} margin` : part ? `Found the ${part === "spar" ? "spar webs'" : "skin's"} lowest margin` : "Found the part with the lowest margin", wing);
+  return { ...answer, steps: [...(answer.steps ?? []), "Wrote out its working from the report"] };
 }
 
 /** What the wing's own report says of what a question of why names, so the reason is read beside the numbers it is about: the check's
@@ -608,7 +657,7 @@ export function subjectAnswer(subject: WingSubject): WingSaid {
 /** A question of the stresses that names no part takes the part picked on the model: "what is the highest stress?" with the front web picked
  * asks for the spar webs'. Every other reading stays as it was: a question that names a part, or asks of the whole wing, is about that. */
 export function withSubject(ask: WingAsk, subject: WingSubject | null): WingAsk {
-  if (!subject || ask.route !== "wing-result" || ask.topic !== "stress" || ask.part) return ask;
+  if (!subject || ask.route !== "wing-result" || (ask.topic !== "stress" && ask.topic !== "working") || ask.part) return ask;
   return { ...ask, part: subject.part };
 }
 

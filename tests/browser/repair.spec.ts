@@ -340,6 +340,33 @@ test("the patch analysis is answered, its largest shear marked on the 3D repair,
   await expect(peak.getByTestId("repair-chat-heading")).not.toHaveText(title);
 });
 
+test("the repair's limits are worked out one tap under the answer, the slice's with the hand calculation beside it (ADR-0160)", async ({ page }) => {
+  await playRepairs(page);
+  await page.goto("/workspace/repair");
+  await expect(page.getByTestId("repair-model")).toHaveAttribute("data-drawn", "true");
+  // by hand: the elastic limit as the load stated scaled, asked for in words
+  const hand = await ask(page, "how was the elastic limit calculated?");
+  await expect(hand.getByTestId("repair-chat-heading")).toHaveText("Elastic limit 238.5 N/mm by hand: the working");
+  await expect(hand.getByTestId("chat-working-step")).toHaveCount(2);
+  await expect(hand.getByTestId("chat-working-value")).toHaveText(["100 N/mm", "12.5766 MPa", "30 MPa"]);
+  await expect(hand.getByTestId("chat-working-equation")).toContainText("238.5");
+  // solved: the analysis carries its working one tap deeper, the slice's limits and the hand calculation's beside them
+  const analysis = await ask(page, "Give me the patch analysis");
+  await analysis.getByTestId("repair-chat-solve").click();
+  await expect(page.getByTestId("repair-model")).toHaveAttribute("data-source", "slice");
+  const solved = await ask(page, "give me the patch analysis");
+  await solved.getByTestId("chat-working-toggle").click();
+  await expect(solved.getByTestId("chat-working-step")).toHaveCount(4);
+  await expect(solved.getByTestId("chat-working-where")).toHaveText("Under 100 N/mm, by the solved slice with the hand calculation beside it.");
+  await expect(solved.getByTestId("chat-working-source")).toHaveText(["From: Finite element theory, 11.2 What is read back.", "From: Finite element theory, 11.2 What is read back.",
+    "From: Laminate theory, 16. Stepped lap bond.", "From: Finite element theory, 11.2 What is read back."]);
+  await expect(solved.getByTestId("chat-working-equation").nth(1)).toContainText("238.5");
+  const shown = await ask(page, "show me the working");
+  await expect(shown.getByTestId("repair-chat-heading")).toHaveText("First limit 260.8 N/mm: the working");
+  await expect(shown.getByTestId("chat-working")).toHaveAttribute("data-open", "true");
+  expect(bannedIn(await page.getByTestId("repair-chat").innerText())).toEqual([]);
+});
+
 test("a solve that cannot be made says so and keeps the page as it was, and a repair that lacks what the solve needs says what", async ({ page }) => {
   await playRepairs(page, (body) => {
     const adhesive = (body.repair?.adhesive ?? {}) as Record<string, unknown>;
