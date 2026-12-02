@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { answerWords, bondWords, needsWords, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
 import {
-  bondValues, legendWords, partWords, peakSpots, PEEL_GRADIENT, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
+  bondValues, legendWords, partWords, peakPart, peakSpots, PEEL_GRADIENT, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
 } from "@/lib/repair-model";
+import type { RepairMark, RepairSubject } from "@/lib/repair-chat";
+import { useModelMarks } from "./model-mark";
 import { CardVerdictLine } from "./card-verdict";
 import { DetailsToggle, Slot, useCanvasSlots, ViewMenu } from "./canvas-slots";
 import { RepairModel3D, type RepairColour, type RepairLook } from "./repair-model-3d";
@@ -13,6 +15,10 @@ import { showPanel } from "./panels/step-panel";
 import { pliesUnderWay, useRepair } from "./repair-context";
 import { BondResults, Limits, LapTable, PliesResults, SizesTable, SliceResults } from "./repair-details";
 import { BondChart, ForceChart, HeldCurve, LetGoChart, LoadCurve, sliceCaption, SliceDrawing, SliceLegend } from "./repair-drawings";
+
+/** Where a part's numbers stand when it is picked from the View menu or by the chat: at the top left of the view the panels leave clear,
+ * under the page's name. */
+const HOME_PLACE = { left: 12, top: "calc(var(--free-t, 64px) + 4px)" };
 
 /** The centre of the repair's page (ADR-0135): the repair in 3D with its bond's values on the cut along the load (results plan, slice 4;
  * ADR-0158), or, one tap away, the half slice as the engine cut it with the adhesive's stresses along the bond under it on the same
@@ -54,7 +60,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const [inside, setInside] = useState(true); // the patch and cover set aside, as the approved mockup opens, so the bond shows
   const [colourAsked, setColour] = useState<RepairColour>("shear");
   const [look, setLook] = useState<RepairLook>({ view: "home", n: 0 });
-  const [picked, setPicked] = useState<{ part: RepairPart; at: [number, number, number] | null; place: { left?: number; right?: number; top: number } } | null>(null);
+  const [picked, setPicked] = useState<{ part: RepairPart; at: [number, number, number] | null; place: { left?: number; right?: number; top: number | string } } | null>(null);
   const fresh = solveStale ? null : slice;
   const frame = useMemo(() => repairFrame(report, views, answer.repair), [report, views, answer.repair]);
   const values = useMemo(() => bondValues(report, views, fresh), [report, views, fresh]);
@@ -71,7 +77,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const pick = useCallback((part: RepairPart | null, at: [number, number, number] | null = null, pointer: { x: number; y: number } | null = null) => {
     if (!part) { setPicked(null); return; }
     const box = over.current?.getBoundingClientRect();
-    let place: { left?: number; right?: number; top: number } = { left: 12, top: 12 };
+    let place: { left?: number; right?: number; top: number | string } = HOME_PLACE;
     if (box && pointer) {
       const x = pointer.x - box.left, y = pointer.y - box.top;
       const top = Math.max(8, Math.min(y - 40, box.height - 220));
@@ -79,6 +85,19 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
     }
     setPicked({ part, at, place });
   }, []);
+  // an answer of the chat that points at the bond (results plan, slice 5; ADR-0159): the 3D repair shown, coloured by the stress the
+  // answer names, and the point of the peak picked where the report puts it, its numbers over the model
+  const marks = useModelMarks<RepairMark, RepairSubject>();
+  useEffect(() => {
+    const mark = marks.shown?.mark;
+    if (!mark) return;
+    setShown3d(true);
+    setColour(mark.peak);
+    const part = peakPart(report, values, fresh, mark.peak);
+    const at = spots.find((s) => s.key === mark.peak)?.at ?? null;
+    if (part) setPicked({ part, at, place: HOME_PLACE });
+  }, [marks.shown?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- a mark is shown once for each time it is asked
+  useEffect(() => { marks.setSubject(null); }, [values]); // eslint-disable-line react-hooks/exhaustive-deps -- the chat's subject holds the values' own numbers: new values end it
   const legend = legendWords(report, values, frame, colour);
   const top = colour === "peel" ? tops.peel ?? 1 : tops.shear;
   const stress = report.units.stress;
@@ -171,6 +190,9 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
               <button type="button" className="icon-button cv-readout-close" onClick={() => setPicked(null)} title="Close" data-testid="repair-part-close">
                 <X size={14} aria-hidden={true} /><span className="sr-only">Close the part&apos;s numbers</span></button></h3>
             {pickedWords.lines.map((line) => <p key={line}>{line}</p>)}
+            {/* the part becomes the chat's subject: its numbers answered there, and the questions after it read as about it (ADR-0159) */}
+            <button type="button" className="studio-text-button cv-readout-ask" data-testid="repair-part-ask"
+              onClick={() => marks.ask({ key: `${picked.part.region}|${picked.part.point ?? ""}`, title: pickedWords.title, lines: pickedWords.lines, part: picked.part })}>Ask about this part</button>
           </div>
         </Slot>
       ) : null}

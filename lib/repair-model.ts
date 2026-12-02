@@ -319,3 +319,26 @@ export function legendWords(report: RepairReport, values: BondValues | null, fra
     note: `Only on the cut along the load, ${where}. Plies and the rest of the adhesive are plain.${colour === "peel" ? " Tension pulls the patch off." : ""} ${drawn}`,
   };
 }
+
+/** The part and point a peak is at (results plan, slice 5; ADR-0159), so an answer that names it picks it on the model: the solved slice's
+ * peak in its own adhesive, at the point of that adhesive's line nearest where the report puts it; the hand calculation's largest shear at
+ * the point of the lap that holds it, as `peakSpots` marks it. The peel by hand is none: the hand calculation has no peel. */
+export function peakPart(report: RepairReport, values: BondValues | null, slice: SliceReport | null, key: "shear" | "peel"): RepairPart | null {
+  if (!values) return null;
+  if (values.source === "slice" && slice) {
+    const peak = key === "shear" ? slice.bond.peak_shear : slice.bond.peak_peel;
+    const region = report.regions.findIndex((g) => g.kind === "adhesive" && g.name === peak.part);
+    if (region < 0) return null;
+    const line = values.lines.find((l) => l.region === region);
+    if (!line) return { region, point: null };
+    let k = 0;
+    line.r.forEach((r, i) => { if (Math.abs(r - peak.r) < Math.abs(line.r[k] - peak.r)) k = i; });
+    return { region, point: k };
+  }
+  if (key !== "shear") return null;
+  let best: { line: BondLine; k: number } | null = null;
+  for (const line of values.lines) line.shear.forEach((v, k) => { if (!best || Math.abs(v) > Math.abs(best.line.shear[best.k])) best = { line, k }; });
+  if (!best) return null;
+  const found = best as { line: BondLine; k: number };
+  return { region: found.line.region, point: found.k };
+}

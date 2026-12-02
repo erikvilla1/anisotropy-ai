@@ -9,7 +9,8 @@
   "ADR-0136",
   "ADR-0140",
   "ADR-0141",
-  "ADR-0144"
+  "ADR-0144",
+  "ADR-0159"
  ],
  "watches": [
   "lib/repair-chat.ts",
@@ -1380,6 +1381,116 @@
     }
    },
    "source": "the planner on the wing and the repair pages, ADR-0144 step 5, 2026-11-26"
+  },
+  {
+   "ask": "Give me the patch analysis",
+   "kind": "command",
+   "style": "plain",
+   "page": "repair-solved",
+   "route": "repair-result",
+   "answer": {
+    "kind": "analysis",
+    "heading": "Elastic at 100 N/mm; first limit at 260.8 N/mm",
+    "says": [
+     "The adhesive reaches its elastic limit in shear at 260.8 N/mm; by hand 238.5 N/mm.",
+     "Largest peel 4.112 MPa",
+     "laminate ply 6 (−45°), transverse tension, at 466.1 N/mm",
+     "Not the repair's strength"
+    ],
+    "never": [
+     "fails at"
+    ]
+   },
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example",
+     "solve": true
+    },
+    "says": [
+     "\"elastic_limit_load\":238.5",
+     "\"first_as_the_load_grows\":{\"what\":\"adhesive\""
+    ]
+   },
+   "live": {
+    "judge": "Answers the analysis, not a change: under 100 N/mm the repair is elastic; the adhesive reaches its elastic limit in shear first, at 260.8 N/mm on the solved slice (238.5 N/mm by hand); gives the largest shear and peel and the first ply; says none of these is the repair's strength; from repair_results with the slice solved"
+   },
+   "source": "the founder's questions of the results plan, 2026-12-01 (slice 5, ADR-0159); it was read as a change and refused before"
+  },
+  {
+   "ask": "Give me the patch analysis",
+   "kind": "command",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-result",
+   "answer": {
+    "kind": "analysis",
+    "heading": "Adhesive elastic at 100 N/mm; limit 238.5 N/mm by hand",
+    "says": [
+     "Largest bondline shear 12.58 MPa under 100 N/mm, by hand, at the inner end of the ledge of step 1.",
+     "The solved slice adds the peel stress and each ply"
+    ]
+   },
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"elastic_limit_load\":238.5"
+    ]
+   },
+   "live": {
+    "judge": "Answers the analysis by hand: the adhesive is elastic under 100 N/mm and reaches its elastic limit at 238.5 N/mm; the largest bondline shear 12.58 MPa at the inner end of the ledge of step 1; says it is not the repair's strength; from repair_results"
+   },
+   "source": "the founder's questions of the results plan, 2026-12-01 (slice 5, ADR-0159)"
+  },
+  {
+   "ask": "summarize the repair",
+   "kind": "command",
+   "style": "terse",
+   "page": "repair-bond",
+   "route": "repair-result",
+   "answer": {
+    "kind": "analysis",
+    "heading": "Elastic at 100 N/mm; first limit at 184 N/mm",
+    "says": [
+     "The bond starts to soften first, at 184 N/mm.",
+     "lets go at 1,340 N/mm in this model",
+     "None of these is the repair's strength"
+    ]
+   }
+  },
+  {
+   "ask": "what are the results?",
+   "kind": "what-is",
+   "style": "loose",
+   "page": "repair-plies",
+   "route": "repair-result",
+   "answer": {
+    "kind": "analysis",
+    "heading": "Elastic at 100 N/mm; first limit at 184.4 N/mm",
+    "says": [
+     "With the plies damaging as well",
+     "None of these is the repair's strength"
+    ]
+   }
+  },
+  {
+   "ask": "how does the repair look",
+   "kind": "what-is",
+   "style": "loose",
+   "page": "repair-external",
+   "route": "repair-result",
+   "answer": {
+    "kind": "analysis",
+    "heading": "Adhesive elastic at 100 N/mm; limit 142.2 N/mm by hand",
+    "says": [
+     "at the inner end of the whole patch"
+    ]
+   }
   }
  ]
 }

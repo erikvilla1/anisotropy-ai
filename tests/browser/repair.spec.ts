@@ -199,7 +199,7 @@ test("the slice is solved on request: its stresses join the chart, its tables th
   await expect(page.getByTestId("repair-needs")).toHaveCount(0);
   await page.getByTestId("repair-solve-here").click();
   await expect(page.getByTestId("repair-slice-short")).toHaveText("Solved slice: Under 100 N/mm: largest bondline shear 11.5 MPa (hand calculation 12.58), largest peel 4.112 MPa; first, the adhesive reaches its elastic limit in shear at 260.8 N/mm.");
-  await expect(page.getByTestId("card-verdict")).toHaveText("Elastic at 100 N/mm. The adhesive reaches its shear strength first, at 260.8 N/mm on the linear slice.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 260.8 N/mm on the linear slice.");
   expect(solves).toHaveLength(1);
   expect(solves[0].repair).toEqual(ANSWER.repair);
   expect(solves[0].cut_faces).toBe("open");
@@ -296,6 +296,48 @@ test("the repair in 3D: a part clicked or picked names its own values, the bond 
   await expect(part).toBeVisible();
   const there = await part.getAttribute("data-part");
   expect(ANSWER.report.regions.some((g: { name: string }) => g.name === there)).toBe(true);
+});
+
+test("the patch analysis is answered, its largest shear marked on the 3D repair, and a point clicked becomes what the chat is about (ADR-0159)", async ({ page }) => {
+  await playRepairs(page);
+  await page.goto("/workspace/repair");
+  const model = page.getByTestId("repair-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  const part = page.getByTestId("repair-part");
+  // by hand: the founder's words are answered, not read as a change; the hand calculation's peak is marked on the cut along the load
+  const hand = await ask(page, "Give me the patch analysis");
+  await expect(hand.getByTestId("repair-chat-heading")).toHaveText("Adhesive elastic at 100 N/mm; limit 238.5 N/mm by hand");
+  await expect(hand.getByTestId("chat-steps").locator("li")).toHaveText(["Read the hand calculation", "Checked the adhesive's shear along the lap", "Marked the largest shear on the cut along the load"]);
+  await expect(model).toHaveAttribute("data-colour", "shear");
+  await expect(part).toHaveAttribute("data-part", "Adhesive on the ledge of step 1");
+  await expect(part).toContainText("The hand calculation's largest shear is here: 12.58 MPa, at the inner end of the ledge of step 1.");
+  await expect(hand.getByTestId("chat-suggest")).toHaveCount(0); // by hand its next step is the solve it offers
+  await hand.getByTestId("repair-chat-solve").click();
+  await expect(model).toHaveAttribute("data-source", "slice");
+  await expect(part).toHaveCount(0); // new values clear the point
+  // solved: the slice's first limit and peaks, its largest shear marked on the ledge of step 2, one more step offered
+  const solved = await ask(page, "give me the patch analysis");
+  await expect(solved.getByTestId("repair-chat-heading")).toHaveText("Elastic at 100 N/mm; first limit at 260.8 N/mm");
+  await expect(solved).toContainText("Largest peel 4.112 MPa, 62.45 mm from the middle");
+  await expect(part).toHaveAttribute("data-part", SOLVE.report.bond.peak_shear.part);
+  await expect(part).toContainText(`The slice's largest shear is here: ${Number(Math.abs(SOLVE.report.bond.peak_shear.value).toPrecision(4))} MPa`);
+  await page.getByTestId("repair-part-close").click();
+  await solved.getByTestId("chat-show-mark").click();
+  await expect(part).toHaveAttribute("data-part", SOLVE.report.bond.peak_shear.part);
+  await expect(solved.getByTestId("chat-suggest")).toHaveText("Preview one more step");
+  // the point asked about from the model: its own values in the chat, and "here" is that point until it is cleared
+  const title = await part.getByTestId("repair-part-title").innerText();
+  await part.getByTestId("repair-part-ask").click();
+  const subject = page.getByTestId("chat-subject");
+  await expect(subject).toContainText(`About: ${title}`);
+  await expect(page.getByTestId("repair-chat-answer").last().getByTestId("repair-chat-heading")).toHaveText(title);
+  const here = await ask(page, "what's the shear here?");
+  await expect(here.getByTestId("repair-chat-heading")).toHaveText(title);
+  await expect(here).toContainText("along the load: shear");
+  await page.getByTestId("chat-subject-clear").click();
+  await expect(subject).toHaveCount(0);
+  const peak = await ask(page, "what's the shear here?");
+  await expect(peak.getByTestId("repair-chat-heading")).not.toHaveText(title);
 });
 
 test("a solve that cannot be made says so and keeps the page as it was, and a repair that lacks what the solve needs says what", async ({ page }) => {

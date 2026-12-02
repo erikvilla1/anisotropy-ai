@@ -414,7 +414,7 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
   } else if (slice?.first) {
     const f = slice.first;
     const text = f.what === "ply" && slice.first_ply ? plyFirst(slice.first_ply.name)
-      : f.what === "peel" ? "The adhesive reaches its peel strength first, at " : "The adhesive reaches its shear strength first, at ";
+      : f.what === "peel" ? "The adhesive reaches its peel strength first, at " : "The adhesive reaches its elastic limit in shear first, at ";
     first = { load: f.load, text, after: " on the linear slice.", whole: true };
   } else if (answer.elastic_limit_load !== undefined) {
     first = { load: answer.elastic_limit_load, text: "By hand, the adhesive reaches its elastic limit at ", after: ".", whole: false };

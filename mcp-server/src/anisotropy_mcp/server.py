@@ -468,7 +468,7 @@ def results_of(report: dict) -> dict:
             ultimate = (check or {}).get("margin_ultimate")
             if ultimate is not None and (name not in lowest or ultimate < lowest[name]["margin_ultimate"]):
                 lowest[name] = {"margin_ultimate": ultimate, "case": case["number"], "label": case["label"],
-                                **{key: check.get(key) for key in ("member", "station", "ply_angle", "mode")}, "margin_proof": check.get("margin_proof")}
+                                **{key: check.get(key) for key in ("member", "station", "ply_angle", "mode", "ply_stress")}, "margin_proof": check.get("margin_proof")}
     for found in lowest.values():  # margins as the wing page prints them, once the lowest are found on the engine's own numbers
         found["margin_ultimate"], found["margin_proof"] = margin(found["margin_ultimate"]), margin(found["margin_proof"])
     governing = report.get("governing")
@@ -485,8 +485,9 @@ def results_of(report: dict) -> dict:
             "largest_tip_deflection": largest("tip_deflection"), "largest_tip_twist": largest("tip_twist"), "design": design,
             "aeroelastic": report.get("aeroelastic"), "cases_waiting": report.get("not_run"),
             "note": "The hand calculation: the box between the spars as a thin-walled beam. Margins are at ultimate load; a margin is the strength "
-                    "ratio over the factor of safety, less one. Mass is one side of the wing, the box alone (no ribs). The finite element check "
-                    "is started from the wing page."}
+                    "ratio over the factor of safety, less one. A ply check's `ply_stress` is its governing ply's [stress along the fibres, across "
+                    "them, in-plane shear] at limit load in the stress unit, negative in compression: the stress its mode names is the one nearest "
+                    "its strength. Mass is one side of the wing, the box alone (no ribs). The finite element check is started from the wing page."}
 
 
 def build(api: Api, form_path: Path = FORM) -> MCPServer:
@@ -689,8 +690,9 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
     @server.tool(annotations=ASKS, structured_output=False)
     def wing_results(wing: Annotated[str, Field(description=WING)]) -> str:
         """The wing's hand calculation: whether it passes the flight cases run, what governs and where, each check's lowest margin at
-        ultimate load with its case and place, the largest tip deflection and twist, the mass and stiffness, the first bending frequency,
-        divergence and aileron reversal, and the cases that wait for inputs. Margins are on the strengths wing_strengths lists."""
+        ultimate load with its case and place and, for a ply check, its ply's stresses at limit load, the largest tip deflection and twist,
+        the mass and stiffness, the first bending frequency, divergence and aileron reversal, and the cases that wait for inputs. Margins
+        are on the strengths wing_strengths lists."""
         report = wing_answer(wing)["report"]
         return said(results_of(report))
 

@@ -4,12 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, CircleAlert, MessagesSquare } from "lucide-react";
 import { approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, wingReferences, type AssistantInfo, type Plan,
   type ReferenceSection } from "@/lib/studio-api";
-import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, wingAnswer, type WingAsk, type WingChangePreview, type WingSaid } from "@/lib/wing-chat";
+import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, type WingAsk, type WingChangePreview, type WingMark,
+  type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
+import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, wingRuns, type KindFlow } from "@/lib/plan-kinds";
 import { isUuid, uploadOf } from "@/lib/project-store";
 import { wingKey } from "@/lib/wing-versions";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import type { WingDescription, WingFeCheck } from "@/lib/wing";
+import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
+import { useModelMarks } from "./model-mark";
 import { useWing } from "./wing-context";
 import { WingPlanCard } from "./wing-plan";
 import { showPanel } from "./panels/step-panel";
@@ -61,6 +65,15 @@ export function WingChat() {
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const live = useRef({ entries, project });
   live.current = { entries, project };
+  // one selection with the 3D wing (results plan, slice 5; ADR-0159): an answer that points at a part marks it there, and a part asked
+  // about from the model is answered here and becomes the subject of the questions after it
+  const marks = useModelMarks<WingMark, WingSubject>();
+  const subject = marks.subject;
+  // a message just sent is brought to the top of the column, so its answer is read from its first line, as the repair's chat does
+  const newest = useRef<HTMLDivElement>(null);
+  const asked = entries.filter((e) => e.role === "user").length;
+  useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked]);
+  const lastAsked = [...entries].reverse().find((e) => e.role === "user")?.id;
   const update = (id: number, change: Partial<Extract<Entry, { role: "assistant" }>>) =>
     setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" ? { ...e, ...change } : e)));
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow) =>
@@ -74,22 +87,43 @@ export function WingChat() {
     return () => { current = false; };
   }, [apiBaseUrl]);
 
-  function send() {
-    const message = input.trim();
+  // a part asked about from the model: its own numbers, as the model gives them, answered here
+  useEffect(() => {
+    const asked = marks.asked;
+    if (!asked) return;
+    next.current += 2;
+    const id = next.current;
+    setEntries((list) => [...list, { id: id - 1, role: "user", text: `Tell me about the ${asked.subject.title.charAt(0).toLowerCase()}${asked.subject.title.slice(1)}` },
+      { id, role: "assistant", message: asked.subject.title, said: subjectAnswer(asked.subject) }]);
+  }, [marks.asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each part asked about
+
+  function send(typed?: string) {
+    const message = (typed ?? input).trim();
     if (!message) return;
-    setInput("");
+    if (typed === undefined) setInput("");
+    const read = readWingAsk(message);
+    const stress = read.route === "wing-result" && read.topic === "stress"; // "the stress here" is its check's ply stress, answered below for the part
+    if (subject && !stress && (pointsAtPick(message) || read.route === "wing-unread")) { // "its margin", "tell me more": the part picked
+      next.current += 2;
+      const id = next.current;
+      const said = subjectAnswer(subject);
+      setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "assistant", message, said }]);
+      if (said.mark) marks.show(said.mark);
+      return;
+    }
     const planner = !!apiBaseUrl && !!model?.proposes && kept && isUuid(project.id) && !plannerOff.current;
     const asked = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;
     if (planner && asked) { void planFor(message, `${asked.replace(/[.\s]+$/, "")}. ${message}`); return; }
-    const ask: WingAsk = routeWingAsk(message, planner);
+    const ask: WingAsk = withSubject(routeWingAsk(message, planner), subject);
     if (ask.route === "wing-plan") { void planFor(message, message); return; }
     answerUsual(message, ask);
   }
 
   /** A message read by the page's own patterns, as before the planner. */
-  function answerUsual(message: string, ask: WingAsk = readWingAsk(message)) {
+  function answerUsual(message: string, ask: WingAsk = withSubject(readWingAsk(message), subject)) {
     const said = wingAnswer(ask, answer?.report ?? null, wing);
+    if (said.mark) marks.show(said.mark); // the part it names, picked on the model with its numbers
     next.current += 2;
     const id = next.current;
     const entry: Entry = { id, role: "assistant", message, said, waiting: said.kind === "preview" || (EXPLAINED.has(said.kind) && !!apiBaseUrl) };
@@ -187,7 +221,7 @@ export function WingChat() {
       {entries.length || planning ? (
         <div className="wing-chat-scroll" aria-live="polite" aria-relevant="additions">
           {entries.map((e) => e.role === "user"
-            ? <div className="chat-user" key={e.id}>{e.text}</div>
+            ? <div className="chat-user" key={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
             : (
               <div className="chat-assistant" key={e.id} data-testid="wing-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
@@ -198,7 +232,8 @@ export function WingChat() {
                   ) : e.role === "problem" ? (
                     <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>
                   ) : (
-                    <Answer entry={e} stale={!!e.from && wingKey(e.from) !== wingKey(wing)} onApply={() => apply(e)} onDismiss={() => update(e.id, { outcome: "dismissed" })} />
+                    <Answer entry={e} stale={!!e.from && wingKey(e.from) !== wingKey(wing)} onApply={() => apply(e)} onDismiss={() => update(e.id, { outcome: "dismissed" })}
+                      onShow={(mark) => marks.show(mark)} onSuggest={(suggest) => (suggest.message ? send(suggest.message) : suggest.panel ? showPanel(suggest.panel) : undefined)} />
                   )}
                 </div>
               </div>
@@ -209,20 +244,25 @@ export function WingChat() {
           ) : null}
         </div>
       ) : null}
-      <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea ref={composer} aria-label="Message the wing assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about the wing, or one change, e.g. “add 2 0° plies to the spar caps from the root to 40% span”"
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
-        <div className="composer-footer">
-          <span className="chat-note">Nothing changes until you tap Apply or Approve</span>
-          <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUp size={18} /></button>
-        </div>
-      </form>
+      <div className="chat-foot">
+        <ChatSubject subject={subject} whole="the whole wing" onClear={() => marks.setSubject(null)} />
+        <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <textarea ref={composer} aria-label="Message the wing assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+            placeholder="Ask about the wing, or one change, e.g. “add 2 0° plies to the spar caps from the root to 40% span”"
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+          <div className="composer-footer">
+            <span className="chat-note">Nothing changes until you tap Apply or Approve</span>
+            <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUp size={18} /></button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
 
-function Answer({ entry, stale, onApply, onDismiss }: { entry: Extract<Entry, { role: "assistant" }>; stale: boolean; onApply(): void; onDismiss(): void }) {
+function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
+  entry: Extract<Entry, { role: "assistant" }>; stale: boolean; onApply(): void; onDismiss(): void; onShow(mark: WingMark): void; onSuggest(suggest: WingSuggest): void;
+}) {
   const { said, preview } = entry;
   if (said.kind === "preview") {
     if (entry.problem) return <><h4>Not previewed</h4><p className="chat-problem" role="alert">{entry.problem}</p></>;
@@ -236,7 +276,8 @@ function Answer({ entry, stale, onApply, onDismiss }: { entry: Extract<Entry, { 
   const heading = reference ? (first ? first.title : entry.waiting ? "Looking in our reference pages…" : "Our pages do not cover that yet") : said.heading;
   return (
     <>
-      <h4 data-testid="wing-chat-heading">{heading}</h4>
+      <AnswerSteps steps={said.steps} />
+      <h4 data-testid="wing-chat-heading"><Figured heading={heading} large={!reference && !!said.mark} /></h4>
       {reference && first ? <p>{prose(first.text)[0]}</p> : null}
       {said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{line}</p>)}
       {reference && !first && !entry.waiting ? <p className="chat-note">Ask about a design rule, a test method or an allowable, for example “what ply drop ratio should I use?”.</p> : null}
@@ -247,6 +288,7 @@ function Answer({ entry, stale, onApply, onDismiss }: { entry: Extract<Entry, { 
           {references.slice(1).map((s) => <p key={s.id} className="chat-note">See also: {documentName(s.document)}, {s.title}</p>)}
         </details>
       ) : null}
+      <AnswerTaps marked={!!said.mark} suggest={said.suggest} onShow={() => said.mark && onShow(said.mark)} onSuggest={() => said.suggest && onSuggest(said.suggest)} />
       {said.panel ? <button type="button" className="studio-text-button" onClick={() => showPanel(said.panel!)}>Open {PANEL_TITLES[said.panel] ?? "the step"}</button> : null}
     </>
   );

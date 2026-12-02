@@ -301,12 +301,20 @@ export function governingSpot(report: WingReport, views: WingViews): { x: number
   if (!g) return null;
   const check = report.cases.find((c) => c.number === g.case && c.altitude === g.altitude)?.checks[g.check];
   if (!check || check.station === null) return null;
+  const [x, y, z] = checkSpot(views, check.member ?? "", check.station, check.point);
+  return { x, y, z, words: `Lowest margin ${marginText(g.margin_ultimate)}` };
+}
+
+/** Where a check's point sits on the wing, x along the chord, y along the span and z up: on the skin's surface for a skin or a spar cap
+ * (the engine's member names, "upper skin", "lower front spar cap"), at the web's own point for a web, the middle of the box at the
+ * station when no point is kept. The governing spot and a mark of the chat (results plan, slice 5; ADR-0159) both sit here. */
+export function checkSpot(views: WingViews, member: string, station: number, point: [number, number] | null): [number, number, number] {
   const [front, rear] = views.spars;
   const { airfoil } = views;
-  const x = check.point ? check.point[0] : (front + rear) / 2;
-  const member = check.member ?? "";
+  const web = !/^(?:upper|lower)\b/.test(member) ? (/\bfront\b/.test(member) ? front : /\brear\b/.test(member) ? rear : null) : null;
+  const x = point ? point[0] : web ?? (front + rear) / 2;
   const z = member.startsWith("upper") ? heightAt(airfoil.x, airfoil.upper, x)
     : member.startsWith("lower") ? heightAt(airfoil.x, airfoil.lower, x)
-      : check.point ? check.point[1] : views.centroid[1];
-  return { x, y: check.station, z, words: `Lowest margin ${marginText(g.margin_ultimate)}` };
+      : point ? point[1] : views.centroid[1];
+  return [x, station, z];
 }

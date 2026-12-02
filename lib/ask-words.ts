@@ -26,3 +26,8 @@ export function clauses(text: string, verbs: string): string[] {
   const and = new RegExp(String.raw`\s*(?:[,;]\s*(?:and\s+)?(?:then\s+)?|\s+and\s+then\s+|\s+then\s+|\s+and\s+(?=(?:please\s+)?(?:${verbs})\b))`, "i");
   return text.split(and).map((part) => part.trim()).filter(Boolean);
 }
+
+/** Words that point at the part picked on the 3D model rather than name one (results plan, slice 5; ADR-0159): "here", "this part", "its
+ * margin", "tell me about it". With a part picked, the chat answers them with that part's own values; with none, they are read as before. */
+const POINTING = /\bhere\b|\b(?:this|that|the selected|the picked|the clicked) (?:part|ply|point|spot|one|wall|skin|web|rib|adhesive|bond|place)\b|^(?:what about|how about|tell me (?:more )?about|and) (?:it|this|that)$|^(?:its|this|that)\b|\bits (?:numbers|margin|margins|stress(?:es)?|values?|shear|peel|load)\b|^(?:tell me )?more$/i;
+export const pointsAtPick = (text: string): boolean => POINTING.test(text.toLowerCase().replace(/[’‘]/g, "'").replace(/[?!.]+$/, "").trim());

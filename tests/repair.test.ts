@@ -66,7 +66,7 @@ test("the project card's verdict: elastic at the load or not, and the first limi
   const line = (v: ReturnType<typeof repairVerdict>) => `${v.lead} ${v.text}${v.value ?? ""}${v.after}`;
   const report = ANSWER.report, slice = SOLVE.report, bond = BOND.report;
   assert.equal(line(repairVerdict(report)), "The adhesive is elastic at 100 N/mm. By hand, the adhesive reaches its elastic limit at 238.5 N/mm.");
-  assert.equal(line(repairVerdict(report, { slice })), "Elastic at 100 N/mm. The adhesive reaches its shear strength first, at 260.8 N/mm on the linear slice.");
+  assert.equal(line(repairVerdict(report, { slice })), "Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 260.8 N/mm on the linear slice.");
   assert.equal(slice.first?.load, slice.elastic_limit_load, "the slice's first limit is its adhesive's");
   assert.deepEqual(repairVerdict(report, { slice, bond }), { lead: "Elastic at 100 N/mm.", text: "The bond starts to soften first, at ", value: "184 N/mm", after: ".", tone: "holds" });
   assert.equal(line(repairVerdict(report, { bond })), "Elastic at 100 N/mm. The bond starts to soften first, at 184 N/mm.");

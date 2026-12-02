@@ -175,6 +175,64 @@ test("the wing in 3D: a part clicked names its own station's lowest ply margin a
   await expect(model).toHaveAttribute("data-picked", "");
 });
 
+test("an answer that names a part marks it on the 3D wing, and a part clicked becomes what the chat is about (ADR-0159)", async ({ page }) => {
+  await playWings(page);
+  await page.goto("/workspace/wing");
+  const model = page.getByTestId("wing-model");
+  await expect(model).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const chat = page.getByTestId("wing-chat");
+  const box = chat.getByLabel("Message the wing assistant");
+  const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
+  const part = page.getByTestId("wing-part");
+
+  // the founder's question: the spar's ply stress nearest its strength, its steps, the web marked on the model with its numbers
+  const spar = ANSWER.report.cases[5].checks["spar plies"];
+  const stress = await ask("What is the highest stress in the spar?");
+  await expect(stress.getByTestId("wing-chat-heading")).toHaveText(`${Math.abs(Number(spar.ply_stress[2].toPrecision(4)))} MPa in-plane shear, front spar at the root`);
+  await expect(stress.getByTestId("chat-steps").locator("li")).toHaveText(["Read the hand calculation of the 34 cases run", "Found the spar webs' ply nearest its strength", "Marked it on the wing"]);
+  await expect(model).toHaveAttribute("data-picked", "front web");
+  await expect(model).toHaveAttribute("data-inside", "true"); // the web is inside the box: the upper faces set aside to show it
+  await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
+  await expect(part).toContainText(`Along the span its lowest is ${marginText(spar.margin_ultimate)}, at the root, in case 6`);
+  // the mark is shown again on a tap, after the part was closed
+  await page.getByTestId("wing-part-close").click();
+  await expect(model).toHaveAttribute("data-picked", "");
+  await stress.getByTestId("chat-show-mark").click();
+  await expect(model).toHaveAttribute("data-picked", "front web");
+  // its one next step is a change the chat previews
+  await expect(stress.getByTestId("chat-suggest")).toHaveText("Preview 2 more 45° plies in the spar webs");
+
+  // the tip's bend shows its case's shape at true scale
+  const tip = await ask("How far does the tip bend?");
+  await expect(tip.getByTestId("wing-chat-heading")).toHaveText("Tip deflection 207.7 mm, case 6");
+  await expect(model).toHaveAttribute("data-shape", "6");
+  await expect(tip.getByTestId("chat-suggest")).toHaveText("Which part fails first?");
+  await tip.getByTestId("chat-suggest").click();
+  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.059");
+  await expect(model).toHaveAttribute("data-picked", "upper skin");
+  await expect(model).toHaveAttribute("data-inside", "false");
+
+  // a part asked about from the model: its own numbers in the chat, and the questions after it are about it until it is cleared
+  await page.getByTestId("view-menu").locator("summary").click();
+  await page.getByTestId("wing-part-front-web").click();
+  await expect(part.getByTestId("wing-part-title")).toHaveText("Front spar web");
+  await part.getByTestId("wing-part-ask").click();
+  await expect(chat.getByTestId("chat-subject")).toContainText("About: Front spar web");
+  const told = chat.getByTestId("wing-chat-answer").last();
+  await expect(told.getByTestId("wing-chat-heading")).toHaveText("Front spar web");
+  await expect(chat.locator(".chat-user").last()).toHaveText("Tell me about the front spar web");
+  const here = await ask("what's the stress here?");
+  await expect(here.getByTestId("wing-chat-heading")).toHaveText(`${Math.abs(Number(spar.ply_stress[2].toPrecision(4)))} MPa in-plane shear, front spar at the root`);
+  const its = await ask("its margin?");
+  await expect(its.getByTestId("wing-chat-heading")).toHaveText("Front spar web");
+  await chat.getByTestId("chat-subject-clear").click();
+  await expect(chat.getByTestId("chat-subject")).toHaveCount(0);
+  const whole = await ask("what's the max stress");
+  await expect(whole.getByTestId("wing-chat-heading")).toHaveText("947.1 MPa compression along the fibres, upper skin");
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+});
+
 test("a change is worked once the typing settles, a value that is not a number is not sent, and a refusal keeps the last answer", async ({ page }) => {
   const sent = await playWings(page, (body) => {
     const geometry = body.wing?.geometry as Record<string, unknown> | undefined;

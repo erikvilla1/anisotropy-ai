@@ -309,7 +309,11 @@
 /* the chat's box gives way so its composer is the panel's own child: it sticks at the foot however long the words above it run */
 .cv-shell .cv-chat .wing-chat { display: contents; }
 .cv-shell .cv-chat .wing-chat-scroll { margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--cv-hair); }
-.cv-shell .cv-chat .wing-chat .chat-studio-composer { flex: none; margin: auto 0 0; position: sticky; bottom: 0; z-index: 1; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 -14px 14px -4px var(--cv-panel-solid); }
+/* its foot (the part asked about and the composer) is opaque, and covers the strip under it too, so no words show through as they scroll */
+.cv-shell .cv-chat .wing-chat .chat-foot { flex: none; margin: auto 0 0; position: sticky; bottom: 0; z-index: 1; background: var(--cv-panel-solid);
+  box-shadow: 0 16px 0 0 var(--cv-panel-solid), 0 -14px 14px -4px var(--cv-panel-solid); }
+.cv-shell .cv-chat .wing-chat .chat-foot .chat-studio-composer { margin: 0; }
+.cv-shell .cv-chat .wing-chat .chat-foot .chat-subject { margin: 0 2px 8px; }
 
 /* The assistant: a floating panel full height on the right */
 .cv-shell .cv-chat { position: absolute; top: var(--cv-gap); right: var(--cv-gap); bottom: var(--cv-gap); z-index: 7; width: var(--cv-chat); min-width: 0; min-height: 0; display: flex; flex-direction: column;
@@ -359,6 +363,18 @@
 .cv-chat .composer-footer .chat-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .cv-chat .send-button { width: 38px; height: 38px; border-radius: 11px; background: var(--cv-on); color: var(--cv-on-ink); }
 .cv-chat .send-button:disabled { opacity: 0.35; }
+/* an answer about the 3D model (results plan, slice 5; ADR-0159): the steps the page took, ticked; its two taps; the part asked about */
+.cv-chat .chat-steps { display: grid; gap: 3px; margin: 0 0 8px; padding: 0; list-style: none; }
+.cv-chat .chat-steps li { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+.cv-chat .chat-steps svg { flex: none; color: #7fd49a; }
+.cv-chat .chat-figure { display: block; margin: 2px 0 4px; font-size: 30px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; color: var(--text); }
+.cv-chat .chat-answer-actions { align-items: center; }
+.cv-chat .chat-answer-actions .studio-text-button { display: inline-flex; align-items: center; gap: 5px; }
+.cv-chat .chat-suggest { padding: 6px 11px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px rgba(147, 197, 253, 0.45); color: #cfe2ff; font-size: 12.5px; text-align: left; }
+.cv-chat .chat-suggest:hover { background: rgba(147, 197, 253, 0.1); }
+.cv-chat .chat-subject { flex: none; display: flex; align-items: center; gap: 6px; margin: 4px 18px 0; font-size: 12.5px; color: #cfe2ff; }
+.cv-chat .chat-subject .icon-button { width: 22px; height: 22px; }
+.cv-readout .cv-readout-ask { margin-top: 8px; }
 
 /* The sheet holds the card and the chat; on a wide window it is not a box of its own, so each floats where it is placed */
 .cv-sheet { display: contents; }
