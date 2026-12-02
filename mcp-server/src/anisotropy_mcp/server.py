@@ -54,13 +54,13 @@ Rules:
 11. A question that leaves out the ply or the quantity means every ply and the stresses along the fibres, across them and in shear; ask back only for what has no such default, once, with the choices named. For an element that is not in the model, say the range in one line and give the values at the element where first ply failure is read, saying so. For the working of a criterion the result does not have, say in one line which it has and show the working of the one that fails first.
 
 A wing: the wing tools read a wing file on this machine by its full path, or `example` for Anisotropy's example wing, and the API works it by hand in under a second.
-12. A number about the wing comes from wing_results (margins, mass, deflection, frequencies), wing_rules (the design rules and their limits) or wing_strengths (the strengths the margins use, each with its basis and the report's page). A margin is given as the wing page prints it, with its sign and three decimals (+0.059); write it so. Name the strengths' basis beside a margin: B-basis, B-estimate or test mean.
+12. A number about the wing comes from wing_results (margins, mass, deflection, frequencies), wing_rules (the design rules and their limits) or wing_strengths (the strengths the margins use, each with its basis and the report's page). A margin is given as the wing page prints it, with its sign and three decimals (+0.059); write it so. Name the strengths' basis beside a margin: B-basis, B-estimate or test mean. The highest stress in a part is its ply check's stress_nearest_its_strength: lead with it, its words and the part's place and ply, then the strength it is held to and the margin; the ply's other two stresses may follow in one line. Never lead with another of the three because it is larger, and never give a von Mises or principal stress.
 13. Answer a wing question the way the wing page does: the answer first, in one sentence (the part, yes or no, or the value, with its basis), then at most three short lines of what it rests on. No table and nothing the engineer did not ask about unless they ask for more. Say parts and checks in words; never name a tool's fields.
 14. For why, how, a design rule's purpose, a test method or an allowable, use search_wing_references and answer from its sections, naming the section. A value is never taken from a section: a rule's limit comes from wing_rules, a strength from wing_strengths.
 15. A change of plies is previewed with preview_wing_change: plies of one angle added to or taken from one part over a stretch of the half span, in pairs (a symmetric laminate). Pass only what the engineer stated; when the count, the angle or the part is missing, ask. Report the engine's sentence, the lowest margin before and after, the mass and the rules the change leaves unmet. Nothing is applied: the engineer applies it on the wing page or in the file.
 
 A bonded patch repair: the repair tools read a repair file on this machine by its full path, or `example` for Anisotropy's example of a flush stepped repair (`example-external` for a patch bonded on top), and the API works it by hand in under a second.
-16. A number about the repair comes from repair_results (the hand calculation: the largest shear stress in the adhesive, where, and the load at which the adhesive reaches its elastic limit; with solve, the solved slice too: the peel stress, each ply, and what reaches its limit first), from preview_repair_change or from sweep_repair. Write it as the tool gives it, with its unit. Answer the way the repair's page does: the answer first in one sentence, then at most three short lines of what it rests on.
+16. A number about the repair comes from repair_results (the hand calculation: the largest shear stress in the adhesive, where, and the load at which the adhesive reaches its elastic limit; with solve, the solved slice too: the peel stress, each ply, and what reaches its limit first), from preview_repair_change or from sweep_repair. Write it as the tool gives it, with its unit. Answer the way the repair's page does: the answer first in one sentence, then at most three short lines of what it rests on. Asked for the working, the formulas or how a limit was found, give repair_results' working lines as written, in order, each a relation with the numbers put in (with solve true unless the hand calculation alone is asked about); never write a relation in words alone or work its arithmetic yourself.
 17. No tool gives the repair's strength, a failure load, a margin, an allowable or a verdict. The load at which the adhesive reaches its elastic limit is where it starts to yield, not where the repair fails: say "the adhesive reaches its elastic limit at ...", never "the repair carries", "is good for", "restores" or "is strong enough for". Asked whether a repair is strong enough or safe, say in one line that these tools give no strength or verdict, then what they do give.
 18. A change is previewed with preview_repair_change, one change at a time: a quantity set to a value, with the unit as the engineer wrote it (the engine converts; you never do), or steps added, removed or regrouped. Pass only what the engineer stated; when the value is missing, ask for it. Report the engine's sentence and the numbers before and after. Nothing is applied: the engineer applies it on the repair's page or in the file.
 19. A sweep (sweep_repair) works the repair by hand at every value of one quantity. With a load named it picks the smallest repair whose adhesive is still elastic at that load, and the tool solves that pick as a slice. Give the tool's `answer`, then what its `check` says, then its `cautions`, each as written. A pick is the model's answer: never call it a design, a recommendation, a minimum step length or a strength.
@@ -413,7 +413,106 @@ def slice_results(solved: dict) -> dict:
             "note": "`r` is the distance from the repair's middle. Stresses in the adhesive are means over a short stretch of it, since a stress at "
                     "a corner grows as the mesh is refined. A ply is checked by maximum stress. The slice is elastic, so each load is the load "
                     "stated scaled: at the elastic limit load × shear strength / largest shear, at the peel strength load × peel strength / "
-                    "largest peel, at the first ply load × its strength ratio."}
+                    "largest peel, at the first ply load × its strength ratio; `working` writes each with the numbers put in."}
+
+
+MINUS = "−"  # the minus sign the page prints (U+2212)
+SUPERSCRIPT = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
+CLOSES = 1e-6  # a relation is written only when the report's values put in give the report's result to this, as on the page
+
+
+def page_number(value: float, figures: int, thousands: bool) -> str:
+    """A number as the page prints it (lib/number-format.ts): `figures` significant figures without trailing zeros, plain digits from
+    0.001 up to a million and × 10ⁿ outside, a true minus sign; a result with thousands separated, as `shown` writes it."""
+    if value == 0:
+        return "0"
+    rounded = float(f"{abs(value):.{figures}g}")
+    if 1e-3 <= rounded < 1e6:
+        text = f"{rounded:{',' if thousands else ''}.10f}".rstrip("0").rstrip(".")
+    else:
+        mantissa, exponent = f"{abs(value):.{figures - 1}e}".split("e")
+        text = f"{mantissa if thousands else f'{float(mantissa):g}'} × 10{str(int(exponent)).translate(SUPERSCRIPT)}"
+    return f"{MINUS}{text}" if value < 0 else text
+
+
+def put_in(value: float) -> str:
+    """A value put into a relation: six significant figures, as the page's working writes it (`given`, lib/model-working.ts)."""
+    return page_number(value, 6, thousands=False)
+
+
+def worked(value: float) -> str:
+    """A relation's result: four significant figures, as the page's working writes it (`result`, lib/model-working.ts)."""
+    return page_number(value, 4, thousands=True)
+
+
+def closes(made: float, reported: float | None) -> bool:
+    return reported is not None and math.isfinite(made) and abs(made - reported) <= CLOSES * max(abs(reported), 1e-12)
+
+
+def in_sentence(name: str) -> str:
+    """A name of the engine's inside a sentence, as the repair page writes it (`inSentence`, lib/repair.ts): "Ledge of step 2" is "the
+    ledge of step 2"; a ply's name keeps no article."""
+    text = name.replace("(-", f"({MINUS}")
+    lower = text[:1].lower() + text[1:]
+    return lower if text.startswith("The ") or re.match(r"(Laminate|Patch|Cover) ply ", text) else f"the {lower}"
+
+
+FIRST_WORDS = {"adhesive": "the adhesive reaches its elastic limit in shear", "peel": "the bondline's peel stress reaches the peel strength",
+               "ply": "a ply reaches a strength"}  # lib/repair.ts
+
+
+def repair_working(report: dict, solved: dict | None, shear: float | None, peel: float | None) -> list[str]:
+    """The working of the repair's limits, each relation with the report's numbers put in and the report's own result, in the page's
+    words (`repairWorking`, lib/model-working.ts; ADR-0160): the solved slice's with the hand calculation's beside it, or the hand
+    calculation's alone. A relation is written only when it closes, so no number here is ours. Empty when none closes."""
+    answer = (report.get("lap") or {}).get("answer")
+    load = (report.get("lap") or {}).get("load")
+    if not answer or load is None or shear is None:
+        return []
+    units = report.get("units") or {}
+    stress, force = unit_text(units.get("stress", "")), unit_text(units.get("force", ""))
+    peak = answer.get("peak_shear") or {}
+    hand_peak = abs(peak.get("value") or 0.0)
+    hand = answer.get("elastic_limit_load") if hand_peak and closes(load * shear / hand_peak, answer.get("elastic_limit_load")) else None
+    steps = (report.get("lap") or {}).get("steps") or []
+    step = steps[peak["step"] - 1] if isinstance(peak.get("step"), int) and 0 < peak["step"] <= len(steps) else None
+    place = f"at the {'outer' if peak.get('end') == 'start' else 'inner'} end of {in_sentence(step['name']) if step else 'the lap'}"
+    lines: list[str] = []
+    sliced = solved or {}
+    bond = sliced.get("bond") or {}
+    slice_peak = abs((bond.get("peak_shear") or {}).get("value") or 0.0)
+    if (sliced and slice_peak and sliced.get("units", {}).get("force") == units.get("force") and sliced.get("units", {}).get("stress") == units.get("stress")
+            and closes(sliced["load"] * shear / slice_peak, sliced.get("elastic_limit_load"))):
+        n = sliced["load"]
+        lines += [f"Largest shear in the solved slice: τmax {put_in(slice_peak)} {stress} under N {put_in(n)} {force}; the adhesive's shear "
+                  f"strength τp {put_in(shear)} {stress}.",
+                  f"Load at the adhesive's elastic limit: N τp / τmax = {put_in(n)} × {put_in(shear)} / {put_in(slice_peak)} = "
+                  f"{worked(sliced['elastic_limit_load'])} {force}."]
+        if hand is not None:
+            lines.append(f"By hand: τmax {put_in(hand_peak)} {stress}, {place}; N τp / τmax = {put_in(load)} × {put_in(shear)} / {put_in(hand_peak)} = "
+                         f"{worked(hand)} {force}.")
+        others = False
+        peak_peel, peel_limit = (bond.get("peak_peel") or {}).get("value"), sliced.get("peel_limit_load")
+        if peel is not None and peak_peel and peak_peel > 0 and closes(n * peel / peak_peel, peel_limit):
+            lines.append(f"Peel: N σp / σpeel = {put_in(n)} × {put_in(peel)} / {put_in(peak_peel)} = {worked(peel_limit)} {force}.")
+            others = True
+        ply = sliced.get("first_ply") or {}
+        if ply.get("strength_ratio") is not None and closes(n * ply["strength_ratio"], ply.get("load")):
+            lines.append(f"First ply, {in_sentence(ply.get('name', 'the ply'))}: N R = {put_in(n)} × {put_in(ply['strength_ratio'])} = {worked(ply['load'])} {force}.")
+            others = True
+        first = sliced.get("first") or {}
+        if others and first.get("what") in FIRST_WORDS and first.get("load") is not None:
+            lines.append(f"First as the load grows: {FIRST_WORDS[first['what']]}, at {worked(first['load'])} {force}.")
+    elif hand is not None:
+        lines += [f"Largest shear by hand: τmax {put_in(hand_peak)} {stress} under N {put_in(load)} {force}, {place}; the adhesive's shear strength "
+                  f"τp {put_in(shear)} {stress}.",
+                  f"Load at the adhesive's elastic limit: N τp / τmax = {put_in(load)} × {put_in(shear)} / {put_in(hand_peak)} = {worked(hand)} {force}."]
+    return lines
+
+
+def unit_text(label: str) -> str:
+    """A unit as the page prints it (`unitText`, lib/wing.ts)."""
+    return label.replace("*", "·").replace("^2", "²").replace("^3", "³")
 
 
 LINEAR_PREVIEW = ("The setup asks for nonlinear geometry, and this preview is a linear solve. The plate's shape is followed only by a full run "
@@ -462,6 +561,9 @@ def shape_shown(shape: dict) -> dict:
 
 MODE_STRENGTH = {"longitudinal tension": "F1t", "longitudinal compression": "F1c", "transverse tension": "F2t", "transverse compression": "F2c",
                  "in-plane shear": "F6"}  # the strength each failure mode of a ply is held to (the engine's failure.py)
+MODE_STRESS = {"longitudinal tension": (0, "σ1", "tension along the fibres"), "longitudinal compression": (0, "σ1", "compression along the fibres"),
+               "transverse tension": (1, "σ2", "tension across the fibres"), "transverse compression": (1, "σ2", "compression across the fibres"),
+               "in-plane shear": (2, "τ12", "in-plane shear")}  # the stress of ply_stress each mode reads, in the wing page's words (lib/wing-chat.ts)
 
 
 def results_of(report: dict, wing: dict | None = None) -> dict:
@@ -484,6 +586,11 @@ def results_of(report: dict, wing: dict | None = None) -> dict:
         held_to = strengths.get(MODE_STRENGTH.get(found.get("mode") or ""))  # the strength a ply check's mode is held to, as the report states it
         if found.get("ply_stress") and held_to:
             found["strength"] = {key: held_to.get(key) for key in ("role", "value", "basis", "page")}
+        read = MODE_STRESS.get(found.get("mode") or "")
+        if found.get("ply_stress") and read:  # the stress the mode reads, by size, in its words, as the wing page heads its answer (ADR-0159)
+            index, symbol, words = read
+            found["stress_nearest_its_strength"] = {"value": abs(found["ply_stress"][index]), "unit": (report.get("units") or {}).get("stress"),
+                                                    "what": words, "symbol": symbol}
     governing = report.get("governing")
     governing = governing and {**governing, "margin_ultimate": margin(governing.get("margin_ultimate"))}
 
@@ -502,7 +609,8 @@ def results_of(report: dict, wing: dict | None = None) -> dict:
             "note": "The hand calculation: the box between the spars as a thin-walled beam. Margins are at ultimate load; a margin is the strength "
                     "ratio over the factor (`factors`), less one: MS = R / ultimate_factor - 1, and at proof load R / proof_factor - 1. A ply check's "
                     "`ply_stress` is its governing ply's [stress along the fibres, across them, in-plane shear] at limit load in the stress unit, "
-                    "negative in compression: the stress its mode names is the one nearest its strength, and by maximum stress R is that mode's "
+                    "negative in compression. `stress_nearest_its_strength` is the one of them its mode reads, by size and in words: it is the part's "
+                    "highest stress, the one the part is judged by, though another of the three may be larger. By maximum stress R is that mode's "
                     "`strength` (its role, value, basis and report page; every strength in wing_strengths) over the size of that stress. A buckling check's R is its buckling load over its load at limit "
                     "load. Mass is one side of the wing, the box alone (no ribs). The finite element check is started from the wing page."}
 
@@ -796,8 +904,8 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
         """The repair's bondline worked by hand: the largest shear stress in the adhesive under the load stated, the step and the end it is
         at, the force the patch carries at the inner end of each step, and the load at which the adhesive reaches its elastic limit in
         shear. With solve, the solved slice beside it: the largest shear and peel stress and where, the first ply to reach a strength, and
-        which comes first as the load grows; and the adhesive's two strengths, so each limit's working can be written out (ADR-0160). None
-        of these is the repair's strength or a failure load."""
+        which comes first as the load grows; the adhesive's two strengths; and the working, each limit's relation with the numbers put in
+        as the repair's page writes it (ADR-0160). None of these is the repair's strength or a failure load."""
         sent = repair_sent(repair)
         found = ask(api.post, "/v1/repairs/analyze", sent)
         report = found.get("report") or {}
@@ -805,6 +913,7 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
         answer = four({"by_hand": hand_results(report), "units": report.get("units"),
                        "adhesive_strengths": {"shear": adhesive.get("shear_strength"), "peel": adhesive.get("peel_strength")},
                        "not_a_strength": NOT_A_STRENGTH})
+        solved = None
         if solve:
             try:
                 solved = api.post("/v1/repairs/solve", {**sent, "cut_faces": "open"})
@@ -813,6 +922,8 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
                 answer["solved_slice"] = {"not_solved": str(exc)}
         else:
             answer["solved_slice"] = "Not asked for: call again with solve true for the peel stress, the plies and what comes first."
+        answer["working"] = repair_working(report, (solved or {}).get("report"), adhesive.get("shear_strength"), adhesive.get("peel_strength")) or (
+            "Not written: the repair states no load per unit width or no shear strength of its adhesive.")
         return said(answer)
 
     @server.tool(annotations=ASKS, structured_output=False)

@@ -13,7 +13,7 @@ from mcp import Client
 from anisotropy_mcp import results
 from anisotropy_mcp.api import Api
 from anisotropy_mcp.server import INSTRUCTIONS, RESULTS_KEPT, ShapeChange, WingShapeChange, build, example_values, form_definition, form_rows
-from anisotropy_mcp.server import RepairShapeChange
+from anisotropy_mcp.server import RepairShapeChange, page_number, repair_working
 from conftest import SECTIONS, Refused, fixture
 
 VALUES = {"filled_by": "A. Engineer", "date": "2026-11-17", "test": "unnotched tension", "size_from": "an example", "length": 250, "width": 25, "tab_length": 56,
@@ -333,6 +333,38 @@ def test_a_repairs_results_are_the_hand_calculations_and_the_solved_slice_only_w
     fake.no_solver = True
     kept = call(("repair_results", {"repair": "example", "solve": True}))[0]
     assert kept["by_hand"] == by_hand and kept["solved_slice"] == {"not_solved": "The slice cannot be solved right now. Try again in a minute."}
+
+
+def test_a_repairs_working_is_each_relation_with_the_reports_numbers_put_in_and_only_when_it_closes(call):
+    """ADR-0160 amendment 1: the lines the page's working writes (`repairWorking`, lib/model-working.ts), so a client's model copies
+    them rather than working the arithmetic; the bank's page answer holds the same lines."""
+    hand, solved = call(("repair_results", {"repair": "example"}), ("repair_results", {"repair": "example", "solve": True}))
+    assert hand["working"] == ["Largest shear by hand: τmax 12.5766 MPa under N 100 N/mm, at the inner end of the ledge of step 1; the adhesive's "
+                               "shear strength τp 30 MPa.", "Load at the adhesive's elastic limit: N τp / τmax = 100 × 30 / 12.5766 = 238.5 N/mm."]
+    assert solved["working"] == [
+        "Largest shear in the solved slice: τmax 11.5046 MPa under N 100 N/mm; the adhesive's shear strength τp 30 MPa.",
+        "Load at the adhesive's elastic limit: N τp / τmax = 100 × 30 / 11.5046 = 260.8 N/mm.",
+        "By hand: τmax 12.5766 MPa, at the inner end of the ledge of step 1; N τp / τmax = 100 × 30 / 12.5766 = 238.5 N/mm.",
+        "Peel: N σp / σpeel = 100 × 40 / 4.11249 = 972.6 N/mm.",
+        "First ply, laminate ply 6 (−45°): N R = 100 × 4.66069 = 466.1 N/mm.",
+        "First as the load grows: the adhesive reaches its elastic limit in shear, at 260.8 N/mm."]
+    report, slice_report = REPAIR["report"], fixture("example-solve.json", REPAIRS)["report"]
+    moved = {**slice_report, "peel_limit_load": slice_report["peel_limit_load"] * 1.001, "first_ply": None}
+    assert repair_working(report, moved, 30.0, 40.0) == solved["working"][:3], "a relation that does not close is not written, nor what comes first without it"
+    assert repair_working(report, None, None, 40.0) == [], "no shear strength, no working"
+    assert (page_number(1504.436, 4, True), page_number(-1234567.8, 4, True), page_number(0.000123, 6, False)) == ("1,504", "−1.235 × 10⁶", "1.23 × 10⁻⁴")
+
+
+def test_a_wings_ply_check_names_the_stress_nearest_its_strength_which_need_not_be_the_largest(call):
+    """ADR-0160 amendment 1, ADR-0159: the spar's highest stress is the one its mode reads, its in-plane shear, not the larger stress
+    along the fibres; the skin's is its compression along the fibres."""
+    lowest = call(("wing_results", {"wing": "example"}))[0]["lowest_by_check"]
+    spar, skin = lowest["spar plies"], lowest["skin plies"]
+    assert spar["mode"] == "in-plane shear" and abs(spar["ply_stress"][0]) > abs(spar["ply_stress"][2])
+    assert spar["stress_nearest_its_strength"] == {"value": abs(spar["ply_stress"][2]), "unit": "MPa", "what": "in-plane shear", "symbol": "τ12"}
+    assert skin["stress_nearest_its_strength"] == {"value": abs(skin["ply_stress"][0]), "unit": "MPa", "what": "compression along the fibres", "symbol": "σ1"}
+    assert "stress_nearest_its_strength" not in lowest["skin buckling"], "a buckling check has no ply stress"
+    assert "stress_nearest_its_strength" in INSTRUCTIONS and "working lines as written" in INSTRUCTIONS
 
 
 def test_a_change_to_a_repair_is_previewed_never_applied_with_its_unit_as_written(call, fake):
