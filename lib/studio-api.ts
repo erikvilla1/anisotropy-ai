@@ -212,6 +212,9 @@ export type CalculixBeside = {
   /** The values that differ, in one sentence: each quantity and where, the two solvers' furthest-apart values and that difference against
    *  the largest value compared beside it (`fea` report.differing_words); null when every value agrees, absent on a run written before it. */
   differs?: string | null;
+  /** The same values as a customer reads them: each quantity, where, and its share of the largest of its kind compared, with no counts
+   *  and no raw values (`fea` report.differing_brief; the founder, 2026-12-02); null when every value agrees, absent before it was added. */
+  differs_brief?: string | null;
   reaction: { calculix: number; ours: number; difference: string; agrees: boolean } | null;
   gauge_element: string | null;
   gauge: { ply: number; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];

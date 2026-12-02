@@ -157,6 +157,11 @@ QUANTITY_WORDS: dict[str, tuple[str, ...]] = {
 }
 assert set(QUANTITY_WORDS) == set(COMPONENTS) and all(len(QUANTITY_WORDS[g]) == len(COMPONENTS[g]) for g in COMPONENTS)
 STRAIN_GROUPS = ("strain", "ply_strain_local")  # unitless strains, said in microstrain
+# what each group's largest value is, in a customer's words: a difference is said as a share of it (ADR-0137 amendment 1)
+KIND_WORDS = {"rf": "reaction", "u": "displacement", "strain": "strain", "section_force": "force per length", "ply_stress_local": "stress",
+              "ply_strain_local": "strain", "ply_mises": "stress", "fpf": "ratio", "w": "deflection", "rotation": "rotation", "rf_z": "reaction",
+              "curvature": "curvature", "moment": "moment per length", "shear_force": "shear force per length"}
+assert set(KIND_WORDS) == set(COMPONENTS)
 
 
 @dataclass(frozen=True)
@@ -211,6 +216,12 @@ def _value(value: float, group: str, record_units: str, units: str) -> tuple[str
     return f"{shown:.4g}", UNIT_LABEL[units][kind]
 
 
+def _share(of_largest: float) -> str:
+    """A difference as a share of the largest value, in two figures and never in exponent form: 0.095, 4.1, 96, 100."""
+    percent = 100 * of_largest
+    return f"{percent:.0f}" if percent >= 10 else f"{percent:.2g}"
+
+
 def differing_words(rows: list[ComparisonRow], record_units: str, units: str | None = None) -> str:
     """The values that differ, in one sentence a customer can read: each quantity and where it is, the two solvers' furthest-apart values
     and that difference against the largest value compared beside it. "" when every value agrees. No solver is named (ADR-0091)."""
@@ -225,10 +236,18 @@ def differing_words(rows: list[ComparisonRow], record_units: str, units: str | N
         plies = f"{len(e.plies)} {'ply' if len(e.plies) == 1 else 'plies'}"
         among = (f" ({plies} and the laminate)" if e.count > len(e.plies) else f" ({plies})") if e.plies else (f" ({e.count} values)" if e.count > 1 else "")
         parts.append(f"the {e.quantity} {_place(e)}{among}, the second solver's {theirs} against our {ours}{' ' + unit if unit else ''} at most, "
-                     f"{100 * e.of_largest:.2g} % of the largest value compared beside it")
+                     f"{_share(e.of_largest)} % of the largest value compared beside it")
     count = sum(e.count for e in entries)
     head = f"The {count} that differ {'are one quantity' if len(entries) == 1 else f'are {len(entries)} quantities'}: "
     return head + "; ".join(parts) + "."
+
+
+def differing_brief(rows: list[ComparisonRow]) -> str:
+    """The values that differ as a customer reads them (the founder, 2026-12-02: "Name the values in the warning"): each quantity, where
+    it is and its largest difference as a share of the largest value of its kind compared, with no counts and no raw values (ADR-0111
+    amendment 2), e.g. "the shear strain at element 739, at most 0.095 % of the largest strain compared". "" when every value agrees."""
+    return "; ".join(f"the {e.quantity} {_place(e)}, at most {_share(e.of_largest)} % of the largest {KIND_WORDS[e.group]} compared"
+                     for e in differing(rows))
 
 
 def not_reported(record: dict) -> int:

@@ -420,8 +420,10 @@ export const FOLLOWED_MESH = "No mesh study is made of this run. The deflection 
  * value agrees; otherwise the line says how many did and, from the summary, which values differ and by how much against the largest
  * compared beside them, and `verified` is false so the page does not show it as a pass. `brief`, the
  * product's view: no counts, which a customer is not asked to judge (the founder, 2026-11-17: "something the user shouldn't be trying to
- * verify"), only whether a second solver agrees. */
-export function verificationOf(result: string | null | undefined, beside?: { agree: string; tolerance: number; differs?: string | null } | null, brief = false): Verification | null {
+ * verify"), only whether a second solver agrees and, where it does not, which values differ and their share of the largest of their kind
+ * (the founder, 2026-12-02: "Name the values in the warning"; ADR-0137 amendment 1). */
+export function verificationOf(result: string | null | undefined, beside?: { agree: string; tolerance: number; differs?: string | null; differs_brief?: string | null } | null,
+  brief = false): Verification | null {
   // nonlinear geometry (ADR-0142): the counts in its result line are of the linear check of the model, not of the answer shown, which one
   // solver gives. Said as it is, and never as a pass.
   if (result?.startsWith("nonlinear geometry")) return { line: FOLLOWED_CHECK, verified: false, note: true };
@@ -430,7 +432,8 @@ export function verificationOf(result: string | null | undefined, beside?: { agr
   if (!counted) return null;
   const [agree, of] = [Number(counted[1]), Number(counted[2])];
   if (brief) return agree === of && of > 0 ? { line: "Checked by a second solver", verified: true }
-    : { line: "A second solver differs on some values: treat this result with care", verified: false };
+    : { line: beside?.differs_brief ? `A second solver differs on ${beside.differs_brief}` : "A second solver differs on some values: treat this result with care",
+      verified: false };
   const how = beside && /\d+\s+of\s+\d+/.test(beside.agree) ? `within ${Number((100 * beside.tolerance).toPrecision(3))} %` : "agree";
   return agree === of && of > 0
     ? { line: `Verified against reference solver: ${agree} of ${of} values ${how}`, verified: true }

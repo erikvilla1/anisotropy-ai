@@ -11,7 +11,7 @@ import pytest
 
 from anisotropy_fea import paths, qa
 from anisotropy_fea.case_pages import record_rows
-from anisotropy_fea.report import ComparisonRow, differing, differing_words
+from anisotropy_fea.report import ComparisonRow, differing, differing_brief, differing_words
 from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, check, mesh_check, qa_record, run_checks, run_verdict, second_solver_check,
                                setup_checks)
 
@@ -123,6 +123,20 @@ def test_the_values_that_differ_are_named_with_their_size_against_the_largest_co
     words = differing_words(rows, "mm-MPa", "m-Pa")
     assert words.startswith("The 4 that differ are 2 quantities: the shear strain at element 739") and "; the stress across the fibres at element 12 (1 ply), " \
         "the second solver's 5.2e+06 against our 4.1e+06 Pa at most" in words
+
+
+def test_a_customer_reads_which_values_differ_and_their_share_of_the_largest_without_counts_or_raw_values():
+    # the founder, 2026-12-02: "Name the values in the warning" (ADR-0137 amendment 1); no counts (ADR-0111 amendment 2)
+    rows = [row("strain", "Coupon-1.739", 1, 7.2794e-3, 7.2801e-3, 2e-4), row("strain", "Coupon-1.739", 2, -6.874e-6, 0.0135e-6, 4.37e-6)]
+    rows += [row("ply_strain_local", "Coupon-1.739", 2, 6.875e-6 * (-1) ** p, -0.0135e-6 * (-1) ** p, 6.26e-6, ply=p) for p in (1, 3)]
+    rows += [row("ply_strain_local", "Coupon-1.739", 0, 1.0429e-2, 1.0430e-2, 3e-4, ply=2), row("rf", "Grip-Top", 1, 61382.7, 61515.8, 1841.5)]
+    assert differing_brief(rows) == "the shear strain at element 739, at most 0.095 % of the largest strain compared"
+    assert differing_brief([r for r in rows if r.agrees]) == ""
+    rows += [row("ply_stress_local", "Coupon-1.12", 1, 5.2, 4.1, 0.69, ply=4), row("rf", "Grip-Bottom", 1, -59000.0, -61515.8, 1770.0)]
+    words = differing_brief(rows)
+    assert words == ("the shear strain at element 739, at most 0.095 % of the largest strain compared; the stress across the fibres at element 12, "
+                     "at most 21 % of the largest stress compared; the reaction along y at Grip-Bottom, at most 4.1 % of the largest reaction compared")
+    assert not re.search(r"\b\d+ of \d+\b|microstrain|\bMPa\b|\bN\b", words)
 
 
 def test_a_warning_from_the_second_solver_names_the_values_that_differ_in_a_customers_words(tmp_path, monkeypatch):

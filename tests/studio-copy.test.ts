@@ -100,9 +100,15 @@ test("the verification line says verified only when every value agrees, from the
   assert.deepEqual(verificationOf(null, { agree: "120 of 133", tolerance: 0.03, differs }),
     { line: `Reference solver check: 120 of 133 values within 3 %. ${differs}`, verified: false });
   assert.deepEqual(verificationOf(null, { agree: "73 of 73", tolerance: 0.03, differs: null }), { line: "Verified against reference solver: 73 of 73 values within 3 %", verified: true });
-  // the product's view keeps its one line (ADR-0111 amendment 2)
+  // the product's view never takes the counted sentence (ADR-0111 amendment 2); it names the values when the summary words them for it
   assert.deepEqual(verificationOf(null, { agree: "120 of 133", tolerance: 0.03, differs }, true),
     { line: "A second solver differs on some values: treat this result with care", verified: false });
+  // the founder, 2026-12-02: "Name the values in the warning" (ADR-0137 amendment 1)
+  const differs_brief = "the shear strain at element 739, at most 0.095 % of the largest strain compared";
+  assert.deepEqual(verificationOf(null, { agree: "120 of 133", tolerance: 0.03, differs, differs_brief }, true),
+    { line: "A second solver differs on the shear strain at element 739, at most 0.095 % of the largest strain compared", verified: false });
+  assert.deepEqual(verificationOf(null, { agree: "133 of 133", tolerance: 0.03, differs: null, differs_brief: null }, true), { line: "Checked by a second solver", verified: true });
+  assert.equal(verificationOf(null, { agree: "120 of 133", tolerance: 0.03, differs, differs_brief })?.line.includes("120 of 133"), true);
   assert.equal(verificationOf(null), null);
   // the product's view: whether a second solver agrees, without the counts a customer is not asked to judge (ADR-0111 amendment 2)
   assert.deepEqual(verificationOf(null, { agree: "73 of 73", tolerance: 0.03 }, true), { line: "Checked by a second solver", verified: true });
