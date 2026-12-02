@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, type ThreeEvent } from "@react-three/fiber";
 import { Grid, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { WingReport, WingViews } from "@/lib/wing";
@@ -11,6 +11,7 @@ import {
 import { FitCamera } from "@/components/studio/fit-camera";
 import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
 import { useCanvasSlots } from "./canvas-slots";
+import { Drawn, niceStep, PinSync } from "./model-3d-parts";
 
 /** How the wing is looked at: the whole wing from above its trailing edge and root (the home view), or straight from above; `n` counts
  * the presses, so pressing the same view again frames it again. */
@@ -133,37 +134,4 @@ export function WingModel3D({ views, report, shapeCase, inside, look, picked, pi
       {spot ? <div ref={spotLabel} className="wing-spot" aria-hidden="true"><span data-testid="wing-spot">{spot.words}</span></div> : null}
     </div>
   );
-}
-
-/** Keeps a page element beside a point of the model at every frame drawn: the point projected through the camera (its view offset
- * included), hidden when it is behind the camera. */
-function PinSync({ at, label }: { at: [number, number, number] | null; label: RefObject<HTMLDivElement | null> }) {
-  const v = useMemo(() => new THREE.Vector3(), []);
-  useFrame(({ camera, size }) => {
-    const el = label.current;
-    if (!el || !at) return;
-    v.set(at[0], at[1], at[2]).project(camera);
-    el.style.transform = `translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px)`;
-    el.style.visibility = v.z > 1 ? "hidden" : "visible";
-  });
-  return null;
-}
-
-/** Marks the model drawn once its first frame is on the screen (the frame after the first, when the graphics card has built the
- * shaders), so a test can wait for the page to be idle before it types. */
-function Drawn({ frame }: { frame: RefObject<HTMLDivElement | null> }) {
-  const done = useRef(false);
-  useFrame(() => {
-    if (done.current) return;
-    done.current = true;
-    window.requestAnimationFrame(() => { if (frame.current) frame.current.dataset.drawn = "true"; });
-  });
-  return null;
-}
-
-/** A grid's step: 1, 2 or 5 times a power of ten near the size asked. */
-function niceStep(size: number): number {
-  const power = 10 ** Math.floor(Math.log10(size));
-  const f = size / power;
-  return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * power;
 }

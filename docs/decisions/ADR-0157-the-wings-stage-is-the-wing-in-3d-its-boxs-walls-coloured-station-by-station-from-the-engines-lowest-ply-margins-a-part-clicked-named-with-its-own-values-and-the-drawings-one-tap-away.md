@@ -42,7 +42,7 @@
 - Not in the plan:
   - the case's altitude beside its number in `WingViews.members` (ADR-0153), since the example flies each number at two altitudes;
   - the verdict's words beside its spot are a page element moved with the view at every frame drawn (`PinSync`), since drei's `Html` drew an empty element on this React;
-  - `data-drawn` on the model once its first frame is on the screen. The browser test that types into the wing's inputs right after the page opens now waits for it: under the test runner's software graphics, building the scene's shaders made the gap between two keystrokes longer than the 350 ms the typing takes to settle, and the test read the first keystroke's request.
+  - `data-drawn` on the model once its first frame is on the screen. The browser test that types into the wing's inputs right after the page opens now waits for it: under the test runner's software graphics, building the scene's shaders made the gap between two keystrokes longer than the 350 ms the typing takes to settle, and the test read the first keystroke's request. Since ADR-0158 that test types with the charts shown: with three tests at once, frames drawn as the page settles still stretched the gap.
 
 ## Why (evidence)
 

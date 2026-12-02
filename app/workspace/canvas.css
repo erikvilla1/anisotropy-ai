@@ -274,6 +274,9 @@
 .wing-spot { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; }
 .wing-spot span { display: block; transform: translate(12px, -50%); padding: 4px 9px; border: 1px solid rgba(245, 165, 36, 0.55); border-radius: 8px; background: rgba(20, 20, 23, 0.92); color: #ededee;
   font-size: 12px; font-weight: 500; white-space: nowrap; }
+/* the repair in 3D (ADR-0158): the peak peel's words in the point clicked's blue, under its mark so the two peaks' words do not meet */
+.repair-spot-peel span { transform: translate(12px, 40%); border-color: rgba(147, 197, 253, 0.55); }
+.wing-control-row select { min-width: 0; max-width: 100%; }
 .wing-stage-switch { display: inline-flex; gap: 2px; margin-bottom: 10px; padding: 2px; border-radius: 9px; background: rgba(255, 255, 255, 0.035); }
 .wing-stage-switch button { padding: 4px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12.5px; }
 .wing-stage-switch button:hover:not(:disabled) { color: var(--text); }

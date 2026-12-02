@@ -182,9 +182,11 @@ test("a change is worked once the typing settles, a value that is not a number i
   });
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("card-verdict")).toBeVisible();
-  // the 3D wing's first frame is drawn before typing: while a software graphics card builds its shaders, the page can take longer
-  // between two keystrokes than the typing takes to settle (ADR-0157)
+  // the charts, not the 3D wing: under the test runner's software graphics each frame of the 3D view takes a seventh of a second, and
+  // the frames drawn as the page settles would stretch the gap between two keystrokes past the time the typing takes to settle
+  // (ADR-0157, ADR-0158)
   await expect(page.getByTestId("wing-model")).toHaveAttribute("data-drawn", "true");
+  await page.getByTestId("wing-show-charts").click();
   const before = sent.length;
   const span = page.getByLabel("Half span");
   await span.fill("2.");

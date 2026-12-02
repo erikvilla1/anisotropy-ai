@@ -1,15 +1,22 @@
 "use client";
 
-import { answerWords, bondWords, needsWords, pliesLine, pliesWords, repairVerdict, sentence, type RepairAnswer } from "@/lib/repair";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { answerWords, bondWords, needsWords, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
+import {
+  bondValues, legendWords, partWords, peakSpots, PEEL_GRADIENT, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
+} from "@/lib/repair-model";
 import { CardVerdictLine } from "./card-verdict";
-import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
+import { DetailsToggle, Slot, useCanvasSlots, ViewMenu } from "./canvas-slots";
+import { RepairModel3D, type RepairColour, type RepairLook } from "./repair-model-3d";
 import { showPanel } from "./panels/step-panel";
 import { pliesUnderWay, useRepair } from "./repair-context";
 import { BondResults, Limits, LapTable, PliesResults, SizesTable, SliceResults } from "./repair-details";
 import { BondChart, ForceChart, HeldCurve, LetGoChart, LoadCurve, sliceCaption, SliceDrawing, SliceLegend } from "./repair-drawings";
 
-/** The centre of the repair's page (ADR-0135): the half slice as the engine cut it, the adhesive's stresses along the bond under it on
- * the same scale, the answer in its short form in the card, and the tables under Details. On request the bond is followed until it
+/** The centre of the repair's page (ADR-0135): the repair in 3D with its bond's values on the cut along the load (results plan, slice 4;
+ * ADR-0158), or, one tap away, the half slice as the engine cut it with the adhesive's stresses along the bond under it on the same
+ * scale; the answer in its short form in the card, and the tables under Details. On request the bond is followed until it
  * lets go (ADR-0140): the load at which it does, in this model, joins the card, and the path and the bond's state join Details.
  * The repair carried until its plies and its bond cannot hold the load (ADR-0141) joins them the same way, once its run is done.
  * Every number is the engine's or the solver's; the page picks, draws and words. */
@@ -41,24 +48,132 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const carriedLine = plies ? pliesLine(plies, pliesStale) : null;
   const canCarry = pliesNeeds !== null && pliesNeeds.length === 0 && !stale && !problem;
   const carryingNow = carrying || pliesUnderWay(plies);
-  return (
-    <div className="wing-stage wing-canvas repair-canvas" data-testid="repair-stage" data-state={stale ? "stale" : "current"}>
-      <div className="repair-views">
-        <figure className="wing-figure">
-          <h3>The slice through the repair</h3>
-          <SliceDrawing report={report} views={views} />
-        </figure>
-        <figure className="wing-figure">
-          <h3>The adhesive&apos;s stresses along the bond</h3>
-          <BondChart report={report} views={views} slice={slice} stale={solveStale} />
-        </figure>
+  // the repair in 3D is the stage, the drawings one tap away (results plan, slice 4; ADR-0158); its bond's values are the solved
+  // slice's when it is of the repair as it is, else the hand calculation's
+  const [shown3d, setShown3d] = useState(true);
+  const [inside, setInside] = useState(true); // the patch and cover set aside, as the approved mockup opens, so the bond shows
+  const [colourAsked, setColour] = useState<RepairColour>("shear");
+  const [look, setLook] = useState<RepairLook>({ view: "home", n: 0 });
+  const [picked, setPicked] = useState<{ part: RepairPart; at: [number, number, number] | null; place: { left?: number; right?: number; top: number } } | null>(null);
+  const fresh = solveStale ? null : slice;
+  const frame = useMemo(() => repairFrame(report, views, answer.repair), [report, views, answer.repair]);
+  const values = useMemo(() => bondValues(report, views, fresh), [report, views, fresh]);
+  useEffect(() => { setPicked(null); }, [values]); // a point is the values' own: new values clear it
+  const spots = useMemo(() => peakSpots(report, values, fresh, frame), [report, values, fresh, frame]);
+  const tops = scaleTops(values);
+  const colour: RepairColour = colourAsked === "peel" && tops.peel !== null ? "peel" : "shear";
+  const model = shown3d && slots !== null;
+  const pickedWords = model && picked ? partWords(report, values, fresh, picked.part) : null;
+  // the part's numbers beside the point clicked, on the side with room, as the wing's; from the list, top left. The same function on
+  // every render, so typing elsewhere on the page does not draw the 3D repair again
+  const over = useRef<HTMLElement | null>(null);
+  over.current = slots?.places.over ?? null;
+  const pick = useCallback((part: RepairPart | null, at: [number, number, number] | null = null, pointer: { x: number; y: number } | null = null) => {
+    if (!part) { setPicked(null); return; }
+    const box = over.current?.getBoundingClientRect();
+    let place: { left?: number; right?: number; top: number } = { left: 12, top: 12 };
+    if (box && pointer) {
+      const x = pointer.x - box.left, y = pointer.y - box.top;
+      const top = Math.max(8, Math.min(y - 40, box.height - 220));
+      place = x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
+    }
+    setPicked({ part, at, place });
+  }, []);
+  const legend = legendWords(report, values, frame, colour);
+  const top = colour === "peel" ? tops.peel ?? 1 : tops.shear;
+  const stress = report.units.stress;
+  const stageSwitch = slots ? (
+    <div className="cv-seg wing-stage-switch" role="group" aria-label="What the model area shows">
+      <button type="button" aria-pressed={model} onClick={() => setShown3d(true)} data-testid="repair-show-model">3D repair</button>
+      <button type="button" aria-pressed={!model} onClick={() => setShown3d(false)} data-testid="repair-show-drawings">Drawings</button>
+    </div>
+  ) : null;
+  const modelKey = (
+    <>
+      <div className="studio-legend cv-legend wing-used-legend" data-testid="repair-legend">
+        <div className="cv-legend-head"><span className="cv-legend-title">{legend.title}</span></div>
+        {values ? (
+          <>
+            <div className="studio-legend-bar" style={{ background: colour === "peel" ? PEEL_GRADIENT : SHEAR_GRADIENT }} aria-hidden="true" />
+            <div className="cv-legend-ends" aria-hidden="true">
+              {colour === "peel" ? <><span>−{shown(top)}</span><span>0</span><span>{shown(top)} {stress}</span></>
+                : <><span>0</span><span>{shown(top / 2)}</span><span>{shown(top)} {stress}</span></>}
+            </div>
+          </>
+        ) : null}
+        <div className="cv-legend-note">{legend.note}</div>
       </div>
+      <ViewMenu summary={["3D repair", values ? colour : "", inside ? "see-through" : ""].filter(Boolean).join(" · ")}>
+        <div className="studio-controls cv-controls wing-model-controls" data-testid="repair-model-controls">
+          <span className="wing-control-row"><span>Look from</span>
+            <span className="cv-seg">
+              <button type="button" aria-pressed={look.view === "home"} onClick={() => setLook((v) => ({ view: "home", n: v.n + 1 }))} data-testid="repair-look-home">The repair</button>
+              <button type="button" aria-pressed={look.view === "top"} onClick={() => setLook((v) => ({ view: "top", n: v.n + 1 }))} data-testid="repair-look-top" title="The whole panel from above">Above</button>
+              <button type="button" aria-pressed={look.view === "section"} onClick={() => setLook((v) => ({ view: "section", n: v.n + 1 }))} data-testid="repair-look-section"
+                title="Square on to the cut along the load, where the bond is coloured">The cut</button>
+            </span></span>
+          {values ? (
+            <span className="wing-control-row"><span>Colour</span>
+              <span className="cv-seg">
+                <button type="button" aria-pressed={colour === "shear"} onClick={() => setColour("shear")} data-testid="repair-colour-shear">Shear</button>
+                <button type="button" aria-pressed={colour === "peel"} onClick={() => setColour("peel")} data-testid="repair-colour-peel" disabled={tops.peel === null}
+                  title={tops.peel === null ? "The hand calculation has no peel: solve the slice for it" : "The bond's peel stress"}>Peel</button>
+              </span></span>
+          ) : null}
+          <span className="wing-control-row"><span>Show</span>
+            <span className="cv-seg">
+              <button type="button" aria-pressed={inside} onClick={() => setInside((v) => !v)} data-testid="repair-inside" title="Set the patch and cover aside to see the adhesive and the steps">See through the patch</button>
+            </span></span>
+          <label className="wing-control-row" htmlFor="repair-part-pick"><span>Part</span>
+            <select id="repair-part-pick" value={picked ? String(picked.part.region) : ""} data-testid="repair-part-pick"
+              onChange={(e) => (e.target.value === "" ? setPicked(null) : pick({ region: Number(e.target.value), point: null }))}>
+              <option value="">Pick a part</option>
+              {report.regions.map((g, i) => <option key={i} value={i}>{regionTitle(g)}</option>)}
+            </select></label>
+        </div>
+      </ViewMenu>
+      <p className="cv-legend-note wing-model-hint">Drag to turn the repair, scroll to zoom. Click a ply or the adhesive for its numbers.</p>
+    </>
+  );
+  return (
+    <div className={`wing-stage ${model ? "wing-model-stage" : "wing-canvas"} repair-canvas`} data-testid="repair-stage" data-state={stale ? "stale" : "current"} data-shows={model ? "model" : "drawings"}>
+      {model ? (
+        <RepairModel3D report={report} frame={frame} values={values} colour={colour} inside={inside} look={look} spots={spots}
+          picked={picked?.part ?? null} pickedAt={picked?.at ?? null} onPick={pick} />
+      ) : (
+        <div className="repair-views">
+          <figure className="wing-figure">
+            <h3>The slice through the repair</h3>
+            <SliceDrawing report={report} views={views} />
+          </figure>
+          <figure className="wing-figure">
+            <h3>The adhesive&apos;s stresses along the bond</h3>
+            <BondChart report={report} views={views} slice={slice} stale={solveStale} />
+          </figure>
+        </div>
+      )}
       <Slot name="view">
         <div className="cv-model-words wing-card-views" data-testid="repair-card-views">
-          <SliceLegend report={report} />
-          <p data-testid="repair-slice-caption">{sliceCaption(report, views)} The chart stands under it on the same scale.</p>
+          {stageSwitch}
+          {model ? modelKey : (
+            <>
+              <SliceLegend report={report} />
+              <p data-testid="repair-slice-caption">{sliceCaption(report, views)} The chart stands under it on the same scale.</p>
+            </>
+          )}
         </div>
       </Slot>
+      {pickedWords && picked ? (
+        <Slot name="over">
+          <div className="studio-panel studio-readout cv-readout wing-part-readout" data-testid="repair-part" data-part={report.regions[picked.part.region]?.name ?? ""}
+            data-point={picked.part.point === null ? "" : String(picked.part.point)} style={picked.place}>
+            <h3><span data-testid="repair-part-title">{pickedWords.title}</span>
+              <button type="button" className="icon-button cv-readout-close" onClick={() => setPicked(null)} title="Close" data-testid="repair-part-close">
+                <X size={14} aria-hidden={true} /><span className="sr-only">Close the part&apos;s numbers</span></button></h3>
+            {pickedWords.lines.map((line) => <p key={line}>{line}</p>)}
+          </div>
+        </Slot>
+      ) : null}
       {/* the verdict under the project's stages (results plan, slice 2), from the most complete run made for the repair as it is; the
           hand calculation's answer in full opens the details */}
       <Slot name="project">
