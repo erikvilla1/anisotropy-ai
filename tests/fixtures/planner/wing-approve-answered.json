@@ -382,7 +382,7 @@
       ]
      },
      "passes": true,
-     "seconds": 0.09740181699999084,
+     "seconds": 0.1039672559999758,
      "design": {
       "mass": 3.0566765118321637,
       "mass_skins": 1.2501480981597624,
@@ -464,6 +464,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -1.4233389640051617
          ]
         },
         "spar plies": {
@@ -477,6 +482,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -32.33135404339597,
+          3.351828856889612,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -487,7 +497,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 12.027032550300074,
@@ -497,7 +508,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -527,6 +539,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -1.4085596677948404
          ]
         },
         "spar plies": {
@@ -540,6 +557,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -32.08458959857472,
+          3.3421109331219383,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -550,7 +572,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 12.083018251589305,
@@ -560,7 +583,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -590,6 +614,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -1.182745769883648
          ]
         },
         "spar plies": {
@@ -603,6 +632,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -28.31425843002682,
+          3.1936300978809733,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -613,7 +647,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 13.00821307079548,
@@ -623,7 +658,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -653,6 +689,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -0.9077821194590615
          ]
         },
         "spar plies": {
@@ -666,6 +707,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -23.723292014747788,
+          3.012831516156815,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -676,7 +722,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 14.345749506440532,
@@ -686,7 +733,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -716,6 +764,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -0.6607731068276407
          ]
         },
         "spar plies": {
@@ -729,6 +782,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -19.59907385168879,
+          2.8504141235746125,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -739,7 +797,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 15.805704072646586,
@@ -749,7 +808,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -779,6 +839,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -529.4345888922627,
+          12.506721090152206,
+          -5.3528887730934525
          ]
         },
         "spar plies": {
@@ -792,6 +857,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -121.92748524703073,
+          12.700259597329303,
+          -25.826511428507096
          ]
         },
         "skin buckling": {
@@ -802,7 +872,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 3.1796462313501896,
@@ -812,7 +883,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -842,6 +914,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -529.4345888922627,
+          12.506721090152206,
+          -5.021447588871655
          ]
         },
         "spar plies": {
@@ -855,6 +932,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -116.39353433005338,
+          12.482324986919004,
+          -25.826511428507096
          ]
         },
         "skin buckling": {
@@ -865,7 +947,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 3.2694616659956632,
@@ -875,7 +958,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -905,6 +989,11 @@
          "point": [
           0.095625,
           -0.017965732807869724
+         ],
+         "ply_stress": [
+          -209.95573455102775,
+          4.20048308668921,
+          -0.21682395418177286
          ]
         },
         "spar plies": {
@@ -918,6 +1007,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -200.56877246384565,
+          4.739289877553344,
+          4.787541648701525
          ]
         },
         "skin buckling": {
@@ -928,7 +1022,8 @@
          "member": "lower skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 7.656589110015592,
@@ -938,7 +1033,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -968,6 +1064,11 @@
          "point": [
           0.095625,
           -0.017965732807869724
+         ],
+         "ply_stress": [
+          -209.95573455102775,
+          4.20048308668921,
+          -0.21682395418177286
          ]
         },
         "spar plies": {
@@ -981,6 +1082,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -200.56877246384565,
+          4.739289877553344,
+          5.256519650865701
          ]
         },
         "skin buckling": {
@@ -991,7 +1097,8 @@
          "member": "lower skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 7.00126826363747,
@@ -1001,7 +1108,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1031,6 +1139,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -321.37569430561655,
+          7.591789917323067,
+          -3.102452215270765
          ]
         },
         "spar plies": {
@@ -1044,6 +1157,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -71.56027899029398,
+          7.6127175967410095,
+          -15.677126534544236
          ]
         },
         "skin buckling": {
@@ -1054,7 +1172,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 5.345325958112727,
@@ -1064,7 +1183,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1094,6 +1214,11 @@
          "point": [
           0.095625,
           -0.017965732807869724
+         ],
+         "ply_stress": [
+          -42.35910416975811,
+          0.8474581607064009,
+          -0.043744784972531335
          ]
         },
         "spar plies": {
@@ -1107,6 +1232,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -40.46526066155959,
+          0.9561638030190186,
+          1.2336760203902173
          ]
         },
         "skin buckling": {
@@ -1117,7 +1247,8 @@
          "member": "lower skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 30.00272025567532,
@@ -1127,7 +1258,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1157,6 +1289,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -266.76045355805763,
+          6.301625659769742,
+          -2.251576631230044
          ]
         },
         "spar plies": {
@@ -1170,6 +1307,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -53.995506406934815,
+          6.10619276535884,
+          -13.012923686957842
          ]
         },
         "skin buckling": {
@@ -1180,7 +1322,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 6.809649654306276,
@@ -1190,7 +1333,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1220,6 +1364,11 @@
          "point": [
           0.29250000000000004,
           -0.010019850429232405
+         ],
+         "ply_stress": [
+          -7.891965356196745,
+          0.462640490523572,
+          0.39331840286663405
          ]
         },
         "spar plies": {
@@ -1233,6 +1382,11 @@
          "point": [
           0.29250000000000004,
           -0.010019850429232405
+         ],
+         "ply_stress": [
+          -9.791856521322943,
+          0.5077125662760179,
+          0.39922455617188063
          ]
         },
         "skin buckling": {
@@ -1243,7 +1397,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 125.39129464186279,
@@ -1253,7 +1408,8 @@
          "member": "rear spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1283,6 +1439,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -164.36512859071772,
+          3.8827625987417815,
+          -1.219425519096268
          ]
         },
         "spar plies": {
@@ -1296,6 +1457,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -28.512907451007106,
+          3.575026222281541,
+          -8.017945863488041
          ]
         },
         "skin buckling": {
@@ -1306,7 +1472,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 12.080357321398305,
@@ -1316,7 +1483,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1346,6 +1514,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -114.28465503678896,
+          2.699722185548853,
+          -1.1460660206710283
          ]
         },
         "spar plies": {
@@ -1359,6 +1532,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -28.115609409046517,
+          2.812233973480405,
+          -5.5749548883578
          ]
         },
         "skin buckling": {
@@ -1369,7 +1547,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 14.090458628816537,
@@ -1379,7 +1558,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1409,6 +1589,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -373.07674314280695,
+          8.813112836983422,
+          -3.521578054198107
          ]
         },
         "spar plies": {
@@ -1422,6 +1607,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -80.16890360873404,
+          8.723060415314947,
+          -18.19917129073076
          ]
         },
         "skin buckling": {
@@ -1432,7 +1622,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 4.707657452801009,
@@ -1442,7 +1633,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1472,6 +1664,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -332.8713376861361,
+          7.8633490646255275,
+          -3.4626838751103493
          ]
         },
         "spar plies": {
@@ -1485,6 +1682,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -79.84994638387941,
+          8.110678593301415,
+          -16.2378990480406
          ]
         },
         "skin buckling": {
@@ -1495,7 +1697,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 4.9275788535884715,
@@ -1505,7 +1708,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1535,6 +1739,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -1.4233389640051617
          ]
         },
         "spar plies": {
@@ -1548,6 +1757,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -32.33135404339597,
+          3.351828856889612,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -1558,7 +1772,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 12.027032550300074,
@@ -1568,7 +1783,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1598,6 +1814,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -1.4085596677948404
          ]
         },
         "spar plies": {
@@ -1611,6 +1832,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -32.08458959857472,
+          3.3421109331219383,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -1621,7 +1847,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 12.083018251589305,
@@ -1631,7 +1858,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1661,6 +1889,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -1.182745769883648
          ]
         },
         "spar plies": {
@@ -1674,6 +1907,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -28.31425843002682,
+          3.1936300978809733,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -1684,7 +1922,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 13.00821307079548,
@@ -1694,7 +1933,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1724,6 +1964,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -0.9077821194590615
          ]
         },
         "spar plies": {
@@ -1737,6 +1982,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -23.723292014747788,
+          3.012831516156815,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -1747,7 +1997,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 14.345749506440532,
@@ -1757,7 +2008,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1787,6 +2039,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -139.32489181375334,
+          3.2912423921453176,
+          -0.6607731068276407
          ]
         },
         "spar plies": {
@@ -1800,6 +2057,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -19.59907385168879,
+          2.8504141235746125,
+          -6.796450375922921
          ]
         },
         "skin buckling": {
@@ -1810,7 +2072,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 15.805704072646586,
@@ -1820,7 +2083,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1850,6 +2114,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -529.4345888922627,
+          12.506721090152206,
+          -5.3528887730934525
          ]
         },
         "spar plies": {
@@ -1863,6 +2132,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -121.92748524703073,
+          12.700259597329303,
+          -25.826511428507096
          ]
         },
         "skin buckling": {
@@ -1873,7 +2147,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 3.1796462313501896,
@@ -1883,7 +2158,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1913,6 +2189,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -529.4345888922627,
+          12.506721090152206,
+          -5.021447588871655
          ]
         },
         "spar plies": {
@@ -1926,6 +2207,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -116.39353433005338,
+          12.482324986919004,
+          -25.826511428507096
          ]
         },
         "skin buckling": {
@@ -1936,7 +2222,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 3.2694616659956632,
@@ -1946,7 +2233,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -1976,6 +2264,11 @@
          "point": [
           0.095625,
           -0.017965732807869724
+         ],
+         "ply_stress": [
+          -209.95573455102775,
+          4.20048308668921,
+          -0.21682395418177286
          ]
         },
         "spar plies": {
@@ -1989,6 +2282,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -200.56877246384565,
+          4.739289877553344,
+          4.787541648701525
          ]
         },
         "skin buckling": {
@@ -1999,7 +2297,8 @@
          "member": "lower skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 7.656589110015592,
@@ -2009,7 +2308,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -2039,6 +2339,11 @@
          "point": [
           0.095625,
           -0.017965732807869724
+         ],
+         "ply_stress": [
+          -209.95573455102775,
+          4.20048308668921,
+          -0.21682395418177286
          ]
         },
         "spar plies": {
@@ -2052,6 +2357,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -200.56877246384565,
+          4.739289877553344,
+          5.256519650865701
          ]
         },
         "skin buckling": {
@@ -2062,7 +2372,8 @@
          "member": "lower skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 7.00126826363747,
@@ -2072,7 +2383,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -2102,6 +2414,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -323.5406326665247,
+          7.642931797406689,
+          -3.1252812611657257
          ]
         },
         "spar plies": {
@@ -2115,6 +2432,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -72.07455834301328,
+          7.665269147822027,
+          -15.782735058227951
          ]
         },
         "skin buckling": {
@@ -2125,7 +2447,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 5.308140755308402,
@@ -2135,7 +2458,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -2165,6 +2489,11 @@
          "point": [
           0.095625,
           -0.017965732807869724
+         ],
+         "ply_stress": [
+          -44.50545630351838,
+          0.8903991923253687,
+          -0.04596135008661866
          ]
         },
         "spar plies": {
@@ -2178,6 +2507,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -42.51565101485963,
+          1.0046129914298394,
+          1.281673824247965
          ]
         },
         "skin buckling": {
@@ -2188,7 +2522,8 @@
          "member": "lower skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 28.867642830745158,
@@ -2198,7 +2533,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -2228,6 +2564,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -268.2759104106933,
+          6.337424975828277,
+          -2.2675569633565154
          ]
         },
         "spar plies": {
@@ -2241,6 +2582,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -54.35550195383831,
+          6.1429788511155525,
+          -13.086849653536445
          ]
         },
         "skin buckling": {
@@ -2251,7 +2597,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 6.767373402188754,
@@ -2261,7 +2608,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -2291,6 +2639,11 @@
          "point": [
           0.27,
           -0.008764291149039215
+         ],
+         "ply_stress": [
+          -8.398770351474374,
+          0.45001814144797303,
+          0.38973107895762144
          ]
         },
         "spar plies": {
@@ -2304,6 +2657,11 @@
          "point": [
           0.29250000000000004,
           -0.010019850429232405
+         ],
+         "ply_stress": [
+          -9.738495996665849,
+          0.49004838879952656,
+          0.34833795567739634
          ]
         },
         "skin buckling": {
@@ -2314,7 +2672,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 119.70742316565492,
@@ -2324,7 +2683,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -2354,6 +2714,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -164.36512859071772,
+          3.8827625987417815,
+          -1.219425519096268
          ]
         },
         "spar plies": {
@@ -2367,6 +2732,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -28.512907451007106,
+          3.575026222281541,
+          -8.017945863488041
          ]
         },
         "skin buckling": {
@@ -2377,7 +2747,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 12.080357321398305,
@@ -2387,7 +2758,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -2417,6 +2789,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -114.28465503678896,
+          2.699722185548853,
+          -1.1460660206710283
          ]
         },
         "spar plies": {
@@ -2430,6 +2807,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -28.115609409046517,
+          2.812233973480405,
+          -5.5749548883578
          ]
         },
         "skin buckling": {
@@ -2440,7 +2822,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 14.090458628816537,
@@ -2450,7 +2833,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -2480,6 +2864,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -373.07674314280695,
+          8.813112836983422,
+          -3.521578054198107
          ]
         },
         "spar plies": {
@@ -2493,6 +2882,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -80.16890360873404,
+          8.723060415314947,
+          -18.19917129073076
          ]
         },
         "skin buckling": {
@@ -2503,7 +2897,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 4.707657452801009,
@@ -2513,7 +2908,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       },
@@ -2543,6 +2939,11 @@
          "point": [
           0.151875,
           0.03191549731210804
+         ],
+         "ply_stress": [
+          -332.8713376861361,
+          7.8633490646255275,
+          -3.4626838751103493
          ]
         },
         "spar plies": {
@@ -2556,6 +2957,11 @@
          "point": [
           0.1125,
           -0.017896625324897136
+         ],
+         "ply_stress": [
+          -79.84994638387941,
+          8.110678593301415,
+          -16.2378990480406
          ]
         },
         "skin buckling": {
@@ -2566,7 +2972,8 @@
          "member": "upper skin",
          "ply_angle": null,
          "mode": "compression buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         },
         "web buckling": {
          "strength_ratio": 4.9275788535884715,
@@ -2576,7 +2983,8 @@
          "member": "front spar",
          "ply_angle": null,
          "mode": "shear buckling",
-         "point": null
+         "point": null,
+         "ply_stress": null
         }
        }
       }
@@ -22895,6 +23303,656 @@
           19400.0
          ]
         }
+       ]
+      }
+     ],
+     "members": [
+      {
+       "name": "upper skin",
+       "margin": [
+        0.8944,
+        0.9791,
+        1.069,
+        1.166,
+        1.269,
+        1.38,
+        1.499,
+        1.627,
+        1.764,
+        1.913,
+        2.073,
+        2.247,
+        2.436,
+        2.641,
+        2.864,
+        3.108,
+        3.375,
+        3.669,
+        3.992,
+        4.349,
+        4.744,
+        5.183,
+        5.673,
+        6.222,
+        6.839,
+        7.536,
+        8.327,
+        9.229,
+        10.26,
+        11.46,
+        12.85,
+        14.48,
+        16.4,
+        18.69,
+        21.44,
+        24.51,
+        26.96,
+        29.82,
+        33.22,
+        37.16,
+        41.66,
+        47.24,
+        54.3,
+        63.53,
+        76.03,
+        93.85,
+        121.1,
+        167.7,
+        263.2,
+        560.4,
+        null
+       ],
+       "case": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        null
+       ],
+       "altitude": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        null
+       ]
+      },
+      {
+       "name": "lower skin",
+       "margin": [
+        1.006,
+        1.095,
+        1.191,
+        1.293,
+        1.403,
+        1.52,
+        1.646,
+        1.781,
+        1.927,
+        2.084,
+        2.254,
+        2.438,
+        2.638,
+        2.855,
+        3.091,
+        3.35,
+        3.633,
+        3.943,
+        4.285,
+        4.663,
+        5.081,
+        5.546,
+        6.065,
+        6.646,
+        7.3,
+        8.038,
+        8.875,
+        9.581,
+        10.33,
+        11.16,
+        12.09,
+        13.14,
+        14.33,
+        15.68,
+        17.23,
+        19.01,
+        21.1,
+        23.55,
+        26.47,
+        30.0,
+        34.32,
+        39.72,
+        46.63,
+        55.72,
+        68.14,
+        86.0,
+        113.5,
+        160.8,
+        258.5,
+        564.0,
+        null
+       ],
+       "case": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        null
+       ],
+       "altitude": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        null
+       ]
+      },
+      {
+       "name": "front web",
+       "margin": [
+        1.041,
+        1.133,
+        1.23,
+        1.334,
+        1.445,
+        1.565,
+        1.693,
+        1.831,
+        1.979,
+        2.139,
+        2.312,
+        2.499,
+        2.702,
+        2.923,
+        3.164,
+        3.427,
+        3.715,
+        4.031,
+        4.379,
+        4.668,
+        4.948,
+        5.251,
+        5.579,
+        5.936,
+        6.324,
+        6.749,
+        7.215,
+        7.728,
+        8.294,
+        8.923,
+        9.623,
+        10.41,
+        11.29,
+        12.29,
+        13.43,
+        14.75,
+        16.27,
+        18.06,
+        20.17,
+        22.72,
+        25.82,
+        29.66,
+        34.46,
+        40.75,
+        49.2,
+        61.19,
+        79.55,
+        110.5,
+        173.6,
+        369.6,
+        null
+       ],
+       "case": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        null
+       ],
+       "altitude": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        null
+       ]
+      },
+      {
+       "name": "rear web",
+       "margin": [
+        1.966,
+        2.098,
+        2.24,
+        2.391,
+        2.553,
+        2.726,
+        2.912,
+        3.112,
+        3.328,
+        3.56,
+        3.811,
+        4.083,
+        4.378,
+        4.699,
+        5.049,
+        5.431,
+        5.849,
+        6.309,
+        6.814,
+        7.373,
+        7.992,
+        8.679,
+        9.446,
+        10.31,
+        11.27,
+        12.36,
+        13.6,
+        15.01,
+        16.63,
+        18.51,
+        20.68,
+        23.23,
+        25.53,
+        27.8,
+        30.41,
+        33.41,
+        36.89,
+        40.98,
+        45.83,
+        51.67,
+        58.8,
+        67.67,
+        78.96,
+        93.75,
+        113.7,
+        141.7,
+        184.1,
+        255.5,
+        400.0,
+        840.0,
+        null
+       ],
+       "case": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        null
+       ],
+       "altitude": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        null
        ]
       }
      ]

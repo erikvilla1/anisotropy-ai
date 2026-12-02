@@ -408,10 +408,12 @@ def slice_results(solved: dict) -> dict:
             "largest_bondline_shear": bond.get("peak_shear"), "largest_peel_stress": bond.get("peak_peel"),
             "elastic_limit_load_in_shear": report.get("elastic_limit_load"),
             "load_at_the_peel_strength": report.get("peel_limit_load") if report.get("peel_limit_load") is not None else "Not judged: the adhesive states no peel strength.",
-            "first_ply": report.get("first_ply") and {key: report["first_ply"].get(key) for key in ("name", "mode", "load")},
+            "first_ply": report.get("first_ply") and {key: report["first_ply"].get(key) for key in ("name", "mode", "strength_ratio", "load")},
             "first_as_the_load_grows": report.get("first"), "cut_faces": model.get("cut_faces"),
             "note": "`r` is the distance from the repair's middle. Stresses in the adhesive are means over a short stretch of it, since a stress at "
-                    "a corner grows as the mesh is refined. A ply is checked by maximum stress."}
+                    "a corner grows as the mesh is refined. A ply is checked by maximum stress. The slice is elastic, so each load is the load "
+                    "stated scaled: at the elastic limit load × shear strength / largest shear, at the peel strength load × peel strength / "
+                    "largest peel, at the first ply load × its strength ratio."}
 
 
 LINEAR_PREVIEW = ("The setup asks for nonlinear geometry, and this preview is a linear solve. The plate's shape is followed only by a full run "
@@ -458,10 +460,15 @@ def shape_shown(shape: dict) -> dict:
     return {key: shape.get(key) for key in ("title", "units", "sizes", "ribs", "spar_caps", "features", "zones", "notes")}
 
 
-def results_of(report: dict) -> dict:
+MODE_STRENGTH = {"longitudinal tension": "F1t", "longitudinal compression": "F1c", "transverse tension": "F2t", "transverse compression": "F2c",
+                 "in-plane shear": "F6"}  # the strength each failure mode of a ply is held to (the engine's failure.py)
+
+
+def results_of(report: dict, wing: dict | None = None) -> dict:
     """The wing's hand calculation as a client's model reads it: the verdict, what governs and where, each check's lowest margin with its
-    case, the largest tip deflection and twist, the design summary, the aeroelastic speeds and the cases waiting. Values are picked out of
-    the report, never derived."""
+    case and strength ratio, the largest tip deflection and twist, the design summary, the aeroelastic speeds and the cases waiting, and
+    the factors and the criterion the margins are worked by (the wing's envelope), so the working of a margin can be written out
+    (ADR-0160). Values are picked out of the report and the wing, never derived."""
     cases = report.get("cases") or []
     lowest = {}
     for case in cases:
@@ -469,9 +476,14 @@ def results_of(report: dict) -> dict:
             ultimate = (check or {}).get("margin_ultimate")
             if ultimate is not None and (name not in lowest or ultimate < lowest[name]["margin_ultimate"]):
                 lowest[name] = {"margin_ultimate": ultimate, "case": case["number"], "label": case["label"],
-                                **{key: check.get(key) for key in ("member", "station", "ply_angle", "mode")}, "margin_proof": check.get("margin_proof")}
+                                **{key: check.get(key) for key in ("member", "station", "ply_angle", "mode", "ply_stress", "strength_ratio")},
+                                "margin_proof": check.get("margin_proof")}
+    strengths = {s.get("role"): s for s in (report.get("material") or {}).get("strengths") or []}
     for found in lowest.values():  # margins as the wing page prints them, once the lowest are found on the engine's own numbers
         found["margin_ultimate"], found["margin_proof"] = margin(found["margin_ultimate"]), margin(found["margin_proof"])
+        held_to = strengths.get(MODE_STRENGTH.get(found.get("mode") or ""))  # the strength a ply check's mode is held to, as the report states it
+        if found.get("ply_stress") and held_to:
+            found["strength"] = {key: held_to.get(key) for key in ("role", "value", "basis", "page")}
     governing = report.get("governing")
     governing = governing and {**governing, "margin_ultimate": margin(governing.get("margin_ultimate"))}
 
@@ -481,13 +493,18 @@ def results_of(report: dict) -> dict:
 
     design = {key: value for key, value in (report.get("design") or {}).items() if key != "stretches"}
     material = report.get("material") or {}
+    envelope = (wing or {}).get("envelope") or {}
+    factors = {key: envelope.get(key) for key in ("ultimate_factor", "proof_factor", "criterion")} if envelope else None
     return {"wing": report.get("wing"), "units": report.get("units"), "passes": report.get("passes"), "cases_run": len(cases),
             "strengths": material.get("strength_basis"), "governing": governing, "lowest_by_check": lowest,
             "largest_tip_deflection": largest("tip_deflection"), "largest_tip_twist": largest("tip_twist"), "design": design,
-            "aeroelastic": report.get("aeroelastic"), "cases_waiting": report.get("not_run"),
+            "aeroelastic": report.get("aeroelastic"), "cases_waiting": report.get("not_run"), "factors": factors,
             "note": "The hand calculation: the box between the spars as a thin-walled beam. Margins are at ultimate load; a margin is the strength "
-                    "ratio over the factor of safety, less one. Mass is one side of the wing, the box alone (no ribs). The finite element check "
-                    "is started from the wing page."}
+                    "ratio over the factor (`factors`), less one: MS = R / ultimate_factor - 1, and at proof load R / proof_factor - 1. A ply check's "
+                    "`ply_stress` is its governing ply's [stress along the fibres, across them, in-plane shear] at limit load in the stress unit, "
+                    "negative in compression: the stress its mode names is the one nearest its strength, and by maximum stress R is that mode's "
+                    "`strength` (its role, value, basis and report page; every strength in wing_strengths) over the size of that stress. A buckling check's R is its buckling load over its load at limit "
+                    "load. Mass is one side of the wing, the box alone (no ribs). The finite element check is started from the wing page."}
 
 
 def build(api: Api, form_path: Path = FORM) -> MCPServer:
@@ -690,10 +707,11 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
     @server.tool(annotations=ASKS, structured_output=False)
     def wing_results(wing: Annotated[str, Field(description=WING)]) -> str:
         """The wing's hand calculation: whether it passes the flight cases run, what governs and where, each check's lowest margin at
-        ultimate load with its case and place, the largest tip deflection and twist, the mass and stiffness, the first bending frequency,
-        divergence and aileron reversal, and the cases that wait for inputs. Margins are on the strengths wing_strengths lists."""
-        report = wing_answer(wing)["report"]
-        return said(results_of(report))
+        ultimate load with its case and place and, for a ply check, its ply's stresses at limit load, the largest tip deflection and twist,
+        the mass and stiffness, the first bending frequency, divergence and aileron reversal, and the cases that wait for inputs. Margins
+        are on the strengths wing_strengths lists."""
+        found = wing_answer(wing)
+        return said(results_of(found["report"], found.get("wing")))
 
     @server.tool(annotations=ASKS, structured_output=False)
     def wing_rules(wing: Annotated[str, Field(description=WING)],
@@ -778,10 +796,15 @@ def build(api: Api, form_path: Path = FORM) -> MCPServer:
         """The repair's bondline worked by hand: the largest shear stress in the adhesive under the load stated, the step and the end it is
         at, the force the patch carries at the inner end of each step, and the load at which the adhesive reaches its elastic limit in
         shear. With solve, the solved slice beside it: the largest shear and peel stress and where, the first ply to reach a strength, and
-        which comes first as the load grows. None of these is the repair's strength or a failure load."""
+        which comes first as the load grows; and the adhesive's two strengths, so each limit's working can be written out (ADR-0160). None
+        of these is the repair's strength or a failure load."""
         sent = repair_sent(repair)
-        report = ask(api.post, "/v1/repairs/analyze", sent).get("report") or {}
-        answer = four({"by_hand": hand_results(report), "units": report.get("units"), "not_a_strength": NOT_A_STRENGTH})
+        found = ask(api.post, "/v1/repairs/analyze", sent)
+        report = found.get("report") or {}
+        adhesive = (found.get("repair") or {}).get("adhesive") or {}
+        answer = four({"by_hand": hand_results(report), "units": report.get("units"),
+                       "adhesive_strengths": {"shear": adhesive.get("shear_strength"), "peel": adhesive.get("peel_strength")},
+                       "not_a_strength": NOT_A_STRENGTH})
         if solve:
             try:
                 solved = api.post("/v1/repairs/solve", {**sent, "cut_faces": "open"})

@@ -434,6 +434,96 @@ def test_thirty_four_cases_take_a_fraction_of_a_second():
 
 # ----------------------------------------------------------------------------------------------- wing file
 
+@pytest.mark.parametrize("changes", [{}, {"envelope.criterion": "tsai_wu", "envelope.f12_star": -0.5}])
+def test_each_ply_check_keeps_the_stresses_that_give_its_strength_ratio(changes):
+    # ADR-0153: the governing ply's [sigma1, sigma2, tau12] at limit load, judged again by the envelope's criterion, give the check's
+    # own strength ratio, in every case; a buckling check keeps none.
+    from anisotropy_engine.failure import scaled_strength_ratios
+    result = run(**changes)
+    lamina = result.wing.skin.material.lamina
+    for case in result.cases:
+        for check in case.checks[:2]:
+            ratio, modes = scaled_strength_ratios(result.envelope.criterion, lamina, np.array([check.ply_stress_Pa]), result.envelope.f12_star)
+            assert ratio[0] == pytest.approx(check.strength_ratio, rel=1e-12) and modes[0] == check.mode
+        assert case.checks[2].ply_stress_Pa is None and case.checks[3].ply_stress_Pa is None
+
+
+def test_the_spars_kept_stresses_are_the_laminates_own_at_the_governing_point():
+    # The pull-up case's spar check, worked again by the engine's laminate functions: the web's loads at the governing point at the
+    # root, every face of every ply; one face of a ply of the named angle has the kept stresses and the check's strength ratio.
+    from anisotropy_engine.laminate import abd_matrices
+    result = run()
+    case, section, layup = result.cases[5], result.section, result.wing.spar
+    check, st = case.checks[1], case.stations
+    assert check.station_m == 0.0 and check.member == "front spar"
+    points = list(zip(section.webs.x_m[0], section.webs.z_m[0]))
+    j = points.index(check.point_m)
+    stiffness = 1 / np.linalg.inv(abd_matrices(layup.plies())[2])[0, 0]
+    loads = Loads(Nx=float(section.webs.load_per_moment[0, j] * st.moment[0]),
+                  Nxy=float(section.webs.flow_per_shear[0, j] * st.shear[0] + st.shear_flow[0]),
+                  Mx=float(section.webs.curvature_per_moment[0, j] * st.moment[0] * stiffness))
+    faces = first_ply_failure(layup.plies(), loads, "max_stress").checks
+    same = [face for face in faces if face.angle_deg == check.ply_angle_deg
+            and np.allclose(face.stress_12, check.ply_stress_Pa, rtol=1e-9, atol=1e-3)]
+    assert same and same[0].strength_ratio == pytest.approx(check.strength_ratio, rel=1e-12)
+    assert check.strength_ratio == pytest.approx(min(face.strength_ratio for face in faces), rel=1e-12)
+
+
+def test_the_example_wings_spar_answer_is_its_shear_over_the_shear_strength():
+    # The answer the assistant will give (plan slice 1): the front web's 45 degree ply at the root in the pull-up case, in-plane
+    # shear of 42.6 MPa at limit load against F6, R = F6 / |tau12| = 1.86 and the margin at ultimate load from it.
+    data, wing, envelope = load_wing(EXAMPLE)
+    report = wing_report(analyze_wing(wing, envelope), "SI", "m/s")
+    spar = report["cases"][5]["checks"]["spar plies"]
+    F6 = next(row["value"] for row in report["material"]["strengths"] if row["role"] == "F6")
+    assert (spar["member"], spar["ply_angle"], spar["mode"], spar["station"]) == ("front spar", 45.0, "in-plane shear", 0.0)
+    assert spar["ply_stress"][2] == pytest.approx(-42.58, abs=0.01) and F6 == pytest.approx(79.08, abs=0.01)
+    assert spar["strength_ratio"] == pytest.approx(F6 / abs(spar["ply_stress"][2]), rel=1e-12)
+    assert spar["margin_ultimate"] == pytest.approx(spar["strength_ratio"] / 1.5 - 1, rel=1e-12)
+    skin = report["cases"][5]["checks"]["skin plies"]
+    F1c = next(row["value"] for row in report["material"]["strengths"] if row["role"] == "F1c")
+    assert skin["mode"] == "longitudinal compression" and skin["strength_ratio"] == pytest.approx(F1c / -skin["ply_stress"][0], rel=1e-12)
+    assert report["cases"][5]["checks"]["skin buckling"]["ply_stress"] is None
+    us = wing_report(analyze_wing(wing, envelope), "US", "mph")
+    assert us["units"]["stress"] == "ksi"
+    assert us["cases"][5]["checks"]["spar plies"]["ply_stress"][2] == pytest.approx(spar["ply_stress"][2] / 6.894757293168361, rel=1e-9)
+
+
+def test_the_page_gets_each_walls_lowest_ply_margin_along_the_span_and_its_case():
+    # ADR-0153: per wall and station, the lowest margin over the cases and the case it is in; the walls together hold every case's
+    # ply checks, and the lowest of each wall is the lowest of its check over the cases.
+    result = run()
+    members = {m["name"]: m for m in wing_views(result, "SI")["members"]}
+    assert list(members) == ["upper skin", "lower skin", "front web", "rear web"]
+    for name, field, k in (("upper skin", "skin_ratio", 0), ("lower skin", "skin_ratio", 1), ("front web", "spar_ratio", 0),
+                           ("rear web", "spar_ratio", 1)):
+        ratio = np.array([getattr(case.stations, field)[k] for case in result.cases])
+        for s in (0, 17, 49):
+            c = int(np.flatnonzero(ratio[:, s] <= ratio[:, s].min() * (1 + 1e-9))[0])  # tied cases: the first in order
+            assert members[name]["margin"][s] == pytest.approx(ratio[c, s] / 1.5 - 1, rel=1e-3)
+            assert members[name]["case"][s] == result.cases[c].case.number
+            assert members[name]["altitude"][s] == result.cases[c].case.altitude_m  # a number is flown at two altitudes
+        assert members[name]["margin"][50] is None and members[name]["case"][50] is None and members[name]["altitude"][50] is None  # nothing loads the tip
+    for check, walls in ((0, ("upper skin", "lower skin")), (1, ("front web", "rear web"))):
+        lowest = min(case.checks[check].margin_ultimate for case in result.cases)
+        drawn = min(v for name in walls for v in members[name]["margin"] if v is not None)
+        assert drawn == pytest.approx(lowest, rel=1e-3)
+    governing_case, governing = result.governing
+    assert members["upper skin"]["case"][0] == governing_case.case.number == 6 and governing.member == "upper skin"
+    # cases 6 and 7 bend the wing alike (3.8 g); at the root the upper skin's 0° ply takes nothing from their torques, so they tie
+    # there. A ratio of case 7 lower in its last digits, as another machine may give, still names case 6.
+    import dataclasses
+    six, seven = result.cases[5], result.cases[6]
+    assert seven.case.number == 7 and seven.stations.skin_ratio[0, 0] == pytest.approx(six.stations.skin_ratio[0, 0], rel=1e-12)
+    nudged = dataclasses.replace(seven, stations=dataclasses.replace(seven.stations, skin_ratio=seven.stations.skin_ratio * (1 - 1e-14)))
+    other = dataclasses.replace(result, cases=result.cases[:6] + (nudged,) + result.cases[7:])
+    assert wing_views(other, "SI")["members"][0]["case"][0] == 6
+    assert wing_views(run(), "SI")["members"] == wing_views(result, "SI")["members"]
+    assert len({(case.case.number, case.case.altitude_m) for case in result.cases}) == len(result.cases) > len({case.case.number for case in result.cases})
+    us = {m["name"]: m for m in wing_views(result, "US")["members"]}
+    assert us["upper skin"]["altitude"] == [None if a is None else pytest.approx(a / 0.3048) for a in members["upper skin"]["altitude"]]
+
+
 def test_the_example_wing_passes_and_reports_in_its_own_units():
     data, wing, envelope = load_wing(EXAMPLE)
     result = analyze_wing(wing, envelope)

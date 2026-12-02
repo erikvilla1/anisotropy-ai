@@ -256,7 +256,8 @@ def test_an_open_hole_form_meshes_the_hole(blank, tmp_path):
     main, _ = specs_of(blank, tmp_path, OHT_FILL)
     spec = parse_spec(main)
     assert spec.kind == "open_hole_tension" and spec.mesh.mesher == "gmsh" and spec.mesh.element_size == 2.0 and spec.geometry.hole_diameter == 6.0
-    assert spec.mesh.hole.model_dump() == {"circumferential": 32, "radial_layers": 6, "ring_ratio": 2.0, "growth": 1.2}
+    # the form's default rows, raised to those that resolve a hole, with the rings' grading kept (ADR-0030 amendment 10)
+    assert spec.mesh.hole.model_dump() == {"circumferential": 64, "radial_layers": 12, "ring_ratio": 2.0, "growth": 1.0954451}
     assert spec.coupon.designation == "IM7-OHT-L1" and "6 mm hole in 36 mm" in spec.title and spec.names is None
     assert set(spec.probes.nodes) == {"centre_top", "hole_side", "gauge"} and set(spec.probes.elements) == {"hole_side", "hole_top", "far"}
 

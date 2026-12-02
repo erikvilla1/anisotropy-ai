@@ -21,7 +21,7 @@ function Formula({ expression, block = true }: { expression: string; block?: boo
 
 /** The working behind an answer (ADR-0103): each step with what it rests on, the values put in, its formula and the formula with the
  * values in place. Every number and formula is the package's; this component typesets them and prints the values by the page's rule. */
-export function WorkingSteps({ chain, figures, titled = true }: { chain: WorkingChain; figures: number; titled?: boolean }) {
+export function WorkingSteps({ chain, figures, titled = true }: { chain: Pick<WorkingChain, "steps">; figures: number; titled?: boolean }) {
   return (
     <ol className="chat-working-steps">
       {chain.steps.map((step) => (

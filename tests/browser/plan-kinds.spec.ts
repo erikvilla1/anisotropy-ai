@@ -107,7 +107,7 @@ test.describe("pictured", () => {
     const proposed = planner("wing-plan-answered");
     const { sent, check, approval } = await playWingPlans(page, proposed);
     await page.goto("/workspace/wing");
-    await expect(page.getByTestId("wing-answer")).toBeVisible();
+    await expect(page.getByTestId("card-verdict")).toBeVisible();
     const chat = page.getByTestId("wing-chat");
     const box = chat.getByLabel("Message the wing assistant");
     await box.fill(proposed.ask);
@@ -137,7 +137,7 @@ test.describe("pictured", () => {
     await expect(card.locator("[data-tool=answer]")).toHaveAttribute("data-state", "planned");
     await expect(card.getByTestId("plan-heading")).toHaveText("Plan running · 2 of 4 done");
     const verdict = answerWords(approval.runs[0].answer.report).verdict;
-    await expect(page.getByTestId("wing-answer").getByRole("heading", { level: 2 })).toHaveText(verdict); // the plan's hand calculation, shown as the page's own
+    await expect(page.getByTestId("wing-answer").locator("h2")).toHaveText(verdict); // the plan's hand calculation, shown as the page's own
     await expect(card.getByTestId("plan-run-analyze")).toBeVisible();
     expect(sent.analyzed).toBe(analyzedBefore); // not worked again: the approval's own answer is the page's
     await card.scrollIntoViewIfNeeded();
@@ -167,7 +167,7 @@ test.describe("pictured", () => {
     const refused = planner("wing-plan-refused");
     const { sent } = await playWingPlans(page, refused);
     await page.goto("/workspace/wing");
-    await expect(page.getByTestId("wing-answer")).toBeVisible();
+    await expect(page.getByTestId("card-verdict")).toBeVisible();
     const chat = page.getByTestId("wing-chat");
     await chat.getByLabel("Message the wing assistant").fill(refused.ask);
     await chat.getByLabel("Message the wing assistant").press("Enter");

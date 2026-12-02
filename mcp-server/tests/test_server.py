@@ -325,7 +325,7 @@ def test_a_repairs_results_are_the_hand_calculations_and_the_solved_slice_only_w
     assert solved["largest_bondline_shear"] == {"value": 11.55, "r": 37.29, "part": "Adhesive on the ledge of step 2"}
     assert solved["largest_peel_stress"] == {"value": 4.164, "r": 62.45, "part": "Adhesive under the cover plies"}
     assert solved["elastic_limit_load_in_shear"] == 259.8 and solved["first_as_the_load_grows"] == {"what": "adhesive", "load": 259.8}
-    assert solved["first_ply"] == {"name": "Laminate ply 6 (-45°)", "mode": "transverse tension", "load": 460.3}
+    assert solved["first_ply"] == {"name": "Laminate ply 6 (-45°)", "mode": "transverse tension", "load": 460.3, "strength_ratio": 4.603}
     assert solved["headline"].endswith("first, the adhesive reaches its elastic limit in shear at 259.8 N/mm")
     text = json.dumps(solved)
     assert not re.search(r"calculix|ccx|CPE8R|abaqus", text, re.I), "the program and its element are not handed to the client's model (ADR-0091)"

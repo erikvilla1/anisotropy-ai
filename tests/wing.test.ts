@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   answerWords, EXAMPLE_WING, FE_STOPPED, feProgress, feWords, handAndModel, hasRibs, marginText, newSparCaps, newZone, readNumber, readNumbers, ruleTitle, spanWords,
-  STRENGTH_LABELS, strengthWords, valueAt, WING_MATERIALS, wingFileName, wingToml, withValue, withZones, zonesOf, type WingFeCheck, type WingMaterialShown, type WingReport,
+  STRENGTH_LABELS, strengthWords, valueAt, WING_MATERIALS, wingFileName, wingToml, withValue, withZones, wingVerdict, zonesOf, type WingFeCheck, type WingMaterialShown, type WingReport,
 } from "../lib/wing";
 
 // The wing page's own words and its wing file (ADR-0118). Every number comes from the engine; these only read, write and word it.
@@ -53,6 +53,23 @@ test("the answer is worded from the engine's report: passes or how many fail, th
   assert.equal(answerWords({ ...report, cases: [], governing: null }).verdict, "No case could run yet");
   assert.equal(marginText(-0.25), "−0.250");
   assert.equal(marginText(null), "–");
+});
+
+test("the project card's verdict: holds or fails, the lowest margin and where, from the report alone (results plan, slice 2)", () => {
+  const report = ANSWER.report as WingReport;
+  const line = (v: ReturnType<typeof wingVerdict>) => `${v.lead} ${v.text}${v.value ?? ""}${v.after}`;
+  assert.deepEqual(wingVerdict(report), { lead: "Holds.", text: "Lowest margin ", value: "+0.061", after: ", upper skin at the root.", tone: "holds" });
+  assert.equal(line(wingVerdict(report)), "Holds. Lowest margin +0.061, upper skin at the root.");
+  assert.equal(wingVerdict(report).value, marginText(report.governing?.margin_ultimate), "the engine's governing margin, as the page prints margins");
+  const first = report.cases[0];
+  const failing: WingReport = { ...report, passes: false, cases: [{ ...first, checks: { ...first.checks, "web buckling": { ...first.checks["web buckling"], margin_ultimate: -0.25, station: 0.75 } } }, ...report.cases.slice(1)] };
+  assert.equal(line(wingVerdict(failing)), `Fails. Lowest margin −0.250, ${first.checks["web buckling"].member} 0.75 m from the root.`);
+  assert.equal(wingVerdict(failing).tone, "past");
+  const proof: WingReport = { ...report, passes: false, cases: [{ ...first, checks: { ...first.checks, "skin buckling": { ...first.checks["skin buckling"], margin_proof: -0.01 } } }, ...report.cases.slice(1)] };
+  assert.match(line(wingVerdict(proof)), /^Fails\. Lowest proof margin −0\.010, /);
+  const waiting: WingReport = { ...report, not_run: [{ number: 9, label: "Gust", altitude: 0, needs: "the gust speeds" }] };
+  assert.equal(wingVerdict(waiting).lead, "Holds in the 34 cases run.", "cases waiting for inputs are not judged, so the verdict says which ran");
+  assert.equal(line(wingVerdict({ ...report, cases: [], governing: null })), "No case could run yet. Every case still needs a value.");
 });
 
 test("the example's design rules come with its answer: four per layup, its laminates short of 90° plies, named by their limits (ADR-0123)", () => {

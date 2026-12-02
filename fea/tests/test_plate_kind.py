@@ -315,11 +315,11 @@ HELD_RING = {"length": 200, "width": 200, "hole_diameter": 20, "supports": [{"re
              "loads": [{"region": "Edge-Top", "dof": 2, "total": 80000}]}
 
 
-@pytest.mark.parametrize("case, size, main", [("pad", 10, 0.9392), ("pad", 5, 0.7653), ("held hole ring", 5, 0.6147)])
+@pytest.mark.parametrize("case, size, main", [("pad", 10, 0.9392), ("pad", 5, 0.7653), ("held hole ring", 5, 0.5968)])
 def test_a_first_failure_beside_a_region_held_inside_the_plate_is_marked_and_said_to_be_at_a_held_edge(tmp_path, case, size, main):
     """Third review, M3: a 200 mm square clamped along its bottom and held over a 20 mm pad (or round a 20 mm hole), pulled by 80 kN. Its
     first failure is beside the held region, main's number by main's code (0.9392 and 0.7653 by the pad on 10 and 5 mm elements, 0.6147 by
-    the ring). Main called it "at the edge of a gripped tab"; read away from the bottom corners it was unmarked and passed the QA. It is
+    the ring, 0.5968 since every hole is meshed with at least 64 nodes and 12 rings, ADR-0030 amendment 10). Main called it "at the edge of a gripped tab"; read away from the bottom corners it was unmarked and passed the QA. It is
     marked and said so. The pad's is at a corner of the pad, where the plate is clamped on both sides of a wedge of three quarters of a
     turn and the number keeps falling with the mesh (0.6105 on 2.5 mm, fourth review S1): where a held edge meets a free one, with no
     single value. The ring's is along a smooth held rim, where the stress settles: at a held edge, never without a single value."""
@@ -717,11 +717,12 @@ HOLED = {"length": 200, "width": 100, "element_size": 5, "hole_diameter": 20, "h
 
 def test_a_pulled_plate_with_a_hole_is_answered_at_the_hole_with_nothing_said_of_its_held_edge(tmp_path):
     """A 100 by 200 mm plate with a 20 mm hole, clamped at one end and pulled at the other: its first failure is at the edge of the hole,
-    the plate's own stress concentration with a finite value its ring of elements resolves, far from the clamped end: no mark, nothing said."""
+    the plate's own stress concentration with a finite value its ring of elements resolves, far from the clamped end: no mark, nothing said.
+    0.6239 with the 32 nodes and 6 rings stated, 0.5757 since the hole gets the 64 and 12 that resolve it (ADR-0030 amendment 10)."""
     data = solved_plate(tmp_path, **HOLED)
     s = answered_whole(data)
     first = s["fpf"]["tsai_hill"]
-    assert first["factor"] == pytest.approx(0.6239, abs=5e-5) and 10.0 < math.dist(first["xy"], [50.0, 100.0]) < 11.0  # the first ring round the hole
+    assert first["factor"] == pytest.approx(0.5757, abs=5e-5) and 10.0 < math.dist(first["xy"], [50.0, 100.0]) < 11.0  # the first ring round the hole
     assert not first["touches_held"] and not first["at_held_corner"]
     said_as_marked(data)
 

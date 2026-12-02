@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
-  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairToml, sameRepair, sentence, sliceWords, statedGroups, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
+  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
@@ -76,6 +76,27 @@ test("a ply material is the library's, typed in full, or the laminate's own; cha
   assert.equal(materialMode(patched, "patch"), "library");
   assert.deepEqual(withLaminateMaterial(patched), EXTERNAL_REPAIR);
   assert.ok(REPAIR_MATERIALS.some((m) => m.id === "im7-8552" && m.strengths));
+});
+
+test("the project card's verdict: elastic at the load or not, and the first limit of the most complete model run so far (results plan, slice 2)", () => {
+  const line = (v: ReturnType<typeof repairVerdict>) => `${v.lead} ${v.text}${v.value ?? ""}${v.after}`;
+  const report = ANSWER.report, slice = SOLVE.report, bond = BOND.report;
+  assert.equal(line(repairVerdict(report)), "The adhesive is elastic at 100 N/mm. By hand, the adhesive reaches its elastic limit at 237.1 N/mm.");
+  assert.equal(line(repairVerdict(report, { slice })), "Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice.");
+  assert.equal(slice.first?.load, slice.elastic_limit_load, "the slice's first limit is its adhesive's");
+  assert.deepEqual(repairVerdict(report, { slice, bond }), { lead: "Elastic at 100 N/mm.", text: "The bond starts to soften first, at ", value: "182.8 N/mm", after: ".", tone: "holds" });
+  assert.equal(line(repairVerdict(report, { bond })), "Elastic at 100 N/mm. The bond starts to soften first, at 182.8 N/mm.");
+  assert.ok(PLIES.state === "done" && PLIES.report);
+  assert.equal(line(repairVerdict(report, { slice, bond, plies: PLIES.report })), "Elastic at 100 N/mm. The bond starts to soften first, at 183.1 N/mm.");
+  // a ply of the slice at its strength before the bond's onset comes first, since the bond's run leaves the plies' damage out
+  const early = { ...slice, first_ply: slice.first_ply ? { ...slice.first_ply, load: 150 } : null };
+  assert.equal(line(repairVerdict(report, { slice: early, bond })), "Elastic at 100 N/mm. Laminate ply 6 (−45°) reaches its strength first, at 150 N/mm on the solved slice.");
+  const heavy = { ...report, lap: { ...report.lap, load: 200 } };
+  assert.equal(repairVerdict(heavy, { bond }).lead, "Past its first limit at 200 N/mm.");
+  assert.equal(repairVerdict(heavy, { bond }).tone, "past");
+  assert.equal(repairVerdict({ ...report, lap: { ...report.lap, load: 300 } }).lead, "The adhesive is past its elastic limit at 300 N/mm.");
+  assert.equal(line(repairVerdict({ ...report, lap: { ends_at_the_middle: report.lap.ends_at_the_middle, steps: report.lap.steps } })), "No load stated yet. State a load per unit width to work the bondline.");
+  for (const v of [repairVerdict(report), repairVerdict(report, { slice }), repairVerdict(report, { bond })]) assert.doesNotMatch(line(v), /strength of the repair|fails at|failure load|margin|passes/i);
 });
 
 test("the hand calculation's answer in the page's short form: the largest shear under the stated load and the adhesive's limit, never a strength", () => {

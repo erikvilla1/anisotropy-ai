@@ -194,7 +194,7 @@ def test_the_count_the_rows_state_is_the_count_of_the_spec_they_make(tmp_path, f
     with enabled.every_test(True):
         for size in (5.0, 2.0, 0.7, finest):
             values = check_form(read_values(values_file(tmp_path, rows_of(fill, element_size=size))))
-            if stated_elements(values) > MOST_ELEMENTS_STATED:  # a hole refined with the element size (ADR-0030 amendment 8): the size named fits
+            if stated_elements(values) > MOST_ELEMENTS_STATED:  # a hole refined with the element size (ADR-0030 amendments 8 and 10): the size named fits
                 named = float(mesh_change(values, MOST_ELEMENTS_STATED)[0].split("element size of ")[1].split(" ")[0])
                 values = check_form(read_values(values_file(tmp_path, rows_of(fill, element_size=named))))
             spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
@@ -242,17 +242,17 @@ NODES, RINGS, SIZE = "Nodes around the hole", "Element rings around the hole", "
 
 
 @pytest.mark.parametrize("fill, changes, count, change, rows", [
-    (HOLED_PLATE, {"hole_circumferential": 39000, "hole_radial": 1}, "1,113,900", "give at most 3,424 nodes around the hole", [NODES]),
-    (HOLED_PLATE, {"hole_circumferential": 190000, "hole_radial": 1}, "5,417,400", "give at most 3,424 nodes around the hole", [NODES]),
-    (HOLED_PLATE, {"hole_circumferential": 10 ** 12}, "more than 1,000,000,000,000", "give at most 2,912 nodes around the hole", [NODES]),
-    (HOLED_PLATE, {"hole_radial": 10 ** 6}, "32,003,280", "give at most 3,022 element rings around the hole", [RINGS]),
+    (HOLED_PLATE, {"hole_circumferential": 39000, "hole_radial": 1}, "1,659,900", "give at most 2,296 nodes around the hole", [NODES]),
+    (HOLED_PLATE, {"hole_circumferential": 190000, "hole_radial": 1}, "8,077,400", "give at most 2,296 nodes around the hole", [NODES]),
+    (HOLED_PLATE, {"hole_circumferential": 10 ** 12}, "more than 1,000,000,000,000", "give at most 2,296 nodes around the hole", [NODES]),
+    (HOLED_PLATE, {"hole_radial": 10 ** 6}, "80,004,600", "give at most 1,192 element rings around the hole", [RINGS]),
     (HOLED_PLATE, {"hole_circumferential": 2000, "hole_radial": 60}, "177,400",
      "give at most 1,112 nodes around the hole, or at most 21 element rings around it", [NODES, RINGS]),
-    (HOLED_PLATE, {"element_size": 0.01}, "138,880,000", "use an element size of 0.38 mm or more", [SIZE]),
-    (HOLED_PLATE, {"element_size": 5e-324}, "more than 1,000,000,000,000", "use an element size of 0.38 mm or more", [SIZE]),
+    (HOLED_PLATE, {"element_size": 0.01}, "232,000,000", "use an element size of 0.49 mm or more", [SIZE]),
+    (HOLED_PLATE, {"element_size": 5e-324}, "more than 1,000,000,000,000", "use an element size of 0.49 mm or more", [SIZE]),
     (HOLED_PLATE, {"element_size": 1e-6, "hole_circumferential": 190000}, "more than 1,000,000,000,000",
      "use a larger element size, and fewer nodes around the hole or fewer element rings around it", [SIZE, NODES, RINGS]),
-    (OHT_FILL, {"hole_circumferential": 39000}, "1,756,728", "give at most 2,180 nodes around the hole", [NODES]),
+    (OHT_FILL, {"hole_circumferential": 39000}, "1,990,728", "give at most 1,924 nodes around the hole", [NODES]),
 ], ids=["39000 nodes, one ring", "190000 nodes, one ring", "10^12 nodes", "a million rings", "2000 nodes and 60 rings", "0.01 mm", "5e-324 mm",
         "1e-6 mm and 190000 nodes", "the open-hole coupon with 39000 nodes"])
 def test_a_hole_whose_mesh_would_pass_the_most_is_refused_by_arithmetic_with_what_to_change_at_the_hole(tmp_path, monkeypatch, fill, changes, count,
@@ -279,47 +279,90 @@ def test_a_hole_whose_mesh_would_pass_the_most_is_refused_by_arithmetic_with_wha
                                                                        if FIELDS[key].label in rows))
     size, around, rings = values.element_size, values.hole["circumferential"], values.hole["radial_layers"]
     numbers = [int(word.replace(",", "")) for word in change.split() if word.replace(",", "").isdigit()]
+
+    def built(at: float, around_: int = around, rings_: int = rings) -> int:  # the hole's rows as the model calls for them (ADR-0030 amendments 8 and 10)
+        rows = hole_rows({**values.hole, "circumferential": around_, "radial_layers": rings_}, at, values.units, values.hole_diameter)
+        return hole_elements(values, at, rows["circumferential"], rows["radial_layers"])
+
     if change.startswith("give at most") and "nodes" in change:
-        assert hole_elements(values, size, numbers[0], rings) <= MOST_ELEMENTS_STATED < hole_elements(values, size, numbers[0] + 4, rings)
+        assert built(size, around_=numbers[0]) <= MOST_ELEMENTS_STATED < built(size, around_=numbers[0] + 4)
     if change.startswith("give at most") and "rings" in change:
-        assert hole_elements(values, size, around, numbers[-1]) <= MOST_ELEMENTS_STATED < hole_elements(values, size, around, numbers[-1] + 1)
-    if change.startswith("use an element size of"):  # the hole's rows as that size keeps them (ADR-0030 amendment 8)
+        assert built(size, rings_=numbers[-1]) <= MOST_ELEMENTS_STATED < built(size, rings_=numbers[-1] + 1)
+    if change.startswith("use an element size of"):
         named = float(change.split()[5])
-        built = lambda at: hole_rows(values.hole, at, values.units)  # noqa: E731
-        assert (hole_elements(values, named, built(named)["circumferential"], built(named)["radial_layers"]) <= MOST_ELEMENTS_STATED
-                < hole_elements(values, named * 0.9, built(named * 0.9)["circumferential"], built(named * 0.9)["radial_layers"]))
+        assert built(named) <= MOST_ELEMENTS_STATED < built(named * 0.9)
 
 
-def test_a_finer_element_size_refines_the_hole_too(tmp_path):
-    """A plate with a hole kept the default 32 nodes and 6 rings at every element size, so refining the plate never refined the hole and
-    its peak stress stayed low however fine the plate (ADR-0030 amendment 8). Below the default size the hole's rows follow the element
-    size, with the rings' total growth kept; rows stated finer than that, and every size from 2 mm up, are built as stated; the ring
-    ratio never changes."""
+def test_every_hole_is_resolved_and_a_finer_element_size_refines_it_more(tmp_path):
+    """A plate with a hole kept the default 32 nodes and 6 rings at every element size, so its peak stress stayed low however fine the
+    plate (ADR-0030 amendment 8). Every hole now gets at least 64 nodes and 12 rings, which resolve the peak beside a hole of any size;
+    below the default size they follow the element size, with the rings' total growth kept; rows stated finer are built as stated; the
+    ring ratio never changes (amendment 10)."""
     from anisotropy_fea import enabled
 
     plate = {**HOLED_PLATE, "length": 360.0, "width": 120.0, "hole_diameter": 6.0}
     built = {}
     with enabled.every_test(True):
-        for size in (4.0, 2.0, 1.25, 1.0, 0.5):
+        for size in (8.0, 4.0, 2.0, 1.25, 1.0, 0.5):
             values = check_form(read_values(values_file(tmp_path, rows_of(plate, element_size=size))))
             data, comments = mesh_data(values)
             built[size] = data["hole"]
-            assert ("mesh.hole.circumferential" in comments) == (size < 2.0)
+            assert "mesh.hole.circumferential" in comments
         stated = check_form(read_values(values_file(tmp_path, rows_of(plate, element_size=1.0, hole_circumferential=132, hole_radial=24,
                                                                            hole_growth=1.0574))))
         finer = mesh_data(stated)[0]["hole"]
-    assert built[4.0] == built[2.0] == {"circumferential": 32, "radial_layers": 6, "ring_ratio": 2.0, "growth": 1.2}
-    assert [(built[s]["circumferential"], built[s]["radial_layers"]) for s in (1.25, 1.0, 0.5)] == [(52, 10), (64, 12), (128, 24)]
-    for size in (1.25, 1.0, 0.5):
+    assert [(built[s]["circumferential"], built[s]["radial_layers"]) for s in built] == [(64, 12), (64, 12), (64, 12), (104, 20), (128, 24), (256, 48)]
+    for size in built:
         assert built[size]["ring_ratio"] == 2.0
         assert built[size]["growth"] ** built[size]["radial_layers"] == pytest.approx(1.2 ** 6, rel=1e-5)  # the growth to 8 figures
     assert finer == {"circumferential": 132, "radial_layers": 24, "ring_ratio": 2.0, "growth": 1.0574}
 
 
+def test_a_hole_large_against_the_element_size_gets_a_square_no_coarser_than_the_plate(tmp_path):
+    """Round a 50 mm hole the ringed square's sides are 100 mm; with 64 nodes around the hole its elements would be over 6 mm wide in a
+    plate of 2 mm elements. The square's sides get as many nodes as the element size gives them (ADR-0030 amendment 10)."""
+    from anisotropy_fea import enabled
+
+    with enabled.every_test(True):
+        values = check_form(read_values(values_file(tmp_path, rows_of(HOLED_PLATE, length=400.0, width=200.0, hole_diameter=50.0,
+                                                                        element_size=2.0))))
+        hole = mesh_data(values)[0]["hole"]
+    assert (hole["circumferential"], hole["radial_layers"]) == (200, 38)  # 100 mm over 2 mm: 50 a side
+    assert 2.0 * 50.0 / (hole["circumferential"] // 4) <= 2.0
+
+
+def test_rows_past_the_limit_are_kept_fewer_and_the_setup_says_the_peak_reads_low(tmp_path):
+    """The rows a hole calls for never refuse a model whose stated rows fit: at 1.1 mm a 120 by 360 mm plate calls for 120 nodes and 22
+    rings, which would pass our solver's limit, so as many are kept as fit, and the setup check says the peak beside the hole reads low.
+    Elements large against the hole read it low too, and the check names the size that resolves it (ADR-0030 amendment 10)."""
+    from anisotropy_fea import enabled
+    from anisotropy_fea.checks import setup_checklist
+    from anisotropy_fea.spec import MOST_ELEMENTS
+
+    plate = {**HOLED_PLATE, "length": 360.0, "width": 120.0, "hole_diameter": 6.0}
+
+    def mesh_item(size: float, folder: str):
+        form = read_values(values_file(tmp_path / folder, rows_of(plate, element_size=size)))
+        with enabled.every_test(True):
+            values = check_form(form)
+            checklist, _, _ = setup_checklist(form, tmp_path / folder / "none")
+        return values, next(item for item in checklist.items if item.id == "mesh")
+
+    values, kept = mesh_item(1.1, "kept")
+    assert stated_elements(values) <= MOST_ELEMENTS and mesh_data(values)[0]["hole"]["circumferential"] < 120
+    assert kept.state == "warn" and ("the peak stress beside the hole reads low on this mesh: 120 nodes around the hole and 22 rings resolve "
+                                     "it at this element size, and they would pass the element limit, so fewer are used") in kept.message
+    _, resolved = mesh_item(2.0, "resolved")
+    assert "reads low" not in resolved.message
+    _, coarse = mesh_item(4.0, "coarse")
+    assert coarse.state == "warn" and ("the peak stress beside the hole reads low on this mesh: the elements are large against the hole: an "
+                                       "element size of 2.4 mm or less resolves it") in coarse.message
+
+
 def test_a_hole_past_the_limit_at_a_fine_size_is_told_a_size_not_fewer_nodes(tmp_path):
     """A plate with a hole at a fine element size, and the open-hole coupon with many nodes around its hole, were refused with "give at
     most N nodes around the hole": a coarser hole, the opposite of what a finer size is for. The count is of the hole the size keeps, so
-    the element size is named, and it fits (ADR-0030 amendment 8)."""
+    the element size is named, and it fits (ADR-0030 amendments 8 and 10)."""
     from anisotropy_fea import enabled
     from anisotropy_fea.spec import MOST_ELEMENTS
 

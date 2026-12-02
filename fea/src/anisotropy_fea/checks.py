@@ -31,7 +31,7 @@ from .case_pages import read_case
 from .femodel import BoundaryDefinition, FEModel, build_model, laminate_section
 from .followed_plate import LEVELS as FOLLOWED_LEVELS, why_not as why_not_followed
 from .intake import (FIELDS, FOLLOWED_LABEL, STRENGTH_KEYS, FormInput, IntakeError, Values, check_form, designation_for, form_rows_of,
-                     has_hole_mesh, hole_mesh_change, mesh_change, size_named, size_that_fits, spec_from_values, stated_elements, too_many_stated)
+                     HOLE_ELEMENT_RADII, has_hole_mesh, hole_mesh_change, hole_rows, mesh_change, size_named, size_named_down, size_that_fits, spec_from_values, stated_elements, too_many_stated)
 from .mesher import MeshError, gmsh_available
 from .model import PLAUSIBLE_ISOTROPIC_MODULUS_PA, PLAUSIBLE_MODULUS_PA, is_symmetric_layup
 from .quality import QualityField, element_quality, quality_summary, quality_words
@@ -557,10 +557,24 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
                        "a coarser mesh solves", (row("element_size"), row("mesh_nx")))
         if spec.mesh.mesher == "gmsh":
             version = gmsh()
-            hole = spec.mesh.hole  # as the element size keeps it (ADR-0030 amendment 8): the rows a plate does not show
+            hole = spec.mesh.hole  # as the model is built (ADR-0030 amendments 8 and 10): the rows a plate does not show
             notes.note("mesh", "pass" if version else "fail", f"Gmsh {version} meshes the hole, {hole.circumferential} nodes around it and "
                        f"{hole.radial_layers} element rings" if version else
                        "Gmsh is not installed: the open-hole mesh cannot be made (from fea/: uv sync --extra mesh)", (row("hole_diameter"),))
+            # where the mesh cannot resolve the peak beside the hole, the setup says so (ADR-0030 amendment 10): rows kept fewer than called
+            # for within the element limit, or elements large against the hole
+            element, diameter = from_si(spec.mesh.element_size, "length", units), from_si(spec.geometry.hole_diameter, "length", units)
+            called = hole_rows(hole.model_dump(), element, units, diameter)
+            largest = HOLE_ELEMENT_RADII * diameter / 2
+            why = ([f"{called['circumferential']} nodes around the hole and {called['radial_layers']} rings resolve it at this element size, and "
+                    "they would pass the element limit, so fewer are used"]
+                   if (called["circumferential"], called["radial_layers"]) != (hole.circumferential, hole.radial_layers) else [])
+            if element > largest * (1 + 1e-9):
+                why.append(f"the elements are large against the hole: an element size of {size_named_down(largest):g} {lab['length']} or less "
+                           "resolves it")
+            if version and why:
+                notes.note("mesh", "warn", "the peak stress beside the hole reads low on this mesh: " + "; ".join(why),
+                           (row("element_size"), row("hole_diameter")))
         # criterion
         criteria = list(spec.output.fpf_criteria)
         if not criteria:

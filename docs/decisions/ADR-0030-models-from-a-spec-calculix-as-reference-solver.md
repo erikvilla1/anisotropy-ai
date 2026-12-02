@@ -1,6 +1,6 @@
 # ADR-0030: Coupon models are generated from a parametric spec, and CalculiX is the independent reference solver
 
-- Status: Accepted; amendment 5 (2026-11-08) bounds the twin's size for SPOOLES and keeps a stopped run's files; amendment 6 (2026-11-08) reads the .frd for what a viewer shows and puts CalculiX's numbers beside ours on the page; amendment 7 (2026-11-17, not yet confirmed by the founder) lets a coupon under a force be compared: its twin's top grip moves as one, written for CalculiX as the travel our kernel finds for the force; amendment 8 (2026-12-02, not yet confirmed by the founder) refines a hole's mesh with the element size below the default size and has the limit's advice name an element size; amendment 9 (2026-12-02, not yet confirmed by the founder) prints no COORD and reads a point's ply from its number, so a laminate of any number of plies runs, and the SPOOLES warning counts elements; the coupon specs amendment 4 committed, built to the team's test design, leave the repository and its history by [ADR-0042](ADR-0042-course-keys-and-team-models-stay-off-the-repository.md); the X840-Z60 material record stays
+- Status: Accepted; amendment 5 (2026-11-08) bounds the twin's size for SPOOLES and keeps a stopped run's files; amendment 6 (2026-11-08) reads the .frd for what a viewer shows and puts CalculiX's numbers beside ours on the page; amendment 7 (2026-11-17, not yet confirmed by the founder) lets a coupon under a force be compared: its twin's top grip moves as one, written for CalculiX as the travel our kernel finds for the force; amendment 8 (2026-12-02, not yet confirmed by the founder) refines a hole's mesh with the element size below the default size and has the limit's advice name an element size; amendment 9 (2026-12-02, not yet confirmed by the founder) prints no COORD and reads a point's ply from its number, so a laminate of any number of plies runs, and the SPOOLES warning counts elements; amendment 10 (2026-12-02, not yet confirmed by the founder) meshes every hole with the rows that resolve it, within the element limit, and has the setup say where the peak beside a hole reads low; the coupon specs amendment 4 committed, built to the team's test design, leave the repository and its history by [ADR-0042](ADR-0042-course-keys-and-team-models-stay-off-the-repository.md); the X840-Z60 material record stays
 - Date: 2026-10-15
 - Decided by: Founder, accepted 2026-10-26 ("FEA method (7)", choosing which groups of the proposed records to accept) | Drafted by: Claude Code
 - Related: ADR-0029 (finite element phase; amendment 3 below), ADR-0001, ADR-0003, ADR-0007, ADR-0018, ADR-0021, `fea/src/anisotropy_fea/{spec,mesher,femodel,write_abaqus}.py`, `fea/validation/specs/`, [installation of the tools](../installation-fea-tools.md), risks R-15 to R-18
@@ -209,3 +209,42 @@ If the conventions detection run gives different layer or point orders across Ca
 - `fea/tests/test_followed_plate.py`: a 16-ply plate is followed to its last level.
 - SPOOLES (`GPart_makeYCmap`), CalculiX 2.21: a 50 by 20 mm coupon on a 40 by 100 mesh (4000 elements, 55,733 equations) stopped alike with 2, 6 and 16 plies. The same coupon at 2975 elements (41,496 equations) of 16 plies solved, and the D3039 check's coupon at 4000 elements (52,801 equations) of 6 plies solved. The stop follows the mesh, so the count is a warning, as amendment 5 said.
 - UNVERIFIED on the hosted site: it installs the same package, but no run has been made there with this change.
+
+## Amendment 10, 2026-12-02 (every hole is meshed with the rows that resolve it, at every element size, within the element limit, and the setup says where the peak beside a hole reads low; not yet confirmed by the founder)
+
+**Context.** Amendment 8 refined a hole only below the default element size of 2 mm. At 2 mm and coarser every plate hole was still meshed with the form's default rows, 32 nodes and 6 rings, and its peak read low: 12.7 % below Kirsch's Kt = 3 on the public plate below, and the run still said "Holds", with nothing telling the user the peak was low. The benchmark plan's review of the fix asked for the default to resolve the hole too, with the rows sized from the hole and not only from the element size, and, where that cannot fit the element limit, for the screen to say that the peak at a hole is under-read. Plates and open-hole coupons are hidden tests (ADR-0089 amendment 5), so no customer's result moves.
+
+**Options.**
+- (1) Keep the default rows and only warn: rejected, every default plate would warn and still read 13 % low.
+- (2) A floor of 128 nodes and 24 rings: not chosen, it reads closer (2.7 % below Kt at 2 mm) but costs 43 % more elements on the plate below and makes the column and band through a small hole twice as thin; 64 and 12 are the fewest of those measured that meet the 1 % of the far-field stress rule the benchmark plan uses for a settled mesh.
+- (3) **At least 64 nodes and 12 rings round every hole, refined in proportion below 2 mm, and round a hole large against the element size as many nodes as the square's sides need for elements no wider than the plate's; kept within the limit, with a warning where fewer are kept** (chosen).
+- (4) Refuse a model whose called-for rows pass the limit, as amendment 8 did below 2 mm: rejected, rows the software adds would refuse a model whose own rows fit.
+
+**Decision.**
+- `intake.hole_rows(hole, size, units, diameter)`: the rows as stated, raised to at least the default rows times s, where s is the larger of 2 x max(1, 2 mm / element size) (`HOLE_RESOLVED`) and the ringed square's side (ring ratio x diameter) over the element size, per 8 nodes on a side. At 2 mm and coarser: 64 and 12. At 1.25 mm: 104 and 20; at 1 mm: 128 and 24. Round a 50 mm hole at 2 mm: 200 and 38, so the square's 100 mm sides have 2 mm elements where 32 nodes gave them 12.5 mm. Growth is eased over the rings added, as in amendment 8. Rows that the spec refuses (not a multiple of 4, fewer than 8 nodes, no ring) are left for it to refuse by name (ADR-0003).
+- `intake.hole_rows_built`: where the rows called for would pass our solver's 40,000 elements (`MOST_ELEMENTS`) and the stated rows do not, it keeps the largest share of the added nodes and rings that fits. Where the stated rows pass 40,000 already, it does the same under the most a setup holds (100,000; the run is refused by the solver's limit either way). The rows added never refuse a model.
+- The setup check's mesh item warns "the peak stress beside the hole reads low on this mesh" when fewer rows are kept than called for, and when the element size is larger than 0.8 of the hole's radius (`HOLE_ELEMENT_RADII`). In the second case it names the element size that resolves the hole. The plate's elements meet the ringed square, so elements large against the hole read the peak low however many rows the hole has.
+- The limit's advice (amendment 8) counts the rows called for, so an element size it names is one at which the hole is resolved.
+
+**Evidence.**
+- The public plate of amendment 8 (120 by 360 mm, 6 mm hole, one in-plane isotropic ply, S = 100 MPa), 2026-12-02, through intake, spec, model, Abaqus deck and our kernel. Peak = the largest element sigma_y / S, and Kirsch = the closed form at that element's centroid. At 2 mm with the rows stated:
+
+| Rows | Elements | Peak | Kirsch at its centroid | Peak against Kt = 3 |
+| --- | --- | --- | --- | --- |
+| 32 and 6 | 11,412 | 2.619 | 2.652 (3.36 % of S below) | 12.7 % below |
+| 48 and 9 | 12,564 | 2.759 | 2.774 (1.46 % below) | 8.0 % below |
+| 64 and 12 | 13,812 | 2.825 | 2.833 (0.73 % below) | 5.8 % below |
+| 96 and 18 | 16,596 | 2.888 | 2.890 (0.19 % below) | 3.7 % below |
+| 128 and 24 | 19,764 | 2.918 | 2.918 (0.00 %) | 2.7 % below |
+
+- 64 and 12 against the element size, the same plate: the peak element against Kirsch at its centroid is 0.73 % of S below at 2 mm (0.67 radii), 1.07 % at 2.5 mm (0.83 radii), 1.54 % at 3 mm, 2.45 % at 4 mm and 7.72 % at 8 mm. Hence 0.8 radii.
+- As built, the same plate at each size: at 4 and 2 mm, 64 and 12, peaks 2.808 and 2.825, where the stated rows gave 2.604 and 2.619. At 1.5 mm, 88 and 16 (24,800 elements), 2.876 against Kirsch's 2.876. At 1.25 mm, 104 and 20 (36,288), 2.904 against 2.901. At 1.1 mm the 120 and 22 called for would pass the limit, so 68 and 13 are kept (39,790), 2.858 against 2.860, and the setup check warns. At 1 mm, refused with "use an element size of 1.2 mm or more". At 4 mm it warns that "an element size of 2.4 mm or less resolves it".
+- The remaining gap to Kt is where the value is read: an element's centroid sits a little way from the edge (2.3 % of the radius with 64 nodes and 12 rings). Reading the edge itself is not changed here.
+- Tests: `fea/tests/test_values_input.py::test_every_hole_is_resolved_and_a_finer_element_size_refines_it_more`, `::test_a_hole_large_against_the_element_size_gets_a_square_no_coarser_than_the_plate`, `::test_rows_past_the_limit_are_kept_fewer_and_the_setup_says_the_peak_reads_low`. `fea/tests/test_plate_kind.py`: two plates with a 20 mm hole at 5 mm elements, whose first-failure factors move from 0.6239 to 0.5757 and from 0.6147 to 0.5968 (the peak resolved, so the factor is lower).
+
+**What it changes.**
+- Every model with a hole is built with more elements: on the plate above at 2 mm, 13,812 where it had 11,412.
+- A first-failure factor beside a hole is lower than before (3 and 8 % in the two tests above), because the earlier one was read off an under-resolved peak.
+- A form can no longer mesh a hole coarser than 64 and 12, for instance to match another program's coarser model.
+- A hole small against the element size puts thin elements in the column and band through it, and the mesh check already warns past an aspect ratio of 10. The setup check now also says such elements read the peak low.
+- The committed public checks state their rows in their specs and are not built from a form, so they do not change.
