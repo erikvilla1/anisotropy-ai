@@ -93,8 +93,12 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await page.getByTestId("fea-start-kinds").locator("[data-kind=wing]").click();
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Wing analysis");
+  // the card carries the verdict; the answer in full is under Details (results plan, slice 2)
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest margin +0.059, upper skin at the root.");
+  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "holds");
   const answer = page.getByTestId("wing-answer");
-  await expect(answer.getByRole("heading", { level: 2 })).toHaveText("Passes the 34 cases run");
+  await expect(answer).toBeHidden();
+  await expect(answer.locator("h2")).toHaveText("Passes the 34 cases run"); // under Details, so not by its role
   await expect(answer).toContainText("Lowest margin +0.059 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression");
   expect(sent[0].wing).toEqual(ANSWER.wing); // the description itself, as the wing file reads
   await expect(page.getByTestId("wing-planform")).toBeVisible();
@@ -118,7 +122,7 @@ test("a change is worked once the typing settles, a value that is not a number i
     return geometry?.chord === 0.1 ? { status: 422, body: { detail: "The airfoil has no height at 0.25 of the chord" } } : { status: 200, body: ANSWER };
   });
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const before = sent.length;
   const span = page.getByLabel("Half span");
   await span.fill("2.");
@@ -141,7 +145,7 @@ test("a change is worked once the typing settles, a value that is not a number i
 test("the wing saves as a wing file and a wing file opens through the engine", async ({ page }) => {
   const sent = await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByTestId("wing-save").click();
   const file = await download;
@@ -161,7 +165,8 @@ test("missing speeds leave their cases out, listed with what they need, and the 
   const views = { ...ANSWER.views, cases: ANSWER.views.cases.slice(5, 6) };
   await playWings(page, () => ({ status: 200, body: { ...ANSWER, report, views } }));
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer").getByRole("heading", { level: 2 })).toHaveText("Passes the 1 case run");
+  await expect(page.getByTestId("wing-answer").locator("h2")).toHaveText("Passes the 1 case run");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds in the 1 case run. Lowest margin +0.059, upper skin at the root.");
   await expect(page.getByTestId("wing-not-run")).toContainText("3 Cruise at 0 m: needs the cruise speed");
   await expect(page.getByTestId("wing-assistant")).toContainText("1 case wait for inputs");
 });
@@ -169,7 +174,7 @@ test("missing speeds leave their cases out, listed with what they need, and the 
 test("Download STEP saves the shape the API built from the wing as it stands, and lists each part's thickness (ADR-0116, ADR-0118)", async ({ page }) => {
   await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await page.getByTestId("panel-wing-shape").locator("summary").click();
   const download = page.waitForEvent("download");
   await page.getByTestId("wing-step").click();
@@ -202,7 +207,7 @@ test("the finite element check runs in the background, shows its stage, then set
   looks = LOOKS;
   await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await page.getByTestId("panel-wing-fe").locator("summary").click();
   await page.getByTestId("wing-fe-start").click();
   await expect(page.getByTestId("wing-fe-status")).toHaveText("Solving the flight loads (2 of 3)…");
@@ -231,7 +236,7 @@ test("a check the model cannot make says why, in the words it was refused with (
   looks = [{ state: "refused", stage: null, stages_done: ["build"], report: null, message: "The wing has ribs but no rib layup: add a [rib] table with its half_stack" } as never];
   await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await page.getByTestId("panel-wing-fe").locator("summary").click();
   await page.getByTestId("wing-fe-start").click();
   await expect(page.getByTestId("wing-fe-status")).toHaveText("The wing has ribs but no rib layup: add a [rib] table with its half_stack");
@@ -246,7 +251,7 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.getByRole("textbox", { name: "What do you want to work on?" }).fill("design a wing"); // the start box opens it (ADR-0124)
   await page.getByRole("textbox", { name: "What do you want to work on?" }).press("Enter");
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const history = page.getByTestId("panel-wing-history");
   await expect(history.locator(".ws-panel-note")).toHaveText("version 1"); // the wing as it started
   await page.getByTestId("project-name").fill("First wing");
@@ -315,7 +320,7 @@ test("each layup shows its design rules, met or a warning, and the limits typed 
     rules: ANSWER.report.rules.map((r: { met: boolean }) => ({ ...r, met: true })) } };
   const sent = await playWings(page, (body) => ({ status: 200, body: (body.wing?.design_rules as Record<string, unknown> | undefined)?.max_in_a_row === 3 ? allMet : ANSWER }));
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const layup = page.getByTestId("panel-wing-layup");
   await expect(layup).toHaveAttribute("data-state", "warn");
   await expect(layup.locator("summary")).toContainText("3 design rules not met");
@@ -337,7 +342,7 @@ test("each layup shows its design rules, met or a warning, and the limits typed 
 test("spar caps are added over the webs, a zone along the span changes their plies, and the rules come for each stretch and the drop (ADR-0125)", async ({ page }) => {
   const sent = await playWings(page, (body) => ({ status: 200, body: body.wing?.spar_caps ? CAPS : ANSWER }));
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const caps = page.getByTestId("wing-spar_caps");
   await caps.getByTestId("wing-add-caps").click();
   await expect.poll(() => sent.at(-1)?.wing?.spar_caps).toEqual({ front_width: 0.045, rear_width: 0.045, half_stack: [0, 0, 45, -45, 0] });
@@ -403,7 +408,7 @@ test("the margins use the material's B-basis strengths, each shown with its basi
 test("the wing's chat answers from the wing's own numbers and pages, and previews a change that changes the wing only on Apply (ADR-0128)", async ({ page }) => {
   const sent = await playWings(page, (body) => ({ status: 200, body: body.wing?.spar_caps ? CAPS : ANSWER }));
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const chat = page.getByTestId("wing-chat");
   const box = chat.getByLabel("Message the wing assistant");
   const ask = async (message: string) => { await box.fill(message); await box.press("Enter"); return chat.getByTestId("wing-chat-answer").last(); };
@@ -444,7 +449,7 @@ test("the wing workspace names no tool, no machinery and no record, with every p
   looks = LOOKS;
   await playWings(page);
   await page.goto("/workspace/wing");
-  await expect(page.getByTestId("wing-answer")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const folded = page.locator("details.ws-panel:not([open]) > summary");
   while (await folded.count()) await folded.first().click(); // every folded panel opened, one at a time
   const download = page.waitForEvent("download");

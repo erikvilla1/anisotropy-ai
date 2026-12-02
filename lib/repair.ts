@@ -5,7 +5,7 @@
  * the page shows its numbers. What this file does is keep the description (its fields, its two kinds, its materials), write it out as a
  * repair file, and word the engine's and the solver's answers. */
 import choices from "./repair-choices.json";
-import { shown, unitText, valueAt, wingToml, withValue, type WingDescription, type WingValue } from "./wing";
+import { shown, unitText, valueAt, wingToml, withValue, type CardVerdict, type WingDescription, type WingValue } from "./wing";
 
 /** A repair's description: the object a repair file's TOML reads as. Its tables and keys are the engine's
  * (engine/src/anisotropy_engine/repair/repair_file.py). */
@@ -113,6 +113,7 @@ const TYPED_KEYS = [...TYPED_MATERIAL_FIELDS.map((f) => f.key), ...STRENGTH_FIEL
 const LIBRARY_KEYS = ["library", "dataset"];
 
 const lowerFirst = (text: string): string => (text ? text[0].toLowerCase() + text.slice(1) : text);
+const upperFirst = (text: string): string => (text ? text[0].toUpperCase() + text.slice(1) : text);
 const isTable = (value: RepairValue | undefined): value is RepairDescription => typeof value === "object" && value !== null && !Array.isArray(value);
 const tableOf = (repair: RepairDescription, name: string): RepairDescription => (isTable(repair[name]) ? (repair[name] as RepairDescription) : {});
 
@@ -386,6 +387,43 @@ export function answerWords(report: RepairReport): { headline: string; detail: s
     detail: `By hand, ${peakPlace(report)}. ${limit}`,
     facts,
   };
+}
+
+/** The repair's verdict on the project card (results plan, slice 2): whether it is elastic at the load it is given, and the first limit
+ * the most complete model run so far reaches, named for that model. Pass only the runs made for the repair as it is now: a stale one
+ * is left out. In order: the repair carried with its plies damaging (its first softening, bond or ply), the bond followed (its onset,
+ * or a ply of the solved slice at a strength before it), the solved slice (its first limit, linear), and the hand calculation (the
+ * adhesive's elastic limit). Every load is the engine's or the solver's; this picks the first and words it. */
+export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport | null; bond?: BondReport | null; plies?: PliesReport | null } = {}): CardVerdict {
+  const load = report.lap.load, answer = report.lap.answer;
+  if (load === undefined || !answer) return { lead: "No load stated yet.", text: "State a load per unit width to work the bondline.", value: null, after: "", tone: "none" };
+  const force = unitText(report.units.force);
+  const { slice = null, bond = null, plies = null } = runs;
+  const plyFirst = (name: string) => `${upperFirst(inSentence(name))} reaches its strength first, at `;
+  let first: { load: number; text: string; after: string; whole: boolean } | null = null;
+  if (plies) {
+    const o = plies.onset;
+    const what = o.crack === "matrix" && o.place ? `A crack along the fibres in ${inSentence(plyName(o.place))} starts first, at `
+      : o.crack === "fibre" && o.place ? `A break across the fibres in ${inSentence(plyName(o.place))} starts first, at ` : "The bond starts to soften first, at ";
+    first = { load: o.load, text: what, after: ".", whole: true };
+  } else if (bond) {
+    const ply = slice?.first_ply ?? null;
+    first = ply && slice?.units.force === bond.units.force && ply.load < bond.onset.load
+      ? { load: ply.load, text: plyFirst(ply.name), after: " on the solved slice.", whole: true }
+      : { load: bond.onset.load, text: "The bond starts to soften first, at ", after: ".", whole: true };
+  } else if (slice?.first) {
+    const f = slice.first;
+    const text = f.what === "ply" && slice.first_ply ? plyFirst(slice.first_ply.name)
+      : f.what === "peel" ? "The adhesive reaches its peel strength first, at " : "The adhesive reaches its shear strength first, at ";
+    first = { load: f.load, text, after: " on the linear slice.", whole: true };
+  } else if (answer.elastic_limit_load !== undefined) {
+    first = { load: answer.elastic_limit_load, text: "By hand, the adhesive reaches its elastic limit at ", after: ".", whole: false };
+  }
+  if (!first) return { lead: `${shown(load)} ${force} stated.`, text: "The adhesive states no strength, so no limit is given.", value: null, after: "", tone: "none" };
+  const elastic = load < first.load;
+  const lead = first.whole ? (elastic ? `Elastic at ${shown(load)} ${force}.` : `Past its first limit at ${shown(load)} ${force}.`)
+    : (elastic ? `The adhesive is elastic at ${shown(load)} ${force}.` : `The adhesive is past its elastic limit at ${shown(load)} ${force}.`);
+  return { lead, text: first.text, value: `${shown(first.load)} ${force}`, after: first.after, tone: elastic ? "holds" : "past" };
 }
 
 /** The sentence that stands beside the load at which a followed bond lets go (ADR-0140): it is not a strength either. */

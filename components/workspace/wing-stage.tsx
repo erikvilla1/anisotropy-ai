@@ -3,10 +3,11 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { CATEGORICAL, CRITICAL, DIVERGING, ramp, SEQUENTIAL } from "@/lib/studio-colors";
 import {
-  answerWords, CHECK_NAMES, CHECK_WORDS, feProgress, feWords, handAndModel, marginText, shown, spanWords, unitText, whereWords,
+  answerWords, CHECK_NAMES, CHECK_WORDS, feProgress, feWords, handAndModel, marginText, shown, spanWords, unitText, whereWords, wingVerdict,
   type HandAndModel, type WingAnswer, type WingCheckName, type WingFeCheck, type WingFeReport, type WingReport, type WingViews,
 } from "@/lib/wing";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
+import { CardVerdictLine } from "./card-verdict";
 import { useWing } from "./wing-context";
 
 type CheckChoice = WingCheckName | "lowest";
@@ -399,12 +400,18 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
             {chosenCase ? planformLegend : null}
           </div>
         </Slot>
-        <Slot name="answer">{verdict(<>
-          {/* the finite element check's headline beside the hand calculation's verdict; its tables are under Details (ADR-0119) */}
-          {feCheck?.report ? <p className="cv-answer-note" data-testid="wing-fe-short">{feWords(feCheck.report).headline}{feCheckStale ? " For the wing as it was when the check started." : ""}</p> : null}
-          <div className="cv-answer-actions"><DetailsToggle open={slots.details} onToggle={slots.setDetails} /></div>
-        </>)}</Slot>
+        {/* the verdict under the project's stages (results plan, slice 2); the answer in full opens the details */}
+        <Slot name="project"><CardVerdictLine verdict={wingVerdict(report)} stale={stale} /></Slot>
+        <Slot name="answer">
+          <section className="wing-answer cv-answer-short" data-testid="wing-card-answer" data-passes={report.passes ? "true" : "false"}>
+            {problem ? <p className="studio-alert" role="alert">{problem} The results are for the last wing that could be worked.</p> : null}
+            {/* the finite element check's headline beside the hand calculation's verdict; its tables are under Details (ADR-0119) */}
+            {feCheck?.report ? <p className="cv-answer-note" data-testid="wing-fe-short">{feWords(feCheck.report).headline}{feCheckStale ? " For the wing as it was when the check started." : ""}</p> : null}
+            <div className="cv-answer-actions"><DetailsToggle open={slots.details} onToggle={slots.setDetails} /></div>
+          </section>
+        </Slot>
         <Slot name="details">
+          {verdict()}
           {feCheck ? <FeResults check={feCheck} stale={feCheckStale} /> : null}
           {note ? <section className="studio-panel">{note}</section> : null}
           {rest}

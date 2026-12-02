@@ -1,6 +1,7 @@
 "use client";
 
-import { answerWords, bondWords, needsWords, pliesLine, pliesWords, sentence, type RepairAnswer } from "@/lib/repair";
+import { answerWords, bondWords, needsWords, pliesLine, pliesWords, repairVerdict, sentence, type RepairAnswer } from "@/lib/repair";
+import { CardVerdictLine } from "./card-verdict";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { showPanel } from "./panels/step-panel";
 import { pliesUnderWay, useRepair } from "./repair-context";
@@ -58,12 +59,13 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
           <p data-testid="repair-slice-caption">{sliceCaption(report, views)} The chart stands under it on the same scale.</p>
         </div>
       </Slot>
+      {/* the verdict under the project's stages (results plan, slice 2), from the most complete run made for the repair as it is; the
+          hand calculation's answer in full opens the details */}
+      <Slot name="project">
+        <CardVerdictLine stale={stale} verdict={repairVerdict(report, { slice: solveStale ? null : slice, bond: bondStale ? null : run, plies: pliesStale ? null : carried })} />
+      </Slot>
       <Slot name="answer">
-        <section className="studio-panel wing-answer" data-testid="repair-answer">
-          <p className="cv-eyebrow">Patch repair · the bondline</p>
-          <h2 data-testid="repair-headline">{words.headline}</h2>
-          <p data-testid="repair-detail">{words.detail}</p>
-          <p className="studio-muted">{words.facts.join(" · ")}{stale ? " · updating for your last change" : ""}</p>
+        <section className="wing-answer cv-answer-short" data-testid="repair-answer">
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last repair that could be worked.</p> : null}
           {slice ? (
             <p className="cv-answer-note" data-testid="repair-slice-short">{solveStale ? "The slice was solved for the repair as it was. Solve it again for this one."
@@ -101,6 +103,12 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
         </section>
       </Slot>
       <Slot name="details">
+        <section className="studio-panel wing-answer" data-testid="repair-answer-full">
+          <p className="cv-eyebrow">Patch repair · the bondline by hand</p>
+          <h2 data-testid="repair-headline">{words.headline}</h2>
+          <p data-testid="repair-detail">{words.detail}</p>
+          <p className="studio-muted">{words.facts.join(" · ")}{stale ? " · updating for your last change" : ""}</p>
+        </section>
         {slice ? (
           <section className="studio-panel">
             <h3>The solved slice</h3>

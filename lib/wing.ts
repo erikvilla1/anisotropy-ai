@@ -447,6 +447,41 @@ export function answerWords(report: WingReport): { verdict: string; detail: stri
   return { verdict, detail, facts };
 }
 
+/** The verdict the project card carries (results plan, slice 2): one short sentence, its lead in bold and one number set apart, every
+ * word and number picked from the engine's report. The full answer stays under Details and with the assistant. */
+export type CardVerdict = { lead: string; text: string; value: string | null; after: string; tone: "holds" | "past" | "none" };
+
+/** Where a check is along the span, in a few words: "at the root" or "0.75 m from the root". */
+function stationWords(check: WingCheck, units: Record<string, string>): string {
+  if (check.station === null) return "";
+  return check.station === 0 ? "at the root" : `${shown(check.station, 3)} ${unitText(units.length)} from the root`;
+}
+
+/** The wing's verdict on the project card: holds or fails, the lowest margin at ultimate load and the part and station it is at
+ * ("Holds. Lowest margin +0.059, upper skin at the root."). A wing whose ultimate margins all hold but a proof margin does not is
+ * said to fail on that proof margin. Cases still waiting for inputs are named, since they are not judged. */
+export function wingVerdict(report: WingReport): CardVerdict {
+  const ran = report.cases.length;
+  if (!report.governing || !ran) return { lead: "No case could run yet.", text: "Every case still needs a value.", value: null, after: "", tone: "none" };
+  const waiting = report.not_run.length;
+  const g = report.governing;
+  let check = report.cases.find((c) => c.number === g.case && c.altitude === g.altitude)?.checks[g.check];
+  let margin = g.margin_ultimate, kind = "Lowest margin";
+  if (report.passes === false && margin !== null && margin >= 0) {
+    // the lowest ultimate margin holds, so a margin below zero is elsewhere (a proof margin): name the lowest of them all
+    for (const c of report.cases) {
+      for (const name of CHECK_NAMES) {
+        for (const [value, words] of [[c.checks[name].margin_ultimate, "Lowest margin"], [c.checks[name].margin_proof, "Lowest proof margin"]] as const) {
+          if (value !== null && value < (margin as number)) { margin = value; check = c.checks[name]; kind = words; }
+        }
+      }
+    }
+  }
+  const lead = report.passes ? (waiting ? `Holds in the ${ran} case${ran === 1 ? "" : "s"} run.` : "Holds.") : "Fails.";
+  const where = check ? [check.member, stationWords(check, report.units)].filter(Boolean).join(" ") : "";
+  return { lead, text: `${kind} `, value: marginText(margin), after: where ? `, ${where}.` : ".", tone: report.passes ? "holds" : "past" };
+}
+
 // ------------------------------------------------------------------------------- the finite element check (ADR-0119)
 
 /** One value by the hand calculation and by the finite element model. */
