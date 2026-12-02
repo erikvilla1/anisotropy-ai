@@ -102,7 +102,7 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(answer.locator("h2")).toHaveText("Passes the 34 cases run"); // under Details, so not by its role
   await expect(answer).toContainText("Lowest margin +0.059 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression");
   expect(sent[0].wing).toEqual(ANSWER.wing); // the description itself, as the wing file reads
-  // the stage is the wing in 3D, with the verdict's spot marked on it; the drawings are one tap away (ADR-0157)
+  // the stage is the wing in 3D, with the verdict's spot marked on it; the drawings are one tap away (ADR-0162)
   await expect(page.getByTestId("wing-model")).toBeVisible();
   await expect(page.getByTestId("wing-spot")).toHaveText("Lowest margin +0.059");
   await expect(page.getByTestId("wing-legend")).toContainText("Strength used at ultimate load");
@@ -130,7 +130,7 @@ async function framedMiddle(page: Page): Promise<{ x: number; y: number }> {
   return { x: stage.x + (free[0] + stage.width - free[1]) / 2, y: stage.y + (free[2] + stage.height - free[3]) / 2 };
 }
 
-test("the wing in 3D: a part clicked names its own station's lowest ply margin and case, as the engine's answer holds them (ADR-0157)", async ({ page }) => {
+test("the wing in 3D: a part clicked names its own station's lowest ply margin and case, as the engine's answer holds them (ADR-0162)", async ({ page }) => {
   await playWings(page);
   await page.goto("/workspace/wing");
   const model = page.getByTestId("wing-model");
@@ -276,7 +276,7 @@ test("a change is worked once the typing settles, a value that is not a number i
   await expect(page.getByTestId("card-verdict")).toBeVisible();
   // the charts, not the 3D wing: under the test runner's software graphics each frame of the 3D view takes a seventh of a second, and
   // the frames drawn as the page settles would stretch the gap between two keystrokes past the time the typing takes to settle
-  // (ADR-0157, ADR-0158)
+  // (ADR-0162, ADR-0158)
   await expect(page.getByTestId("wing-model")).toHaveAttribute("data-drawn", "true");
   await page.getByTestId("wing-show-charts").click();
   const before = sent.length;

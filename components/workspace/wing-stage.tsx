@@ -318,7 +318,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
   const [chosen, setChosen] = useState<number | null>(null);
   const [check, setCheck] = useState<CheckChoice>("lowest");
   const [field, setField] = useState<"shear_flow" | "load">("shear_flow");
-  // the 3D wing is the stage, the drawings one tap away (results plan, slice 3; ADR-0157)
+  // the 3D wing is the stage, the drawings one tap away (results plan, slice 3; ADR-0162)
   const [shown3d, setShown3d] = useState(true);
   const [inside, setInside] = useState(false);
   const [bent, setBent] = useState(false);
@@ -414,7 +414,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
   );
 
   if (canvas) {
-    // layout D (ADR-0134): the wing in 3D across the model's area (ADR-0157), or its drawings with the chart's own key under them; the
+    // layout D (ADR-0134): the wing in 3D across the model's area (ADR-0162), or its drawings with the chart's own key under them; the
     // 3D wing's key and its View menu, or the drawings' case, check and colours, in the card; the answer in its short form beside them;
     // and the rest (the finite element check, the design, every case) in the details over the model
     const model = shown3d && chosenCase !== undefined && Boolean(views.members?.length);

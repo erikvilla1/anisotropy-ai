@@ -268,7 +268,7 @@
 .wing-card-views .wing-toolbar select { max-width: 100%; flex: 1 1 160px; }
 .wing-card-views .wing-legend { font-size: 12px; gap: 3px 8px; margin-top: 8px; }
 .cv-answer .wing-answer { padding: 0; border: 0; border-radius: 0; background: transparent; display: grid; gap: 6px; }
-/* The wing in 3D (ADR-0157): across the whole window like every scene, its key and View menu in the card, a clicked part's numbers over it */
+/* The wing in 3D (ADR-0162): across the whole window like every scene, its key and View menu in the card, a clicked part's numbers over it */
 .cv-stage .wing-model-stage { position: absolute; inset: 0; display: block; }
 .cv-stage .wing-model { position: absolute; inset: 0; }
 .wing-spot { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; }

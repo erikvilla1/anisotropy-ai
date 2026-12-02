@@ -32,7 +32,7 @@
 - `wing/wing_file.py`: `ply_stress` in each check of `wing_report`; `_members` and `members` in `wing_views`.
 - `lib/wing.ts`: `WingCheck.ply_stress`, `WingViews.members`, `WingMember` (`name`, `margin`, `case`, `altitude`).
 - The browser tests' answers are written again by `scripts/wing-choices.py` (`tests/fixtures/wing/example-answer.json`, `caps-answer.json`), and the planner's wing contract by `ANISOTROPY_WRITE_PLANNER_FIXTURES=1` (`tests/fixtures/planner/wing-approve-answered.json`).
-- Not in the plan: the case's altitude beside its number, added when the 3D wing (ADR-0157) came to name the case, since a number alone names two cases. And the tie rule above (`TIE` in `wing_file.py`). The first CI run named the cases by `argmin` and failed `api/tests/test_wings_api.py` on GitHub's runner while it passed here, since exact ties between the two cases broke differently there.
+- Not in the plan: the case's altitude beside its number, added when the 3D wing (ADR-0162) came to name the case, since a number alone names two cases. And the tie rule above (`TIE` in `wing_file.py`). The first CI run named the cases by `argmin` and failed `api/tests/test_wings_api.py` on GitHub's runner while it passed here, since exact ties between the two cases broke differently there.
 
 ## Why (evidence)
 

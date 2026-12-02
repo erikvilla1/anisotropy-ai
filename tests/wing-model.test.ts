@@ -7,7 +7,7 @@ import {
 } from "../lib/wing-model";
 import type { WingReport, WingViews } from "../lib/wing";
 
-// The wing in 3D (results plan, slice 3; ADR-0157): the meshes the page draws and the words of a part clicked on them, read back against
+// The wing in 3D (results plan, slice 3; ADR-0162): the meshes the page draws and the words of a part clicked on them, read back against
 // the engine's own answer to the example wing (tests/fixtures/wing/example-answer.json, written by scripts/wing-choices.py).
 const ANSWER = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf-8"));
 const CAPS = JSON.parse(readFileSync("tests/fixtures/wing/caps-answer.json", "utf-8"));
