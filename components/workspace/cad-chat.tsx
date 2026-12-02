@@ -7,10 +7,14 @@ import { cadAnswer, cadExamples, routeCadAsk, type CadSaid } from "@/lib/cad-cha
 import { applicable, judgedWords, type ShapePreview } from "@/lib/cad-shape";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { PLATE_TEST } from "@/lib/studio-form";
+import { saysMore } from "@/lib/work-intent";
 import { workspace } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useCad } from "./cad-context";
+
+/** A message that asks FEA to run or solve: carried there, where its assistant runs a setup that is ready, or checks it. */
+const RUN = /\b(run|solve)\b/i;
 
 type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
 
@@ -93,7 +97,11 @@ export function CadChat() {
         return;
       }
       case "cad-section":
-        if (ask.target === "fea") { putHandoff(tabStorage(), { prompt: text }); router.push(workspace("fea").href); return; } // the same part, analysed there
+        if (ask.target === "fea") { // the same part, analysed there (ADR-0154); a message that only asks for FEA is not asked again there
+          if (saysMore(text) || RUN.test(text)) putHandoff(tabStorage(), { prompt: text });
+          router.push(workspace("fea").href);
+          return;
+        }
         goTo(ask.target, { prompt: text }, router.push);
         return;
       case "cad-change": {

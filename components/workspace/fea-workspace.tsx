@@ -7,7 +7,8 @@ import { CouponChat, CouponSpec } from "@/components/studio/coupon-chat";
 import { CouponStudio } from "@/components/studio/coupon-studio";
 import { ImportedStage } from "@/components/studio/imported-stage";
 import { PastStage } from "@/components/studio/past-stage";
-import { ProjectProvider, useProject } from "@/components/studio/project-context";
+import { ProjectProvider, tabStorage, useProject } from "@/components/studio/project-context";
+import { putHandoff } from "@/lib/handoff";
 import { TowStage } from "@/components/studio/tow-stage";
 import { isTow } from "@/lib/studio-tow";
 import { feaKind, workspace } from "@/lib/workspaces";
@@ -37,7 +38,15 @@ export function FeaWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function FeaColumns({ apiBaseUrl, onSwitch }: { apiBaseUrl: string; onSwitch: (target: "laminate" | "cad" | "wing", carried: string) => void }) {
+  const router = useRouter();
   const { project, form, rename, allTests, imported, past, run } = useProject();
+  // CAD asked for from a coupon or a plate opens on this same project, the part CAD holds (ADR-0154), with the message when it says more
+  // than "CAD"; another section opens its own project, as before (ADR-0124)
+  const switchTo = (target: "laminate" | "cad" | "wing", carried: string) => {
+    if (target !== "cad" || isTow(form)) { onSwitch(target, carried); return; }
+    putHandoff(tabStorage(), { prompt: carried });
+    router.push(workspace("cad").href);
+  };
   // The columns are drawn once the page runs in the browser: what they show is this browser's project and the address's `?for=`, which
   // the prerendered page cannot know, and a blank FEA project and a coupon differ in every column (ADR-0124)
   const [mounted, setMounted] = useState(false);
@@ -62,7 +71,7 @@ function FeaColumns({ apiBaseUrl, onSwitch }: { apiBaseUrl: string; onSwitch: (t
         // the model tree says the setup tab by tab (ADR-0111), so its view gives the model the room the summary strip took
         : isTow(form) && allTests ? <TowStage /> : allTests ? <><CouponSpec form={form} /><CouponStudio apiBaseUrl={apiBaseUrl} /></>
         : <CouponStudio apiBaseUrl={apiBaseUrl} />}
-      assistant={blank ? <FeaStartChat /> : <CouponChat apiBaseUrl={apiBaseUrl} onSwitch={onSwitch} />}
+      assistant={blank ? <FeaStartChat /> : <CouponChat apiBaseUrl={apiBaseUrl} onSwitch={switchTo} />}
     />
   );
 }

@@ -1,7 +1,7 @@
 {
   "feature": "step-in",
   "title": "Bringing a flat panel's CAD file (STEP) into a plate",
-  "records": ["ADR-0147"],
+  "records": ["ADR-0147", "ADR-0154"],
   "watches": ["lib/step-file.ts", "components/workspace/step-file.tsx", "lib/chat-about.ts", "lib/chat-route.ts"],
   "questions": [
     {"ask": "import a step file", "kind": "command", "style": "plain", "page": "plate", "route": "about", "answer": {"kind": "about", "heading": "A flat rectangular panel's size is read under Geometry", "says": ["“Read from a CAD file (STEP)”", "a flat panel's length, width and one round hole at its centre", "changes nothing until you apply it"], "never": ["Open CAD", "cannot be brought in"]}},
@@ -19,8 +19,8 @@
     {"ask": "can I bring in a panel from CATIA?", "kind": "yes-no", "style": "jargon", "page": "plate", "route": "about", "answer": {"kind": "about", "heading": "No, but a STEP file of it is read under Geometry", "never": ["CATIA", "Catia"]}},
     {"ask": "can I import an iges file", "kind": "yes-no", "style": "jargon", "page": "plate", "route": "about", "answer": {"kind": "about", "heading": "No, but a STEP file of it is read under Geometry", "says": [".step or .stp"]}},
     {"ask": "import an ansys model", "kind": "command", "style": "jargon", "page": "plate", "route": "about", "answer": {"kind": "about", "heading": "An Ansys model cannot be brought in yet", "never": ["Read from a CAD file"]}},
-    {"ask": "open CAD", "kind": "command", "style": "terse", "page": "plate", "route": "section", "answer": {"heading": "Open CAD?", "never": ["Read from a CAD file"]}},
-    {"ask": "import a step file", "kind": "command", "style": "plain", "page": "ready", "route": "section", "answer": {"heading": "Open CAD?"}},
+    {"ask": "open CAD", "kind": "command", "style": "terse", "page": "plate", "route": "section", "answer": {"heading": "Opens CAD", "never": ["Read from a CAD file", "Open CAD?"]}},
+    {"ask": "import a step file", "kind": "command", "style": "plain", "page": "ready", "route": "section", "answer": {"heading": "Opens CAD"}},
     {"ask": "can I import a step file of a curved panel", "kind": "yes-no", "style": "plain", "page": "plate", "route": "about", "answer": {"kind": "about", "heading": "No: only a flat rectangular panel is read", "says": ["“Read from a CAD file (STEP)”", "A curved panel, a wing, an assembly or any other shape is refused with what was found in the file"], "never": ["Yes", "Open CAD"]}},
     {"ask": "can I import a step file of a wing", "kind": "yes-no", "style": "plain", "page": "plate", "route": "about", "answer": {"kind": "about", "heading": "No: only a flat rectangular panel is read", "never": ["Yes", "Open CAD"]}},
     {"ask": "can I read the layup from my cad file", "kind": "yes-no", "style": "loose", "page": "plate", "route": "about", "answer": {"kind": "about", "heading": "No: a CAD file holds no layup", "says": ["no plies", "Set the layup under Layup", "What is read is the size"], "never": ["Yes", "Open CAD"]}},
