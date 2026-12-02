@@ -4,7 +4,8 @@
  * right, from the halfway line, a card with the form that writes the email. Every colour is one of the page's variables
  * (app/inner-pages.css), the light ones. */
 .page-opening.contact-opening {
-  padding: 44px 32px 56px;
+  /* 56 px at the top, not 44, so the site's note (app/globals.css, ADR-0077 amendment 82) has room over the page's label. */
+  padding: 56px 32px 56px;
 }
 .contact-columns {
   display: grid;
@@ -283,7 +284,7 @@
 }
 @media (max-width: 760px) {
   .page-opening.contact-opening {
-    padding: 32px 20px 48px;
+    padding: 44px 20px 48px;
   }
 }
 @media (max-width: 560px) {

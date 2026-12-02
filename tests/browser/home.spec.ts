@@ -514,7 +514,7 @@ test("every page but the home page, the workspace and the pages that stand alone
     });
     expect(placed, path).toEqual({ where: "absolute", press: "none", left: 32, underHeader: true, overWords: true, inWindow: true });
   }
-  // On a phone too, where the space is least (the contact page's 32 px).
+  // On a phone too, where the space is least (the contact page's 44 px).
   await page.setViewportSize({ width: 390, height: 800 });
   for (const path of ["/about", "/contact"]) {
     await page.goto(path);

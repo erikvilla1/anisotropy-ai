@@ -2084,8 +2084,8 @@ html[data-tour-lock] .site-header[data-scroll] {
  * capitals, white on near-black, at the page's top: in the white space under the header's bar and over the page's first
  * line, on the page's left margin (amendment 82; fixed in the window's bottom left corner under amendment 81). It is
  * placed against the page, not the window, so it scrolls away with the page's top. `--note-top` is the header's height at
- * each width (84, 86, 75 and 70 px) and the gap under it; the space it stands in is 32 px at the least (the contact page
- * on a phone), which the chip's 22 to 27 px fit. Out of the flow and taking no press; not printed. */
+ * each width (84, 86, 75 and 70 px) and the gap under it; the space it stands in is 44 px at the least (the contact page
+ * on a phone, opened from 32), which the chip's 22 to 27 px fit. Out of the flow and taking no press; not printed. */
 .site-note {
   --note-top: calc(84px + 8px);
   position: absolute;
