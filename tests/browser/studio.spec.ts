@@ -621,11 +621,12 @@ test("the tension screen takes the material and the layup, builds the model, say
   await expect(built.locator("tr[data-row=width]")).toContainText("ASTM D3039/D3039M-17, Table 2, balanced and symmetric");
   await expect(built.locator("tr[data-row=tab_length]")).toContainText("56 mm is the software's choice");
   await expect(page.getByTestId("panel-geometry").locator(".ws-panel-note")).toHaveText("250 × 25 mm, 56 mm tabs");
-  // a blank field of the tree shows the value in use, not nothing (ADR-0090 amendment 1)
-  await expect(page.locator("#studio-width")).toHaveAttribute("placeholder", "25");
-  await expect(page.locator("#studio-length")).toHaveAttribute("placeholder", "250");
-  await expect(page.locator("#studio-tab_length")).toHaveAttribute("placeholder", "56");
-  await expect(page.locator("#studio-width")).toHaveValue("");
+  // a size left blank shows the one in use, not nothing (ADR-0090 amendment 1), marked as the standard's; the sizes are CAD's, read here (ADR-0154)
+  const sizes = page.getByTestId("panel-geometry").getByTestId("geometry-from-cad");
+  await expect(sizes.locator("dt")).toHaveText(["Length", "Width", "Tab length"]);
+  await expect(sizes.locator("dd")).toHaveText(["250 mm std.", "25 mm std.", "56 mm std."]);
+  await expect(sizes.locator("[data-chosen=true]")).toHaveCount(3);
+  await expect(page.getByTestId("panel-geometry").locator("#studio-width, #studio-length, #studio-tab_length")).toHaveCount(0);
   const loading = page.getByTestId("defaults-loads");
   await expect(loading.locator("tr[data-row=value] th")).toHaveText("Applied displacement (mm)"); // the label alone in the row header (uiux-fea-run-29)
   await expect(loading.locator("tr[data-row=value] td").last()).toHaveText("The model is linear, so R, the loading at first-ply failure, does not depend on it.");
@@ -1093,14 +1094,22 @@ test.describe("the model tree", () => {
     page.on("pageerror", (error) => browserErrors.push(error.message));
     const calls = { checks: [] as unknown[], solves: [] as unknown[] };
     await mockApi(page, calls, { allTests: false, plates: true });
+    // the coupon's own size, 150 × 20 mm with no tab length, as CAD sends it: FEA reads a coupon's sizes and changes none (ADR-0154)
+    await page.addInitScript(() => {
+      if (window.sessionStorage.getItem("seeded")) return; // once: a reload keeps what the page wrote since
+      window.sessionStorage.setItem("seeded", "yes");
+      const now = new Date().toISOString();
+      window.localStorage.setItem("anisotropy.projects.v1", JSON.stringify([{ id: "local-own-size", kind: "fea", name: "Own size",
+        form: { units: "mm-MPa", length: "150", width: "20" }, plate: { supports: [], loads: [], regions: [] }, specimens: [], analysis: "coupon",
+        created: now, updated: now }]));
+    });
     await page.goto("/workspace/fea?for=coupon");
     await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
     await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
     await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
-    await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
-    await page.locator("#studio-length").fill("150");
-    await page.locator("#studio-width").fill("20");
-    await page.locator("#studio-width").blur();
+    const sizes = page.getByTestId("panel-geometry").getByTestId("geometry-from-cad");
+    await expect(sizes.locator("[data-key=length] dd")).toHaveText("150 mm");
+    await expect(sizes.locator("[data-key=width] dd")).toHaveText("20 mm");
     await expect(page.getByTestId("panel-loads").locator(".ws-panel-note")).toContainText("1 mm pull"); // shown, though nothing is built
     await page.getByTestId("panel-conditions").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
     await page.getByTestId("own-conditions").getByRole("button", { name: "Apply my own boundary conditions" }).click();

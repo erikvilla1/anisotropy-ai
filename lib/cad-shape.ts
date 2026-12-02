@@ -186,6 +186,17 @@ export function judgedWords(judged: Judged | null): string {
   }
 }
 
+/** Why the part is not sent to FEA now (ADR-0154), as the button's reason and the assistant's answer: a change shown and not applied would
+ * be left behind, for FEA gets the part as applied; a part the check refuses cannot be analysed. Null when it can go: a part not read yet,
+ * or not read at all, goes too, for FEA checks it itself. Its first sentence is the heading the assistant gives. */
+export function sendHeld(shape: ShapeMap | null, pending: number): string | null {
+  if (pending > 0) return "Apply the change shown first. FEA gets the part as applied: say “apply”, or “no” to put the change away.";
+  if (shape?.judged?.state !== "fail") return null;
+  const first = shape.judged.problems.find((p) => p.state !== "warn") ?? shape.judged.problems[0];
+  const why = (first?.message || first?.item || "a size is missing").replace(/\.$/, "");
+  return `The part can't go to FEA yet. ${why[0].toUpperCase()}${why.slice(1)}.`;
+}
+
 /** The labels of the size rows the check marks, so the page marks those rows. */
 export function markedRows(judged: Judged | null): Set<string> {
   return new Set((judged?.problems ?? []).filter((p) => p.state !== "warn").flatMap((p) => p.rows));

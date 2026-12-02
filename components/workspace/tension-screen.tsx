@@ -12,7 +12,7 @@ import { fieldByKey, FOLLOWED_KEY, FOLLOWED_WORDS, followedRow, followsShape, fo
 import { plateValues, type PlateLists } from "@/lib/studio-plate";
 import { canBecomePlate, ownWords, plateFromCoupon } from "@/lib/plate-edits";
 import {
-  builtLines, D3039, isOwnMaterial, libraryValueLines, LOAD_KEYS, MESH_KEYS, needsPlyThickness, ownFromLibrary, OWN_MATERIAL_KEYS, SIZE_KEYS, TENSION_HINTS, TENSION_LABELS,
+  builtLines, D3039, isOwnMaterial, libraryValueLines, LOAD_KEYS, MESH_KEYS, needsPlyThickness, ownFromLibrary, OWN_MATERIAL_KEYS, TENSION_HINTS, TENSION_LABELS,
   plateTreeValues, tensionMissing, tensionReady, TRANSVERSE_HINTS, TRANSVERSE_KEYS, valuesInUse, tensionValues, underD3039, type BuiltLine, type ValueLine,
 } from "@/lib/tension-screen";
 import { FieldGrid } from "@/components/studio/coupon-form";
@@ -21,6 +21,7 @@ import { remembered, RUN_BY_KEY } from "@/components/studio/local";
 import { useProject } from "@/components/studio/project-context";
 import { shownResults } from "@/components/studio/use-coupon-run";
 import { StepPanel } from "./panels/step-panel";
+import { FromCad } from "./from-cad";
 import { StepFile } from "./step-file";
 import { stepControlShown } from "@/lib/step-file";
 import { ResultsTab } from "./results-tab";
@@ -35,7 +36,7 @@ const OWN = "own";
  * (everyone's since ADR-0089 amendment 8): then Boundary conditions and Loads hold its lists, filled here, by a click on the model or by
  * the chat; and a tension coupon's Boundary conditions tab carries the coupon over to one, the test's grips kept. A tab's line says its value; Boundary conditions and Loads light their part of the model while open. Run
  * analysis, above the tree, runs the setup check and, when it is ready, the full analysis; the report and the solver input appear under
- * Results (ADR-0091 amendment 2). */
+ * Results (ADR-0091 amendment 2). A coupon's sizes are CAD's (ADR-0154): its Geometry tab shows them as CAD sent them, with Edit in CAD. */
 export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { form, setForm, plate, setPlate, run: runner, imports, plates, offersAll, imported, emphasis, setEmphasis, versions } = useProject();
   const { checking, checked, job, fields, problem } = runner;
@@ -190,7 +191,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
           <legend>Which standard?</legend>
           <div className="ws-choices" role="radiogroup" aria-label="Standard">
             {[[D3039, "ASTM D3039", "Specimen size from Table 2; extensometer at mid-length"],
-              [NO_STANDARD, "No standard", "Your own size, under Geometry"]].map(([value, title, detail]) => (
+              [NO_STANDARD, "No standard", "Your own size, set in CAD"]].map(([value, title, detail]) => (
               <label key={value} className="ws-choice" data-checked={(value === NO_STANDARD) !== underD3039(form)}>
                 <input type="radio" name="tension-standard" value={value} checked={(value === NO_STANDARD) !== underD3039(form)} aria-label={title}
                   onChange={() => edit({ test: TENSION, standard: value })} />
@@ -204,7 +205,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
       </StepPanel>
 
       <StepPanel id="geometry" title="Geometry" step={2} state={state("geometry")} open={!underD3039(form)}
-        note={sizeLine(form, inUse) ?? (underD3039(form) ? "from the standard" : "your own size")}>
+        note={sizeLine(form, inUse) ?? (isPlate ? "your own size" : underD3039(form) ? "from the standard" : "set in CAD")}>
         {isPlate ? (
           <>
             <p className="studio-hint">Length along y, bottom to top; width along x, left to right. A hole is drilled at the centre; tabs, when given, are regions at both ends.</p>
@@ -215,11 +216,8 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
             <PlatePanel form={form} lists={plate} errors={errors} disabled={busy} onChange={editPlate} part="regions" />
           </>
         ) : (
-          <>
-            <p className="studio-hint">Leave a field blank to use the {underD3039(form) ? "standard's size" : "value shown"}.</p>
-            <FieldGrid form={form} keys={SIZE_KEYS} errors={errors} disabled={busy} hints={TENSION_HINTS} placeholders={inUse}
-              onChange={(key, value) => edit({ [key]: value })} />
-          </>
+          // a coupon's sizes are CAD's (ADR-0154): shown as sent, changed in CAD on this same project
+          <FromCad form={form} inUse={inUse} standard={underD3039(form)} busy={busy} />
         )}
         {defaults("geometry")}
       </StepPanel>
