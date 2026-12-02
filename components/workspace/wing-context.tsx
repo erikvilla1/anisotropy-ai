@@ -97,7 +97,7 @@ function opening(): { project: WingProject; kept: boolean; legacy: boolean } {
 }
 
 /** Before the page has read this browser's storage: a wing that is neither kept nor sent (its id is no project's). */
-const OPENING: WingProject = { id: "opening", kind: "wing", name: "", wing: EXAMPLE_WING, created: "", updated: "" };
+export const OPENING: WingProject = { id: "opening", kind: "wing", name: "", wing: EXAMPLE_WING, created: "", updated: "" };
 
 const following = (check: WingFeCheck | null): boolean => check !== null && (check.state === "queued" || check.state === "running");
 
