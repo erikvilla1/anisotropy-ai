@@ -141,8 +141,10 @@ export type Question = {
     said?: string[];
     /** What the client's conversation holds before the question, in the real-model run: the coupon stated ("setup"), or stated and solved
      * ("solved", the default for a tool that reads a result), the wing named ("wing": Anisotropy's example wing, ADR-0128) or the
-     * repair named ("repair": Anisotropy's example of a flush stepped repair, ADR-0136). */
-    context?: "setup" | "solved" | "wing" | "repair" };
+     * repair named ("repair": Anisotropy's example of a flush stepped repair, ADR-0136; "repair-external": its example of a patch bonded on
+     * top, ADR-0151), or a coupon's setup handed over as the workspace keeps it ("shape": the setup the shape tools' stand-in holds,
+     * ADR-0148). */
+    context?: "setup" | "solved" | "wing" | "repair" | "repair-external" | "shape" };
   live?: Live;
   /** A known gap: the answer does not yet hold what is expected, by the skill's criterion. The bank fails when the gap closes, so the
    * mark comes off with the fix. A gap that opens "search:" is the theory search's (the API's test), "mcp:" the MCP server's, "plan:"

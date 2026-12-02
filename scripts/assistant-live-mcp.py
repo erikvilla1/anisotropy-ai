@@ -43,6 +43,14 @@ SETUP = ("I am setting up an unnotched tension coupon, sized from an example: 25
 WING = "I am working on Anisotropy's example wing: give the wing tools example as the wing."
 # The repair a repair question is about (ADR-0136), named the same way.
 REPAIR = "I am working on Anisotropy's example of a flush stepped patch repair: give the repair tools example as the repair."
+# A repair bonded on top a question is about (ADR-0151), named the same way.
+REPAIR_EXTERNAL = ("I am working on Anisotropy's example of a stepped patch bonded on top of a panel over a hole: give the repair tools "
+                   "example-external as the repair.")
+# The coupon a shape question is about (ADR-0148): the setup the shape tools' stand-in answers for, handed over as the workspace keeps it,
+# so the client passes it as it is; a setup the engineer only described in words is the SETUP above.
+SHAPE_SETUP = json.loads((ROOT / "mcp-server" / "tests" / "fixtures" / "shape-setup.json").read_text(encoding="utf-8"))["setup"]
+SHAPE = ("I am making a coupon in Anisotropy's CAD: IM7/8552 from the library, [0/90]s, its sizes not set yet. Its setup, as the workspace "
+         f"keeps it, is {json.dumps(SHAPE_SETUP)}: give the shape tools this as the setup.")
 
 
 def block(content: dict[str, Any]) -> dict[str, Any] | None:
@@ -74,6 +82,7 @@ class TheoryApi(FakeApi):
 
 
 FREE_WORDS = {"question"}  # an argument the model words itself: the engineer's question put in its own words is the same question
+SENT = 600  # what a report shows of each call's arguments when the call was not the bank's, in characters
 SHOWN = 20000  # what the judge is shown of each tool result, in characters: the numbers an answer may quote come from there; the form runs to 19,000
 
 
@@ -92,6 +101,17 @@ def called_as_asked(calls: list[dict[str, Any]], asked: dict[str, Any], defaults
         if all((key in given) if value == "example" or key in FREE_WORDS else given.get(key) == value for key, value in asked["args"].items()):
             return True
     return False
+
+
+def called(calls: list[dict[str, Any]]) -> str:
+    """The calls a model made, each with what it sent (cut at `SENT` characters) and whether the server refused it, so a report says how a
+    call differed from the bank's, not only which tools were called."""
+    if not calls:
+        return "nothing"
+    def one(call: dict[str, Any]) -> str:
+        sent = json.dumps(call["input"], ensure_ascii=False)
+        return f"{call['name']}({sent if len(sent) <= SENT else sent[:SENT] + ' ...'}){' refused' if call.get('refused') else ''}"
+    return "; ".join(one(call) for call in calls)
 
 
 def shown(text: str) -> str:
@@ -115,7 +135,7 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
                          {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_context_1", "name": "solve_coupon", "input": {"values": VALUES}}]},
                          {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_context_1", "content": solved.content[0].text}]},
                          {"role": "assistant", "content": "It is solved; its result is r1."}]
-        opening = {"setup": SETUP, "wing": WING, "repair": REPAIR}.get(context or "")
+        opening = {"setup": SETUP, "wing": WING, "repair": REPAIR, "repair-external": REPAIR_EXTERNAL, "shape": SHAPE}.get(context or "")
         messages.append({"role": "user", "content": f"{opening}\n\n{question['ask']}" if opening else question["ask"]})
         calls: list[dict[str, Any]] = []
         final = ""
@@ -139,7 +159,7 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
                 calls.append({"name": use["name"], "input": use["input"], "refused": bool(result.is_error), "returned": shown(text)})
                 results.append({"type": "tool_result", "tool_use_id": use["id"], "content": text, **({"is_error": True} if result.is_error else {})})
             messages.append({"role": "user", "content": results})
-    faults = [] if called_as_asked(calls, asked, defaults, final) else [f"did not call {asked['tool']} with {json.dumps(asked['args'])}; called {[c['name'] for c in calls] or 'nothing'}"]
+    faults = [] if called_as_asked(calls, asked, defaults, final) else [f"did not call {asked['tool']} with {json.dumps(asked['args'])}; called {called(calls)}"]
     return {"id": question["id"], "tools": calls, "held": held, "before": before, "final": final, "faults": faults}
 
 
