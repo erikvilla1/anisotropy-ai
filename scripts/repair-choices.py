@@ -140,6 +140,14 @@ def sweep_check() -> dict:
     return pick_check(found["target"], report) | {"headline": headline(report)}
 
 
+def suggestion(name: str) -> dict:
+    """The API's one change to try on an example (POST /v1/repairs/suggestion, ADR-0165 amendment 1), with no run id and the seconds set
+    to 0.01, since they differ from run to run."""
+    from anisotropy_engine.repair.suggestion import suggest
+
+    return {"run_id": None, "engine_version": "0.1.0", **suggest(example(name)), "seconds": 0.01}
+
+
 def compact(value: dict) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False) + "\n"
 
@@ -159,7 +167,7 @@ if __name__ == "__main__":
             path = FIXTURES / f"{name}-bond.json"
             path.write_text(compact(bond(name)), encoding="utf-8", newline="\n")
             written.append(path)
-    for name, value in ({name: change(name) for name in CHANGES} | {"example-sweep": sweep()}
+    for name, value in ({name: change(name) for name in CHANGES} | {"example-sweep": sweep()} | {f"{name}-suggestion": suggestion(name) for name in EXAMPLES}
                         | ({"example-sweep-check": sweep_check()} if "--solve" in sys.argv[1:] else {})).items():
         path = FIXTURES / f"{name}.json"
         path.write_text(compact(value), encoding="utf-8", newline="\n")

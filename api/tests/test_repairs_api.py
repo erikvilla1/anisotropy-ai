@@ -355,7 +355,7 @@ def test_the_examples_bond_is_followed_by_the_fea_package_and_is_the_pages_tests
 
 # ---- a change previewed and a quantity swept (ADR-0136): the engine's answers passed on, the pick held to a solved slice
 
-CHANGES, SWEEPS = "/v1/repairs/changes", "/v1/repairs/sweeps"
+CHANGES, SWEEPS, SUGGESTION = "/v1/repairs/changes", "/v1/repairs/sweeps", "/v1/repairs/suggestion"
 
 
 def test_a_change_is_previewed_on_a_copy_and_is_the_engines():
@@ -494,6 +494,12 @@ def test_the_chats_tests_answers_are_what_the_script_writes_and_what_the_api_ans
         "the browser test's sweep is the API's"
     checked = json.loads((FIXTURES / "example-sweep-check.json").read_text(encoding="utf-8"))
     assert checked["state"] == "solved" and checked["holds"] is True and kept["rows"][kept["pick"]]["value"] == 4.0
+    for name in module.EXAMPLES:  # one change to try (ADR-0165 amendment 1)
+        kept = json.loads((FIXTURES / f"{name}-suggestion.json").read_text(encoding="utf-8"))
+        assert close(kept, json.loads(json.dumps(module.suggestion(name)))), hint
+        sent = client.post(SUGGESTION, json={"repair": module.example(name)}).json()
+        assert close({key: sent[key] for key in kept if key not in ("run_id", "seconds")}, {key: kept[key] for key in kept if key not in ("run_id", "seconds")}), \
+            "the page test's suggestion is the API's"
 
 
 @pytest.mark.skipif(not FEA_VENV.is_dir() or shutil.which("ccx") is None, reason="the fea environment or CalculiX (ccx) is not installed here")
@@ -506,3 +512,31 @@ def test_the_examples_pick_is_solved_by_the_fea_package_and_held_by_its_slice():
     assert check["holds"] is (check["first"]["load"] >= 230.0) and check["elastic_limit_load"] == pytest.approx(check["first"]["load"])
     solved = client.post(SOLVE, json={"repair": body["picked"]}).json()["report"]
     assert check["peak_shear"]["value"] == pytest.approx(solved["bond"]["peak_shear"]["value"], rel=1e-9), "the check is the pick's own solve"
+
+
+# One change to try after a repair's result (ADR-0165 amendment 1): the engine's suggestion passed on, the repair sent never kept, and the
+# record holding the state, the change's title and the first limit before and after, not the repair.
+
+
+def test_a_repairs_suggestion_is_the_engines_and_the_repair_sent_is_unchanged():
+    from anisotropy_engine.repair.suggestion import suggest
+    sent = example()
+    answer = client.post(SUGGESTION, json={"repair": sent})
+    assert answer.status_code == 200, answer.text
+    body, expected = answer.json(), suggest(example())
+    assert body["state"] == expected["state"] == "found" and body["basis"] == "largest" and body["suggestion"]["title"] == "Make the bondline 0.15 mm thick"
+    assert body["suggestion"]["repair"] == expected["suggestion"]["repair"] and close(body["suggestion"]["after"], expected["suggestion"]["after"])
+    assert sent == example(), "the repair sent is never changed"
+    from_text = client.post(SUGGESTION, json={"toml": EXTERNAL.read_text(encoding="utf-8")})
+    assert from_text.status_code == 200 and from_text.json()["suggestion"]["change"]["quantity"] == "bondline"
+    refused = client.post(SUGGESTION, json={"repair": example(damage__diameter=-5.0)})
+    assert refused.status_code == 422 and refused.json()["detail"]
+
+
+@needs_test_database
+def test_a_repairs_suggestion_is_recorded_by_its_state_and_limits_never_the_repair_it_gives(recording):
+    answer = recording.post(SUGGESTION, json={"repair": example()})
+    assert answer.status_code == 200 and answer.json()["run_id"]
+    run = recording.get(f"/v1/runs/{answer.json()['run_id']}").json()
+    assert run["endpoint"] == SUGGESTION and run["status"] == "solved"
+    assert set(run["response"]) == {"state", "basis", "reason", "title", "limit_before", "limit_after", "tried", "seconds"}

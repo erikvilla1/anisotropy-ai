@@ -13,13 +13,14 @@ import {
   type BondReport, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
+import { asksChangeToTry } from "./wing-suggestion";
 import { repairWorking, type ShownWorking } from "./model-working";
 import type { RepairPart } from "./repair-model";
 import { asksWorking } from "./result-working";
 
 /** Every way the repair's chat answers a message; `repair-plan` is a change or a sweep and another step in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
-export const REPAIR_ROUTES = ["repair-change", "repair-sweep", "repair-result", "repair-reference", "repair-command", "repair-unread", "repair-plan"] as const;
+export const REPAIR_ROUTES = ["repair-change", "repair-sweep", "repair-result", "repair-reference", "repair-command", "repair-unread", "repair-plan", "repair-suggest"] as const;
 export type RepairRoute = (typeof REPAIR_ROUTES)[number];
 
 /** What a change may set, by the engine's names. */
@@ -53,7 +54,9 @@ export type RepairAsk =
   | { route: "repair-command"; command: "solve" | "bond" | "plies" | "report" | "shape" | "undo" }
   | { route: "repair-unread" }
   /** A change or a sweep and, in the same sentence, a sweep, the solve, the bond or an answer: the API plans it (ADR-0144, step 5). */
-  | { route: "repair-plan" };
+  | { route: "repair-plan" }
+  /** One change to try, asked for: the engine's rules offer it, worked by hand on a copy (ADR-0165 amendment 1). */
+  | { route: "repair-suggest" };
 
 export const QUANTITY_WORDS: Record<RepairQuantity | "steps", string> = {
   step_length: "the step length", bondline: "the bondline's thickness", load: "the load", damage: "the damage's diameter",
@@ -373,6 +376,7 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   const follows = following(text, before);
   if (follows) return follows;
   if (/^(?:undo|revert|go back|put it back|change it back)(?: that| it| the last change| the change| please)*$/.test(text)) return { route: "repair-command", command: "undo" };
+  if (asksChangeToTry(message)) return { route: "repair-suggest" }; // "what should I change?", "how can I make the repair stronger?" (ADR-0165 amendment 1)
   // "show me the working", "how was the elastic limit calculated?" (results plan, slice 6; ADR-0160); "what are the steps?" is the patch's
   if (asksWorking(text) && (!/\bsteps?\b/.test(text) || /\bstep[- ]by[- ]step\b|\b(?:formula|working|proof|derivation|calculat|equation|math)/.test(text))) {
     return { route: "repair-result", topic: "working" };
@@ -897,6 +901,9 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
       return said("reference", "Answered from our reference pages", ask.topic ? whyFacts(ask.topic, held) : [], { topic: ask.topic });
     case "repair-unread":
       return said("redirect", "Not a message I can read yet", [REPAIR_EXAMPLES]);
+    case "repair-suggest": // the page asks the API, which works each change on a copy (ADR-0165 amendment 1); these are its first words
+      return held.report ? said("suggestion", "Finding one change to try…", [])
+        : said("suggestion", "No result to suggest from yet", ["A change is suggested from the repair's result: fill in the steps until the repair is worked, then ask again."]);
     case "repair-plan":
       return said("plan", "A plan to approve", ["Nothing changes until you approve it."]);
     default:
