@@ -34,6 +34,8 @@ from anisotropy_engine.response import midplane_response, prescribed_curvature_r
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
 from anisotropy_engine.wing.changes import preview_change
+from anisotropy_engine.repair.suggestion import suggest as suggest_repair
+from anisotropy_engine.wing.suggestion import suggest as suggest_wing
 from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
 
@@ -68,7 +70,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -2569,6 +2571,7 @@ def solve_laminate_problem(problem: LaminateProblem, actor: Actor, request: Requ
 
 WINGS = "/v1/wings/analyze"
 WING_CHANGES = "/v1/wings/changes"
+WING_SUGGESTION = "/v1/wings/suggestion"
 WING_SHAPE = "/v1/wings/shape"
 WING_SHAPE_TIMEOUT_S = 90.0  # Gmsh builds the example in under a second; a cold start of the fea environment takes a few
 SHAPE_REFUSED = 2  # anisotropy_fea.wing_shape.REFUSED: the description was refused, the reason on stderr
@@ -2630,6 +2633,33 @@ def preview_wing_change(problem: WingChangeRequest, actor: Actor, request: Reque
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return WingChangePreview(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), **preview)
+
+
+@app.post(WING_SUGGESTION, response_model=WingSuggestion)
+def suggest_wing_change(problem: WingRequest, actor: Actor, request: Request, response: Response) -> WingSuggestion:
+    """One change to try after a wing's result (ADR-0165): the engine's written rules offer ply changes for the check that governs, each
+    is worked on a copy by the hand calculation, and the founder's rule picks one (the lightest that makes a failing wing pass, else
+    the most margin per unit of mass added), or none with the reason. A second or two. Nothing is kept: the engineer applies it on the
+    page, or not. Recorded with its actor (ADR-0026): the state, the basis, the change's title and the margins and mass, not the wing."""
+    try:
+        data = tomllib.loads(problem.toml) if problem.toml is not None else problem.wing
+        answer = suggest_wing(data)
+        if not _finite({key: answer.get(key) for key in ("before", "suggestion", "tried")}):
+            raise FloatingPointError("Non-finite result")
+    except (ValueError, TypeError, KeyError, np.linalg.LinAlgError, FloatingPointError, OverflowError, ZeroDivisionError) as exc:
+        detail = (str(exc) or exc.__class__.__name__) if not isinstance(exc, (FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError)) \
+            else "These values do not give a finite, solvable wing. Check the values and their units."
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+    picked = answer.get("suggestion") or {}
+    run_id = _record(request, actor, problem, response={
+        "state": answer["state"], "basis": answer.get("basis"), "reason": answer.get("reason"), "title": picked.get("title"),
+        "margin_before": (answer.get("before") or {}).get("governing", {}).get("margin_ultimate"),
+        "margin_after": (picked.get("after") or {}).get("governing", {}).get("margin_ultimate"), "mass_added": picked.get("mass_added"),
+        "tried": len(answer.get("tried", [])), "seconds": answer["seconds"]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return WingSuggestion(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), **answer)
 
 
 @app.post(WING_SHAPE, response_model=WingShapeAnswer)
@@ -3100,6 +3130,7 @@ def repair_plies_run(job_id: uuid.UUID, request: Request) -> RepairPliesOutput:
 
 
 REPAIR_CHANGES = "/v1/repairs/changes"
+REPAIR_SUGGESTION = "/v1/repairs/suggestion"
 REPAIR_SWEEPS = "/v1/repairs/sweeps"
 PICK_NOT_CHECKED = "The pick's slice could not be solved right now, so the pick is not checked by a solved slice."
 
@@ -3130,6 +3161,23 @@ def preview_repair_change_endpoint(problem: RepairChangeRequest, actor: Actor, r
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairChangePreview(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), **preview)
+
+
+@app.post(REPAIR_SUGGESTION, response_model=RepairSuggestion)
+def suggest_repair_change(problem: RepairRequest, actor: Actor, request: Request, response: Response) -> RepairSuggestion:
+    """One change to try after a repair's result (ADR-0165 amendment 1): the engine's written rules offer longer steps, one more step,
+    a longer overlap and a thicker bondline (never past 0.25 mm), each worked by hand on a copy, and one is picked: past its first limit,
+    the change that carries the load with the smallest repair; elastic, the largest rise; or none with the reason. Milliseconds. Nothing
+    is kept. Recorded with its actor: the state, the basis, the change's title and the first limit before and after, not the repair."""
+    answer = _repair_worked(request, actor, problem, suggest_repair)
+    picked = answer.get("suggestion") or {}
+    run_id = _record(request, actor, problem, response={
+        "state": answer["state"], "basis": answer.get("basis"), "reason": answer.get("reason"), "title": picked.get("title"),
+        "limit_before": answer["before"].get("elastic_limit_load"), "limit_after": (picked.get("after") or {}).get("elastic_limit_load"),
+        "tried": len(answer.get("tried", [])), "seconds": answer["seconds"]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return RepairSuggestion(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), **answer)
 
 
 @app.post(REPAIR_SWEEPS, response_model=RepairSweepAnswer)

@@ -10,6 +10,8 @@ import type { Checklist, StudioValues } from "./studio-form";
 import { readQARecord, type QARecord } from "./qa";
 import { readShapeParts, type ModelDownload, type ShapeParts } from "./model-shape";
 import { readSuggestion, type Suggestion } from "./result-suggestion";
+import { readRepairSuggestion, type RepairSuggestion } from "./repair-suggestion";
+import { readWingSuggestion, type WingSuggestion } from "./wing-suggestion";
 import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS, failedText, FILE_URL_KEY, JOB_GONE, RESULTS_UNREADABLE, sentence } from "./studio-copy";
 
 export const ACTOR = "studio";
@@ -959,6 +961,21 @@ export async function previewWingChange(apiBaseUrl: string, wing: WingDescriptio
   if (!isObject(payload) || typeof payload.words !== "string" || !isObject(payload.wing) || !isObject(payload.before) || !isObject(payload.after)
     || !isObject(payload.units) || !Array.isArray(payload.rules)) throw unreadable("the preview of the change: not a preview");
   return payload as unknown as WingChangePreview;
+}
+
+/** One change to try after a wing's result (ADR-0165): the engine's rules offer ply changes for the check that governs, each worked by
+ * hand on a copy, and one is picked (a failing wing: the lightest that passes; a passing wing: the most margin per unit of mass). Nothing
+ * is kept. */
+export async function suggestWingChange(apiBaseUrl: string, wing: WingDescription, signal?: AbortSignal): Promise<WingSuggestion> {
+  const payload = await call(`${base(apiBaseUrl)}/v1/wings/suggestion`, { method: "POST", headers, body: JSON.stringify({ wing }), signal }, "finding a change to try");
+  try { return readWingSuggestion(payload); } catch { throw unreadable("finding a change to try: not a suggestion"); }
+}
+
+/** One change to try after a repair's result (ADR-0165 amendment 1): longer steps, one more step, a longer overlap or a thicker
+ * bondline (never past 0.25 mm), each worked by hand on a copy, and one picked. Nothing is kept. */
+export async function suggestRepairChange(apiBaseUrl: string, repair: RepairDescription, signal?: AbortSignal): Promise<RepairSuggestion> {
+  const payload = await call(`${base(apiBaseUrl)}/v1/repairs/suggestion`, { method: "POST", headers, body: JSON.stringify({ repair }), signal }, "finding a change to try");
+  try { return readRepairSuggestion(payload); } catch { throw unreadable("finding a change to try: not a suggestion"); }
 }
 
 /** A change previewed on the repair as it stands (ADR-0136): the engine makes it on a copy and works both by hand, and nothing is kept.

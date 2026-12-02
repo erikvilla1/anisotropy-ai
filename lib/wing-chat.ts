@@ -11,12 +11,13 @@ import {
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
+import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
 import { wingWorking, type ShownWorking, type WingFactors } from "./model-working";
 import { asksWorking } from "./result-working";
 
 /** Every way the wing's chat answers a message; `wing-plan` is a change of plies and a run or an answer in one sentence, planned by the
  * API where a model reads (ADR-0144, step 5). */
-export const WING_ROUTES = ["wing-change", "wing-result", "wing-rules", "wing-strengths", "wing-reference", "wing-command", "wing-unread", "wing-plan"] as const;
+export const WING_ROUTES = ["wing-change", "wing-result", "wing-rules", "wing-strengths", "wing-reference", "wing-command", "wing-unread", "wing-plan", "wing-suggest"] as const;
 export type WingRoute = (typeof WING_ROUTES)[number];
 
 /** The parts whose plies a message may change, by the wing file's table. */
@@ -43,7 +44,9 @@ export type WingAsk =
   | { route: "wing-command"; command: "step" | "check" }
   | { route: "wing-unread" }
   /** A change of plies and, in the same sentence, the hand calculation, the finite element check or an answer: the API plans it (ADR-0144). */
-  | { route: "wing-plan" };
+  | { route: "wing-plan" }
+  /** One change to try, asked for: the engine's rules offer it, worked by hand on a copy (ADR-0165). */
+  | { route: "wing-suggest" };
 
 export const PART_WORDS: Record<PlyPart, string> = { skin: "the skin", spar: "the spar webs", spar_caps: "the spar caps" };
 const RULE_PART_WORDS: Record<WingPart, string> = { skin: "the skin", spar: "the spar webs", cap: "the spar caps", rib: "the ribs" };
@@ -170,8 +173,10 @@ function rulePart(text: string): WingPart | null {
  * answered from the report, a question of why, how or which test answered from the reference pages, a command, or "not read". */
 export function readWingAsk(message: string): WingAsk {
   const text = plain(message);
-  const change = changeOf(text);
-  if (change) return change;
+  // "what should I change?", "how do I make the wing pass?" (ADR-0165); "where should I add plies?" names no change, so it asks for one
+  const change = changeOf(text), toTry = asksChangeToTry(message);
+  if (change && !(toTry && change.route === "wing-change" && change.change === null)) return change;
+  if (toTry) return { route: "wing-suggest" };
   // "show me the working", "how was that calculated?" (results plan, slice 6; ADR-0160): the steps behind an answer, of the part named
   if (asksWorking(text)) {
     const named = topicOf(text);
@@ -634,6 +639,8 @@ export function wingAnswer(ask: WingAsk, report: WingReport | null, wing: WingDe
       return said("reference", "Answered from our reference pages", report && ask.topic ? whyFacts(ask.topic, report) : [], { topic: ask.topic });
     case "wing-plan":
       return said("plan", "A plan to approve", ["Nothing changes until you approve it."]);
+    case "wing-suggest": // the page asks the API, which works each change on a copy (ADR-0165); these are its first words
+      return report ? said("suggestion", "Finding one change to try…", []) : said("suggestion", NO_WING_RESULT.heading, [NO_WING_RESULT.line]);
     case "wing-unread":
       return said("redirect", "Not a question I can read yet", ["Ask “which part fails first?”, “does the skin meet the 10% rule?” or “add 2 0° plies to the spar caps from the root to 40% span”."]);
     default:

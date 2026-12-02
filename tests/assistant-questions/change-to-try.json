@@ -1,0 +1,23 @@
+{
+  "feature": "change-to-try",
+  "title": "One change to try after a wing's or a repair's result",
+  "records": ["ADR-0165"],
+  "watches": ["lib/wing-suggestion.ts", "lib/repair-suggestion.ts", "engine/src/anisotropy_engine/wing/suggestion.py", "engine/src/anisotropy_engine/repair/suggestion.py"],
+  "questions": [
+    {"ask": "suggest one change", "kind": "change", "style": "terse", "page": "wing-caps", "route": "wing-suggest", "answer": {"kind": "suggestion", "heading": "Add 2 0° plies to the spar caps from the root to 25 % span", "says": ["Lowest margin +0.894 → +1.114 · 0.0513 kg added, one side", "The most margin for the mass it adds, of the changes tried."], "never": ["safe", "certif"]}, "source": "the founder, 2026-12-01 (\"Pass first, then per kg\": a passing wing gets the most margin for each kilogram added)"},
+    {"ask": "what should I change to get more margin?", "kind": "change", "style": "plain", "page": "wing-caps", "route": "wing-suggest", "answer": {"kind": "suggestion", "heading": "Add 2 0° plies to the spar caps from the root to 25 % span", "says": ["The lowest margin is longitudinal compression in the upper skin 0° ply, at the root, case 6", "The finite element check confirms a change once applied."]}},
+    {"ask": "how do I make the wing pass with less weight", "kind": "change", "style": "loose", "page": "wing-caps", "route": "wing-suggest", "answer": {"kind": "suggestion", "says": ["0.0513 kg added", "Add 2 0° plies to the skin from the root to 25 % span: lowest margin +1.115, 0.0781 kg added."]}},
+    {"ask": "any sugestions?", "kind": "change", "style": "typo", "page": "wing-caps", "route": "wing-suggest", "answer": {"kind": "suggestion", "heading": "Add 2 0° plies to the spar caps from the root to 25 % span"}},
+    {"ask": "where should i add plies", "kind": "which", "style": "loose", "page": "wing-caps", "route": "wing-suggest", "answer": {"kind": "suggestion", "heading": "Add 2 0° plies to the spar caps from the root to 25 % span", "never": ["Which part"]}},
+    {"ask": "how do I improve the MoS at the root", "kind": "change", "style": "jargon", "page": "wing-caps", "route": "wing-suggest", "answer": {"kind": "suggestion", "says": ["+0.894 → +1.114"]}},
+    {"ask": "add 2 0° plies to the spar caps from the root to 25% span", "kind": "change", "style": "plain", "page": "wing-caps", "route": "wing-change", "answer": {"kind": "preview"}},
+    {"ask": "what is the lowest margin", "kind": "value", "style": "terse", "page": "wing-caps", "route": "wing-result", "answer": {"kind": "result"}},
+    {"ask": "what should I change?", "kind": "change", "style": "plain", "page": "repair", "route": "repair-suggest", "answer": {"kind": "suggestion", "heading": "Make the bondline 0.15 mm thick", "says": ["First limit by hand 237.1 N/mm → 290.3 N/mm · load 100 N/mm", "offered up to 0.25 mm", "Make each step 18.75 mm long: first limit 237.1 N/mm."], "never": ["strength of the repair", "safe"]}, "source": "the founder, 2026-12-01 (\"Yes, up to 0.25 mm\": a thicker bondline may be offered, never past 0.25 mm)"},
+    {"ask": "how can i make the repair stronger", "kind": "change", "style": "loose", "page": "repair-external", "route": "repair-suggest", "answer": {"kind": "suggestion", "heading": "Make the bondline 0.15 mm thick", "says": ["140.7 N/mm → 172.2 N/mm", "Make the patch's overlap 22.5 mm: first limit 140.7 N/mm."], "never": ["Cut one more step"]}},
+    {"ask": "sugest a change", "kind": "change", "style": "typo", "page": "repair", "route": "repair-suggest", "answer": {"kind": "suggestion", "heading": "Make the bondline 0.15 mm thick"}},
+    {"ask": "how do i raise the first limit", "kind": "change", "style": "jargon", "page": "repair-solved", "route": "repair-suggest", "answer": {"kind": "suggestion", "says": ["Of the changes tried, the one that raises the first limit most.", "Solve the slice or follow the bond once applied to confirm it."]}},
+    {"ask": "any recomendation for the patch", "kind": "change", "style": "typo", "page": "repair-bond", "route": "repair-suggest", "answer": {"kind": "suggestion", "heading": "Make the bondline 0.15 mm thick"}},
+    {"ask": "make the bondline 0.15 mm", "kind": "change", "style": "units", "page": "repair", "route": "repair-change", "answer": {"kind": "preview", "change": {"action": "set", "quantity": "bondline", "value": 0.15, "unit": "mm"}}},
+    {"ask": "what is the bondline thickness", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result"}
+  ]
+}

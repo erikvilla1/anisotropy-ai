@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { takeHandoff } from "@/lib/handoff";
 import { tabStorage } from "@/components/studio/project-context";
 import { ArrowUp, CircleAlert, MessagesSquare } from "lucide-react";
-import { approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, wingReferences, type AssistantInfo, type Plan,
-  type ReferenceSection } from "@/lib/studio-api";
+import { approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, suggestWingChange, wingReferences, type AssistantInfo,
+  type Plan, type ReferenceSection } from "@/lib/studio-api";
+import { NO_WING_RESULT, suggestionPreview, wingSuggestionLines, type WingSuggestion } from "@/lib/wing-suggestion";
 import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, workingAgain, type WingAsk, type WingChangePreview,
   type WingMark, type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
 import { pointsAtPick } from "@/lib/ask-words";
@@ -31,6 +32,8 @@ type Entry =
     id: number; role: "assistant"; message: string; said: WingSaid;
     /** a change: the wing it was previewed on, the preview once the API answers, and what the engineer did with it */
     from?: WingDescription; preview?: WingChangePreview; outcome?: "applied" | "dismissed";
+    /** one change to try (ADR-0165): the API's answer; its pick is `preview` */
+    suggestion?: WingSuggestion;
     /** the sections of our pages the question's words find, once the API answers */
     references?: ReferenceSection[];
     problem?: string; waiting?: boolean;
@@ -136,6 +139,7 @@ export function WingChat() {
 
   /** A message read by the page's own patterns, as before the planner. */
   function answerUsual(message: string, ask: WingAsk = withSubject(readWingAsk(message), subject)) {
+    if (ask.route === "wing-suggest") { suggestFor(message, wing, true); return; } // one change to try (ADR-0165), worked by the engine
     // "show me the working" after an answer that has one is that answer's working (ADR-0160)
     const last = [...live.current.entries].reverse().find((e): e is Extract<Entry, { role: "assistant" }> => e.role === "assistant" && !!e.said.working);
     const said = workingAgain(ask, last?.said ?? null) ?? wingAnswer(ask, answer?.report ?? null, wing);
@@ -155,6 +159,23 @@ export function WingChat() {
         .then((references) => update(id, { references, waiting: false }))
         .catch(() => update(id, { references: [], waiting: false }));
     }
+  }
+
+  /** One change to try (ADR-0165): the engine works the wing by hand, its rules offer plies for the check that governs, each worked on a
+   * copy, and the pick comes back as a preview the engineer applies or not. Asked in words, or unasked once a plan's run is shown. */
+  function suggestFor(message: string, on: WingDescription, echo: boolean) {
+    next.current += 2;
+    const id = next.current;
+    const worked = !!answer?.report || !echo;
+    const said = worked ? { kind: "suggestion", heading: "Finding one change to try…", lines: [], data: {} }
+      : { kind: "suggestion", heading: NO_WING_RESULT.heading, lines: [NO_WING_RESULT.line], data: {} };
+    const entry: Entry = { id, role: "assistant", message, said, from: on, waiting: worked };
+    setEntries((list) => [...list, ...(echo ? [{ id: id - 1, role: "user" as const, text: message }] : []), entry]);
+    if (!worked) return;
+    if (!apiBaseUrl) { update(id, { waiting: false, problem: "The analysis service is not set up on this page." }); return; }
+    suggestWingChange(apiBaseUrl, on)
+      .then((suggestion) => update(id, { suggestion, preview: suggestionPreview(suggestion) ?? undefined, waiting: false }))
+      .catch((error) => update(id, { waiting: false, problem: error instanceof StudioError ? error.message : "No change could be worked out right now. Try again." }));
   }
 
   /** A sentence planned by the API on the wing project as it stands (ADR-0144, step 5): the project goes to the server first, so the plan is
@@ -205,6 +226,7 @@ export function WingChat() {
       adoptPlan({ wing: left as WingDescription, why: plan.ask, answer: runs.analyze, check: planCheck(runs.check, approval.plan) });
       updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approval.plan, runs: approval.runs, check: planCheck(runs.check, approval.plan),
         left: wingKey(left as WingDescription) }));
+      if (runs.analyze) suggestFor("One change to try", left as WingDescription, false); // the plan's result, then one change to try (ADR-0165)
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -280,6 +302,7 @@ function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
   entry: Extract<Entry, { role: "assistant" }>; stale: boolean; onApply(): void; onDismiss(): void; onShow(mark: WingMark): void; onSuggest(suggest: WingSuggest): void;
 }) {
   const { said, preview } = entry;
+  if (said.kind === "suggestion") return <Suggested entry={entry} stale={stale} onApply={onApply} onDismiss={onDismiss} />;
   if (said.kind === "preview") {
     if (entry.problem) return <><h4>Not previewed</h4><p className="chat-problem" role="alert">{entry.problem}</p></>;
     if (!preview) return <><h4>{said.heading}</h4><p>{said.lines[0]}</p><p className="chat-typing">Working the wing as it is and as changed…</p></>;
@@ -308,6 +331,27 @@ function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
       <AnswerTaps marked={!!said.mark} suggest={said.suggest} onShow={() => said.mark && onShow(said.mark)} onSuggest={() => said.suggest && onSuggest(said.suggest)} />
       {said.panel ? <button type="button" className="studio-text-button" onClick={() => showPanel(said.panel!)}>Open {PANEL_TITLES[said.panel] ?? "the step"}</button> : null}
     </>
+  );
+}
+
+/** One change to try (ADR-0165): the change as the heading, the lowest margin before and after with the mass added in bold, the basis of
+ * the pick and why, then the change's preview card with Apply, and what else was tried under Details. */
+function Suggested({ entry, stale, onApply, onDismiss }: { entry: Extract<Entry, { role: "assistant" }>; stale: boolean; onApply(): void; onDismiss(): void }) {
+  if (entry.problem) return <><h4>No suggestion right now</h4><p className="chat-problem" role="alert">{entry.problem}</p></>;
+  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{l}</p>)}
+    {entry.waiting ? <p className="chat-typing">Working each change on a copy of the wing…</p> : null}</>;
+  const lines = wingSuggestionLines(entry.suggestion);
+  return (
+    <div className="chat-suggestion" data-testid="wing-suggestion" data-state={entry.suggestion.state}>
+      <h4 data-testid="wing-chat-heading">{lines.heading}</h4>
+      {lines.line ? <p><strong data-testid="wing-suggestion-margins">{lines.line}</strong></p> : null}
+      {lines.basis ? <p className="chat-note" data-testid="wing-suggestion-basis">{lines.basis}</p> : null}
+      {lines.why ? <p>{lines.why}</p> : null}
+      {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} onApply={onApply} onDismiss={onDismiss} /> : null}
+      {lines.details.length ? (
+        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{d}</p>)}</details>
+      ) : null}
+    </div>
   );
 }
 

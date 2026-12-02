@@ -31,6 +31,7 @@ ANSWER = ROOT / "tests" / "fixtures" / "wing" / "example-answer.json"
 CAPS_ANSWER = ROOT / "tests" / "fixtures" / "wing" / "caps-answer.json"
 CAPS_PREVIEW = ROOT / "tests" / "fixtures" / "wing" / "caps-preview.json"
 SKIN_PREVIEW = ROOT / "tests" / "fixtures" / "wing" / "skin-preview.json"
+SUGGESTION = ROOT / "tests" / "fixtures" / "wing" / "caps-suggestion.json"
 # the founder's ask of 2026-11-19, as the page reads it (lib/wing-chat.ts)
 FOUNDERS = PlyChange(action="add_plies", part="spar_caps", angle=0, count=2, start=0, end=0.4)
 SKIN = PlyChange(action="add_plies", part="skin", angle=0, count=2, start=0, end=0.4)
@@ -98,6 +99,15 @@ def preview(skin: bool = False) -> dict:
     return {"run_id": None, "engine_version": "0.1.0", **(preview_change(data, SKIN) if skin else preview_change(without_zones(data), FOUNDERS))}
 
 
+def suggestion() -> dict:
+    """The API's one change to try on the example with spar caps and a cap zone (POST /v1/wings/suggestion, ADR-0165), with no run id
+    and the seconds set to 1, since they differ from run to run."""
+    from anisotropy_engine.wing.suggestion import suggest
+
+    data = with_caps(tomllib.loads(EXAMPLE.read_text(encoding="utf-8")))
+    return {"run_id": None, "engine_version": "0.1.0", **suggest(data), "seconds": 1.0}
+
+
 def answer_text(caps: bool = False) -> str:
     return json.dumps(answer(caps), separators=(",", ":"), ensure_ascii=False) + "\n"
 
@@ -109,5 +119,6 @@ if __name__ == "__main__":
     CAPS_ANSWER.write_text(answer_text(caps=True), encoding="utf-8", newline="\n")
     for path, skin in ((CAPS_PREVIEW, False), (SKIN_PREVIEW, True)):
         path.write_text(json.dumps(preview(skin), separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    written = ", ".join(str(path.relative_to(ROOT)) for path in (OUT, ANSWER, CAPS_ANSWER, CAPS_PREVIEW, SKIN_PREVIEW))
+    SUGGESTION.write_text(json.dumps(suggestion(), separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    written = ", ".join(str(path.relative_to(ROOT)) for path in (OUT, ANSWER, CAPS_ANSWER, CAPS_PREVIEW, SKIN_PREVIEW, SUGGESTION))
     sys.stdout.write(f"wrote {written}\n")
