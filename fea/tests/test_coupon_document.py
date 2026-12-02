@@ -285,6 +285,17 @@ def test_a_tension_package_carries_every_output_and_the_scripts_the_engineers_co
     assert ours.startswith("Every element and ply: 4-results/ours-every-output.csv") and "compare_every_output.py" in ours
 
 
+def test_the_record_note_of_our_script_stays_out_of_the_document(coupon, tmp_path):
+    """Every coupon run's CalculiX record notes the script that wrote it ("written by fea/tools/run_coupon.py, attempt 08; ..."), and the
+    document prints the record's facts, so every package named our code and its build warned of it (ADR-0112). The note's script goes
+    from the document and its rest stays; our own pages, which list our files, keep it."""
+    record = {"solver": {"name": "calculix", "notes": "written by fea/tools/run_coupon.py, attempt 08; gauge node and far element only"},
+              "deck_reference": "a.inp", "deck_kernel": "a.inp", "deck_reference_sha256": "0" * 64}
+    named = lambda listings: coupon.documents.reference_section(record, tmp_path / "r.toml", where=lambda p: p.name, listings=listings)  # noqa: E731
+    assert coupon.our_code_named(named(False)) == [] and "attempt 08; gauge node and far element only" in named(False)
+    assert "run\\_coupon.py" in named(True)
+
+
 def test_the_reader_gets_hand_calculations_and_no_code_of_ours(coupon, tmp_path):
     """ADR-0112 (the founder, 2026-11-18): no line of our code and no file of ours in the PDF, its LaTeX or the package; in their place
     the coupon worked by hand with its own numbers. The package keeps the Abaqus scripts the engineer runs (his choice, the same day)."""

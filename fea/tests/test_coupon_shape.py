@@ -23,7 +23,7 @@ from anisotropy_fea.coupon_shape import (
     read_step_solids, tab_run,
 )
 from anisotropy_fea.femodel import build_model
-from anisotropy_fea.intake import FORM_VERSION, size_that_fits
+from anisotropy_fea.intake import FORM_VERSION, check_form, mesh_change, read_values, size_that_fits, stated_elements
 from anisotropy_fea.mesher import gmsh_available, hole_centre
 from anisotropy_fea.spec import MOST_ELEMENTS_STATED, Dogbone, Geometry, Tabs, outline_of, spec_from_table, spec_plies, to_si
 from anisotropy_fea.wing_shape import ShapeError
@@ -683,7 +683,12 @@ def test_a_step_file_cuts_no_mesh_so_a_very_fine_element_size_answers_as_fast_as
     tool = studio_tool()
     rows = {k: v for k, v in getattr(test_intake, fill).items() if not k.startswith("mesh_")}
     fine = size_that_fits(rows["length"], rows["width"], MOST_ELEMENTS_STATED)
-    assert fine < 0.35  # 0.25 mm on the strip, 100,000 elements; 0.33 mm on the coupon with a hole, 72,452
+    with enabled.every_test(True):  # a hole is refined with the element size (ADR-0030 amendment 8): the finest size its setup holds
+        (tmp_path / "fine.json").write_text(json.dumps({"form_version": FORM_VERSION, **rows, "element_size": fine}), encoding="utf-8")
+        values = check_form(read_values(tmp_path / "fine.json"))
+        if stated_elements(values) > MOST_ELEMENTS_STATED:
+            fine = float(mesh_change(values, MOST_ELEMENTS_STATED)[0].split("element size of ")[1].split(" ")[0])
+    assert fine < 0.4  # 0.25 mm on the strip, 100,000 elements; 0.36 mm on the coupon with a hole
     files, seconds = {}, {}
     with enabled.every_test(True):
         for size in (5.0, fine):

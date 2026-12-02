@@ -221,9 +221,11 @@ BLOCKS: tuple[tuple[str, tuple[Field, ...]], ...] = (
         Field("hole_diameter", "Hole diameter (mm)", "number", "the diameter of the hole at the centre of the coupon, e.g. 6; on a plate the hole's ring "
               "becomes a region you can hold or load", above=0),
         Field("hole_circumferential", "Nodes around the hole", "whole", "how many mesh points sit on the edge of the hole; a multiple of 4, at least 8. "
-              "More points give a rounder hole and a sharper peak stress", default=HOLE_DEFAULTS["circumferential"], at_least=8),
+              "More points give a rounder hole and a sharper peak stress. Below an element size of 2 mm the model uses at least the default refined in "
+              "proportion, 64 at 1 mm, so a finer size refines the hole too", default=HOLE_DEFAULTS["circumferential"], at_least=8),
         Field("hole_radial", "Element rings around the hole", "whole", "how many rings of elements surround the hole before the regular mesh starts; "
-              "more rings give more detail near the hole", default=HOLE_DEFAULTS["radial_layers"], at_least=1),
+              "more rings give more detail near the hole. Below an element size of 2 mm the model uses at least the default refined in proportion, "
+              "12 at 1 mm, with the ring growth eased so the grading stays the same", default=HOLE_DEFAULTS["radial_layers"], at_least=1),
         Field("hole_ring", "Ring ratio", "number", "how far the ringed region reaches from the hole's centre, in hole radii: 2 means a square reaching "
               "2 radii out on each side; it must stay inside the width", default=HOLE_DEFAULTS["ring_ratio"], above=1),
         Field("hole_growth", "Ring growth", "number", "how much thicker each ring is than the one inside it: 1.2 means 20% thicker, so the smallest "
@@ -1589,6 +1591,23 @@ def element_size_default(units: str) -> float:
     return value_from_si(value_to_si(ELEMENT_SIZE_DEFAULT, "length", UNITS), "length", units)
 
 
+def hole_rows(hole: dict, size: float, units: str) -> dict:
+    """The hole's mesh rows a model is built with at this element size: the rows as stated, and below our default element size (2 mm)
+    never coarser than the default rows refined in the same proportion, so a finer element size refines the hole too (ADR-0030
+    amendment 8). The default rows were set for the default size (the public open-hole check's O-grid); at half the size the hole gets
+    twice the nodes around it and twice the rings, with the rings' growth eased so the ringed square is graded as before and the first
+    ring is half as thick. Rows stated finer than that are kept as they are; the ring ratio is never changed."""
+    scale = element_size_default(units) / size
+    if not scale > 1:
+        return dict(hole)
+    quarter = max(int(hole["circumferential"]) // 4, math.ceil(HOLE_DEFAULTS["circumferential"] // 4 * scale - 1e-9))
+    rings = max(int(hole["radial_layers"]), math.ceil(HOLE_DEFAULTS["radial_layers"] * scale - 1e-9))
+    growth = hole["growth"]
+    if rings != int(hole["radial_layers"]):  # the stated grading kept over more rings: growth ** rings stays what it was
+        growth = float(f"{growth ** (int(hole['radial_layers']) / rings):.8g}")
+    return {**hole, "circumferential": 4 * quarter, "radial_layers": rings, "growth": growth}
+
+
 def in_stated(value_mm: float, units: str) -> float:
     """A length our tools fix in mm (a probe offset), in the stated units."""
     return value_from_si(value_to_si(value_mm, "length", UNITS), "length", units)
@@ -1600,8 +1619,12 @@ def mesh_data(values: Values) -> tuple[dict, dict[str, str]]:
     unit = UNIT_LABEL[values.units]["length"]
     if values.kind == "open_hole_tension" or (values.kind in PLATE_KINDS and values.hole_diameter is not None):
         size = values.element_size if values.element_size is not None else element_size_default(values.units)
-        data = {"mesher": "gmsh", "element_order": 1, "element_size": size, "hole": dict(values.hole)}
+        hole = hole_rows(values.hole, size, values.units)
+        data = {"mesher": "gmsh", "element_order": 1, "element_size": size, "hole": hole}
         comments["mesh.element_size"] = "the blocks around the hole; the square and the rings follow [mesh.hole]"
+        if hole != values.hole:
+            comments["mesh.hole.circumferential"] = (f"raised from the {int(values.hole['circumferential'])} nodes and {int(values.hole['radial_layers'])} "
+                                                     f"rings stated: below {element_size_default(values.units):g} {unit} the hole is refined with the element size")
         return data, comments
     data: dict = {"mesher": "structured", "element_order": 1}
     if values.seeds is not None:
@@ -1708,21 +1731,23 @@ def most(fits: Callable[[int], bool], stated: int) -> int:
 def hole_mesh_change(values: Values, limit: int) -> tuple[str, tuple[str, ...]]:
     """What to change in a plate with a hole so that its mesh has at most `limit` elements, and the rows it is changed in. The column
     and the band through the hole carry a quarter of the nodes around it across the whole plate, so those nodes can pass the limit at
-    any element size; the rings add the nodes once each. An element size is named only when the element size is the cause: when the
-    mesh would pass the limit with the fewest nodes (8) and one ring too. Else the most nodes, or the most rings, that fit as the
-    other rows stand."""
+    any element size; the rings add the nodes once each. Every count is of the mesh as it would be built, with the hole's rows that the
+    element size keeps (`hole_rows`), so no advice thins the hole below what the element size calls for (ADR-0030 amendment 8). An
+    element size is named when the element size is the cause: when the mesh would pass the limit with the fewest rows the size keeps.
+    Else the most nodes, or the most rings, that fit as the other rows stand, of the rows stated above what the size keeps."""
     unit = UNIT_LABEL[values.units]["length"]
     size = values.element_size if values.element_size is not None else element_size_default(values.units)
     around, rings = int(values.hole["circumferential"]), int(values.hole["radial_layers"])
 
     def fits(size_: float, around_: int, rings_: int) -> bool:
-        try:
-            return hole_elements(values, size_, around_, rings_) <= limit
+        try:  # a size too small to divide by refines the hole past any number too
+            built = hole_rows({**values.hole, "circumferential": around_, "radial_layers": rings_}, size_, values.units)
+            return hole_elements(values, size_, built["circumferential"], built["radial_layers"]) <= limit
         except OverflowError:
             return False
 
     coarsest = 2 * max(values.length, values.width)  # every block outside the square is one element across: no size gives fewer
-    if not fits(size, 8, 1):  # the element size is a cause
+    if not fits(size, 8, 1):  # the element size is a cause: the fewest rows it keeps pass the limit
         if not fits(coarsest, around, rings):  # and so are the hole's rows: no element size fits them
             return ("use a larger element size, and fewer nodes around the hole or fewer element rings around it",
                     ("element_size", "hole_circumferential", "hole_radial"))
@@ -1732,8 +1757,9 @@ def hole_mesh_change(values: Values, limit: int) -> tuple[str, tuple[str, ...]]:
             low, high = (low, middle) if fits(middle, around, rings) else (middle, high)
         named = size_named(high)
         return f"use an element size of {(named if fits(named, around, rings) else high):g} {unit} or more", ("element_size",)
-    nodes = 4 * most(lambda quarter: fits(size, 4 * quarter, rings), around // 4)
-    layers = most(lambda count: fits(size, around, count), rings)
+    kept = hole_rows({**values.hole, "circumferential": 8, "radial_layers": 1}, size, values.units)  # the fewest rows this size keeps
+    nodes = 4 * most(lambda quarter: fits(size, 4 * quarter, rings), around // 4) if around > kept["circumferential"] else 0
+    layers = most(lambda count: fits(size, around, count), rings) if rings > kept["radial_layers"] else 0
     if nodes >= 8 and layers >= 1:
         return (f"give at most {nodes:,} nodes around the hole, or at most {layers:,} element rings around it",
                 ("hole_circumferential", "hole_radial"))
