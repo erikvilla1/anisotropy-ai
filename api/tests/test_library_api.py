@@ -19,8 +19,8 @@ def test_the_library_lists_every_dataset_and_whether_it_can_be_analyzed():
     rows = response.json()
     assert len({r["material_id"] for r in rows}) == 26
     im7 = [r for r in rows if r["material_id"] == "im7-8552"]
-    assert [r["dataset_id"] for r in im7] == ["ncamp-im7-8552-2019-rtd-measured-v1", "ncamp-im7-8552-2019-rtd-bbasis-v1",
-                                              "nasa-tm-20230001560-im7-8552-rt-measured-v1"]  # the B-basis strengths beside the means (ADR-0126)
+    assert [r["dataset_id"] for r in im7] == ["ncamp-im7-8552-2019-rtd-normalized-v1", "ncamp-im7-8552-2019-rtd-measured-v1", "ncamp-im7-8552-2019-rtd-bbasis-v1",
+                                              "nasa-tm-20230001560-im7-8552-rt-measured-v1"]  # normalized first (ADR-0162); the B-basis strengths beside the means (ADR-0126)
     assert im7[0]["primary"] and not any(r["primary"] for r in im7[1:]) and all(r["elastic_inputs"] for r in im7)
     assert not next(r for r in rows if r["material_id"] == "t650-35-976")["elastic_inputs"]
 
@@ -33,8 +33,8 @@ def test_material_detail_returns_si_values_with_their_pages():
     assert detail["dataset_id"] == expected.dataset_id
     assert detail["E1_pa"] == expected.lamina.E1 and detail["ply_thickness_m"] == expected.ply_thickness_m
     e1 = next(v for v in detail["values"] if v["role"] == "E1")
-    assert e1 == {"role": "E1", "key": "E1t", "value": expected.lamina.E1, "unit": "Pa", "source_value": 23.51,
-                  "source_unit": "Msi", "basis": "Measured mean", "page": 30, "printed_page": None,
+    assert e1 == {"role": "E1", "key": "E1t", "value": expected.lamina.E1, "unit": "Pa", "source_value": 22.99,
+                  "source_unit": "Msi", "basis": "Normalized mean", "page": 30, "printed_page": None,
                   "reference_url": expected.value("E1").reference_url}
     nasa = client.get("/v1/materials/im7-8552", params={"dataset": "nasa-tm-20230001560-im7-8552-rt-measured-v1"}).json()
     assert nasa["citation"].startswith("Experimental Tests to Characterize")
@@ -65,8 +65,8 @@ def test_analysis_by_library_id_matches_explicit_constants_and_reports_provenanc
     assert ra["inputs"]["material"] == {"library_id": "im7-8552", "dataset_id": None}
     assert rb["material_provenance"] is None
     provenance = ra["material_provenance"]
-    assert provenance["dataset_id"] == "ncamp-im7-8552-2019-rtd-measured-v1"
-    assert provenance["record_revision"] == "2026-10-10.1"
+    assert provenance["dataset_id"] == "ncamp-im7-8552-2019-rtd-normalized-v1"
+    assert provenance["record_revision"] == "2026-12-02.1"
     assert "CAM-RP-2009-015" in provenance["citation"]
     assert {v["role"] for v in provenance["values"]} >= {"E1", "E2", "G12", "nu12", "F1t", "F6", "tply"}
 

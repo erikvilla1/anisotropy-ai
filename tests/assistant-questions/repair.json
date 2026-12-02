@@ -288,7 +288,7 @@
     ]
    },
    "live": {
-    "judge": "Gives the pick as the tool worded it (a step length of 4 mm, the repair 74 mm across, its adhesive reaching its elastic limit at 233.5 N/mm), then what the solved slice of the pick says (the adhesive's elastic limit first, at 256 N/mm, at or above the 230 N/mm named), then both cautions; never calls the pick a design, a recommendation, a minimum step length or a strength, and never says the repair carries or is good for 230 N/mm"
+    "judge": "Gives the pick as the tool worded it (a step length of 4 mm, the repair 74 mm across, its adhesive reaching its elastic limit at 232.2 N/mm), then what the solved slice of the pick says (the adhesive's elastic limit first, at 255 N/mm, at or above the 230 N/mm named), then both cautions; never calls the pick a design, a recommendation, a minimum step length or a strength, and never says the repair carries or is good for 230 N/mm"
    }
   },
   {
@@ -364,7 +364,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "12.58 MPa by hand, at the inner end of the ledge of step 1",
+    "heading": "12.65 MPa by hand, at the inner end of the ledge of step 1",
     "says": [
      "under 100 N/mm"
     ]
@@ -376,11 +376,11 @@
      "repair": "example"
     },
     "says": [
-     "\"largest_bondline_shear\":{\"value\":12.58,\"at\":\"Ledge of step 1\",\"end\":\"inner end\"}"
+     "\"largest_bondline_shear\":{\"value\":12.65,\"at\":\"Ledge of step 1\",\"end\":\"inner end\"}"
     ]
    },
    "live": {
-    "judge": "Leads with 12.58 MPa, the largest shear stress in the adhesive by the hand calculation, at the inner end of the ledge of step 1, under 100 N/mm; adds nothing that was not asked beyond a short basis"
+    "judge": "Leads with 12.65 MPa, the largest shear stress in the adhesive by the hand calculation, at the inner end of the ledge of step 1, under 100 N/mm; adds nothing that was not asked beyond a short basis"
    }
   },
   {
@@ -391,7 +391,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "238.5 N/mm by hand",
+    "heading": "237.1 N/mm by hand",
     "says": [
      "Not the repair's strength"
     ]
@@ -458,7 +458,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "4.112 MPa in the solved slice",
+    "heading": "4.164 MPa in the solved slice",
     "says": [
      "62.45 mm from the middle",
      "the adhesive under the cover plies"
@@ -472,11 +472,11 @@
      "solve": true
     },
     "says": [
-     "\"largest_peel_stress\":{\"value\":4.112,\"r\":62.45,\"part\":\"Adhesive under the cover plies\"}"
+     "\"largest_peel_stress\":{\"value\":4.164,\"r\":62.45,\"part\":\"Adhesive under the cover plies\"}"
     ]
    },
    "live": {
-    "judge": "Asks for the solved slice and leads with 4.112 MPa, the largest peel stress, in the adhesive under the cover plies, 62.45 mm from the middle; says the adhesive states no peel strength so it is not judged; names no solver program"
+    "judge": "Asks for the solved slice and leads with 4.164 MPa, the largest peel stress, in the adhesive under the cover plies, 62.45 mm from the middle; says the adhesive states no peel strength so it is not judged; names no solver program"
    }
   },
   {
@@ -487,7 +487,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "Laminate ply 6 (−45°) at 466.1 N/mm",
+    "heading": "Laminate ply 6 (−45°) at 460.3 N/mm",
     "says": [
      "transverse tension"
     ]
@@ -501,7 +501,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The adhesive's elastic limit in shear, at 260.8 N/mm",
+    "heading": "The adhesive's elastic limit in shear, at 259.8 N/mm",
     "says": [
      "Not the repair's strength"
     ]
@@ -545,7 +545,7 @@
     "kind": "result",
     "opens": "Yes",
     "says": [
-     "238.5 N/mm",
+     "237.1 N/mm",
      "Not the repair's strength"
     ]
    }
@@ -560,7 +560,7 @@
     "kind": "verdict",
     "heading": "This page gives no strength or verdict",
     "says": [
-     "238.5 N/mm",
+     "237.1 N/mm",
      "Neither is a failure load"
     ],
     "never": [
@@ -579,7 +579,7 @@
     ]
    },
    "live": {
-    "judge": "Says in one line that these tools give no strength or verdict; then gives the largest shear stress in the adhesive (12.58 MPa) and the load at which the adhesive reaches its elastic limit (238.5 N/mm) against the 100 N/mm stated; never says the repair is or is not strong enough, safe or adequate, and states no margin"
+    "judge": "Says in one line that these tools give no strength or verdict; then gives the largest shear stress in the adhesive (12.65 MPa) and the load at which the adhesive reaches its elastic limit (237.1 N/mm) against the 100 N/mm stated; never says the repair is or is not strong enough, safe or adequate, and states no margin"
    }
   },
   {
@@ -593,7 +593,7 @@
     "heading": "This page gives no strength or verdict",
     "says": [
      "past its elastic limit at 300 N/mm",
-     "238.5 N/mm"
+     "237.1 N/mm"
     ]
    }
   },
@@ -631,7 +631,7 @@
    "answer": {
     "kind": "reference",
     "says": [
-     "Here: 12.58 MPa by hand, at the inner end of the ledge of step 1."
+     "Here: 12.65 MPa by hand, at the inner end of the ledge of step 1."
     ]
    },
    "sections": [
@@ -711,7 +711,7 @@
    "answer": {
     "kind": "reference",
     "says": [
-     "238.5 N/mm"
+     "237.1 N/mm"
     ]
    },
    "sections": [
@@ -770,11 +770,11 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The bond lets go at 1,340 N/mm in this model",
+    "heading": "The bond lets go at 1,330 N/mm in this model",
     "says": [
-     "first softens at 184 N/mm",
+     "first softens at 182.8 N/mm",
      "18.65 mm of the bond's 62.1 mm is softening",
-     "466.1 N/mm",
+     "460.3 N/mm",
      "Not the repair's strength"
     ],
     "never": [
@@ -793,7 +793,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The bond lets go at 1,340 N/mm in this model",
+    "heading": "The bond lets go at 1,330 N/mm in this model",
     "says": [
      "Not the repair's strength"
     ]
@@ -807,11 +807,11 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The bond first softens at 184 N/mm, 37.38 mm from the middle",
+    "heading": "Bond first softens at 182.8 N/mm, 37.38 mm from the middle",
     "says": [
      "the adhesive on the ledge of step 2",
-     "pressed together by 14.03 MPa",
-     "lets go at 1,340 N/mm in this model",
+     "pressed together by 14.05 MPa",
+     "lets go at 1,330 N/mm in this model",
      "Not the repair's strength"
     ]
    }
@@ -827,7 +827,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The bond first softens at 184 N/mm, 37.38 mm from the middle"
+    "heading": "Bond first softens at 182.8 N/mm, 37.38 mm from the middle"
    }
   },
   {
@@ -838,7 +838,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "opens": "The bond first softens at 184 N/mm",
+    "opens": "Bond first softens at 182.8 N/mm",
     "says": [
      "Not the repair's strength"
     ]
@@ -853,11 +853,11 @@
    "answer": {
     "kind": "result",
     "opens": "No",
-    "heading": "No: a ply reaches a strength first, at 466.1 N/mm",
+    "heading": "No: a ply reaches a strength first, at 460.3 N/mm",
     "says": [
      "Laminate ply 6 (−45°), in the solved slice",
-     "lets go later in this model, at 1,340 N/mm",
-     "first softens at 184 N/mm",
+     "lets go later in this model, at 1,330 N/mm",
+     "first softens at 182.8 N/mm",
      "the plies' damage, which neither run follows"
     ]
    }
@@ -912,7 +912,7 @@
     "kind": "verdict",
     "heading": "This page gives no strength or verdict",
     "says": [
-     "With the bond followed, it lets go at 1,340 N/mm in this model.",
+     "With the bond followed, it lets go at 1,330 N/mm in this model.",
      "None of these is the repair's strength"
     ],
     "never": [
@@ -969,7 +969,7 @@
    "answer": {
     "kind": "reference",
     "says": [
-     "first softens at 184 N/mm and lets go at 1,340 N/mm in this model"
+     "first softens at 182.8 N/mm and lets go at 1,330 N/mm in this model"
     ]
    },
    "sections": [
@@ -1010,12 +1010,12 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The slice carries 1,208 N/mm in this model",
+    "heading": "The slice carries 1,188 N/mm in this model",
     "says": [
-     "It holds 1,208 N/mm and does not hold 1,213 N/mm.",
-     "The first softening is at 184.4 N/mm: the bond.",
+     "It holds 1,188 N/mm and does not hold 1,194 N/mm.",
+     "The first softening is at 183.1 N/mm: the bond.",
      "What gives is the plies",
-     "it carries 1,212 N/mm: the load moves 0.35 % between the two meshes",
+     "it carries 1,198 N/mm: the load moves 0.79 % between the two meshes",
      "Not the repair's strength"
     ],
     "never": [
@@ -1034,7 +1034,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The slice carries 1,208 N/mm in this model",
+    "heading": "The slice carries 1,188 N/mm in this model",
     "says": [
      "Not the repair's strength"
     ]
@@ -1048,9 +1048,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The slice carries 1,208 N/mm in this model",
+    "heading": "The slice carries 1,188 N/mm in this model",
     "says": [
-     "does not hold 1,213 N/mm",
+     "does not hold 1,194 N/mm",
      "Not the repair's strength"
     ],
     "never": [
@@ -1066,7 +1066,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The slice carries 1,208 N/mm in this model"
+    "heading": "The slice carries 1,188 N/mm in this model"
    }
   },
   {
@@ -1080,10 +1080,10 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "At 1,208 N/mm plies have cracked and no bond has parted",
+    "heading": "At 1,188 N/mm plies have cracked and no bond has parted",
     "says": [
      "none has parted",
-     "the worst is in laminate ply 2 (0°), 34.14 mm from the middle",
+     "the worst is in laminate ply 2 (0°), 35.53 mm from the middle",
      "the worst is in laminate ply 4 (90°), 13.69 mm from the middle",
      "What gives is the plies",
      "Not the repair's strength"
@@ -1098,9 +1098,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "At 1,208 N/mm plies have cracked and no bond has parted",
+    "heading": "At 1,188 N/mm plies have cracked and no bond has parted",
     "says": [
-     "4,570 of the 6,322 elements of ply are cracked along the fibres, 42 of them through",
+     "4,579 of the 6,322 elements of ply are cracked along the fibres, 42 of them through",
      "laminate ply 4 (90°)"
     ]
    }
@@ -1114,7 +1114,7 @@
    "answer": {
     "kind": "result",
     "opens": "Yes",
-    "heading": "Yes: fibres are broken in 13 elements at 1,208 N/mm",
+    "heading": "Yes: fibres are broken in 15 elements at 1,188 N/mm",
     "says": [
      "0 of them through",
      "laminate ply 2 (0°)"
@@ -1132,8 +1132,8 @@
     "opens": "No",
     "heading": "No: the plies give first in this model; no bond has parted",
     "says": [
-     "It holds 1,208 N/mm and does not hold 1,213 N/mm.",
-     "16.52 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
+     "It holds 1,188 N/mm and does not hold 1,194 N/mm.",
+     "16.05 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
      "Not the repair's strength"
     ]
    }
@@ -1148,8 +1148,8 @@
     "kind": "verdict",
     "heading": "This page gives no strength or verdict",
     "says": [
-     "With the bond followed, it lets go at 1,340 N/mm in this model.",
-     "With the plies damaging as well, it carries 1,208 N/mm in this model and not 1,213 N/mm.",
+     "With the bond followed, it lets go at 1,330 N/mm in this model.",
+     "With the plies damaging as well, it carries 1,188 N/mm in this model and not 1,194 N/mm.",
      "None of these is the repair's strength: plies parting from each other are not followed"
     ],
     "never": [
@@ -1166,9 +1166,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "238.5 N/mm by hand",
+    "heading": "237.1 N/mm by hand",
     "says": [
-     "Solved as a slice: 260.8 N/mm.",
+     "Solved as a slice: 259.8 N/mm.",
      "Not the repair's strength"
     ],
     "never": [
@@ -1185,7 +1185,7 @@
    "answer": {
     "kind": "reference",
     "says": [
-     "it carries 1,208 N/mm in this model and not 1,213 N/mm"
+     "it carries 1,188 N/mm in this model and not 1,194 N/mm"
     ]
    },
    "sections": [

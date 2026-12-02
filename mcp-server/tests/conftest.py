@@ -83,7 +83,7 @@ class FakeApi:
         path = request.url.path
         if path == "/v1/materials":
             return httpx.Response(200, json=[
-                {"material_id": "im7-8552", "name": "IM7 / 8552", "dataset_id": "ncamp-im7-8552-2019-rtd-measured-v1", "dataset": "NCAMP 2019", "primary": True,
+                {"material_id": "im7-8552", "name": "IM7 / 8552", "dataset_id": "ncamp-im7-8552-2019-rtd-normalized-v1", "dataset": "NCAMP 2019", "primary": True,
                  "rights": "open-publisher", "elastic_inputs": True},
                 {"material_id": "as4-3501", "name": "AS4 / 3501-6", "dataset_id": "maddocks-1995-table-6-2", "dataset": "NASA CR-199802 1995", "primary": False,
                  "rights": "open-publisher", "elastic_inputs": False}])

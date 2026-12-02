@@ -26,7 +26,7 @@ test("the example wing reads with its sizes, its ribs one by one and its hand ca
   assert.deepEqual(shape.ribs?.ribs.map((r) => [r.rib, r.at, r.where]), [[1, 0, "root"], [2, 0.5, null], [3, 1, null], [4, 1.5, null], [5, 2, "tip"]]);
   assert.equal(shape.judged?.state, "pass");
   assert.equal(wingWords(shape), "2 m half span, 0.45 m chord, NACA 2412, spars at 25 % and 65 % of the chord, 5 ribs.");
-  assert.equal(summaryWords(shape.summary), "Lowest margin +0.059: skin plies, case 6 (Positive high angle of attack); mass 2.23 kg; tip deflection 207.7 mm.");
+  assert.equal(summaryWords(shape.summary), "Lowest margin +0.061: skin plies, case 6 (Positive high angle of attack); mass 2.23 kg; tip deflection 212 mm.");
   assert.equal(wingSendHeld(shape, 0), null);
   assert.match(wingSendHeld(shape, 1) ?? "", /^Apply the change shown first\./);
 });
@@ -41,7 +41,7 @@ test("a preview carries the wing after, its lines, and the hand calculation befo
   assert.deepEqual(wider.done, ["Chord (m): 0.45 → 0.5 (500 mm)"]);
   assert.equal((wider.wing.geometry as Record<string, unknown>).chord, 0.5);
   assert.equal(wingApplicable(wider), true);
-  assert.deepEqual(summaryRows(wider.before, wider.after)[0], { label: "Lowest margin", before: "+0.059", after: summaryRows(wider.before, wider.after)[0].after });
+  assert.deepEqual(summaryRows(wider.before, wider.after)[0], { label: "Lowest margin", before: "+0.061", after: summaryRows(wider.before, wider.after)[0].after });
   assert.equal(wingApplicable(preview("rear-spar-far-aft")), false); // the check refuses the wing: a web with no height
   assert.equal(wingApplicable(preview("root-rib")), false); // refused by the API
   assert.equal(preview("root-rib").refused[0].reason.startsWith("rib 1 is the root's"), true);

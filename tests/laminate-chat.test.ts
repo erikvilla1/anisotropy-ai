@@ -56,7 +56,7 @@ test("typed constants keep the unit they were typed in and take the system's uni
 });
 
 test("a library material, a layup with its ply thickness, and the loads are read with their units", () => {
-  assert.equal(readLibraryMaterial("use IM7/8552"), "im7-8552::ncamp-im7-8552-2019-rtd-measured-v1"); // the material's first dataset, the primary one
+  assert.equal(readLibraryMaterial("use IM7/8552"), "im7-8552::ncamp-im7-8552-2019-rtd-normalized-v1"); // the material's first dataset, the primary one (normalized since ADR-0162)
   assert.equal(readLibraryMaterial("AS4/8552 please"), "as4-8552::ncamp-as4-8552-2011-rtd-measured-v2");
   assert.equal(readLibraryMaterial("E1 147 GPa"), null);
   const line = readLayupLine("[0/45/-45/90]s, 0.125 mm plies", "SI");
@@ -222,7 +222,7 @@ test("the workspace offers the calculator's list, one option per dataset, and se
   assert.equal(libraryThicknessOf(nasa.value), Number(nasa.thickness_mm));
   assert.deepEqual(buildProblem(draft).problem!.material, { library: "im7-8552", dataset: "nasa-tm-20230001560-im7-8552-rt-measured-v1" });
   // a project saved before the one list names the material alone: it reads as the first (primary) dataset and goes as it did
-  assert.equal(libraryChoice("im7-8552")!.datasetId, "ncamp-im7-8552-2019-rtd-measured-v1");
+  assert.equal(libraryChoice("im7-8552")!.datasetId, "ncamp-im7-8552-2019-rtd-normalized-v1"); // the primary dataset since ADR-0162
   assert.deepEqual(buildProblem({ ...draft, material: { library: "im7-8552" } }).problem!.material, { library: "im7-8552" });
 });
 

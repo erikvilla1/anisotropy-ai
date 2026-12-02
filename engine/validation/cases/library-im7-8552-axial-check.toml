@@ -3,7 +3,8 @@ source = "Constructed analytical check, not a printed problem: eps_x = sigma_x/E
 units = "SI"
 
 [material]
-library = "im7-8552"  # the primary dataset; ply thickness comes from the dataset
+library = "im7-8552"
+dataset = "ncamp-im7-8552-2019-rtd-measured-v1"  # named: the primary dataset is the normalized one since ADR-0162; ply thickness comes from the dataset
 
 [laminate]
 layup = [0]

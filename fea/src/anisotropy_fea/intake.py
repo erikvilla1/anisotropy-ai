@@ -446,7 +446,7 @@ GLOSSARY: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
          "Elastic and a homogeneous shell section of the thickness you give.", "A rigid plastic: E = 3000 MPa, nu = 0.35, 3.2 mm thick."),
         ("Directions 1, 2, 3", "The ply's own directions: 1 along the fibres, 2 across the fibres in the plane of the ply, 3 through the thickness.",
          ""),
-        ("E1, E2", "Stiffness (Young's modulus) along the fibres (E1) and across them (E2).", "IM7/8552 in our library: E1 = 162,096 MPa, "
+        ("E1, E2", "Stiffness (Young's modulus) along the fibres (E1) and across them (E2).", "IM7/8552 in our library: E1 = 158,510 MPa, "
          "E2 = 8,963 MPa."),
         ("G12", "In-plane shear stiffness: how the ply resists shear in its own plane.", "IM7/8552: G12 = 4,688 MPa."),
         ("nu12", "Poisson's ratio: how much the ply narrows across the fibres when it is stretched along them. No unit.", "IM7/8552: 0.316."),

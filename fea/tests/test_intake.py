@@ -132,7 +132,8 @@ def test_the_public_coupon_filled_in_gives_its_spec(blank, tmp_path):
     assert ours.coupon == public.coupon and ours.coupon.designation == DESIGNATION
     assert ours.title.startswith(f"{DESIGNATION}, unnotched tension: ")
     assert ours.geometry == public.geometry and ours.mesh == public.mesh and ours.layup == public.layup
-    assert (ours.material.library, ours.material.dataset) == (public.material.library, public.material.dataset)
+    # the public check names the measured means; the form names the material alone and takes the library's default (ADR-0162)
+    assert ours.material.library == public.material.library and ours.material.dataset == library_material(public.material.library).dataset_id
     assert (ours.material.transverse.G13, ours.material.transverse.G23) == (public.material.transverse.G13, public.material.transverse.G23)
     assert ours.grips == public.grips and ours.loading == public.loading and ours.names == public.names and ours.probes == public.probes
     # our defaults, stated on the form's instructions

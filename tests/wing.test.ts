@@ -46,7 +46,7 @@ test("the answer is worded from the engine's report: passes or how many fail, th
   const report = ANSWER.report as WingReport;
   const words = answerWords(report);
   assert.equal(words.verdict, "Passes the 34 cases run");
-  assert.equal(words.detail, "Lowest margin +0.059 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, 0.152 m from the leading edge, case 6 (Positive high angle of attack).");
+  assert.equal(words.detail, "Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, 0.152 m from the leading edge, case 6 (Positive high angle of attack).");
   const first = report.cases[0];
   const failing: WingReport = { ...report, passes: false, cases: [{ ...first, checks: { ...first.checks, "web buckling": { ...first.checks["web buckling"], margin_ultimate: -0.25 } } }, ...report.cases.slice(1)] };
   assert.equal(answerWords(failing).verdict, "Fails 1 of the 34 cases run");

@@ -4,7 +4,7 @@ import { materials } from "../lib/materials";
 import { curatedMaterials, archivedMaterialReasons, couponWorkspaceMaterialIds, currentMaterial, exportCitedMaterial, exportFileName, materialDatasets } from "../lib/curated-materials";
 import { provenanceOf } from "../lib/source-provenance";
 import { libraryOptions } from "../lib/studio-form";
-import { qualifiedCarbon, qualifiedCarbonIM7, qualifiedCarbonIM7BBasis, nasaCarbonIM7, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, handbookEA9396, qualifiedGlass } from "../lib/qualification-materials";
+import { qualifiedCarbon, qualifiedCarbonIM7, qualifiedCarbonIM7Normalized, qualifiedCarbonIM7BBasis, nasaCarbonIM7, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, handbookEA9396, qualifiedGlass } from "../lib/qualification-materials";
 import { dualUnits } from "../lib/property-units";
 import published from "../lib/published-material-references.json";
 import type { MaterialFeed } from "../lib/material-evidence";
@@ -171,6 +171,32 @@ test("IM7 / 8552 record uses the measured RTD column of the 2019 report and keep
   assert.doesNotMatch(JSON.stringify(out), /22\.99|362\.69|248\.94/); // Normalized values are not in the record.
 });
 
+test("IM7 / 8552 opens on NCAMP's normalized means: the fibre-dominated values normalized to the 0.0072 in ply, the rest as measured (ADR-0162)", () => {
+  const n = qualifiedCarbonIM7Normalized, value = (key: string) => n.properties.find(p => p.key === key)!;
+  const measured = (key: string) => qualifiedCarbonIM7.properties.find(p => p.key === key)!;
+  assert.equal(n.id, "im7-8552");
+  assert.equal(n.datasetId, "ncamp-im7-8552-2019-rtd-normalized-v1");
+  assert.equal(materialDatasets(n)[0], n); // the primary dataset, the one a material named alone takes
+  assert.ok(curatedMaterials.includes(n) && !curatedMaterials.includes(qualifiedCarbonIM7));
+  // Table 2-1 (p. 28), RTD normalized column, each with its own test summary's page
+  for (const [key, v, page] of [["E1t", 22.99, 30], ["F1t", 362.69, 30], ["E1c", 20.04, 32], ["F1c-derived", 248.94, 28]] as const) {
+    assert.equal(value(key).value, v, key);
+    assert.equal(value(key).sourcePage, page, key);
+    assert.match(value(key).basis, /normalized/i, key);
+    assert.match(value(key).evidence!, /Table 2-1 \(p\. 28\)|Table 2-1, RTD normalized/, key);
+    assert.ok(value(key).value < measured(key).value, key); // the tested plies were thinner than the nominal one
+  }
+  // no normalized column for the matrix-dominated values: every other row is the measured record's own
+  for (const p of n.properties.filter(p => !["E1t", "F1t", "E1c", "F1c-derived"].includes(p.key))) {
+    assert.deepEqual({ value: p.value, page: p.sourcePage, basis: p.basis }, { value: measured(p.key).value, page: measured(p.key).sourcePage, basis: measured(p.key).basis }, p.key);
+  }
+  assert.equal(n.properties.length, qualifiedCarbonIM7.properties.length);
+  assert.equal(value("tply").value, .0072);
+  assert.equal(n.source, qualifiedCarbonIM7.source);
+  const out = exportCitedMaterial(n);
+  assert.ok(out.properties.every(p => p.referenceUrl.startsWith(n.source.url)));
+});
+
 test("T650 / 5320-1 and IM7 / BT250E-6 records use the measured RTD column and have their own monitored reports", () => {
   const expected = {
     "t650-5320-1": { record: qualifiedT650, E1t: 20.077, E2t: 1.331, nu12: .326, G12: .718, F1t: 299.004, F1c: 237.875, F12: 13.501, SBS: 15.639, tply: .0055,
@@ -289,8 +315,8 @@ test("the IM7 / 8552 B-basis strengths sit beside its means, each from the stati
 test("NASA 2023 IM7 / 8552 dataset sits beside the NCAMP record with printed averages, page offsets and its own monitored report", () => {
   const m = nasaCarbonIM7;
   const value = (key: string) => m.properties.find(p => p.key === key)!;
-  assert.deepEqual(materialDatasets(qualifiedCarbonIM7).map(d => d.datasetId), [qualifiedCarbonIM7.datasetId, qualifiedCarbonIM7BBasis.datasetId, m.datasetId]);
-  assert.ok(!curatedMaterials.includes(m)); // A second dataset of an existing material, not a 21st material.
+  assert.deepEqual(materialDatasets(qualifiedCarbonIM7).map(d => d.datasetId), [qualifiedCarbonIM7Normalized.datasetId, qualifiedCarbonIM7.datasetId, qualifiedCarbonIM7BBasis.datasetId, m.datasetId]);
+  assert.ok(!curatedMaterials.includes(m)); // A further dataset of an existing material, not a 21st material.
   assert.equal(m.id, "im7-8552");
   assert.equal(value("E1t").value, 23.105148);
   assert.equal(value("E1t").sourceValue, 23105148);

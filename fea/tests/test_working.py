@@ -193,13 +193,26 @@ def test_each_step_names_a_section_the_theory_pages_hold_and_no_program():
 
 def test_the_pages_example_carries_the_working_the_package_writes_today(tmp_path):
     """`tests/fixtures/studio/fields.json` is what the page's tests show; its working must be the package's answer to `values.json` today
-    (rewrite it from `uv run python tools/studio_tool.py live ../tests/fixtures/studio/values.json --out <dir>`, `summary.json`'s `working`)."""
+    (rewrite it from `uv run python tools/studio_tool.py live ../tests/fixtures/studio/values.json --out <dir>`, `summary.json`'s `working`).
+
+    The example is a stored result: it was solved with the dataset its checklist names, IM7/8552's measured means, and keeps it as a stored
+    project does (ADR-0162). The package is asked here with that dataset as the material's own, so the working is today's on the same values."""
     import subprocess
     import sys
 
     fixtures = paths.ROOT / "tests" / "fixtures" / "studio"
-    done = subprocess.run([sys.executable, str(paths.ROOT / "fea" / "tools" / "studio_tool.py"), "--root", str(tmp_path / "none"), "live",
-                           str(fixtures / "values.json"), "--out", str(tmp_path / "out")], capture_output=True, text=True, timeout=300, check=False)
+    solved_with = "ncamp-im7-8552-2019-rtd-measured-v1"
+    assert f"library im7-8552 / {solved_with} " in (fixtures / "checklist.json").read_text(encoding="utf-8")
+    runner = tmp_path / "as_solved.py"
+    runner.write_text("import runpy, sys\n"
+                      "from anisotropy_engine.library import load_library\n"
+                      "for d in load_library()['datasets']:\n"
+                      f"    if d['materialId'] == 'im7-8552': d['primary'] = d['datasetId'] == {solved_with!r}\n"
+                      "sys.argv = sys.argv[1:]\n"
+                      "runpy.run_path(sys.argv[0], run_name='__main__')\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, str(runner), str(paths.ROOT / "fea" / "tools" / "studio_tool.py"), "--root", str(tmp_path / "none"),
+                           "live", str(fixtures / "values.json"), "--out", str(tmp_path / "out")], capture_output=True, text=True, timeout=300,
+                          check=False)
     assert done.returncode == 0, done.stderr
     today = json.loads((tmp_path / "out" / "summary.json").read_text(encoding="utf-8"))["working"]
     assert json.loads((fixtures / "fields.json").read_text(encoding="utf-8"))["summary"]["working"] == today
