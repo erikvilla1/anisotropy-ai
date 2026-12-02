@@ -1,6 +1,6 @@
 # ADR-0030: Coupon models are generated from a parametric spec, and CalculiX is the independent reference solver
 
-- Status: Accepted; amendment 5 (2026-11-08) bounds the twin's size for SPOOLES and keeps a stopped run's files; amendment 6 (2026-11-08) reads the .frd for what a viewer shows and puts CalculiX's numbers beside ours on the page; amendment 7 (2026-11-17, not yet confirmed by the founder) lets a coupon under a force be compared: its twin's top grip moves as one, written for CalculiX as the travel our kernel finds for the force; the coupon specs amendment 4 committed, built to the team's test design, leave the repository and its history by [ADR-0042](ADR-0042-course-keys-and-team-models-stay-off-the-repository.md); the X840-Z60 material record stays
+- Status: Accepted; amendment 5 (2026-11-08) bounds the twin's size for SPOOLES and keeps a stopped run's files; amendment 6 (2026-11-08) reads the .frd for what a viewer shows and puts CalculiX's numbers beside ours on the page; amendment 7 (2026-11-17, not yet confirmed by the founder) lets a coupon under a force be compared: its twin's top grip moves as one, written for CalculiX as the travel our kernel finds for the force; amendment 8 (2026-12-02, not yet confirmed by the founder) refines a hole's mesh with the element size below the default size and has the limit's advice name an element size; the coupon specs amendment 4 committed, built to the team's test design, leave the repository and its history by [ADR-0042](ADR-0042-course-keys-and-team-models-stay-off-the-repository.md); the X840-Z60 material record stays
 - Date: 2026-10-15
 - Decided by: Founder, accepted 2026-10-26 ("FEA method (7)", choosing which groups of the proposed records to accept) | Drafted by: Claude Code
 - Related: ADR-0029 (finite element phase; amendment 3 below), ADR-0001, ADR-0003, ADR-0007, ADR-0018, ADR-0021, `fea/src/anisotropy_fea/{spec,mesher,femodel,write_abaqus}.py`, `fea/validation/specs/`, [installation of the tools](../installation-fea-tools.md), risks R-15 to R-18
@@ -151,3 +151,34 @@ If the conventions detection run gives different layer or point orders across Ca
 
 **What it changes.** The sentence of `fea/README.md` that CalculiX refuses "force control on nodal grips" now holds for a traction only. The CalculiX deck of a coupon under a force is no longer a function of the spec alone: it holds a number our kernel computed, and says so. A bending coupon still takes a displacement only.
 
+## Amendment 8, 2026-12-02 (below the default element size the hole's mesh is refined with it, and the limit's advice names an element size; not yet confirmed by the founder)
+
+**Context.** A plate with a hole ([ADR-0054](ADR-0054-a-plate-kind-states-supports-and-loads-as-lists-over-named-regions-and-the-studio-lets-the-user-click-a-region.md)) does not show a customer the four rows that mesh the hole (nodes around it, rings, ring ratio, growth), so every plate hole was meshed with the default rows, 32 nodes around and 6 rings, whatever the element size. Those rows were set for the public open-hole check at its 2 mm rows (amendment 3). A finer element size refined the plate away from the hole and left the hole as it was: the peak beside the hole hardly moved, so a refinement looked settled while the peak sat below the closed form, which is unconservative. Over the 40,000-element limit (ADR-0086 amendment 1) the advice counted the hole as stated and asked for fewer nodes around it: a row the plate does not show, and the opposite of what refining for a peak needs. Found by the first benchmark run in the product, under the founder's benchmark plan of 2026-12-01 ("the benchmark should happen within our software"; a runner fixes a real code error in its own pull request).
+
+**Options.**
+- (1) Show the hole rows on a plate: not chosen here, which rows a customer sees is the founders' choice (ADR-0089), and a customer who refines the element size would still have to know to refine the hole too.
+- (2) Refine the hole with its diameter (a set number of rows per radius): rejected, it changes models at the default element size that are built and checked today, and a large hole, such as a repair's, would gain rows and could pass the limit.
+- (3) **Below the default element size, never mesh the hole coarser than the default rows refined in the same proportion** (chosen): every model at 2 mm or coarser is built as before, and a hole's rows stated finer are kept.
+- For the advice: (a) keep counting the stated rows and ask for fewer nodes: rejected, see the context; (b) **count the hole as the element size keeps it, and name the element size that fits before advising fewer rows** (chosen).
+
+**Decision.**
+- `intake.hole_rows(hole, size, units)`: with s the default element size over the element size, when s > 1 the nodes around the hole are at least 32 s (rounded up to a multiple of 4) and the rings at least 6 s (rounded up); where the rings are raised from n0 to n the growth g becomes g^(n0/n), so the rings' total grading g^n0 is kept and the first ring thins in proportion. The ring ratio never changes. At 1 mm: 64 nodes, 12 rings, growth 1.0954.
+- `intake.mesh_data` builds the spec with these rows and comments the rows it raised; the setup check's mesh note names the rows the model is built with.
+- `intake.hole_mesh_change` counts the hole as `hole_rows` keeps it. When even the fewest rows at the stated size do not fit, it names the smallest element size that fits ("use an element size of 1.1 mm or more"); otherwise it advises fewer rows only for rows stated above what the size keeps.
+- The form's help for the two rows says that a finer element size refines the hole too (`lib/coupon-form-definition.json`, exported from `intake.FIELDS`).
+
+**Evidence.**
+- A public plate, 120 by 360 mm with a 6 mm hole, the bottom edge held and the top edge pulled to S = 100 MPa; one ply with E1 = E2 = 70,000 MPa, G12 = E1 / 2(1 + nu), nu12 = 0.33, isotropic in its plane, so the closed form is Kirsch's (Timoshenko and Goodier, chapter 4) and Kt = 3. Built from the form's rows as the product builds it (intake, spec, model, Abaqus deck, our kernel), 2026-12-02, a cloud container, Gmsh 4.15.2; "before" with the rows as stated, "after" with this change. Peak = the largest element sigma_y / S; Kirsch = the closed form at that element's centroid.
+
+| Element size | Before: elements, rows, peak (Kirsch) | After: elements, rows, peak (Kirsch) |
+| --- | --- | --- |
+| 4 mm | 3,584; 32 and 6; 2.604 (2.652) | the same |
+| 2 mm | 11,412; 32 and 6; 2.619 (2.652) | the same |
+| 1.25 mm | 27,776; 32 and 6; 2.622 (2.652), 2.99 % of S below | 29,944; 52 and 10; 2.812 (2.820), 0.85 % of S below |
+| 1.1 mm | 35,336; 32 and 6; 2.623 (2.652), 2.94 % of S below | 38,730; 60 and 11; 2.831 (2.835), 0.38 % of S below |
+
+  Before, refining from 2 to 1.1 mm moved the peak by 0.4 % of S, and it stayed 12.6 % below Kt. After, the peak element agrees with the closed form at its centroid within 0.4 % of S at 1.1 mm, and the last refinement moves it by 1.9 % of S, so a refinement no longer looks settled while it is not. A value at an element's centroid stays below Kt at the edge (the first centroid is 2.5 % of the radius from it at 1.1 mm); reading the edge is not changed here.
+- The same plate at 1 mm: before, refused with "give at most 20 nodes around the hole"; after, it counts 45,648 elements with the hole refined and is refused with "use an element size of 1.1 mm or more", which fits (38,730).
+- `fea/tests/test_values_input.py`: `test_a_finer_element_size_refines_the_hole_too` (the rows at 1.25, 1 and 0.5 mm, the grading kept, finer stated rows kept) and `test_a_hole_past_the_limit_at_a_fine_size_is_told_a_size_not_fewer_nodes` (a plate and an open-hole coupon past the limit are told an element size, and it fits).
+
+**What it does not change.** At 2 mm and coarser every model, deck and record is built as before. The value shown at a hole's edge, a mesh study for plates and which hole rows a customer sees are left as they were.

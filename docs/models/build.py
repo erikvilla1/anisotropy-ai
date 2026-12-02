@@ -672,6 +672,11 @@ def theory_section() -> str:
             + "\n\n" + manual.theory("anisotropy_fea"))
 
 
+# the record's note of the script that wrote it ("written by fea/tools/run_coupon.py, attempt 08; ..."): ours to keep, and left out of a
+# document whose reader must see no code of ours (ADR-0112), which keeps the rest of the note
+WRITTEN_BY = re.compile(r"\bwritten by (?:[\w.-]+/)*[\w.-]+\.py,?\s*")
+
+
 def reference_section(record: dict, record_path: Path, where=rel, listings: bool = True) -> str:
     """The reference solver, its known differences, its conventions and its deck; `where(path)` is how a file is named (the coupon
     document names a file by its copy in the package, or by its name when it is kept with us). Without `listings` (the coupon document,
@@ -679,7 +684,7 @@ def reference_section(record: dict, record_path: Path, where=rel, listings: bool
     solver = record["solver"]
     base = record_path.parent
     shown = lambda k, v: (where((base / v).resolve()) if listings else "detected by running the solver; listed below") if k == "conventions" \
-        else f"read from its .{v} output file" if k == "source" else str(v)  # noqa: E731
+        else f"read from its .{v} output file" if k == "source" else str(v) if listings else WRITTEN_BY.sub("", str(v))  # noqa: E731
     facts = [(escape(k.replace("_", " ").capitalize()), escape(shown(k, v))) for k, v in solver.items()]
     out = [kv_table(facts)]
     known = record.get("known_differences", {})
