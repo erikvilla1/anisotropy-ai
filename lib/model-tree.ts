@@ -5,7 +5,7 @@
  * The page computes nothing: every value shown is the form's, the setup check's or the preview's.
  */
 import { formatNumber } from "./number-format";
-import { fieldByLabel, PLY_KEYS, unitLabels, unitsOf, type Checklist, type StudioForm } from "./studio-form";
+import { fieldByKey, fieldByLabel, PLY_KEYS, unitLabels, unitsOf, type Checklist, type StudioForm } from "./studio-form";
 import { LOAD_KEYS, MESH_KEYS, OWN_MATERIAL_KEYS, SIZE_KEYS, type BuiltLine } from "./tension-screen";
 import type { ChatStep } from "./studio-chat";
 import type { PanelState } from "./workspace-panels";
@@ -95,6 +95,22 @@ export function sizeLine(form: StudioForm, inUse: Record<string, string>): strin
   const n = (text: string) => formatNumber(Number(text), { zeros: false });
   const mm = unitLabels(unitsOf(form)).length;
   return `${n(length)} × ${n(width)} ${mm}${tabs ? `, ${n(tabs)} ${mm} tabs` : ""}`;
+}
+
+/** A size of the coupon as FEA's Geometry tab shows it now that CAD holds the part's sizes (ADR-0154): its label without the unit, its value
+ * with the unit as written, else as the software chose it in the latest check (`chosen`), else null. */
+export type CadSizeRow = { key: string; label: string; text: string | null; chosen: boolean };
+
+/** The coupon's sizes, sent from CAD, in the order CAD lists them: read here, changed only in CAD. */
+export function fromCadRows(form: StudioForm, inUse: Record<string, string>): CadSizeRow[] {
+  const unit = unitLabels(unitsOf(form)).length;
+  return SIZE_KEYS.map((key) => {
+    const written = given(form, key);
+    const value = written || inUse[key] || "";
+    const label = (fieldByKey[key]?.label ?? key).replace(/\s*\(.*\)$/, "");
+    const shown = Number.isFinite(Number(value)) ? formatNumber(Number(value), { zeros: false }) : value; // a row typed as words is shown as typed
+    return { key, label, text: value ? `${shown} ${unit}` : null, chosen: !written && value !== "" };
+  });
 }
 
 /** The loading in one line, "1 mm pull" or "10000 N pull"; null while it is neither given nor chosen. */

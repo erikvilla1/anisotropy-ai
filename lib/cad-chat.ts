@@ -6,7 +6,7 @@
  * very reading the page makes. */
 import { OTHERS_LINES, PRIVATE_TITLES, privateAsked, type PrivateTopic } from "./chat-private";
 import { readIntent } from "./work-intent";
-import { classWords, drawable, judgedWords, shownSize, type FeatureId, type ShapeChange, type ShapeMap } from "./cad-shape";
+import { classWords, drawable, judgedWords, sendHeld, shownSize, type FeatureId, type ShapeChange, type ShapeMap } from "./cad-shape";
 
 /** Every way the CAD assistant answers a message, in the order `routeCadAsk` tries them. The question banks ask at least one question
  * that takes each (ADR-0121). */
@@ -286,7 +286,12 @@ export function routeCadAsk(message: string, shape: ShapeMap | null, opts: { bla
   if (intent?.start && intent.target === "laminate") return { route: "cad-section", target: "laminate" };
   if (intent?.start && intent.target === "wing") return { route: "cad-section", target: "wing" };
   if (/\b(analy[sz]e|run|solve|stress(?:es)?|fea|finite elements?|send (?:it )?to fea|mesh|load(?:s|ed)?|supports?|plies|layup|material)\b/.test(text)
-    && !/\b(tab material)\b/.test(text) && !QUESTION.test(text)) return { route: "cad-section", target: "fea" };
+    && !/\b(tab material)\b/.test(text) && !QUESTION.test(text)) {
+    // FEA gets the part as applied, and only a part the check does not refuse (ADR-0154): the same words as the Send to FEA button's
+    const held = sendHeld(shape, opts.pending ? 1 : 0);
+    if (held) return opts.pending ? { route: "cad-ask", question: held } : { route: "cad-refused", reason: held };
+    return { route: "cad-section", target: "fea" };
+  }
   if (!shape) return { route: "cad-unread", part: null, blank: opts.blank };
   if ((QUESTION.test(text) || CHECK_START.test(text)) && CHECK_QUESTION.test(text) && !SIZE_QUESTION.test(text.replace(/\bmade\b/, ""))) return { route: "cad-check" };
   if (QUESTION.test(text) && (SIZE_QUESTION.test(text) || /\bshape\b/.test(text))) {

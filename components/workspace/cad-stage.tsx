@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, X } from "lucide-react";
-import { applicable, classChanges, classWords, drawable, judgedWords, shownSize, sketchForm, type ShapeMap } from "@/lib/cad-shape";
+import { applicable, classChanges, classWords, drawable, judgedWords, sendHeld, shownSize, sketchForm, type ShapeMap } from "@/lib/cad-shape";
 import { sketchOf, type Sketch } from "@/lib/studio-sketch";
 import { workspace } from "@/lib/workspaces";
 import { useProject } from "@/components/studio/project-context";
@@ -41,7 +41,7 @@ export function CadStage() {
     return (
       <div className="cad-start" data-testid="cad-stage">
         <h2>What part are you making?</h2>
-        <p className="studio-muted">Pick a template. You change its sizes here, by hand or by asking, then analyse it in FEA.</p>
+        <p className="studio-muted">Pick a template. You change its sizes here, by hand or by asking, then send it to FEA.</p>
         <TemplatePick big />
       </div>
     );
@@ -107,18 +107,26 @@ export function ChangeCard() {
   );
 }
 
-/** What the part is at, under its name in the card: the check's word on it, and the way to FEA, where the same project is analysed. */
+/** What the part is at, under its name in the card: the check's word on it, and Send to FEA (ADR-0154), which opens FEA on this same
+ * project to fill the part with plies and a material, hold it, load it and run it. It waits while a change is shown and not applied, for
+ * FEA gets the part as applied, and while the check refuses the part; the reason is on the button and in the line above it. */
 export function CadStatus() {
   const router = useRouter();
   const { project } = useProject();
-  const { shape, problem } = useCad();
+  const { shape, problem, pending } = useCad();
   if (project.analysis === "none") return <p className="cv-status" data-testid="cad-status" data-state="blank">Pick a template to start a part.</p>;
+  const held = sendHeld(shape, pending.length);
   return (
     <>
       <p className="cv-status" data-testid="cad-status" data-state={shape?.judged?.state ?? "reading"}>{problem ?? judgedWords(shape?.judged ?? null)}</p>
-      <button type="button" className="studio-text-button" data-testid="cad-open-fea" onClick={() => router.push(workspace("fea").href)}>
-        Analyse it in FEA <ArrowRight size={13} aria-hidden="true" />
-      </button>
+      <div className="cad-send">
+        <button type="button" className="studio-button studio-button-primary" data-testid="cad-send-fea" disabled={held !== null} title={held ?? undefined}
+          aria-describedby={held ? "cad-send-held" : undefined} onClick={() => router.push(workspace("fea").href)}>
+          Send to FEA <ArrowRight size={14} aria-hidden="true" />
+        </button>
+        {held && pending.length ? <span id="cad-send-held" className="studio-hint" data-testid="cad-send-held">Apply or discard the change first.</span>
+          : held ? <span id="cad-send-held" className="sr-only">{held}</span> : null}
+      </div>
     </>
   );
 }

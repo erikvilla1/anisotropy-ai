@@ -688,11 +688,11 @@ test("a kept project opened again sends no version the server holds, whatever or
 
   await page.goto("/workspace/fea?for=coupon");
   await page.getByTestId("project-name").fill("Kept and opened again");
-  await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
-  await page.locator("#studio-length").fill("260");
+  await page.getByTestId("panel-mesh").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  await page.locator("#studio-element_size").fill("1.5"); // a coupon's sizes are CAD's (ADR-0154): the mesh is a row of its own here
   // the project and its first versions reach the server
   await expect.poll(() => Object.values(store).some((p) => p.name === "Kept and opened again"), { timeout: 20_000 }).toBe(true);
-  await expect.poll(() => Object.values(versions).some((list) => list.some((v) => v.form.length === "260")), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => Object.values(versions).some((list) => list.some((v) => v.form.element_size === "1.5")), { timeout: 20_000 }).toBe(true);
   await page.waitForTimeout(3_000);
   const before = sent;
 
@@ -730,12 +730,12 @@ test("a version the server says it holds is sent once, a setup another client ke
 
   await page.goto("/workspace/fea?for=coupon");
   await page.getByTestId("project-name").fill("Kept by another client");
-  await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
-  await page.locator("#studio-length").fill("260");
+  await page.getByTestId("panel-mesh").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  await page.locator("#studio-element_size").fill("1.5"); // a coupon's sizes are CAD's (ADR-0154): the mesh is a row of its own here
   await expect.poll(() => Object.values(store).some((p) => p.name === "Kept by another client"), { timeout: 20_000 }).toBe(true);
-  await expect.poll(() => Object.values(versions).some((list) => list.some((v) => v.form.length === "260")), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => Object.values(versions).some((list) => list.some((v) => v.form.element_size === "1.5")), { timeout: 20_000 }).toBe(true);
   await page.waitForTimeout(3_000);
-  const id = Object.keys(versions).find((key) => versions[key].some((v) => v.form.length === "260")) as string;
+  const id = Object.keys(versions).find((key) => versions[key].some((v) => v.form.element_size === "1.5")) as string;
   const opened = async () => { // this browser's own copy cleared, as on another computer, and the project opened from the server
     await page.evaluate((key) => window.localStorage.removeItem(key), `anisotropy.versions.${id}`);
     await page.reload();

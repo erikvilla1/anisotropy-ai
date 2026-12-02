@@ -16,6 +16,7 @@ import { isConditionOrLoad, termLines } from "../../lib/fea-terms";
 import { workingFor } from "../../lib/result-working";
 import { applyMessage, unitsNamed } from "../../lib/studio-chat";
 import { blankForm, exampleForm, followedRow, PLATE_TEST, type StudioForm } from "../../lib/studio-form";
+import { TOW_TEST } from "../../lib/studio-tow";
 import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
 import { couponOffer, plateLines, plateOffer, unreadLines } from "../../lib/proposals";
@@ -379,7 +380,8 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     case "full-form": return said("said", "All inputs");
     // a coupon that holds the engineer's work asks first, with one tap to go (switch-ask.tsx); a blank one opens the section at once. A
     // wing opens its own page under FEA, and no message goes with it (ADR-0118 amendment 1)
-    case "section": return hasWork(newProject(s.form))
+    // CAD opens at once on this same part, which nothing leaves behind (ADR-0154); another section asks first when the coupon holds work
+    case "section": return hasWork(newProject(s.form)) && !(routed.target === "cad" && s.form.test !== TOW_TEST)
       ? said("ask", `Open ${routed.target === "wing" ? "FEA for a wing analysis" : TARGET_TITLES[routed.target]}?`,
         [`Your coupon is saved under Projects, as it is now.${routed.target === "wing" ? "" : " Your message goes with you."}`])
       : said("said", `Opens ${TARGET_TITLES[routed.target]}`);

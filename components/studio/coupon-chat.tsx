@@ -402,11 +402,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** Another section asked for (ADR-0124): opened at once with the message carried when the coupon holds nothing of the engineer's,
-   * asked once when it does; a wing is not here yet. */
+   * asked once when it does; a wing is not here yet. CAD opens at once on this same part (ADR-0154), which nothing leaves behind, unless
+   * a run is going, which the page would stop following. */
   function openSection(target: SectionAsked, text: string) {
     if (!onSwitch) return;
     const carried = saysMore(text) ? text : "";
-    if (!hasWork(projectRef.current)) { onSwitch(target, carried); return; }
+    const samePart = target === "cad" && formRef.current.test !== TOW_TEST && !isActive(job?.state);
+    if (samePart || !hasWork(projectRef.current)) { onSwitch(target, carried); return; }
     setActive(null);
     add({ role: "assistant", kind: "switch", target, carried });
   }

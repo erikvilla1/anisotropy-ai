@@ -398,6 +398,15 @@
 .cad-feature-head .studio-text-button { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
 .cad-feature .cad-sizes { margin: 4px 0 0; }
 .cad-change { max-width: 100%; }
+/* Send to FEA under the part's status (ADR-0154), and FEA's Geometry tab as CAD sent it, with the way back */
+.cad-send { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cad-send .studio-button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13px; }
+.cad-send .studio-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.ws-from-cad-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ws-from-cad-head .ws-tree-caption { margin-top: 2px; }
+.ws-from-cad-head a, .ws-from-cad-head span[aria-disabled] { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; }
+.ws-from-cad-head span[aria-disabled] { color: var(--muted); cursor: not-allowed; }
+.ws-from-cad .ws-tree-values { margin-bottom: 6px; }
 .cad-change .ws-tree-lines { margin: 0; }
 .chat-lines { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
 .chat-lines li + li { margin-top: 2px; }

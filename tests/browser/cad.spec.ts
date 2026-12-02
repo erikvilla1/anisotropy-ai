@@ -99,7 +99,7 @@ async function keptProject(page: Page, name: string, form: Record<string, string
   }, [name, form] as const);
 }
 
-test("a customer starts a coupon, gives it the standard's sizes by asking, sees them over the part, applies them, and FEA opens the same part (ADR-0149)", async ({ page }) => {
+test("a customer starts a coupon, gives it the standard's sizes by asking, sees them over the part, applies them, sends it to FEA, and goes back to it from there (ADR-0149, ADR-0154)", async ({ page }) => {
   const { asked, store } = await api(page, { all: false, plates: false });
   await page.goto("/workspace/cad");
   const cards = page.getByTestId("cad-template-cards");
@@ -113,6 +113,8 @@ test("a customer starts a coupon, gives it the standard's sizes by asking, sees 
   await box.press("Enter");
   await expect(page.getByTestId("cad-reply-action").last()).toContainText("Started a coupon");
   await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "fail"); // no sizes yet: the check says what it needs
+  await expect(page.getByTestId("cad-send-fea")).toBeDisabled(); // a part the check refuses is not sent to FEA (ADR-0154)
+  await expect(page.getByTestId("cad-send-fea")).toHaveAttribute("title", /^The part can't go to FEA yet\. Length \(mm\): required/);
   await expect(page.getByTestId("cad-empty")).toContainText("No length and width yet");
   await expect(page.getByTestId("cad-empty-classes").getByRole("button")).toHaveCount(3); // the standard's own sizes, one press each
   expect((asked.shape.at(-1) as Record<string, string>).test).toBe("unnotched tension"); // the coupon the template names
@@ -125,6 +127,13 @@ test("a customer starts a coupon, gives it the standard's sizes by asking, sees 
   await expect(page.getByTestId("cad-change-judged")).toHaveAttribute("data-state", "incomplete");
   await expect(page.getByTestId("cad-next-length")).toHaveText("→ 250 mm");
   await expect(page.getByTestId("cad-size-length")).toHaveValue(""); // nothing changes until Apply
+  // FEA gets the part as applied: Send to FEA waits, and the assistant asks for the change to be applied or put away first (ADR-0154)
+  await expect(page.getByTestId("cad-send-fea")).toBeDisabled();
+  await expect(page.getByTestId("cad-send-held")).toHaveText("Apply or discard the change first.");
+  await box.fill("send it to FEA");
+  await box.press("Enter");
+  await expect(page.getByTestId("cad-reply-ask").last().locator("h4")).toHaveText("Apply the change shown first");
+  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
   await expect.poll(() => Object.keys(store).length).toBe(1); // the project is kept on the service as it was, without the change
   expect(JSON.stringify(Object.values(store)[0].content)).not.toContain("250");
 
@@ -142,10 +151,49 @@ test("a customer starts a coupon, gives it the standard's sizes by asking, sees 
   await box.press("Enter");
   await expect(page.getByTestId("cad-reply-yes-no").last().locator("h4")).toHaveText("Yes, the sizes are fine");
 
-  await page.getByTestId("cad-open-fea").click();
+  await expect(page.getByTestId("cad-send-fea")).toBeEnabled();
+  await expect(page.getByTestId("cad-send-held")).toHaveCount(0);
+  await page.getByTestId("cad-send-fea").click();
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
   const open = await page.evaluate(() => JSON.parse(window.localStorage.getItem("anisotropy.projects.v1") ?? "[]")[0]);
   expect([open.analysis, open.form.length, open.form.width]).toEqual(["coupon", "250", "15"]); // the same project, the part as applied
+
+  // FEA's Geometry tab is the part CAD sent, read only, and Edit in CAD goes back to the same part (ADR-0154)
+  const geometry = page.getByTestId("panel-geometry");
+  await expect(geometry.locator(".ws-panel-note")).toHaveText("250 × 15 mm, 56 mm tabs");
+  await geometry.evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  const sent = geometry.getByTestId("geometry-from-cad");
+  await expect(sent.locator("dt")).toHaveText(["Length", "Width", "Tab length"]);
+  await expect(sent.locator("dd")).toHaveText(["250 mm", "15 mm", "56 mm"]);
+  await expect(geometry.locator("input")).toHaveCount(0); // no size is changed here
+  await expect(sent.getByTestId("from-cad-zones")).toContainText("one zone, the laminate");
+  await sent.getByTestId("edit-in-cad").click();
+  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
+  await expect(page.getByTestId("cad-size-length")).toHaveValue("250");
+  await expect(page.getByTestId("cad-size-width")).toHaveValue("15");
+  expect(Object.keys(store)).toHaveLength(1); // one project throughout
+});
+
+test("FEA's Geometry tab leaves a coupon's sizes to the standard until checked, and its assistant opens CAD on the same coupon with the message (ADR-0154)", async ({ page }) => {
+  const { asked } = await api(page, { all: false, plates: true });
+  await keptProject(page, "Coupon from FEA", FIXTURES[0].setup.form);
+  await page.goto("/workspace/fea");
+  const geometry = page.getByTestId("panel-geometry");
+  await geometry.evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+  const sent = geometry.getByTestId("geometry-from-cad");
+  await expect(sent.locator("dd")).toHaveText(["standard", "standard", "standard"]); // no check has run: the standard chooses them
+  await expect(sent.getByTestId("from-cad-none")).toHaveCount(0);
+
+  const message = page.getByLabel("Message the coupon assistant", { exact: true });
+  await message.fill("make it 20% longer in CAD"); // the coupon holds work, and CAD opens on it at once: nothing is left behind
+  await message.press("Enter");
+  await expect(page).toHaveURL(/\/workspace\/cad\/?$/);
+  await expect(page.getByTestId("project-name")).toHaveValue("Coupon from FEA");
+  await expect(page.getByTestId("cad-reply-change").last().getByTestId("cad-reply-lines").locator("li")).toHaveText(["Length (mm): blank → 300 (the chosen 250 × 1.2)"]);
+  expect(asked.previews).toEqual([[{ action: "scale", size: "length", factor: "1.2" }]]); // the message carried, read by CAD's own reader
+  await expect(page.getByTestId("cad-send-fea")).toBeDisabled(); // the change is shown, not applied
+  const projects = await page.evaluate(() => JSON.parse(window.localStorage.getItem("anisotropy.projects.v1") ?? "[]").length);
+  expect(projects).toBe(1); // the same project: no new one was started for CAD
 });
 
 test("a size typed in the tree, a feature taken off and a size refused each show over the part or say why; Discard keeps the part (ADR-0149)", async ({ page }) => {

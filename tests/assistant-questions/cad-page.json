@@ -2,6 +2,7 @@
   "feature": "cad-page",
   "title": "Making the part on the CAD page",
   "records": [
+    "ADR-0154",
     "ADR-0149",
     "ADR-0148"
   ],
@@ -138,9 +139,12 @@
       "kind": "command",
       "style": "plain",
       "page": "cad",
-      "route": "cad-section",
+      "route": "cad-refused",
       "answer": {
-        "heading": "Opens FEA"
+        "heading": "The part can't go to FEA yet",
+        "says": [
+          "Length (mm): required"
+        ]
       }
     },
     {
@@ -423,6 +427,39 @@
       "route": "cad-section",
       "answer": {
         "heading": "Opens FEA"
+      }
+    },
+    {
+      "ask": "send it to FEA",
+      "kind": "command",
+      "style": "plain",
+      "page": "cad-sized",
+      "route": "cad-section",
+      "answer": {
+        "heading": "Opens FEA"
+      }
+    },
+    {
+      "ask": "run it in fea",
+      "kind": "command",
+      "style": "terse",
+      "page": "cad-sized",
+      "route": "cad-section",
+      "answer": {
+        "heading": "Opens FEA"
+      }
+    },
+    {
+      "ask": "ok send to fea pls",
+      "kind": "command",
+      "style": "loose",
+      "page": "cad",
+      "route": "cad-refused",
+      "answer": {
+        "heading": "The part can't go to FEA yet",
+        "never": [
+          "Opens FEA"
+        ]
       }
     },
     {

@@ -5,9 +5,10 @@ import { blankForm } from "../lib/studio-form";
 import { newProject } from "../lib/project-store";
 import { StudioError } from "../lib/studio-api";
 import {
-  applicable, applyShapeChanges, classChanges, classWords, drawable, judgedWords, markedRows, readShapeMap, readShapePreview, shownSize, sketchForm,
+  applicable, applyShapeChanges, classChanges, classWords, drawable, judgedWords, markedRows, readShapeMap, readShapePreview, sendHeld, shownSize, sketchForm,
   type ShapeChange,
 } from "../lib/cad-shape";
+import { routeCadAsk } from "../lib/cad-chat";
 
 // The CAD page's reading of the shape routes (ADR-0148, ADR-0149): the shape map and its previews as the API answered them for four
 // setups (tests/fixtures/cad, made from the API by the fixture script named in each file's `about`), what the page shows of them, and
@@ -96,6 +97,22 @@ test("the check's words: each state in one line, the answer first", () => {
   assert.match(judgedWords({ state: "warn", problems: [{ item: "Geometry valid", state: "warn", message: "the tabs are short", rows: [] }], waiting_on: [] }),
     /^The part can be made, with a warning: the tabs are short\.$/);
   assert.equal(judgedWords({ state: "unchecked", problems: [], waiting_on: [] }), "The shape could not be checked just now. Try again in a minute.");
+});
+
+test("the part goes to FEA as applied and only when the check does not refuse it: Send to FEA and the assistant say the same (ADR-0154)", () => {
+  const sized = readShapeMap(coupon.read), none = readShapeMap(blank.read);
+  assert.equal(sendHeld(sized, 0), null, "a part whose sizes are fine goes, though FEA has still to fill it");
+  assert.equal(sendHeld(null, 0), null, "a part not read yet goes too: FEA checks it itself");
+  const pending = sendHeld(sized, 1) ?? "";
+  assert.match(pending, /^Apply the change shown first\. /);
+  const refused = sendHeld(none, 0) ?? "";
+  assert.match(refused, /^The part can't go to FEA yet\. Length \(mm\): required/);
+  assert.ok(refused.endsWith("."));
+  const route = (text: string, shape = sized, pendingNow = false) => routeCadAsk(text, shape, { blank: false, pending: pendingNow, plates: false });
+  assert.deepEqual(route("send it to FEA"), { route: "cad-section", target: "fea" });
+  assert.deepEqual(route("send it to FEA", sized, true), { route: "cad-ask", question: pending }, "a change shown: apply or put away first");
+  assert.deepEqual(route("run it in fea", none), { route: "cad-refused", reason: refused });
+  assert.deepEqual(route("apply", sized, true), { route: "cad-apply" }, "apply still applies the change shown");
 });
 
 // ------------------------------------------------------------------------------------------------------------------ Apply
