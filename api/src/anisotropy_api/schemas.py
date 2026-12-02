@@ -1208,6 +1208,16 @@ class CouponTests(Contract):
     ansys_model: bool = False  # whether the model may be downloaded as an Ansys file (ADR-0129): everyone's since amendment 3
 
 
+class SignedIn(Contract):
+    """Who the API takes the requester to be (ADR-0159): the page asks once, to keep each account's projects apart in the browser and to
+    say whose they are. `checked`: whether the API checks a sign-in at all (Cloudflare Access settings set); false means everyone who
+    reaches it is one requester and shares one list of projects. `email`: the signed-in email Access verified; null with no check, or
+    for a service token."""
+
+    checked: bool
+    email: str | None = None
+
+
 class AssistantInfo(Contract):
     """Whether a model reads messages here (ADR-0088): the page asks once, and with none it reads with its own patterns. `checked`: whether
     the model is one the real-model Assistant check has been run with (ADR-0121 amendment 8); null with no model."""

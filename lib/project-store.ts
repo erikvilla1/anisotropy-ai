@@ -2,7 +2,7 @@
  * and a plate's lists (ADR-0054); a laminate project holds the draft of a laminate problem (ADR-0060), each value with its unit; a wing
  * project holds the wing's description as a wing file states it (ADR-0118, ADR-0122); each under a name the engineer gives. The
  * check, the job and its files belong to the run, not to the project, and the coupon's designation stays the fea package's (ADR-0038). Pure: no React, no browser, so `tests/project-store.test.ts` can run it. The browser keeps the
- * projects of every kind under one key so a reload picks up where the engineer left off, until the server store (part 6) exists. */
+ * projects of every kind under one key for each account (ADR-0159) so a reload picks up where the engineer left off. */
 
 import { blankDraft, type LaminateDraft } from "./laminate-chat";
 import type { ProjectRecord, ProjectUpload } from "./studio-api";
@@ -14,6 +14,9 @@ import type { FeaAnalysis } from "./workspaces";
 
 export const PROJECTS_KEY = "anisotropy.projects.v1";
 export const KEPT = 20; // the projects a browser keeps, newest first
+/** The account this browser last signed in as, as the API named it (`GET /v1/me`, ADR-0159): each account's projects are kept in the
+ * browser under a key of their own, so a second person signing in on the same browser does not see the first one's list. */
+export const ACCOUNT_KEY = "anisotropy.account";
 
 export type CouponProject = {
   id: string;
@@ -189,10 +192,33 @@ function whole(project: Project): Project {
   return { ...project, draft: { ...blankDraft(), ...project.draft } };
 }
 
-/** The projects the browser keeps, every kind, newest first; nothing when storage is blocked, empty or holds something else. */
+/** An email as an account's name: trimmed and lower-cased, as Access may hand back the case it was typed in. */
+const accountName = (email: string | null | undefined): string => (email ?? "").trim().toLowerCase();
+
+/** The account this browser last signed in as; "" for none (no sign-in checked, or never asked). */
+export function accountOf(storage: StorageLike | null | undefined): string {
+  try { return accountName(storage?.getItem(ACCOUNT_KEY)); } catch { return ""; }
+}
+
+/** Where an account's projects are kept in the browser: a key of its own; with no account, the key every project was kept under
+ * before accounts (ADR-0159), so a site with no sign-in keeps its one list where it was. */
+export const projectsKey = (account: string): string => (account ? `${PROJECTS_KEY}:${account}` : PROJECTS_KEY);
+
+/** Notes the account the API named (`GET /v1/me`); true when it is not the one this browser last signed in as, so a page drawn with the
+ * other account's projects is drawn again. A browser that has noted none and is told none has not changed. The list kept with no
+ * account is never handed to an account: whose projects they were cannot be told (ADR-0159). */
+export function noteAccount(storage: StorageLike | null | undefined, email: string | null | undefined): boolean {
+  const now = accountName(email);
+  if (now === accountOf(storage)) return false;
+  try { storage?.setItem(ACCOUNT_KEY, now); } catch { return false; } // blocked storage: there is no browser list to keep apart
+  return true;
+}
+
+/** The projects the browser keeps for the account it signed in as, every kind, newest first; nothing when storage is blocked, empty or
+ * holds something else. */
 export function readProjects(storage: StorageLike | null | undefined): Project[] {
   try {
-    const raw = storage?.getItem(PROJECTS_KEY);
+    const raw = storage?.getItem(projectsKey(accountOf(storage)));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -208,7 +234,7 @@ export const wingProjects = (list: Project[]): WingProject[] => list.filter((p):
 
 export function writeProjects(list: Project[], storage: StorageLike | null | undefined): boolean {
   try {
-    storage?.setItem(PROJECTS_KEY, JSON.stringify(list.slice(0, KEPT)));
+    storage?.setItem(projectsKey(accountOf(storage)), JSON.stringify(list.slice(0, KEPT)));
     return true;
   } catch {
     return false; // a private window or blocked storage: the project lives in the page only

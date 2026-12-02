@@ -67,6 +67,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "the answer": "The question could not be answered",
   "the tests offered": "The tests offered could not be loaded",
   "the assistant": "The assistant could not be reached",
+  "who is signed in": "Who is signed in could not be checked",
 };
 /** A failed request in words: what failed, then what to do. */
 export const failedText = (what: string): string =>

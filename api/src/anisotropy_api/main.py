@@ -67,7 +67,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
                       token_digest)
 from .uploads import tool_command as upload_command
 from .schemas import (
-    AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
+    AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, SignedIn, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
@@ -3426,6 +3426,13 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     model = getattr(assistant, "model", None) if proposes else None
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
                          checked=None if model is None else model in CHECKED_MODELS)
+
+
+@app.get("/v1/me", response_model=SignedIn)
+def signed_in(request: Request) -> SignedIn:
+    """Who the requester is to this API (ADR-0159): whether it checks a sign-in, and the email Access verified. The page keeps each
+    account's projects apart in the browser by it and says whose the list is. Not a run: nothing is computed or recorded."""
+    return SignedIn(checked=getattr(request.app.state, "access_verifier", None) is not None, email=_email(request))
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)

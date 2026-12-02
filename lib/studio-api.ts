@@ -1187,6 +1187,23 @@ export function assistantInfo(apiBase: string): Promise<AssistantInfo | null> {
   return assistantInfos.get(key)!;
 }
 
+/** Who the API takes the requester to be (ADR-0159): whether it checks a sign-in, and the email Access verified (null with no check or
+ * for a service token). */
+export type SignedIn = { checked: boolean; email: string | null };
+const signedInAnswers = new Map<string, Promise<SignedIn | null>>();
+/** Who is signed in, asked once per API address; null when the API does not say (an older API, an outage, or none). */
+export function signedIn(apiBase: string): Promise<SignedIn | null> {
+  if (!apiBase) return Promise.resolve(null);
+  const key = base(apiBase);
+  if (!signedInAnswers.has(key)) {
+    signedInAnswers.set(key, call(`${key}/v1/me`, { method: "GET", headers }, "who is signed in")
+      .then((payload) => (isObject(payload) && typeof payload.checked === "boolean"
+        ? { checked: payload.checked, email: typeof payload.email === "string" && payload.email.trim() ? payload.email.trim() : null } : null))
+      .catch(() => null));
+  }
+  return signedInAnswers.get(key)!;
+}
+
 /** The planner (ADR-0144): an engineer's sentence turned by the API into steps of typed tools, checked by the server, shown as a plan the
  * engineer approves once; the approval applies the changes, keeps a version by the assistant and starts the run. The page carries the last
  * two steps (`qa`, `answer`) and reports each. Keys the API adds are ignored. */

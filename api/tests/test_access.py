@@ -165,3 +165,19 @@ def test_the_email_is_on_the_run_record(recording_behind_access):
     mine = f"/v1/runs/{machine.headers[RUN_ID_HEADER]}"
     assert client.get(mine, headers=with_token(service_token())).json()["user_email"] is None  # a service token's run carries no email
     assert client.get(mine, headers=with_token(token())).status_code == 404  # and is not a signed-in person's to read (ADR-0104)
+
+
+def test_me_names_the_signed_in_email_and_that_sign_in_is_checked(behind_access):
+    """ADR-0159: the page keeps each account's projects apart by this, and says whose the list is."""
+    assert behind_access.get("/v1/me", headers=with_token(token())).json() == {"checked": True, "email": EMAIL}
+    assert behind_access.get("/v1/me", headers=with_token(service_token())).json() == {"checked": True, "email": None}
+    assert behind_access.get("/v1/me", headers=ACTOR).status_code == 401  # behind Access like every route but /healthz
+
+
+def test_with_access_off_me_says_no_sign_in_is_checked(monkeypatch):
+    monkeypatch.setenv(RECORDING_VARIABLE, "off")
+    monkeypatch.delenv(DATABASE_VARIABLE, raising=False)
+    monkeypatch.delenv(ACCESS_TEAM_DOMAIN_VARIABLE, raising=False)
+    monkeypatch.delenv(ACCESS_AUDIENCE_VARIABLE, raising=False)
+    with TestClient(app) as client:
+        assert client.get("/v1/me", headers=ACTOR).json() == {"checked": False, "email": None}
