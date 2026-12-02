@@ -101,8 +101,17 @@ test("a patch repair is picked at the FEA start, opens on the example and shows 
   await expect(page.getByTestId("project-name")).toHaveValue("Example stepped patch repair");
   await expect(page.getByTestId("repair-headline")).toHaveText("Largest bondline shear 12.58 MPa under 100 N/mm");
   await expect(page.getByTestId("repair-detail")).toHaveText("By hand, at the inner end of the ledge of step 1. The adhesive reaches its elastic limit in shear at 238.5 N/mm. Not the repair's strength: the adhesive yields before it fails.");
+  // the card carries the verdict; the hand calculation's answer in full is under Details (results plan, slice 2)
+  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is elastic at 100 N/mm. By hand, the adhesive reaches its elastic limit at 238.5 N/mm.");
   expect(sent[0].repair).toEqual(ANSWER.repair); // the description itself, as the repair file reads
   await expect(page.getByTestId("project-status")).toHaveText("Worked by hand on every change. Kept in this browser.");
+  // the repair in 3D is the stage (results plan, slice 4; ADR-0158): its bond coloured by hand until the slice is solved
+  await expect(page.getByTestId("repair-stage")).toHaveAttribute("data-shows", "model");
+  await expect(page.getByTestId("repair-model")).toHaveAttribute("data-source", "hand");
+  await expect(page.getByTestId("repair-legend")).toContainText("Bondline shear at 100 N/mm, by hand");
+  await expect(page.getByTestId("repair-legend")).toContainText("Thickness drawn 16 times.");
+  await expect(page.getByTestId("repair-spot-shear")).toHaveText("Peak shear 12.58 MPa, by hand");
+  await page.getByTestId("repair-show-drawings").click();
   // the slice as the engine cut it: every rectangle drawn, the laminate's, the patch's and the adhesive's
   const slice = page.getByTestId("repair-slice");
   await expect(slice).toBeVisible();
@@ -143,7 +152,7 @@ test("the words for a patch repair open its page from the FEA start, and a quest
   await box.fill("a bonded repair over an open hole");
   await box.press("Enter");
   await expect(page).toHaveURL(/\/workspace\/repair\/?$/); // a repair, though an open hole is a coupon's word too
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
 });
 
 test("a change is worked once the typing settles, a refusal keeps the last answer in the engine's words, and the repair is kept over a reload", async ({ page }) => {
@@ -153,7 +162,10 @@ test("a change is worked once the typing settles, a refusal keeps the last answe
     return Array.isArray(layup) && layup.length === 3 ? { status: 422, body: { detail: "4 steps of 1 plies remove 4 plies, and the laminate has 3" } } : { status: 200, body: ANSWER };
   });
   await page.goto("/workspace/repair");
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  // the drawings, not the 3D repair: under the test runner's software graphics each frame of the 3D view takes a seventh of a second,
+  // and the frames drawn as the page settles would stretch the gap between two keystrokes past the time the typing takes to settle
+  await page.getByTestId("repair-show-drawings").click();
   const before = sent.length;
   const load = page.getByTestId("repair-applied-load");
   await load.fill("12");
@@ -185,14 +197,20 @@ test("a change is worked once the typing settles, a refusal keeps the last answe
 test("the slice is solved on request: its stresses join the chart, its tables the details, and a change says the solve is of the repair as it was", async ({ page }) => {
   await playRepairs(page);
   await page.goto("/workspace/repair");
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await expect(page.getByTestId("repair-needs")).toHaveCount(0);
   await page.getByTestId("repair-solve-here").click();
   await expect(page.getByTestId("repair-slice-short")).toHaveText("Solved slice: Under 100 N/mm: largest bondline shear 11.5 MPa (hand calculation 12.58), largest peel 4.112 MPa; first, the adhesive reaches its elastic limit in shear at 260.8 N/mm.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 260.8 N/mm on the linear slice.");
   expect(solves).toHaveLength(1);
   expect(solves[0].repair).toEqual(ANSWER.repair);
   expect(solves[0].cut_faces).toBe("open");
   await expect(page.getByTestId("project-status")).toHaveText("Worked by hand and as a solved slice. Kept in this browser.");
+  // the 3D repair takes the solved slice's values (ADR-0158), then the drawings one tap away
+  await expect(page.getByTestId("repair-model")).toHaveAttribute("data-source", "slice");
+  await expect(page.getByTestId("repair-spot-shear")).toHaveText("Peak shear 11.5 MPa");
+  await expect(page.getByTestId("repair-spot-peel")).toHaveText("Peak peel 4.112 MPa");
+  await page.getByTestId("repair-show-drawings").click();
   const chart = page.getByTestId("repair-bond-chart");
   expect(await chart.locator("polyline[data-series=shear]").count()).toBeGreaterThan(0);
   expect(await chart.locator("polyline[data-series=peel]").count()).toBeGreaterThan(0);
@@ -211,6 +229,7 @@ test("the slice is solved on request: its stresses join the chart, its tables th
   // the cut faces' choice belongs to the solve: changing it, or the repair, makes the solve one of the repair as it was
   await page.getByTestId("repair-cut-faces").selectOption("bonded");
   await expect(page.getByTestId("repair-slice-short")).toHaveText("The slice was solved for the repair as it was. Solve it again for this one.");
+  await expect(page.getByTestId("card-verdict")).toContainText("By hand, the adhesive reaches its elastic limit at"); // a stale solve leads nothing
   await expect(chart.locator("polyline[data-series=shear]")).toHaveCount(0); // its lines would stand under a slice they do not belong to
   await page.getByTestId("repair-solve-button").click();
   await expect.poll(() => solves.length).toBe(2);
@@ -219,6 +238,135 @@ test("the slice is solved on request: its stresses join the chart, its tables th
   await page.reload();
   await expect(page.getByTestId("repair-slice-short")).toContainText("Solved slice:"); // the solve is kept with the repair
   await expect(page.getByTestId("repair-cut-faces")).toHaveValue("bonded");
+});
+
+/** The middle of the part of the model's area the floating panels leave clear, where the view frames the model. */
+async function framedMiddle(page: Page): Promise<{ x: number; y: number }> {
+  const stage = (await page.getByTestId("ws-stage").boundingBox())!;
+  const free = await page.getByTestId("workspace-shell").evaluate((el) => ["l", "r", "t", "b"].map((e) => parseFloat((el as HTMLElement).style.getPropertyValue(`--free-${e}`)) || 0));
+  return { x: stage.x + (free[0] + stage.width - free[1]) / 2, y: stage.y + (free[2] + stage.height - free[3]) / 2 };
+}
+
+test("the repair in 3D: a part clicked or picked names its own values, the bond coloured on the cut along the load from the hand calculation, then the solved slice (ADR-0158)", async ({ page }) => {
+  await playRepairs(page);
+  await page.goto("/workspace/repair");
+  const model = page.getByTestId("repair-model");
+  // the View menu closes on a click elsewhere: open it when it is closed
+  const menu = async () => { if (!(await page.getByTestId("view-menu").evaluate((d) => (d as HTMLDetailsElement).open))) await page.locator(".cv-view-menu > summary").click(); };
+  await expect(model.locator("canvas")).toBeVisible();
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  // a click in the middle of the view lands on the repair, and the words are the part's own
+  const middle = await framedMiddle(page);
+  await page.mouse.click(middle.x, middle.y);
+  const part = page.getByTestId("repair-part");
+  const name = await part.getAttribute("data-part");
+  const region = ANSWER.report.regions.find((g: { name: string }) => g.name === name);
+  expect(region, `the click named ${name}`).toBeTruthy();
+  await expect(part.getByTestId("repair-part-title")).toHaveText(name!.replace("(-", "(−"));
+  await page.getByTestId("repair-part-close").click();
+  await expect(part).toHaveCount(0);
+  // the adhesive picked from the list, by hand: its largest shear is the hand calculation's, and peel needs the slice
+  await menu();
+  await page.getByTestId("repair-part-pick").selectOption({ label: "Adhesive on the ledge of step 1" });
+  await expect(part).toHaveAttribute("data-part", "Adhesive on the ledge of step 1");
+  await expect(part).toContainText("Worked along the load only: its values are on the cut along the load, by hand.");
+  await expect(part).toContainText("The hand calculation's largest shear is here: 12.58 MPa, at the inner end of the ledge of step 1.");
+  await expect(page.getByTestId("repair-colour-peel")).toBeDisabled();
+  // solved: the slice's values, its peaks marked, and peel on its own scale
+  await page.getByTestId("repair-solve-here").click();
+  await expect(model).toHaveAttribute("data-source", "slice");
+  await expect(part).toHaveCount(0); // a point is the values' own: new values clear it
+  await menu();
+  await page.getByTestId("repair-part-pick").selectOption({ label: "Adhesive on the ledge of step 2" });
+  await expect(part).toContainText("The slice's largest shear is here: 11.5 MPa, a mean over 0.1 mm of bond, 37.29 mm from the middle.");
+  await page.getByTestId("repair-part-pick").selectOption({ label: "Laminate ply 6 (−45°)" });
+  await expect(part).toContainText("In the solved slice it reaches a strength by maximum stress at 466.1 N/mm, in transverse tension");
+  await expect(part).toContainText("It is the first ply to reach a strength.");
+  await page.getByTestId("repair-colour-peel").click();
+  await expect(model).toHaveAttribute("data-colour", "peel");
+  await expect(page.getByTestId("repair-legend")).toContainText("Bondline peel at 100 N/mm, solved slice");
+  await expect(model).toHaveAttribute("data-inside", "true"); // the patch and cover set aside, as the page opens
+  await page.getByTestId("repair-inside").click();
+  await expect(model).toHaveAttribute("data-inside", "false");
+  await page.getByTestId("repair-look-section").click();
+  await expect(model).toHaveAttribute("data-view", "section");
+  await expect(page.locator(".cv-view-menu > summary")).toContainText("3D repair · peel");
+  // square on to the cut, the middle of the view is the cut along the load: a click there names the point's own values
+  await page.getByTestId("repair-part-close").click();
+  await page.waitForTimeout(300); // the view framed
+  await page.mouse.click(middle.x, middle.y);
+  await expect(part).toBeVisible();
+  const there = await part.getAttribute("data-part");
+  expect(ANSWER.report.regions.some((g: { name: string }) => g.name === there)).toBe(true);
+});
+
+test("the patch analysis is answered, its largest shear marked on the 3D repair, and a point clicked becomes what the chat is about (ADR-0159)", async ({ page }) => {
+  await playRepairs(page);
+  await page.goto("/workspace/repair");
+  const model = page.getByTestId("repair-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  const part = page.getByTestId("repair-part");
+  // by hand: the founder's words are answered, not read as a change; the hand calculation's peak is marked on the cut along the load
+  const hand = await ask(page, "Give me the patch analysis");
+  await expect(hand.getByTestId("repair-chat-heading")).toHaveText("Adhesive elastic at 100 N/mm; limit 238.5 N/mm by hand");
+  await expect(hand.getByTestId("chat-steps").locator("li")).toHaveText(["Read the hand calculation", "Checked the adhesive's shear along the lap", "Marked the largest shear on the cut along the load"]);
+  await expect(model).toHaveAttribute("data-colour", "shear");
+  await expect(part).toHaveAttribute("data-part", "Adhesive on the ledge of step 1");
+  await expect(part).toContainText("The hand calculation's largest shear is here: 12.58 MPa, at the inner end of the ledge of step 1.");
+  await expect(hand.getByTestId("chat-suggest")).toHaveCount(0); // by hand its next step is the solve it offers
+  await hand.getByTestId("repair-chat-solve").click();
+  await expect(model).toHaveAttribute("data-source", "slice");
+  await expect(part).toHaveCount(0); // new values clear the point
+  // solved: the slice's first limit and peaks, its largest shear marked on the ledge of step 2, one more step offered
+  const solved = await ask(page, "give me the patch analysis");
+  await expect(solved.getByTestId("repair-chat-heading")).toHaveText("Elastic at 100 N/mm; first limit at 260.8 N/mm");
+  await expect(solved).toContainText("Largest peel 4.112 MPa, 62.45 mm from the middle");
+  await expect(part).toHaveAttribute("data-part", SOLVE.report.bond.peak_shear.part);
+  await expect(part).toContainText(`The slice's largest shear is here: ${Number(Math.abs(SOLVE.report.bond.peak_shear.value).toPrecision(4))} MPa`);
+  await page.getByTestId("repair-part-close").click();
+  await solved.getByTestId("chat-show-mark").click();
+  await expect(part).toHaveAttribute("data-part", SOLVE.report.bond.peak_shear.part);
+  await expect(solved.getByTestId("chat-suggest")).toHaveText("Preview one more step");
+  // the point asked about from the model: its own values in the chat, and "here" is that point until it is cleared
+  const title = await part.getByTestId("repair-part-title").innerText();
+  await part.getByTestId("repair-part-ask").click();
+  const subject = page.getByTestId("chat-subject");
+  await expect(subject).toContainText(`About: ${title}`);
+  await expect(page.getByTestId("repair-chat-answer").last().getByTestId("repair-chat-heading")).toHaveText(title);
+  const here = await ask(page, "what's the shear here?");
+  await expect(here.getByTestId("repair-chat-heading")).toHaveText(title);
+  await expect(here).toContainText("along the load: shear");
+  await page.getByTestId("chat-subject-clear").click();
+  await expect(subject).toHaveCount(0);
+  const peak = await ask(page, "what's the shear here?");
+  await expect(peak.getByTestId("repair-chat-heading")).not.toHaveText(title);
+});
+
+test("the repair's limits are worked out one tap under the answer, the slice's with the hand calculation beside it (ADR-0160)", async ({ page }) => {
+  await playRepairs(page);
+  await page.goto("/workspace/repair");
+  await expect(page.getByTestId("repair-model")).toHaveAttribute("data-drawn", "true");
+  // by hand: the elastic limit as the load stated scaled, asked for in words
+  const hand = await ask(page, "how was the elastic limit calculated?");
+  await expect(hand.getByTestId("repair-chat-heading")).toHaveText("Elastic limit 238.5 N/mm by hand: the working");
+  await expect(hand.getByTestId("chat-working-step")).toHaveCount(2);
+  await expect(hand.getByTestId("chat-working-value")).toHaveText(["100 N/mm", "12.5766 MPa", "30 MPa"]);
+  await expect(hand.getByTestId("chat-working-equation")).toContainText("238.5");
+  // solved: the analysis carries its working one tap deeper, the slice's limits and the hand calculation's beside them
+  const analysis = await ask(page, "Give me the patch analysis");
+  await analysis.getByTestId("repair-chat-solve").click();
+  await expect(page.getByTestId("repair-model")).toHaveAttribute("data-source", "slice");
+  const solved = await ask(page, "give me the patch analysis");
+  await solved.getByTestId("chat-working-toggle").click();
+  await expect(solved.getByTestId("chat-working-step")).toHaveCount(4);
+  await expect(solved.getByTestId("chat-working-where")).toHaveText("Under 100 N/mm, by the solved slice with the hand calculation beside it.");
+  await expect(solved.getByTestId("chat-working-source")).toHaveText(["From: Finite element theory, 11.2 What is read back.", "From: Finite element theory, 11.2 What is read back.",
+    "From: Laminate theory, 16. Stepped lap bond.", "From: Finite element theory, 11.2 What is read back."]);
+  await expect(solved.getByTestId("chat-working-equation").nth(1)).toContainText("238.5");
+  const shown = await ask(page, "show me the working");
+  await expect(shown.getByTestId("repair-chat-heading")).toHaveText("First limit 260.8 N/mm: the working");
+  await expect(shown.getByTestId("chat-working")).toHaveAttribute("data-open", "true");
+  expect(bannedIn(await page.getByTestId("repair-chat").innerText())).toEqual([]);
 });
 
 test("a solve that cannot be made says so and keeps the page as it was, and a repair that lacks what the solve needs says what", async ({ page }) => {
@@ -241,11 +389,12 @@ test("a solve that cannot be made says so and keeps the page as it was, and a re
 test("the bond is followed until it lets go on request: the load in this model joins the card, the path and the bond's state the details and the report, never as a strength (ADR-0140)", async ({ page }) => {
   const sent = await playRepairs(page);
   await page.goto("/workspace/repair");
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await expect(page.getByTestId("repair-bond-short")).toHaveCount(0); // nothing is said of a run that was not made
   await expect(page.getByTestId("repair-bond-needs")).toHaveCount(0);
   await page.getByTestId("repair-bond-here").click();
   await expect(page.getByTestId("repair-bond-short")).toHaveText("Bond followed: it first softens at 184 N/mm and lets go at 1,340 N/mm in this model. Not the repair's strength.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Elastic at 100 N/mm. The bond starts to soften first, at 184 N/mm.");
   expect(bonds).toHaveLength(1);
   expect(bonds[0].repair).toEqual(ANSWER.repair); // the description itself, and nothing else: the load is what the run finds
   expect(Object.keys(bonds[0])).toEqual(["repair"]);
@@ -354,7 +503,7 @@ test("a bond that cannot be followed says what it needs or why, and the chat sta
   const { bond_needs: _none, ...older } = ANSWER;
   await playRepairs(page, () => ({ status: 200, body: older }));
   await page.reload();
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await expect(page.getByTestId("repair-bond-button")).toHaveCount(0);
   await expect(page.getByTestId("repair-bond-here")).toHaveCount(0);
 });
@@ -362,7 +511,7 @@ test("a bond that cannot be followed says what it needs or why, and the chat sta
 test("the repair is carried until it cannot hold the load as a job: its stage while it runs, then the two loads on the card, in the details, the report and the chat, never as a strength (ADR-0141)", async ({ page }) => {
   const sent = await playRepairs(page);
   await page.goto("/workspace/repair");
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   await expect(page.getByTestId("repair-plies-short")).toHaveCount(0); // nothing is said of a run that was not made
   await expect(page.getByTestId("repair-plies-needs")).toHaveCount(0);
   carry.looks = 1e9; // under way until the test lets it end
@@ -513,6 +662,7 @@ test("the other kind of repair, a patch bonded on top, has its own steps and its
   await expect(page.getByTestId("repair-patch-layup")).toHaveValue("0, 45, -45, 0, 0, 90");
   await expect(page.getByTestId("repair-from-cad").locator("[data-key=patch_overlap] dd")).toHaveText("15 mm");
   await expect(page.getByTestId("repair-cut-faces")).toHaveCount(0); // nothing is cut in steps
+  await page.getByTestId("repair-show-drawings").click();
   await expect(page.getByTestId("repair-slice-caption")).toContainText("inward to the hole's edge, 12.5 mm from the middle");
   // changing the kind keeps the laminate and takes what only the other kind states from its example
   await page.getByTestId("repair-kind").selectOption("flush");
@@ -526,7 +676,7 @@ test("the repair is saved as a repair file and opened from one through the engin
     ? (body.toml.includes("kind = \"external\"") ? { status: 200, body: EXTERNAL } : { status: 422, body: { detail: "The repair has tables it does not read: wing" } })
     : { status: 200, body: ANSWER });
   await page.goto("/workspace/repair");
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const saving = page.waitForEvent("download");
   await page.getByTestId("repair-save").click();
   const saved = await saving;
@@ -619,7 +769,7 @@ async function ask(page: Page, message: string) {
 test("“add a step” and “make each step 0.5 in” are previewed by the engine on a copy, applied by a tap and undone (ADR-0136)", async ({ page }) => {
   const sent = await playRepairs(page);
   await page.goto("/workspace/repair");
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const worked = sent.length;
   const added = await ask(page, "Add a step");
   await expect(added).toHaveAttribute("data-kind", "preview");
@@ -668,7 +818,7 @@ test("“add a step” and “make each step 0.5 in” are previewed by the engi
 test("a sweep names the smallest repair whose adhesive stays elastic at the load, held to its solved slice, and never calls it a strength (ADR-0136)", async ({ page }) => {
   await playRepairs(page);
   await page.goto("/workspace/repair");
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const swept = await ask(page, "sweep the step length from 3 to 25 mm for the smallest repair that stays elastic at 230 N/mm");
   await expect(swept).toHaveAttribute("data-kind", "sweep");
   await expect(swept.getByTestId("repair-sweep-heading")).toHaveText("Step length 4 mm: still elastic at 230 N/mm");
@@ -733,7 +883,7 @@ test("a sweep names the smallest repair whose adhesive stays elastic at the load
 test("the chat answers a question from the page's own results, gives no verdict, takes why from our pages and says what it cannot read (ADR-0136)", async ({ page }) => {
   await playRepairs(page);
   await page.goto("/workspace/repair");
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const shear = await ask(page, "whta is the peak sheer?");
   await expect(shear.getByTestId("repair-chat-heading")).toHaveText("12.58 MPa by hand, at the inner end of the ledge of step 1");
   await expect(shear).toContainText("The largest shear stress in the adhesive under 100 N/mm.");
@@ -779,7 +929,7 @@ test("the chat answers a question from the page's own results, gives no verdict,
 test("the repair's page names no tool, no machinery and no record, with every panel open, the slice solved and the solids built (ADR-0091)", async ({ page }) => {
   await playRepairs(page);
   await page.goto("/workspace/repair");
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   const folded = page.locator("details.ws-panel:not([open]) > summary");
   while (await folded.count()) await folded.first().click(); // every folded panel opened, one at a time
   await page.getByTestId("repair-solve-button").click();
@@ -804,8 +954,10 @@ test("on a phone the repair's drawings fill the screen and its answer is in the 
   await page.setViewportSize({ width: 390, height: 844 });
   await playRepairs(page);
   await page.goto("/workspace/repair");
+  await expect(page.getByTestId("repair-model")).toBeVisible();
+  await page.getByTestId("repair-show-drawings").click();
   await expect(page.getByTestId("repair-slice")).toBeVisible();
-  await expect(page.getByTestId("repair-headline")).toBeVisible();
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.goto("/workspace/repair/report");
   await expect(page.getByTestId("repair-report-summary")).toBeVisible();
