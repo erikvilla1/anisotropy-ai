@@ -202,3 +202,27 @@ test("editing a library material copies its record into the engineer's own rows,
   assert.equal(ownFromLibrary({ ...reference, library: "" }), null);
   assert.equal(ownFromLibrary({ ...reference, library: "no-such-material" }), null);
 });
+
+test("a question whether an open-hole coupon or a hole can be had is answered Yes with where, and changes nothing; a standard not in our list is said (ADR-0089 amendment 9)", async () => {
+  const { aboutAsked, aboutAnswer } = await import("../lib/chat-about");
+  const { routeMessage } = await import("../lib/chat-route");
+  const { applyMessage } = await import("../lib/studio-chat");
+  const asked = (text: string, test = "unnotched tension") => {
+    const topic = aboutAsked(text);
+    return topic === "open-hole" ? aboutAnswer(topic, text, { form: { test }, results: false, readOnly: false }) : null;
+  };
+  for (const text of ["can I run an open-hole coupon?", "is OHT offered?", "do you support open hole tension?"]) {
+    assert.equal(asked(text)?.title, "Yes, under no standard", text);
+  }
+  assert.equal(asked("can I add a hole to it?")?.title, "Yes, in CAD");
+  assert.match(asked("can I add a hole to it?")?.lines.join(" ") ?? "", /add a 6 mm hole.*open-hole tension coupon, under no standard/);
+  assert.equal(asked("can I add a hole to it?", "open-hole tension")?.title, "It has its hole");
+  assert.equal(asked("can I add a hole to it?", "plate")?.title, "Yes, in CAD");
+  // a change with its value, or a test named, is still read as a change
+  for (const text of ["can I add a 6 mm hole?", "open hole tension, 6 mm hole", "OHT", "add a hole"]) assert.equal(asked(text), null, text);
+  const state = { form: { test: "unnotched tension" }, api: true, modelReads: true, results: false, readOnly: false } as unknown as Parameters<typeof routeMessage>[1];
+  assert.equal(routeMessage("can I add a hole to it?", state).route, "about", "a model read it as the test to change");
+  assert.equal(applyMessage({}, "use ASTM D5766").note, "ASTM D5766 isn't in our list of standards yet, so the coupon runs under no standard.");
+  assert.equal(applyMessage({}, "use ASTM D5766").rows.test, "open-hole tension");
+  assert.equal(applyMessage({}, "use D3039").note, null);
+});

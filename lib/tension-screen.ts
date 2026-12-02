@@ -6,7 +6,7 @@
 import { formatNumber } from "./number-format";
 import { customerText } from "./studio-copy";
 import {
-  buildValues, DEFAULT_UNITS, FORM_VERSION, fieldByKey, labelFor, libraryConstantsIn, libraryOptions, libraryValuesIn, NO_STANDARD, PLATE_TEST, PLY_KEYS, shortHelp, unitLabels, unitsOf,
+  buildValues, DEFAULT_UNITS, FORM_VERSION, fieldByKey, labelFor, libraryConstantsIn, libraryOptions, libraryValuesIn, NO_STANDARD, OPEN_HOLE_TEST, PLATE_TEST, PLY_KEYS, shortHelp, unitLabels, unitsOf,
   unitWords, type Checklist,
   type FieldDefinition, type StudioForm, type StudioValues,
 } from "./studio-form";
@@ -25,7 +25,7 @@ export const OWN_REQUIRED = ["own_name", "own_E1", "own_E2", "own_G12", "own_nu1
 export const LOAD_KEYS = ["control", "value"];
 export const SIZE_KEYS = ["length", "width", "tab_length"];
 /** The same screen's coupon with a centre hole, offered since ADR-0089 amendment 9: under no standard, its size and hole set in CAD. */
-export const OPEN_HOLE_TEST = "open-hole tension";
+export { OPEN_HOLE_TEST };
 export const isOpenHole = (form: StudioForm): boolean => (form.test ?? "").trim() === OPEN_HOLE_TEST;
 /** The coupon's sizes: the three of the tension coupon, and an open-hole coupon's hole. */
 export const sizeKeysOf = (form: StudioForm): string[] => (isOpenHole(form) ? [...SIZE_KEYS, "hole_diameter"] : SIZE_KEYS);

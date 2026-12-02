@@ -342,6 +342,15 @@ export function readPlyAngle(text: string, form: StudioForm): { rows: StudioForm
   return { rows: { [`ply_${row}`]: value }, understood: [`ply ${row}: ${value}°${mirror}`] };
 }
 
+/** A standard the message names that is not in our list ("use ASTM D5766"): said, since the coupon then runs under no standard (ADR-0089
+ * amendment 9); the test it names is read as any test is. */
+function unlistedStandard(text: string): string | null {
+  const code = /\b(?:astm\s*)?([cd]\d{4}m?)\b/i.exec(text)?.[1].toLowerCase();
+  if (!code || STANDARDS.some((p) => p.aliases.includes(code))) return null;
+  const runs = readMessage(text).rows.test === OPEN_HOLE_TEST ? ", so the coupon runs under no standard" : "";
+  return `ASTM ${code.toUpperCase().replace(/M$/, "")} isn't in our list of standards yet${runs}.`;
+}
+
 export function applyMessage(form: StudioForm, text: string): { rows: StudioForm; understood: string[]; note: string | null } {
   const current = unitsOf(form);
   const named = unitsNamed(text);
@@ -350,7 +359,7 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
     const mesh = readMesh(text, form); // the mesh is read against the form: "finer" starts from the size it holds (ADR-0088 amendment 2)
     const ply = readPlyAngle(text, form);
     return { rows: { ...read.rows, ...mesh?.rows, ...ply?.rows }, understood: [...read.understood, ...(mesh?.understood ?? []), ...(ply?.understood ?? [])],
-      note: mesh?.note ?? null };
+      note: mesh?.note ?? unlistedStandard(text) };
   }
   const stated = statedDimensioned(form);
   if (stated.length && !isSwitchRequest(text)) {

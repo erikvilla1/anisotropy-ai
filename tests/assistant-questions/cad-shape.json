@@ -318,7 +318,11 @@
       "kind": "yes-no",
       "style": "loose",
       "page": "setup",
-      "route": "model",
+      "route": "about",
+      "answer": {
+        "kind": "about",
+        "heading": "Yes, in CAD"
+      },
       "mcp": {
         "tool": "read_shape",
         "args": {

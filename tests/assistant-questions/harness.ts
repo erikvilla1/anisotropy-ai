@@ -445,7 +445,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     case "unread": { const words = unreadWords(!!s.fields); return said("redirect", words.title, [words.text]); }
     case "patterns": {
       const read = applyMessage(s.form, text);
-      if (read.understood.length) return said("rows", "Got it", read.understood, { rows: read.rows });
+      if (read.understood.length) return said("rows", "Got it", [...read.understood, ...(read.note ? [read.note] : [])], { rows: read.rows }); // the note under the list
       if (read.note) return said("redirect", unitsNamed(text) ? "Another unit system" : "Nothing to change yet", [read.note]);
       return said("redirect", "Not sure what to change", ["Try “[0/90]2s”, “AS4/8552” or “10 kN”."]);
     }

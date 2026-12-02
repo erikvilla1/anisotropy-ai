@@ -1,9 +1,10 @@
 import { LAYUP_CHOICES, layupNotation, nextStep, unitsNamed } from "./studio-chat";
-import { libraryOptions, unitLabels, unitsOf, unitWords, type StudioForm } from "./studio-form";
+import { libraryOptions, OPEN_HOLE_TEST, unitLabels, unitsOf, unitWords, type StudioForm } from "./studio-form";
 import { OTHERS_LINES, PRIVATE_TITLES, privateAsked } from "./chat-private";
 import { STEP_CONTROL } from "./step-file";
 import { isQuestion } from "./ask-words";
 import { MODEL_FILE_LABELS } from "./studio-api";
+import { ENABLED } from "./enabled-tests";
 
 /** Questions the chat answers in fixed words, with no model and no change to the setup (ADR-0121 amendment 2): who the assistant is and
  * what it does, the setup's units and whether another system is offered, whether a material of one's own can be used, which layup to
@@ -18,7 +19,7 @@ import { MODEL_FILE_LABELS } from "./studio-api";
 
 export type AboutTopic = "identity" | "abilities" | "instructions" | "other-program" | "units" | "units-other" | "own-material" | "layup-advice"
   | "needs" | "mises" | "setup-value" | "model-file-what" | "model-file-open" | "report" | "bring-in" | "step-in" | "others" | "what-if" | "dropped"
-  | "control";
+  | "control" | "open-hole";
 
 const IDENTITY = [
   /^\s*(?:who|what)\s+(?:are|r)\s+(?:you|u)\b/i,
@@ -45,6 +46,17 @@ const UNITS = [
 ];
 const CAN_USE = /^\s*(?:can|could|may)\s+(?:i|we|you)\s+(?:use|work|state|enter|give|type|have|put|do|switch|change|set)\b|^\s*(?:do|does)\s+(?:you|it|this)\s+(?:support|take|accept|do|work|handle|allow|read|understand)\b|^\s*is\s+(?:it|there)\s+(?:possible|a\s+way)\b|^\s*(?:are|is)\s+\S+(?:\s+\S+)?\s+(?:supported|allowed|ok|okay)\b/i;
 const OWN_MATERIAL = /\b(?:my|our|own|custom|new|different|other)\s+(?:own\s+)?(?:materials?|prepregs?|fibres?|fibers?|resins?|properties)\b/i;
+/** Whether a coupon with a hole can be run, or a hole added ("can I run an open-hole coupon?", "can I add a hole to it?", "is OHT
+ * offered?"): a question, answered Yes with where it is done, never read into rows, once open-hole tension is offered (ADR-0089
+ * amendment 9). A model read "can I add a hole to it?" as the test to change once the test was on offer. */
+const HOLE_WORDS = String.raw`(?:open[\s-]?hole|oht|notch(?:ed)?|holes?)`;
+const HOLE_ASKED = [
+  new RegExp(String.raw`^\s*(?:can|could|may)\s+(?:i|we|you)\s+(?:also\s+)?(?:run|do|test|use|model|analy[sz]e|set\s+up|make|have|add|put|drill|cut|get|choose|pick)\b[^?]*\b${HOLE_WORDS}`, "i"),
+  new RegExp(String.raw`^\s*(?:is|are)\s+(?:an?\s+|the\s+)?${HOLE_WORDS}\b[^?]*\b(?:offered|available|supported|possible|an\s+option)\b`, "i"),
+  new RegExp(String.raw`^\s*(?:do|does)\s+(?:you|it|this|the\s+workspace)\s+(?:offer|support|run|do|have|allow)\b[^?]*\b${HOLE_WORDS}`, "i"),
+  new RegExp(String.raw`^\s*is\s+(?:it|there)\s+(?:possible|a\s+way)\b[^?]*\b${HOLE_WORDS}`, "i"),
+];
+const NAMES_TEST = /\b(?:open[\s-]?hole|oht|notch(?:ed)?)\b/i;
 const OWN_ASKS = /^\s*(?:can|could|may|how|where|is\s+it\s+possible|do\s+you|does\s+it|what\s+if)\b/i;
 const LAYUP = /\b(?:layups?|lay-ups?|stacking\s+sequences?|laminates?)\b/i;
 const ADVICE = /\b(?:should|recommend\w*|suggest\w*|best|good|typical|common|usual|standard|advice|ideas?)\b/i;
@@ -282,6 +294,7 @@ export function aboutAsked(text: string, readOnly = false, plate = false): About
   if (whatIfAsked(text) && !OWN_MATERIAL.test(text) && !unitsNamed(text)) return "what-if";
   if (DROPPED.test(text)) return "dropped";
   if (CONTROL.test(text)) return "control";
+  if (ENABLED.tests.includes(OPEN_HOLE_TEST) && HOLE_ASKED.some((p) => p.test(text)) && !/\d/.test(text)) return "open-hole";
   if (setupRowAsked(text)) return "setup-value";
   if (unitsNamed(text) && CAN_USE.test(text) && !/\d/.test(text)) return "units-other";
   if (OWN_MATERIAL.test(text) && OWN_ASKS.test(text) && !/\d/.test(text)) return "own-material";
@@ -411,6 +424,19 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
       if (named === units) return { title: `Yes: it is in ${unitWords(units)} now`, lines: [] };
       return { title: `Yes: ${unitWords(named)}`, lines: [
         `Say “switch to ${SWITCH_WORD[named]}”. Sizes already given are cleared, since nothing is converted.`] };
+    }
+    case "open-hole": {
+      // open-hole tension runs under no standard and takes its size and hole from CAD (ADR-0089 amendment 9)
+      const openHole = (c.form.test ?? "").trim() === OPEN_HOLE_TEST;
+      if (openHole) return NAMES_TEST.test(text)
+        ? { title: "Yes, this coupon is one", lines: ["It runs under no standard; its size and hole are set in CAD."] }
+        : { title: "It has its hole", lines: ["Change its size in CAD, for example “make the hole 8 mm”. A second hole isn't part of the coupon yet."] };
+      if (NAMES_TEST.test(text)) return { title: "Yes, under no standard", lines: [
+        "Pick Open-hole tension under Test, then give the coupon its size and hole in CAD, for example “add a 6 mm hole”.",
+        "ASTM D5766, the open-hole standard, isn't in our list yet."] };
+      return (c.form.test ?? "").trim() === "plate"
+        ? { title: "Yes, in CAD", lines: ["Add it in CAD, for example “add a 6 mm hole”."] }
+        : { title: "Yes, in CAD", lines: ["Add it in CAD, for example “add a 6 mm hole”: the coupon becomes an open-hole tension coupon, under no standard."] };
     }
     case "own-material":
       return { title: "Yes, your own material", lines: [
