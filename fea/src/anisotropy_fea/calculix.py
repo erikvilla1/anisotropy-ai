@@ -10,6 +10,7 @@ small variations the manual's examples show.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import shutil
@@ -75,6 +76,75 @@ def solver_environment(threads: int) -> dict[str, str]:
     the same deck, now and then a wrong one: the public coupon's reaction 15,989 N instead of 16,097.7 N, its ply stresses 1 % off
     (ADR-0056 amendment 7). The assembly on many threads gives the same answer every time, as fast."""
     return {**os.environ, "OMP_NUM_THREADS": str(max(1, int(threads))), "CCX_NPROC_EQUATION_SOLVER": "1"}
+
+
+MACHINE_MEMORY_VARIABLE = "ANISOTROPY_SOLVER_MEMORY_GIB"  # the memory of the machine a run solves on, in GiB; unset, no bound (ADR-0064 amendment 5)
+# Peak resident memory, measured 2026-12-02 in a cloud container (CalculiX 2.21) on a 360 by 120 mm plate with a 6 mm hole of 4, 8, 16,
+# 24 and 32 plies, meshed at 2.5, 1.75 and 1.25 mm (9,872, 18,442 and 36,288 elements; 32 plies at the first two): fourteen runs.
+# CalculiX as the product runs it (`solver_environment`: two threads for the assembly, one for SPOOLES), 1.43 to 10.47 GiB: every run
+# within 2.4 % of the fit, and a 10-ply open hole of 39,952 elements left out of it, 7.44 GiB measured, 7.26 by the fit. CalculiX
+# solves a composite shell as one brick through its plies, so its equations follow the elements and the plies add integration points.
+TWIN_MEMORY_FIT = (0.14567, 0.0015716, 0.00019414, 0.041188)  # MiB per element: a + b plies + c plies^2, times (elements / 20,000)^d
+# Our engine beside it (examples/build_model.py, the whole Python process), 0.26 to 2.24 GiB: within 4.5 %; the open hole 1.28 measured
+# and by the fit.
+ENGINE_MEMORY_FIT = (0.10808, 0.0081739, 0.0021971)  # GiB, then MiB per element and MiB per element and ply
+BESIDE_GIB = 0.5  # the API's process and the run's own beside the two solvers (the API measured at 0.12 GiB after two runs)
+TWIN_MARGIN = 1.05  # on CalculiX's estimate: twice the fit's largest miss
+FITTED_PLIES = 32  # the most plies measured, and the most the coupon form holds (16 ply rows, mirrored)
+
+
+def twin_memory_gib(elements: int, plies: int) -> float:
+    """CalculiX's peak memory, in GiB, for a twin of `elements` S8R elements and `plies` plies, from `TWIN_MEMORY_FIT`."""
+    a, b, c, d = TWIN_MEMORY_FIT
+    return elements * (a + b * plies + c * plies * plies) * (max(elements, 1) / 20_000) ** d / 1024
+
+
+def engine_memory_gib(elements: int, plies: int) -> float:
+    """Our engine's peak memory, in GiB, on the same model, from `ENGINE_MEMORY_FIT`: it solves while CalculiX does (ADR-0056 amendment 11)."""
+    base, per_element, per_ply = ENGINE_MEMORY_FIT
+    return base + elements * (per_element + per_ply * plies) / 1024
+
+
+def machine_memory() -> float | None:
+    """The memory of the machine a run solves on (`ANISOTROPY_SOLVER_MEMORY_GIB`), or None when no bound is set: a machine of our own
+    runs every check it is asked for. A value that is not a positive number is refused, so a typing slip never lifts the bound."""
+    text = os.environ.get(MACHINE_MEMORY_VARIABLE, "").strip()
+    try:
+        memory = float(text) if text else None
+    except ValueError:
+        memory = -1.0
+    if memory is not None and not memory > 0:
+        raise CalculixError(f"{MACHINE_MEMORY_VARIABLE} is {text!r}: give the solver machine's memory in GiB, such as 8")
+    return memory
+
+
+def twin_room_gib(elements: int, plies: int, machine: float) -> float:
+    """What a machine of `machine` GiB leaves CalculiX on this model: our engine beside it and `BESIDE_GIB` taken first, then
+    `TWIN_MARGIN` on the estimate."""
+    return (machine - engine_memory_gib(elements, plies) - BESIDE_GIB) / TWIN_MARGIN
+
+
+def twin_too_large(elements: int, plies: int) -> tuple[float, float] | None:
+    """The memory the twin needs and the room its machine leaves it, when it needs more; None when it fits or there is no bound. Past
+    `FITTED_PLIES` its memory was never measured: the need is then infinite, and the twin is not started."""
+    machine = machine_memory()
+    if machine is None:
+        return None
+    need = twin_memory_gib(elements, plies) if plies <= FITTED_PLIES else math.inf
+    room = twin_room_gib(elements, plies, machine)
+    return None if need <= room else (need, max(room, 0.0))
+
+
+def elements_within(machine: float, plies: int) -> int:
+    """The most elements a twin of `plies` plies may have on a machine of `machine` GiB, by `twin_too_large`'s rule."""
+    fits = lambda n: twin_memory_gib(n, plies) <= twin_room_gib(n, plies, machine)  # noqa: E731
+    low, high = 0, 1
+    while fits(high):
+        low, high = high, high * 2
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if fits(middle) else (low, middle)
+    return low
 
 
 @dataclass

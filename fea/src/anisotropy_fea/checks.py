@@ -26,7 +26,7 @@ from anisotropy_engine.library import library_material
 
 from . import paths
 from .audit import CRITERION
-from .calculix import ccx_version, find_ccx
+from .calculix import FITTED_PLIES, ccx_version, elements_within, find_ccx, machine_memory, twin_too_large
 from .case_pages import read_case
 from .femodel import BoundaryDefinition, FEModel, build_model, laminate_section
 from .followed_plate import LEVELS as FOLLOWED_LEVELS, why_not as why_not_followed
@@ -305,6 +305,26 @@ def past_the_solver(estimate: int | None, size: float, units: str, limit: int, c
     return f"the mesh would have {element_count_text(estimate)} elements; our solver takes at most {limit:,} in one model: {change}"
 
 
+def note_twin_memory(notes: _Notes, spec: CouponSpec, elements: int, units: str, size_row: str) -> None:
+    """The second solver's memory, said before the run (ADR-0064 amendment 5): where its estimate is past what its machine leaves it
+    beside our engine (`calculix.twin_too_large`), the run gives our engine's result without that check, and the element size that keeps
+    it is named. A warning, never a refusal: the result stands without the check."""
+    plies = len(full_angles(spec))
+    over = twin_too_large(elements, plies)
+    if over is None:
+        return
+    need, room = over
+    if math.isinf(need):
+        notes.note("solver", "warn", f"the second solver's memory has not been measured on more than {FITTED_PLIES} plies, so the run will give "
+                   "our engine's result without that check")
+        return
+    length, width = (from_si(v, "length", units) for v in (spec.geometry.length, spec.geometry.width))
+    size = math.sqrt(length * width / max(elements_within(machine_memory(), plies), 1))  # square elements over the plan: a hole's rings make it "about"
+    notes.note("solver", "warn", f"the second solver's check needs about {need:.1f} GB of memory on this mesh ({elements:,} elements, "
+               f"{plies} plies), more than the {room:.1f} GB its machine has left for it, so the run will give our engine's result without "
+               f"that check; an element size of about {size_named(size):g} {UNIT_LABEL[units]['length']} or more keeps it", (size_row,))
+
+
 def setup_checklist(form: FormInput, root: Path | str | None = None, *, ccx: Callable[[], Path | None] = find_ccx,
                     tectonic: Callable[[], str | None] = find_tectonic, gmsh: Callable[[], str | None] = gmsh_available,
                     element_limit: int | None = MOST_ELEMENTS) -> tuple[Checklist, FEModel | None, QualityField | None]:
@@ -555,6 +575,8 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
             notes.note("mesh", "warn", f"the mesh has {mesh.element_count} elements; the reference solver's equation solver (SPOOLES) has stopped on a "
                        f"structured mesh of 4000 and run at 2975, whatever the plies, so this run may stop while verifying; if it does, "
                        "a coarser mesh solves", (row("element_size"), row("mesh_nx")))
+        if not follows_shape(spec):  # a followed plate's answer is CalculiX's own: its own limits judge it (ADR-0142)
+            note_twin_memory(notes, spec, mesh.element_count, units, row("element_size"))
         if spec.mesh.mesher == "gmsh":
             version = gmsh()
             hole = spec.mesh.hole  # as the model is built (ADR-0030 amendments 8 and 10): the rows a plate does not show

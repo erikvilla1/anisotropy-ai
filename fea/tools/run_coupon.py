@@ -33,6 +33,7 @@ import contextlib
 import importlib.util
 import zipfile
 import json
+import math
 import os
 import platform
 import re
@@ -49,7 +50,7 @@ from anisotropy_fea import __version__, enabled, paths
 from anisotropy_fea.standards.conformance import conformance
 from anisotropy_fea.test_quantities import STRAIN_PROBES
 from anisotropy_fea.attempts import AttemptError, attempt_number, attempts, start_attempt
-from anisotropy_fea.calculix import CalculixError, ccx_version, discard_ahead, find_ccx, start_calculix
+from anisotropy_fea.calculix import FITTED_PLIES, MACHINE_MEMORY_VARIABLE, CalculixError, ccx_version, discard_ahead, find_ccx, start_calculix, twin_too_large
 from anisotropy_fea.calculix_summary import calculix_summary, extensometer_of
 from anisotropy_fea.case_pages import ATTEMPT_ROW, CasePageError, fill, page_blocks, read_case, reaction_difference, record_summary, rel
 from anisotropy_fea.checks import setup_checklist
@@ -59,7 +60,7 @@ from anisotropy_fea.intake import VALUES_SUFFIX, IntakeError, convert, gauge_pro
 from anisotropy_fea.preview import preview_data
 from anisotropy_fea.qa import qa_record, run_checks
 from anisotropy_fea.quality import element_quality
-from anisotropy_fea.spec import follows_shape, load_spec
+from anisotropy_fea.spec import follows_shape, full_angles, load_spec
 
 from regenerate_decks import regenerate  # noqa: E402  (tools share a folder)
 
@@ -336,6 +337,14 @@ def not_run_why(step: str, message: str) -> str:
     return "it stopped with an error on this model"
 
 
+def too_large_why(need: float, room: float) -> str:
+    """Why the second solver's check was not started, in words a customer reads (ADR-0064 amendment 5): the memory it would need and
+    what its machine leaves it beside our engine."""
+    if math.isinf(need):
+        return f"its memory has not been measured on more than {FITTED_PLIES} plies, so it was not started"
+    return f"this model needs about {need:.1f} GB of memory for it, more than the {room:.1f} GB its machine has left for it, so it was not started"
+
+
 def study_of(path: Path) -> dict | None:
     """The run's mesh convergence study as tools/convergence_study.py wrote it, for the package to print instead of solving it again
     (ADR-0064 amendment 1); None when the run has none, and the package then solves it itself."""
@@ -584,8 +593,15 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
     ] + [(key, {"checklist": "the setup check of this attempt's input", "preview": "the model the studio showed before the run",
                 "values": "the rows of this run, as the studio edits them"}[key], path)
          for key, path in progress.outputs.items() if key in SETUP_KEYS]
-    start_ahead(twin, out / "calculix")  # CalculiX beside our engine; its step collects it (ADR-0056 amendment 11)
-    not_run = None  # why the second solver's check was not run, when it alone failed (ADR-0064 amendment 4)
+    # why the second solver's check was not run: it alone failed (ADR-0064 amendment 4), or it would need more memory than this machine
+    # gives it and is not started (amendment 5); a followed plate's answer is CalculiX's own, and its own limits judge it (ADR-0142)
+    over = None if followed else twin_too_large(model.mesh.element_count, len(full_angles(load_spec(spec))))
+    not_run = None if over is None else too_large_why(*over)
+    if over is None:
+        start_ahead(twin, out / "calculix")  # CalculiX beside our engine; its step collects it (ADR-0056 amendment 11)
+    else:
+        print(f"CalculiX is not started: {too_large_why(*over)} ({MACHINE_MEMORY_VARIABLE}); our engine's result stands without the "
+              "second solver's check", flush=True)
     try:
         for step, args, made in steps:
             if not_run is not None and step in TWIN_STEPS:

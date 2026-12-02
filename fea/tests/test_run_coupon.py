@@ -469,6 +469,25 @@ def test_a_solver_killed_past_its_memory_leaves_the_result_its_checks_and_its_pa
     assert not (paths.verification(DESIGNATION) / f"{DESIGNATION}-calculix.toml").exists() and not calculix.AHEAD
 
 
+def test_a_twin_past_its_machines_memory_is_not_started_and_the_result_stands(tool, tmp_path, monkeypatch):
+    """ADR-0064 amendment 5: a twin that would need more memory than its machine leaves it beside our engine is not started; the run
+    goes on as when it fails (amendment 4), with the reason in the memory's words."""
+    from anisotropy_fea.calculix import MACHINE_MEMORY_VARIABLE
+
+    pretend_calculix(tool, monkeypatch)
+    monkeypatch.setattr(tool, "start_ahead", lambda twin, folder: pytest.fail("started ahead"))
+    seen = {"progress": tmp_path / "progress.json"}
+    stand_in_steps(tool, monkeypatch, seen)
+    monkeypatch.setattr(tool, "outcome_line", lambda folder: pytest.fail("the result line read a record"))
+    monkeypatch.setenv(MACHINE_MEMORY_VARIABLE, "0.75")  # 0.1 GiB left beside our engine; the public coupon's twin needs about 0.2
+    outcome = tool.run(str(public_values(tmp_path)), "A. Engineer", pdf=False, progress=tool.Progress(seen["progress"]))
+    assert seen["steps"] == ["our engine", "the mesh study", "the drawings"]
+    assert outcome.result == (f"{tool.NOT_RUN}: this model needs about 0.2 GB of memory for it, more than the 0.1 GB its machine has left "
+                              "for it, so it was not started")
+    assert not {"record", "prepomax_results", "calculix_console"} & set(outcome.outputs)
+    assert tool.too_large_why(float("inf"), 0.0) == "its memory has not been measured on more than 32 plies, so it was not started"
+
+
 def test_a_plate_followed_by_calculix_still_stops_when_calculix_fails(tool, tmp_path, monkeypatch):
     """ADR-0142: a followed plate's answer is CalculiX's own, so its CalculiX failing stops the run as before (ADR-0064 amendment 4)."""
     pretend_calculix(tool, monkeypatch)

@@ -75,7 +75,10 @@
   // Settings that are no secret, versioned here and reviewed like code. The day's calls to the model per signed-in person (ADR-0139):
   // past it, the chat reads with its own patterns until midnight UTC. The day's planned requests per signed-in person (ADR-0144): past
   // it, a sentence is read as before, without a plan. Change the numbers by pull request, not as a secret.
-  "vars": { "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY": "100", "ANISOTROPY_AGENT_REQUESTS_PER_DAY": "30" }
+  "vars": { "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY": "100", "ANISOTROPY_AGENT_REQUESTS_PER_DAY": "30",
+            // the memory of a solver container, standard-3's 8 GiB: CalculiX's check is not started on a model whose estimate, with our
+            // engine's beside it and 0.5 GiB for the rest, is past this (ADR-0064 amendment 5, proposed; the founder sets the value)
+            "ANISOTROPY_SOLVER_MEMORY_GIB": "8" }
   // RESEND_API_KEY, a secret too, is the Worker's own (the early-access list, ADR-0145) and is not handed to a container.
   // Secrets, never here: `npx wrangler secret put <NAME>` for DATABASE_URL, the ANISOTROPY_ACCESS_*, ANISOTROPY_R2_* and
   // assistant variables; the Worker hands them to the container (worker/routing.ts names them). ANISOTROPY_GIT_COMMIT is set by
