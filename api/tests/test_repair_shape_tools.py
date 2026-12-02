@@ -271,7 +271,9 @@ def stand_in() -> dict:
     reads = {name: client.post(MAP, json={"toml": text[name]}).json() for name in EXAMPLES}
     previews, changes = [], []
     for question in bank["questions"]:
-        asked = question["mcp"]
+        asked = question.get("mcp")
+        if not asked:  # a question of the CAD page's own assistant only (ADR-0157)
+            continue
         if asked["tool"] == "preview_repair_shape_change":
             body = client.post(CHANGES, json={"toml": text[asked["args"]["repair"]], "changes": asked["args"]["changes"]}).json()
             previews.append({"repair": asked["args"]["repair"], "changes": asked["args"]["changes"], "answer": {k: v for k, v in body.items() if k != "repair"}})

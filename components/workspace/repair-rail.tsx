@@ -2,15 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import {
-  ADHESIVE_FIELDS, bondNeedsWords, bondWords, COVER_FIELDS, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
+  ADHESIVE_FIELDS, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
   materialMode, needsWords, PANEL_FIELDS, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
-  STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, unitsOf, unitText, valueAt, withKind, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
+  STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
 } from "@/lib/repair";
 import { shapeRepair, StudioError } from "@/lib/studio-api";
 import { readNumber, readNumbers } from "@/lib/wing";
-import { REPAIR_HREF } from "@/lib/workspaces";
+import { REPAIR_CAD_HREF, REPAIR_HREF } from "@/lib/workspaces";
 import { StepPanel } from "./panels/step-panel";
 import { pliesUnderWay, useRepair } from "./repair-context";
 
@@ -90,7 +91,7 @@ function download(text: string, name: string, type: string) {
 
 /** The repair as a whole: its name, its kind, and its file. */
 function RepairFilePanel() {
-  const { repair, replace, openFile } = useRepair();
+  const { repair, replace, changeKind, openFile } = useRepair();
   const [note, setNote] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const kind = kindOf(repair);
@@ -106,7 +107,7 @@ function RepairFilePanel() {
       <RepairText path="title" label="Name" />
       <div className="studio-field wing-field">
         <label htmlFor="repair-kind">Kind of repair</label>
-        <select id="repair-kind" value={kind} onChange={(e) => { replace(withKind(repair, e.target.value as RepairKind)); setNote(""); }} data-testid="repair-kind">
+        <select id="repair-kind" value={kind} onChange={(e) => { changeKind(e.target.value as RepairKind); setNote(""); }} data-testid="repair-kind">
           {REPAIR_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
         </select>
         <span className="studio-hint">{REPAIR_KINDS.find((k) => k.id === kind)?.detail}</span>
@@ -176,38 +177,46 @@ function MaterialFields({ table }: { table: "parent" | "patch" }) {
   );
 }
 
-function PatchShape() {
-  const { repair, setValue } = useRepair();
-  return (
-    <div className="studio-field wing-field">
-      <label htmlFor="repair-patch-shape">Shape</label>
-      <select id="repair-patch-shape" value={textOf(valueAt(repair, "patch.shape")) || "round"} data-testid="repair-patch-shape" onChange={(e) => setValue("patch.shape", e.target.value)}>
-        <option value="round">Round</option>
-        <option value="strip">A strip across the panel&apos;s width</option>
-      </select>
-    </div>
-  );
+/** The cover plies' angles: their reach past the widest cut, and whether there are any, are shaped in CAD (ADR-0157). */
+function CoverFields() {
+  const { repair } = useRepair();
+  if (valueAt(repair, "cover") === undefined) {
+    return <p className="studio-hint" data-testid="repair-cover-none">No cover plies: the patch ends level with the laminate at the widest cut. <Link href={REPAIR_CAD_HREF}>Add them in CAD</Link>, with their angles and their reach.</p>;
+  }
+  return <Fields fields={COVER_FIELDS.filter((f) => f.path === "cover.layup")} />;
 }
 
-function CoverFields() {
-  const { repair, replace } = useRepair();
-  const has = valueAt(repair, "cover") !== undefined;
-  const length = valueAt(repair, "steps.length");
-  if (!has) {
-    return (
-      <>
-        <p className="studio-hint">No cover plies: the patch ends level with the laminate at the widest cut.</p>
-        <button type="button" className="studio-button" data-testid="repair-cover-add"
-          onClick={() => replace({ ...repair, cover: { layup: [45], overlap: typeof length === "number" ? length : 10 } })}>Add a cover ply</button>
-      </>
-    );
-  }
+/** The repair's shape as CAD holds it (ADR-0157): the panel, the damage or hole, the steps, the overlap, the outline and the bondline, as
+ * the repair file states them, read only here; Edit in CAD opens the same repair there, where each change is shown before it is kept. */
+export function RepairFromCad() {
+  const { repair } = useRepair();
+  const kind = kindOf(repair);
+  const unit = REPAIR_UNIT_LABELS[unitsOf(repair)].length;
+  const length = (path: string) => { const v = valueAt(repair, path); return typeof v === "number" ? `${shown(v, 6)} ${unit}` : "–"; };
+  const count = (path: string, unless?: string) => { const v = valueAt(repair, path); return typeof v === "number" ? String(v) : unless ?? "–"; };
+  const panel = [valueAt(repair, "panel.length"), valueAt(repair, "panel.width")];
+  const rows: [string, string, string][] = [
+    ["panel", "Panel", typeof panel[0] === "number" && typeof panel[1] === "number" ? `${shown(panel[0], 6)} × ${shown(panel[1], 6)} ${unit}` : "–"],
+    ["damage", kind === "external" ? "Hole diameter" : "Deepest cut, diameter", length("damage.diameter")],
+    ["steps", "Steps", count("steps.count")],
+    ["step_length", "Step length", length("steps.length")],
+    ["plies_per_step", kind === "external" ? "Patch plies in each step" : "Plies in each step", count("steps.plies", "1 unless said")],
+    kind === "external" ? ["patch_overlap", "Overlap past the hole", length("patch.overlap")]
+      : ["cover_overlap", "Cover plies past the widest cut", valueAt(repair, "cover") === undefined ? "No cover plies" : length("cover.overlap")],
+    ...(kind === "external" ? [["outline", "Outline", valueAt(repair, "patch.shape") === "strip" ? "A strip across the panel" : "Round"] as [string, string, string]] : []),
+    ["bondline", "Bondline thickness", length("adhesive.thickness")],
+  ];
   return (
-    <>
-      <Fields fields={COVER_FIELDS} />
-      <button type="button" className="studio-text-button" data-testid="repair-cover-remove"
-        onClick={() => { const { cover: _cover, ...rest } = repair; replace(rest); }}>Remove the cover plies</button>
-    </>
+    <div className="ws-from-cad" data-testid="repair-from-cad">
+      <div className="ws-from-cad-head">
+        <p className="ws-tree-caption">From CAD</p>
+        <Link href={REPAIR_CAD_HREF} className="studio-text-button" data-testid="edit-in-cad">Edit in CAD <ArrowUpRight size={13} aria-hidden="true" /></Link>
+      </div>
+      <dl className="ws-tree-values" aria-label="The repair's shape from CAD">
+        {rows.map(([key, label, value]) => <div key={key} data-key={key}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+      <p className="studio-hint">The panel, the {kind === "external" ? "hole" : "cut"}, the steps, the overlap and the bondline are changed in CAD. FEA gives the plies, the adhesive and the load below.</p>
+    </div>
   );
 }
 
@@ -346,16 +355,14 @@ export function RepairRail() {
         <MaterialFields table="parent" />
         <RepairNumber field={{ path: "parent.layup", label: "Plies", unit: "deg", list: true, hint: "From the bottom face up. The repair is made from the top face." }} />
       </StepPanel>
-      <StepPanel id="repair-damage" step={3} title={kind === "external" ? "Hole and steps" : "Damage and steps"}
-        note={`${textOf(valueAt(repair, "steps.count"))} × ${textOf(valueAt(repair, "steps.length"))} ${units.length}`}>
-        <Fields fields={DAMAGE_FIELDS[kind]} />
+      <StepPanel id="repair-damage" step={3} title="Shape" note="From CAD">
+        <RepairFromCad />
       </StepPanel>
       <StepPanel id="repair-patch" step={4} title="Patch" open={kind === "external"}
         note={kind === "external" ? layupText(valueAt(repair, "patch.layup")) : valueAt(repair, "patch.layup") !== undefined ? layupText(valueAt(repair, "patch.layup")) : "The plies removed"}>
         {kind === "external" ? (
           <>
-            <Fields fields={EXTERNAL_PATCH_FIELDS} />
-            <PatchShape />
+            <Fields fields={EXTERNAL_PATCH_FIELDS.filter((f) => f.path === "patch.layup")} />
           </>
         ) : <RepairNumber field={FLUSH_PATCH_FIELD} />}
         <MaterialFields table="patch" />
@@ -367,10 +374,11 @@ export function RepairRail() {
         </StepPanel>
       ) : null}
       <StepPanel id="repair-adhesive" step={next} title="Adhesive" open={false} note={`${textOf(valueAt(repair, "adhesive.thickness"))} ${units.length}`}>
-        <Fields fields={ADHESIVE_FIELDS} />
+        <Fields fields={ADHESIVE_FIELDS.filter((f) => f.path !== "adhesive.thickness")} />
+        <p className="studio-hint">The bondline&apos;s thickness is a size of the shape, set in CAD.</p>
       </StepPanel>
-      <StepPanel id="repair-loads" step={next + 1} title="Panel and load" note={valueAt(repair, "applied.load") !== undefined ? `${textOf(valueAt(repair, "applied.load"))} ${units.load}` : "No load"}>
-        <Fields fields={PANEL_FIELDS} />
+      <StepPanel id="repair-loads" step={next + 1} title="Load" note={valueAt(repair, "applied.load") !== undefined ? `${textOf(valueAt(repair, "applied.load"))} ${units.load}` : "No load"}>
+        <Fields fields={PANEL_FIELDS.filter((f) => f.path === "applied.load")} />
         <p className="studio-hint">The load is tension along the panel&apos;s length, per unit of its width, far from the repair.</p>
       </StepPanel>
       <SolvePanel />
