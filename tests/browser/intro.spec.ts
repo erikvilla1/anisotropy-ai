@@ -31,7 +31,7 @@ async function record(page: Page) {
     store.__intro = frames;
     // When a press last reached the page, before anything in the page has acted on it.
     document.addEventListener("click", () => (store.__pressed = performance.now()), true);
-    const tick = () => {
+    const read = () => {
       const veil = document.querySelector(".page-transition");
       if (veil) {
         const style = getComputedStyle(veil);
@@ -59,9 +59,16 @@ async function record(page: Page) {
             : "",
         });
       }
+    };
+    const tick = () => {
+      read();
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    // The page asks for the next one when its fade to black ends (components/page-transition.tsx), and the new page can be on
+    // screen before the next frame is drawn: on a busy runner the last frame read of a fade was at 0.965 (2026-12-02, three
+    // times). So the veil is also read the moment the fade ends, as the page hears it.
+    document.addEventListener("animationend", (event) => event.animationName === "page-veil-in" && read(), true);
   });
 }
 
