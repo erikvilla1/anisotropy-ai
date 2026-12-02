@@ -139,6 +139,7 @@ def test_the_public_coupon_filled_in_gives_its_spec(blank, tmp_path):
     # our defaults, stated on the form's instructions
     assert ours.units == "mm-MPa" and ours.mesh.element_order == 1 and ours.material.transverse.plane_stress and ours.material.transverse.transverse_isotropy
     assert ours.output.fpf_criteria == ["max_stress", "tsai_hill"] and ours.material.f12_star is None
+    assert ours.output.calculix.normal == "stiff" and "normal = \"stiff\": on a membrane run the twin keeps the normal straight" in twin  # ADR-0030 amendment 11
     # the CalculiX twin differs only in its grips and its title
     other = parse_spec(twin)
     skip = {"title", "grips", "source_sha256", "source_path"}

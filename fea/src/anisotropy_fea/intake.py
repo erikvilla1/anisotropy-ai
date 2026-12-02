@@ -2017,7 +2017,9 @@ def spec_data(values: Values, designation: Designation, grips_kind: str, form_na
         abaqus_output["element"] = "S4"  # full integration, as our kernel's element: the founder's choice of 2026-11-11 (ADR-0089 amendment 2)
     data["output"] = {"fpf_criteria": criteria,
                       "abaqus": abaqus_output,
-                      "calculix": {"node_print": True, "el_print": True, "frd": True, "el_print_global": True}}
+                      "calculix": {"node_print": True, "el_print": True, "frd": True, "el_print_global": True, "normal": "stiff"}}
+    comments["output.calculix"] = ("normal = \"stiff\": on a membrane run the twin keeps the normal straight, as our kernel does, and its out-of-plane "
+                                   "stresses are never compared (ADR-0030 amendment 11)")
     if values.isotropic is None:
         comments["layup.angles"] = "bottom ply first; the lower half when symmetric"
         comments["layup.angles_from"] = "counted from the coupon's length axis, the direction it is pulled: 0 = fibres along the pull (ADR-0065)"
