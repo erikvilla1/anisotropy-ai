@@ -1,95 +1,46 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUp, Box, MessagesSquare } from "lucide-react";
-import { takeHandoff } from "@/lib/handoff";
-import { readIntent, saysMore, type WorkTarget } from "@/lib/work-intent";
+import { useEffect, useState } from "react";
+import { projectTitle } from "@/lib/project-store";
 import { workspace } from "@/lib/workspaces";
-import { tabStorage } from "@/components/studio/project-context";
-import { goTo } from "./go-to";
-import { WorkspaceShell } from "./shell";
+import { ProjectProvider, useProject } from "@/components/studio/project-context";
+import { CanvasShell } from "./canvas-shell";
+import { CadChat } from "./cad-chat";
+import { CadProvider, useCad } from "./cad-context";
+import { CadRail } from "./cad-rail";
+import { CadStage, CadStatus } from "./cad-stage";
 
-/** The parts a CAD model will be built from, in the order a feature tree lists them; none exist yet. */
-const FEATURES = ["Sketch", "Extrude", "Plies and zones", "Named faces", "Export"];
-
-type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode };
-
-/** The CAD section (ADR-0124): the same three columns as FEA and Laminate, an empty feature tree, an empty centre, and an assistant that
- * says CAD is being built and opens FEA or Laminate by the same words as every other chat. Nothing here is work, so a section asked for
- * opens at once with the message. */
-export function CadWorkspace() {
-  const router = useRouter();
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [input, setInput] = useState("");
-  const nextId = useRef(1);
-  const add = (...items: (Entry extends infer E ? E extends { id: number } ? Omit<E, "id"> : never : never)[]) =>
-    setEntries((list) => [...list, ...items.map((item) => ({ ...item, id: nextId.current++ }) as Entry)]);
-
-  const open = (target: WorkTarget, text = "") => goTo(target, target === "coupon" || target === "laminate"
-    ? { setUp: text, prompt: saysMore(text) ? text : "" } : { prompt: text }, router.push);
-  const choices = (
-    <div className="chat-chips">
-      <button type="button" data-testid="cad-open" data-target="fea" onClick={() => open("fea")}>Open FEA <ArrowRight size={14} /></button>
-      <button type="button" data-testid="cad-open" data-target="laminate" onClick={() => open("laminate")}>Open Laminate <ArrowRight size={14} /></button>
-    </div>
-  );
-
-  function send(value = input) {
-    const text = value.trim();
-    if (!text) return;
-    setInput("");
-    add({ role: "user", text });
-    const wanted = readIntent(text);
-    if (wanted?.start && wanted.target !== "cad") { open(wanted.target, text); return; }
-    add({ role: "assistant", title: "CAD is being built", body: <><p data-testid="cad-reply">Shapes and dimensions will be set here. Until then, a model is set up in FEA and a stack in Laminate.</p>{choices}</> });
-  }
-
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    add({ role: "assistant", title: "CAD is being built", body: <><p>Shapes and dimensions for a model will be drawn here. For now, FEA and Laminate are ready.</p>{choices}</> });
-    const carried = takeHandoff(tabStorage());
-    if (carried.prompt) send(carried.prompt);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
+/** The CAD section (ADR-0124, built by ADR-0149) in layout D (ADR-0134): the part's tree on the left (template, sizes, features, the zones
+ * FEA fills, the history), the part in 3D across the window with a change shown over it, the change's card with Apply under it, and the
+ * CAD assistant on the right. It edits the same project FEA opens (one project, the plan's default), so a part made here is analysed
+ * there; every change is a typed shape change the API previews and judges (ADR-0148), kept as a version only on Apply. */
+export function CadWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
-    <WorkspaceShell
-      kind={workspace("cad").title}
-      title={<span className="ws-setup-line" data-testid="project-name">No part yet</span>}
-      rail={(
-        <div className="studio-form ws-rail-panels ws-tree" data-testid="cad-rail">
-          <p className="ws-setup-line" data-state="none">Being built. Nothing can be drawn yet.</p>
-          <p className="ws-tree-caption">Feature tree</p>
-          <ol className="ws-tree-blank" aria-label="Feature tree, empty">
-            {FEATURES.map((f, i) => <li key={f}><span className="ws-panel-step">{i + 1}</span> {f}<span className="ws-panel-note">–</span></li>)}
-          </ol>
-        </div>
-      )}
-      stage={<div className="ws-start-stage" data-testid="cad-stage"><Box size={28} aria-hidden="true" /><p>The part shows here once CAD is built.</p></div>}
-      assistant={(
-        <section className="chat-pane" aria-label="CAD assistant" data-testid="cad-chat">
-          <div className="chat-pane-top"><span><span className="status-dot" /> CAD assistant</span></div>
-          <div className="chat-scroll" aria-live="polite" aria-relevant="additions">
-            {entries.map((e) => e.role === "user" ? <div className="chat-user" key={e.id}>{e.text}</div> : (
-              <div className="chat-assistant" key={e.id}>
-                <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
-                <div>{e.title ? <h4>{e.title}</h4> : null}{e.body}</div>
-              </div>
-            ))}
-          </div>
-          <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-            <textarea aria-label="Message the CAD assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
-              placeholder="Say what to work on, e.g. “I want to test some coupons”"
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
-            <div className="composer-footer">
-              <span className="chat-note">Enter to send</span>
-              <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Send message"><ArrowUp size={18} /></button>
-            </div>
-          </form>
-        </section>
-      )}
+    <ProjectProvider apiBaseUrl={apiBaseUrl} live={false}>
+      <CadProvider>
+        <CadColumns />
+      </CadProvider>
+    </ProjectProvider>
+  );
+}
+
+function CadColumns() {
+  const { project, rename } = useProject();
+  const { shape } = useCad();
+  // drawn once the page runs in the browser: what it shows is this browser's project, which the prerendered page cannot know
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+  const blank = project.analysis === "none";
+  const kind = blank ? workspace("cad").title : `${workspace("cad").title} · ${shape?.template === "plate" ? "Flat plate" : "Coupon"}`;
+  return (
+    <CanvasShell
+      kind={kind}
+      title={<input type="text" aria-label="Project name" value={project.name} placeholder={projectTitle(project)} onChange={(e) => rename(e.target.value)} data-testid="project-name" />}
+      status={<CadStatus />}
+      tree={<CadRail />}
+      stage={<CadStage />}
+      assistant={<CadChat />}
     />
   );
 }

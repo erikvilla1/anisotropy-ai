@@ -74,9 +74,9 @@ const TENSION_BUILT = [
 
 /** The API, played from the public fixtures: the check, the solve, a job that runs then ends, its files, and the coupons. */
 async function mockApi(page: Page, calls: { checks: unknown[]; solves: unknown[]; fieldsReads?: number; tows?: unknown[]; lives?: unknown[]; wakes?: number;
-    reports?: number; reportReads?: string[] },
+    reports?: number; reportReads?: string[]; suggestions?: unknown[] },
   options: { missFirstFieldsRead?: boolean; live?: boolean; allTests?: boolean; plates?: boolean; ansysModel?: boolean; writer?: "template" | "model"; jobs?: (poll: number) => unknown;
-    report?: () => { status: number; body: unknown } } = {}) {
+    report?: () => { status: number; body: unknown }; suggestion?: () => { status: number; body: unknown } } = {}) {
   let polls = 0;
   calls.fieldsReads = 0;
   let dir = "studio"; // the public tension coupon, or the public bending coupon once a check asks for it
@@ -184,6 +184,11 @@ async function mockApi(page: Page, calls: { checks: unknown[]; solves: unknown[]
     }
     if (path.endsWith("/files/explanation")) return json(route, fixture("explanation", dir));
     if (path.endsWith("/files/package")) return route.fulfill({ status: 200, contentType: "application/zip", body: "PK" });
+    if (path === "/v1/workspace/suggestion" && request.method() === "POST" && options.suggestion) { // one change to try after a result (ADR-0152)
+      (calls.suggestions ??= []).push(request.postDataJSON());
+      const answer = options.suggestion();
+      return json(route, answer.body, answer.status);
+    }
     return json(route, { detail: `no stand-in for ${request.method()} ${path}` }, 404);
   });
 }
@@ -3357,4 +3362,54 @@ test("no workspace page names a tool, its machinery or a record, in its head, it
   await expect(page.getByTestId("tension-screen").getByRole("alert")).toHaveText(ANALYSIS_UNAVAILABLE);
   await expect(page.getByText(ANALYSIS_UNAVAILABLE, { exact: true })).toHaveCount(1); // said once, in the rail, not again in the assistant (fea-run-48)
   await expectNoBannedWords(page, "the coupon workspace, the service down");
+});
+
+test("after a result one change to try is offered: R before and after from the previews, applied on Apply, left on Ignore, and asked for in words (ADR-0152)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const calls = { checks: [] as unknown[], solves: [] as unknown[], suggestions: [] as unknown[] };
+  // the API's own answer for the coupon under a 20 kN force (held by api/tests/test_suggestions.py), whatever setup is sent: the page shows
+  // what the API says, and sends the setup it shows
+  const held = fixture("answers", "suggestion").forced.answer;
+  await mockApi(page, calls, { suggestion: () => ({ status: 200, body: held }) });
+  await page.goto("/workspace/fea?for=coupon");
+  const message = page.getByLabel("Message the coupon assistant", { exact: true });
+  const say = async (text: string) => { await message.fill(text); await message.press("Enter"); };
+  await page.getByRole("button", { name: "Start from the IM7/8552 example" }).click();
+  await say("A. Engineer");
+  await expect(page.getByTestId("chat-check").last()).toHaveAttribute("data-state", "ready");
+  await say("what should I change?"); // before a run there is nothing to suggest from, and the API is not asked
+  await expect(page.getByTestId("suggestion-none")).toContainText("run the analysis, then ask again");
+  expect(calls.suggestions).toHaveLength(0);
+
+  await page.getByTestId("chat-run").click();
+  await expect(page.getByTestId("chat-result")).toBeVisible({ timeout: 30_000 });
+  const card = page.getByTestId("suggestion-card").first(); // under the result, unasked
+  await expect(card.getByTestId("suggestion-title")).toHaveText("Add two 0° plies");
+  await expect(card.getByTestId("suggestion-measure")).toHaveText(`R = ${printed(held.lowest.factor)} → ${printed(held.suggestion.after.factor)}`);
+  await expect(card.getByTestId("suggestion-labels")).toHaveText("Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · gauge section");
+  await expect(card.getByTestId("suggestion-details").locator("li").first()).toBeHidden(); // the reason, the rows and what else was tried are folded
+  await card.getByText("Details", { exact: true }).click();
+  await expect(card.getByTestId("suggestion-details")).toContainText("Ply 5: blank → 0 · Layup: [45/0/−45/90]s → [45/0/−45/90/0]s");
+  await expect(card.getByTestId("suggestion-details")).toContainText(`Make it 25 % wider: R = ${printed(held.tried[2].after.factor)}`);
+  const sent = calls.suggestions[0] as { content: { form: Record<string, string>; plate: { supports: unknown[] } } };
+  expect([sent.content.form.ply_4, sent.content.form.ply_5 ?? "", sent.content.form.control]).toEqual(["90", "", "displacement"]); // the setup on the page
+  expect(sent.content.plate.supports).toEqual([]);
+
+  await say("any suggestions?"); // asked in words: the API is asked again and the card said again
+  await expect(page.getByTestId("suggestion-card")).toHaveCount(2);
+  const again = page.getByTestId("suggestion-card").last();
+  await again.getByTestId("suggestion-ignore").click();
+  await expect(again).toHaveAttribute("data-state", "ignored");
+  await expect(again.getByTestId("suggestion-done")).toHaveText("Ignored; nothing changed.");
+  expect(calls.suggestions).toHaveLength(2);
+  const checked = calls.checks.length;
+
+  await card.getByTestId("suggestion-apply").click(); // the rows go in, the setup is checked again, and the result it was of is cleared
+  await expect(card).toHaveAttribute("data-state", "applied");
+  await expect(card.getByTestId("suggestion-done")).toContainText("Run the analysis to confirm the new result.");
+  await expect.poll(() => calls.checks.length).toBe(checked + 1);
+  expect((calls.checks.at(-1) as { values: Record<string, unknown> }).values.ply_5).toBe(0);
+  await expect(page.getByTestId("chat-check").last()).toHaveAttribute("data-state", "ready");
+  expect(browserErrors).toEqual([]);
 });

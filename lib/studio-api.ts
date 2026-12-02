@@ -9,6 +9,7 @@ import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
 import { readQARecord, type QARecord } from "./qa";
 import { readShapeParts, type ModelDownload, type ShapeParts } from "./model-shape";
+import { readSuggestion, type Suggestion } from "./result-suggestion";
 import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS, failedText, FILE_URL_KEY, JOB_GONE, RESULTS_UNREADABLE, sentence } from "./studio-copy";
 
 export const ACTOR = "studio";
@@ -512,6 +513,14 @@ export async function readStepFile(apiBase: string, content: { form: Record<stri
   return readStepRead(await call(`${base(apiBase)}/v1/imported-shapes`, { method: "POST", headers, body, signal }, "reading the file"));
 }
 
+/** One change to try after a result (ADR-0152): the setup as the page holds it is previewed with the changes written rules offer for its
+ * lowest margin, and the one that raises R the most comes back, or none with the reason. Nothing is changed: the page applies it, or not.
+ * A busy or sleeping solver refuses with words the page shows. */
+export async function suggestChange(apiBase: string, content: { form: Record<string, string>; plate: unknown }, signal?: AbortSignal): Promise<Suggestion> {
+  return readSuggestion(await call(`${base(apiBase)}/v1/workspace/suggestion`, { method: "POST", headers, body: JSON.stringify({ content }), signal },
+    "finding a change to try"));
+}
+
 /** A fibre tow record's answer (ADR-0074): the checklist and, when nothing blocks, the result in the standard's report units (N, MPa, GPa, g/m,
  * g/cm³, mm², microstrain). Every number is the engine's; the page shows them as they come. */
 export type TowStats = { n: number; mean: number; sd: number; cv: number };
@@ -665,6 +674,31 @@ export async function applyProjectChanges(apiBase: string, id: string, changes: 
   const payload = await call(changesOf(apiBase, id), { method: "POST", headers, body: JSON.stringify({ changes, apply: true, base: digest, by: "you", why }), signal }, "applying the sizes");
   if (!isObject(payload)) throw unreadable("the change: no project");
   return readProjectRecord(payload.project);
+}
+
+// ------------------------------------------------------------------------------------------- the part's shape (ADR-0148, ADR-0149)
+
+/** A coupon's or a plate's shape as CAD reads it, unchecked: `readShapeMap` in `lib/cad-shape.ts` reads it. */
+export async function readShape(apiBase: string, content: { form: Record<string, string>; plate: unknown }, signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBase)}/v1/workspace/shape`, { method: "POST", headers, body: JSON.stringify({ content }), signal }, "reading the shape");
+}
+
+/** Typed shape changes previewed on the setup the page holds, nothing kept; unchecked: `readShapePreview` reads it. */
+export async function previewShapeChanges(apiBase: string, content: { form: Record<string, string>; plate: unknown }, changes: unknown[],
+  signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBase)}/v1/workspace/shape-changes`, { method: "POST", headers, body: JSON.stringify({ content, changes }), signal }, "previewing the shape");
+}
+
+/** Typed shape changes to a kept project: previewed, or with `apply` (the preview's digest as `base`) made and kept as a version by
+ * `by`, for `why`. A setup changed since the preview is refused with 409, and nothing is applied. */
+export async function projectShapeChanges(apiBase: string, id: string, changes: unknown[], apply?: { base: string; by: "you" | "assistant"; why: string },
+  signal?: AbortSignal): Promise<{ ok: boolean; done: string[]; digest: string; project: ProjectRecord | null }> {
+  const body = apply ? { changes, apply: true, base: apply.base, by: apply.by, why: apply.why } : { changes };
+  const payload = await call(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/shape-changes`, { method: "POST", headers, body: JSON.stringify(body), signal },
+    apply ? "applying the shape" : "previewing the shape");
+  if (!isObject(payload) || typeof payload.ok !== "boolean" || typeof payload.digest !== "string") throw unreadable("the shape change: no digest");
+  return { ok: payload.ok, done: Array.isArray(payload.done) ? payload.done.filter((d): d is string => typeof d === "string") : [], digest: payload.digest,
+    project: isObject(payload.project) ? readProjectRecord(payload.project) : null };
 }
 
 /** True when the API keeps no projects: it said so on its 503 (`RECORDS_HEADER`). An outage, a network error or any other 5xx is not

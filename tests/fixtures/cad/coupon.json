@@ -1,0 +1,601 @@
+{
+ "about": "Answers of the API (ADR-0148) for the CAD page's tests (ADR-0149), every test not offered; written by scripts/make-cad-fixtures.py from a running API; write them again when the API's answers change",
+ "setup": {
+  "form": {
+   "units": "mm-MPa",
+   "length": "",
+   "width": "",
+   "tab_length": "",
+   "library": "im7-8552",
+   "ply_1": "0",
+   "ply_2": "90",
+   "symmetric": "yes"
+  },
+  "plate": {
+   "supports": [],
+   "loads": [],
+   "regions": []
+  }
+ },
+ "read": {
+  "template": "coupon",
+  "test": null,
+  "units": {
+   "system": "mm-MPa",
+   "length": "mm"
+  },
+  "sizes": [
+   {
+    "key": "length",
+    "label": "Length (mm)",
+    "names": [
+     "length",
+     "long",
+     "longer",
+     "shorter",
+     "overall length"
+    ],
+    "value": null,
+    "chosen": {
+     "value": 250.0,
+     "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric"
+    },
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": null
+   },
+   {
+    "key": "width",
+    "label": "Width (mm)",
+    "names": [
+     "width",
+     "wide",
+     "wider",
+     "narrower"
+    ],
+    "value": null,
+    "chosen": {
+     "value": 25.0,
+     "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric"
+    },
+    "unit": "mm",
+    "rule": "above 0",
+    "feature": null
+   },
+   {
+    "key": "tab_length",
+    "label": "Tab length (mm)",
+    "names": [
+     "tab length",
+     "grip length",
+     "gripped length"
+    ],
+    "value": null,
+    "chosen": {
+     "value": 56.0,
+     "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric: gripped through emery cloth, with no tab length given; 56 mm is the software's choice"
+    },
+    "unit": "mm",
+    "rule": "at least 0",
+    "feature": null
+   }
+  ],
+  "features": [],
+  "zones": [
+   "Laminate"
+  ],
+  "standard_sizes": {
+   "standard": "ASTM D3039/D3039M-17",
+   "classes": [
+    {
+     "class": "0° unidirectional",
+     "clause": "Table 2",
+     "note": "bonded tabs with a 7° or a 90° bevel",
+     "sizes": {
+      "width": 15.0,
+      "length": 250.0,
+      "tab_length": 56.0
+     }
+    },
+    {
+     "class": "90° unidirectional",
+     "clause": "Table 2",
+     "note": "bonded tabs with a 90° bevel",
+     "sizes": {
+      "width": 25.0,
+      "length": 175.0,
+      "tab_length": 25.0
+     }
+    },
+    {
+     "class": "balanced and symmetric",
+     "clause": "Table 2",
+     "note": "gripped through emery cloth without bonded tabs; Table 2 gives no grip length, so the tab length stays yours to state",
+     "sizes": {
+      "width": 25.0,
+      "length": 250.0
+     }
+    }
+   ]
+  },
+  "notes": [
+   "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+   "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+  ],
+  "digest": "cb6491146f41da88779635920504da8cbdb4e780ed68657082f3b21a35739d82",
+  "judged": {
+   "state": "pass",
+   "problems": [],
+   "waiting_on": []
+  }
+ },
+ "previews": [
+  {
+   "changes": [
+    {
+     "action": "scale",
+     "size": "length",
+     "factor": "1.2"
+    }
+   ],
+   "preview": {
+    "ok": true,
+    "done": [
+     "Length (mm): blank → 300 (the chosen 250 × 1.2)"
+    ],
+    "refused": [],
+    "rows": [
+     {
+      "action": "row",
+      "key": "length",
+      "value": "300"
+     }
+    ],
+    "digest": "cb6491146f41da88779635920504da8cbdb4e780ed68657082f3b21a35739d82",
+    "shape": {
+     "template": "coupon",
+     "test": null,
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": "300",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 25.0,
+        "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric"
+       },
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 56.0,
+        "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric: gripped through emery cloth, with no tab length given; 56 mm is the software's choice"
+       },
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": null
+      }
+     ],
+     "features": [],
+     "zones": [
+      "Laminate"
+     ],
+     "standard_sizes": {
+      "standard": "ASTM D3039/D3039M-17",
+      "classes": [
+       {
+        "class": "0° unidirectional",
+        "clause": "Table 2",
+        "note": "bonded tabs with a 7° or a 90° bevel",
+        "sizes": {
+         "width": 15.0,
+         "length": 250.0,
+         "tab_length": 56.0
+        }
+       },
+       {
+        "class": "90° unidirectional",
+        "clause": "Table 2",
+        "note": "bonded tabs with a 90° bevel",
+        "sizes": {
+         "width": 25.0,
+         "length": 175.0,
+         "tab_length": 25.0
+        }
+       },
+       {
+        "class": "balanced and symmetric",
+        "clause": "Table 2",
+        "note": "gripped through emery cloth without bonded tabs; Table 2 gives no grip length, so the tab length stays yours to state",
+        "sizes": {
+         "width": 25.0,
+         "length": 250.0
+        }
+       }
+      ]
+     },
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+     ],
+     "digest": "fa5ca82cc0900e07dd7be0ce639f3a47c32ce535cf10819552306ff0a76284fb"
+    },
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "length": "300",
+      "width": "",
+      "tab_length": "",
+      "library": "im7-8552",
+      "ply_1": "0",
+      "ply_2": "90",
+      "symmetric": "yes"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  },
+  {
+   "changes": [
+    {
+     "action": "set",
+     "size": "tab_length",
+     "value": "200"
+    }
+   ],
+   "preview": {
+    "ok": true,
+    "done": [
+     "Tab length (mm): blank → 200"
+    ],
+    "refused": [],
+    "rows": [
+     {
+      "action": "row",
+      "key": "tab_length",
+      "value": "200"
+     }
+    ],
+    "digest": "cb6491146f41da88779635920504da8cbdb4e780ed68657082f3b21a35739d82",
+    "shape": {
+     "template": "coupon",
+     "test": null,
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 250.0,
+        "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric"
+       },
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 25.0,
+        "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric"
+       },
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": "200",
+       "chosen": null,
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": null
+      }
+     ],
+     "features": [],
+     "zones": [
+      "Laminate"
+     ],
+     "standard_sizes": {
+      "standard": "ASTM D3039/D3039M-17",
+      "classes": [
+       {
+        "class": "0° unidirectional",
+        "clause": "Table 2",
+        "note": "bonded tabs with a 7° or a 90° bevel",
+        "sizes": {
+         "width": 15.0,
+         "length": 250.0,
+         "tab_length": 56.0
+        }
+       },
+       {
+        "class": "90° unidirectional",
+        "clause": "Table 2",
+        "note": "bonded tabs with a 90° bevel",
+        "sizes": {
+         "width": 25.0,
+         "length": 175.0,
+         "tab_length": 25.0
+        }
+       },
+       {
+        "class": "balanced and symmetric",
+        "clause": "Table 2",
+        "note": "gripped through emery cloth without bonded tabs; Table 2 gives no grip length, so the tab length stays yours to state",
+        "sizes": {
+         "width": 25.0,
+         "length": 250.0
+        }
+       }
+      ]
+     },
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+     ],
+     "digest": "1e552afaaa1746209ab4c1d2b06b115b8c1bc69c5b93403b576360ac1c7fa356"
+    },
+    "judged": {
+     "state": "fail",
+     "problems": [
+      {
+       "item": "Geometry defined",
+       "state": "fail",
+       "rows": [
+        "Length (mm)",
+        "Tab length (mm)"
+       ],
+       "message": "Length (mm) and Tab length (mm): the two tabs, 400 mm, must be shorter than the length, 250 mm, so that a gauge section is left between them (is the length the long side?)"
+      }
+     ],
+     "waiting_on": []
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "length": "",
+      "width": "",
+      "tab_length": "200",
+      "library": "im7-8552",
+      "ply_1": "0",
+      "ply_2": "90",
+      "symmetric": "yes"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  },
+  {
+   "changes": [
+    {
+     "action": "add",
+     "size": "width",
+     "value": "-30",
+     "unit": "mm"
+    }
+   ],
+   "preview": {
+    "ok": false,
+    "done": [],
+    "refused": [
+     {
+      "change": 1,
+      "reason": "Width (mm) must be above 0; it would be -5"
+     }
+    ],
+    "rows": [],
+    "digest": "cb6491146f41da88779635920504da8cbdb4e780ed68657082f3b21a35739d82",
+    "shape": {
+     "template": "coupon",
+     "test": null,
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "length",
+       "label": "Length (mm)",
+       "names": [
+        "length",
+        "long",
+        "longer",
+        "shorter",
+        "overall length"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 250.0,
+        "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric"
+       },
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "width",
+       "label": "Width (mm)",
+       "names": [
+        "width",
+        "wide",
+        "wider",
+        "narrower"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 25.0,
+        "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric"
+       },
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "tab_length",
+       "label": "Tab length (mm)",
+       "names": [
+        "tab length",
+        "grip length",
+        "gripped length"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 56.0,
+        "reason": "ASTM D3039/D3039M-17, Table 2, balanced and symmetric: gripped through emery cloth, with no tab length given; 56 mm is the software's choice"
+       },
+       "unit": "mm",
+       "rule": "at least 0",
+       "feature": null
+      }
+     ],
+     "features": [],
+     "zones": [
+      "Laminate"
+     ],
+     "standard_sizes": {
+      "standard": "ASTM D3039/D3039M-17",
+      "classes": [
+       {
+        "class": "0° unidirectional",
+        "clause": "Table 2",
+        "note": "bonded tabs with a 7° or a 90° bevel",
+        "sizes": {
+         "width": 15.0,
+         "length": 250.0,
+         "tab_length": 56.0
+        }
+       },
+       {
+        "class": "90° unidirectional",
+        "clause": "Table 2",
+        "note": "bonded tabs with a 90° bevel",
+        "sizes": {
+         "width": 25.0,
+         "length": 175.0,
+         "tab_length": 25.0
+        }
+       },
+       {
+        "class": "balanced and symmetric",
+        "clause": "Table 2",
+        "note": "gripped through emery cloth without bonded tabs; Table 2 gives no grip length, so the tab length stays yours to state",
+        "sizes": {
+         "width": 25.0,
+         "length": 250.0
+        }
+       }
+      ]
+     },
+     "notes": [
+      "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+      "Each tab length is held by a grip at each end; the gauge section is what is left between them."
+     ],
+     "digest": "cb6491146f41da88779635920504da8cbdb4e780ed68657082f3b21a35739d82"
+    },
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    },
+    "content": {
+     "form": {
+      "units": "mm-MPa",
+      "length": "",
+      "width": "",
+      "tab_length": "",
+      "library": "im7-8552",
+      "ply_1": "0",
+      "ply_2": "90",
+      "symmetric": "yes"
+     },
+     "plate": {
+      "supports": [],
+      "loads": [],
+      "regions": []
+     }
+    },
+    "project": null,
+    "version": null
+   }
+  }
+ ]
+}

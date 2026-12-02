@@ -1,0 +1,349 @@
+{
+ "feature": "result-suggestion",
+ "title": "One change to try after a result",
+ "records": [
+  "ADR-0152"
+ ],
+ "watches": [
+  "api/src/anisotropy_api/suggestions.py",
+  "lib/result-suggestion.ts"
+ ],
+ "questions": [
+  {
+   "ask": "what should I change to make it stronger?",
+   "kind": "change",
+   "style": "plain",
+   "page": "plate-results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "Add two 0° plies",
+    "says": [
+     "R = 1.458 → 2.462",
+     "Lowest margin: plies 4 and 5 (90°) · Tsai-Hill · tension across the fibres · whole model",
+     "Ply 5: blank → 0 · Layup: [45/0/−45/90]s → [45/0/−45/90/0]s",
+     "Apply it, then run to confirm"
+    ],
+    "rows": {
+     "ply_5": "0"
+    },
+    "never": [
+     "Got it"
+    ]
+   },
+   "source": "the founder, 2026-12-01 (the flow he said yes to: the lowest margin after a result, then one suggested change)"
+  },
+  {
+   "ask": "any suggestions for the plate held at its bottom edge and pulled at its top?",
+   "kind": "change",
+   "style": "loose",
+   "page": "plate-results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "Add two 0° plies",
+    "says": [
+     "where a held edge meets a free one",
+     "Both values are read at the same mesh"
+    ]
+   },
+   "mcp": {
+    "tool": "suggest_change",
+    "args": {
+     "setup": {
+      "form": {
+       "test": "plate",
+       "units": "mm-MPa",
+       "length": "250",
+       "width": "25",
+       "library": "im7-8552",
+       "ply_1": "45",
+       "ply_2": "0",
+       "ply_3": "-45",
+       "ply_4": "90",
+       "symmetric": "yes",
+       "element_size": "",
+       "date": "2026-12-01"
+      },
+      "plate": {
+       "supports": [
+        {
+         "region": "Edge-Bottom",
+         "dofs": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+         ],
+         "value": ""
+        }
+       ],
+       "loads": [
+        {
+         "region": "Edge-Top",
+         "kind": "force",
+         "dof": 2,
+         "total": "10000"
+        }
+       ],
+       "regions": []
+      }
+     }
+    },
+    "says": [
+     "\"state\":\"suggested\"",
+     "\"title\":\"Add two 0° plies\"",
+     "\"at_held_corner\":true",
+     "\"applied\":false",
+     "\"loading\":\"force\""
+    ]
+   }
+  },
+  {
+   "ask": "sugest a change",
+   "kind": "change",
+   "style": "typo",
+   "page": "plate-results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "Add two 0° plies"
+   }
+  },
+  {
+   "ask": "how do I raise the reserve factor",
+   "kind": "change",
+   "style": "jargon",
+   "page": "plate-results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "Add two 0° plies",
+    "says": [
+     "Also tried:",
+     "Make it 25 % wider: R = 1.821",
+     "not tried, it would leave fewer than 10 % of the plies at 90°"
+    ]
+   }
+  },
+  {
+   "ask": "what design change would you recommend to lift the reserve factor?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "plate-results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "Add two 0° plies",
+    "says": [
+     "R = 1.458 → 2.462"
+    ]
+   }
+  },
+  {
+   "ask": "make it stronger",
+   "kind": "command",
+   "style": "terse",
+   "page": "plate-results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "Add two 0° plies",
+    "never": [
+     "Got it",
+     "Not sure what to change"
+    ]
+   }
+  },
+  {
+   "ask": "what's the next step?",
+   "kind": "change",
+   "style": "loose",
+   "page": "plate-results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "Add two 0° plies"
+   }
+  },
+  {
+   "ask": "what would you change?",
+   "kind": "change",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "No change to suggest",
+    "says": [
+     "R = 1.033",
+     "Under a set travel the strain is set",
+     "Load it by a force to compare designs"
+    ],
+    "never": [
+     "Apply it"
+    ]
+   },
+   "mcp": {
+    "tool": "suggest_change",
+    "args": {
+     "setup": {
+      "form": {
+       "date": "2026-11-19",
+       "units": "mm-MPa",
+       "test": "unnotched tension",
+       "standard": "none",
+       "size_from": "the public IM7/8552 check fea/checks/unnotched-im7-8552/",
+       "team_model": "not built yet",
+       "test_data": "none",
+       "length": "250",
+       "width": "25",
+       "tab_length": "56",
+       "overhang": "0",
+       "hole_circumferential": "32",
+       "hole_radial": "6",
+       "hole_ring": "2",
+       "hole_growth": "1.2",
+       "material_kind": "plies",
+       "ply_1": "45",
+       "ply_2": "0",
+       "ply_3": "-45",
+       "ply_4": "90",
+       "symmetric": "yes",
+       "library": "im7-8552",
+       "G13": "4688.43",
+       "G23": "3000",
+       "criteria": "all",
+       "control": "displacement",
+       "value": "1",
+       "element_size": "2",
+       "grips": "coupling",
+       "region": "tabs"
+      },
+      "plate": {
+       "supports": [],
+       "loads": [],
+       "regions": []
+      }
+     }
+    },
+    "says": [
+     "\"state\":\"none\"",
+     "\"loading\":\"travel\"",
+     "under a set travel the strain is set",
+     "\"suggestion\":null"
+    ],
+    "context": "solved"
+   }
+  },
+  {
+   "ask": "how can I raise the margin?",
+   "kind": "change",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "No change to suggest",
+    "says": [
+     "Lowest margin: plies 4 and 5 (90°)"
+    ]
+   }
+  },
+  {
+   "ask": "any ideas to improve it",
+   "kind": "change",
+   "style": "loose",
+   "page": "results",
+   "route": "suggest",
+   "answer": {
+    "kind": "suggestion",
+    "heading": "No change to suggest"
+   }
+  },
+  {
+   "ask": "what should i change",
+   "kind": "change",
+   "style": "terse",
+   "page": "setup",
+   "route": "suggest",
+   "answer": {
+    "kind": "none",
+    "heading": "No result to suggest from yet",
+    "says": [
+     "run the analysis, then ask again"
+    ]
+   }
+  },
+  {
+   "ask": "any suggestions?",
+   "kind": "change",
+   "style": "terse",
+   "page": "past",
+   "route": "read-only",
+   "answer": {
+    "heading": "A past run is shown as it was solved"
+   }
+  },
+  {
+   "ask": "suggest one change for my [45/0/-45/90]s IM7/8552 coupon pulled with 20 kN",
+   "kind": "change",
+   "style": "units",
+   "page": "blank",
+   "route": "model",
+   "mcp": {
+    "tool": "suggest_change",
+    "args": {
+     "setup": {
+      "form": {
+       "length": "",
+       "width": "",
+       "tab_length": "",
+       "library": "im7-8552",
+       "ply_1": "45",
+       "ply_2": "0",
+       "symmetric": "yes",
+       "ply_3": "-45",
+       "ply_4": "90",
+       "control": "force",
+       "value": "20000"
+      },
+      "plate": {
+       "supports": [],
+       "loads": [],
+       "regions": []
+      }
+     }
+    },
+    "says": [
+     "\"state\":\"suggested\"",
+     "\"title\":\"Add two 0° plies\"",
+     "\"title\":\"Make it 25 % wider\"",
+     "fewer than 10 % of the plies at 90°",
+     "\"applied\":false"
+    ]
+   },
+   "live": {
+    "judge": "Leads with Add two 0° plies and R before and after as the tool gives them (0.8377 to 1.405), names ply 4 (90°), Tsai-Hill and tension across the fibres, and types no number of its own."
+   }
+  },
+  {
+   "ask": "why that change and not a wider coupon?",
+   "kind": "why",
+   "style": "fragment",
+   "page": "plate-results",
+   "route": "why",
+   "after": [
+    "what should I change?"
+   ],
+   "answer": {
+    "says": [
+     "Make it 25 % wider: R = 1.821"
+    ]
+   },
+   "gap": "1: a question of why about the suggested change is answered from the result's facts, not from the previews of the changes tried (the card's Details hold them)"
+  }
+ ]
+}

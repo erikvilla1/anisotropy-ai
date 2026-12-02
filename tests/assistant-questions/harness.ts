@@ -29,8 +29,11 @@ import { ASKED_KINDS } from "../../lib/workspaces";
 import { hasWork, newProject } from "../../lib/project-store";
 import { routeWingAsk, wingAnswer, WING_ROUTES, type WingAsk } from "../../lib/wing-chat";
 import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type RepairHeld } from "../../lib/repair-chat";
+import { CAD_ROUTES, cadAnswer, routeCadAsk, type CadAsk } from "../../lib/cad-chat";
+import { readShapeMap, type ShapeMap } from "../../lib/cad-shape";
 import type { WingDescription, WingReport } from "../../lib/wing";
 import { planFaults, planHeading, planSeen, type PlanSeen, type PlanWant } from "./plan-faults";
+import { NO_RESULT_YET, readSuggestion, suggestionLines, type Suggestion } from "../../lib/result-suggestion";
 
 export const FOLDER = "tests/assistant-questions";
 
@@ -41,13 +44,15 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies"] as const;
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
  * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its
- * bond cannot hold the load, on two meshes, ADR-0141; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136). */
-export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES] as const;
+ * bond cannot hold the load, on two meshes, ADR-0141; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
+ * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
+ * "cad-plate" a flat plate and "cad-tabs" a coupon with bonded tabs; `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149). */
+export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
@@ -117,7 +122,8 @@ export type Question = {
   after?: string[];
   /** The element clicked on the model, by its number. */
   picked?: number;
-  /** The step the chat's open question asks ("name" for "Who is running it?", "plan" for a plan's question back, ADR-0144). */
+  /** The step the chat's open question asks ("name" for "Who is running it?", "plan" for a plan's question back, ADR-0144), or on the
+   * CAD page "change" for a change shown over the part, waiting for Apply (ADR-0149). */
   asking?: string;
   /** The Ansys file is offered to whoever asks, as to a founder's sign-in (ADR-0129); a customer's view without it. */
   ansys?: boolean;
@@ -187,6 +193,12 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
   "repair-bond": repairHeld("example-answer", "example-solve", "example-bond"),
   "repair-plies": repairHeld("example-answer", "example-solve", "example-bond", "example-plies"),
 };
+/** The CAD page (ADR-0149): the part's shape as the API read it for each setup (tests/fixtures/cad), and whether plates are offered. */
+const cadShape = (name: string): ShapeMap => readShapeMap(JSON.parse(readFileSync(`tests/fixtures/cad/${name}.json`, "utf8")).read);
+const CAD_HELD: Record<string, { shape: ShapeMap | null; plates: boolean }> = {
+  "cad-new": { shape: null, plates: false }, cad: { shape: cadShape("coupon-blank"), plates: false }, "cad-sized": { shape: cadShape("coupon"), plates: false },
+  "cad-plate": { shape: cadShape("plate"), plates: true }, "cad-tabs": { shape: cadShape("coupon-tabs"), plates: false },
+};
 const RESULTS = { fields: studio("fields.json") as Fields, facts: !!studio("explanation.json").facts, explanation: studio("explanation.json") };
 const IMPORTED = { fields: imported("fields.json") as Fields, facts: !!imported("explanation.json").facts, explanation: imported("explanation.json") };
 /** A plate's results (page "plate-results"): a strip clamped at its bottom end and pulled along its top, answered over its whole model, its first
@@ -199,9 +211,15 @@ const followed = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studi
 const PLATE_LINEAR = { fields: followed("linear-fields.json") as Fields, facts: !!followed("linear-explanation.json").facts, explanation: followed("linear-explanation.json") };
 const PLATE_FOLLOWED = { fields: followed("fields.json") as Fields, facts: !!followed("explanation.json").facts, explanation: followed("explanation.json") };
 
+/** The API's answer for one change to try after a result (ADR-0152), for the setups of the pages that show one: the example coupon under
+ * its set travel ("results") and the plate held at one end and pulled at the other ("plate-results"). `api/tests/test_suggestions.py`
+ * holds them to the API's own answers. */
+const SUGGESTIONS = JSON.parse(readFileSync("tests/fixtures/suggestion/answers.json", "utf8"));
+const SUGGESTED: Partial<Record<Page, Suggestion>> = { results: readSuggestion(SUGGESTIONS.example.answer), "plate-results": readSuggestion(SUGGESTIONS.plate.answer) };
+
 /** The page a question is asked on: the setup, the results shown and the chat's state, with or without a model reading. */
 export type Scene = { form: StudioForm; fields: Fields | null; facts: Record<string, unknown> | null; state: ChatState; past: boolean; imported: boolean;
-  picked: number | null; ansys: boolean };
+  picked: number | null; ansys: boolean; suggestion: Suggestion | null };
 
 export function scene(question: Question, modelReads: boolean): Scene {
   const example = exampleForm("2026-11-19");
@@ -215,7 +233,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
   const picked = question.picked !== undefined && fields ? fields.mesh.element_labels.findIndex((l) => l.split(".").pop() === String(question.picked)) : -1;
   return {
     form, fields, facts: factsOf(results?.explanation) ?? null, past: question.page === "past", imported: question.page === "imported", picked: picked >= 0 ? picked : null,
-    ansys: question.ansys === true,
+    ansys: question.ansys === true, suggestion: fields ? SUGGESTED[question.page] ?? null : null,
     state: {
       form, readOnly: question.page === "imported" || question.page === "past", results: !!fields, facts: !!results?.facts, api: true, modelReads,
       onPlate: (question.page === "plate" || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
@@ -294,6 +312,13 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       if (found.kind === "not-worked") return said("refused", "No working for that criterion yet", [`The working of ${found.name} is not written yet. Ask for ${found.others.join(" or ")}.`]);
       // as workingMessage in coupon-chat.tsx: one step asked by its quantity is headed by its title (ADR-0103 amendment 1)
       return said("working", found.step ? found.step.title : `Working: ${found.name}`, [`on ${found.basis}`], { criterion: found.criterion, step: found.step?.id ?? "all" });
+    }
+    case "suggest": { // as suggestFor in coupon-chat.tsx: the card of the API's answer for the setup on the page (ADR-0152)
+      if (!s.fields) return said("none", NO_RESULT_YET.heading, [NO_RESULT_YET.line]);
+      if (!s.suggestion) return said("none", "No suggestion stored for this page");
+      const card = suggestionLines(s.suggestion, printed);
+      return said("suggestion", card.heading, [card.measure, card.labels, ...card.lines, ...card.details].filter((l): l is string => !!l),
+        { state: s.suggestion.state, rows: Object.fromEntries((s.suggestion.suggestion?.rows ?? []).map((r) => [r.key, r.value])), applies: card.applies });
     }
     case "why": return said("why", "Answered in words from the results", [], {});
     case "why-none": return said("none", "No results to answer from yet");
@@ -385,9 +410,10 @@ export function startAnswer(routed: StartRoute): Said {
 
 /** A talk: the earlier messages, then the question, each routed and answered on the same scene; the chat's own memory of the last
  * question and the element last spoken of is kept as the component keeps it (`thread` and `about` in coupon-chat.tsx). */
-export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk } {
+export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk } {
   const s = scene(question, modelReads);
-  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk } | null = null;
+  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk } | null = null;
+  let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
   for (const text of [...(question.after ?? []), question.ask]) {
     if (question.page in REPAIR_HELD) { // the repair's chat reads by its own patterns (ADR-0136); with a model, a planned request is the API's (ADR-0144, step 5)
@@ -395,6 +421,14 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       const routed: RepairAsk = routeRepairAsk(text, held.report?.kind ?? "flush", asked, modelReads);
       asked = routed.route === "repair-plan" ? undefined : routed; // a plan's sentence is no reading a fragment leans on (repair-chat.tsx)
       last = { route: routed.route, said: repairAnswer(routed, held), routed };
+      continue;
+    }
+    if (question.page in CAD_HELD) { // the CAD assistant reads by its own patterns, with no model yet (ADR-0149)
+      const held = CAD_HELD[question.page];
+      const routed = routeCadAsk(text, held.shape, { blank: !held.shape, pending: shown, plates: held.plates });
+      if (routed.route === "cad-change") shown = true; // the page shows it over the part and waits for Apply
+      if (routed.route === "cad-apply" || routed.route === "cad-ignore") shown = false;
+      last = { route: routed.route, said: cadAnswer(routed, held.shape), routed };
       continue;
     }
     if (question.page === "wing" || question.page === "wing-caps") { // the wing's chat reads by its own patterns (ADR-0128); with a model, and the wing kept as on the hosted site, a planned request is the API's (ADR-0144, step 5)

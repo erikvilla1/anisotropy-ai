@@ -17,7 +17,8 @@ little later (`STEP_OWN_LIMIT_OVER_S`) if nothing here is left to stop it. Each 
 share them.
 
 A model asked for as a file for Abaqus or Ansys (ADR-0129) is written by the same workers from the rows (`model_file`): the setup check
-and the program's writer, no solve. Its shape as a STEP file for a CAD program (ADR-0146) is asked for and answered the same way.
+and the program's writer, no solve. A shape changed in CAD is judged by the setup check alone (`check`, ADR-0148). Its shape as a STEP file for a CAD program (ADR-0146) is asked for and answered the same way.
+A wing's shape changed in CAD is built by the same workers from its description, with no mesh and no file (`wing_shape`, ADR-0150).
 
 The API reads the files the tool wrote and passes them on as written (`raw`): the fields of a fine mesh run to megabytes, and parsing and
 writing them again would cost more than the solve. The API depends on the engine alone; the fea package runs in its own processes (ADR-0051).
@@ -44,6 +45,7 @@ from .processes import OWN_GROUP, run_tool, stop_tool
 
 LIVE_TIMEOUT_S = 30.0  # a live solve answers in about a second; a fine Gmsh mesh in a few
 LIVE_WAIT_S = 20.0  # how long a request waits for a free worker, which covers a worker's own start
+WING_SHAPE = "wing-shape.json"  # what studio_tool.py's `wing_shape` writes (ADR-0150)
 STEP_AT_ONCE = 2  # the STEP files read at one time, each by a process of its own (ADR-0147)
 STEP_WAIT_S = 5.0  # how long a STEP file waits for one of them: a read takes about a second, and a waiting request holds a thread of the server
 STEP_OF_YOURS = "A file of yours is being read already. Wait for its answer, then read the next file."
@@ -256,6 +258,52 @@ class LiveSolver:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
+    def check(self, values: bytes, every: bool = False, root: Path | None = None) -> LiveAnswer:
+        """The setup check alone, nothing solved (ADR-0148): how a shape changed in CAD is judged by the fea package's own rules. `every`
+        and `root` as for `solve`. The answer carries the checklist and the preview the tool wrote; no summary."""
+        if self.command is None:
+            raise LiveRefused("uv is not on PATH; the setup check runs fea/tools/studio_tool.py through `uv run --project fea`")
+        started = time.perf_counter()
+        self.folder.mkdir(parents=True, exist_ok=True)
+        folder = Path(tempfile.mkdtemp(prefix="check-", dir=self.folder))
+        try:
+            source, out = folder / "values.json", folder / "out"
+            source.write_bytes(values)
+            warm = self.workers > 0
+            if warm:
+                self._ask_a_worker({"values": str(source), "out": str(out), "check": True, "every": every,
+                                    **({} if root is None else {"root": str(root.resolve())})})
+            else:
+                self._run_once([*([] if root is None else ["--root", str(root.resolve())]), *(["--every-test"] if every else []), "check", str(source),
+                                "--out", str(out)])
+            return self._read(out, time.perf_counter() - started, warm)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def wing_shape(self, wing: dict) -> dict:
+        """A wing's shape built from its description by the fea package (ADR-0150), nothing meshed or written: what `studio_tool.wing_shape`
+        wrote, {"state": built | refused | unavailable, ...}, with `seconds` (the whole request) and `warm`."""
+        if self.command is None:
+            raise LiveRefused("uv is not on PATH; a wing's shape is built by fea/tools/studio_tool.py through `uv run --project fea`")
+        started = time.perf_counter()
+        self.folder.mkdir(parents=True, exist_ok=True)
+        folder = Path(tempfile.mkdtemp(prefix="wing-", dir=self.folder))
+        try:
+            source, out = folder / "wing.json", folder / "out"
+            source.write_text(json.dumps(wing), encoding="utf-8")
+            warm = self.workers > 0
+            if warm:
+                self._ask_a_worker({"wing": str(source), "out": str(out)})
+            else:
+                self._run_once(["wing-shape", str(source), "--out", str(out)])
+            path = out / WING_SHAPE
+            if not path.is_file():
+                raise LiveRefused("the tool wrote no answer for the wing's shape")
+            answer = json.loads(path.read_bytes())
+            return {**answer, "seconds": time.perf_counter() - started, "built_in": answer.get("seconds"), "warm": warm}
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
     def read_model(self, content: bytes, name: str, units: str) -> ModelAnswer:
         """A model brought in as an Abaqus deck (ADR-0105): written to a folder of its own, read and solved by the tool, and the folder
         removed, so the deck is on this machine only while it is answered."""
@@ -439,7 +487,9 @@ class LiveSolver:
                 worker.stop()
                 self._start_one()
         if "error" in answer:
-            doing = "solve this model" if "deck" in request else "write a model of these rows" if "model" in request else "solve these rows"
+            doing = ("solve this model" if "deck" in request else "write a model of these rows" if "model" in request
+                     else "check these rows" if request.get("check") is True else "build this wing's shape" if "wing" in request
+                     else "solve these rows")
             raise LiveRefused(f"the live solver could not {doing}: {answer['error']}")
 
     def _run_once(self, arguments: list[str]) -> None:

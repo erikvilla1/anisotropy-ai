@@ -94,15 +94,15 @@ def long_plate_buckling_load(D: np.ndarray, width_m: float) -> float:
     return float(2 * math.pi**2 * (math.sqrt(D[0, 0] * D[1, 1]) + D[0, 1] + 2 * D[2, 2]) / width_m**2)
 
 
-def skin_buckling_load(wing: Wing, D: np.ndarray, width_m: float) -> float:
-    """Compression per unit width at which a skin panel `width_m` wide buckles: a long plate without ribs, the closed form of
-    buckling.navier_buckling with the rib spacing as the panel's length with them. D16 and D26 are dropped (theory.md)."""
-    spacing = wing.geometry.rib_spacing_m
-    if spacing is None:
+def skin_buckling_load(D: np.ndarray, width_m: float, length_m: float | None) -> float:
+    """Compression per unit width at which a skin panel `width_m` wide buckles: a long plate without ribs (`length_m` None), the closed
+    form of buckling.navier_buckling with its rib bay's length as the panel's length with them (ADR-0150). D16 and D26 are dropped
+    (theory.md)."""
+    if length_m is None:
         return long_plate_buckling_load(D, width_m)
     orthotropic = D * np.array([[1, 1, 0], [1, 1, 0], [0, 0, 1]])
-    half_waves = max(10, math.ceil(2 * spacing / width_m * (D[1, 1] / D[0, 0]) ** 0.25) + 2)
-    return float(navier_buckling(orthotropic, spacing, width_m, [-1.0, 0.0, 0.0], max_half_waves=(half_waves, 1)).load_factor)
+    half_waves = max(10, math.ceil(2 * length_m / width_m * (D[1, 1] / D[0, 0]) ** 0.25) + 2)
+    return float(navier_buckling(orthotropic, length_m, width_m, [-1.0, 0.0, 0.0], max_half_waves=(half_waves, 1)).load_factor)
 
 
 def mid_surface_heights(wing: Wing, x_m: np.ndarray, thickness_m: float | None = None) -> tuple[np.ndarray, np.ndarray]:
@@ -191,6 +191,7 @@ class BoxSection:
     mass_spars_kg_m: float
     mass_core_kg_m: float
     first_bending_frequency_Hz: float  # of a uniform cantilever of this section from root to tip
+    buckling_bay_m: float | None = None  # the rib bay the two buckling loads above are worked for; None without ribs
 
     @property
     def mass_per_length_kg_m(self) -> float:
@@ -200,6 +201,15 @@ class BoxSection:
     def skin_buckling_load(self) -> float:
         """The lower of the two skins' buckling loads."""
         return min(self.skin_buckling_loads)
+
+    def bay_buckling_loads(self, bay_m: float | None, half_span_m: float) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Each skin panel's buckling load and each web's buckling shear flow, N/m, in a rib bay `bay_m` long (ADR-0150): without ribs
+        (None) a long skin panel and a web bay as long as the half span."""
+        if bay_m is not None and bay_m == self.buckling_bay_m:  # the section's own bay: worked already
+            return self.skin_buckling_loads, self.web_buckling_loads
+        skins = tuple(skin_buckling_load(self.skin.D, width, bay_m) for width in self.skin_panel_widths_m)
+        webs = tuple(web_shear_buckling_load(self.spar.D, half_span_m if bay_m is None else bay_m, h) for h in self.spar_heights_m)
+        return skins, webs
 
 
 @dataclass(frozen=True)
@@ -381,8 +391,10 @@ def box_section(wing: Wing, segment: SpanSegment | None = None) -> BoxSection:
 
     widths = tuple(float(v) for v in skins.lengths_m)
     panel_widths = tuple(float(length[rows_of(w, plain_skin=True)].sum()) for w in (0, 1))
-    skin_buckling = tuple(skin_buckling_load(wing, skin.D, width) for width in panel_widths)
-    bay = g.rib_spacing_m if g.rib_spacing_m is not None else g.half_span_m
+    # the bay the stretch starts in: the root's for the root's section, whose loads the design summary states (ADR-0150)
+    bays = g.rib_bays_at(segment.start_m)
+    bay = g.half_span_m if bays is None else float(bays)
+    skin_buckling = tuple(skin_buckling_load(skin.D, width, None if bays is None else bay) for width in panel_widths)
     web_buckling = tuple(web_shear_buckling_load(spar.D, bay, h) for h in heights)
 
     mass_skins = sum(panel_widths) * skin.thickness_m * segment.skin.material.density_kg_m3
@@ -402,4 +414,4 @@ def box_section(wing: Wing, segment: SpanSegment | None = None) -> BoxSection:
         EI_product=EI_xz, GJ=GJ, shear_shares=shares, shear_center_m=shear_center, flow_per_torque=-1 / (2 * enclosed), skins=skins,
         webs=webs, point_sets=tuple(sets), skin_buckling_loads=skin_buckling, web_buckling_loads=web_buckling,
         mass_skins_kg_m=mass_skins, mass_caps_kg_m=mass_caps, mass_spars_kg_m=mass_spars, mass_core_kg_m=mass_core,
-        first_bending_frequency_Hz=frequency)
+        first_bending_frequency_Hz=frequency, buckling_bay_m=None if bays is None else bay)

@@ -419,7 +419,7 @@ def check_describable(wing: Wing) -> None:
         if layup is not None and layup.core_thickness_m > 0 and layup.core is None:
             raise WingModelError(f"The finite element model needs the {name} core's stiffness: name a library core in [{name}] "
                                  "(core = \"divinycell-h45\") or give core_modulus and core_shear_modulus")
-    if wing.geometry.rib_spacing_m is not None and wing.rib is None:
+    if wing.geometry.rib_stations_m and wing.rib is None:
         raise WingModelError("The wing has ribs but no rib layup: add a [rib] table with its half_stack")
     caps = None if wing.spar_caps is None else wing.spar_caps.layup
     for name, layup in (("skin", wing.skin), ("spar", wing.spar), ("spar caps'", caps), ("rib", wing.rib)):

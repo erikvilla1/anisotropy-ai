@@ -547,3 +547,98 @@ def test_serve_writes_a_model_for_a_request_that_names_a_program(tmp_path):
         assert worker.wait(timeout=60) == 0
     finally:
         worker.kill()
+
+
+def test_serve_checks_without_solving_for_a_request_that_asks_for_the_check_alone(tmp_path):
+    """A shape changed in CAD is judged by the setup check alone (ADR-0148): the checklist and the preview are written, nothing is solved,
+    and the answer is the checklist's state."""
+    worker = subprocess.Popen([sys.executable, str(STUDIO), "--root", str(tmp_path / "root"), "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+    try:
+        assert json.loads(worker.stdout.readline())["ready"] is True
+        answers = []
+        for name, values in (("whole", values_file(tmp_path / "whole")), ("short", values_file(tmp_path / "short", length=100, tab_length=60))):
+            worker.stdin.write(json.dumps({"values": str(values), "out": str(tmp_path / name), "check": True}) + "\n")
+            worker.stdin.flush()
+            answers.append(json.loads(worker.stdout.readline()))
+        whole = json.loads((tmp_path / "whole" / "checklist.json").read_text(encoding="utf-8"))
+        short = json.loads((tmp_path / "short" / "checklist.json").read_text(encoding="utf-8"))
+        assert answers == [{"state": whole["state"]}, {"state": short["state"]}]
+        assert (tmp_path / "whole" / "preview.json").is_file() and not (tmp_path / "whole" / "fields.json").exists()
+        geometry = next(item for item in short["items"] if item["id"] == "geometry")
+        assert geometry["state"] == "fail" and "must be shorter than the length" in geometry["message"]
+        worker.stdin.close()
+        assert worker.wait(timeout=60) == 0
+    finally:
+        worker.kill()
+
+
+def wing_file(folder: Path, **geometry) -> Path:
+    """The example wing file as JSON, as the API sends it (ADR-0150), with `geometry` changed; a value of None removes the key."""
+    import tomllib
+
+    data = tomllib.loads((Path(__file__).parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8"))
+    for key, value in geometry.items():
+        if value is None:
+            data["geometry"].pop(key, None)
+        else:
+            data["geometry"][key] = value
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "wing.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_wing_shape_builds_the_parts_and_says_what_the_finite_element_check_waits_on(tmp_path):
+    """A wing's shape changed in CAD (ADR-0150): built with no mesh and no file, its parts in the file's units, or refused in the engine's
+    words; without Gmsh, unavailable."""
+    from anisotropy_fea.mesher import gmsh_available
+
+    done = run_tool("wing-shape", str(wing_file(tmp_path / "example")), "--out", str(tmp_path / "example"))
+    assert done.returncode == 0, done.stderr
+    answer = json.loads((tmp_path / "example" / "wing-shape.json").read_text(encoding="utf-8"))
+    if gmsh_available() is None:
+        assert answer["state"] == "unavailable" and "Gmsh" in answer["reason"]
+        return
+    assert answer["state"] == "built" and answer["waiting_on"] == [] and answer["units"]["mass"] == "kg"
+    assert [p["name"] for p in answer["parts"]] == ["Upper skin", "Lower skin", "Front spar", "Rear spar"] + [f"Rib {n}" for n in range(1, 6)]
+    assert not list((tmp_path / "example").glob("*.step")), "nothing but the answer is written"
+    listed = tmp_path / "listed"
+    run_tool("wing-shape", str(wing_file(listed, rib_spacing=None, ribs=[0, 0.4, 1])), "--out", str(listed))
+    assert [p["name"] for p in json.loads((listed / "wing-shape.json").read_text(encoding="utf-8"))["parts"]][-3:] == ["Rib 1", "Rib 2", "Rib 3"]
+
+
+def test_wing_shape_refuses_a_wing_the_engine_refuses_and_names_what_the_check_waits_on(tmp_path):
+    crossed = tmp_path / "crossed"
+    run_tool("wing-shape", str(wing_file(crossed, front_spar=0.8)), "--out", str(crossed))
+    answer = json.loads((crossed / "wing-shape.json").read_text(encoding="utf-8"))
+    assert answer["state"] == "refused" and "front < rear" in answer["reason"]
+    from anisotropy_fea.mesher import gmsh_available
+
+    if gmsh_available() is None:
+        return
+    bare = tmp_path / "bare"  # ribs with no rib layup: the shape is built, and the finite element check waits for the layup
+    path = wing_file(bare)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["rib"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    run_tool("wing-shape", str(path), "--out", str(bare))
+    answer = json.loads((bare / "wing-shape.json").read_text(encoding="utf-8"))
+    assert answer["state"] == "built" and answer["waiting_on"] == ["The wing has ribs but no rib layup: add a [rib] table with its half_stack"]
+
+
+def test_serve_builds_a_wing_shape_for_a_request_that_names_a_wing(tmp_path):
+    worker = subprocess.Popen([sys.executable, str(STUDIO), "--root", str(tmp_path / "root"), "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+    try:
+        assert json.loads(worker.stdout.readline())["ready"] is True
+        worker.stdin.write(json.dumps({"wing": str(wing_file(tmp_path / "wing")), "out": str(tmp_path / "wing")}) + "\n")
+        worker.stdin.flush()
+        answer = json.loads(worker.stdout.readline())
+        written = json.loads((tmp_path / "wing" / "wing-shape.json").read_text(encoding="utf-8"))
+        assert answer == {"state": written["state"]} and written["state"] in ("built", "unavailable")
+        assert not (tmp_path / "root").exists(), "a wing's shape keeps nothing in the coupons' folder"
+        worker.stdin.close()
+        assert worker.wait(timeout=60) == 0
+    finally:
+        worker.kill()

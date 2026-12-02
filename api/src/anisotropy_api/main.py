@@ -6,6 +6,7 @@ import json
 import math
 import subprocess
 import tempfile
+import time
 import tomllib
 import uuid
 from collections.abc import Callable
@@ -33,6 +34,7 @@ from anisotropy_engine.response import midplane_response, prescribed_curvature_r
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
 from anisotropy_engine.wing.changes import preview_change
+from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
 
 from .abaqus_coupon import NotABuildScript, coupon_data
@@ -66,7 +68,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingCheckOutput, WingCheckRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -74,11 +76,14 @@ from .schemas import (
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
     QACheckOutput, QARecordOutput,
     GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
-    VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, VersionRun,
+    VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, ProjectShapeChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, ShapeChange,
+    ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
 )
-from . import planner, planner_kinds, setup_tools
+from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
+from . import repair_shape_tools
+from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
 # What a request's calls to the model cost, on the answer to a request with no signed-in email only: the site check's service token (ADR-0138)
@@ -1117,6 +1122,178 @@ def change_project_setup(project_id: uuid.UUID, problem: ProjectChangesRequest, 
         raise HTTPException(status_code=409, detail="The model changed since this change was worked out. Look at it again and redo the change.")
     project, version = kept
     return out.model_copy(update={"project": ProjectOutput.of(project), "version": ModelVersionOutput.of(version)})
+
+
+# ----------------------------------------------------------------------------- a model's shape, as CAD makes and changes it (ADR-0148)
+
+SHAPE = "/v1/workspace/shape"
+SHAPE_CHANGES = "/v1/workspace/shape-changes"
+SHAPE_UNCHECKED = "The shape could not be checked here, so it was not changed. Try again in a minute."
+
+
+def _shape_checklist(request: Request, content: dict[str, Any], *, needed: bool) -> dict[str, Any] | None:
+    """The fea package's setup check of a setup, nothing solved (ADR-0148): what it says of the shape, and the sizes it chose for rows
+    left blank. The values are the page's for the setup as it stands (`planner.run_values`). None when the check cannot run and is not
+    `needed`: a preview then says the shape is unchecked. 429 and 504 as the live solve; 503 when it cannot run and is needed, for a
+    shape is never kept unjudged. The cause stays in the log, for it may name a folder of this machine."""
+    try:
+        asked = CouponCheckRequest(values=planner.run_values(content, _every_test(request)))
+        values = asked.values_bytes()
+    except (ValidationError, ValueError) as exc:
+        print(f"the shape's values were not checked: {str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__}", flush=True)
+        if needed:
+            raise HTTPException(status_code=503, detail=SHAPE_UNCHECKED) from exc
+        return None
+    live: LiveSolver = request.app.state.live
+    try:
+        email = _email(request)
+        found = live.check(values, every=_every_for(request, values), root=None if email is None else _coupon_jobs(request).root_of(email))
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except LiveTimedOut as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except LiveRefused as exc:
+        print(f"the shape was not checked: {exc}", flush=True)
+        if needed:
+            raise HTTPException(status_code=503, detail=SHAPE_UNCHECKED) from exc
+        return None
+    return found.checklist
+
+
+def _from_a_chosen_size(content: dict[str, Any], changes: list[ShapeChange]) -> bool:
+    """Whether a relative change starts from a row left blank, whose size only the setup check of the setup as given can say."""
+    form = setup_tools.form_of(content)
+    return any(c.action in ("scale", "add") and c.size and not (form.get(c.size) or "").strip() for c in changes)
+
+
+def _shape_output(request: Request, content: dict[str, Any], changes: list[ShapeChange], *, needed: bool) -> ShapeChangesOutput:
+    """Shape changes worked out on a setup (`shape_tools.change_shape`) and the shape they leave judged by the setup check: every change
+    or none. A relative change of a row left blank starts from the size the package chose, read from a check of the setup as given."""
+    every = _every_test(request)
+    before = _shape_checklist(request, content, needed=needed) if _from_a_chosen_size(content, changes) else None
+    changed = shape_tools.change_shape(content, [c.as_dict() for c in changes], every=every, checklist=before)
+    after = _shape_checklist(request, changed.content, needed=needed) if changed.ok else before
+    return ShapeChangesOutput(ok=changed.ok, done=changed.done, refused=changed.refused, rows=changed.rows,
+                              digest=setup_tools.content_digest(content), shape=shape_tools.shape_map(changed.content, every, after),
+                              judged=shape_tools.judged(after, changed.content, every), content=changed.content)
+
+
+def _shape_record(request: Request, actor: str, content: dict[str, Any], changes: list[ShapeChange] | None, response: Response,
+                  answer: dict[str, Any]) -> None:
+    """The run record of a shape read or change (ADR-0026): the setup's digest and the typed changes, and what the check said."""
+    receipt = ShapeReceipt(setup_sha256=setup_tools.content_digest(content), **({"changes": changes} if changes else {}))
+    run_id = _record(request, actor, receipt, response=answer)
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+
+
+@app.post(SHAPE)
+def read_shape(problem: SetupReadRequest, actor: Actor, request: Request, response: Response) -> dict[str, Any]:
+    """A coupon's or a plate's shape as CAD reads it (ADR-0148), for a reader with no page: each size with its plain names, unit, rule
+    and value (as written, or as the fea package chose it), the features it may have, the zones FEA fills with plies, the test
+    standard's own sizes, and what the setup check says about the shape (`judged`). Nothing is kept; the read is recorded."""
+    content = problem.content.model_dump()
+    every = _every_test(request)
+    checklist = _shape_checklist(request, content, needed=False)
+    answer = {**shape_tools.shape_map(content, every, checklist), "judged": shape_tools.judged(checklist, content, every)}
+    _shape_record(request, actor, content, None, response, {"state": answer["judged"]["state"]})
+    return answer
+
+
+@app.post(SHAPE_CHANGES, response_model=ShapeChangesOutput)
+def preview_shape_changes(problem: ShapeChangesRequest, actor: Actor, request: Request, response: Response) -> ShapeChangesOutput:
+    """Typed shape changes to a setup the request carries, previewed (ADR-0148): set a size, scale it, add to it, turn a feature on or
+    off, every one made on a copy or none with the reason, and the shape after judged by the setup check. Nothing is kept; a kept
+    project is changed at `/v1/projects/{id}/shape-changes`."""
+    content = problem.content.model_dump()
+    out = _shape_output(request, content, problem.changes, needed=False)
+    _shape_record(request, actor, content, problem.changes, response, {"ok": out.ok, "state": out.judged["state"], "done": out.done})
+    return out
+
+
+@app.post(PROJECTS + "/{project_id}/shape-changes", response_model=ShapeChangesOutput)
+def change_project_shape(project_id: uuid.UUID, problem: ProjectShapeChangesRequest, actor: Actor, request: Request,
+                         response: Response) -> ShapeChangesOutput:
+    """Typed shape changes to one of the requester's projects (ADR-0148), as setup changes are made (ADR-0143). Without `apply`, a
+    preview. With `apply` and the preview's `digest` as `base`, the rows they compile into are kept as a new version, by `by` and for
+    `why`: 409 when the project changed since the preview, 422 when a change is refused or the setup check says the part cannot be
+    drawn (its first reason), 503 when the check cannot run, for a shape is never kept unjudged. A warning does not stop it."""
+    engine, row = _requesters_project(request, actor, project_id)
+    if row.kind != "fea":
+        raise HTTPException(status_code=422, detail=f"a {row.kind} project's shape is not a coupon's or a plate's; these changes are theirs")
+    content = dict(row.content)
+    out = _shape_output(request, content, problem.changes, needed=problem.apply)
+    _shape_record(request, actor, content, problem.changes, response,
+                  {"ok": out.ok, "state": out.judged["state"], "done": out.done, "apply": problem.apply})
+    if not problem.apply:
+        return out
+    if not out.ok:
+        raise HTTPException(status_code=422, detail="; ".join(f"change {r['change']}: {r['reason']}" for r in out.refused))
+    if out.judged["state"] == "fail":
+        first = out.judged["problems"][0]
+        raise HTTPException(status_code=422, detail=f"the part cannot be drawn as changed: {first['message'] or first['item']}")
+    if problem.base is None:
+        raise HTTPException(status_code=422, detail="an applied change names the setup it was worked out on: pass the preview's digest as base")
+    try:
+        kept = apply_setup(engine, row.id, base=problem.base, digest_of=setup_tools.content_digest, content=out.content, made_by=problem.by,
+                           why=problem.why or "Shape changed in CAD", changes=out.done, version_digest=setup_tools.setup_key(out.content),
+                           now=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if kept is None:
+        raise HTTPException(status_code=409, detail="The model changed since this change was worked out. Look at it again and redo the change.")
+    project, version = kept
+    return out.model_copy(update={"project": ProjectOutput.of(project), "version": ModelVersionOutput.of(version)})
+
+
+# ----------------------------------------------------------------------------- one suggestion after a result (ADR-0152)
+
+SUGGESTION = "/v1/workspace/suggestion"
+
+
+def _previewer(request: Request) -> Callable[[dict[str, Any]], suggestions.Previewed]:
+    """A preview solve of a setup as the page would send it (`planner.run_values`), through the live solver's warm workers: the answer a
+    suggestion reads its lowest margins from. 429, 504 and 503 as the live solve; a setup the values contract refuses is said by its row."""
+    live: LiveSolver = request.app.state.live
+    every = _every_test(request)
+    email = _email(request)
+    root = None if email is None else _coupon_jobs(request).root_of(email)
+
+    def preview(content: dict[str, Any]) -> suggestions.Previewed:
+        try:
+            values = CouponCheckRequest(values=planner.run_values(content, every)).values_bytes()
+        except (ValidationError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=f"the setup cannot be sent to the solver: {str(exc).splitlines()[0]}") from exc
+        try:
+            found = live.solve(values, every=_every_for(request, values), root=root)
+        except LiveBusy as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except LiveTimedOut as exc:
+            raise HTTPException(status_code=504, detail=str(exc)) from exc
+        except LiveRefused as exc:
+            print(f"a suggestion's preview was not solved: {exc}", flush=True)  # the cause may name a folder of this machine
+            raise HTTPException(status_code=503, detail="The preview could not run here, so no change is suggested. Try again in a minute.") from exc
+        return suggestions.Previewed(summary=found.summary, checklist=found.checklist)
+
+    return preview
+
+
+@app.post(SUGGESTION, response_model=SuggestionOutput)
+def suggest_change(problem: SuggestionRequest, actor: Actor, request: Request, response: Response) -> SuggestionOutput:
+    """The lowest margin of a coupon's or a plate's setup and one change to try next (ADR-0152). The setup is previewed as it stands; the
+    written rules of `suggestions` offer a few typed changes for what fails first (plies added or turned, the part made wider); each is
+    previewed on a copy, and the one whose preview raises R the most, by more than 1 %, is offered, or none with the reason. No model is
+    asked and nothing is kept: the page applies the change on the engineer's tap. Recorded with the setup's digest (ADR-0026)."""
+    content = problem.content.model_dump()
+    live: LiveSolver = request.app.state.live
+    found = suggestions.suggest(content, _previewer(request), every=_every_test(request), parallel=max(1, live.workers))
+    picked = found.get("suggestion") or {}
+    run_id = _record(request, actor, SuggestionReceipt(setup_sha256=found["digest"]), response={
+        "state": found["state"], "rule": picked.get("rule"), "before": (found.get("lowest") or {}).get("factor"),
+        "after": (picked.get("after") or {}).get("factor"), "previews": found["previews"], "seconds": found["seconds"]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return SuggestionOutput(**found)
 
 
 @app.get(PROJECTS + "/{project_id}/versions", response_model=list[ModelVersionOutput])
@@ -2496,6 +2673,99 @@ def wing_shape_endpoint(problem: WingRequest, actor: Actor, request: Request, re
     return WingShapeAnswer(run_id=None if run_id is None else str(run_id), step=step, parts=parts)
 
 
+# ----------------------------------------------------------------------------- a wing's shape, as CAD reads and changes it (ADR-0150)
+
+WING_SHAPE_MAP = "/v1/wings/shape-map"
+WING_SHAPE_CHANGES = "/v1/wings/shape-changes"
+
+
+def _wing_of(request: Request, actor: str, problem: WingRequest) -> dict[str, Any]:
+    """The wing file a request carries, as a JSON object; 422 for TOML that does not read."""
+    try:
+        data = tomllib.loads(problem.toml) if problem.toml is not None else problem.wing
+    except ValueError as exc:
+        detail = str(exc) or exc.__class__.__name__
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=422, detail="The wing file is a table of tables")
+    return data
+
+
+def _wing_built(request: Request, data: dict[str, Any]) -> dict[str, Any] | None:
+    """The fea package's shape of a wing the engine reads (ADR-0150), built by a warm worker with no mesh and no file: None when it
+    cannot be asked here (the wing is then judged without it, `incomplete`). 429 and 504 as the live solve. The cause stays in the log."""
+    live: LiveSolver = request.app.state.live
+    try:
+        return live.wing_shape(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except LiveTimedOut as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except LiveRefused as exc:
+        print(f"the wing's shape was not built: {exc}", flush=True)
+        return None
+
+
+def _wing_judged(request: Request, data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None, dict[str, float]]:
+    """A wing judged as CAD judges its shape (`wing_shape_tools.judged`): the engine's reading and the hand calculation here, and when the
+    engine reads it, the shape built by a warm worker. Returns what it says, the parts built, the hand calculation's summary and the
+    seconds of each."""
+    clock = time.perf_counter()
+    summary, refused = wing_shape_tools.worked(data)
+    timings = {"hand_calculation": time.perf_counter() - clock}
+    built = None
+    if refused is None:
+        clock = time.perf_counter()
+        built = _wing_built(request, data)
+        timings["shape"] = time.perf_counter() - clock
+    return wing_shape_tools.judged(refused, built, summary), wing_shape_tools.parts_of(built), summary, timings
+
+
+@app.post(WING_SHAPE_MAP)
+def read_wing_shape(problem: WingRequest, actor: Actor, request: Request, response: Response) -> dict[str, Any]:
+    """A wing's shape as CAD reads it (ADR-0150), for a reader with no page: each size with its plain names, unit, rule and value (the
+    span, a spar's place from the leading edge and a rib's from the root worked out by the engine), the airfoil, the ribs by number from
+    the root, the spar caps and the zones FEA fills, the parts the shape is built of, the hand calculation's summary, and what the
+    description, the shape and the hand calculation say of it (`judged`). Nothing is kept; the read is recorded."""
+    started = time.perf_counter()
+    data = _wing_of(request, actor, problem)
+    found, parts, summary, timings = _wing_judged(request, data)
+    answer = {**wing_shape_map(data), "parts": parts, "summary": summary, "judged": found, "seconds": time.perf_counter() - started,
+              "timings": timings}
+    run_id = _record(request, actor, problem, response={"state": found["state"], "digest": answer["digest"], "seconds": answer["seconds"]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return answer
+
+
+@app.post(WING_SHAPE_CHANGES, response_model=WingShapeChangesOutput)
+def preview_wing_shape_changes(problem: WingShapeChangesRequest, actor: Actor, request: Request, response: Response) -> WingShapeChangesOutput:
+    """Typed changes to a wing's shape, previewed (ADR-0150): a size set, scaled or added to, a rib added, removed or moved, the ribs on or
+    off, every one made by the engine on a copy of the wing file or none, with the reason for each refused one; the wing after judged by
+    the engine's reading, the shape built from it and the hand calculation, beside the wing as it was. Nothing is kept: the engineer
+    applies a change, or not. Recorded with its actor (ADR-0026): the changes, the lines, the state and both summaries, not the wing."""
+    started = time.perf_counter()
+    data = _wing_of(request, actor, problem)
+    changed = change_wing_shape(data, list(problem.changes))
+    clock = time.perf_counter()
+    before, _ = wing_shape_tools.worked(data)
+    timings = {"before": time.perf_counter() - clock}
+    if changed.ok:
+        found, parts, after, more = _wing_judged(request, changed.wing)
+        timings |= more
+    else:
+        found, parts, after = wing_shape_tools.judged(None, None, None, worked_out=False), None, None
+    out = WingShapeChangesOutput(engine_version=version("anisotropy-engine"), ok=changed.ok, done=changed.done, notes=changed.notes,
+                                 refused=changed.refused, wing=changed.wing, shape=wing_shape_map(changed.wing), parts=parts, judged=found,
+                                 before=before, after=after, digest=wing_digest(data), seconds=time.perf_counter() - started, timings=timings)
+    run_id = _record(request, actor, problem, response={"ok": out.ok, "state": found["state"], "done": out.done, "refused": out.refused,
+                                                        "before": before, "after": after, "seconds": out.seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return out.model_copy(update={"run_id": None if run_id is None else str(run_id)})
+
+
 # What the page shows of a wing's check that did not end done, in its own words (ADR-0091 amendment 2): the cause goes to the log.
 CHECK_STOPPED = "The check could not be finished. Start it again; if it keeps failing, contact us."
 CHECK_UNREAD = "The check's result could not be read right now. Try again in a minute."
@@ -2929,6 +3199,54 @@ def repair_shape_endpoint(problem: RepairRequest, actor: Actor, request: Request
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairShapeAnswer(run_id=None if run_id is None else str(run_id), step=step, parts=parts)
 
+
+
+# ----------------------------------------------------------------------------- a repair's shape, as CAD reads and changes it (ADR-0151)
+
+REPAIR_SHAPE_MAP = "/v1/repairs/shape-map"
+REPAIR_SHAPE_CHANGES = "/v1/repairs/shape-changes"
+
+
+def _repair_described(request: Request, actor: str, problem: RepairRequest) -> dict[str, Any]:
+    """The description a request carries: its JSON object, or its TOML text read; 422 when the text is not TOML. The engine's reading is
+    `repair_shape_tools.judged`'s: a repair it refuses is judged, not refused here."""
+    try:
+        return tomllib.loads(problem.toml) if problem.toml is not None else problem.repair
+    except tomllib.TOMLDecodeError as exc:
+        detail = f"The repair file is not TOML: {exc}"
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+
+
+@app.post(REPAIR_SHAPE_MAP)
+def read_repair_shape(problem: RepairRequest, actor: Actor, request: Request, response: Response) -> dict[str, Any]:
+    """A repair's shape as CAD reads it (ADR-0151), for a reader with no page: each size with its label, the words it is asked by, its
+    unit and its value as written; the counts and the changes that change them; the features its kind may have; the plies; what the
+    engine works the sizes out to; the zones; what the description cannot state; and what the engine says of the shape (`judged`). In
+    milliseconds, so the page may ask on every change. Nothing is kept; the read is recorded with its actor (ADR-0026)."""
+    data = _repair_described(request, actor, problem)
+    answer = repair_shape_tools.repair_shape_map(data)
+    run_id = _record(request, actor, problem, response={"kind": answer["kind"], "state": answer["judged"]["state"]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return answer
+
+
+@app.post(REPAIR_SHAPE_CHANGES, response_model=RepairShapeChangesOutput)
+def preview_repair_shape_changes(problem: RepairShapeChangesRequest, actor: Actor, request: Request, response: Response) -> RepairShapeChangesOutput:
+    """Typed shape changes previewed on a repair (ADR-0151): a size set, scaled or added to, steps added, removed or regrouped, a feature
+    turned on or off, every one made on a copy or none with the reason, and the shape after judged by the engine's own reading. A change of
+    one quantity and its numbers before and after stays `/v1/repairs/changes` (ADR-0136), whose engine changes these wrap. Nothing is kept:
+    the engineer applies the description after on the page. Recorded with its actor: the changes, what the engine said and the lines."""
+    data = _repair_described(request, actor, problem)
+    changed = repair_shape_tools.change_repair_shape(data, [c.as_dict() for c in problem.changes])
+    judgement = repair_shape_tools.judged(changed.repair)
+    shape = repair_shape_tools.repair_shape_map(changed.repair, judgement)
+    run_id = _record(request, actor, problem, response={"ok": changed.ok, "state": judgement.state, "done": changed.done})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return RepairShapeChangesOutput(ok=changed.ok, done=changed.done, refused=changed.refused, digest=planner_kinds.repair_digest(data),
+                                    shape=shape, judged=judgement.as_dict(), repair=changed.repair)
 
 # ----------------------------------------------------------------------------- a repair's plans (ADR-0144, build step 5)
 

@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Check, Quote, X } from "lucide-react";
 import type { UnreadLine } from "@/lib/proposals";
+import type { SuggestionLines } from "@/lib/result-suggestion";
 
 /** One value the model read, as the card shows it: the row, the value with the unit it goes in with, a note (how it was written when the
  * API converted it), and the words it came from. `blocked` says why it cannot go in as it stands, and leaves it unticked. */
@@ -72,5 +73,41 @@ export function UnreadList({ lines }: { lines: UnreadLine[] }) {
     <ul className="proposal-unread" data-testid="proposal-unread">
       {lines.map((u, i) => <li key={`${u.quote}-${i}`}><span className="proposal-quote"><Quote size={11} /> {u.quote}</span><span className="chat-note">{u.words}</span></li>)}
     </ul>
+  );
+}
+
+/** Where a suggestion's card stands: offered, applied, ignored, or left because the setup changed since it was worked out. */
+export type SuggestionStatus = "shown" | "applied" | "ignored" | "stale";
+
+/** One change to try after a result (ADR-0152), as the chat's answers are shaped: the change as the heading, R before and after in one
+ * bold line, the lowest margin's labels in one muted line, the rest under Details. Apply sets its rows on the model tree; Ignore leaves the
+ * setup as it is. Nothing changes until Apply, and every number on it is the preview solves'. */
+export function SuggestionCard({ lines, status, onApply, onIgnore }: {
+  lines: SuggestionLines; status: SuggestionStatus; onApply: () => void; onIgnore: () => void;
+}) {
+  return (
+    <div className="proposal-card" data-testid="suggestion-card" data-state={status} data-applies={lines.applies}>
+      <h4 data-testid="suggestion-title">{lines.heading}</h4>
+      {lines.measure ? <p data-testid="suggestion-measure"><strong>{lines.measure}</strong></p> : null}
+      {lines.labels ? <p className="chat-note" data-testid="suggestion-labels">{lines.labels}</p> : null}
+      {lines.lines.map((line) => <p key={line} data-testid="suggestion-reason">{line}</p>)}
+      {lines.details.length ? (
+        <details className="chat-details" data-testid="suggestion-details"><summary>Details</summary>
+          <ul className="suggestion-details">{lines.details.map((line) => <li key={line}>{line}</li>)}</ul>
+        </details>
+      ) : null}
+      {!lines.applies ? null : status === "shown" ? (
+        <div className="chat-chips">
+          <button type="button" data-testid="suggestion-apply" onClick={onApply}><Check size={14} /> Apply</button>
+          <button type="button" data-testid="suggestion-ignore" onClick={onIgnore}><X size={14} /> Ignore</button>
+        </div>
+      ) : (
+        <p className="chat-note" data-testid="suggestion-done">
+          {status === "applied" ? "Applied. Run the analysis to confirm the new result."
+            : status === "ignored" ? "Ignored; nothing changed."
+            : "The setup changed since this was worked out, so nothing was applied. Ask “what should I change?” for the setup as it is now."}
+        </p>
+      )}
+    </div>
   );
 }

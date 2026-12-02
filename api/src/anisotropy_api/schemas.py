@@ -15,6 +15,7 @@ from anisotropy_engine.summary import FailureSummary, LaminateSummary
 from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.repair import RepairChange, RepairSweep
 from anisotropy_engine.wing.changes import PlyChange
+from anisotropy_engine.wing.shape_changes import MAX_SHAPE_CHANGES as MAX_WING_SHAPE_CHANGES, WingShapeChange
 
 
 class Contract(BaseModel):
@@ -1378,6 +1379,99 @@ class SetupChangesOutput(Contract):
     version: "ModelVersionOutput | None" = None
 
 
+ShapeNumber = int | float | Annotated[str, Field(max_length=40)]
+
+
+class ShapeChange(Contract):
+    """One typed change to a model's shape (ADR-0148), as `shape_tools.change_shape` takes it: set a size, scale it, add to it, or turn a
+    feature on or off. A value is in the model's own units unless `unit` names another unit of the same system."""
+
+    action: Literal["set", "scale", "add", "feature"]
+    size: Annotated[str, Field(max_length=40)] | None = None
+    value: ShapeNumber | None = None
+    unit: Annotated[str, Field(max_length=20)] | None = None
+    factor: ShapeNumber | None = None
+    feature: Annotated[str, Field(max_length=40)] | None = None
+    on: bool | None = None
+    sizes: Annotated[dict[Annotated[str, Field(max_length=40)], ShapeNumber], Field(max_length=8)] | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return self.model_dump(exclude_none=True)
+
+
+class ShapeChangesRequest(Contract):
+    """Shape changes previewed on a setup the request carries (ADR-0148): nothing is kept."""
+
+    content: SetupContent
+    changes: Annotated[list[ShapeChange], Field(min_length=1, max_length=24)]
+
+
+class ProjectShapeChangesRequest(Contract):
+    """Shape changes to a kept project (ADR-0148): previewed, or with `apply` made and kept as a new version, as setup changes are
+    (ADR-0143). `base` is the `digest` the preview gave."""
+
+    changes: Annotated[list[ShapeChange], Field(min_length=1, max_length=24)]
+    apply: bool = False
+    base: Annotated[str, Field(min_length=64, max_length=64)] | None = None
+    by: Literal["you", "assistant"] = "assistant"
+    why: Annotated[str, Field(max_length=400)] | None = None
+
+
+class ShapeReceipt(Contract):
+    """What the run record keeps of a shape read or a shape change (ADR-0148): the digest of the setup, and the typed changes, which hold
+    sizes and no name. Its answer holds what the setup check said about the shape."""
+
+    setup_sha256: str
+    changes: list[ShapeChange] | None = None
+
+
+class ShapeChangesOutput(Contract):
+    """What shape changes make of a setup (ADR-0148): `ok` when every one can be made (none is made otherwise), one line per row changed,
+    the refused changes by their place in the list (from 1) with the reason, the row changes they were compiled into, the setup's digest
+    before them, the shape after (or as it was) as `shape_tools.shape_map` reads it, what the setup check says about it (`judged`), and
+    the content. With `apply`, the project and the version made."""
+
+    ok: bool
+    done: list[str]
+    refused: list[dict[str, Any]]
+    rows: list[dict[str, Any]]
+    digest: str
+    shape: dict[str, Any]
+    judged: dict[str, Any]
+    content: dict[str, Any]
+    project: "ProjectOutput | None" = None
+    version: "ModelVersionOutput | None" = None
+
+
+class SuggestionRequest(Contract):
+    """One suggestion after a result (ADR-0152): the setup as it stands, whose result the page shows."""
+
+    content: SetupContent
+
+
+class SuggestionReceipt(Contract):
+    """What the run record keeps of a suggestion (ADR-0152): the setup's digest; its answer holds the state, the rule offered and both R."""
+
+    setup_sha256: str
+
+
+class SuggestionOutput(Contract):
+    """The lowest margin of a setup and one change to try (ADR-0152), every number from a preview solve (`suggestions.suggest`): `state`
+    (suggested, none, no_answer or unsolved), the lowest margin (`lowest`), the change offered with its typed changes, the row changes they
+    compile into, the lines of what changes and its own lowest margin (`suggestion`), every candidate tried (`tried`), why there is none
+    (`reason`), how the part is loaded, the setup's digest, the previews it took and the seconds at the API."""
+
+    state: Literal["suggested", "none", "no_answer", "unsolved"]
+    lowest: dict[str, Any] | None
+    suggestion: dict[str, Any] | None
+    tried: list[dict[str, Any]]
+    reason: str | None
+    loading: str | None
+    digest: str
+    previews: int
+    seconds: float
+
+
 STEP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a STEP file read into a plate (ADR-0147): the limit of the other file that travels as base64 in JSON
 STEP_BASE64_LIMIT = 4 * ((STEP_LIMIT_BYTES + 2) // 3)  # those bytes as base64
 STEP_BODY_LIMIT = STEP_BASE64_LIMIT + 2 * VALUES_LIMIT_BYTES  # the request as sent: the file, the plate's setup, and the JSON around them
@@ -1494,6 +1588,7 @@ class ModelVersionOutput(Contract):
 
 
 SetupChangesOutput.model_rebuild()
+ShapeChangesOutput.model_rebuild()
 
 
 # ----------------------------------------------------------------------------- the workspace's planner (ADR-0144)
@@ -1857,6 +1952,36 @@ class WingShapeAnswer(Contract):
     parts: dict[str, Any]
 
 
+class WingShapeChangesRequest(WingRequest):
+    """Typed changes to a wing's shape to preview (ADR-0150): the wing as for its hand calculation, and the changes, made in order on a
+    copy, every one or none. The wing sent is never kept or changed."""
+
+    changes: Annotated[list[WingShapeChange], Field(min_length=1, max_length=MAX_WING_SHAPE_CHANGES)]
+
+
+class WingShapeChangesOutput(Contract):
+    """Shape changes worked out on a wing before they are applied (ADR-0150): `ok` (every change made) or each refusal with the change it
+    came from; one line per change, with its arithmetic; notes on what the changes leave as it was; the wing file after; its shape as CAD
+    reads it; the parts its shape was built of; what the description, the shape and the hand calculation say of it (`judged`); the hand
+    calculation's summary before and after; the digest of the wing as sent; and how long it took, in all and by part."""
+
+    run_id: str | None = None
+    engine_version: str
+    ok: bool
+    done: list[str]
+    notes: list[str]
+    refused: list[dict[str, Any]]
+    wing: dict[str, Any]
+    shape: dict[str, Any]
+    parts: dict[str, Any] | None
+    judged: dict[str, Any]
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+    digest: str
+    seconds: float
+    timings: dict[str, float]
+
+
 
 class RepairRequest(Contract):
     """A stepped patch repair to work (ADR-0131, ADR-0135): its description as the JSON object of a repair file, or the file's TOML
@@ -1965,6 +2090,47 @@ class RepairChangePreview(Contract):
     before: dict[str, Any]
     after: dict[str, Any]
     units: dict[str, Any]
+
+
+class RepairShapeChange(Contract):
+    """One typed change to a repair's shape (ADR-0151), as `repair_shape_tools.change_repair_shape` takes it: a size set, scaled or added
+    to; steps added, removed or regrouped (the engine's changes of steps, ADR-0136); or a feature turned on or off. A value is in the
+    repair file's own units unless `unit` names another, which the engine converts."""
+
+    action: Literal["set", "scale", "add", "feature", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps"]
+    size: Annotated[str, Field(max_length=40)] | None = None
+    value: int | float | None = None
+    unit: Annotated[str, Field(max_length=20)] | None = None
+    factor: int | float | None = None
+    count: Annotated[int, Field(ge=1, le=40)] | None = None
+    angles: Annotated[list[int | float], Field(min_length=1, max_length=40)] | None = None
+    feature: Annotated[str, Field(max_length=40)] | None = None
+    on: bool | None = None
+    sizes: Annotated[dict[Annotated[str, Field(max_length=40)], int | float], Field(max_length=4)] | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return self.model_dump(exclude_none=True)
+
+
+class RepairShapeChangesRequest(RepairRequest):
+    """Shape changes previewed on a repair (ADR-0151): the repair as for its hand calculation, and the changes, made in order. The repair
+    sent is never kept or changed: the engineer applies the description after on the page, or not."""
+
+    changes: Annotated[list[RepairShapeChange], Field(min_length=1, max_length=24)]
+
+
+class RepairShapeChangesOutput(Contract):
+    """What shape changes make of a repair (ADR-0151): `ok` when every one can be made (none is made otherwise), one line per change, the
+    refused changes by their place in the list (from 1) with the reason, the digest of the description as sent, the shape after (or as it
+    was) as `repair_shape_tools.repair_shape_map` reads it, what the engine says of it (`judged`), and the description after."""
+
+    ok: bool
+    done: list[str]
+    refused: list[dict[str, Any]]
+    digest: str
+    shape: dict[str, Any]
+    judged: dict[str, Any]
+    repair: dict[str, Any]
 
 
 class RepairSweepRequest(RepairRequest):

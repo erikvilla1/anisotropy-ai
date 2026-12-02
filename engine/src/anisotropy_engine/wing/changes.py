@@ -165,7 +165,7 @@ def change_words(data: dict, change: PlyChange) -> str:
     return f"{count} {angle} plies {verb} {PARTS[change.part]} {_span_words(change.start, change.end)}, {where}: {' and '.join(stacks)} there."
 
 
-def _summary(report: dict) -> dict:
+def wing_summary(report: dict) -> dict:
     """What a change is judged by: the lowest margin and where, each check's lowest margin, the mass, the largest tip deflection and the
     first bending frequency, in the report's units, and the basis of the strengths the margins use (ADR-0126)."""
     lowest: dict[str, float] = {}
@@ -194,5 +194,5 @@ def preview_change(data: dict, change: PlyChange) -> dict:
                                    wing_data.get("envelope", {}).get("speed_unit", "m/s")))
     member = "cap" if change.part == "spar_caps" else change.part
     return {"change": change.model_dump(), "words": change_words(data, change), "wing": changed,
-            "before": _summary(reports[0]), "after": _summary(reports[1]), "units": reports[1]["units"],
+            "before": wing_summary(reports[0]), "after": wing_summary(reports[1]), "units": reports[1]["units"],
             "rules": [rule for rule in reports[1]["rules"] if rule["part"] == member]}
