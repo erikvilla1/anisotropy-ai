@@ -228,6 +228,70 @@ test("a size typed in the tree, a feature taken off and a size refused each show
   await expect(page.getByTestId("cad-part-words")).toContainText("bonded tabs 1.5 mm thick at 7°");
 });
 
+test("a coupon's sizes are dragged on the part: redrawn while a dot moves, sent once when it is let go and shown over the part; a key steps a dot (ADR-0155)", async ({ page }) => {
+  const { asked } = await api(page, { all: true, plates: true });
+  await keptProject(page, "Tabbed coupon", TABS.setup.form);
+  await page.goto("/workspace/cad");
+  await expect(page.getByTestId("cad-part")).toHaveAttribute("data-preview", "none");
+  const width = page.getByTestId("cad-handle-width");
+  await expect(width).toHaveAttribute("aria-valuenow", "15");
+  await expect(page.getByTestId("cad-handle-length")).toHaveAttribute("aria-valuenow", "250");
+  await expect(page.getByTestId("cad-handle-tab_length")).toHaveAttribute("aria-valuenow", "56");
+  await expect(page.getByTestId("cad-handles-hint")).toHaveText("Drag a dot to change a size.");
+
+  // the width's dot taken and dragged out to 25 mm: the part is redrawn at each step, and nothing is sent until it is let go
+  const sent = asked.previews.length;
+  await expect(width).toBeVisible(); // placed over its point once the view is drawn
+  await width.hover(); // and still, once the view is framed
+  const box = (await width.boundingBox())!;
+  const y = box.y + box.height / 2;
+  let x = box.x + box.width / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(page.getByTestId("cad-part")).toHaveAttribute("data-dragging", "width");
+  const valueNow = async () => Number(await width.getAttribute("aria-valuenow"));
+  await page.mouse.move(x + 20, y); // the dot follows the pointer across the face: how many millimetres a pixel is in this view
+  const perPixel = ((await valueNow()) - 15) / 20;
+  expect(perPixel).toBeGreaterThan(0);
+  x += 10 / perPixel;
+  await page.mouse.move(x, y);
+  for (let i = 0; i < 80 && (await valueNow()) !== 25; i++) {
+    x += (await valueNow()) < 25 ? 0.25 : -0.25;
+    await page.mouse.move(x, y);
+  }
+  await expect(width).toHaveAttribute("aria-valuenow", "25");
+  await expect(page.getByTestId("cad-handle-value")).toHaveText("Width 25 mm");
+  await expect(page.getByTestId("sketch-ghost-key")).toBeVisible(); // the part as it is, dashed under the part dragged
+  expect(asked.previews.length).toBe(sent);
+  await page.mouse.up();
+  await expect(page.getByTestId("cad-change-lines").locator("li")).toHaveText(["Width (mm): 15 → 25"]);
+  expect(asked.previews.slice(sent)).toEqual([[{ action: "set", size: "width", value: "25" }]]); // one typed change, on release
+  await expect(page.getByTestId("cad-part")).toHaveAttribute("data-preview", "shown");
+  await expect(page.getByTestId("cad-part")).toHaveAttribute("data-dragging", "none");
+  await expect(page.getByTestId("cad-next-width")).toHaveText("→ 25 mm");
+  await page.getByTestId("cad-discard").click();
+  await expect(width).toHaveAttribute("aria-valuenow", "15");
+
+  // the keyboard: ten steps up with Shift and the arrow, Enter sends it
+  await width.focus();
+  await width.press("Shift+ArrowRight");
+  await expect(page.getByTestId("cad-handle-value")).toHaveText("Width 25 mm");
+  expect(asked.previews.length).toBe(sent + 1);
+  await width.press("Enter");
+  await expect(page.getByTestId("cad-change-lines").locator("li")).toHaveText(["Width (mm): 15 → 25"]);
+  expect(asked.previews.slice(sent + 1)).toEqual([[{ action: "set", size: "width", value: "25" }]]);
+
+  // Escape puts the dot back where it was, and nothing is sent
+  await page.getByTestId("cad-discard").click();
+  await width.focus();
+  for (let i = 0; i < 4; i++) await width.press("ArrowLeft");
+  await expect(page.getByTestId("cad-handle-value")).toHaveText("Width 11 mm");
+  await width.press("Escape");
+  await expect(page.getByTestId("cad-part")).toHaveAttribute("data-dragging", "none");
+  await expect(width).toHaveAttribute("aria-valuenow", "15");
+  expect(asked.previews.length).toBe(sent + 2);
+});
+
 test("a plate's hole is added from its feature row and applied in this browser where the service has no shape route (ADR-0149)", async ({ page }) => {
   const { asked } = await api(page, { all: false, plates: true }, false);
   await keptProject(page, "Plate", PLATE.setup.form);
