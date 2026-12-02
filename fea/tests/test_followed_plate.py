@@ -123,8 +123,10 @@ def test_the_setup_check_says_what_the_solver_that_follows_the_shape_takes(tmp_p
     fine, item = solver(element_size=2)
     assert fine.state == "blocked" and item.state == "fail" and FOLLOWED_LABEL in item.rows
     assert "about 10,000 elements of 8 plies" in item.message and "at most 1,250 elements of this laminate: use an element size of 5.7 mm or more" in item.message
-    thick, item = solver(angles=[0, 45, -45, 90, 0, 45, -45], symmetric="yes")
-    assert thick.state == "blocked" and "the laminate has 14 plies" in item.message and "turn nonlinear geometry off to solve this plate" in item.message
+    thick, item = solver(angles=[0, 45, -45, 90, 0, 45, -45], symmetric="yes")  # 14 plies: no ply limit since 2026-12-02 (ADR-0030 amendment 9)
+    assert thick.state == "ready" and item.state == "pass"
+    thick, item = solver(angles=[0, 45, -45, 90, 0, 45, -45], symmetric="yes", element_size=4)  # judged by its size, as every laminate
+    assert thick.state == "blocked" and "elements of 14 plies; following the shape takes at most 714 elements of this laminate" in item.message
     off = setup_checklist(read_values(values_file(tmp_path / "off", element_size=2)), tmp_path / "none", **TOOLS)[0]
     assert off.state == "ready" and "nonlinear" not in next(i for i in off.items if i.id == "solver").message  # the linear plate is judged as before
     # no report is written of a followed run: the check says so, and never warns that a report cannot be written
@@ -154,7 +156,7 @@ def test_the_whole_plate_is_printed_and_no_results_file_is_written(tmp_path):
     deck = write_calculix(model, large=LargeDisplacement(first=0.1, at=LEVELS, whole=True))
     assert "*STEP, NLGEOM, INC=200\n*STATIC\n0.1, 1.\n" in deck
     assert "*NODE PRINT, NSET=Nall, TIME POINTS=Printed\nU\n" in deck
-    assert f"*EL PRINT, ELSET={model.section.elset}, GLOBAL=YES, TIME POINTS=Printed\nE, COORD\n" in deck
+    assert f"*EL PRINT, ELSET={model.section.elset}, GLOBAL=YES, TIME POINTS=Printed\nE\n" in deck and "COORD" not in deck  # heights from the points' numbers
     assert "*NODE FILE" not in deck and "*EL FILE" not in deck  # ten levels of every layer would be hundreds of megabytes nobody opens
     assert all(f"NSET={name}" in deck for name in model.support_sets)  # every held node's own reaction
     probes = write_calculix(model, large=LargeDisplacement(first=0.1, at=LEVELS))
@@ -198,12 +200,13 @@ def test_the_strains_of_an_elements_points_reduce_to_a_line_in_the_height():
     """Two elements of two plies (0.2 and 0.3 mm), two heights in each ply and four points at each: a strain that is straight in the height
     comes back as its value at the middle and its slope, the in-plane spread of the points averaged away, and each ply's shear as its mean."""
     thickness = np.array([0.2e-3, 0.3e-3])
-    heights = np.array([-0.25 + 0.2 * 0.2113, -0.25 + 0.2 * 0.7887, -0.05 + 0.3 * 0.2113, -0.05 + 0.3 * 0.7887])  # mm, from the bottom face up
+    low, high = (1.0 - 1.0 / np.sqrt(3.0)) / 2.0, (1.0 + 1.0 / np.sqrt(3.0)) / 2.0  # a layer's two Gauss levels, as CalculiX places them
+    heights = np.array([-0.25 + 0.2 * low, -0.25 + 0.2 * high, -0.05 + 0.3 * low, -0.05 + 0.3 * high])  # mm, from the bottom face up
     middle = np.array([[1e-3, -2e-3, 4e-4], [3e-3, 5e-4, -6e-4]])  # exx, eyy and the tensor shear exy of each element
     slope = np.array([[2.0, -1.0, 0.5], [-3.0, 0.25, 1.0]])  # per metre
     spread = np.array([1e-4, -1e-4, 3e-4, -3e-4])  # across the four points of a height: no part of the line
     ply_shear = np.array([[[1e-4, 2e-4], [3e-4, -1e-4]], [[-2e-4, 0.0], [5e-5, 6e-5]]])  # (element, ply, exz and eyz)
-    strains, places = [], []
+    strains = []
     for e in range(2):
         point = 0
         for h, z in enumerate(heights):
@@ -212,18 +215,19 @@ def test_the_strains_of_an_elements_points_reduce_to_a_line_in_the_height():
                 exx, eyy, exy = middle[e] + slope[e] * z * 1e-3 + spread[p]
                 exz, eyz = ply_shear[e, h // 2] + (1e-5 if p % 2 else -1e-5)
                 strains.append([e + 1, point, exx, eyy, 0.0, exy, exz, eyz])
-                places.append([e + 1, point, 10.0 * p, 5.0, z])
     order = np.random.default_rng(3).permutation(len(strains))  # the reduction does not lean on the order of the rows
-    strain0, curvature, shear, fit = through_the_height(np.array(strains)[order], np.array(places), 2, thickness, 1e-3)
+    strain0, curvature, shear, fit = through_the_height(np.array(strains)[order], 2, thickness)
     assert strain0 == pytest.approx(middle * [1, 1, 2], rel=1e-9) and curvature == pytest.approx(slope * [1, 1, 2], rel=1e-9)  # the shear as gamma
     assert shear == pytest.approx(2.0 * ply_shear, rel=1e-9) and fit < 1e-9
     bent = np.array(strains)
     bent[bent[:, 1] > 12, 2] += 5e-4  # the top ply's upper points leave the line
-    assert through_the_height(bent, np.array(places), 2, thickness, 1e-3)[3] > 0.02
+    assert through_the_height(bent, 2, thickness)[3] > 0.02
     with pytest.raises(FollowedError, match="strain rows"):
-        through_the_height(np.array(strains)[:-1], np.array(places), 2, thickness, 1e-3)
+        through_the_height(np.array(strains)[:-1], 2, thickness)
     with pytest.raises(FollowedError, match="do not name the same points"):
-        through_the_height(np.array(strains), np.array(places)[:, [0, 1, 2, 3, 4]] + [0, 1, 0, 0, 0], 2, thickness, 1e-3)
+        through_the_height(np.array(strains) + [0, 1, 0, 0, 0, 0, 0, 0], 2, thickness)
+    with pytest.raises(FollowedError, match="do not fit the plies"):
+        through_the_height(np.array(strains), 2, thickness[:1])  # 16 points to an element are two plies, not one
 
 
 def test_the_eight_node_elements_derivatives_give_a_planes_slope_at_every_corner():
@@ -287,6 +291,18 @@ def test_under_a_small_load_the_followed_plate_is_our_kernels_linear_plate(tmp_p
     whole = 0.03e6 * 0.001 * 0.2 * 0.2  # N: the supports push up against the pressure
     assert read.reaction[:, 2].sum() == pytest.approx(whole, rel=1e-4) and ours.reaction[:, 2].sum() == pytest.approx(whole, rel=1e-6)
     assert max(level.fit for level in followed.levels) < 1e-3  # the strain is straight in the height
+
+
+@needs_ccx
+def test_a_plate_of_sixteen_plies_is_followed_to_the_whole_load(tmp_path):
+    """Past 13 plies, which CalculiX 2.21 could not print with COORD (ADR-0030 amendment 9): the followed run ends, every level is read,
+    each point's height comes from its number, and the strain read through the height is straight, as a thin plate's is."""
+    spec = under(spec_of(tmp_path, angles=[0, 45, -45, 90, 0, 45, -45, 90], symmetric="yes", element_size=12.5, **{FOLLOWED_KEY: True}), 0.001)
+    followed = follow_plate(spec, tmp_path / "run")
+    assert len(followed.frame.twin.section.plies) == 16 and [level.fraction for level in followed.levels] == pytest.approx(LEVELS)
+    assert max(level.fit for level in followed.levels) < 1e-3
+    whole = 0.03e6 * 0.001 * 0.2 * 0.2  # N: the supports push up against the pressure
+    assert shell_solution(followed.frame, followed.levels[-1]).reaction[:, 2].sum() == pytest.approx(whole, rel=1e-3)
 
 
 def test_a_linear_plate_says_how_far_it_leaves_its_plane_against_its_thickness(tmp_path):
@@ -569,9 +585,9 @@ def test_a_downloaded_model_of_a_followed_plate_has_nonlinear_geometry_on_and_th
 
 
 def test_the_file_for_another_program_is_written_for_a_plate_our_own_followed_solve_does_not_take(tmp_path):
-    """A mesh too fine, or more plies than the solver that follows the shape takes here: the setup check stops a run and names the
+    """A mesh too fine for the solver that follows the shape here, of 8 plies or 14: the setup check stops a run and names the
     row, and the file for Abaqus or Ansys is still written, with nonlinear geometry on, for the engineer's own machine."""
-    for changes in ({"element_size": 2}, {"angles": [0, 45, -45, 90, 0, 45, -45], "symmetric": "yes", **COARSE}):
+    for changes in ({"element_size": 2}, {"angles": [0, 45, -45, 90, 0, 45, -45], "symmetric": "yes", "element_size": 4}):
         form = read_values(values_file(tmp_path / str(len(changes)), **{FOLLOWED_KEY: True}, **changes))
         ours = setup_checklist(form, tmp_path / "none", **TOOLS)[0]
         assert ours.state == "blocked" and any(FOLLOWED_LABEL in problem for problem in ours.problems)

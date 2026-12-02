@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { StudioError } from "../lib/studio-api";
 import {
-  nacaOutline, readWingShapeMap, readWingShapePreview, sizeOf, summaryRows, summaryWords, surfaceAt, typedAt, typedChange, wingApplicable, wingSendHeld, wingSketch, wingWords,
+  nacaOutline, readWingShapeMap, readWingShapePreview, sizeOf, summaryRows, summaryWords, surfaceAt, typedAt, typedChange, wingApplicable, wingDragChange, wingHandles,
+  wingSendHeld, wingSketch, wingWords,
 } from "../lib/cad-wing";
+import { dragged, keyed, moved } from "../lib/cad-drag";
 import { routeWingCadAsk, wingCadAnswer, wingCadExamples, wingSizesNamed } from "../lib/cad-wing-chat";
 
 // The wing on the CAD page (ADR-0156): the wing's shape map and its previews as the API answered them for the example wing (the MCP
@@ -82,4 +84,22 @@ test("the assistant's examples are in the wing's own unit", () => {
   const us = { ...shape, units: { system: "US", length: "in" } };
   assert.ok(wingCadExamples(us).includes("“chord 18 in”"));
   assert.ok(wingCadExamples(shape).includes("“chord 500 mm”"));
+});
+
+test("the wing's dots: the tip, the chord, the spars in % of the chord and each inner rib, each held short of the next; let go, one typed change (ADR-0155 amendment 1)", () => {
+  const handles = wingHandles(shape, wingSketch(shape)!);
+  assert.deepEqual(handles.map((h) => [h.key, h.value, h.min, h.max]), [
+    ["half_span", 2, 0.01, 8], ["chord", 0.45, 0.01, 1.8], ["front_spar", 25, 1, 64], ["rear_spar", 65, 26, 99],
+    ["rib-2", 0.5, 0.01, 0.99], ["rib-3", 1, 0.51, 1.49], ["rib-4", 1.5, 1.01, 1.99],
+  ]);
+  const [tip, , front, , , rib3] = handles;
+  assert.deepEqual(tip.at, [0.225, 2]);
+  assert.equal(front.at[0], 0.1125); // where the spar meets the root, as the API places it
+  assert.equal(dragged(front, 0.0225), 30); // 22.5 mm aft on a 450 mm chord is 5 % of it
+  assert.equal(dragged(front, 1), 64); // never up to the rear spar
+  assert.equal(keyed(rib3, "PageDown"), 0.9);
+  assert.equal(moved(rib3, 0.8).at[1], 0.8); // the dot where it was dragged to
+  assert.deepEqual(wingDragChange(rib3, 0.8), { action: "move_rib", rib: 3, at: "0.8", unit: "m" });
+  assert.deepEqual(wingDragChange(front, 30), { action: "set", size: "front_spar", value: "30", unit: "%" });
+  assert.deepEqual(wingDragChange(tip, 2.4), { action: "set", size: "half_span", value: "2.4", unit: "m" });
 });

@@ -43,6 +43,8 @@ export const FAILED_WORDS: Record<string, string> = {
   "previewing the shape": "The change could not be shown over the part",
   "reading the wing's shape": "The wing's shape could not be read",
   "previewing the wing's shape": "The change could not be shown over the wing",
+  "reading the repair's shape": "The repair's shape could not be read",
+  "previewing the repair's shape": "The change could not be shown over the repair",
   "applying the shape": "The change could not be applied",
   "the coupon's values": "The coupon could not be opened",
   "the results": "The results could not be loaded",

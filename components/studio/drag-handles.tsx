@@ -3,27 +3,27 @@
 import { useEffect, useRef, type KeyboardEvent, type MutableRefObject, type PointerEvent } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { dragged, keyed, sizeText, type DragKey, type Handle } from "@/lib/cad-drag";
+import { dragged, keyed, sizeText, type Handle } from "@/lib/cad-drag";
 
 /** What the part's handles do (ADR-0155): `onMove` while a dot is dragged or stepped by a key, the part redrawn in the browser; `onRelease`
  * when it is let go (or Enter pressed, or the dot left after a key), the size then sent as one typed change; `onCancel` with Escape or a
  * lost pointer. `dragging` is the handle being moved; `disabled` while a change is worked out or applied. */
 export type HandleProps = {
   list: Handle[];
-  dragging: DragKey | null;
+  dragging: string | null;
   disabled: boolean;
-  onMove(key: DragKey, value: number): void;
-  onRelease(key: DragKey, value: number): void;
+  onMove(key: string, value: number): void;
+  onRelease(key: string, value: number): void;
   onCancel(): void;
 };
 
 /** The view the dots are placed by, as the scene last drew it: its camera and its canvas. */
 export type HandleView = { camera: THREE.Camera; canvas: HTMLCanvasElement } | null;
 
-/** Inside the scene: keeps the view the dots read, and after each frame drawn puts each dot over its point of the face at height `z`,
- * hiding a dot whose point is behind the camera. The dots are page elements beside the canvas (`HandleDots`), so they are placed, not drawn. */
+/** Inside the scene: keeps the view the dots read, and after each frame drawn puts each dot over its point of the face at height `z` (or
+ * the handle's own), hiding a dot whose point is behind the camera. The dots are page elements beside the canvas (`HandleDots`), so they are placed, not drawn. */
 export function HandleTracker({ handles, z, view, dots }: {
-  handles: Handle[]; z: number; view: MutableRefObject<HandleView>; dots: MutableRefObject<Map<DragKey, HTMLDivElement>>;
+  handles: Handle[]; z: number; view: MutableRefObject<HandleView>; dots: MutableRefObject<Map<string, HTMLDivElement>>;
 }) {
   const { camera, gl, invalidate } = useThree();
   view.current = { camera, canvas: gl.domElement };
@@ -35,7 +35,7 @@ export function HandleTracker({ handles, z, view, dots }: {
       const dot = dots.current.get(h.key);
       const layer = dot?.parentElement?.getBoundingClientRect();
       if (!dot || !layer) continue;
-      at.current.set(h.at[0], h.at[1], z).project(camera);
+      at.current.set(h.at[0], h.at[1], h.z ?? z).project(camera);
       const shown = at.current.z < 1 && Math.abs(at.current.x) <= 1.05 && Math.abs(at.current.y) <= 1.05;
       dot.style.visibility = shown ? "visible" : "hidden";
       const x = canvas.left - layer.left + ((at.current.x + 1) / 2) * canvas.width;
@@ -47,14 +47,14 @@ export function HandleTracker({ handles, z, view, dots }: {
   return null;
 }
 
-type Taken = { key: DragKey; handle: Handle; from: THREE.Vector3; plane: THREE.Plane; value: number; pointer: number };
+type Taken = { key: string; handle: Handle; from: THREE.Vector3; plane: THREE.Plane; value: number; pointer: number };
 
 /** The part's drag handles (ADR-0155): a dot over each point of the face at height `z`, placed by `HandleTracker` as the view turns. A
  * dot is a page element, so it is taken with a mouse, a finger or the keyboard (a slider: the arrow keys step it), and the view does not
  * turn under it. Where the pointer is on the face comes from the camera's ray through it, met with the face's plane as it was when the
  * dot was taken. */
 export function HandleDots({ handles, z, view, dots }: {
-  handles: HandleProps; z: number; view: MutableRefObject<HandleView>; dots: MutableRefObject<Map<DragKey, HTMLDivElement>>;
+  handles: HandleProps; z: number; view: MutableRefObject<HandleView>; dots: MutableRefObject<Map<string, HTMLDivElement>>;
 }) {
   const taken = useRef<Taken | null>(null);
   const onFace = (x: number, y: number, on: THREE.Plane): THREE.Vector3 | null => {
@@ -73,7 +73,7 @@ export function HandleDots({ handles, z, view, dots }: {
         const down = (e: PointerEvent<HTMLDivElement>) => {
           if (disabled || e.button !== 0) return;
           e.preventDefault();
-          const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -z);
+          const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -(h.z ?? z));
           const from = onFace(e.clientX, e.clientY, plane);
           if (!from) return;
           e.currentTarget.setPointerCapture(e.pointerId);

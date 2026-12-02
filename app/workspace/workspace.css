@@ -398,11 +398,12 @@
 .cad-feature-head .studio-text-button { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
 .cad-feature .cad-sizes { margin: 4px 0 0; }
 .cad-change { max-width: 100%; }
+.cad-change-table tbody th { white-space: normal; } /* a long row name wraps inside the card, never past its edge */
 /* Send to FEA under the part's status (ADR-0154), and FEA's Geometry tab as CAD sent it, with the way back */
 .cad-send { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .cad-send .studio-button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13px; }
 .cad-send .studio-button:disabled { opacity: 0.45; cursor: not-allowed; }
-/* the coupon's drag handles over the part (ADR-0155): a dot to take, its size beside it while it moves */
+/* the drag handles over the part (ADR-0155 and amendment 1: the coupon, the wing, the repair): a dot to take, its size beside it while it moves */
 .cad-handles { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 .cad-handle { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: auto; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); border: 2px solid var(--accent); box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.35);
   cursor: grab; touch-action: none; user-select: none; }

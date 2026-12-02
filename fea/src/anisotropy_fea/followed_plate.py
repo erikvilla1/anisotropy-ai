@@ -32,7 +32,7 @@ from typing import Any, Iterator
 import numpy as np
 
 from .abaqus_reader import parse_deck, to_si as deck_to_si, validate_deck
-from .calculix import CalculixError, run_calculix
+from .calculix import CalculixError, point_heights, run_calculix
 from .explain import explanation
 from .femodel import FEModel, build_model
 from .fields import applied_loading, field_data, gauge_failures
@@ -50,7 +50,6 @@ from .write_abaqus import write_abaqus
 from .write_calculix import LargeDisplacement, write_calculix
 
 LEVELS = tuple(round(0.1 * i, 1) for i in range(1, 11))  # the fractions of the load the plate is read at
-MOST_LAYERS = 13  # CalculiX 2.21 stops on a composite shell of 14 layers or more and solves 13 (ADR-0117 amendment 1)
 MOST_BRICKS = 10_000  # solid elements, one per element and ply: 3,200 follow their load in 24 s and print 41 MB, 12,800 in 107 s and 163 MB (2026-11-25)
 SOLVE_TIMEOUT_S = 480.0  # inside the hosted job's limit of twelve minutes, with room for the linear steps before it
 JOB = "followed"
@@ -89,9 +88,6 @@ class PlateLevel:
 def why_not(spec: CouponSpec) -> str | None:
     """Why this plate is not followed here, in words for the setup check; None when it can be. Judged from the counts, before meshing."""
     layers = 1 if is_isotropic(spec) else len(full_angles(spec))
-    if layers > MOST_LAYERS:
-        return (f"the laminate has {layers} plies; the solver that follows the shape takes at most {MOST_LAYERS} in a shell: turn nonlinear "
-                "geometry off to solve this plate")
     bricks = element_estimate(spec) * layers
     if bricks > MOST_BRICKS:
         g = spec.geometry
@@ -142,20 +138,24 @@ def printed_blocks(path: Path | str) -> Iterator[tuple[str, str, float, np.ndarr
                 yield found
 
 
-def through_the_height(strains: np.ndarray, places: np.ndarray, elements: int, thickness: np.ndarray, length: float) -> tuple[np.ndarray, ...]:
+def through_the_height(strains: np.ndarray, elements: int, thickness: np.ndarray) -> tuple[np.ndarray, ...]:
     """The printed strains of every integration point reduced in the height, element by element: the straight line through the points,
     its value at the middle of the plate and its slope, for exx, eyy and exy (the shear doubled, as a laminate's law takes it); each
-    ply's mean exz and eyz, doubled; and how far the points lie from the line. `strains` and `places` are the rows of the two blocks
-    (element, point, then six strains or x, y, z); `thickness` the plies' in metres, bottom first; `length` the deck's unit in metres."""
-    if strains.shape[0] % elements or strains.shape != (places.shape[0], 8) or places.shape[1] != 5:
-        raise FollowedError(f"the run printed {strains.shape[0]} strain rows and {places.shape[0]} places for {elements} elements")
+    ply's mean exz and eyz, doubled; and how far the points lie from the line. `strains` are the rows of the block (element, point, then
+    six strains); `thickness` the plies' in metres, bottom first. Each point's height comes from its number (`calculix.point_heights`):
+    the deck prints no COORD, which CalculiX 2.21 cannot give past three layers."""
+    if strains.ndim != 2 or strains.shape[1] != 8 or strains.shape[0] % elements:
+        raise FollowedError(f"the run printed {strains.shape[0]} strain rows for {elements} elements")
     points = strains.shape[0] // elements
     order = np.lexsort((strains[:, 1], strains[:, 0]))
-    where = np.lexsort((places[:, 1], places[:, 0]))
-    if not np.array_equal(strains[order, :2], places[where, :2]) or not np.array_equal(strains[order, 0].reshape(elements, points)[:, 0], np.arange(1, elements + 1)):
-        raise FollowedError("the run's strains and their places do not name the same points of every element")
+    named = strains[order, :2].reshape(elements, points, 2)
+    if not np.array_equal(named[:, :, 0], np.repeat(np.arange(1, elements + 1)[:, None], points, axis=1)) or not np.array_equal(named[:, :, 1], np.tile(np.arange(1, points + 1), (elements, 1))):
+        raise FollowedError("the run's strains do not name the same points of every element")
     e = strains[order, 2:].reshape(elements, points, 6)
-    z = places[where, 4].reshape(elements, points) * length
+    try:
+        z = point_heights(named[:, :, 1].ravel(), thickness).reshape(elements, points)
+    except CalculixError as exc:
+        raise FollowedError(f"the run's integration points do not fit the plies: {exc}") from None
     mean_z = z.mean(axis=1, keepdims=True)
     dz = z - mean_z
     slope = (dz[:, :, None] * e).sum(axis=1) / (dz ** 2).sum(axis=1)[:, None]
@@ -199,10 +199,8 @@ def read_plate(model: FEModel, path: Path | str) -> tuple[PlateLevel, ...]:
         elif quantity == "forces" and set_name in supports:
             level["reaction"][values[:, 0].astype(int) - 1] = values[:, 1:4] * f["force"]
             level["held"].add(set_name)
-        elif quantity in ("strains", "global coordinates") and set_name == whole:
-            level[quantity] = values
-            if "strains" in level and "global coordinates" in level:
-                level["state"] = through_the_height(level.pop("strains"), level.pop("global coordinates"), ne, thickness, f["length"])
+        elif quantity == "strains" and set_name == whole:
+            level["state"] = through_the_height(values, ne, thickness)
     out = []
     for fraction in sorted(levels):
         level = levels[fraction]

@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { analyzeRepair, followRepairBond, getRepairPlies, solveRepair, startRepairPlies, StudioError } from "@/lib/studio-api";
-import { EXAMPLE_REPAIR, pliesProgress, sameRepair, withValue, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
+import { EXAMPLE_REPAIR, kindOf, pliesProgress, sameRepair, withKindKept, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
   type SolveNeed } from "@/lib/repair";
 import type { RepairHeld } from "@/lib/repair-chat";
 import { browserStorage } from "@/components/studio/project-context";
@@ -88,8 +88,12 @@ export type RepairContextValue = {
   repair: RepairDescription;
   /** Counts the times the whole description was replaced (an opened file, an example, the other kind), so the fields show the new values. */
   revision: number;
+  /** The repair this browser kept has been looked for: before it, the page holds the example, not yet the repair to change. */
+  opened: boolean;
   setValue(path: string, value: RepairValue | undefined): void;
   replace(repair: RepairDescription): void;
+  /** Makes the repair the other kind, giving back what it had when it was last of that kind in this page (`withKindKept`). */
+  changeKind(kind: RepairKind): void;
   /** Reads a repair file through the engine: the description it holds, worked at once; a file the engine refuses changes nothing. */
   openFile(text: string): Promise<string | null>;
   /** The engine's answer to the description as it stands, or to the last description it could work. */
@@ -148,6 +152,7 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
   const [repair, setRepairState] = useState<RepairDescription>(EXAMPLE_REPAIR);
   const [keep, setKeep] = useState(false); // the repair is kept: found in this browser, opened or changed
   const [revision, setRevision] = useState(0);
+  const [opened, setOpened] = useState(false);
   const [answer, setAnswer] = useState<RepairAnswer | null>(null);
   const [answered, setAnswered] = useState<RepairDescription | null>(null);
   const [working, setWorking] = useState(false);
@@ -180,6 +185,7 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     const carried = storedPlies();
     if (carried) setKeptPlies(carried);
     setRevision((r) => r + 1);
+    setOpened(true);
     loaded.current = true;
   }, []);
   useEffect(() => {
@@ -206,6 +212,15 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
 
   const setValue = useCallback((path: string, value: RepairValue | undefined) => setRepair((r) => withValue(r, path, value)), [setRepair]);
   const replace = useCallback((next: RepairDescription) => { setRepair(next); setRevision((r) => r + 1); }, [setRepair]);
+  const lastOfKind = useRef<Partial<Record<RepairKind, RepairDescription>>>({}); // the repair as it was when last of each kind
+  const changeKind = useCallback((kind: RepairKind) => {
+    setRepair((now) => {
+      if (kindOf(now) === kind) return now;
+      lastOfKind.current[kindOf(now)] = now;
+      return withKindKept(now, kind, lastOfKind.current[kind] ?? null);
+    });
+    setRevision((r) => r + 1);
+  }, [setRepair]);
   const openFile = useCallback(async (text: string): Promise<string | null> => {
     if (!apiBaseUrl) return "The analysis service is not set up on this page.";
     try {
@@ -330,11 +345,11 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
   }, [replace]);
 
   const value = useMemo<RepairContextValue>(() => ({
-    apiBaseUrl, repair, revision, setValue, replace, openFile, answer, stale: answered !== repair, working, problem,
+    apiBaseUrl, repair, revision, opened, setValue, replace, changeKind, openFile, answer, stale: answered !== repair, working, problem,
     solve: kept?.solve ?? null, solveStale, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
     bond: keptBond?.bond ?? null, bondStale, following, bondProblem, bondNeeds, followBond,
     plies: keptPlies?.run ?? null, pliesFiner: keptPlies?.finer ?? null, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, adoptPlan,
-  }), [apiBaseUrl, repair, revision, setValue, replace, openFile, answer, answered, working, problem, kept, solveStale, solving, solveProblem, cutFaces,
+  }), [apiBaseUrl, repair, revision, opened, setValue, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solving, solveProblem, cutFaces,
     setCutFaces, solveSlice, keptBond, bondStale, following, bondProblem, bondNeeds, followBond, keptPlies, pliesStale, carrying, pliesProblem, pliesNeeds,
     carryPlies, adoptPlan]);
   return <RepairContext.Provider value={value}>{children}</RepairContext.Provider>;

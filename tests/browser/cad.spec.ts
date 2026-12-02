@@ -103,7 +103,7 @@ test("a customer starts a coupon, gives it the standard's sizes by asking, sees 
   const { asked, store } = await api(page, { all: false, plates: false });
   await page.goto("/workspace/cad");
   const cards = page.getByTestId("cad-template-cards");
-  await expect(cards.locator("[data-template]")).toHaveCount(2); // a coupon and a wing: a plate is not offered to a customer
+  await expect(cards.locator("[data-template]")).toHaveCount(3); // a coupon, a wing and a patch repair: a plate is not offered to a customer
   const box = page.getByLabel("Message the CAD assistant", { exact: true });
   await box.fill("make it 20% longer");
   await box.press("Enter");

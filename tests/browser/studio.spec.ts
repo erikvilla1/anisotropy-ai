@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { formatNumber } from "../../lib/number-format";
 import { printed } from "../../lib/studio-colors";
 import { probeTable } from "../../lib/studio-fields";
 import { ANALYSIS_UNAVAILABLE, bannedIn, bannedInAbaqusCard } from "../../lib/studio-copy";
@@ -1348,8 +1349,8 @@ test("a coupon solved under a test standard shows the quantities the standard re
   const tm = fixture("fields", "studio-standards").summary.test_method;
   const card = page.getByTestId("test-method");
   await expect(card).toContainText("ASTM D3039/D3039M-17 test quantities");
-  await expect(card).toContainText(`${Number(tm.strain.chord.modulus.toPrecision(3))} GPa`); // the package's chord modulus, at three figures
-  await expect(card).toContainText(`laminate theory ${Number(tm.laminate_theory.modulus.toPrecision(3))} GPa`);
+  await expect(card).toContainText(`${formatNumber(tm.strain.chord.modulus, { figures: 3 })} GPa`); // the package's chord modulus, at three figures, zeros kept
+  await expect(card).toContainText(`laminate theory ${formatNumber(tm.laminate_theory.modulus, { figures: 3 })} GPa`);
   await expect(card).toContainText("not ultimate strength");
   await expect(page.getByTestId("explanation")).toContainText("chord modulus between 1000 and 3000 microstrain");
 });

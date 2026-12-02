@@ -6893,7 +6893,7 @@ U
 *NODE PRINT, NSET=Probe-extensometer_top
 U
 *EL PRINT, ELSET=Probe-centre, GLOBAL=YES
-S, E, COORD
+S, E
 *NODE FILE
 U
 *EL FILE

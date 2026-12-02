@@ -46,6 +46,8 @@ export const WING_CAD_HREF = `${WORKSPACE_ROOT}/cad/wing`;
 
 /** The repair's page (ADR-0135), a page of the FEA section like the wing's. */
 export const REPAIR_HREF = `${WORKSPACE_ROOT}/repair`;
+/** The patch repair on the CAD page (ADR-0157): the same repair the repair's FEA page holds, shaped by typed changes. */
+export const REPAIR_CAD_HREF = `${WORKSPACE_ROOT}/cad/repair`;
 
 /** A kind of FEA work. A coupon is set up in the FEA project itself; a wing is a project of its own kind (ADR-0122) worked on its own
  * page, `href`, under FEA (ADR-0118 amendment 1); a stepped patch repair is worked on its own page too, kept in the browser as its

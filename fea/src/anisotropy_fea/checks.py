@@ -42,7 +42,7 @@ from .units import UNIT_LABEL, UNIT_SYSTEMS, deck_units_of, from_si, units_words
 
 STATES = ("pass", "warn", "fail", "missing", "pending")
 SEVERITY = {"pass": 0, "warn": 1, "fail": 2, "missing": 2}
-SPOOLES_LAYER_BRICKS = 18000  # a structured mesh past this many layer bricks is where SPOOLES has failed (24000; 17850 solved), 2026-11-08; no rule, a warning
+SPOOLES_ELEMENTS = 3000  # a structured mesh past this many elements is where SPOOLES has failed (4000 failed, 2975 solved), whatever the plies (2026-12-02); no rule, a warning
 TRANSVERSE_SHEAR_RATIO = 4.0  # G13 or G23 outside G12/4 .. 4 G12 is noted; a tape's G13 is about G12 and its G23 about G12/2 to G12 (MIL-HDBK-17-3F)
 ITEMS = (  # in the order the studio lists them: id, label, in the words a customer reads (ADR-0091 amendment 2)
     ("identity", "Coupon"),
@@ -547,12 +547,13 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
         counts = f"{mesh.element_count} elements, {mesh.node_count} nodes ({mesh.mesher} mesh, order {mesh.order})"
         notes.note("mesh", "pass" if summary["acceptable"] else "warn", f"{counts}; {quality_words(summary)}"
                    + ("" if summary["acceptable"] else "; a mesh past a threshold still solves, but read the results near those elements with care"))
-        bricks = mesh.element_count * len(plies)  # CalculiX expands the S8R twin to one brick per element and ply (ADR-0030)
-        if spec.mesh.mesher == "structured" and bricks > SPOOLES_LAYER_BRICKS:
-            # SPOOLES, the image's only direct solver, stopped on one structured mesh of 24,000 layer bricks (55,733 equations) and ordered 17,850 on the
-            # same coupon and an open-hole mesh of about 25,000; the count is where it has failed, not a rule (ADR-0030 amendment 5)
-            notes.note("mesh", "warn", f"the reference solve would need {bricks} solid elements ({mesh.element_count} elements by {len(plies)} plies); "
-                       f"it has stopped at 24000 and run at {SPOOLES_LAYER_BRICKS - 150}, so this run may stop while verifying; if it does, "
+        if spec.mesh.mesher == "structured" and mesh.element_count > SPOOLES_ELEMENTS:
+            # SPOOLES, the image's only direct solver, stopped on one structured mesh of 4000 elements (55,733 equations) and ordered 2975 of the same
+            # coupon. CalculiX solves a composite shell as one brick through all its plies, so the equations, and the stop, do not change with the
+            # plies: that mesh stopped alike with 2, 6 and 16, and 2975 elements of 16 plies solved (2026-12-02). The D3039 check's coupon at 4000
+            # elements solved, so the stop follows the mesh: where it has failed, not a rule (ADR-0030 amendments 5 and 9)
+            notes.note("mesh", "warn", f"the mesh has {mesh.element_count} elements; the reference solver's equation solver (SPOOLES) has stopped on a "
+                       f"structured mesh of 4000 and run at 2975, whatever the plies, so this run may stop while verifying; if it does, "
                        "a coarser mesh solves", (row("element_size"), row("mesh_nx")))
         if spec.mesh.mesher == "gmsh":
             version = gmsh()

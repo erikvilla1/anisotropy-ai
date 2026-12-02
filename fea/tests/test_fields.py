@@ -560,3 +560,27 @@ def test_the_laminate_stress_is_the_mean_of_the_plies_through_the_thickness(solv
     width_mm, thickness_mm = np.ptp(np.array(data["mesh"]["nodes"])[:, 0]), sum(p.thickness_m for p in solution.mesh.sections[0].plies) * 1e3
     assert np.median(pulled[:, 1]) == pytest.approx(abs(data["summary"]["reaction"]["value"]) / (width_mm * thickness_mm), rel=0.02)
     assert np.abs(np.array(field_data(bending_deck, bending, UNITS)["element"]["laminate_stress"])).max() < 1e-6 * np.abs(pulled).max()
+
+
+@pytest.mark.parametrize("grips, rigid", [("nodal", True), ("coupling", False)], ids=["nodal-rigid", "coupling"])
+def test_a_coupon_pulled_by_a_force_reports_its_held_grip_in_tension_and_keeps_its_laminate_column(grips, rigid):
+    """B02's force pull: the top grip driven by 13350 N, the bottom one held. Before 2026-12-02 the summary read it as a plate ("the
+    supports, pushing along -y", the force "along y") and left the laminate-theory column out; the displacement pull reads "the top
+    grip, in tension". The held bottom grip carries the force, and the coupon is in tension, or in compression under a push."""
+    from anisotropy_fea.abaqus_reader import parse_deck, to_si
+    from anisotropy_fea.femodel import build_model
+    from anisotropy_fea.kernel import solve_deck
+    from anisotropy_fea.spec import load_spec
+    from anisotropy_fea.write_abaqus import write_abaqus
+
+    for force, sense in ((13350.0, "in tension"), (-5000.0, "in compression")):
+        spec = load_spec(paths.FEA / "checks" / "d3039-im7-8552" / "d3039-im7-8552.toml")
+        spec = spec.model_copy(update={"loading": spec.loading.model_copy(update={"control": "force", "value": force, "rigid_grip": rigid}),
+                                       "grips": spec.grips.model_copy(update={"kind": grips})})
+        deck = to_si(parse_deck(write_abaqus(build_model(spec), UNITS)), UNITS)
+        s = field_data(deck, solve_deck(deck), UNITS)["summary"]
+        assert s["reaction"]["set"] == "the bottom grip" and s["reaction"]["sense"] == sense
+        assert s["reaction"]["value"] == pytest.approx(-force, rel=1e-9)  # the held grip answers against the force
+        assert s["applied"] == {"control": "force", "value": pytest.approx(force), "unit": "N", "dof": 2, "direction": "along the coupon"}
+        assert s["clt"] is not None and s["clt"]["Ny"] == pytest.approx(force / 25.0, rel=1e-9)  # N/mm over the 25 mm width, the pull's sign
+        assert all(not entry["at_failure"]["every_load"] for entry in s["fpf"].values())  # one force, not a plate's loads scaled together

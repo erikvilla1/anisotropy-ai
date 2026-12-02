@@ -9,6 +9,7 @@ import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, heldOf
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
+import { formatNumber } from "@/lib/number-format";
 import { DEFAULT_PALETTE, isPalette, legendGradient, legendTicks, overlayColors, PALETTES, percentChange, printed, scaleFor, settled, type Palette, type Scale } from "@/lib/studio-colors";
 import { suggestedScale } from "@/lib/studio-geometry";
 import { AbaqusCard } from "./abaqus-card";
@@ -127,11 +128,12 @@ export function SummaryPanel({ fields, onShow }: { fields: Fields; onShow: (elem
 
 /** The quantities the coupon's test standard reduces a test to (ADR-0072), as the package wrote them: the area, the stress, the strain over the
  * measurement, the modulus beside laminate theory and CalculiX, Poisson's ratio, the net section of an open hole, and the first-ply
- * failure stress, which is never the standard's ultimate strength. Three significant figures, as the standards report. Each standard's own
+ * failure stress, which is never the standard's ultimate strength. Three significant figures, as the standards report, zeros kept (37.95 GPa
+ * is "38.0", not "38", which would claim two figures), by the site's number rule (`lib/number-format.ts`). Each standard's own
  * words: D3039's chord modulus over the gross area, D638's modulus of elasticity over the narrow section (ADR-0075). */
 function TestMethodCard({ tm, cx }: { tm: NonNullable<Fields["summary"]["test_method"]>; cx: NonNullable<CalculixBeside["test_method"]> | null }) {
   const u = tm.units;
-  const three = (v: number) => Number(v.toPrecision(3)).toString();
+  const three = (v: number) => formatNumber(v, { figures: 3 });
   const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
   const area = tm.reduction?.area ?? "gross area";
   const modulus = tm.reduction?.modulus ?? "chord modulus";
