@@ -21,6 +21,10 @@ in_plane_points = 4
 
 # *EL PRINT numbers the integration points by z level from the bottom up, 4 in-plane points per level: points 1-4 at the
 # lowest level, 5-8 at the next, and so on. Seen with *EL PRINT ... COORD on CalculiX 2.22.
+# Since 2026-12-02 no deck prints COORD: each point's height is read from this order (calculix.point_heights), which reproduces the printed z
+# of the 2.22 run's 8 plies (fea/tests/test_calculix.py). CalculiX 2.21 keeps an element's printed coordinates in a table of 27 points
+# (printoutint.f, coords(3,27)) while a composite shell has 8 a layer: COORD, or output in the layers' own axes, writes past it from four layers on
+# and stops the run with "stack smashing detected" from 14 (ADR-0030 amendment 9).
 point_order = "z-level ascending, in-plane points consecutive within a level"
 
 # With *EL PRINT, GLOBAL=YES the stresses and strains are in the global axes, and each layer's *ORIENTATION is honoured:

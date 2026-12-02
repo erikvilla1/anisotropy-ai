@@ -66,7 +66,10 @@ PARALLEL_TOLERANCE = math.sin(math.radians(2.0))  # how far an element's normal 
 POINTS_IN_PLANE = 4  # an S8R composite shell expands to one C3D20R brick: 4 points in the plane ...
 POINTS_PER_LAYER = 2  # ... and 2 through each layer, numbered by level from the bottom up (fea/checks/calculix-conventions.toml)
 # CalculiX 2.21 as Ubuntu 24.04 builds it (the solver image's) stops with "stack smashing detected" on a composite shell section
-# of 14 layers or more, and solves 13 (tried 2026-11-20 on the D3039 check's deck and on the wing's, ADR-0117 amendment 1).
+# of 14 layers or more, and solves 13 (tried 2026-11-20 on the D3039 check's deck and on the wing's, ADR-0117 amendment 1). The cause,
+# found 2026-12-02 (ADR-0030 amendment 9): printing an element's points in its layers' own axes (GLOBAL=NO, as this deck does) or with
+# COORD fills a table of 27 points, 8 to a layer. The coupon decks now print in global axes without COORD and take any number of plies;
+# the wing would do the same by turning each point's global stress into its layer's axes itself.
 MAX_LAYERS = 13
 PATTERNS = ("lift", "moment", "aileron lift", "aileron moment")
 SKINS = ("Upper skin", "Lower skin")  # the skins' names on a wing without caps or zones

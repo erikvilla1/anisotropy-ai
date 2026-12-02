@@ -6934,4 +6934,7 @@ S
 *El Print, elset=Probe-far, position=CENTROIDAL
 2, 5, 8, 11, 14, 17, 20, 23
 E
+*Output, field
+*Element Output, directions=YES
+SF
 *End Step

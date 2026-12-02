@@ -101,10 +101,12 @@ class LargeDisplacement:
 TIME_POINTS = "Printed"  # the name of the fractions of the load a large-displacement step prints at
 
 
-def write_calculix(model: FEModel, units: str | None = None, el_print_coord: bool = True, large: LargeDisplacement | None = None) -> str:
-    """The deck text. `el_print_coord` adds COORD to the element print so each integration point carries its z, which is how a
-    result is mapped to its ply; it is on by default because every comparison needs it. `large` makes the step a large-displacement
-    one (ADR-0142); without it the step is linear, as every run's checking deck is."""
+def write_calculix(model: FEModel, units: str | None = None, el_print_coord: bool = False, large: LargeDisplacement | None = None) -> str:
+    """The deck text. A printed integration point is mapped to its ply by its number (`calculix.point_heights`), so no deck asks for
+    COORD: CalculiX 2.21 keeps an element's printed coordinates in a table of 27 points, and a composite shell has 8 per layer, so COORD
+    on more than three layers writes past it and on 14 or more stops the run ("stack smashing detected"). `el_print_coord` adds it
+    back for the conventions run on a small deck, which compares the printed heights with the numbered ones. `large` makes the step
+    a large-displacement one (ADR-0142); without it the step is linear, as every run's checking deck is."""
     units = units or deck_units_of(model.spec.units)  # a deck is written in a deck system, whatever the coupon is stated in (ADR-0061)
     mesh, spec, material, section = model.mesh, model.spec, model.material, model.section
     if mesh.order != 2:
@@ -209,7 +211,7 @@ def write_calculix(model: FEModel, units: str | None = None, el_print_coord: boo
         out.append(f"*NODE PRINT, NSET=Nall{printed}")
         out.append("U")
         out.append(f"*EL PRINT, ELSET={section.elset}, GLOBAL=YES{printed}")
-        out.append("E, COORD")
+        out.append("E")
     elif requests.frd:
         out.append(f"*NODE FILE{printed}")
         out.append("U")

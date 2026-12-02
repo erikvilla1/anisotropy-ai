@@ -508,4 +508,7 @@ SE
 S
 *El Print, elset=Probe-quarter, position=CENTROIDAL
 E
+*Output, field
+*Element Output, directions=YES
+SF
 *End Step

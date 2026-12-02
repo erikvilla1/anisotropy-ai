@@ -88,7 +88,7 @@ def test_a_tension_spec_asks_for_every_layer_and_the_digest_rule_counts_it_as_ou
     assert "*Output, field\n*Element Output, directions=YES\n2, 5, 8, 11, 14, 17, 20, 23\nS, E, SF, SE\n*End Step" in deck
     plain = write_abaqus(build_model(spec.model_copy(update={"output": spec.output.model_copy(update={"abaqus": spec.output.abaqus.model_copy(
         update={"every_layer": False})})})))
-    assert "*Element Output" not in plain
+    assert "*Output, field\n*Element Output, directions=YES\nSF\n*End Step" in plain  # the section forces alone (ADR-0045 amendment 3)
     regenerate = load("regenerate_decks", monkeypatch)
     assert regenerate.without_output_requests(deck) == regenerate.without_output_requests(plain)
     assert regenerate.without_output_requests("** a comment\n*Node\n1, 0., 0., 0.") == "*Node\n1, 0., 0., 0."

@@ -223,7 +223,7 @@ def calculix_from_deck(deck: Deck, transverse: TransverseChoice, probe_elements:
     out.append("U")
     if probe_elements:
         out.append("*EL PRINT, ELSET=Probe, GLOBAL=YES")
-        out.append("S, E, COORD")
+        out.append("S, E")  # no COORD: CalculiX 2.21 cannot print it past three layers; a point's height follows from its number (calculix.point_heights)
     out.append("*NODE FILE")
     out.append("U")
     out.append("*EL FILE")

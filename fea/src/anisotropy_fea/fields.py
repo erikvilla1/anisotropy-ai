@@ -154,7 +154,12 @@ def applied_loading(deck: Deck, solution: Solution) -> dict[str, Any]:
                     "nodes": [i for i in range(mesh.node_count) if solution.reaction[i, 2] != 0.0], "direction": "along z"}
     try:
         bottom, top = gripped_groups(deck, solution)
-    except KernelError:  # a plate loaded in its plane (ADR-0054): the loads say what is applied, every support carries the reaction
+    except KernelError:
+        driven = _force_driven_grips(deck, solution)
+        if driven is not None:  # a coupon pulled by a force on its top grip: the held bottom grip answers it, the coupon in tension
+            held, total = driven
+            return {"control": "force", "value": total, "dof": 2, "set": "the bottom grip", "nodes": sorted(held), "direction": "along the coupon"}
+        # a plate loaded in its plane (ADR-0054): the loads say what is applied, every support carries the reaction
         forces = applied_forces(deck, solution)
         dof = int(np.argmax(np.abs(forces[:2]))) + 1 if np.any(forces[:2] != 0.0) else 2
         held = [i for i in range(mesh.node_count) if solution.reaction[i, dof - 1] != 0.0]
@@ -174,6 +179,20 @@ def applied_loading(deck: Deck, solution: Solution) -> dict[str, Any]:
         return {"control": "displacement", "value": pull, "dof": 2, "set": "the top grip", "nodes": sorted(top), "direction": "along the coupon"}
     total = float(sum(load.value for step in deck.steps for load in step.cloads if load.dof == 2))
     return {"control": "force", "value": total, "dof": 2, "set": "the top grip", "nodes": sorted(top), "direction": "along the coupon"}
+
+
+def _force_driven_grips(deck: Deck, solution: Solution) -> tuple[dict[int, float], float] | None:
+    """A coupon whose top grip is driven by a force along it through a coupling (ADR-0030 amendment 7) and whose bottom grip is held: the
+    bottom grip's nodes and the total force along the coupon; None for anything else, a plate among them. Such a coupon was read as a
+    plate before 2026-12-02 ("the supports, pushing along -y", and no laminate-theory column)."""
+    try:
+        bottom, top = gripped_groups(deck, solution, loaded=True)
+    except KernelError:
+        return None
+    if not top or not all(math.isnan(v) for v in top.values()) or any(math.isnan(v) or v != 0.0 for v in bottom.values()):
+        return None
+    total = float(sum(load.value * len(resolve_nodes(deck, load.target, load.line)) for step in deck.steps for load in step.cloads if load.dof == 2))
+    return (bottom, total) if total != 0.0 else None
 
 
 def gauge_reading(deck: Deck, solution: Solution) -> dict[str, Any] | None:
@@ -371,8 +390,10 @@ def classical_laminate_check(solution: Solution, applied: dict[str, Any], reacti
     a mesh of more than one laminate; the same column the Summary leaves empty. A coupon that narrows (a dog-bone, ADR-0075, read from the
     deck's edge rows) carries the reaction over its narrowest width, where the gauge is."""
     mesh = solution.mesh
-    if applied.get("dof") != 2 or applied.get("set") != "the top grip" or len(mesh.sections) != 1:
+    if applied.get("dof") != 2 or applied.get("set") not in ("the top grip", "the bottom grip") or len(mesh.sections) != 1:
         return None
+    if applied["set"] == "the bottom grip":  # the held grip under a force answers against the pull: the coupon carries the opposite
+        reaction_si = -reaction_si
     section = mesh.sections[0]
     width = float(mesh.xy[:, 0].max() - mesh.xy[:, 0].min())
     rows = edge_widths(deck, solution) if deck is not None else None
@@ -604,7 +625,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         "max_displacement": {"value": float(length(magnitude[at])), "node": at, "label": node_name(mesh.node_keys[at]),
                              "xy": length(mesh.xy[at]).tolist(), "components": length(displacement[at]).tolist(), "axis": axis},
         "reaction": {"set": applied["set"], "value": float(from_si(reaction_value, "force", units)), "dof": dof,
-                     "sense": (SUPPORT_SENSE if applied["set"] in ("the supports", "the moved region") else SENSE)[dof][0 if reaction_value > 0 else 1]},
+                     "sense": (SUPPORT_SENSE if applied["set"] in ("the supports", "the moved region") else SENSE)[dof][0 if (-reaction_value if applied["set"] == "the bottom grip" else reaction_value) > 0 else 1]},
         "applied": {"control": applied["control"], "value": float(from_si(applied["value"], applied_kind, units)), "unit": lab[applied_kind], "dof": dof,
                     "direction": applied["direction"]},
         "max_ply": {},
