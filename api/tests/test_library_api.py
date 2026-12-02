@@ -20,7 +20,7 @@ def test_the_library_lists_every_dataset_and_whether_it_can_be_analyzed():
     assert len({r["material_id"] for r in rows}) == 26
     im7 = [r for r in rows if r["material_id"] == "im7-8552"]
     assert [r["dataset_id"] for r in im7] == ["ncamp-im7-8552-2019-rtd-normalized-v1", "ncamp-im7-8552-2019-rtd-measured-v1", "ncamp-im7-8552-2019-rtd-bbasis-v1",
-                                              "nasa-tm-20230001560-im7-8552-rt-measured-v1"]  # normalized first (ADR-0162); the B-basis strengths beside the means (ADR-0126)
+                                              "nasa-tm-20230001560-im7-8552-rt-measured-v1"]  # normalized first (ADR-0164); the B-basis strengths beside the means (ADR-0126)
     assert im7[0]["primary"] and not any(r["primary"] for r in im7[1:]) and all(r["elastic_inputs"] for r in im7)
     assert not next(r for r in rows if r["material_id"] == "t650-35-976")["elastic_inputs"]
 

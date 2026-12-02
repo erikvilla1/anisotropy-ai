@@ -136,7 +136,7 @@ export const qualifiedCarbonIM7: CitedMaterial = {
 };
 
 // The same 2019 report with NCAMP's normalized room-temperature dry means for the fibre-dominated values, the default dataset for IM7 / 8552
-// since 2026-12-02 (ADR-0162, the founder's choice). NCAMP normalizes a fibre-dominated value to the 0.0072 in cured ply thickness (p. 26):
+// since 2026-12-02 (ADR-0164, the founder's choice). NCAMP normalizes a fibre-dominated value to the 0.0072 in cured ply thickness (p. 26):
 // a laminate built of 0.0072 in plies then has the fibre stiffness of the tested panels, whose measured plies were thinner, where the measured
 // modulus on the nominal ply is about 2 % stiff along the fibres. Matrix-dominated values have no normalized column in Table 2-1 and stay
 // as measured. The measured-means record above stays in the library, so a project that names it opens with the values it used.
@@ -182,10 +182,11 @@ const rtd70 = "70 °F (21.1 °C), dry as fabricated";
 // (ADR-0126). Table 3-1 gives the values NCAMP recommends; where it recommends none for a strength a wing needs (longitudinal
 // compression from the cross-ply tests, shear strength at 5 % strain) the record takes the report's modified-CV B-estimate from the
 // property's own table and says so in its basis. Fibre-dominated strengths are normalized to the 0.0072 in nominal ply, as Table 3-1
-// gives them; matrix-dominated ones are as measured. The moduli are the summary's measured means (Table 3-3), the same values as the
-// measured-means record, so a laminate's stiffness does not change with the strengths chosen.
+// gives them; matrix-dominated ones are as measured. The moduli are the summary's means (Table 3-3): E1t normalized, as the default
+// normalized-means record holds it (ADR-0164), and the others as measured, having no normalized value, so a laminate's stiffness does not
+// change with the strengths chosen.
 const im7BasisRows: NcampRow[] = [
-  ["E1t", "Longitudinal tensile modulus", 23.51, "Msi", 37, "ASTM D3039/D3039M-00ε1", "Table 3-3, RTD measured mean; the same value as the data report's", "Fibre direction", "Measured mean"],
+  ["E1t", "Longitudinal tensile modulus", 22.99, "Msi", 37, "ASTM D3039/D3039M-00ε1", "Table 3-3, RTD normalized mean (measured 23.51 Msi); the same value as the data report's", "Fibre direction", "Normalized mean"],
   ["E2t", "Transverse tensile modulus", 1.30, "Msi", 37, "ASTM D3039/D3039M-00", "Table 3-3, RTD measured mean", "Transverse direction", "Measured mean"],
   ["nu12", "Poisson ratio · tension", .316, "—", 37, "ASTM D3039/D3039M-00ε1", "Table 3-3, RTD measured mean", "Longitudinal–transverse", "Measured mean"],
   ["G12", "In-plane shear modulus", .68, "Msi", 37, "ASTM D3518/D3518M-94", "Table 3-3, RTD measured mean", "1–2 plane", "Measured mean"],
@@ -204,8 +205,8 @@ const im7BasisRows: NcampRow[] = [
 export const qualifiedCarbonIM7BBasis: CitedMaterial = {
   id: "im7-8552", name: "IM7 / 8552", family: "Carbon / epoxy", architecture: "Unidirectional · autoclave",
   datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v1", dataset: "NCAMP 2019 · B-basis", strengthBasis: "B-basis",
-  conditions: im7Conditions, reviewedOn: "2026-11-20", recordRevision: "2026-11-20.1", elasticInputs,
-  application: "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are the measured means.",
+  conditions: im7Conditions, reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1", elasticInputs,
+  application: "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are means: E1t normalized to the 0.0072 in ply, the others as measured.",
   source: references["im7-stats"],
   supportingReferences: [references["im7-data"], references["as4-base"], references["as4-process"]],
   recordDetails: [

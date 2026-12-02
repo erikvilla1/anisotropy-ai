@@ -129,7 +129,7 @@ def test_the_reference_pick_builds_the_public_d3039_check_and_the_checklist_says
     assert model.boundaries == check.boundaries
     for part in ("geometry", "mesh", "layup", "grips", "loading", "probes", "strain", "test_method"):
         assert getattr(model.spec, part) == getattr(check.spec, part), part
-    # the public check names the measured means; the pick names the material alone and takes the library's default (ADR-0162)
+    # the public check names the measured means; the pick names the material alone and takes the library's default (ADR-0164)
     default = library_material(check.spec.material.library).dataset_id
     assert model.spec.material == check.spec.material.model_copy(update={"dataset": default})
     ours = tmp_path / "ours-abaqus.inp"

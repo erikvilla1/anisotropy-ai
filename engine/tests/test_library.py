@@ -23,7 +23,7 @@ def test_library_file_is_a_schema_1_export_with_the_26_public_materials():
 
 
 def test_im7_8552_measured_means_convert_printed_units_to_si():
-    m = library_material("im7-8552", "ncamp-im7-8552-2019-rtd-measured-v1")  # named: no longer the primary dataset (ADR-0162)
+    m = library_material("im7-8552", "ncamp-im7-8552-2019-rtd-measured-v1")  # named: no longer the primary dataset (ADR-0164)
     assert m.dataset_id == "ncamp-im7-8552-2019-rtd-measured-v1"
     assert m.lamina.E1 == pytest.approx(23.51e6 * PSI, rel=1e-12)
     assert m.lamina.E2 == pytest.approx(1.30e6 * PSI, rel=1e-12)
@@ -45,7 +45,7 @@ def test_im7_8552_measured_means_convert_printed_units_to_si():
 
 
 def test_im7_8552_defaults_to_ncamps_normalized_means_the_fibre_values_normalized_the_rest_as_measured():
-    """ADR-0162: the material named alone takes NCAMP's normalized RTD means (Table 2-1, p. 28) for E1t, F1t, E1c and the derived F1c;
+    """ADR-0164: the material named alone takes NCAMP's normalized RTD means (Table 2-1, p. 28) for E1t, F1t, E1c and the derived F1c;
     every other value is the measured record's."""
     m, measured = library_material("im7-8552"), library_material("im7-8552", "ncamp-im7-8552-2019-rtd-measured-v1")
     assert m.dataset_id == "ncamp-im7-8552-2019-rtd-normalized-v1"

@@ -47,11 +47,16 @@ def values_file(folder: Path, **changes) -> Path:
     return path
 
 
+MEASURED = "ncamp-im7-8552-2019-rtd-measured-v1"  # the IM7/8552 dataset these plates' numbers were found on
+
+
 def spec_of(folder: Path, **changes):
-    """The plate's spec in SI, as a run builds it from the page's rows."""
+    """The plate's spec in SI, as a run builds it from the page's rows, on the dataset its numbers were found on: the page names IM7/8552
+    alone, which since ADR-0164 takes the normalized means, and these tests hold the readings found on the measured ones."""
     form = read_values(values_file(folder, **changes))
     checked = check_form(form)
-    return spec_from_values(checked, designation_for(checked, folder / "none"), form.path.name)
+    spec = spec_from_values(checked, designation_for(checked, folder / "none"), form.path.name)
+    return spec.model_copy(update={"material": spec.material.model_copy(update={"dataset": MEASURED})})
 
 
 # --- the switch: a row of the plate, a key of its spec ------------------------------------------------

@@ -609,6 +609,7 @@ def plate_chapter(coupon, tmp_path, **changes):
     (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **STRIP, **changes}), encoding="utf-8")
     values = check_form(read_values(tmp_path / "values.json"))
     spec = spec_from_values(values, designation_for(values, tmp_path / "none"), "values.json")
+    spec = spec.model_copy(update={"material": spec.material.model_copy(update={"dataset": "ncamp-im7-8552-2019-rtd-measured-v1"})})  # main's numbers' dataset (ADR-0164)
     (tmp_path / "plate.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
     deck = read_deck(tmp_path / "plate.inp", spec.units)
     solution = solve_deck(deck)

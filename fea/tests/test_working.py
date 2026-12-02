@@ -196,7 +196,7 @@ def test_the_pages_example_carries_the_working_the_package_writes_today(tmp_path
     (rewrite it from `uv run python tools/studio_tool.py live ../tests/fixtures/studio/values.json --out <dir>`, `summary.json`'s `working`).
 
     The example is a stored result: it was solved with the dataset its checklist names, IM7/8552's measured means, and keeps it as a stored
-    project does (ADR-0162). The package is asked here with that dataset as the material's own, so the working is today's on the same values."""
+    project does (ADR-0164). The package is asked here with that dataset as the material's own, so the working is today's on the same values."""
     import subprocess
     import sys
 

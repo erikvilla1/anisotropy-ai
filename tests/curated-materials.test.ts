@@ -171,7 +171,7 @@ test("IM7 / 8552 record uses the measured RTD column of the 2019 report and keep
   assert.doesNotMatch(JSON.stringify(out), /22\.99|362\.69|248\.94/); // Normalized values are not in the record.
 });
 
-test("IM7 / 8552 opens on NCAMP's normalized means: the fibre-dominated values normalized to the 0.0072 in ply, the rest as measured (ADR-0162)", () => {
+test("IM7 / 8552 opens on NCAMP's normalized means: the fibre-dominated values normalized to the 0.0072 in ply, the rest as measured (ADR-0164)", () => {
   const n = qualifiedCarbonIM7Normalized, value = (key: string) => n.properties.find(p => p.key === key)!;
   const measured = (key: string) => qualifiedCarbonIM7.properties.find(p => p.key === key)!;
   assert.equal(n.id, "im7-8552");
@@ -304,8 +304,9 @@ test("the IM7 / 8552 B-basis strengths sit beside its means, each from the stati
   // no recommended value: the property's own table, as a B-estimate
   assert.deepEqual([value("F1c-derived").value, value("F1c-derived").sourcePage, value("F1c-derived").basis], [218.20, 46, "B-estimate"]);
   assert.deepEqual([value("F12-5pct").value, value("F12-5pct").sourcePage, value("F12-5pct").basis], [11.47, 50, "B-estimate"]);
-  // the moduli and the ply are the means' own, so only the strengths change
-  for (const key of ["E1t", "E2t", "nu12", "G12", "tply"]) assert.equal(value(key).value, qualifiedCarbonIM7.properties.find(p => p.key === key)!.value, key);
+  // the moduli and the ply are the default means' own (E1t normalized, Table 3-3, p. 37; ADR-0164), so only the strengths change
+  for (const key of ["E1t", "E2t", "nu12", "G12", "tply"]) assert.equal(value(key).value, qualifiedCarbonIM7Normalized.properties.find(p => p.key === key)!.value, key);
+  assert.deepEqual([value("E1t").value, value("E1t").sourcePage, value("E1t").basis], [22.99, 37, "Normalized mean"]);
   // every strength is below its mean
   for (const key of ["F1t", "F1c-derived", "F2t", "F2c", "F12-5pct", "F12-offset", "SBS"]) {
     assert.ok(value(key).value < qualifiedCarbonIM7.properties.find(p => p.key === key)!.value, key);

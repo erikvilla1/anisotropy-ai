@@ -61,7 +61,7 @@ def test_the_materials_are_the_apis_marked_with_whether_a_setup_can_name_them(ca
     im7, other = listed["materials"]
     assert im7["material_id"] == "im7-8552" and im7["coupon_library"] is True and im7["ply_thickness_given"] is True and im7["rights"] == "open-publisher"
     assert other["coupon_library"] is False and "ply_thickness_given" not in other  # a second dataset of a material is not on the form
-    assert values["E1_pa"] == 158510470169.9406  # 22.99 Msi, NCAMP's normalized mean (ADR-0162) and "dataset_asked" not in values and {v["role"] for v in values["values"]} >= {"F1t", "F2t", "F6"}
+    assert values["E1_pa"] == 158510470169.9406  # 22.99 Msi, NCAMP's normalized mean (ADR-0164) and "dataset_asked" not in values and {v["role"] for v in values["values"]} >= {"F1t", "F2t", "F6"}
     assert with_dataset["dataset_asked"] == "ncamp-im7-8552-2019-rtd-measured-v1"
     assert isinstance(unknown, Refused) and "unknown library material 'nothing-1'" in unknown
     assert isinstance(odd, Refused) and "letters, digits and hyphens" in odd and len(fake.calls) == 4  # an id that is not one never reaches the API

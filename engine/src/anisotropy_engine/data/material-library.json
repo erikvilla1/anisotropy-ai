@@ -1427,10 +1427,10 @@
       "dataset": "NCAMP 2019 · B-basis",
       "primary": false,
       "strengthBasis": "B-basis",
-      "recordRevision": "2026-11-20.1",
-      "reviewedOn": "2026-11-20",
+      "recordRevision": "2026-12-02.1",
+      "reviewedOn": "2026-12-02",
       "conditions": "70 °F (21.1 °C), dry as fabricated. Hexcel 8552 / IM7 unidirectional tape, 190 g/m², nominal 35% resin content; NMS 128/2, NPS 81228 cure cycle M.",
-      "application": "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are the measured means.",
+      "application": "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are means: E1t normalized to the 0.0072 in ply, the others as measured.",
       "elasticInputs": {
         "E1": "E1t",
         "E2": "E2t",
@@ -1454,14 +1454,14 @@
         {
           "key": "E1t",
           "label": "Longitudinal tensile modulus",
-          "value": 23.51,
+          "value": 22.99,
           "unit": "Msi",
           "symbol": "E₁ₜ",
-          "basis": "Measured mean",
+          "basis": "Normalized mean",
           "direction": "Fibre direction",
           "method": "ASTM D3039/D3039M-00ε1",
           "sourcePage": 37,
-          "sourceValue": 23.51,
+          "sourceValue": 22.99,
           "sourceUnit": "Msi"
         },
         {

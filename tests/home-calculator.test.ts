@@ -24,7 +24,7 @@ test("the hero form sends the dataset reference, one thickness per expanded ply 
   assert.deepEqual(form.loads, zeroLoads());
   const built = buildAnalysisRequest(form);
   assert.ok(built.request);
-  assert.deepEqual(built.request.material, { library_id: "im7-8552", dataset_id: "ncamp-im7-8552-2019-rtd-normalized-v1" }); // the default dataset (ADR-0162)
+  assert.deepEqual(built.request.material, { library_id: "im7-8552", dataset_id: "ncamp-im7-8552-2019-rtd-normalized-v1" }); // the default dataset (ADR-0164)
   assert.deepEqual(built.request.plies.map((ply) => ply.angle_deg), [45, -45, 0, 90, 90, 0, -45, 45]);
   assert.ok(Math.abs(built.request.plies[0].thickness_m - 0.00018288) < 1e-18); // 0.18288 mm to m, floating point
   assert.equal(built.request.loads.Nx, 0);

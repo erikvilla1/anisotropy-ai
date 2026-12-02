@@ -210,7 +210,7 @@ def test_a_sweeps_rows_are_the_hand_calculation_at_each_value():
 
 
 def test_the_examples_limit_load_goes_flat_in_the_step_length():
-    """The numbers ADR-0136 quotes, by the hand calculation called directly on files edited here. Since ADR-0162 the example's IM7/8552 is
+    """The numbers ADR-0136 quotes, by the hand calculation called directly on files edited here. Since ADR-0164 the example's IM7/8552 is
     NCAMP's normalized means, so each is a little lower than the record quotes (238.6 N/mm there, 237.1 here); the shape is the same."""
     at = {length: limit(edited(EXAMPLE, "steps", "length", length)) for length in (0.5, 2.0, 4.0, 8.0, 10.0, 20.0)}
     assert [shown(at[length]) for length in (0.5, 2.0, 4.0, 8.0, 10.0, 20.0)] == ["171.2", "215.6", "232.2", "236.8", "237", "237.1"]

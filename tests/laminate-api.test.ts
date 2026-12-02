@@ -122,7 +122,7 @@ test("the stack's description and the failure check are optional, and whole when
 });
 
 test("a library selection sends the dataset reference, not the rounded display values", () => {
-  const im7 = findLibraryOption("im7-8552::ncamp-im7-8552-2019-rtd-normalized-v1")!; // the default dataset (ADR-0162)
+  const im7 = findLibraryOption("im7-8552::ncamp-im7-8552-2019-rtd-normalized-v1")!; // the default dataset (ADR-0164)
   assert.equal(im7.E1_GPa, "158.51"); // 22.99 Msi
   assert.equal(findLibraryOption("im7-8552::ncamp-im7-8552-2019-rtd-measured-v1")!.E1_GPa, "162.096"); // the measured means stay offered
   assert.equal(im7.thickness_mm, "0.18288");

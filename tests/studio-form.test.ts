@@ -120,7 +120,7 @@ test("the form carries the engine's unit systems: labels per row, defaults per s
   assert.equal(formFromValues({ length: 250 }).units, "mm-MPa");
   assert.equal(buildValues({ ...exampleForm("2026-10-29"), units: "in-psi" }).units, "in-psi");
   const im7 = libraryConstantsIn("im7-8552", "in-psi")!;
-  assert.ok(Math.abs(im7.E1 - 22.99e6) < 1e4 && Math.abs(im7.ply_thickness! - 0.0072) < 1e-9); // NCAMP's normalized E1t (ADR-0162)
+  assert.ok(Math.abs(im7.E1 - 22.99e6) < 1e4 && Math.abs(im7.ply_thickness! - 0.0072) < 1e-9); // NCAMP's normalized E1t (ADR-0164)
   assert.equal(libraryConstantsIn("no-such-material", "in-psi"), null);
   assert.deepEqual(rowErrorsFrom({ ...checklist, items: [{ id: "geometry", label: "Geometry defined", state: "missing", message: "Length (in): required", rows: ["Length (in)"] }] }),
     { length: "Required." });

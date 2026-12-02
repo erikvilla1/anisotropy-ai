@@ -95,7 +95,7 @@ test("a new wing opens on the example and shows the engine's answer, drawings an
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Wing analysis");
   const answer = page.getByTestId("wing-answer");
   await expect(answer.getByRole("heading", { level: 2 })).toHaveText("Passes the 34 cases run");
-  await expect(answer).toContainText("Lowest margin +0.059 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression");
+  await expect(answer).toContainText("Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression");
   expect(sent[0].wing).toEqual(ANSWER.wing); // the description itself, as the wing file reads
   await expect(page.getByTestId("wing-planform")).toBeVisible();
   await expect(page.getByTestId("wing-section")).toBeVisible();
@@ -415,7 +415,7 @@ test("the wing's chat answers from the wing's own numbers and pages, and preview
   await expect(rule.locator("summary")).toHaveText("Why: Design rules, The 10 % rule"); // the page explains, the wing's rule judges
   expect(searched.at(-1)).toEqual({ question: "does my skin meet the 10% rule?", about: "wing", limit: 2 });
   const which = await ask("which part fails first");
-  await expect(which.getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.059");
+  await expect(which.getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.061");
 
   const refused = await ask("Add 2 0 plies to the spar caps from the root to 40% span");
   await expect(refused.getByRole("alert")).toHaveText("The wing has no spar caps: add them on the Layup step first."); // the engine's words alone

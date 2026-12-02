@@ -300,7 +300,7 @@ export function exportFileName(material: CitedMaterial) {
 
 export function materialDatasets(material: CitedMaterial): CitedMaterial[] {
   if (material.id === "as4-3501") return [as4Textbook, as4Model];
-  // IM7 / 8552 opens on NCAMP's normalized means (ADR-0162); the measured means stay listed, so a project that names them still opens
+  // IM7 / 8552 opens on NCAMP's normalized means (ADR-0164); the measured means stay listed, so a project that names them still opens
   if (material.id === "im7-8552") return [qualifiedCarbonIM7Normalized, qualifiedCarbonIM7, qualifiedCarbonIM7BBasis, nasaCarbonIM7];
   return material.id === "7781-e765" ? [qualifiedGlass, ncamp] : [material];
 }

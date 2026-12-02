@@ -1,4 +1,4 @@
-# ADR-0162: IM7/8552 defaults to NCAMP's normalized means: the fibre-dominated values normalized to the nominal ply, the measured means kept as a dataset
+# ADR-0164: IM7/8552 defaults to NCAMP's normalized means: the fibre-dominated values normalized to the nominal ply, the measured means kept as a dataset
 
 - Status: Proposed
 - Date: 2026-12-02
@@ -28,7 +28,7 @@ The first tension benchmark run in the product (B02, NCAMP's unnotched tension l
 - Every other value has no normalized column in Table 2-1 and is the measured record's own: E2t, ν12, G12, the transverse and shear strengths, the compression Poisson ratios, short-beam strength, the ply thickness and the panel properties.
 - `ncamp-im7-8552-2019-rtd-measured-v1` stays in the library unchanged and listed second. A spec, case or project that names it keeps its values; one that names the material alone takes the normalized means.
 - The home calculator's default (`lib/home-calculator.ts`) and the coupon form's library list (`lib/coupon-form-definition.json`) take the new dataset.
-- The B-basis dataset (ADR-0126) is unchanged: its moduli are still the measured means, so on a wing the stiffness now differs from the B-basis record's own moduli by the same 2 % in E1. Whether those should follow is left to the founder.
+- The B-basis dataset (ADR-0126) takes the normalized E1t mean too: 22.99 Msi from the statistical report's Table 3-3 (NCP-RP-2009-028 Rev B, p. 37), which prints each measured mean with its normalized value beside it. Its moduli so stay the default means' own, and a laminate's stiffness does not change with the strengths chosen, as ADR-0126 decided. Its fibre-direction strengths were already Table 3-1's normalized values; its other moduli have no normalized value and stay as measured. That the founder's choice covers this dataset is the benchmark thread's reading (2026-12-02: a B-basis set paired with the 0.0072 in ply carries the same fibre stiffness error); the founder may still say otherwise.
 - The committed checks that name the measured dataset (the coupon checks in `fea/checks/`, the engine case `library-im7-8552-axial-check.toml`, which now names it, and the API example of that case) keep it: they verify a solver on a stated material, and their records stay as solved. The examples that name the material alone (the patch repairs and the wing) take the new default, and their committed answers are written again.
 
 ## As built (2026-12-02)
@@ -47,9 +47,11 @@ The first tension benchmark run in the product (B02, NCAMP's unnotched tension l
 | Coupon under a force, lowest reserve factor and after two 0° plies | 0.8377 and 1.405 | 0.8216 and 1.377 |
 
 - The question banks carry the new numbers (`tests/assistant-questions/repair.json`, `wing.json`, `cad-wing-shape.json`, `result-suggestion.json`). One repair heading was shortened to stay within 60 characters: "Bond first softens at 182.8 N/mm, 37.38 mm from the middle".
+- The B-basis dataset's E1t is 22.99 Msi (record revision 2026-12-02.1). The wing example takes its stiffness from the dataset a material named alone takes, so its answers do not move with it: `scripts/wing-choices.py`, run again, wrote the same files.
 - Kept as solved: the page's example result (`tests/fixtures/studio/`), a stored result whose checklist names the measured dataset. Its numbers (16,220 N at 1 mm, Tsai-Hill R = 1.032) are quoted by the question banks, the chat's tests and the home page demo. `fea/tests/test_working.py` now holds its working to the package's answer with the dataset it names. Written again on the normalized means it would read 15,900 N and R = 1.033; that refresh is left as a follow-up.
-- The form and the tension screen name a library material alone, so they take the new default. Their round-trip tests against the public checks (`fea/tests/test_intake.py`, `fea/tests/test_tension_input.py`) now hold everything but the dataset to the public check, and the dataset to the library's default.
-- Tests run on 2026-12-02 in the cloud container: `npm test` 756 passed, `npm run typecheck` clean, `engine` 981 passed, `api` 1272 passed and 254 skipped (a test database or object store not set), `mcp-server` 167 passed, and the 20 finite element test files that name IM7/8552 or solve the repair and the wing 454 passed and 1 skipped once their pins were moved. The whole finite element suite runs in the pull request's checks.
+- The plate tests that hold the plate's marks and words against main's numbers from the third and fourth reviews (`fea/tests/test_plate_kind.py`, `fea/tests/test_followed_plate.py`, the plate chapters of `fea/tests/test_coupon_document.py`) solve on the measured dataset those numbers were found on; the form names the material alone, so the tests name the dataset after it. The planner's wing and repair answers (`tests/fixtures/planner/`) and the browser tests of the repair, the wing, the studio's material and the library page carry the new numbers.
+- The form and the tension screen name a library material alone, so they take the new default. Their round-trip tests against the public checks (`fea/tests/test_intake.py`, `fea/tests/test_tension_input.py`, `fea/tests/test_values_input.py`) now hold everything but the dataset to the public check, and the dataset to the library's default.
+- Tests run on 2026-12-02 in the cloud container: `npm test` 756 passed, `npm run typecheck` clean, `engine` 981 passed, `api` 1272 passed and 254 skipped (a test database or object store not set), `mcp-server` 167 passed (170 after the latest main), and the 20 finite element test files that name IM7/8552 or solve the repair and the wing 454 passed and 1 skipped once their pins were moved. After the B-basis change and CI's first run: the browser suites (`playwright.studio.config.ts` 136 passed, `playwright.site.config.ts` 145 passed and 7 skipped), `api` against a local database 1522 passed (one test of a database password failed only because the local database trusts every login), and the finite element files CI found failing (`test_plate_kind.py`, `test_followed_plate.py`, `test_coupon_document.py`, `test_values_input.py`) pass. The whole finite element suite runs in the pull request's checks.
 
 ## Why (evidence)
 
@@ -62,7 +64,8 @@ The first tension benchmark run in the product (B02, NCAMP's unnotched tension l
 | UNT2, 10/80/10, 20 plies | 5.23 Msi (36.06 GPa) | 37.96 GPa, +5.26 % | 37.35 GPa, +3.58 % |
 | UNT3, 50/40/10, 20 plies | 13.20 Msi (91.01 GPa) | 94.38 GPa, +3.71 % | 92.41 GPa, +1.54 % |
 
-- The tests that pin the record: `tests/curated-materials.test.ts` (the four values, their pages and bases, every other row the measured record's), `engine/tests/test_library.py`, `api/tests/test_library_api.py`, `mcp-server/tests/test_server.py`.
+- The B-basis dataset's E1t: the statistical report's Table 3-3 (p. 37), RTD, "23.51 (22.99)", read on 2026-12-02 from the publisher's PDF. That copy's SHA-256 begins 15afcb03, not the 6313ba07 recorded in `lib/source-provenance.ts`; every value the B-basis record holds reads the same in it.
+- The tests that pin the record: `tests/curated-materials.test.ts` (the four values, their pages and bases, every other row the measured record's, and the B-basis moduli the default's), `engine/tests/test_library.py`, `api/tests/test_library_api.py`, `mcp-server/tests/test_server.py`.
 
 ## Consequences
 
