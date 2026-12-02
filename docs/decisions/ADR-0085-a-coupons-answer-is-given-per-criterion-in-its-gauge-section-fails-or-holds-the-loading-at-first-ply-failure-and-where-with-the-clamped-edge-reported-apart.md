@@ -1,6 +1,6 @@
 # ADR-0085: A coupon's answer is given per criterion in its gauge section: fails or holds, the loading at first-ply failure and where, with the clamped edge reported apart
 
-- Status: Proposed; where the gauge section is read, at least a quarter of the coupon's width from each tab line in place of every element past the row at a grip, is set by [ADR-0108](ADR-0108-the-gauge-section-is-read-at-least-a-quarter-of-the-coupons-width-from-each-tab-line-the-same-distance-on-every-mesh-so-a-finer-mesh-does-not-move-the-answer.md); the chat's results card leads with this answer since amendment 1
+- Status: Proposed; where the gauge section is read, at least a quarter of the coupon's width from each tab line in place of every element past the row at a grip, is set by [ADR-0108](ADR-0108-the-gauge-section-is-read-at-least-a-quarter-of-the-coupons-width-from-each-tab-line-the-same-distance-on-every-mesh-so-a-finer-mesh-does-not-move-the-answer.md); the chat's results card leads with this answer since amendment 1; the answer is read at a free edge too, from the strain carried there, since amendment 2
 - Date: 2026-11-10
 - Decided by: Founder, 2026-11-10 ("the analysis of the specimen is given everything important such as max stress, where it will fail if it will fail ... if it doesn't fail how what is the load factor that causes the failure and where"; the plan of that day, PR 1, approved) | Drafted by: Claude Code
 - Related: `fea/src/anisotropy_fea/fields.py` (`answer_of`, `verdict_of`, `ply_extremes`), `fea/src/anisotropy_fea/explain.py`, `fea/docs/theory.md` (section 7), [ADR-0051](ADR-0051-the-coupon-studio-a-browser-page-through-the-api-with-the-fea-package-computing-every-number.md), [ADR-0052](ADR-0052-the-assistant-explains-from-a-fact-sheet-through-one-provider-interface-with-a-number-guard.md), [ADR-0066](ADR-0066-solver-results-are-compared-as-one-set-of-quantities-in-the-ply-axes-at-stated-places-and-peaks-are-reported-apart.md), [ADR-0068](ADR-0068-every-coupon-result-carries-a-mesh-convergence-study-by-the-kernel-on-two-refinements-of-its-mesh.md)
@@ -65,3 +65,64 @@ The loading at failure:
 **Decision.** The chat's results card shows "Holds" or "Fails" with the factor, the criterion, the ply and the basis of this record's answer (`answerOf`), and one line for an earlier failure outside it ("At a grip edge R = 0.8948, reported apart: stress there grows with a finer mesh."). A result written before the package's answer keeps the whole model's first failure, as before. The page still computes nothing (ADR-0051). Drafted by Claude Code; the founder has not confirmed it.
 
 **Evidence.** `lib/studio-answer.ts` (`answerStat`), `components/studio/coupon-chat.tsx` (`resultMessage`). `npx tsx --test tests/studio-answer.test.ts`: the stat carries the gauge section's factor, not the whole model's lower one, and none for a result without a verdict. The browser scenario that runs a coupon from the chat (`tests/browser/studio.spec.ts`) reads "Holds" and "R = 1.032, Tsai-Hill, ply 4 · 90°, the gauge section" on the chat card beside "Holds at the applied loading" on the answer card. Not yet seen on the hosted site (UNVERIFIED).
+
+## Amendment 2, 2026-12-02 (the answer is read at a free edge too, from the strain carried there; not yet confirmed by the founder)
+
+**Context.** The kernel reads each element's strain at its centroid, half an element in from the model's edge. Where the stress rises
+toward a free edge, as beside a hole, every centroid reads below the edge, and the smallest strength ratio over the centroids finds
+the first ply to fail too late, so "Holds" and R were unconservative at a hole. On the public plate of ADR-0030 amendment 10 (120 by
+360 mm, a 6 mm hole, one in-plane isotropic ply, S = 100 MPa, maximum stress with a strength of 400 MPa, so R = 400 / (3 S) = 1.3333
+at the hole's edge by Kirsch), the product's default 2 mm mesh gave R = 1.4159, 6.2 % past the closed form, read at a centroid 2.3 % of
+the radius in from the edge. The benchmark plan's open-hole benchmark found the same at a hole in a laminate and asked for the strength
+check at a free edge to use the stress carried to the edge, for every model, with no new panel or label (the benchmark thread, 2026-12-02).
+
+**Options.**
+1. Keep the centroid reading and say on the screen that the peak at a hole reads low (ADR-0030 amendment 10 does where the mesh is
+   coarse against the hole): rejected, the answer itself stays unconservative.
+2. Read the display average at the edge node: rejected, it is the mean of the centroid values of the elements at the node, so it reads
+   below the edge as the centroids do.
+3. A least-squares quadratic in the plane over the centroids within two rows of each edge node: tried and rejected. On the plate above
+   at 2 mm it read 2.84 S at the hole where the closed form gives 3.0 S, since one patch spans the steep gradient away from the hole and
+   the change round it.
+4. The quadratic through the three centroids of the column of elements behind each free side, carried along the side's normal to its
+   middle: chosen. It is the reading the benchmark's amended brief sets for Kt at a hole (the three ligament centroids nearest the
+   hole carried to r = R), and it carries a strain that is constant or linear along the column unchanged.
+5. Refine until the centroids reach the edge: rejected, the element limit stops it (ADR-0086), and the answer still reads inside.
+
+**Decision.** The answer is read at the element centroids and at the middle of every element side on a free edge
+(`fea/src/anisotropy_fea/free_edges.py`, `recovery.at_edges`). The strain there, and the curvature in a shell state, is carried from
+the centroids of the element and the two behind it by the quadratic through them; a column of two is carried by a straight line. The
+strain is carried, not the stress, so each ply's stress and its strength ratio follow from it as at a centroid. A side is on a free
+edge when no other element shares it and no support, load or coupling acts on either node. It is read only where the field is smooth:
+no element of its column, nor any element sharing a node with one, has a node that a support, load or coupling acts on or is clamped
+inside a grip, and the column holds the side's own laminate alone. A held or loaded edge, a free edge beside one, and the corner where
+a tab line or a clamped edge meets a free edge, whose stress grows as the mesh is refined, are read at the centroids as before. The first
+ply to fail moves to an edge point only where it reads lower than every centroid by more than the tie tolerance (a relative 1e-9), so a
+model whose edges carry what their centroids carry keeps its answer to the digit. The element named is the one whose side it is, the
+position the middle of that side (`edge_point` in the summary's first-failure rows), and the working (ADR-0103) starts from the strain
+carried there. It is read the same way over the gauge section (among the gauge elements' sides), in the mesh study (ADR-0068) and at
+every level of a followed plate (ADR-0142). The element fields keep their centroid values: they are what a reference solver prints at
+an element, and the validation cases compare those. The viewer's colours are unchanged; its value at an edge node can follow the same
+reading in a later change. Drafted by Claude Code; the founder has not confirmed it.
+
+**Evidence.** The plate above, as the product builds it (its own hole rows), maximum stress, R against Kirsch's 1.3333:
+
+| Element size | Elements | Before: R, where | After: R, where |
+| --- | --- | --- | --- |
+| 4 mm | 5,088 | 1.4245 (+6.8 %), centroid at r = 1.023 R | 1.3515 (+1.4 %), hole edge |
+| 2 mm (the default) | 13,812 | 1.4159 (+6.2 %), centroid at r = 1.023 R | 1.3431 (+0.7 %), hole edge |
+| 1.25 mm | 36,288 | 1.3774 (+3.3 %), centroid at r = 1.014 R | 1.3339 (+0.05 %), hole edge |
+
+The public checks without a hole keep their answer to the digit, over the gauge section and over the whole model, the clamped edge's
+included: `d3039-im7-8552`, `unnotched-im7-8552` (coupling and nodal grips), `compression-im7-8552` and `three-point-im7-8552`. The
+public `open-hole-im7-8552` coupon is now answered at its hole's edge: Tsai-Wu 0.4931 where the first ring's centroid gave 0.5519. On a
+plate without a hole clamped along its bottom edge and pulled, the element at the corner where the clamped edge meets the free one
+still reads higher than every edge point (1.67 S against 1.19 S at 2 mm, 1.98 S against 1.41 S at 1 mm), so its answer stays there.
+Two tests change: a 100 by 200 mm IM7/8552 plate with a 20 mm hole goes from 0.5757 to 0.5436, read at the hole's edge; a followed strip
+four elements wide under pressure, read over its gauge section, goes from 0.7675 to 0.8174 and from 1.1014 to 1.1666 (failure index),
+read at its free side edges, where on a mesh this coarse the column spans most of the width (solved linearly under 4 MPa the edge reads
+3.478 on 6.25 mm elements and 3.394 on 3.125 mm, against 3.318 and 3.360 at the centroids). Tests:
+`fea/tests/test_free_edges.py`, and `fea/tests/test_plate_kind.py`, `test_followed_plate.py`, `test_working.py`, `test_fields.py`.
+
+**How we will know it was wrong.** A closed form or a reference solver's value at an edge that the carried value misses by more than the
+centroid did; or an answer moved to an edge point beside a support, a load or a grip, where the stress has no finite value.

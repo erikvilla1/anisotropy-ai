@@ -45,7 +45,8 @@ from .cases import element_name
 from .mesh import KernelError
 from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_nodes
 from .quality import QualityField, quality_summary
-from .recovery import (FACES, FailureField, PlyField, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises, ply_ratio_per_ply,
+from .free_edges import EdgeStates, edge_states
+from .recovery import (FACES, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises, ply_ratio_per_ply,
                        strength_ratios)
 from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes, plate_without_grips
 from .results import ShellSolution, Solution
@@ -433,21 +434,31 @@ def gauge_failures(deck: Deck, solution: Solution, failures: dict[str, FailureFi
             face, mode = FACES[face_index], found.mode[e][k][face_index]
         else:
             face, mode = None, found.mode[e][k]
-        out[criterion] = dataclasses.replace(found, factor=float(per_ply[i, k]), element=solution.mesh.element_keys[e], ply=k + 1, governing_mode=mode, face=face)
+        read = dataclasses.replace(found, factor=float(per_ply[i, k]), element=solution.mesh.element_keys[e], ply=k + 1, governing_mode=mode, face=face,
+                                   point=None)
+        out[criterion] = at_edges(read, solution, found.edges, inside=inside)  # a free edge among them reads there (ADR-0085 amendment 2)
     return out
 
 
-def failures_of(deck: Deck, solution: Solution, field: PlyField, criteria: tuple[str, ...] | None = None) -> dict[str, FailureField]:
-    """The strength ratios by every criterion the deck allows, or by the criteria named (each must be computable)."""
+def failures_of(deck: Deck, solution: Solution, field: PlyField, criteria: tuple[str, ...] | None = None,
+                edges: EdgeStates | None = None) -> dict[str, FailureField]:
+    """The strength ratios by every criterion the deck allows, or by the criteria named (each must be computable), at the element
+    centroids and at the free-edge points `edges` when given (ADR-0085 amendment 2): the first ply to fail is read at a free edge where
+    it fails there first."""
     f12_star = deck_f12_star(deck)
     out: dict[str, FailureField] = {}
     for criterion in (criteria if criteria is not None else tuple(c for c in CRITERIA if c != "max_strain")):
         try:
-            out[criterion] = strength_ratios(solution, criterion, f12_star, field)
+            out[criterion] = at_edges(strength_ratios(solution, criterion, f12_star, field), solution, edges, f12_star)
         except KernelError:
             if criteria is not None:
                 raise
     return out
+
+
+def answer_edges(deck: Deck, solution: Solution) -> EdgeStates:
+    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip."""
+    return edge_states(deck, solution, held_in_grips(deck, solution))
 
 
 def answer_of(factor: float, applied: dict[str, Any], reaction: float, force_unit: str, every_load: bool) -> dict[str, Any]:
@@ -578,7 +589,8 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     # Tresca, the three principal stresses and the pressure of each ply, what Abaqus prints beside Mises (ADR-0066 amendment 2): element
     # values only, no display averages, so the file grows by five per-ply arrays
     invariants = {name: _finite(f"ply {name}", np.stack(values)) for name, values in ply_invariants(field).items()}
-    failures = failures_of(deck, solution, field, criteria)
+    edges = answer_edges(deck, solution)
+    failures = failures_of(deck, solution, field, criteria, edges)
     corners = mesh.connectivity[:, :4]
     centroids = mesh.xy[corners].mean(axis=1)
     magnitude = np.linalg.norm(displacement, axis=1)
@@ -691,6 +703,11 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     centre = gauge_element(deck, solution) if reading is not None else None
     summary["gauge_centre"] = None if centre is None or centre.centre_in_hole else {
         "element": int(centre.index), "label": centre.name, "xy": [float(length(v)) for v in centre.xy], "basis": centre.basis}
+    def read_at(found: FailureField, e: int) -> dict[str, Any]:  # where the first ply to fail is read: the centroid, or a free edge's point
+        if found.point is None:
+            return {"xy": length(centroids[e]).tolist(), "edge_point": None}
+        return {"xy": length(found.edges.xy[found.point]).tolist(), "edge_point": int(found.point)}
+
     for criterion, found in failures.items():
         e = mesh.element_keys.index(found.element)
         place, touches_grip, tied = fpf_place(deck, solution, found, units)
@@ -698,7 +715,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
                                      "label": element_name(found.element), "ply": int(found.ply), "angle": float(angles[found.ply - 1]),
                                      "face": found.face, "mode": found.governing_mode, "place": place, "touches_grip": touches_grip,
                                      "near_tab": e in near_tab and not touches_grip, **held_mark(e),
-                                     "tied_plies": list(tied), "xy": length(centroids[e]).tolist()}
+                                     "tied_plies": list(tied), **read_at(found, e)}
     summary["earliest"] = min(failures, key=lambda c: failures[c].factor) if failures else None
     # the same, over the gauge section alone: the number a test is compared with, read past the stand-off from each tab line (ADR-0108)
     summary["fpf_gauge"] = {}
@@ -708,7 +725,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         summary["fpf_gauge"][criterion] = {"factor": float(found.factor), "index": 1.0 / float(found.factor), "element": int(e),
                                            "label": element_name(found.element), "ply": int(found.ply), "angle": float(angles[found.ply - 1]),
                                            "face": found.face, "mode": found.governing_mode, "place": place, "touches_grip": touches_grip,
-                                           "near_tab": False, "tied_plies": list(tied), "xy": length(centroids[e]).tolist()}
+                                           "near_tab": False, "tied_plies": list(tied), **read_at(found, e)}
     summary["earliest_gauge"] = min(summary["fpf_gauge"], key=lambda c: summary["fpf_gauge"][c]["factor"]) if summary["fpf_gauge"] else None
     # the answer (ADR-0085): per criterion, whether a ply fails at the applied loading, and the loading at which the first one would; a
     # linear model scales every stress with the loading, so the loading at first-ply failure is the factor times what is applied
@@ -722,7 +739,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
                                            lambda e: element_name(mesh.element_keys[e]), lambda e: length(centroids[e]).tolist(), stress)
     summary["ply_extremes"]["basis"] = "gauge" if inside else "whole"
     # the working behind the answer (ADR-0103): for the first ply to fail by each criterion, each step's formula with the values put in
-    worked = working_of(solution, field, summary, units)
+    worked = working_of(solution, field, summary, units, edges)
     if worked is not None:
         summary["working"] = worked
     if method is not None and applied["dof"] == 2 and len(mesh.sections) == 1:
