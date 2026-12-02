@@ -42,7 +42,8 @@ def test_the_deck_has_calculix_syntax_and_is_deterministic():
     assert "symmetric" not in section.lower() and "LAMINA" not in text and "*Fail Stress" not in text
     assert "*BOUNDARY\nGrip-Bottom, 1, 6\nGrip-Top, 1, 1\nGrip-Top, 3, 6\n*STEP\n*STATIC\n*BOUNDARY\nGrip-Top, 2, 2, 1.\n" in text
     assert "*NODE PRINT, NSET=Grip-Top, TOTALS=YES\nRF\n" in text and "*NODE PRINT, NSET=Probe-centre\nU\n" in text
-    assert "*EL PRINT, ELSET=Probe-centre, GLOBAL=YES\nS, E, COORD\n" in text  # COORD maps each integration point to its ply
+    # no COORD: a point is mapped to its ply by its number, and CalculiX 2.21 cannot print the coordinates past three layers (calculix.point_heights)
+    assert "*EL PRINT, ELSET=Probe-centre, GLOBAL=YES\nS, E\n" in text and "COORD" not in text
     assert "*NODE FILE\nU\n*EL FILE\nS, E\n*END STEP\n" in text
 
 

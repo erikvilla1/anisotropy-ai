@@ -12,7 +12,11 @@ Abaqus reads, so a longer heading comment is wrapped. Abaqus counts bytes of the
 `*El Print` table holds one variable, because Abaqus/Standard refused the combined tables `SF, SE` and `S, E` of a composite
 shell ("THERE ARE MORE THAN 9 OUTPUT REQUESTS IN A SINGLE TABLE"). The `S` and `E` tables of a membrane coupon list every
 layer's middle section point on their first data line, because without the list Abaqus printed the bottom of ply 1 and the top of
-the last ply only (2026-11-08), and the validation table needs every ply at its centroid (ADR-0066).
+the last ply only (2026-11-08), and the validation table needs every ply at its centroid (ADR-0066). A data line holds at most 16
+entries (PER_LINE): Abaqus 2025 reads the first 16 section points of a longer list and leaves the rest out of the print and the
+field output without a warning, so a longer list is one request per 16 points (ADR-0045 amendment 3). The step's field output holds
+the section forces SF of every element, which Abaqus 2025's PRESELECT leaves out for a shell, so the laminate's stress can be read
+across the whole model.
 """
 
 from __future__ import annotations
@@ -34,6 +38,11 @@ def number(value: float) -> str:
 
 def _rows(labels: list[int]) -> list[str]:
     return [", ".join(str(label) for label in labels[i:i + PER_LINE]) for i in range(0, len(labels), PER_LINE)]
+
+
+def _middles(model: FEModel) -> list[int]:
+    """The middle section point of every layer, bottom first: 2, 5, 8, ... (SECTION_POINTS to a layer)."""
+    return [SECTION_POINTS * k + (SECTION_POINTS + 1) // 2 for k in range(len(model.section.plies))]
 
 
 def line_bytes(line: str) -> int:
@@ -199,19 +208,28 @@ def write_abaqus(model: FEModel, units: str | None = None, opening: bool = False
         # a composite's *El Print writes the two outer section points unless the first data line lists the points wanted (seen on
         # 2026-11-08: points 1 and 24 of 8 layers); a membrane coupon lists the middle of every layer, the ply's centroid value the
         # validation table compares (ADR-0066); a bending coupon keeps the default, the faces, where its stresses are largest
-        points = "" if model.bending else ", ".join(str(SECTION_POINTS * k + (SECTION_POINTS + 1) // 2) for k in range(len(model.section.plies)))
+        lists = [] if model.bending else _rows(_middles(model))  # one request per 16 points: a data line holds no more
         for name in model.probe_elements:
             for variable in ("SF", "SE", "S", "E"):
-                out.append(f"*El Print, elset=Probe-{name}, position=CENTROIDAL")
-                if points and variable in ("S", "E"):
-                    out.append(points)
-                out.append(variable)
+                for points in (lists if variable in ("S", "E") else []) or [None]:
+                    out.append(f"*El Print, elset=Probe-{name}, position=CENTROIDAL")
+                    if points:
+                        out.append(points)
+                    out.append(variable)
     if requests.every_layer and not model.section.homogeneous:
         # every layer's middle section point in the ODB, as the data line before the variables lists them: CAE shows each ply, and the
-        # comparison reads every element and ply (tools/abaqus_every_output.py); Abaqus 2025 accepted this form on 2026-11-11
+        # comparison reads every element and ply (tools/abaqus_every_output.py); Abaqus 2025 accepted this form on 2026-11-11. Past 16
+        # plies the next points are a request of their own, with the stresses and strains alone (the section's SF and SE are written once)
+        for k, points in enumerate(_rows(_middles(model))):
+            out.append("*Output, field")
+            out.append("*Element Output, directions=YES")
+            out.append(points)
+            out.append("S, E, SF, SE" if k == 0 else "S, E")
+    else:
+        # the section forces of every element in the field output: PRESELECT has none for a shell, and without them the laminate's stress
+        # can be compared at the probes alone (ADR-0045 amendment 3)
         out.append("*Output, field")
         out.append("*Element Output, directions=YES")
-        out.append(", ".join(str(SECTION_POINTS * k + (SECTION_POINTS + 1) // 2) for k in range(len(model.section.plies))))
-        out.append("S, E, SF, SE")
+        out.append("SF")
     out.append("*End Step")
     return "\n".join(out) + "\n"

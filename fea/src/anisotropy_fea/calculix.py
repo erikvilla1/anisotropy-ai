@@ -200,6 +200,25 @@ def diagnose(stdout: str) -> str | None:
     return None
 
 
+def point_heights(points: np.ndarray, thicknesses, per_layer: int = 2, in_plane: int = 4) -> np.ndarray:
+    """The height above the mid-surface of each printed integration point of an S8R shell, composite or of one layer, from its number
+    alone, in the unit of `thicknesses` (the layers' thicknesses, bottom first). CalculiX expands the shell into one C3D20R brick and
+    numbers its points layer by layer from the bottom; in each layer `in_plane` points at each of `per_layer` Gauss levels, the levels
+    from the bottom up (its reduced 2 x 2 x 2 rule; fea/checks/calculix-conventions.toml, point_order). So no COORD print is needed:
+    CalculiX 2.21 keeps an element's printed coordinates in a table of 27 points (printoutint.f, coords(3,27)) and an 8-point layer
+    each, so COORD on more than three layers writes past it, and on 14 or more stops the run with "stack smashing detected"."""
+    t = np.asarray(thicknesses, dtype=float)
+    number = np.asarray(points, dtype=np.int64) - 1
+    if t.ndim != 1 or t.size == 0 or np.any(t <= 0.0):
+        raise CalculixError(f"layer thicknesses must be positive, bottom first; got {t.tolist()}")
+    if number.size and (number.min() < 0 or number.max() >= t.size * per_layer * in_plane):
+        raise CalculixError(f"integration points 1 to {t.size * per_layer * in_plane} belong to {t.size} layers; got {number.min() + 1} to {number.max() + 1}")
+    layer, level = number // (per_layer * in_plane), number % (per_layer * in_plane) // in_plane
+    gauss = np.polynomial.legendre.leggauss(per_layer)[0]  # -1/sqrt(3), +1/sqrt(3) for two levels
+    bottom = np.concatenate([[0.0], np.cumsum(t)])[layer] - t.sum() / 2.0
+    return bottom + (gauss[level] + 1.0) / 2.0 * t[layer]
+
+
 def _paragraphs(text: str, marker: str) -> list[str]:
     found = []
     lines = text.splitlines()
