@@ -770,7 +770,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
   }
 }
 
-/** The patch analysis as it stands (results plan, slice 5; ADR-0159): the card's verdict as the heading (`repairVerdict`, ADR-0156), then
+/** The patch analysis as it stands (results plan, slice 5; ADR-0159): the card's verdict as the heading (`repairVerdict`, ADR-0161), then
  * one line each for the adhesive's elastic limit, the bond's largest shear and peel, the first ply, the bond followed and the plies
  * damaging, as far as each has been run for the repair as it is; what the page did to answer, the largest shear marked on the model, and
  * one next step: solve the slice when only the hand calculation is held, else one more step previewed. Every number is the engine's or
