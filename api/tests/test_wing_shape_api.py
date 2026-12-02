@@ -300,6 +300,18 @@ def test_the_mcp_servers_stand_in_holds_the_apis_own_answers(real):
         answers[preview["name"]] = found
 
 
+def test_the_mcp_servers_stand_in_holds_the_apis_refusals(live):
+    """The stand-in's refused previews (the ribs turned on where the wing has them, a spacing written with its unit) are the API's too: a
+    refused change builds nothing, so they are held here where Gmsh is missing as well. A client's model that sends one reads the API's
+    reason and can send the change again as the API takes it (ADR-0121)."""
+    held = json.loads(HELD.read_text(encoding="utf-8"))
+    refused = [preview for preview in held["previews"] if preview["wing"] == "example" and not preview["answer"]["ok"]]
+    assert {preview["name"] for preview in refused} >= {"ribs-again", "ribs-spacing-in-words"}
+    for preview in refused:
+        same(preview["answer"], stripped(client.post(CHANGES, json={"toml": EXAMPLE, "changes": preview["changes"]}).json()), preview["name"])
+    assert not live.asked, "a refused change builds nothing"
+
+
 def test_the_wing_request_is_named_in_the_tools_own_serve_docs():
     """The API asks the warm worker for `"wing"`; the tool must say it takes that request (fea/tools/studio_tool.py)."""
     studio = STUDIO.read_text(encoding="utf-8")

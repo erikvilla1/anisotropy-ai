@@ -44,3 +44,19 @@ def test_a_question_answered_by_a_tool_gets_what_its_bank_says(call, feature, qu
         assert found, f"{where}: the gap “{question['gap']}” is closed; take the mark off"
     else:
         assert not found, f"{where}: {'; '.join(found)}"
+
+
+ALSO = [(feature, question, also) for feature, question in ASKED for also in question["mcp"].get("also", [])]
+
+
+@pytest.mark.parametrize(("feature", "question", "also"), ALSO, ids=lambda v: v["ask"] if isinstance(v, dict) and "ask" in v else v.get("tool") if isinstance(v, dict) else v)
+def test_another_tool_a_question_takes_answers_from_the_api_as_its_bank_says(call, feature, question, also):
+    """A question two tools answer rightly (`also`: a repair's change of steps is both a shape change and the repair's own change, ADR-0136
+    and ADR-0151) is answered by the other tool too, as the bank says; the real-model check counts either call as asked."""
+    assert also["tool"] in TOOLS and also["tool"] != question["mcp"]["tool"], f"{feature}: “{question['ask']}”: also names {also['tool']}"
+    answer = call((also["tool"], also["args"]))[-1]
+    text = compact(answer)
+    found = [f"refused: {text[:200]}" if isinstance(answer, Refused) != bool(also.get("refused")) else None]
+    found += [f"does not say {says}" for says in also.get("says", []) if says not in text]
+    assert "not in this stand-in" not in text, f"{feature}: “{question['ask']}” ({also['tool']}): the stand-in holds no answer for it"
+    assert not [f for f in found if f], f"{feature}: “{question['ask']}” ({also['tool']}): {'; '.join(f for f in found if f)}"

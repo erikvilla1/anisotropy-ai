@@ -146,11 +146,13 @@
       "page": "repair",
       "route": "repair-change",
       "answer": {
+        "kind": "preview",
         "never": [
-          "set to 5 mm"
+          "set to 5 mm",
+          "→ 5 mm"
         ]
       },
-      "gap": "1: the repair's chat reads “5 mm bigger” as the damage's diameter set to 5 mm, not 5 mm added to it",
+      "gap": "1: the repair's chat asks for a value when the change is an amount to add (it set the diameter to 5 mm before); the shape tools work the new diameter out (ADR-0151)",
       "mcp": {
         "tool": "preview_repair_shape_change",
         "args": {
@@ -201,7 +203,21 @@
           "Laminate plies left under the patch\",\"value\":2",
           "\"state\":\"pass\""
         ],
-        "context": "repair"
+        "context": "repair",
+        "also": [
+          {
+            "tool": "preview_repair_change",
+            "args": {
+              "repair": "example",
+              "action": "add_steps",
+              "count": 2
+            },
+            "says": [
+              "Six steps in place of four",
+              "\"applied\":false"
+            ]
+          }
+        ]
       }
     },
     {
@@ -236,7 +252,23 @@
           "\"state\":\"fail\"",
           "The repair is 290 mm across, so the panel must be longer and wider than that"
         ],
-        "context": "repair"
+        "context": "repair",
+        "also": [
+          {
+            "tool": "preview_repair_change",
+            "args": {
+              "repair": "example",
+              "action": "set",
+              "quantity": "step_length",
+              "value": 40,
+              "unit": "mm"
+            },
+            "says": [
+              "The repair is 290 mm across, so the panel must be longer and wider than that"
+            ],
+            "refused": true
+          }
+        ]
       }
     },
     {
@@ -271,7 +303,23 @@
           "\"state\":\"fail\"",
           "must be thinner than the plies of one step"
         ],
-        "context": "repair"
+        "context": "repair",
+        "also": [
+          {
+            "tool": "preview_repair_change",
+            "args": {
+              "repair": "example",
+              "action": "set",
+              "quantity": "bondline",
+              "value": 0.2,
+              "unit": "mm"
+            },
+            "says": [
+              "The bondline (0.2 mm) must be thinner than the plies of one step"
+            ],
+            "refused": true
+          }
+        ]
       }
     },
     {
@@ -377,7 +425,7 @@
           "Patch length, along the load",
           "\"state\":\"pass\""
         ],
-        "context": "repair"
+        "context": "repair-external"
       },
       "source": "the founder, 2026-12-01 (\"we also need an AI that is able to easily configure the geometry say i chagne the length or width of something or add an extra feature\")"
     },
@@ -409,7 +457,22 @@
           "One new step needs the angles of 2 plies",
           "no angle is guessed"
         ],
-        "context": "repair"
+        "context": "repair-external",
+        "also": [
+          {
+            "tool": "preview_repair_change",
+            "args": {
+              "repair": "example-external",
+              "action": "add_steps",
+              "count": 1
+            },
+            "says": [
+              "One new step needs the angles of 2 plies",
+              "no angle is guessed"
+            ],
+            "refused": true
+          }
+        ]
       }
     }
   ]

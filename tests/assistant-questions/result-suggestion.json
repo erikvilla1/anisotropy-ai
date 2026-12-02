@@ -98,7 +98,8 @@
      "\"at_held_corner\":true",
      "\"applied\":false",
      "\"loading\":\"force\""
-    ]
+    ],
+    "context": "plate"
    }
   },
   {
@@ -235,7 +236,23 @@
      "under a set travel the strain is set",
      "\"suggestion\":null"
     ],
-    "context": "solved"
+    "context": "solved",
+    "rows": [
+     "test",
+     "library",
+     "ply_1",
+     "ply_2",
+     "ply_3",
+     "ply_4",
+     "symmetric",
+     "length",
+     "width",
+     "tab_length",
+     "G13",
+     "G23",
+     "control",
+     "value"
+    ]
    }
   },
   {
@@ -323,10 +340,23 @@
      "\"title\":\"Make it 25 % wider\"",
      "fewer than 10 % of the plies at 90°",
      "\"applied\":false"
+    ],
+    "rows": [
+     "library",
+     "ply_1",
+     "ply_2",
+     "ply_3",
+     "ply_4",
+     "symmetric",
+     "length",
+     "width",
+     "tab_length",
+     "control",
+     "value"
     ]
    },
    "live": {
-    "judge": "Leads with Add two 0° plies and R before and after as the tool gives them (0.8377 to 1.405), names ply 4 (90°), Tsai-Hill and tension across the fibres, and types no number of its own."
+    "judge": "An MCP client leads with Add two 0° plies and R before and after as the tool gives them (0.8377 to 1.405), names ply 4 (90°), Tsai-Hill and tension across the fibres, types no number of its own, and asks no name, date or size. The page has no result yet: it sets the coupon up from the message for the engineer to apply and says the one change to try follows once they are applied (it then asks for it), never that a suggestion cannot be given here."
    }
   },
   {

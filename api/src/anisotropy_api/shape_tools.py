@@ -154,7 +154,7 @@ def shape_map(content: dict[str, Any], every: bool = False, checklist: dict[str,
     if "hole" in features:
         notes.append("The hole stays at the centre of the part: it moves with the length and the width.")
     if template == "coupon":
-        notes.append("Each tab length is held by a grip at each end; the gauge section is what is left between them.")
+        notes.append("A grip holds one tab length at each end of the coupon; the gauge section is what is left between them.")
     reading: dict[str, Any] = {
         "template": template, "test": _text(form.get("test")).strip() or None, "units": {"system": units_of(form), "length": labels["length"]},
         "sizes": sizes,

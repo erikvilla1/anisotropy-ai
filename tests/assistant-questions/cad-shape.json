@@ -46,7 +46,7 @@
           "\"state\":\"pass\"",
           "\"applied\":false"
         ],
-        "context": "setup"
+        "context": "shape"
       },
       "source": "the founder, 2026-12-01 (\"say i chagne the length or width of something\")"
     },
@@ -88,7 +88,7 @@
           "\"state\":\"pass\"",
           "\"applied\":false"
         ],
-        "context": "setup"
+        "context": "shape"
       }
     },
     {
@@ -129,7 +129,7 @@
           "\"state\":\"pass\"",
           "\"applied\":false"
         ],
-        "context": "setup"
+        "context": "shape"
       }
     },
     {
@@ -170,7 +170,7 @@
           "\"state\":\"fail\"",
           "must be shorter than the length"
         ],
-        "context": "setup"
+        "context": "shape"
       }
     },
     {
@@ -211,7 +211,7 @@
           "\"ok\":false",
           "Width (mm) must be above 0; it would be -5"
         ],
-        "context": "setup"
+        "context": "shape"
       }
     },
     {
@@ -245,7 +245,7 @@
           "\"key\":\"tab_length\"",
           "ASTM D3039/D3039M-17, Table 2"
         ],
-        "context": "setup"
+        "context": "shape"
       }
     },
     {
@@ -278,7 +278,7 @@
           "\"standard\":\"ASTM D3039/D3039M-17\"",
           "balanced and symmetric"
         ],
-        "context": "setup"
+        "context": "shape"
       }
     },
     {
@@ -310,7 +310,7 @@
         "says": [
           "\"width\":25.0"
         ],
-        "context": "setup"
+        "context": "shape"
       }
     },
     {
@@ -342,7 +342,7 @@
         "says": [
           "\"features\":[]"
         ],
-        "context": "setup"
+        "context": "shape"
       }
     },
     {
@@ -379,7 +379,7 @@
           "\"key\":\"tab_length\"",
           "\"value\":56.0"
         ],
-        "context": "setup"
+        "context": "shape"
       }
     },
     {

@@ -89,10 +89,18 @@ test("a value is set by its quantity, with the unit as written or the repair's o
 });
 
 test("a change with no value is asked for one, and what the chat does not change is said", () => {
-  for (const message of ["make the steps longer", "double the step length", "increase the bondline by 0.05 mm", "thicker bondline", "raise the load 10%"]) {
+  // an amount to add is no value to set: "make the hole 5 mm bigger" set the diameter to 5 mm before (ADR-0136 amendment 1)
+  for (const message of ["make the steps longer", "double the step length", "increase the bondline by 0.05 mm", "thicker bondline", "raise the load 10%",
+    "make the hole 5 mm bigger", "make the hole 5 mm biger", "steps 2 mm longer please", "make the bondline 0.05 mm thinner", "add 5 mm to the step length",
+    "take 0.05 mm off the bondline", "the damage is 1/4 in larger", "load 20 N/mm higher"]) {
     const ask = changeOf(message);
     assert.equal(ask.change, null, message);
     assert.ok(ask.asks && ask.problem?.startsWith("To what value?"), message);
+  }
+  assert.match(changeOf("make the hole 5 mm bigger").problem ?? "", /^To what value\? The chat sets the damage's diameter to the value you give and does not work one out: for example “set the damage's diameter to 30 mm”/);
+  for (const [message, value] of [["make the hole 30 mm", 30], ["set the damage to 30 mm", 30], ["make the steps 15 mm long", 15], ["use a 0.2 mm bondline", 0.2]] as const) {
+    const found = changeOf(message).change;
+    assert.ok(found && found.action === "set" && found.value === value, `${message}: a value to set is still set`);
   }
   assert.equal(say("double the step length").kind, "ask");
   assert.match(say("double the step length").lines[0], /does not work one out: for example “set the step length to 10 mm”/);
