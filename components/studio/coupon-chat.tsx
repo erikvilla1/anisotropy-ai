@@ -20,7 +20,7 @@ import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
   resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
 import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
-import { NO_RESULT_YET, suggestionLines, type Suggestion } from "@/lib/result-suggestion";
+import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
 import {
   blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
@@ -68,7 +68,7 @@ type Entry = { stage?: boolean } & (
   | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean }
   | { id: number; role: "assistant"; kind: "job"; job: string }
   | { id: number; role: "assistant"; kind: "result"; job: string }
-  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer }
+  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean } // suggest: the message also asked for a change to try
   // a value read from the results on the page (ADR-0099): the answer as read, the fields it was read from, and whether they were a preview
   | { id: number; role: "assistant"; kind: "values"; answer: ResultValues; from: Fields; preview: boolean; verdict?: string | null }
   // where a quantity is largest in those results (ADR-0100): stored values picked out, by the page's patterns or a model's reading
@@ -477,22 +477,26 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * margin, and the one that raises R the most comes back as a card the engineer applies or ignores, or none with the reason. After a
    * run the card follows the result (and nothing is said when the result gives no margin to improve, or the solver is busy); asked for
    * in words (`asked`), every answer is said. The setup it was worked out for is kept, so it is never applied to a setup changed since. */
-  async function suggestFor(asked: string | null) {
+  /** One change to try (ADR-0152): asked in words with a result on the page, offered unasked after a run, or, with `given`, asked in the
+   * message whose rows the engineer has just applied, on the setup as applied (amendment 1: the API previews the setup itself first). */
+  async function suggestFor(asked: string | null, given?: { form: StudioForm; plate: PlateLists }) {
     if (asked !== null) add({ role: "user", text: asked });
     if (!apiBaseUrl) return;
     if (asked !== null && !shown.fields) {
       add({ role: "assistant", kind: "text", title: NO_RESULT_YET.heading, body: <p data-testid="suggestion-none">{NO_RESULT_YET.line}</p> });
       return;
     }
-    const setup = JSON.stringify({ form: formRef.current, plate: plateRef.current });
+    const requested = asked !== null || given !== undefined; // asked for in words: every answer is said
+    const content = given ?? { form: formRef.current, plate: plateRef.current };
+    const setup = JSON.stringify(content);
     setSuggesting(true);
     try {
-      const answer = await suggestChange(apiBaseUrl, { form: formRef.current, plate: plateRef.current });
+      const answer = await suggestChange(apiBaseUrl, content);
       if (JSON.stringify({ form: formRef.current, plate: plateRef.current }) !== setup) return; // changed while it was worked out: no longer its setup
-      if (asked === null && answer.state !== "suggested" && answer.state !== "none") return;
+      if (!requested && answer.state !== "suggested" && answer.state !== "none") return;
       add({ role: "assistant", kind: "suggestion", answer, setup, status: "shown" });
     } catch (error) {
-      if (asked !== null) add({ role: "assistant", kind: "text", tone: "problem", title: "No suggestion right now",
+      if (requested) add({ role: "assistant", kind: "text", tone: "problem", title: "No suggestion right now",
         body: <p>{error instanceof StudioError ? error.message : "Try again in a minute."}</p> });
     } finally {
       setSuggesting(false);
@@ -889,7 +893,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     catch (error) { failed = error instanceof StudioError ? error.message : "the model did not answer"; }
     finally { setReading(false); }
     if (answer && (answer.proposals.length || answer.question || answer.supports.length || answer.loads.length)) {
-      add({ role: "assistant", kind: "proposal", answer });
+      add({ role: "assistant", kind: "proposal", answer, suggest: asksSuggestion(text) });
       // a plate's proposed boundary conditions and loads are drawn dashed on the model until they are applied (ADR-0110)
       setProposed(answer.supports.length || answer.loads.length ? { supports: answer.supports, loads: answer.loads } : null);
       return;
@@ -915,14 +919,15 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** The proposals the engineer ticked go into the rows, and the conversation moves on. A plate's ticked supports and loads go into its
-   * lists (ADR-0101), and the setup is checked with them, so the model on the page shows what is now held and loaded. */
-  function applyProposals(answer: ProposalAnswer, ticked: Set<string>) {
+   * lists (ADR-0101), and the setup is checked with them, so the model on the page shows what is now held and loaded. Returns the setup
+   * as applied, or null when nothing was. */
+  function applyProposals(answer: ProposalAnswer, ticked: Set<string>): { form: StudioForm; plate: PlateLists } | null {
     setProposed(null); // applied: what was ticked is drawn solid from the next check
     const { rows, notes } = couponRowsFrom(answer.proposals.filter((p) => ticked.has(p.key)));
     if (notes.length) add({ role: "assistant", kind: "text", tone: "problem", title: "Not applied", body: <ul className="chat-understood">{notes.map((n) => <li key={n}>{n}</li>)}</ul> });
     const lists = plateWith(plateRef.current, answer, ticked);
     const onPlate = lists.supports.length > plateRef.current.supports.length || lists.loads.length > plateRef.current.loads.length;
-    if (!Object.keys(rows).length && !onPlate) return;
+    if (!Object.keys(rows).length && !onPlate) return null;
     const next: StudioForm = Object.keys(rows).length ? mergeRows(formRef.current, rows) : formRef.current; // a new test clears a standard it is not under (ADR-0072)
     versions.attribute("assistant", lastSaid.current); // applied from the message, ticked by the engineer
     if (next !== formRef.current) setForm(next);
@@ -932,6 +937,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     else reveal(Object.keys(rows));
     if (onPlate && next.test === PLATE_TEST) void check(next, lists);
     else proceed(next);
+    return { form: next, plate: onPlate ? lists : plateRef.current };
   }
 
   /** A boundary condition or a load on an edge or a face, said so the page's own patterns read all of it (ADR-0101 amendment 4): applied
@@ -1592,8 +1598,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     else if (entry.kind === "proposal") {
       content = <ProposalCard lines={proposalLines(entry.answer)} conditions={entry.answer.conditions} question={entry.answer.question}
         dropped={entry.answer.dropped.map((d) => ({ ...d, key: labelOf(d.key, unitsOf(form)).replace(/ \([^)]*\)$/, "") }))}
-        unread={unreadLines(entry.answer.unread)}
-        onApply={(ticked) => applyProposals(entry.answer, ticked)} />;
+        unread={entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : unreadLines(entry.answer.unread)}
+        onApply={(ticked) => { const applied = applyProposals(entry.answer, ticked); if (applied && entry.suggest) void suggestFor(null, applied); }} />;
     }
     else content = resultMessage(entry.job);
     return (

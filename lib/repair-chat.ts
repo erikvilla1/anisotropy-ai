@@ -137,6 +137,9 @@ const SET = /\b(?:set|make|change|use|put|increase|decrease|reduce|raise|lower|b
 const ADD = /\b(?:add|ad|adding|another|one more|more|extra|additional)\b/; // "ad a step" is read as it was meant
 const REMOVE = /\b(?:remove|removing|take (?:off|out|away)|delete|drop|fewer|less)\b/;
 const RELATIVE = /\b(?:double|halve|half|twice|triple|increase|decrease|reduce|raise|lower|bump|shorten|lengthen|thicken|thin|widen|grow|shrink|longer|shorter|thicker|thinner|bigger|smaller|higher|more|less)\b/;
+/** An amount to add or take away, never a value to set: "5 mm bigger", "make the hole 5 mm biger", "2 mm thinner", "add 5 mm to the step
+ * length", "take 1 mm off". The chat sets a value it is given and works none out, so it asks for the value (ADR-0136 amendment 1). */
+const BY_AN_AMOUNT = new RegExp(String.raw`(?<![\w./-])${NUMBER}\s*${UNIT}?\s*(?:bigg?er|larger|smaller|longer|shorter|wider|narrower|thicker|thinner|deeper|shallower|higher|lower|more|less)\b|\b(?:add|plus|minus)\s+${NUMBER}\s*${UNIT}?\s+(?:to|on|onto)\b|\btake\s+${NUMBER}\s*${UNIT}?\s+(?:off|away|from)\b`);
 
 /** The ply angles a message gives a new step: "of 45/-45", "with a 0° ply", "[0, 90]". Every angle is one the message writes. */
 function anglesOf(after: string): number[] | undefined {
@@ -198,7 +201,7 @@ function changeOf(text: string, kind: RepairKind): RepairAsk | null {
   const quantity = quantityOf(text, kind, values);
   if (!quantity) return null;
   const example = `“set ${QUANTITY_WORDS[quantity]} to ${EXAMPLE_VALUE[quantity][0]}”`;
-  const relative = values.some((v) => v.kind === "relative") || /\bby\s+\d|\btimes\b|\b(?:double|halve|half|twice|triple)\b/.test(text);
+  const relative = values.some((v) => v.kind === "relative") || /\bby\s+\d|\btimes\b|\b(?:double|halve|half|twice|triple)\b/.test(text) || BY_AN_AMOUNT.test(text);
   if (relative || (!values.length && (RELATIVE.test(text) || verb))) {
     return change(`To what value? The chat sets ${QUANTITY_WORDS[quantity]} to the value you give and does not work one out: for example ${example}.`, true, QUANTITY_PANEL[quantity]);
   }
