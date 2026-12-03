@@ -813,7 +813,7 @@ One solver gives the followed answer, and the cases of Section 14.5 are deflecti
 
 ## 15. A part's surfaces solved in CalculiX (`part_solve.py`)
 
-A part read from a STEP file into a part map (ADR-0167) names its walls and their edges; a setup gives every wall a layup and puts supports on edges and loads on edges and walls. This section solves a part whose walls are drawn as surfaces at their mid-thickness (ADR-0169); a part drawn as solids is refused, solids being solved in a later slice. Lengths at the boundary are millimetres, forces newtons, pressures kilopascals and angles degrees; the model is built in SI and the deck written in millimetres, newtons and megapascals.
+A part read from a STEP file into a part map (ADR-0167) names its walls and their edges; a setup gives every wall a layup and puts supports on edges and loads on edges and walls. This section solves a part whose walls are drawn as surfaces at their mid-thickness (ADR-0169); a part drawn as solids is refused, solids being solved in a later slice. The setup is first checked against the map by ADR-0168's check (`part_setup.check_part_setup`), and one it does not answer ready is refused with its problems. Lengths at the boundary are millimetres, forces newtons, pressures kilopascals and angles degrees; the model is built in SI and the deck written in millimetres, newtons and megapascals.
 
 ### 15.1 The mesh
 
@@ -829,7 +829,7 @@ Every element's nodes are ordered so that its normal $`\mathbf{n}`$ points out o
 \text{layer } k \text{ of CalculiX} = \text{ply } k \text{ of the engine} = \text{ply } N + 1 - k \text{ of the setup}, \qquad k = 1, \dots, N ,
 ```
 
-with the angles unchanged. The deck, one composite section per group of elements of one orientation with its layers so listed, is computed by `write_deck`.
+with the angles unchanged; the engine takes its list from `part_setup.engine_plies`, the function the setup's check uses. The deck, one composite section per group of elements of one orientation with its layers so listed, is computed by `write_deck`.
 
 <!-- code: write_deck -->
 
@@ -865,7 +865,7 @@ CalculiX prints each layer's stress at two levels, $`\zeta = \mp 1/\sqrt{3}`$ of
 \boldsymbol{\sigma}_\text{bottom, top} = \frac{\boldsymbol{\sigma}_- + \boldsymbol{\sigma}_+}{2} \mp \frac{\sqrt{3}}{2}\,(\boldsymbol{\sigma}_+ - \boldsymbol{\sigma}_-) .
 ```
 
-Each face's stress is turned into the ply's axes, $`\sigma_1 = \mathbf{e}_1 \cdot \boldsymbol{\sigma}\,\mathbf{e}_1`$, $`\sigma_2 = \mathbf{e}_2 \cdot \boldsymbol{\sigma}\,\mathbf{e}_2`$, $`\tau_{12} = \mathbf{e}_1 \cdot \boldsymbol{\sigma}\,\mathbf{e}_2`$, and its strength ratio $`R`$ is the engine's (`failure.scaled_strength_ratios`, Section 7): the factor on every load at which the criterion is reached, 1 at first-ply failure. A ply is checked at its faces, where the engine's laminate check reads it; the two levels lie 21 % of a ply's thickness inside them, so in bending a ratio read there, as the wing reads its own (Section 10), would miss part of the outer face's stress. Each wall's governing point is its lowest $`R`$, stated with its ply counted from side A, the ply's angle, its place and its mode. The faces and the answer are computed by `ply_faces` and `read_answer`.
+Each face's stress is turned into the ply's axes, $`\sigma_1 = \mathbf{e}_1 \cdot \boldsymbol{\sigma}\,\mathbf{e}_1`$, $`\sigma_2 = \mathbf{e}_2 \cdot \boldsymbol{\sigma}\,\mathbf{e}_2`$, $`\tau_{12} = \mathbf{e}_1 \cdot \boldsymbol{\sigma}\,\mathbf{e}_2`$, and its strength ratio $`R`$ is the engine's (`failure.scaled_strength_ratios`, Section 7): the factor on every load at which the criterion is reached, 1 at first-ply failure. A ply is checked at its faces, where the engine's laminate check reads it; the two levels lie 21 % of a ply's thickness inside them, so in bending a ratio read there, as the wing reads its own (Section 10), would miss part of the outer face's stress. Each wall's governing point is its lowest $`R`$ (`lowest_strength_ratio`), stated with its ply counted from side A, the ply's angle, its place and its mode. The faces and the answer are computed by `ply_faces` and `read_answer`.
 
 <!-- code: ply_faces, read_answer -->
 

@@ -38,10 +38,10 @@ from anisotropy_engine.rotation import stress_transformation, transformed_reduce
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import read_part_map
+from anisotropy_fea.part_setup import engine_plies
 from anisotropy_fea.part_solve import (
     SCHEMA,
     PartSolveRefused,
-    _engine_plies,
     build_model,
     default_element_size,
     read_setup,
@@ -66,8 +66,8 @@ def lamina():
 
 
 def engine_laminate(from_side_a: list[float]):
-    """The engine's laminate of plies listed from side A, by the module's mapping (the setup's last ply is the engine's first)."""
-    return _engine_plies([(lamina(), angle, PLY_MM) for angle in from_side_a])
+    """The engine's laminate of plies listed from side A, by the slices' one mapping (the setup's last ply is the engine's first)."""
+    return engine_plies([(lamina(), angle, PLY_MM) for angle in from_side_a])
 
 
 def plate_closed_forms():
@@ -183,10 +183,10 @@ def test_a_bent_strips_ply_strength_ratios_are_the_engines_first_ply_failure_at_
         assert faces.ratio[k] / expected == pytest.approx(1.0, abs=0.005)
     (wall,) = solved.answer["walls"]
     root = first_ply_failure(plies, Loads(Mx=-force * (LENGTH - wall["at_mm"][0]) * 1e-3 / (WIDTH * 1e-3)), "max_stress")
-    assert wall["criterion"] == "max-stress" and wall["mode"] == root.governing.mode == "transverse tension"
+    assert wall["criterion"] == "max_stress" and wall["mode"] == root.governing.mode == "transverse tension"
     assert wall["ply"] == 7 and wall["angle_degrees"] == 90  # the 90 degree ply nearest side B, the face in tension
     assert wall["at_mm"][0] < size and wall["at_mm"][2] == pytest.approx(-3 * PLY_MM)
-    assert 0.95 * root.strength_ratio <= wall["largest_strength_ratio"] <= root.strength_ratio  # 0.97 at 5 mm
+    assert 0.95 * root.strength_ratio <= wall["lowest_strength_ratio"] <= root.strength_ratio  # 0.97 at 5 mm
 
 
 @needs_gmsh
@@ -303,7 +303,7 @@ def test_a_stiffeners_web_drawn_standing_on_a_skin_is_joined_to_it_along_the_sea
     moment = -np.cross(arm, force)
     assert support["moment_N_mm"] == pytest.approx(list(moment), abs=1e-5 * np.linalg.norm(moment))  # stated to six figures
     assert [wall["id"] for wall in answer["walls"]] == ["W1", "W2"]
-    assert all(wall["largest_strength_ratio"] > 0 and wall["region"] == "R1" for wall in answer["walls"])
+    assert all(wall["lowest_strength_ratio"] > 0 and wall["region"] == "R1" for wall in answer["walls"])
 
 
 # --- refusals ----------------------------------------------------------------------------------------------------------------------
@@ -330,8 +330,10 @@ def test_a_0_degree_direction_within_10_degrees_of_a_walls_normal_is_refused_nam
     stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")), zero=(math.sin(lean), 0, math.cos(lean)))
     path, mapped = part(parts, "strip")
     if refused:
-        said = refusal(parts, "strip", stated)
-        assert said.startswith("Wall W1: region R1's 0 degree direction lies within 10 degrees of the wall's normal")
+        said = refusal(parts, "strip", stated)  # slice 2's check sees it on a flat wall
+        assert said.startswith("The setup is not ready to solve: W1 is flat and R1's zero_degrees stands on it, within 10 degrees of its normal")
+        with pytest.raises(PartSolveRefused, match="^Wall W1: region R1's 0 degree direction lies within 10 degrees of the wall's normal"):
+            build_model(path, mapped, read_setup(mapped, stated), 10.0)  # the solve's own rule, element by element, as on a curved wall
     else:
         model = build_model(path, mapped, read_setup(mapped, stated), 10.0)
         (group,) = model.groups
@@ -340,9 +342,10 @@ def test_a_0_degree_direction_within_10_degrees_of_a_walls_normal_is_refused_nam
 
 @needs_gmsh
 @pytest.mark.parametrize("edge, said", [
-    ({"wall": "W1", "edge": "E9"}, "Support S1 names edge E9 of wall W1, which has no such edge"),
-    ({"wall": "W7", "edge": "E1"}, "Support S1 names wall W7, which the part map does not have"),
-    ({"wall": "W1"}, "Support S1 names an edge as {\"wall\": ..., \"edge\": ...}"),
+    ({"wall": "W1", "edge": "E9"}, "The setup is not ready to solve: S1 names edge E9 of W1, which has no such edge: its edges are E1, E2, "
+                                   "E3 and E4"),
+    ({"wall": "W7", "edge": "E1"}, "The setup is not ready to solve: S1 names an edge of W7, which is not a wall of the part map"),
+    ({"wall": "W1"}, "S1's edge 1 is not an edge: an edge is named by its wall and its own id, as {\"wall\": \"W1\", \"edge\": \"E1\"}"),
 ])
 def test_an_edge_the_map_does_not_have_is_refused_by_its_wall_and_its_edge(parts, edge, said):
     stated = setup(["W1"], CROSS_PLY, [{"id": "S1", "on": [edge], "holds": "clamped"}], pulled((0, 0, 1), ("W1", "E2")))
@@ -362,10 +365,10 @@ def test_a_map_of_another_file_is_refused_and_never_guessed_at(parts):
 @pytest.mark.parametrize("changes, said", [
     ({"criterion": "tsai-wu"}, "Tsai-Wu needs the interaction term f12*"),
     ({"criterion": "tsai_wu"}, "Tsai-Wu needs the interaction term f12*"),
-    ({"criterion": "max-strain"}, "maximum strain needs each ply's strain limits"),
+    ({"criterion": "max-strain"}, "Maximum strain needs each ply's strain limits"),
     ({"criterion": "von-mises"}, "The setup's criterion is one of max-stress, max-strain, tsai-hill, tsai-wu"),
     ({"supports": []}, "The setup holds the part nowhere"),
-    ({"loads": []}, "The setup puts no load on the part"),
+    ({"loads": []}, "The setup loads the part nowhere"),
 ])
 def test_a_setup_the_solve_cannot_feed_is_refused_in_a_plain_sentence(parts, changes, said):
     stated = {**setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2"))), **changes}
@@ -376,15 +379,24 @@ def test_a_setup_the_solve_cannot_feed_is_refused_in_a_plain_sentence(parts, cha
 def test_a_criterion_is_read_in_either_spelling_and_is_maximum_stress_when_the_setup_states_none(parts):
     _, mapped = part(parts, "strip")
     stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
-    assert read_setup(mapped, stated).criterion == "max-stress"
-    assert read_setup(mapped, {**stated, "criterion": "tsai_hill"}).criterion == "tsai-hill"
-    assert read_setup(mapped, {**stated, "criterion": "max-stress"}).criterion == "max-stress"
+    assert read_setup(mapped, stated).criterion == "max_stress"
+    assert read_setup(mapped, {**stated, "criterion": "tsai-hill"}).criterion == "tsai_hill"
+    assert read_setup(mapped, {**stated, "criterion": "max-stress"}).criterion == "max_stress"
 
 
 @needs_gmsh
 def test_a_wall_with_no_layup_is_refused_naming_it(parts):
     stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E3")))
-    assert refusal(parts, "tee", stated) == "W2 has no layup: put it in a region"
+    assert refusal(parts, "tee", stated) == "The setup is not ready to solve: W2 is in no region, so it has no layup yet: put it in a region"
+
+
+@needs_gmsh
+def test_a_setup_its_check_does_not_answer_ready_is_refused_with_the_checks_first_problems_and_a_count_of_the_rest(parts):
+    stated = {**setup(["W1"], CROSS_PLY, [], []), "criterion": "max-strain"}
+    assert refusal(parts, "tee", stated) == (
+        "The setup is not ready to solve: W2 is in no region, so it has no layup yet: put it in a region. The setup holds the part "
+        "nowhere: state at least one support on an edge. The setup loads the part nowhere: state at least one load. The setup's check "
+        "lists 1 more problem")
 
 
 @needs_gmsh
@@ -426,4 +438,5 @@ def test_the_studio_tools_part_solve_writes_the_part_result_or_the_reason_it_is_
                           timeout=180)
     assert done.returncode == 0, done.stderr
     answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
-    assert answer == {"schema": SCHEMA, "state": "refused", "problem": "Support S1 names edge E9 of wall W1, which has no such edge"}
+    assert answer == {"schema": SCHEMA, "state": "refused",
+                      "problem": "The setup is not ready to solve: S1 names edge E9 of W1, which has no such edge: its edges are E1, E2, E3 and E4"}

@@ -730,7 +730,7 @@ def _pairs(value, owner: str) -> list[tuple[str, str]]:
     pairs = []
     for k, entry in enumerate(_list(value, f"{owner}'s on", MOST_LISTED), start=1):
         what = f"{owner}'s edge {k}"
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or not {"wall", "edge"} <= entry.keys():
             raise PartSetupRefused(f"{what} is not an edge: an edge is named by its wall and its own id, as {{\"wall\": \"W1\", \"edge\": \"E1\"}}")
         pair = _object(entry, what, ("wall", "edge"))
         pairs.append((_id(pair["wall"], _WALL_ID, f"{what}'s wall", "W1"), _id(pair["edge"], _EDGE_ID, f"{what}'s edge", "E1")))

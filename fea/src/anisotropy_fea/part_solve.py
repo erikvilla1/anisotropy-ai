@@ -4,8 +4,10 @@ The part map (`part_map`, ADR-0167) names a part's walls and their edges; a setu
 a consultant or the agent) gives every wall a layup and puts supports on edges and loads on edges and walls. This solves the part and
 answers `anisotropy.part-result.v1`: the largest displacement, each wall's lowest strength ratio and where it lies, each support's
 reaction, and the checks that the answer balances. Version 1 solves walls drawn as surfaces at their mid-thickness (ADR-0167
-amendment 1); a part with solid walls is refused, solids being solved in a later slice. The setup is taken as slice 2 accepts it
-(`ready`); only what the solve itself needs is checked here.
+amendment 1); a part with solid walls is refused, solids being solved in a later slice. The setup is first checked against the map
+by slice 2's check (`part_setup.check_part_setup`, ADR-0168), and a setup it does not answer `ready` is refused with every problem the
+check names; what only the solve can find (a 0 degree direction standing on a curved wall somewhere, a file that is not its map's) is
+refused here.
 
 How it is built (`solve_part`):
 
@@ -25,8 +27,8 @@ How it is built (`solve_part`):
   kernel's face normal, and the kernel's normal is read at each element's centre. CalculiX stacks a composite shell's layers from the
   element's negative-normal side to its positive side (fea/checks/calculix-conventions.toml, `layer_order`), so the deck lists the
   plies reversed: its first layer is the setup's last ply, the one on side B. The engine lists plies from the bottom face up (ADR-0004),
-  its z pointing out of side A in the wall's own axes, so the engine's laminate of a wall is the same reversed list (`_engine_plies`,
-  as slice 2's `part_setup.engine_plies`); the angles are unchanged, both measured about the normal out of side A. `test_part_solve.py`
+  its z pointing out of side A in the wall's own axes, so the engine's laminate of a wall is the same reversed list
+  (`part_setup.engine_plies`, the one function both slices use); the angles are unchanged, both measured about the normal out of side A. `test_part_solve.py`
   proves the order on an unsymmetric [0/90] wall, whose tension bends it toward one side, and on the same wall with its side A turned
   over, which bends it the other way.
 - Fibre axes. A wall's 0 degree direction at an element is the region's `zero_degrees` projected onto the element's plane, and a ply at
@@ -51,10 +53,9 @@ What is read back:
   in bending a ratio read there, as the wing model reads its own, would miss a part of the outer face's stress.
 - Strength ratios are the engine's (`anisotropy_engine.failure.scaled_strength_ratios`) on every ply face, the convention of the engine
   and the wing model: R is the factor every load may be multiplied by before the criterion is reached, so R below 1 fails and 1 is first-ply
-  failure. A wall's governing point is therefore its lowest R; the contract's field for it is named `largest_strength_ratio`, and it
-  holds that lowest R (ADR-0169 names the misnomer). The criterion is the setup's, in the engine's names with a hyphen or an
-  underscore (`max-stress` or `max_stress`, `tsai-hill`, ...), and the result names it with a hyphen as the contract does; without one
-  it is maximum stress, the engine's default (`failure.first_ply_failure`) and the example wing's. Tsai-Wu is refused, as slice 2
+  failure. A wall's governing point is therefore its lowest R, `lowest_strength_ratio`. The criterion is the setup's, in the engine's
+  names with a hyphen or an underscore (`max-stress` or `max_stress`, `tsai-hill`, ...), and the result names it as the engine and
+  slice 2's check do (`max_stress`); without one it is maximum stress, the engine's default (`failure.first_ply_failure`) and the example wing's. Tsai-Wu is refused, as slice 2
   refuses it: it needs the interaction term f12*, which a setup has no place to state yet. Maximum strain needs strain limits, which
   the library does not state.
 - Reactions. A support's reaction is the force the elements' stresses need at its nodes, less the loads put straight onto those
@@ -87,11 +88,11 @@ import numpy as np
 
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.lamina import Lamina
-from anisotropy_engine.laminate import Ply as EnginePly
 
 from .calculix import CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
+from .part_setup import PartSetupRefused, check_part_setup
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
     ANGLE_STEP_DEG,
@@ -123,8 +124,9 @@ KNOT_DEGREES = 20.0  # CalculiX expands a node of shells whose normals differ by
 # 2026-12-03 on a fold of 0.5 to 45 degrees)
 PRINTED_DIGITS = 1e-6  # CalculiX prints seven digits; the checks allow this share of the forces and moments they add up
 REACTION_AGREES = 1e-5  # a node's expanded forces, worked out here, agree with CalculiX's printed reaction to this share of their size
-CRITERIA = {"max-stress": "max_stress", "max-strain": "max_strain", "tsai-hill": "tsai_hill", "tsai-wu": "tsai_wu"}
-DEFAULT_CRITERION = "max-stress"
+CRITERIA = ("max_stress", "max_strain", "tsai_hill", "tsai_wu")  # the engine's names; a setup may write them with a hyphen
+DEFAULT_CRITERION = "max_stress"
+PROBLEMS_SAID = 3  # a setup that is not ready is refused naming this many of its problems, and how many more the check lists
 HOLDS = {"pinned": 3, "clamped": 6}  # the freedoms a support holds
 SIDES = ("side_a", "side_b")
 SOLVER_TIMEOUT_S = 600.0
@@ -182,7 +184,7 @@ class Setup:
     regions: tuple[Region, ...]
     supports: tuple[Support, ...]
     loads: tuple[Load, ...]
-    criterion: str  # as the result names it: "max-stress", ...
+    criterion: str  # the engine's name: "max_stress", ...
 
 
 @dataclass
@@ -241,6 +243,8 @@ class Solved:
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result."""
+    surface_walls(part_map)
+    setup_ready(part_map, setup)
     stated = read_setup(part_map, setup)
     if element_size_mm is not None and (isinstance(element_size_mm, bool) or not isinstance(element_size_mm, (int, float))
                                         or not math.isfinite(element_size_mm) or element_size_mm <= 0):
@@ -285,23 +289,50 @@ def solver_refusal(exc: CalculixError) -> Exception:
 
 # ------------------------------------------------------------------------------------------------------------------------- the setup
 
-def read_setup(part_map: dict, setup: dict) -> Setup:
-    """The setup read against the map: what the solve needs, each fault refused in a plain sentence (slice 2 checks the rest)."""
-    from anisotropy_engine.library import find_dataset, library_material
-
+def surface_walls(part_map: dict) -> dict[str, dict]:
+    """The map's walls by id, when every one is drawn as a surface: a map that is not one, or a part drawn as solids, is refused before
+    its setup is read, since no setup would let this solve take it."""
     if not isinstance(part_map, dict) or part_map.get("schema") != MAP_SCHEMA:
         raise PartSolveRefused(f"The part map is not a part map ({MAP_SCHEMA})")
-    if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
-        raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
-    walls = {wall["id"]: wall for wall in part_map.get("walls", [])}
+    listed = part_map.get("walls", [])
+    if not isinstance(listed, list) or not all(isinstance(wall, dict) and isinstance(wall.get("id"), str) for wall in listed):
+        raise PartSolveRefused("The part map's walls are not a list of walls with ids")
+    walls = {wall["id"]: wall for wall in listed}
     solids = [w for w, wall in walls.items() if wall.get("drawn_as") != "mid-surface"]
-    blocks = [body["id"] for body in part_map.get("bodies", []) if body.get("is") not in ("surfaces",)]
+    blocks = [body.get("id") for body in part_map.get("bodies", []) if isinstance(body, dict) and body.get("is") not in ("surfaces",)]
     if solids or blocks:
-        named = ", ".join(solids) if solids else ", ".join(blocks)
+        named = ", ".join(solids) if solids else ", ".join(str(b) for b in blocks)
         raise PartSolveRefused(f"This part is drawn as solids ({named}): this solve takes walls drawn as surfaces at their mid-thickness, "
                                "and solids are solved in a later slice")
     if not walls:
         raise PartSolveRefused("The part map holds no wall to solve")
+    return walls
+
+
+def setup_ready(part_map: dict, setup: dict) -> dict:
+    """Slice 2's check of the setup against the map (`part_setup.check_part_setup`, ADR-0168): its answer when it is `ready`; a setup
+    or a map the check refuses is refused in the check's own sentence, and one it answers `incomplete` names its first problems, as the
+    check says them, and how many more there are."""
+    try:
+        checked = check_part_setup(part_map, setup)
+    except PartSetupRefused as exc:
+        raise PartSolveRefused(str(exc)) from None
+    if checked["state"] != "ready":
+        problems = [problem["says"] for problem in checked["problems"]]
+        more = len(problems) - PROBLEMS_SAID
+        raise PartSolveRefused("The setup is not ready to solve: " + ". ".join(problems[:PROBLEMS_SAID])
+                               + (f". The setup's check lists {more} more problem{'s' if more > 1 else ''}" if more > 0 else ""))
+    return checked
+
+
+def read_setup(part_map: dict, setup: dict) -> Setup:
+    """The setup read against the map: what the solve needs, each fault refused in a plain sentence. `solve` has slice 2's check
+    (`setup_ready`) pass the setup first, so a fault here is one only the solve meets."""
+    from anisotropy_engine.library import find_dataset, library_material
+
+    walls = surface_walls(part_map)
+    if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
+        raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
 
     regions, owner = [], {}
     for k, region in enumerate(_listed(setup, "regions")):
@@ -418,18 +449,18 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         raise PartSolveRefused("The setup puts no load on the part")
 
     criterion = setup.get("criterion")
-    criterion = DEFAULT_CRITERION if criterion is None else criterion.replace("_", "-") if isinstance(criterion, str) else criterion
+    criterion = DEFAULT_CRITERION if criterion is None else criterion.replace("-", "_") if isinstance(criterion, str) else criterion
     if criterion not in CRITERIA:
-        raise PartSolveRefused(f"The setup's criterion is one of {', '.join(CRITERIA)}")
-    if criterion == "tsai-wu":  # as slice 2's check (part_setup._criterion) says it
+        raise PartSolveRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
+    if criterion == "tsai_wu":  # as slice 2's check (part_setup._criterion) says it
         raise PartSolveRefused("Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet: "
                                "choose max-stress or tsai-hill")
     for region in regions:
         for n, ply in enumerate(region.plies, start=1):
-            if criterion == "max-strain" and ply.lamina.strain_limits is None:
+            if criterion == "max_strain" and ply.lamina.strain_limits is None:
                 raise PartSolveRefused(f"Region {region.id}'s ply {n}: maximum strain needs each ply's strain limits, which the library "
                                        f"does not state for {ply.material}: choose max-stress or tsai-hill")
-            if criterion != "max-strain" and ply.lamina.strengths is None:
+            if criterion != "max_strain" and ply.lamina.strengths is None:
                 raise PartSolveRefused(f"Region {region.id}'s ply {n}: the library gives {ply.material} no strengths, so its strength "
                                        "ratios cannot be worked out")
     return Setup(tuple(regions), tuple(supports), tuple(loads), criterion)
@@ -887,15 +918,6 @@ def material_names(setup: Setup) -> dict[str, str]:
     return names
 
 
-def _engine_plies(from_side_a: list[tuple[Lamina, float, float]]) -> list[EnginePly]:
-    """A region's plies as the engine takes them, the same mapping as slice 2's `part_setup.engine_plies` (one function when the slices
-    are joined): the setup lists them from side A, each (material, angle in degrees, thickness in mm); the engine lists them from the
-    bottom face up, its first ply at z = -h/2 (ADR-0004). In a wall's own axes z points out of side A, so side A is the engine's top
-    face: the setup's last ply, on side B, is the engine's first, and the angles are unchanged, since the setup and the engine both
-    turn them about that z. Thicknesses go to metres."""
-    return [EnginePly(material=lamina, angle_deg=angle, thickness_m=thickness_mm * MM) for lamina, angle, thickness_mm in reversed(from_side_a)]
-
-
 # ------------------------------------------------------------------------------------------------------------------------- the answer
 
 def ply_faces(model: PartModel, setup: Setup, element: np.ndarray, point: np.ndarray, stress_global: np.ndarray) -> tuple[np.ndarray, ...]:
@@ -973,7 +995,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         chosen = model.region_of[element] == k
         material_of[chosen] = np.array([region.plies[p].material for p in ply[chosen]], dtype=object)
     laminae = {p.material: p.lamina for region in setup.regions for p in region.plies}
-    engine_criterion = CRITERIA[setup.criterion]
+    engine_criterion = setup.criterion
     for key, lamina in laminae.items():
         chosen = material_of == key
         if chosen.any():
@@ -982,13 +1004,13 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     for wall in part_map["walls"]:
         chosen = np.nonzero(model.wall_of[element] == wall["id"])[0]
         region = setup.regions[model.region_of[np.nonzero(model.wall_of == wall["id"])[0][0]]]
-        entry = {"id": wall["id"], "name": wall.get("name"), "largest_strength_ratio": None, "ply": None, "angle_degrees": None,
+        entry = {"id": wall["id"], "name": wall.get("name"), "lowest_strength_ratio": None, "ply": None, "angle_degrees": None,
                  "at_mm": None, "criterion": setup.criterion, "mode": None, "region": region.id}
         finite = chosen[np.isfinite(ratio[chosen])]
         if finite.size:
             k = int(finite[np.argmin(ratio[finite])])
             _, modes = scaled_strength_ratios(engine_criterion, laminae[material_of[k]], local[k:k + 1], None)
-            entry.update({"largest_strength_ratio": _round(ratio[k]), "ply": int(ply[k]) + 1,
+            entry.update({"lowest_strength_ratio": _round(ratio[k]), "ply": int(ply[k]) + 1,
                           "angle_degrees": region.plies[int(ply[k])].angle_deg, "at_mm": _mm_point(places[k]), "mode": modes[0]})
         walls_out.append(entry)
 
