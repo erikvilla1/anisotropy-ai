@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { banks, liveFaults, modelAnswer, modelRequests, type Question, type Reading } from "./assistant-questions/harness";
+import { banks, liveFaults, modelAnswer, modelRequests, talk, type Question, type Reading } from "./assistant-questions/harness";
 import { contractFaults, planFaults, planHeading, planSeen, type PlanSeen } from "./assistant-questions/plan-faults";
+import { EMPTY_PART_SETUP } from "../lib/studio-api";
 
 // How a plan is graded wherever it is seen (ADR-0144, build step 4): the contract every plan keeps before its approval, what a bank's
 // question expects of it (`live.plan`), and how the real-model run asks for one and shows it. Nothing here calls a model.
@@ -101,4 +102,69 @@ test("a row the page already holds at the value expected needs no change, and wh
   const said = modelAnswer(middle, [{ reader: "plans", response }]);
   assert.equal(said.lines.at(-1), "“clamp Edge-Middle”: not something you can set here yet");
   assert.deepEqual(planSeen(response).unread, [{ quote: "clamp Edge-Middle", reason: "not_offered" }]);
+});
+
+const parts = banks().find((b) => b.feature === "part-agent")!;
+const onPart = (ask: string): Question => parts.questions.find((q) => q.ask === ask)!;
+const partFile = (folder: string, name: string) => JSON.parse(readFileSync(`tests/fixtures/${folder}/${name}.json`, "utf8")) as Record<string, unknown>;
+
+test("every sentence on a part's page is planned with the part's map and the setup the page holds, as part-chat.tsx sends it", () => {
+  assert.ok(!parts.waiting, "the part bank is asked by the free checks and the real-model run (ADR-0121 amendment 12)");
+  for (const question of parts.questions) {
+    for (const reads of [true, false]) assert.equal(talk(question, reads).route, "plan", `${question.ask}: the page has no reading of its own`);
+    const requests = modelRequests(question);
+    assert.deepEqual(requests.map((r) => r.reader), ["part-plans"], question.ask);
+    const [{ body }] = requests;
+    assert.deepEqual(Object.keys(body), ["ask", "part_map", "setup"], "the body the page posts to /v1/part-plans");
+    assert.equal(body.ask, question.ask);
+    assert.deepEqual(body.part_map, partFile("part-agent", question.part!));
+    assert.deepEqual(body.setup, question.setup ? partFile("part-page", question.setup).setup : EMPTY_PART_SETUP);
+  }
+  // a reply to the plan's question goes with the sentence it answers, as send() in part-chat.tsx joins them
+  const reply: Question = { ...onPart("clamp the root and solve"), ask: "the end at y = 0", after: ["clamp the root and solve"], asking: "plan" };
+  assert.equal(modelRequests(reply)[0].body.ask, "clamp the root and solve. the end at y = 0");
+});
+
+test("each plan the part bank expects keeps a part's contract: the server's check before the solve, answers after it, no QA step", () => {
+  const role = (tool: string) => (tool === "answer" ? "Report" : ["check", "solve"].includes(tool) ? "Solver" : "Setup");
+  for (const question of parts.questions) {
+    const want = question.live!.plan!;
+    const states = [want.state].flat();
+    if (!states.includes("proposed")) continue;
+    assert.ok(want.tools, `${question.ask}: a proposed plan names its steps`);
+    // the plan the bank describes, as the API would answer it: its steps in order, its regions on the steps that change the setup
+    const steps = want.tools!.map((tool) => ({ tool, role: role(tool), state: "planned", change: role(tool) === "Setup" ? { action: tool } : null,
+      regions: role(tool) === "Setup" ? want.regions ?? [] : [] }));
+    const seen: PlanSeen = { kind: "part", state: "proposed", steps, question: null, reason: null, unread: [] };
+    assert.deepEqual(planFaults(want, seen), [], question.ask);
+  }
+});
+
+test("the real-model run shows a part's plan as its card does and holds it to the bank: the API's recorded answers on the parts", () => {
+  const first = onPart("Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check");
+  const proposed: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-proposed.json") }];
+  const said = modelAnswer(first, proposed);
+  assert.deepEqual([said.kind, said.heading], ["plan", "Plan · 5 steps"]);
+  assert.deepEqual(said.lines.slice(-2).map((line) => line.split(":")[0]), ["Solver", "Solver"]);
+  assert.deepEqual(liveFaults(first, proposed, said), []);
+  const root = onPart("clamp the root and solve");
+  const asked: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-question.json") }];
+  const back = modelAnswer(root, asked);
+  assert.equal(back.heading, "One question first");
+  assert.match(back.lines[0], /^Which end of the span is the root/);
+  assert.deepEqual(liveFaults(root, asked, back), []);
+  const design = onPart("can you design the layup for this wing?");
+  const refused: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-unavailable.json") }];
+  const no = modelAnswer(design, refused);
+  assert.equal(no.heading, "No plan for that");
+  assert.deepEqual(liveFaults(design, refused, no), []);
+  // the same answers to other questions fail as they should
+  assert.ok(liveFaults(design, proposed, said).includes("the plan is proposed, expected refused"));
+  assert.ok(liveFaults(root, refused, no).includes("the plan is refused, expected question"));
+  // no model: the part's page has no other reading, so it says no plan could be made, and the bank's plan is missed
+  const none: Reading[] = [{ reader: "part-plans", response: { ...fixture("part-plan-proposed.json"), state: "unavailable", steps: [], reason: null } }];
+  const off = modelAnswer(first, none);
+  assert.deepEqual([off.kind, off.heading, off.lines], ["failed", "No plan right now", ["Plans are not available on this page right now, so nothing was changed."]]);
+  assert.ok(liveFaults(first, none, off).includes("the plan is unavailable, expected proposed"));
+  assert.equal(modelAnswer(first, [{ reader: "part-plans", response: null, error: "no answer" }]).heading, "No plan right now");
 });

@@ -1,9 +1,9 @@
 """The part agent's question bank (`tests/assistant-questions/part-agent.json`, ADR-0121, ADR-0171) through the planner, with a model
-scripted to answer each question as a good one would. The bank waits for its page (slice 4c), so neither the page's check nor the
-real-model run asks it yet; here each question's plan, as the model below writes it, goes through `part_planner.make_part_plan` on the
-part the question names, with the setup's own check, and must come out as the bank's `live.plan` says: its state, its steps' tools in
-order, the tools it holds and never holds, the walls its steps draw and the words of its question or its reason. Nothing here calls a
-model."""
+scripted to answer each question as a good one would. The real-model run asks the bank of the same planner with a real model (its
+`part-plans` reader, ADR-0121 amendment 12); here each question's plan, as the model below writes it, goes through
+`part_planner.make_part_plan` on the part the question names and the setup it says the page holds, with the setup's own check, and must
+come out as the bank's `live.plan` says: its state, its steps' tools in order, the tools it holds and never holds, the walls its steps
+draw and the words of its question or its reason. Nothing here calls a model."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import pytest
 from anisotropy_api import part_planner as pp
 from anisotropy_api.main import app
 
-from part_check import checker, empty, part_map
+from part_check import PAGES, checker, empty, page_setup, part_map
 from test_part_planner import plan, step
 from test_planner import scripted
 
@@ -59,6 +59,8 @@ ANSWERS: dict[str, dict | None] = {
                                                    side="side_a"), service=None),
     "use Tsai-Hill": plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), service=None),
     "what's the weather tomorrow": plan(service=None, unread=[{"quote": "what's the weather tomorrow", "reason": "not_offered"}]),
+    "use Tsai-Hill and solve it again": plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), step("solve", "solve it again")),
+    "solve it": plan(step("solve", "solve it")),
 }
 
 
@@ -66,6 +68,10 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
     assert [q["ask"] for q in QUESTIONS] == list(ANSWERS)
     assert all(q["page"] == "part" and q["route"] == "plan" and (q["live"]["plan"] and q["live"]["judge"]) for q in QUESTIONS)
     assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface"}
+    for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
+        if "setup" in q:
+            page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))
+            assert page["read"]["map"] == part_map(q["part"]), q["ask"]
 
 
 @pytest.mark.parametrize("question", QUESTIONS, ids=[q["ask"][:60] for q in QUESTIONS])
@@ -73,7 +79,7 @@ def test_each_question_is_planned_as_its_bank_says(question, monkeypatch):
     answer = ANSWERS[question["ask"]]
     monkeypatch.setattr(app.state, "assistant", None, raising=False)  # the app has not started here: `scripted` sets it
     model = scripted(monkeypatch, *([answer, answer] if answer is not None else []))
-    offer = pp.read_offer(part_map(question["part"]), empty())
+    offer = pp.read_offer(part_map(question["part"]), page_setup(question["setup"]) if "setup" in question else empty())
     made = pp.make_part_plan(app.state.assistant, question["ask"], offer, checker, [])
     want = question["live"]["plan"]
     states = want["state"] if isinstance(want["state"], list) else [want["state"]]

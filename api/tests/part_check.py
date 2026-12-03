@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MAPS = ROOT / "tests" / "fixtures" / "part-agent"
+PAGES = ROOT / "tests" / "fixtures" / "part-page"
 EMPTY = {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []}
 
 
@@ -39,6 +40,12 @@ def part_map(name: str) -> dict:
 
 def empty() -> dict:
     return json.loads(json.dumps(EMPTY))
+
+
+def page_setup(name: str) -> dict:
+    """The setup the part page's fixture of that name holds (`tests/fixtures/part-page/`, the setup a plan's approval left on its part),
+    as a bank question's `setup` names it."""
+    return json.loads((PAGES / f"{name}.json").read_text(encoding="utf-8"))["setup"]
 
 
 STAND_IN = r'''
