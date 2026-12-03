@@ -83,6 +83,23 @@ test("a plate's hole and a coupon's tabs read as features with the sizes each ne
   assert.deepEqual(off.rows, { tab_thickness: "", tab_bevel: "" });
 });
 
+test("on a coupon its grips hold, a length said of its tabs is its tab length; a thickness or a bevel is of bonded tabs, refused with an example", () => {
+  const none = readShapeMap(blank.read); // a first draft's coupon, its tab length still to give (the whole flow run live, 2026-12-03)
+  const route = (text: string) => routeCadAsk(text, none, { blank: false, pending: false, plates: false });
+  const tabLength = (value: string) => ({ route: "cad-change", changes: [{ action: "set", size: "tab_length", value, unit: "mm" }] });
+  for (const said of ["56 mm tabs", "56mm tabs", "add 56 mm tabs", "tabs of 56 mm", "tabs 56 mm", "56 mm long tabs", "tab length 56 mm"]) {
+    assert.deepEqual(route(said), tabLength("56"), said);
+  }
+  assert.deepEqual(route("length 250, width 25, 56 mm tabs"), { route: "cad-change", changes: [
+    { action: "set", size: "length", value: "250" }, { action: "set", size: "width", value: "25" }, ...tabLength("56").changes] });
+  for (const said of ["tabs 1.5 mm thick", "1.5 mm thick tabs", "add tabs with a 7° bevel"]) {
+    const read = route(said);
+    assert.equal(read.route, "cad-refused", said);
+    assert.match((read as { reason: string }).reason, /^Bonded tabs aren't offered on this coupon\. .* for example: “56 mm tabs”\.$/, said);
+  }
+  assert.equal(route("make the tabs 5 mm longer").route, "cad-change", "a change by an amount stays a change of the size there");
+});
+
 test("an answer that is not a shape is refused in plain words, and the reason goes to the console only", () => {
   const warn = console.warn;
   console.warn = () => {};
