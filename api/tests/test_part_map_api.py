@@ -40,8 +40,10 @@ say = lambda answer: (out / "part-map.json").write_text(json.dumps(answer), enco
 if words[0] == "MAP":  # MAP walls holes
     walls = [{"id": f"W{n}", "body": "B1", "thickness_mm": 2.0, "holes": [{"id": f"H{k}"} for k in range(int(words[2]) if n == 1 else 0)]}
              for n in range(1, int(words[1]) + 1)]
+    drawing = {"walls": [{"id": w["id"], "positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "triangles": [0, 1, 2]} for w in walls],
+               "edges": [{"wall": "W1", "edge": "E1", "points": [0, 0, 0, 1, 0, 0]}], "triangles": len(walls), "size_mm": 5.0, "complete": True}
     say({"state": "read", "map": {"schema": "anisotropy.part-map.v1", "bodies": [{"id": "B1"}], "walls": walls, "file_unit": "inches"},
-         "seen": seen})
+         "drawing": drawing, "seen": seen})
 elif words[0] == "REFUSED":
     say({"state": "refused", "problem": "The file holds no solid, only 3 surfaces. A part is read from its solids: a surface model has no thickness to read"})
 elif words[0] == "NOGMSH":
@@ -85,6 +87,25 @@ def test_a_part_is_answered_with_its_map_and_nothing_of_the_file_is_kept(tool, t
     assert body["map"]["schema"] == "anisotropy.part-map.v1" and [wall["id"] for wall in body["map"]["walls"]] == ["W1", "W2", "W3"]
     assert body["map"]["file_unit"] == "inches"
     assert nothing_left(tmp_path)
+
+
+def test_the_drawing_is_answered_beside_the_map_never_in_it_and_the_record_keeps_its_counts_alone(tool, monkeypatch):
+    """ADR-0167 amendment 3: the map travels in every setup, plan and solve, so the drawing the page draws the part with is answered
+    beside it; the run record keeps how many walls, triangles and edges it has, never a point of the customer's shape."""
+    kept = {}
+
+    def recorded(request, actor, problem, *, response=None, error=None, **_):
+        kept.update(response=response, error=error)
+        return None
+
+    monkeypatch.setattr("anisotropy_api.main._record", recorded)
+    body = client.post(PART_MAPS, json=sent("MAP 2 0")).json()
+    assert "drawing" not in body["map"]
+    assert [wall["id"] for wall in body["drawing"]["walls"]] == ["W1", "W2"]
+    assert body["drawing"]["walls"][0] == {"id": "W1", "positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "triangles": [0, 1, 2]}
+    assert body["drawing"]["edges"] == [{"wall": "W1", "edge": "E1", "points": [0, 0, 0, 1, 0, 0]}]
+    assert kept["response"]["drawing"] == {"walls": 2, "triangles": 2, "edges": 1, "complete": True}
+    assert "positions" not in str(kept["response"]) and "points" not in str(kept["response"])
 
 
 def test_the_reader_is_given_shape_step_in_a_folder_of_the_apis_and_a_limit_a_little_past_the_apis(tool, tmp_path, monkeypatch):
@@ -177,4 +198,8 @@ def test_a_plate_the_product_writes_maps_to_one_flat_wall_of_its_layups_thicknes
     assert wall["size_mm"] == pytest.approx([123.4, 77.7], abs=1e-6)
     assert [hole["diameter_mm"] for hole in wall["holes"]] == [pytest.approx(21.7, abs=1e-6)]
     assert body["map"]["file_unit"] == "millimetres"
+    (drawn,) = body["drawing"]["walls"]  # the plate drawn beside its map: side A, at the plate's top face (amendment 3)
+    assert drawn["id"] == "W1" and drawn["triangles"] and max(drawn["triangles"]) < len(drawn["positions"]) // 3
+    assert {round(z, 2) for z in drawn["positions"][2::3]} == {round(wall["centre_mm"][2] + 1.46304 / 2, 2)}
+    assert body["drawing"]["complete"] is True and len(body["drawing"]["edges"]) == len(wall["edges"])
     assert not any((Path(folder) / "live").iterdir())

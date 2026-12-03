@@ -986,12 +986,13 @@ def read_part_map(actor: Actor, request: Request, response: Response,
                   problem: Annotated[PartMapRequest, Depends(_read_part)]) -> PartMapResponse:
     """Any part brought in as a STEP file, read into a part map (ADR-0167): its bodies, its thin walls with their thickness, shape,
     size, edges and holes, how they join, which bodies touch, and what was not read. The body is JSON: `file_base64`, the file. The fea
-    package reads it with its geometry kernel in a process of its own, exactly as a flat panel is read (ADR-0147), and answers the map
-    or refuses with what the file holds. Nothing is kept or changed: the file is gone once answered and its name is not asked for. The
-    run record holds the file's size and SHA-256 and, for a file that is read, how many bodies, walls and holes it has and the unit it
-    states; for one refused, the sentence that says why. 413 past the size a file may have, 429 when the readers stay busy or the
-    signed-in person has a file being read already, 503 when none can run or Gmsh is not installed. A read that outlasts the time
-    allowed is stopped and answered as a refusal."""
+    package reads it with its geometry kernel in a process of its own, exactly as a flat panel is read (ADR-0147), and answers the map,
+    with the drawing the page draws the part with beside it (amendment 3), or refuses with what the file holds. Nothing is kept or
+    changed: the file is gone once answered and its name is not asked for. The run record holds the file's size and SHA-256 and, for a
+    file that is read, how many bodies, walls and holes it has, the unit it states and the drawing's counts (walls, triangles, edges,
+    whether it is complete), never its points; for one refused, the sentence that says why. 413 past the size a file may have, 429 when
+    the readers stay busy or the signed-in person has a file being read already, 503 when none can run or Gmsh is not installed. A read
+    that outlasts the time allowed is stopped and answered as a refusal."""
     data = problem.file_bytes()
     receipt = PartMapReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
     live: LiveSolver = request.app.state.live
@@ -1016,12 +1017,17 @@ def read_part_map(actor: Actor, request: Request, response: Response,
         return PartMapResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
     mapped = found.head["map"]
     walls = mapped.get("walls") or []
+    drawing = found.head.get("drawing") if isinstance(found.head.get("drawing"), dict) else None
+    drawn = None if drawing is None else {  # the drawing's counts alone: its points are the customer's shape (amendment 3)
+        "walls": len(drawing.get("walls") or []), "triangles": drawing.get("triangles"), "edges": len(drawing.get("edges") or []),
+        "complete": drawing.get("complete")}
     run_id = _record(request, actor, receipt, response={
         "state": "read", "bodies": len(mapped.get("bodies") or []), "walls": len(walls),
-        "holes": sum(len(wall.get("holes") or []) for wall in walls), "file_unit": mapped.get("file_unit"), "seconds": seconds})
+        "holes": sum(len(wall.get("holes") or []) for wall in walls), "file_unit": mapped.get("file_unit"), "drawing": drawn,
+        "seconds": seconds})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
-    return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, seconds=seconds)
+    return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, drawing=drawing, seconds=seconds)
 
 
 async def _read_part_setup(request: Request) -> PartSetupRequest:

@@ -1538,13 +1538,16 @@ class PartMapReceipt(Contract):
 
 class PartMapResponse(Contract):
     """A part read from a STEP file (ADR-0167). `state` is `read`, with `map` the part map (`anisotropy.part-map.v1`: bodies, walls
-    with their thickness, shape, size, edges and holes, joins between walls, bodies that touch, what was not read), or `refused`, with
-    `problem` saying what the file holds. Nothing is kept or changed."""
+    with their thickness, shape, size, edges and holes, joins between walls, bodies that touch, what was not read) and beside it
+    `drawing`, what the page draws the part with (amendment 3: each wall's side A as `positions` in mm and `triangles`, each edge as a
+    line of `points`; never sent back with the map), or `refused`, with `problem` saying what the file holds. Nothing is kept or
+    changed."""
 
     run_id: str | None
     state: Literal["read", "refused"]
     problem: str | None = None
     map: dict[str, Any] | None = None
+    drawing: dict[str, Any] | None = None
     seconds: float
 
 
