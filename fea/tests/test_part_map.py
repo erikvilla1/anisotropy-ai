@@ -1,0 +1,212 @@
+"""Any part read from a STEP file into a part map (ADR-0167).
+
+Every part of the test library (`part_library.py`) is drawn with Gmsh's OpenCASCADE, written as a STEP file as a CAD program hands
+one over, read back, and held to the facts it was drawn with: its bodies, its walls (thickness, flat or curved, holes, size, area), how
+its walls join, which bodies touch, what is a block and what was not read, and its volume. Then the file's own checks: a unit the file
+states, files that are not STEP files, state no unit, hold a number that cannot be a size or hold no solid, and the studio tool's
+command. Every test that reads a shape skips with a reason when Gmsh is not installed (`uv sync --extra mesh`).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from part_library import AREA_SHARE, LIBRARY, SIZE_MM, Part, frame_plate, j_strip, plate_two_holes, tube
+from test_plate_step import Drawn, restated
+
+from anisotropy_fea.mesher import gmsh_available
+from anisotropy_fea.part_map import SCHEMA, SLENDER, PartMapRefused, read_part_map
+
+STUDIO = Path(__file__).parents[1] / "tools" / "studio_tool.py"
+needs_gmsh = pytest.mark.skipif(gmsh_available() is None,
+                                reason="Gmsh is not available: from fea/ run `uv sync --extra mesh` (on Linux also apt install libglu1-mesa)")
+
+
+@pytest.fixture
+def drawn(tmp_path) -> Drawn:
+    if gmsh_available() is None:
+        pytest.skip("Gmsh is not available")
+    return Drawn(tmp_path)
+
+
+def thickness_of(wall: dict) -> float | tuple[float, float]:
+    return wall["thickness_mm"] if wall["constant_thickness"] else tuple(wall["thickness_range_mm"])
+
+
+def matches(fact, wall: dict) -> bool:
+    """Whether a wall of the map is the wall the fact describes: its body, thickness, shape and round holes."""
+    if wall["body"] != fact.body or wall["shape"]["is"] != fact.shape:
+        return False
+    if isinstance(fact.thickness, tuple):
+        low, high = fact.thickness
+        if wall["constant_thickness"] or not low - SIZE_MM <= wall["thickness_range_mm"][0] <= wall["thickness_range_mm"][1] <= high + SIZE_MM:
+            return False
+    elif not wall["constant_thickness"] or abs(wall["thickness_mm"] - fact.thickness) > SIZE_MM:
+        return False
+    holes = sorted(hole["diameter_mm"] for hole in wall["holes"] if hole["is"] == "round")
+    return len(holes) == len(fact.holes) and all(abs(a - b) <= SIZE_MM for a, b in zip(holes, sorted(fact.holes), strict=True))
+
+
+@needs_gmsh
+@pytest.mark.parametrize("part", LIBRARY, ids=[part.name for part in LIBRARY])
+def test_every_part_of_the_library_reads_to_the_facts_it_was_drawn_with(drawn, part: Part):
+    mapped = read_part_map(drawn.write(part.draw, f"{part.name}.step"))
+    facts = part.facts
+    assert mapped["schema"] == SCHEMA and mapped["file_unit"] == "millimetres"
+    assert len(mapped["bodies"]) == facts.bodies
+    walls = list(mapped["walls"])
+    assert len(walls) == len(facts.walls), [(w["id"], thickness_of(w), w["shape"]) for w in walls]
+    for fact in facts.walls:  # each fact claims one wall of the map, so two walls alike are claimed by two facts
+        found = next((wall for wall in walls if matches(fact, wall)), None)
+        assert found is not None, (fact, [(w["id"], w["body"], thickness_of(w), w["shape"], w["holes"]) for w in walls])
+        walls.remove(found)
+        if fact.area is not None:
+            assert found["area_mm2"] == pytest.approx(fact.area, rel=AREA_SHARE)
+        if fact.size is not None:
+            assert found["size_mm"] == pytest.approx(list(fact.size), abs=SIZE_MM)
+    assert sorted((join["is"], join["angle_degrees"]) for join in mapped["wall_joins"]) == sorted(facts.joins)
+    assert len(mapped["body_joins"]) == facts.body_joins
+    assert sum(body["is"] == "block" for body in mapped["bodies"]) == facts.blocks
+    assert sum(len(body["faces_not_read"]) for body in mapped["bodies"]) == facts.faces_not_read
+    if facts.volume is not None:
+        assert sum(body["volume_mm3"] for body in mapped["bodies"]) == pytest.approx(facts.volume, rel=1e-6)
+    json.dumps(mapped, allow_nan=False)  # the map goes out as JSON as it is
+
+
+@needs_gmsh
+def test_a_strip_bent_into_a_j_is_three_walls_of_its_thickness_not_one_plate_as_thick_as_it_is_wide(drawn):
+    """Thinnest first: the J's outline faces face each other across its 40 mm width, and would be a flat plate 40 mm thick cut to a J
+    if they were taken first. They are the strip's edges instead, and the strip is a flat, a bend and a flat, 3 mm thick, joined
+    smoothly, the bend of the J's own radius at its outer side."""
+    mapped = read_part_map(drawn.write(j_strip))
+    walls = mapped["walls"]
+    assert [wall["thickness_mm"] for wall in walls] == [3.0, 3.0, 3.0]
+    bend = next(wall for wall in walls if wall["shape"]["is"] == "curved one way")
+    assert bend["shape"]["radius_mm"] == [43.0, 43.0] and bend["side_a"]["is"] == "outer" and bend["normal"] is None
+    assert sorted(bend["joins"]) == sorted(w["id"] for w in walls if w is not bend)
+    assert all(join["is"] == "smooth" for join in mapped["wall_joins"])
+    outline = {edge["face"] for wall in walls for edge in wall["edges"]}
+    assert len(outline) == 4  # the J's two outline faces and its two ends
+
+
+@needs_gmsh
+def test_a_flat_walls_side_a_faces_up_and_its_edges_and_holes_are_listed_with_their_sizes(drawn):
+    mapped = read_part_map(drawn.write(plate_two_holes))
+    (wall,) = mapped["walls"]
+    assert wall["normal"] == [0.0, 0.0, 1.0] and wall["side_a"]["is"] == "upward"
+    left = 200 * 80 - math.pi * (25 + 64)  # the centre is the area's: the larger hole, on the right, moves it left
+    assert wall["centre_mm"] == pytest.approx([(200 * 80 * 100 - math.pi * 25 * 50 - math.pi * 64 * 150) / left, 40.0, 1.5], abs=1e-6)
+    assert sorted(edge["length_mm"] for edge in wall["edges"]) == pytest.approx([80.0, 80.0, 200.0, 200.0], abs=SIZE_MM)
+    holes = sorted(wall["holes"], key=lambda hole: hole["diameter_mm"])
+    assert [hole["centre_mm"][:2] for hole in holes] == [pytest.approx([50.0, 40.0], abs=1e-6), pytest.approx([150.0, 40.0], abs=1e-6)]
+    assert all(set(hole["faces"]).isdisjoint(edge["face"] for edge in wall["edges"]) for hole in holes)
+
+
+@needs_gmsh
+def test_a_part_in_inches_reads_in_millimetres_and_names_the_unit_its_file_states(drawn):
+    def small(occ):
+        box = occ.addBox(0, 0, 0, 8, 3, 0.125)
+        occ.cut([(3, box)], [(3, occ.addCylinder(4, 1.5, -1, 0, 0, 3, 0.125))])
+
+    mapped = read_part_map(restated(drawn.write(small), "inches"))
+    (wall,) = mapped["walls"]
+    assert mapped["file_unit"] == "inches" and mapped["unit_checked"] is True
+    assert wall["thickness_mm"] == pytest.approx(3.175, abs=SIZE_MM) and wall["size_mm"] == pytest.approx([203.2, 76.2], abs=SIZE_MM)
+    assert wall["holes"][0]["diameter_mm"] == pytest.approx(6.35, abs=SIZE_MM)
+
+
+@needs_gmsh
+def test_a_piece_thicker_than_a_fifth_of_its_width_is_a_block_not_a_wall(drawn):
+    mapped = read_part_map(drawn.write(lambda occ: occ.addBox(0, 0, 0, 100, 40, 40 / SLENDER + 0.5)))
+    assert mapped["walls"] == [] and mapped["bodies"][0]["is"] == "block"
+    mapped = read_part_map(drawn.write(lambda occ: occ.addBox(0, 0, 0, 100, 40, 40 / SLENDER - 0.5)))
+    assert len(mapped["walls"]) == 1 and mapped["bodies"][0]["is"] == "walls"
+
+
+@needs_gmsh
+def test_a_tube_is_one_wall_curved_one_way_with_its_two_ends_for_edges(drawn):
+    mapped = read_part_map(drawn.write(tube))
+    (wall,) = mapped["walls"]
+    assert wall["shape"] == {"is": "curved one way", "radius_mm": [20.0, 20.0]} and len(wall["edges"]) == 2
+    assert wall["holes"] == [] and wall["joins"] == []
+
+
+@needs_gmsh
+def test_a_plate_drilled_with_64_holes_reads_in_seconds(drawn):
+    step = drawn.write(frame_plate)
+    started = time.perf_counter()
+    mapped = read_part_map(step)
+    assert time.perf_counter() - started < 30
+    assert len(mapped["walls"][0]["holes"]) == 64
+
+
+# --- what is refused --------------------------------------------------------------------------------------------------------------
+
+def refusal(path: Path) -> str:
+    with pytest.raises(PartMapRefused) as refused:
+        read_part_map(path)
+    assert str(path) not in str(refused.value) and path.name not in str(refused.value)
+    return str(refused.value)
+
+
+def test_a_file_that_is_not_a_step_file_is_refused_as_that(tmp_path):
+    path = tmp_path / "part.step"
+    path.write_bytes(b"solid part\nendsolid part\n")
+    assert refusal(path) == "This is not a STEP file: a STEP file begins with ISO-10303-21;"
+
+
+@needs_gmsh
+def test_a_file_that_states_no_unit_is_refused(drawn):
+    assert refusal(restated(drawn.write(plate_two_holes), "none")).startswith("The file states no length unit")
+
+
+@needs_gmsh
+def test_a_file_with_a_number_that_cannot_be_a_size_is_refused_before_the_kernel_reads_it(drawn):
+    step = drawn.write(plate_two_holes)
+    text = step.read_text(encoding="ascii")
+    first = text.index("CARTESIAN_POINT")
+    bad = step.with_name("bad.step")
+    bad.write_text(text[:first] + text[first:].replace("0.", "1.E400", 1), encoding="ascii")
+    assert refusal(bad).startswith("The file holds a number that cannot be a size")
+
+
+@needs_gmsh
+def test_a_file_of_surfaces_alone_is_refused_for_having_no_thickness(drawn):
+    step = drawn.write(lambda occ: occ.addRectangle(0, 0, 0, 100, 50))
+    assert refusal(step) == ("The file holds no solid, only 1 surface. A part is read from its solids: a surface model has no thickness "
+                             "to read")
+
+
+# --- the studio tool --------------------------------------------------------------------------------------------------------------
+
+@needs_gmsh
+def test_the_tool_writes_the_map_or_the_refusal_as_part_map_json(drawn, tmp_path):
+    step = drawn.write(plate_two_holes)
+    out = tmp_path / "out"
+    done = subprocess.run([sys.executable, str(STUDIO), "part-map", str(step), "--out", str(out), "--limit-s", "120"],
+                          capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0 and done.stdout.startswith("read: "), done.stdout + done.stderr
+    answer = json.loads((out / "part-map.json").read_text(encoding="utf-8"))
+    assert answer["state"] == "read" and answer["map"]["walls"][0]["thickness_mm"] == 3.0
+    surfaces = drawn.write(lambda occ: occ.addRectangle(0, 0, 0, 100, 50))
+    done = subprocess.run([sys.executable, str(STUDIO), "part-map", str(surfaces), "--out", str(out)],
+                          capture_output=True, text=True, encoding="utf-8", timeout=180)
+    answer = json.loads((out / "part-map.json").read_text(encoding="utf-8"))
+    assert done.returncode == 0 and answer["state"] == "refused" and "no solid" in answer["problem"]
+
+
+def test_the_library_holds_parts_of_every_kind_the_map_names():
+    """The library covers each kind of wall, join and body the map can state, so none goes untested."""
+    shapes = {wall.shape for part in LIBRARY for wall in part.facts.walls}
+    joins = {kind for part in LIBRARY for kind, _ in part.facts.joins}
+    assert shapes == {"flat", "curved one way", "curved both ways"}
+    assert joins == {"smooth", "corner", "step"}
+    assert any(part.facts.blocks for part in LIBRARY) and any(part.facts.body_joins for part in LIBRARY)
+    assert any(isinstance(wall.thickness, tuple) for part in LIBRARY for wall in part.facts.walls)
+    assert math.isclose(SLENDER, 5.0)

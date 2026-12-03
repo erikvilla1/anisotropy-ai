@@ -559,6 +559,31 @@ def fixtures(values_path: Path, out: Path, root: Path) -> None:
     print(f"written checklist.json, preview.json, fields.json, explanation.json in {out}")
 
 
+def part_map_read(step_path: Path, out: Path) -> str:
+    """Any part read from a STEP file into a part map (ADR-0167): part-map.json, always. Returns `read` (the map: its bodies, walls,
+    holes, edges and joins), `refused` (the file is not a STEP file, states no unit read here, holds a number that cannot be a size or
+    no solid: the reason says which) or `unavailable` (no Gmsh here). Nothing is kept or changed: the map is the page's and the agent's
+    to show and to ask about."""
+    from anisotropy_fea.mesher import gmsh_available
+    from anisotropy_fea.part_map import PartMapRefused, read_part_map
+    from anisotropy_fea.wing_shape import ShapeError
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "part-map.json", {"state": state, **data})
+        print(f"{state}: {data.get('problem') or 'a part map'}")
+        return state
+
+    if gmsh_available() is None:
+        return answer("unavailable", problem="Gmsh is not available; from fea/ run `uv sync --extra mesh` (on Linux the wheel also needs libGLU: apt install libglu1-mesa)")
+    try:
+        mapped = read_part_map(step_path)
+    except PartMapRefused as exc:
+        return answer("refused", problem=str(exc))
+    except ShapeError as exc:
+        return answer("unavailable", problem=str(exc))
+    return answer("read", map=mapped)
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -597,6 +622,10 @@ def main() -> None:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time, whatever else "
                    "becomes of the process that started it (the API passes a little more than its own time allowed)")
+    p = commands.add_parser("part-map", help="any part read from a STEP file into a part map: bodies, walls, holes, edges, joins; nothing is changed")
+    p.add_argument("file", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
     p = commands.add_parser("wing-shape", help="a wing's shape built from its description (JSON), nothing meshed or written: wing-shape.json")
     p.add_argument("wing", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -624,6 +653,9 @@ def answer_command(args: argparse.Namespace) -> None:
         elif args.command == "step":
             hold_to(args.limit_s)
             step_read(args.file, args.values, args.out, args.root)
+        elif args.command == "part-map":
+            hold_to(args.limit_s)
+            part_map_read(args.file, args.out)
         elif args.command == "wing-shape":
             wing_shape(args.wing, args.out)
         elif args.command == "tow":
