@@ -466,3 +466,11 @@ def test_the_studio_tools_part_solve_writes_the_part_result_or_the_reason_it_is_
     answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
     assert answer == {"schema": SCHEMA, "state": "refused",
                       "problem": "The setup is not ready to solve: S1 names edge E9 of W1, which has no such edge: its edges are E1, E2, E3 and E4"}
+    for elsewhere in (str(tmp_path / "strip.step"), "../strip.step", "sub/strip.step"):  # only a file of the request's own folder
+        request.write_text(json.dumps({"step": elsewhere, "part_map": mapped, "setup": stated}), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out)], capture_output=True, text=True,
+                              timeout=180)
+        assert done.returncode == 0, done.stderr
+        answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
+        assert answer == {"schema": SCHEMA, "state": "refused",
+                          "problem": "The request names its STEP file by the file's name alone, in the request's own folder"}

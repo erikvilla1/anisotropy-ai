@@ -49,10 +49,10 @@ check still needs, `waiting_on`), `refused` (the reason, the engine's or the sha
 it for a request {"wing": <path>, "out": <folder>}. `part-setup` checks a part's setup against its part map (ADR-0168): the
 request is JSON, {"part_map", "setup"}, and part-setup.json says `ready` or `incomplete` with the check (`part_setup`), or
 `refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
-`serve`. `part-solve` solves a part's surfaces in CalculiX (ADR-0169) from a request
-{"step": <path>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result, `refused`
-with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. Nothing here computes
-a result: the modules named do.
+`serve`. `part-solve` solves a part's surfaces in CalculiX (ADR-0169) from a request {"step": <the STEP file's name, in the
+request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
+`refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. Nothing
+here computes a result: the modules named do.
 """
 
 from __future__ import annotations
@@ -619,7 +619,7 @@ def _count_of(n: int, one: str) -> str:
 
 def part_solve(request_path: Path, out: Path) -> str:
     """A part's surfaces solved in CalculiX under a setup (ADR-0169): part-result.json, always. The request is JSON, {"step": the STEP
-    file (a relative path is read from the request's folder), "part_map": the file's part map as `part-map` wrote it under "map",
+    file's name, a file in the request's own folder (any other path is refused, so a request reaches no other file), "part_map": the file's part map as `part-map` wrote it under "map",
     "setup": the setup (`anisotropy.part-setup.v1`), and optionally "element_size_mm"}. Returns `solved` (the part-result,
     `anisotropy.part-result.v1`: the largest displacement, each wall's lowest strength ratio, each support's reaction, the checks),
     `refused` (the request, the setup or the part cannot be solved as they stand: the reason says why) or `unavailable` (no Gmsh or no
@@ -640,8 +640,9 @@ def part_solve(request_path: Path, out: Path) -> str:
         return answer("refused", problem="The request is not a JSON file")
     if not isinstance(request, dict) or not {"step", "part_map", "setup"} <= set(request) or not isinstance(request["step"], str):
         return answer("refused", problem="The request names the STEP file (step), its part map (part_map) and the setup (setup)")
-    step = Path(request["step"])
-    step = step if step.is_absolute() else request_path.parent / step
+    if Path(request["step"]).name != request["step"] or request["step"] in ("", ".", ".."):
+        return answer("refused", problem="The request names its STEP file by the file's name alone, in the request's own folder")
+    step = request_path.parent / request["step"]
     if not step.is_file():
         return answer("refused", problem="The request's STEP file is not there")
     if gmsh_available() is None:
