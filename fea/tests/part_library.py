@@ -35,6 +35,7 @@ class Wall:
     size: tuple[float, float] | None = None
     body: str = "B1"
     name: str | None = None  # the name the file gives the wall's part
+    role: str | None = None  # what the wall does in the part (part_roles.py, ADR-0167 amendment 2)
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ class Facts:
     volume: float | None = None  # of all solids together, mm3
     seams: tuple[tuple[str, float, float, bool], ...] = ()  # where surfaces meet: kind, angle, length and whether the file stitched them
     name: str | None = None  # the name the file gives the whole part
+    kind: str | None = None  # what the part is (part_roles.py, ADR-0167 amendment 2)
 
 
 @dataclass(frozen=True)
@@ -270,64 +272,76 @@ def product_wing(path: Path) -> None:
 
 LIBRARY: tuple[Part, ...] = (
     Part("plate-two-holes", plate_two_holes, Facts(
-        bodies=1, walls=(Wall(3, "flat", holes=(10, 16), area=200 * 80 - math.pi * (25 + 64), size=(200, 80)),),
-        volume=3 * (200 * 80 - math.pi * (25 + 64)))),
+        bodies=1, walls=(Wall(3, "flat", holes=(10, 16), area=200 * 80 - math.pi * (25 + 64), size=(200, 80), role="plate"),),
+        volume=3 * (200 * 80 - math.pi * (25 + 64)), kind="plate")),
     Part("j-strip", j_strip, Facts(
         bodies=1,
-        walls=(Wall(3, "flat", area=150 * 40, size=(150, 40)), Wall(3, "curved one way"), Wall(3, "flat", area=60 * 40, size=(60, 40))),
+        walls=(Wall(3, "flat", area=150 * 40, size=(150, 40), role="leg"), Wall(3, "curved one way", role="bend"),
+               Wall(3, "flat", area=60 * 40, size=(60, 40), role="leg")),
         joins=(("smooth", 0.0), ("smooth", 0.0)),
-        volume=3 * 40 * (150 + 60) + math.pi / 2 * (43 ** 2 - 40 ** 2) * 40)),
+        volume=3 * 40 * (150 + 60) + math.pi / 2 * (43 ** 2 - 40 ** 2) * 40, kind="bent strip")),
     Part("l-bracket", l_bracket, Facts(
-        bodies=1, walls=(Wall(4, "flat"), Wall(4, "flat")), joins=(("corner", 90.0),), volume=4 * 40 * (100 + 60 - 4))),
+        bodies=1, walls=(Wall(4, "flat", role="leg"), Wall(4, "flat", role="leg")), joins=(("corner", 90.0),), volume=4 * 40 * (100 + 60 - 4),
+        kind="angle")),
     Part("tube", tube, Facts(
-        bodies=1, walls=(Wall(1.5, "curved one way", area=2 * math.pi * 19.25 * 200),), volume=math.pi * (20 ** 2 - 18.5 ** 2) * 200)),
+        bodies=1, walls=(Wall(1.5, "curved one way", area=2 * math.pi * 19.25 * 200, role="tube wall"),),
+        volume=math.pi * (20 ** 2 - 18.5 ** 2) * 200, kind="tube")),
     Part("box-beam", box_beam, Facts(
-        bodies=1, walls=(Wall(2, "flat"), Wall(2, "flat"), Wall(2, "flat"), Wall(2, "flat")),
-        joins=(("corner", 90.0),) * 4, volume=300 * (40 * 30 - 36 * 26))),
+        bodies=1, walls=(Wall(2, "flat", role="box wall"),) * 4,
+        joins=(("corner", 90.0),) * 4, volume=300 * (40 * 30 - 36 * 26), kind="box beam")),
     Part("bench", bench, Facts(
         bodies=3,
-        walls=(Wall(10, "flat", size=(400, 120), body="B1"), Wall(10, "flat", size=(300, 120), body="B2"),
-               Wall(10, "flat", size=(300, 120), body="B3")),
-        body_joins=2, volume=400 * 120 * 10 + 2 * 10 * 120 * 300)),
-    Part("block", block, Facts(bodies=1, walls=(), blocks=1, faces_not_read=6, volume=40 * 40 * 30)),
-    Part("dome", dome, Facts(bodies=1, walls=(Wall(2, "curved both ways"),))),
+        walls=(Wall(10, "flat", size=(400, 120), body="B1", role="plate"), Wall(10, "flat", size=(300, 120), body="B2", role="plate"),
+               Wall(10, "flat", size=(300, 120), body="B3", role="plate")),
+        body_joins=2, volume=400 * 120 * 10 + 2 * 10 * 120 * 300, kind="parts that touch")),
+    Part("block", block, Facts(bodies=1, walls=(), blocks=1, faces_not_read=6, volume=40 * 40 * 30, kind="block")),
+    Part("dome", dome, Facts(bodies=1, walls=(Wall(2, "curved both ways", role="shell"),), kind="shell")),
     Part("t-joint", t_joint, Facts(
-        bodies=1, walls=(Wall(4, "flat"), Wall(4, "flat")), joins=(("corner", 90.0),), volume=200 * 100 * 4 + 4 * 100 * 40)),
+        bodies=1, walls=(Wall(4, "flat", size=(200, 100), role="skin"), Wall(4, "flat", size=(100, 40), role="stiffener")),
+        joins=(("corner", 90.0),), volume=200 * 100 * 4 + 4 * 100 * 40, kind="stiffened panel")),
     Part("stepped-plate", stepped_plate, Facts(
-        bodies=1, walls=(Wall(2, "flat"), Wall(4, "flat")), joins=(("step", 0.0),), faces_not_read=1,
-        volume=100 * 50 * 2 + 50 * 50 * 2)),
+        bodies=1, walls=(Wall(2, "flat", role="plate"), Wall(4, "flat", role="plate")), joins=(("step", 0.0),), faces_not_read=1,
+        volume=100 * 50 * 2 + 50 * 50 * 2, kind="stepped plate")),
     Part("filleted-bracket", filleted_bracket, Facts(
-        bodies=1, walls=(Wall(4, "flat"), Wall(4, "curved one way"), Wall(4, "flat")), joins=(("smooth", 0.0), ("smooth", 0.0)),
-        volume=4 * 40 * (100 - 10 + 60 - 10) + math.pi / 4 * (10 ** 2 - 6 ** 2) * 40)),
+        bodies=1, walls=(Wall(4, "flat", role="leg"), Wall(4, "curved one way", role="bend"), Wall(4, "flat", role="leg")),
+        joins=(("smooth", 0.0), ("smooth", 0.0)),
+        volume=4 * 40 * (100 - 10 + 60 - 10) + math.pi / 4 * (10 ** 2 - 6 ** 2) * 40, kind="angle")),
     Part("slotted-plate", slotted_plate, Facts(
-        bodies=1, walls=(Wall(2.5, "flat", size=(120, 60)),), volume=2.5 * (120 * 60 - 22 * 8 - math.pi * 16))),
-    Part("tapered-wall", tapered_wall, Facts(bodies=1, walls=(Wall((2, 4), "flat"),), volume=50 * 100 * 3)),
+        bodies=1, walls=(Wall(2.5, "flat", size=(120, 60), role="plate"),), volume=2.5 * (120 * 60 - 22 * 8 - math.pi * 16), kind="plate")),
+    Part("tapered-wall", tapered_wall, Facts(bodies=1, walls=(Wall((2, 4), "flat", role="plate"),), volume=50 * 100 * 3, kind="plate")),
     Part("turned-plate", turned_plate, Facts(
-        bodies=1, walls=(Wall(3, "flat", holes=(10, 16), size=(200, 80)),), volume=3 * (200 * 80 - math.pi * (25 + 64)))),
+        bodies=1, walls=(Wall(3, "flat", holes=(10, 16), size=(200, 80), role="plate"),), volume=3 * (200 * 80 - math.pi * (25 + 64)),
+        kind="plate")),
     Part("frame-plate", frame_plate, Facts(
-        bodies=1, walls=(Wall(2, "flat", holes=(6,) * 64, size=(300, 300)),), volume=2 * (300 * 300 - 64 * math.pi * 9))),
+        bodies=1, walls=(Wall(2, "flat", holes=(6,) * 64, size=(300, 300), role="plate"),), volume=2 * (300 * 300 - 64 * math.pi * 9),
+        kind="plate")),
     Part("pinned-lug", pinned_lug, Facts(
-        bodies=2, walls=(Wall(5, "flat", holes=(10,)),), blocks=1, faces_not_read=3, body_joins=1,
-        volume=5 * (80 * 40 - math.pi * 25) + math.pi * 25 * 25)),
+        bodies=2, walls=(Wall(5, "flat", holes=(10,), role="lug"),), blocks=1, faces_not_read=3, body_joins=1,
+        volume=5 * (80 * 40 - math.pi * 25) + math.pi * 25 * 25, kind="pinned joint")),
     Part("skin-panel-surface", skin_panel_surface, Facts(
-        bodies=1, walls=(Wall(None, "flat", holes=(10, 16), area=200 * 80 - math.pi * (25 + 64), size=(200, 80), name="Skin panel"),),
-        name="Skin panel"), written=named("Skin panel")),
+        bodies=1, walls=(Wall(None, "flat", holes=(10, 16), area=200 * 80 - math.pi * (25 + 64), size=(200, 80), name="Skin panel",
+                              role="panel"),),
+        name="Skin panel", kind="plate"), written=named("Skin panel")),
     Part("stiffened-skin-surfaces", stiffened_skin_surfaces, Facts(
-        bodies=2, walls=(Wall(None, "flat", area=200 * 100, size=(200, 100), name="Skin"),
-                         Wall(None, "flat", area=200 * 30, size=(200, 30), body="B2", name="Stiffener")),
-        seams=(("tee", 90.0, 200.0, False),), name="Panel"), written=named("Skin", "Stiffener", whole="Panel")),
+        bodies=2, walls=(Wall(None, "flat", area=200 * 100, size=(200, 100), name="Skin", role="skin"),
+                         Wall(None, "flat", area=200 * 30, size=(200, 30), body="B2", name="Stiffener", role="stiffener")),
+        seams=(("tee", 90.0, 200.0, False),), name="Panel", kind="stiffened panel"), written=named("Skin", "Stiffener", whole="Panel")),
     Part("angle-surfaces", angle_surfaces, Facts(
-        bodies=2, walls=(Wall(None, "flat", size=(100, 40), name="Base"), Wall(None, "flat", size=(60, 40), body="B2", name="Upright")),
-        seams=(("corner", 90.0, 40.0, False),), name="Angle"), written=named("Base", "Upright", whole="Angle")),
-    Part("tube-surface", tube_surface, Facts(bodies=1, walls=(Wall(None, "curved one way", area=2 * math.pi * 20 * 200, size=(200, 40)),))),
+        bodies=2, walls=(Wall(None, "flat", size=(100, 40), name="Base", role="leg"),
+                         Wall(None, "flat", size=(60, 40), body="B2", name="Upright", role="leg")),
+        seams=(("corner", 90.0, 40.0, False),), name="Angle", kind="angle"), written=named("Base", "Upright", whole="Angle")),
+    Part("tube-surface", tube_surface, Facts(
+        bodies=1, walls=(Wall(None, "curved one way", area=2 * math.pi * 20 * 200, size=(200, 40), role="tube wall"),), kind="tube")),
     Part("box-surfaces", box_surfaces, Facts(
-        bodies=1, walls=tuple(Wall(None, "flat", size=size) for size in ((300, 40), (300, 40), (300, 30), (300, 30), (40, 30), (40, 30))),
-        seams=tuple(("corner", 90.0, length, True) for length in (300, 300, 300, 300, 40, 40, 40, 40, 30, 30, 30, 30))),
+        bodies=1, walls=tuple(Wall(None, "flat", size=size, role="box wall" if size[0] == 300 else "end wall")
+                              for size in ((300, 40), (300, 40), (300, 30), (300, 30), (40, 30), (40, 30))),
+        seams=tuple(("corner", 90.0, length, True) for length in (300, 300, 300, 300, 40, 40, 40, 40, 30, 30, 30, 30)), kind="closed box"),
         written=as_surfaces),
     Part("product-wing", None, Facts(
         bodies=9,
-        walls=(Wall(None, "curved one way", body="B1", name="Upper skin"), Wall(None, "curved one way", body="B2", name="Lower skin"),
-               Wall(None, "flat", body="B3", name="Front spar"), Wall(None, "flat", body="B4", name="Rear spar"),
-               *(Wall(None, "flat", body=f"B{5 + k}", name=f"Rib {k + 1}") for k in range(len(WING_RIBS)))),
-        name="Example straight wing"), make=product_wing),
+        walls=(Wall(None, "curved one way", body="B1", name="Upper skin", role="skin"),
+               Wall(None, "curved one way", body="B2", name="Lower skin", role="skin"),
+               Wall(None, "flat", body="B3", name="Front spar", role="spar"), Wall(None, "flat", body="B4", name="Rear spar", role="spar"),
+               *(Wall(None, "flat", body=f"B{5 + k}", name=f"Rib {k + 1}", role="rib") for k in range(len(WING_RIBS)))),
+        name="Example straight wing", kind="wing"), make=product_wing),
 )

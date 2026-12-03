@@ -24,6 +24,10 @@ understand instead of guessing:
   what someone called a part, never what it is, and the shape decides that. The names are read only from a file made of entities known
   to name no other document (`_NAMES_SAFE`): the kernel reads names with an assembly's documents and would open any other file one of
   them names.
+- each wall says the way it runs (`along`: its length's direction) and the part its own axes (`axes`: the principal directions of all
+  its curves, longest first, with its size along each), and from the map alone `part_roles.py` adds what each wall does (`role`: a
+  skin, a spar, a rib, a stiffener, a leg, a bend...) and what the part is (`kind`: a plate, an angle, a stiffened panel, a box, a
+  wing...), with the facts that decided it and what the shape cannot tell (ADR-0167 amendment 2).
 
 How a wall is found (`_facings`, `_clusters`, `_walls`). Each face is sampled on a grid over its parameters (`GRID` by `GRID`, the
 points inside the trimmed face kept). From each point the material lies along the inward normal; the face across the material is the
@@ -61,6 +65,7 @@ from .plate_step import (
     _span,
     _stated_unit,
 )
+from .part_roles import describe
 from .wing_shape import ShapeError, _gmsh, _quiet
 
 SCHEMA = "anisotropy.part-map.v1"
@@ -292,8 +297,22 @@ def _map(gmsh, names: bool) -> dict:
     walls = _walls(gmsh, _clusters(facings), faces, by_curve)
     named = _Names(gmsh) if names else None
     mapped = _write(gmsh, faces, faces_of, walls, by_curve, named)
+    mapped["axes"] = _axes(gmsh)
     _write_sheets(gmsh, mapped, sheets, named)  # last: it cuts the surfaces where they meet
+    describe(mapped)  # what each wall does and what the part is, from the map alone (part_roles.py)
     return mapped
+
+
+def _axes(gmsh) -> list[dict]:
+    """The part's own axes: the principal directions of points along all its curves, longest first, each with the part's size along
+    it. A wing's first is its span; a part about as long one way as another has no first axis of its own, and its sizes say so."""
+    model = gmsh.model
+    points = []
+    for _, curve in model.getEntities(1):
+        low, high = model.getParametrizationBounds(1, curve)
+        points.append(np.asarray(model.getValue(1, curve, list(np.linspace(low[0], high[0], 9))), dtype=float).reshape(-1, 3))
+    spans, axes = _principal(np.vstack(points) if points else np.zeros((0, 3)))
+    return [{"direction": _direction(axis), "size_mm": _mm(float(span))} for span, axis in zip(spans, axes, strict=True)]
 
 
 def _sample(gmsh, face: _Face) -> None:
@@ -422,17 +441,48 @@ def _sides(cluster: list[_Facing]) -> tuple[list[int], list[int]] | None:
 
 def _extents(points: np.ndarray) -> np.ndarray:
     """The extents of a cloud of points along its own principal directions, largest first."""
+    return _principal(points)[0]
+
+
+def _principal(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The extents of a cloud of points along its own principal directions, largest first, and those directions (rows), each turned
+    to point the way of its largest coordinate so that the same shape gives the same directions."""
     if len(points) < 2:
-        return np.zeros(3)
+        return np.zeros(3), np.eye(3)
     centred = points - points.mean(axis=0)
     _, _, axes = np.linalg.svd(centred, full_matrices=False)
+    axes = np.vstack([axes, np.cross(axes[0], axes[1])]) if len(axes) == 2 else axes
     spans = np.ptp(centred @ axes.T, axis=0)
-    return np.sort(np.pad(spans, (0, 3 - len(spans))))[::-1]
+    order = np.argsort(-spans, kind="stable")
+    axes = np.asarray([_pointed(axes[i]) for i in order])
+    return spans[order], axes
+
+
+def _runs(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """A curved wall's extents and the direction of the largest: the way it runs."""
+    spans, axes = _principal(points)
+    return spans, axes[0]
+
+
+def _direction(direction: np.ndarray) -> list[float]:
+    """A unit direction as the map writes it."""
+    return [round(float(v), 9) + 0.0 for v in direction]
+
+
+def _pointed(direction: np.ndarray) -> np.ndarray:
+    """A direction or its opposite, whichever has its largest coordinate positive: a line's direction stated one way."""
+    direction = np.asarray(direction, dtype=float) / np.linalg.norm(direction)
+    return direction if direction[int(np.argmax(np.abs(direction)))] > 0 else -direction
 
 
 def _rectangle(gmsh, points: np.ndarray, tags: list[int], faces: dict[int, _Face]) -> np.ndarray:
     """A flat side's length and width: the sides of the smallest rectangle in its plane around it, turned to one of its straight edges
     or to its principal directions. A square's principal directions are any two, so the edges are tried too."""
+    return _rectangle_along(gmsh, points, tags, faces)[0]
+
+
+def _rectangle_along(gmsh, points: np.ndarray, tags: list[int], faces: dict[int, _Face]) -> tuple[np.ndarray, np.ndarray]:
+    """`_rectangle`, and the direction of the rectangle's longer side: the way the wall runs."""
     normal = np.mean(np.vstack([faces[t].normals for t in tags if len(faces[t].normals)]), axis=0)
     normal /= np.linalg.norm(normal)
     helper = np.eye(3)[int(np.argmin(np.abs(normal)))]
@@ -456,10 +506,11 @@ def _rectangle(gmsh, points: np.ndarray, tags: list[int], faces: dict[int, _Face
     best = None
     for d in directions:
         across = np.asarray([-d[1], d[0]])
-        sides = sorted((float(np.ptp(flat @ d)), float(np.ptp(flat @ across))), reverse=True)
-        if best is None or sides[0] * sides[1] < best[0] * best[1] - 1e-12:
+        sides = sorted(((float(np.ptp(flat @ d)), d), (float(np.ptp(flat @ across)), across)), key=lambda side: -side[0])
+        if best is None or sides[0][0] * sides[1][0] < best[0][0] * best[1][0] - 1e-12:
             best = sides
-    return np.asarray([best[0], best[1], 0.0])
+    (length, along), (width, _) = best
+    return np.asarray([length, width, 0.0]), _pointed(along[0] * u + along[1] * v)
 
 
 def _outline(gmsh, tags: list[int], faces: dict[int, _Face]) -> np.ndarray:
@@ -558,7 +609,7 @@ def _write(gmsh, faces: dict[int, _Face], faces_of: dict[int, list[int]], walls:
         mean = float(thickness.mean())
         constant = float(thickness.max() - thickness.min()) <= SAME_THICKNESS * float(thickness.max()) + SIZE_TOLERANCE_MM
         outline = _outline(gmsh, wall.a, faces)
-        spans = _extents(outline) if _bent(wall, faces) else _rectangle(gmsh, outline, wall.a, faces)
+        spans, along = _runs(outline) if _bent(wall, faces) else _rectangle_along(gmsh, outline, wall.a, faces)
         written_walls.append({
             "id": wall_ids[id(wall)],
             "body": body_ids[wall.body],
@@ -570,6 +621,7 @@ def _write(gmsh, faces: dict[int, _Face], faces_of: dict[int, list[int]], walls:
             "shape": _shape(gmsh, wall, faces, float(spans[0])),
             "area_mm2": _mm(_area(wall, faces, shared)),
             "size_mm": [_mm(float(spans[0])), _mm(float(spans[1]))],
+            "along": _direction(along),
             "centre_mm": _point((_centre(wall.a, faces) + _centre(wall.b, faces)) / 2),
             "normal": _normal(wall, faces),
             "side_a": {"faces": wall.a, "is": "outer" if _bent(wall, faces) else "upward"},
@@ -912,11 +964,11 @@ def _write_sheets(gmsh, mapped: dict, sheets: list[list[int]], named: _Names | N
             face = faces[tag]
             wall = _Wall(body=face.body, a=[tag], b=[tag], thickness=[])
             outline = _outline(gmsh, [tag], faces)
-            flat_spans = None if face.kind != "Plane" else _rectangle(gmsh, outline, [tag], faces)
+            flat = None if face.kind != "Plane" else _rectangle_along(gmsh, outline, [tag], faces)
             shape = _shape(gmsh, wall, faces, float(_extents(outline)[0]))
-            if shape["is"] == "flat" and flat_spans is None and len(face.normals):
-                flat_spans = _rectangle(gmsh, outline, [tag], faces)
-            spans = flat_spans if shape["is"] == "flat" and flat_spans is not None else _extents(outline)
+            if shape["is"] == "flat" and flat is None and len(face.normals):
+                flat = _rectangle_along(gmsh, outline, [tag], faces)
+            spans, along_wall = flat if shape["is"] == "flat" and flat is not None else _runs(outline)
             along, side = _sheet_side(face, shape, middle)
             edges, holes = _sheet_edges(gmsh, face)
             entry = {
@@ -930,6 +982,7 @@ def _write_sheets(gmsh, mapped: dict, sheets: list[list[int]], named: _Names | N
                 "shape": shape,
                 "area_mm2": _mm(face.area),
                 "size_mm": [_mm(float(spans[0])), _mm(float(spans[1]))],
+                "along": _direction(along_wall),
                 "centre_mm": _point(face.centre),
                 "normal": None if shape["is"] != "flat" or not len(face.normals) else
                           [round(float(v), 9) + 0.0 for v in (1 if along else -1) * np.mean(face.normals, axis=0) / np.linalg.norm(np.mean(face.normals, axis=0))],
