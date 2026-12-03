@@ -1,6 +1,6 @@
 # ADR-0064: A coupon job reports its result before it draws and builds the package
 
-- Status: Proposed; the drawings in the report's step, the run's study printed by the package and every step's seconds on the page, amendment 1 (2026-11-14); Report ready only with the PDF and files once the run has ended, amendment 2 (2026-11-14); the mesh study after the result and the PDF written when it is asked for, amendment 3 (2026-11-17); a second solver that fails leaves the result standing, its check open, amendment 4 (2026-12-02, not yet confirmed by the founder)
+- Status: Proposed; the drawings in the report's step, the run's study printed by the package and every step's seconds on the page, amendment 1 (2026-11-14); Report ready only with the PDF and files once the run has ended, amendment 2 (2026-11-14); the mesh study after the result and the PDF written when it is asked for, amendment 3 (2026-11-17); a second solver that fails leaves the result standing, its check open, amendment 4 (2026-12-02, not yet confirmed by the founder); the check not started past an estimate of its memory and our engine's on its machine, said before the run, amendment 5 (chosen by the founder 2026-12-03)
 - Date: 2026-11-07
 - Decided by: Erik Villa (asked for "point 2": plots, the package and the PDF out of the job's critical path) | Drafted by: Claude
 - Related: ADR-0049 (one command per coupon), ADR-0050 (coupon jobs), ADR-0051 (the studio), ADR-0056 amendment 3 (the job queue); `fea/tools/run_coupon.py`, `fea/examples/build_model.py`, `api/src/anisotropy_api/coupon_jobs.py`, `api/src/anisotropy_api/schemas.py`; tests `fea/tests/test_run_coupon.py`, `fea/tests/test_build_model_script.py`, `api/tests/test_coupon_jobs_api.py`, `api/tests/test_job_queue.py`, `tests/browser/studio.spec.ts`
@@ -177,3 +177,34 @@ The page, `lib/studio-copy.ts` (`verificationOf`):
 - `fea/tests/test_coupon_document.py` builds the document without a record: every chapter is there, every pointer lands, and Chapter 5 is the same as with the record.
 - `tests/studio-copy.test.ts` covers the two lines.
 - UNVERIFIED: what the hosted container does at its ceiling. The out-of-memory killer may stop another process than CalculiX, or the whole instance may be stopped; this amendment covers only CalculiX being stopped. Nothing was run on the host.
+
+## Amendment 5, 2026-12-02 (the second solver's check is not started on a model whose estimated memory, with our engine's beside it, is past its machine's, and the setup check says so before the run; chosen by the founder on 2026-12-03 among the options of amendment 4, the machine's memory proposed)
+
+**Context.**
+- Amendment 4 lets a run stand when CalculiX fails. On the hosted solver, a twin past 8 GiB may never fail cleanly: the out-of-memory killer may stop another process, or the whole instance. A customer also learns only after the run that the check was not made.
+- CalculiX and our engine solve at the same time (ADR-0056 amendment 11), on the same machine, beside the run's own process. Each peak follows the elements and the plies. Fourteen runs on 2026-12-02 in a cloud container, as the product runs them, a 360 by 120 mm plate with a 6 mm hole; each cell is CalculiX's peak, our engine's peak (`examples/build_model.py`, the whole process) and CalculiX's seconds:
+
+| Plies | 9,872 elements (2.5 mm) | 18,442 (1.75 mm) | 36,288 (1.25 mm) |
+| --- | --- | --- | --- |
+| 4 | 1.43, 0.26 GiB, 17 s | 2.76, 0.42 GiB, 38 s | 5.68, 0.71 GiB, 97 s |
+| 8 | 1.60, 0.37 GiB, 20 s | 3.08, 0.58 GiB, 45 s | 6.31, 1.01 GiB, 103 s |
+| 16 | 2.06, 0.53 GiB, 28 s | 3.95, 0.90 GiB, 60 s | 8.09, 1.62 GiB, 142 s |
+| 24 | 2.80, 0.71 GiB, 34 s | 5.19, 1.20 GiB, 69 s | 10.47, 2.24 GiB, 152 s |
+| 32 | 3.76, 0.85 GiB, 40 s | 7.11, 1.52 GiB, 82 s | not run |
+
+- 32 plies is the most the coupon form holds (16 ply rows, mirrored). A fit to the 24-ply runs alone gave 3.4 to 5 % less than the 32-ply runs measured, so they are in the fit.
+
+**Options.** Those of amendment 4: (2) this one; (3) a larger instance for large jobs; (4) measure on the host first. Within (2): a bound on CalculiX alone (drafted first, at 6 GiB; rejected, since our engine's 1.3 to 2.2 GiB on the largest models is not CalculiX's to give up); a bound on the sum (drafted); run the check on a coarser twin (rejected for now: a coarser twin checks another model, and the comparison's probes move).
+
+**Decision.** The founder chose "Skip the check above a size" on 2026-12-03, among: skip the check above a size; lower the element limit; a bigger machine for big jobs. The machine's memory, 8 GiB, is proposed; the founder sets it.
+- `calculix.twin_memory_gib(elements, plies)`: `elements × (a + b·plies + c·plies²) × (elements / 20,000)^d` MiB, `TWIN_MEMORY_FIT`. Every one of the fourteen runs is within 2.4 %. A 10-ply open hole of 39,952 elements, left out of the fit, measured 7.44 GiB; the fit gives 7.26.
+- `calculix.engine_memory_gib(elements, plies)`: `base + elements × (a + b·plies)` MiB, `ENGINE_MEMORY_FIT`. Every run is within 4.5 %; the open hole measured 1.28 GiB, and the fit gives 1.28.
+- The rule (`calculix.twin_too_large`): the check is started when 1.05 × CalculiX's estimate + our engine's + 0.5 GiB is at most the machine's memory. The 1.05 is twice the fit's largest miss; the 0.5 GiB is the API's process (0.12 GiB measured after two runs) and the run's own. Past 32 plies nothing was measured, and the check is not started.
+- `ANISOTROPY_SOLVER_MEMORY_GIB`, the machine's memory. Unset, there is no bound, so a machine of our own runs every check. A value that is not a positive number is refused. The Worker hands it to the API's and the solvers' containers (`worker/routing.ts`); `wrangler.jsonc` proposes 8, `standard-3`'s memory. The founder sets the value.
+- The setup check (`checks.note_twin_memory`): past the rule, "Reference solver ready" warns that the second solver's check needs about N GB, more than the R GB its machine has left for it, that the run gives our engine's result without it, and the element size that keeps it. It never blocks.
+- The run (`run_coupon.py`): past the rule CalculiX is not started; the run goes on as amendment 4's, the reason "this model needs about N GB of memory for it, more than the R GB its machine has left for it, so it was not started".
+- A plate followed by CalculiX keeps its own limits ([ADR-0142](ADR-0142-a-plate-that-deflects-far-is-followed-by-calculix-alone-under-our-composite-layer-proven-first-on-problems-with-exact-or-published-answers-and-the-tension-coupon-stays-linear.md)).
+
+**What it changes, at 8 GiB.** The most elements a model may have and keep the check: 4 plies, any under the 40,000 limit (40,990); 8 plies, 36,151; 10, 33,772; 16, 27,243; 24, 20,395; 32, 15,490. Checked: every coupon of the B02 benchmark and the study (CalculiX under 0.5 GiB), B01's open holes up to their M2 mesh (31,216 elements, 7.4 GiB in all). Not checked, said before the run: B01's M3 mesh (39,552 elements, 8.7 to 9.3 GiB in all), the 10-ply open hole of 39,952 elements, a 24-ply plate past about 20,400 elements.
+
+**Evidence.** `fea/tests/test_calculix.py` (both fits against the measured runs; the rule at each ply count and its edge; past 32 plies; the machine's memory read and a slip refused), `fea/tests/test_checks.py` (the warning, its words and the size it names; nothing at 8 GiB for the public coupon, nothing unset), `fea/tests/test_run_coupon.py` (past the rule CalculiX is not started and the result stands), `tests/worker-routing.test.ts`. UNVERIFIED: the host's own figures; the fits were measured in a 4-vCPU, 15 GiB cloud container, and the host has 2 vCPU.

@@ -45,6 +45,7 @@ export const CONTAINER_VARIABLES = [
   "ANISOTROPY_JOBS_PER_USER_PER_DAY", "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY", "ANISOTROPY_AGENT_REQUESTS_PER_DAY",
   "ANISOTROPY_FOUNDER_EMAILS", "ANISOTROPY_CONNECTOR_UPLOADS",
   "ANISOTROPY_GIT_COMMIT",
+  "ANISOTROPY_SOLVER_MEMORY_GIB", // the memory of a solver container: the setup check and the run both bound the second solver by it (ADR-0064 amendment 5)
 ] as const;
 
 export type ContainerVariable = (typeof CONTAINER_VARIABLES)[number];

@@ -31,7 +31,8 @@ test("the container receives the set, non-blank variables the API reads, and not
   });
   assert.deepEqual(containerEnvironment({}), {});
   for (const name of ["DATABASE_URL", "ANISOTROPY_ACCESS_TEAM_DOMAIN", "ANISOTROPY_ACCESS_AUD", "ANISOTROPY_R2_BUCKET", "ANISOTROPY_R2_ENDPOINT",
-                      "ANISOTROPY_R2_ACCESS_KEY_ID", "ANISOTROPY_R2_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY", "ANISOTROPY_GIT_COMMIT"]) {
+                      "ANISOTROPY_R2_ACCESS_KEY_ID", "ANISOTROPY_R2_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY", "ANISOTROPY_GIT_COMMIT",
+                      "ANISOTROPY_SOLVER_MEMORY_GIB"]) {
     assert.ok((CONTAINER_VARIABLES as readonly string[]).includes(name), `${name} is one the API reads`);
   }
 });

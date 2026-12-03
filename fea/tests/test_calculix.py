@@ -1,5 +1,6 @@
 """The CalculiX runner and .dat parser, and the composite-shell conventions re-detected whenever the solver is present (ADR-0030)."""
 
+import math
 import os
 from pathlib import Path
 
@@ -370,3 +371,44 @@ def test_a_known_fatal_text_gets_our_words():
     assert words is not None and words.startswith("the SPOOLES solver stopped while ordering the equations") and "a coarser mesh solves" in words
     assert diagnose(" Job finished\n") is None
     assert [marker for marker, _ in KNOWN_FATALS] == ["GPart_makeYCmap"]
+
+
+# the second solver's memory (ADR-0064 amendment 5): fourteen runs of 2026-12-02 on 4 to 32 plies, and a 10-ply open hole left out of the fit
+MEASURED = [(9872, 4, 1.43), (18442, 4, 2.76), (36288, 4, 5.68), (9872, 8, 1.60), (18442, 8, 3.08), (36288, 8, 6.31), (9872, 16, 2.06),
+            (18442, 16, 3.95), (36288, 16, 8.09), (9872, 24, 2.80), (18442, 24, 5.19), (36288, 24, 10.47), (9872, 32, 3.76),
+            (18442, 32, 7.11), (39952, 10, 7.44)]
+# our engine on the same models (examples/build_model.py, the whole process), and the open hole
+ENGINE_MEASURED = [(9872, 4, 0.26), (18442, 4, 0.42), (36288, 4, 0.71), (9872, 8, 0.37), (18442, 8, 0.58), (36288, 8, 1.01),
+                   (9872, 16, 0.53), (18442, 16, 0.90), (36288, 16, 1.62), (9872, 24, 0.71), (18442, 24, 1.20), (36288, 24, 2.24),
+                   (9872, 32, 0.85), (18442, 32, 1.52), (39952, 10, 1.28)]
+
+
+def test_the_memory_estimates_hold_the_measured_runs():
+    from anisotropy_fea.calculix import engine_memory_gib, twin_memory_gib
+
+    assert all(abs(twin_memory_gib(el, plies) / gib - 1) < 0.03 for el, plies, gib in MEASURED)
+    assert all(abs(engine_memory_gib(el, plies) / gib - 1) < 0.05 for el, plies, gib in ENGINE_MEASURED)
+
+
+def test_the_twin_is_bounded_by_what_its_machine_leaves_it_and_a_slip_is_refused(monkeypatch):
+    from anisotropy_fea.calculix import (BESIDE_GIB, FITTED_PLIES, MACHINE_MEMORY_VARIABLE, TWIN_MARGIN, CalculixError, elements_within,
+                                         engine_memory_gib, machine_memory, twin_memory_gib, twin_too_large)
+
+    monkeypatch.delenv(MACHINE_MEMORY_VARIABLE, raising=False)
+    assert machine_memory() is None and twin_too_large(10**6, 24) is None  # no bound on a machine of our own
+    monkeypatch.setenv(MACHINE_MEMORY_VARIABLE, "8")
+    assert machine_memory() == 8.0 and twin_too_large(36288, 4) is None  # 5.7 GiB beside our engine's 0.7
+    need, room = twin_too_large(36288, 24)  # 10.5 GiB measured
+    assert need == pytest.approx(twin_memory_gib(36288, 24))
+    assert room == pytest.approx((8 - engine_memory_gib(36288, 24) - BESIDE_GIB) / TWIN_MARGIN)
+    assert twin_too_large(39952, 10) is not None  # the open hole's 7.4 GiB beside our engine's 1.3 does not fit in 8
+    for plies in (4, 8, 16, 24, FITTED_PLIES):
+        most = elements_within(8.0, plies)
+        total = lambda n, p=plies: TWIN_MARGIN * twin_memory_gib(n, p) + engine_memory_gib(n, p) + BESIDE_GIB  # noqa: E731
+        assert total(most) <= 8.0 < total(most + 1)
+        assert twin_too_large(most, plies) is None and twin_too_large(most + 1, plies) is not None
+    assert twin_too_large(100, FITTED_PLIES + 2)[0] == math.inf  # never measured: not started, however small
+    for slip in ("eight", "0", "-2", "nan"):
+        monkeypatch.setenv(MACHINE_MEMORY_VARIABLE, slip)
+        with pytest.raises(CalculixError, match=MACHINE_MEMORY_VARIABLE):
+            machine_memory()

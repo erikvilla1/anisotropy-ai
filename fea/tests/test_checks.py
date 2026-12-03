@@ -184,6 +184,30 @@ def test_a_structured_twin_past_where_spooles_failed_warns(tmp_path):
     assert "SPOOLES" not in by_id(hole)["mesh"].message
 
 
+def test_a_twin_past_the_second_solvers_memory_is_said_before_the_run(tmp_path, monkeypatch):
+    """ADR-0064 amendment 5: where CalculiX would need more memory than its machine (ANISOTROPY_SOLVER_MEMORY_GIB) leaves it beside our
+    engine, the setup says the run gives our engine's result without that check, names the element size that keeps it, and does not
+    block; unset, nothing is said."""
+    from anisotropy_fea.calculix import MACHINE_MEMORY_VARIABLE, twin_memory_gib, twin_room_gib
+
+    plain, _, _ = checklist(tmp_path, PUBLIC_FILL)
+    assert by_id(plain)["solver"].state == "pass" and "memory" not in by_id(plain)["solver"].message
+    monkeypatch.setenv(MACHINE_MEMORY_VARIABLE, "8")
+    roomy, _, _ = checklist(tmp_path, PUBLIC_FILL)  # the public coupon's 1200 elements of 8 plies: about 0.2 GiB
+    assert by_id(roomy)["solver"].state == "pass"
+    monkeypatch.setenv(MACHINE_MEMORY_VARIABLE, "0.75")  # less our engine's 0.14 and 0.5 for the rest: 0.1 GiB left
+    checked, model, _ = checklist(tmp_path, PUBLIC_FILL)
+    solver = by_id(checked)["solver"]
+    need, room = twin_memory_gib(1200, 8), twin_room_gib(1200, 8, 0.75)
+    assert checked.state == "ready" and model is not None and solver.state == "warn" and solver.rows == ("Element size (mm)",)
+    assert (f"the second solver's check needs about {need:.1f} GB of memory on this mesh (1,200 elements, 8 plies), more than the "
+            f"{room:.1f} GB its machine has left for it, so the run will give our engine's result without that check; an element size of "
+            "about") in solver.message
+    size = float(solver.message.split("an element size of about ")[1].split(" mm")[0])
+    assert size > 2.0  # coarser than the coupon's own 2.08 mm by the square root of the elements' share
+    assert "CalculiX" not in solver.message and "reference" not in solver.message
+
+
 def test_a_transverse_shear_modulus_far_from_g12_warns(tmp_path):
     # the form that stopped on 2026-11-08 gave G13 = G23 = 100 MPa (G12 about 4,900 MPa): CalculiX's brick uses them, our membrane does not
     checked, _, _ = checklist(tmp_path, PUBLIC_FILL, G13=100.0, G23=100.0)
