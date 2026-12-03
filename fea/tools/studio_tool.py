@@ -12,6 +12,7 @@
     uv run python tools/studio_tool.py model <values.json> --program step --out <dir>  # the model's shape as a STEP file for a CAD program
     uv run python tools/studio_tool.py step <panel.step> --values <values.json> --out <dir>  # a flat panel read from a STEP file into a plate's size rows
     uv run python tools/studio_tool.py wing-shape <wing.json> --out <dir>   # a wing's shape built from its description, nothing meshed or written
+    uv run python tools/studio_tool.py part-setup <request.json> --out <dir> # a part's setup checked against its part map (ADR-0168)
 
 `check` judges a values file the way `tools/run_coupon.py` will (`checks.setup_checklist`) and exits 0 whatever it finds: the
 checklist says. `coupons` reads each coupon's spec and case page. `values` is the inverse of the form's reading
@@ -44,7 +45,10 @@ takes nothing else with it, and with `--limit-s` it ends itself after that time 
 judges a wing's shape changed in CAD (ADR-0150): the engine reads the wing file (JSON, as the API holds it), the fea package builds its
 parts in Gmsh's OpenCASCADE with no mesh and no file, and wing-shape.json says `built` (the part table, and what the finite element
 check still needs, `waiting_on`), `refused` (the reason, the engine's or the shape's) or `unavailable` (no Gmsh here); `serve` answers
-it for a request {"wing": <path>, "out": <folder>}. Nothing here computes a result: the modules named do.
+it for a request {"wing": <path>, "out": <folder>}. `part-setup` checks a part's setup against its part map (ADR-0168): the
+request is JSON, {"part_map", "setup"}, and part-setup.json says `ready` or `incomplete` with the check (`part_setup`), or
+`refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
+`serve`. Nothing here computes a result: the modules named do.
 """
 
 from __future__ import annotations
@@ -584,6 +588,31 @@ def part_map_read(step_path: Path, out: Path) -> str:
     return answer("read", map=mapped)
 
 
+def part_setup_check(request_path: Path, out: Path) -> str:
+    """A part's setup checked against its part map (ADR-0168): part-setup.json, always. The request is JSON, {"part_map": the map as
+    `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`}. Returns `ready` or `incomplete` with the check (its problems,
+    each region's thickness, in-plane constants and mass per area from the engine, each wall's mass; `part_setup.check_part_setup`) or
+    `refused` (the request, the map or the setup is not one: the sentence says which). Nothing is kept or changed."""
+    from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup, read_request
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "part-setup.json", {"state": state, **data})
+        check = data.get("check")
+        print(f"{state}: {data.get('problem') or _count_of(len(check['problems']), 'problem')}")
+        return state
+
+    try:
+        part_map, setup = read_request(request_path.read_bytes())
+        checked = check_part_setup(part_map, setup)
+    except PartSetupRefused as exc:
+        return answer("refused", problem=str(exc))
+    return answer(checked["state"], check=checked)
+
+
+def _count_of(n: int, one: str) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -626,6 +655,10 @@ def main() -> None:
     p.add_argument("file", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
+    p = commands.add_parser("part-setup", help="a part's setup checked against its part map (JSON: part_map and setup); nothing is changed")
+    p.add_argument("request", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
     p = commands.add_parser("wing-shape", help="a wing's shape built from its description (JSON), nothing meshed or written: wing-shape.json")
     p.add_argument("wing", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -656,6 +689,9 @@ def answer_command(args: argparse.Namespace) -> None:
         elif args.command == "part-map":
             hold_to(args.limit_s)
             part_map_read(args.file, args.out)
+        elif args.command == "part-setup":
+            hold_to(args.limit_s)
+            part_setup_check(args.request, args.out)
         elif args.command == "wing-shape":
             wing_shape(args.wing, args.out)
         elif args.command == "tow":
