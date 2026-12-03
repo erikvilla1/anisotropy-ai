@@ -36,7 +36,7 @@ ANSWERS: dict[str, dict | None] = {
         plan(step("layup", "Put IM7/8552 [45/-45/0/90]s on evry wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"), ROOT,
              step("solve", "run the static chek")),
     "clamp the root and solve": None,
-    "make the skins a bit thicker": plan(question="What layup, or what ply thickness, should the skins have?",
+    "make the skins a bit thicker": plan(question="What layup should the skins have?",
                                          unread=[{"quote": "make the skins a bit thicker", "reason": "no_value"}]),
     "can you design the layup for this wing?": plan(service="layup_design"),
     "can it repair a dent in the upper skin": plan(service="repair"),
