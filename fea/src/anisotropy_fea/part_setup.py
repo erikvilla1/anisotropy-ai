@@ -1,0 +1,850 @@
+"""A part's setup checked against its part map: the layup each region gives its walls, where the part is held and loaded, and what the
+engine makes of each layup (ADR-0168, slice 2 of the general part agent).
+
+The part map (`part_map.read_part_map`, ADR-0167) says what a STEP file shows: walls, their edges, their side A. It holds no ply and no
+material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consultant or the agent states on that map:
+
+- `regions`: each gives its walls one layup. Its plies are listed from side A to side B, each a material of the engine's library
+  (with an optional dataset), an angle and a thickness; `zero_degrees` is a direction in the part's axes whose projection on a wall is
+  the wall's 0 degree fibre direction, and a positive angle turns from it about the normal out of side A. A wall is in one region;
+- `supports` on edges, `clamped` (every translation and rotation held) or `pinned` (the translations held);
+- `loads`: an `edge force`, a total force spread evenly per unit length over edges, or a `pressure` on walls, pushing from the side
+  `pushes_on` names toward the other;
+- `criterion`, the failure criterion of the strength ratios: optional, and the engine's own default, maximum stress, without one.
+
+An edge is named by its wall and its own id, {"wall": "W3", "edge": "E2"}, because an edge's id is unique only within its wall. Sizes are
+in millimetres, forces in newtons, pressures in kilopascals and angles in degrees, as an engineer types them. The engine works in SI:
+each value is converted where it enters the engine and where it leaves (ADR-0002), with the engine's own factors (`units`).
+
+`check_part_setup` answers `anisotropy.part-setup-check.v1`. A setup that is not one is refused with a plain sentence
+(`PartSetupRefused`): a value of the wrong type, a key no setup has or a key it lacks, a number that is not finite, a list or a word past
+its limit, an id not of its form or given twice. A part map that is not one is refused the same way: the map comes from the page, so its
+shape is checked as strictly as the setup's, where this reads it (its schema, its walls' ids, kinds, thicknesses, areas and normals,
+their edges' ids and lengths, its bodies). A setup that is one but is not right for this part yet is answered `incomplete`, with every
+problem found, each with where it is (an id, or `supports`, `loads`, `criterion`) and what it says: a wall in no region, named by its id
+and its name; an id the map does not hold; a material the library does not hold, or one that cannot be a ply (a sandwich core); an
+angle or a thickness out of range; a solid wall drawn at a thickness its layup does not have; a flat wall the region's 0 degree
+direction stands on; no support, no load, a load that is zero; a criterion the engine cannot work for these plies. Nothing is defaulted
+but the criterion, as the contract of the slices says, and the answer says when it was (`criterion_stated`). With no problem the setup
+is `ready`, for the solve (slice 3).
+
+The numbers are the engine's (ADR-0001): each region's thickness (`summary.laminate_summary`), its in-plane engineering constants by
+classical laminate theory, of the laminate free to bend as it stretches (`engineering.engineering_constants`), whether it is symmetric
+and balanced, and its mass per area where the library states every ply's density. The engine lists plies from the bottom face up
+(ADR-0004), its first ply at z = -h/2, and in a wall's own axes z points out of side A, so a region's plies go to it side B first
+(`engine_plies`): the engine's first ply is the setup's last, its x is the 0 degree direction, and the angles are the setup's,
+unchanged, since both turn them about that z. None of the numbers answered here depends on that order: reversing a stack changes the
+sign of its B matrix alone, and the thickness, the mass and the in-plane constants of the laminate free to bend (the in-plane block of
+the inverted ABD) do not change with it; a later number that does (a curvature, a ply's stress through the thickness) is worked on the
+plies in that order. A wall's mass is its region's mass per area times the wall's area in the map (at its mid-surface, so where
+walls meet the material is counted as a shell model counts it), the part's the walls' together; where the library states no density, or
+a wall has no layup yet, the mass is not known (null) and the answer says why.
+
+What this cannot check, the solve does: whether `zero_degrees` stands on a curved wall somewhere (the map gives a curved wall no
+normal), and whether the file read again gives the map's faces and curves.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import unicodedata
+from dataclasses import dataclass
+
+from anisotropy_engine.engineering import engineering_constants
+from anisotropy_engine.failure import CRITERIA, check_criterion
+from anisotropy_engine.lamina import Lamina
+from anisotropy_engine.laminate import Ply
+from anisotropy_engine.library import LibraryMaterial, find_dataset, library_material, list_datasets
+from anisotropy_engine.summary import laminate_summary
+from anisotropy_engine.units import UNIT_SYSTEMS
+
+SCHEMA = "anisotropy.part-setup.v1"
+CHECK_SCHEMA = "anisotropy.part-setup-check.v1"
+MAP_SCHEMA = "anisotropy.part-map.v1"  # the map this reads (`part_map.SCHEMA`); a later map is refused until this reads it
+# The engine's own default (`failure.first_ply_failure`) and the example wing's choice (engine/examples/example-wing.toml).
+DEFAULT_CRITERION = "max_stress"
+CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
+HOLDS = ("clamped", "pinned")
+EDGE_FORCE, PRESSURE = "edge force", "pressure"
+SIDES = ("side_a", "side_b")
+# A ply's angle, from -90 to 90 degrees: a fibre at 135 degrees is the fibre at -45, and is asked for so.
+ANGLE_DEGREES = 90.0
+THICKEST_PLY_MM = 2.0  # a heavy woven ply is under 1 mm thick; past 2 mm it is a core or a typing error
+# A layup agrees with the thickness a solid wall is drawn at within this share of the larger of the two, as the part map takes two
+# thicknesses within it to be one wall's (`part_map.SAME_THICKNESS`), and within a nanometre (`part_map.SIZE_TOLERANCE_MM`).
+THICKNESS_SHARE = 0.01
+SIZE_TOLERANCE_MM = 1e-6
+# A 0 degree direction within this angle of a wall's normal gives the wall no fibre direction: its projection is too short to turn.
+STANDING_DEGREES = 10.0
+UNIT_LENGTH = 1e-3  # the setup's unit vectors may be off by this much from 1, the map's being rounded to 9 decimals
+LARGEST_FORCE_N = 1e9  # about the weight of a hundred thousand tonnes: past it a force is a typing error
+LARGEST_PRESSURE_KPA = 1e7  # 10 GPa, past the strength of any ply
+MOST_REGIONS = 500
+DEEPEST_NESTING = 32  # a request's lists and objects nest at most this deep: a map and its setup nest 7 deep
+MOST_PLIES = 500  # a region's plies: 0.1 mm plies 50 mm thick
+MOST_SUPPORTS = 200
+MOST_LOADS = 200
+MOST_LISTED = 4000  # walls of a region, edges or walls of one support or load: no map holds more walls (`part_map.MOST_FACES`)
+MOST_WALLS = 4000
+MOST_EDGES = 4000  # edges of one wall in the map
+MOST_BODIES = 500  # `part_map.MOST_BODIES`
+NAME_LONGEST = 120  # characters of a name, as the map keeps them (`part_map.NAME_LONGEST`)
+WORD_LONGEST = 200  # characters of a material's or a dataset's id
+LISTED_IN_A_SENTENCE = 12  # ids named in one problem; past it, how many more
+CORE_FAMILY = "Sandwich cores"  # the library's family of cores (as `standards.profile` names it)
+# The engine's units of a report in millimetres and megapascals: a value in SI over the factor is the value in that unit.
+MILLIMETRE = UNIT_SYSTEMS["mm-MPa"]["length"][0]
+MEGAPASCAL = UNIT_SYSTEMS["mm-MPa"]["modulus"][0]
+GRAMS_PER_KG = 1e3
+M2_PER_MM2 = MILLIMETRE**2
+
+_REGION_ID = re.compile(r"R[1-9][0-9]{0,5}")
+_SUPPORT_ID = re.compile(r"S[1-9][0-9]{0,5}")
+_LOAD_ID = re.compile(r"L[1-9][0-9]{0,5}")
+_WALL_ID = re.compile(r"W[1-9][0-9]{0,5}")
+_EDGE_ID = re.compile(r"E[1-9][0-9]{0,5}")
+_BODY_ID = re.compile(r"B[1-9][0-9]{0,5}")
+_BODY_KINDS = ("walls", "walls and more", "block", "surfaces")  # what `part_map` says a body is
+
+
+class PartSetupRefused(ValueError):
+    """A setup, or a part map, that is not one: the message says what was found, in a plain sentence that names no file."""
+
+
+@dataclass
+class _Wall:
+    id: str
+    name: str | None
+    drawn_as: str  # "solid" or "mid-surface"
+    area_mm2: float
+    normal: tuple[float, float, float] | None  # out of side A, for a flat wall; None for a curved one
+    thickness_mm: float | None  # a solid wall's one thickness; None for one that tapers, and for a surface
+    thickness_range_mm: tuple[float, float] | None  # a solid wall's thinnest and thickest; None for a surface
+    edges: dict[str, float]  # each edge's id and length along side A, in mm
+
+
+@dataclass
+class _Body:
+    id: str
+    name: str | None
+    kind: str
+    faces_not_read: int
+
+
+@dataclass
+class _Ply:
+    material: str
+    dataset: str | None
+    angle_degrees: float
+    thickness_mm: float
+
+
+@dataclass
+class _Region:
+    id: str
+    name: str | None
+    walls: list[str]
+    plies: list[_Ply]
+    zero_degrees: tuple[float, float, float]
+
+
+@dataclass
+class _Support:
+    id: str
+    holds: str
+    on: list[tuple[str, str]]
+
+
+@dataclass
+class _Load:
+    id: str
+    kind: str
+    edges: list[tuple[str, str]]  # an edge force's
+    walls: list[str]  # a pressure's
+    force_N: tuple[float, float, float] | None
+    pressure_kPa: float | None
+    pushes_on: str | None
+
+
+@dataclass
+class _Setup:
+    regions: list[_Region]
+    supports: list[_Support]
+    loads: list[_Load]
+    criterion: str | None  # the engine's name
+
+
+@dataclass
+class _Layup:
+    """A region's plies as the engine takes them (side B first) and what the engine made of them."""
+
+    plies: list[Ply]
+    materials: list[LibraryMaterial]  # side A first, as the setup lists them
+    answer: dict  # the region's numbers, in the setup's units
+    areal_mass_kg_m2: float | None
+
+
+def read_request(data: bytes) -> tuple[dict, dict]:
+    """The part map and the setup of a request to check, `{"part_map": ..., "setup": ...}` as JSON in UTF-8 (the studio tool's
+    `part-setup` reads it). Refused with `PartSetupRefused` unless it is that: JSON allows no NaN or infinity, and a key given twice
+    in one object, or objects nested past what is read, are refused rather than read one way."""
+    def constant(word: str):
+        raise PartSetupRefused(f"The request holds {word}, which is not a finite number")
+
+    def pairs(items: list) -> dict:
+        found: dict = {}
+        for key, value in items:
+            if key in found:
+                raise PartSetupRefused(f"The request gives the key {_quoted(key)} twice in one object")
+            found[key] = value
+        return found
+
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise PartSetupRefused("The request is not text in UTF-8") from None
+    if _nesting(text) > DEEPEST_NESTING:  # counted, not left to the parser, whose own limit differs between versions of Python
+        raise PartSetupRefused("The request nests its lists and objects deeper than is read")
+    try:
+        request = json.loads(text, parse_constant=constant, object_pairs_hook=pairs)
+    except RecursionError:
+        raise PartSetupRefused("The request nests its lists and objects deeper than is read") from None
+    except ValueError as exc:
+        if isinstance(exc, PartSetupRefused):
+            raise
+        raise PartSetupRefused("The request is not JSON") from None
+    top = _object(request, "The request", ("part_map", "setup"))
+    return top["part_map"], top["setup"]
+
+
+def check_part_setup(part_map: dict, setup: dict) -> dict:
+    """The check of a setup against a part map (see the module): `anisotropy.part-setup-check.v1`, with
+
+    - `state`: `ready` when nothing stops the solve, `incomplete` otherwise;
+    - `problems`: what stops it, each {`where`, `says`}: `where` is the id of the region, wall, support or load it is about, or
+      `supports`, `loads`, `criterion` or `walls` for the setup as a whole; `says` is a plain sentence;
+    - `notes`: what the solve leaves out without being stopped by it (a block, faces no wall explains), in the same form;
+    - `criterion`: the engine's name of the failure criterion (`max_stress`, `max_strain`, `tsai_hill`, `tsai_wu`), and
+      `criterion_stated`: whether the setup stated it, or it is the engine's default;
+    - `regions`: each region's `id`, `name`, the `walls` it gives its layup, its count of `plies`, `thickness_mm`, `symmetric`,
+      `balanced`, the in-plane engineering constants `Ex_MPa`, `Ey_MPa`, `Gxy_MPa`, `nu_xy`, `nu_yx` (x along its 0 degree direction,
+      y 90 degrees from it about the normal out of side A), `areal_mass_kg_per_m2` with `areal_mass_missing` (why it is null), and
+      `mass_g`, its walls' mass; the numbers are null for a region whose plies have a problem;
+    - `walls`: each wall of the map, in its order: `id`, `name`, the `region` that gives it its layup (null for none), `area_mm2`
+      and `mass_g`;
+    - `mass_g`: the walls' mass together, null with `mass_missing` saying why when a wall's is not known.
+
+    Raises `PartSetupRefused` for a setup or a part map that is not one."""
+    walls, bodies = _read_map(part_map)
+    stated = _read_setup(setup)
+    problems: list[dict] = []
+    notes: list[dict] = []
+
+    def problem(where: str, says: str) -> None:
+        problems.append({"where": where, "says": says})
+
+    if not walls:
+        problem("walls", "The part map holds no wall, so there is nothing to give a layup to")
+    library = _Library()
+    criterion = stated.criterion or DEFAULT_CRITERION
+    region_of: dict[str, str] = {}
+    layups: dict[str, _Layup | None] = {}
+    answered_regions = []
+    for region in stated.regions:
+        own = _claim(region, walls, region_of, problem)
+        layup = _layup(region, library, problem)
+        layups[region.id] = layup
+        _standing(region, own, walls, problem)
+        if layup is not None:
+            _agrees(region, own, walls, layup, problem)
+        answered_regions.append({"id": region.id, "name": region.name, "walls": own, "plies": len(region.plies),
+                                 **(layup.answer if layup is not None else _no_numbers(region))})
+    for wall in walls.values():
+        if wall.id not in region_of:
+            problem(wall.id, f"{_named(wall)} is in no region, so it has no layup yet: put it in a region")
+    _supports(stated.supports, walls, problem)
+    _loads(stated.loads, walls, problem)
+    _criterion(criterion, stated.regions, layups, problem)
+    for body in bodies:
+        if body.kind == "block":
+            notes.append({"where": body.id, "says": f"{_named(body)} is a block, with no wall to give a layup to: no region covers it, and "
+                                                    "the walls' mass leaves it out"})
+        elif body.faces_not_read:
+            count = _count(body.faces_not_read, "face")
+            notes.append({"where": body.id, "says": f"{_named(body)} has {count} that no wall explains: no region covers "
+                                                    f"{'it' if body.faces_not_read == 1 else 'them'}, and the walls' mass leaves "
+                                                    f"{'it' if body.faces_not_read == 1 else 'them'} out"})
+
+    answered_walls = []
+    for wall in walls.values():
+        region_id = region_of.get(wall.id)
+        layup = layups.get(region_id) if region_id is not None else None
+        mass = None if layup is None or layup.areal_mass_kg_m2 is None else layup.areal_mass_kg_m2 * wall.area_mm2 * M2_PER_MM2 * GRAMS_PER_KG
+        answered_walls.append({"id": wall.id, "name": wall.name, "region": region_id, "area_mm2": wall.area_mm2, "mass_g": mass})
+    for answer in answered_regions:
+        masses = [w["mass_g"] for w in answered_walls if w["region"] == answer["id"]]
+        answer["mass_g"] = sum(masses) if masses and None not in masses else None
+    masses = [w["mass_g"] for w in answered_walls]
+    missing = _mass_missing(answered_walls, stated.regions, layups)
+    return {
+        "schema": CHECK_SCHEMA,
+        "state": "incomplete" if problems else "ready",
+        "problems": problems,
+        "notes": notes,
+        "criterion": criterion,
+        "criterion_stated": stated.criterion is not None,
+        "regions": answered_regions,
+        "walls": answered_walls,
+        "mass_g": sum(masses) if masses and missing is None else None,
+        "mass_missing": missing,
+    }
+
+
+# ------------------------------------------------------------------------------------------------------------------------- regions
+
+def _claim(region: _Region, walls: dict[str, _Wall], region_of: dict[str, str], problem) -> list[str]:
+    """The walls a region gives its layup to: each it lists that the map holds and no earlier region has. A wall listed twice, one the
+    map does not hold and one already in another region are problems."""
+    own: list[str] = []
+    if not region.walls:
+        problem(region.id, f"{region.id} lists no wall: list the walls it gives its layup to")
+    for wall_id in region.walls:
+        if wall_id in own:
+            problem(region.id, f"{region.id} lists {wall_id} twice")
+        elif wall_id not in walls:
+            problem(region.id, f"{region.id} lists {wall_id}, which is not a wall of the part map")
+        elif wall_id in region_of:
+            problem(wall_id, f"{_named(walls[wall_id])} is in both {region_of[wall_id]} and {region.id}: a wall takes one region's layup")
+        else:
+            region_of[wall_id] = region.id
+            own.append(wall_id)
+    return own
+
+
+def _layup(region: _Region, library: _Library, problem) -> _Layup | None:
+    """The region's plies judged one by one (a material of the library that can be a ply, an angle and a thickness in range), and,
+    when every one is, what the engine makes of them. None when a ply has a problem."""
+    if not region.plies:
+        problem(region.id, f"{region.id} has no plies: list them from side A to side B")
+        return None
+    materials: list[LibraryMaterial] = []
+    good = True
+    for n, ply in enumerate(region.plies, start=1):
+        found = library.material(ply.material, ply.dataset)
+        if isinstance(found, str):
+            problem(region.id, f"{region.id} ply {n}: {found}")
+            good = False
+        else:
+            materials.append(found)
+        if not -ANGLE_DEGREES <= ply.angle_degrees <= ANGLE_DEGREES:
+            same = (ply.angle_degrees + ANGLE_DEGREES) % (2 * ANGLE_DEGREES) - ANGLE_DEGREES
+            problem(region.id, f"{region.id} ply {n}: an angle is from -90 to 90 degrees, and {ply.angle_degrees:g} is the fibre "
+                               f"direction of {same:g} degrees")
+            good = False
+        if not 0 < ply.thickness_mm <= THICKEST_PLY_MM:
+            problem(region.id, f"{region.id} ply {n}: a ply is more than 0 and at most {THICKEST_PLY_MM:g} mm thick, not "
+                               f"{ply.thickness_mm:g} mm")
+            good = False
+    if not good:
+        return None
+    plies = engine_plies([(material.lamina, ply.angle_degrees, ply.thickness_mm) for ply, material in zip(region.plies, materials, strict=True)])
+    densities = [material.density_kg_per_m3 for material in reversed(materials)]  # in the engine's order, as the plies
+    summary = laminate_summary(plies, densities)
+    constants = engineering_constants(plies)
+    without = sorted({_material_words(m) for m in materials if m.density_kg_per_m3 is None})
+    answer = {
+        "thickness_mm": summary.total_thickness_m / MILLIMETRE,
+        "symmetric": summary.symmetric,
+        "balanced": summary.balanced,
+        "Ex_MPa": constants.Ex / MEGAPASCAL,
+        "Ey_MPa": constants.Ey / MEGAPASCAL,
+        "Gxy_MPa": constants.Gxy / MEGAPASCAL,
+        "nu_xy": constants.nu_xy,
+        "nu_yx": constants.nu_yx,
+        "areal_mass_kg_per_m2": summary.areal_mass_kg_per_m2,
+        "areal_mass_missing": None if summary.areal_mass_kg_per_m2 is not None else
+                              f"the library states no density for {_and(without) or 'a ply of ' + region.id}",
+    }
+    return _Layup(plies=plies, materials=materials, answer=answer, areal_mass_kg_m2=summary.areal_mass_kg_per_m2)
+
+
+_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+_BRACKET = re.compile(r"[\[\]{}]")
+
+
+def _nesting(text: str) -> int:
+    """How deep a JSON text's lists and objects nest, its strings left out."""
+    depth = deepest = 0
+    for bracket in _BRACKET.findall(_STRING.sub('""', text)):
+        depth += 1 if bracket in "[{" else -1
+        deepest = max(deepest, depth)
+    return deepest
+
+
+def engine_plies(from_side_a: list[tuple[Lamina, float, float]]) -> list[Ply]:
+    """A region's plies as the engine takes them. The setup lists them from side A, each (material, angle in degrees, thickness in
+    mm); the engine lists them from the bottom face up, its first ply at z = -h/2 (ADR-0004). In a wall's own axes z points out of
+    side A, so side A is the engine's top face: the setup's last ply, on side B, is the engine's first, and the angles are unchanged,
+    since the setup and the engine both turn them about that z. Thicknesses go to metres."""
+    return [Ply(material=lamina, angle_deg=angle, thickness_m=thickness_mm * MILLIMETRE) for lamina, angle, thickness_mm in reversed(from_side_a)]
+
+
+def _no_numbers(region: _Region) -> dict:
+    return {"thickness_mm": None, "symmetric": None, "balanced": None, "Ex_MPa": None, "Ey_MPa": None, "Gxy_MPa": None, "nu_xy": None,
+            "nu_yx": None, "areal_mass_kg_per_m2": None, "areal_mass_missing": f"{region.id}'s plies have a problem"}
+
+
+def _standing(region: _Region, own: list[str], walls: dict[str, _Wall], problem) -> None:
+    """A region's 0 degree direction must lie along each of its walls: its projection on a flat wall at least sin 10 degrees of its
+    length. A curved wall has no one normal in the map, and is judged by the solve, point by point."""
+    length = math.hypot(*region.zero_degrees)
+    if length == 0:
+        problem(region.id, f"{region.id}'s zero_degrees is [0, 0, 0], which points nowhere: give the direction of its 0 degree fibres")
+        return
+    least = math.sin(math.radians(STANDING_DEGREES))
+    z = [v / length for v in region.zero_degrees]
+    for wall_id in own:
+        normal = walls[wall_id].normal
+        if normal is None:
+            continue
+        across = (z[1] * normal[2] - z[2] * normal[1], z[2] * normal[0] - z[0] * normal[2], z[0] * normal[1] - z[1] * normal[0])
+        if math.hypot(*across) < least:
+            problem(wall_id, f"{_named(walls[wall_id])} is flat and {region.id}'s zero_degrees stands on it, within {STANDING_DEGREES:g} "
+                             "degrees of its normal, so it gives the wall no 0 degree fibre direction: give the region a direction "
+                             "along the wall, or put the wall in a region of its own")
+
+
+def _agrees(region: _Region, own: list[str], walls: dict[str, _Wall], layup: _Layup, problem) -> None:
+    """A wall drawn solid has its thickness in the file: its layup must have it too, within `THICKNESS_SHARE`, everywhere."""
+    thickness = layup.answer["thickness_mm"]
+    for wall_id in own:
+        wall = walls[wall_id]
+        if wall.drawn_as != "solid" or wall.thickness_range_mm is None:
+            continue
+        low, high = wall.thickness_range_mm
+        if wall.thickness_mm is not None:
+            if not _same_thickness(wall.thickness_mm, thickness):
+                problem(wall_id, f"{_named(wall)} is drawn {wall.thickness_mm:.6g} mm thick, and {region.id}'s layup is {thickness:.6g} mm "
+                                 f"thick: a layup agrees with a wall drawn solid within {100 * THICKNESS_SHARE:g} % of its thickness")
+        elif not (_same_thickness(low, thickness) and _same_thickness(high, thickness)):
+            problem(wall_id, f"{_named(wall)} tapers from {low:.6g} to {high:.6g} mm thick as drawn, and {region.id}'s layup is "
+                             f"{thickness:.6g} mm thick throughout: a layup agrees with a wall drawn solid within "
+                             f"{100 * THICKNESS_SHARE:g} % of its thickness, and a region states no ply drops yet")
+
+
+def _same_thickness(drawn: float, layup: float) -> bool:
+    return abs(drawn - layup) <= THICKNESS_SHARE * max(drawn, layup) + SIZE_TOLERANCE_MM
+
+
+# ------------------------------------------------------------------------------------------------------------- supports and loads
+
+def _supports(supports: list[_Support], walls: dict[str, _Wall], problem) -> None:
+    if not supports:
+        problem("supports", "The setup holds the part nowhere: state at least one support on an edge")
+    held_by: dict[tuple[str, str], str] = {}
+    for support in supports:
+        if not support.on:
+            problem(support.id, f"{support.id} holds no edge: list the edges it holds")
+        for pair in _edges(support.id, support.on, walls, problem):
+            if pair in held_by:
+                problem(support.id, f"edge {pair[1]} of {pair[0]} is held by both {held_by[pair]} and {support.id}: an edge is held one way")
+            else:
+                held_by[pair] = support.id
+
+
+def _loads(loads: list[_Load], walls: dict[str, _Wall], problem) -> None:
+    if not loads:
+        problem("loads", "The setup loads the part nowhere: state at least one load")
+    for load in loads:
+        if load.kind == EDGE_FORCE:
+            force = load.force_N
+            assert force is not None
+            if math.hypot(*force) == 0:
+                problem(load.id, f"{load.id}'s force is zero: state it in newtons along x, y and z")
+            elif max(abs(v) for v in force) > LARGEST_FORCE_N:
+                problem(load.id, f"{load.id}'s force is past {LARGEST_FORCE_N:g} N along an axis, the most a part is loaded with here")
+            if not load.edges:
+                problem(load.id, f"{load.id} acts on no edge: list the edges it is spread over")
+            found = _edges(load.id, load.edges, walls, problem)
+            if found and sum(walls[wall].edges[edge] for wall, edge in found) <= 0:
+                problem(load.id, f"{load.id}'s edges have no length to spread its force over")
+        else:
+            pressure = load.pressure_kPa
+            assert pressure is not None
+            if pressure <= 0:
+                problem(load.id, f"{load.id}'s pressure is {pressure:g} kPa: a pressure is above zero, and pushes from the side "
+                                 "pushes_on names")
+            elif pressure > LARGEST_PRESSURE_KPA:
+                problem(load.id, f"{load.id}'s pressure is past {LARGEST_PRESSURE_KPA:g} kPa, the most a part is loaded with here")
+            if not load.walls:
+                problem(load.id, f"{load.id} acts on no wall: list the walls it pushes on")
+            seen: set[str] = set()
+            for wall_id in load.walls:
+                if wall_id in seen:
+                    problem(load.id, f"{load.id} lists {wall_id} twice")
+                elif wall_id not in walls:
+                    problem(load.id, f"{load.id} pushes on {wall_id}, which is not a wall of the part map")
+                seen.add(wall_id)
+
+
+def _edges(owner: str, pairs: list[tuple[str, str]], walls: dict[str, _Wall], problem) -> list[tuple[str, str]]:
+    """The edges a support or a load lists that the map holds, each once; the others are problems."""
+    found: list[tuple[str, str]] = []
+    for wall_id, edge_id in pairs:
+        if (wall_id, edge_id) in found:
+            problem(owner, f"{owner} lists edge {edge_id} of {wall_id} twice")
+        elif wall_id not in walls:
+            problem(owner, f"{owner} names an edge of {wall_id}, which is not a wall of the part map")
+        elif edge_id not in walls[wall_id].edges:
+            wall = walls[wall_id]
+            problem(owner, f"{owner} names edge {edge_id} of {_named(wall)}, which has no such edge: "
+                           + (f"its edges are {_and(list(wall.edges))}" if wall.edges else "it has none"))
+        else:
+            found.append((wall_id, edge_id))
+    return found
+
+
+# ---------------------------------------------------------------------------------------------------------------- the criterion
+
+def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup | None], problem) -> None:
+    """The criterion must be one the engine can work for these plies (`failure.check_criterion`): Tsai-Wu needs an interaction term
+    f12* and maximum strain each ply's strain limits, which a setup has no place for yet; the others need each ply's strengths."""
+    word = CRITERION_WORDS[criterion]
+    if criterion == "tsai_wu":
+        problem("criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet: "
+                             "choose max-stress or tsai-hill")
+        return
+    refused_by_strain = False
+    for region in regions:
+        layup = layups.get(region.id)
+        if layup is None:
+            continue
+        try:
+            check_criterion(layup.plies, criterion, None)
+        except ValueError:
+            if criterion == "max_strain":
+                refused_by_strain = True
+                continue
+            lacking = sorted({_material_words(m) for m in layup.materials if m.lamina.strengths is None})
+            problem(region.id, f"{region.id}: the library states no strengths for {_and(lacking) or 'a ply'}, so {word} gives its plies "
+                               "no strength ratio: choose a material or a dataset that states them")
+    if refused_by_strain:
+        problem("criterion", "Maximum strain needs each ply's strain limits, which the library does not state, and a setup has no place "
+                             "yet to take them from the strengths: choose max-stress or tsai-hill")
+
+
+# ------------------------------------------------------------------------------------------------------------------------- mass
+
+def _mass_missing(walls: list[dict], regions: list[_Region], layups: dict[str, _Layup | None]) -> str | None:
+    """Why the walls' mass together is not known, or None when it is."""
+    reasons = []
+    unset = [wall["id"] for wall in walls if wall["region"] is None]
+    if unset:
+        reasons.append(f"{_and(unset)} {'has' if len(unset) == 1 else 'have'} no layup yet")
+    used = {wall["region"] for wall in walls if wall["region"] is not None}
+    for region in regions:
+        if region.id not in used:
+            continue
+        layup = layups.get(region.id)
+        if layup is None:
+            reasons.append(f"{region.id}'s plies have a problem")
+        elif layup.areal_mass_kg_m2 is None:
+            reasons.append(f"for {region.id}, {layup.answer['areal_mass_missing']}")
+    if not walls:
+        reasons.append("the part map holds no wall")
+    return None if not reasons else "The walls' mass is not known: " + "; ".join(reasons)
+
+
+# ---------------------------------------------------------------------------------------------------------------------- the library
+
+class _Library:
+    """The engine's library, asked once per material and dataset in a check."""
+
+    def __init__(self) -> None:
+        self.found: dict[tuple[str, str | None], LibraryMaterial | str] = {}
+        self.datasets = list_datasets()
+
+    def material(self, material_id: str, dataset_id: str | None) -> LibraryMaterial | str:
+        """The library's ply material, or a sentence saying why it is none: the library holds no such material or dataset, it is a
+        sandwich core, or the library cannot make a ply of it (its own words)."""
+        key = (material_id, dataset_id)
+        if key not in self.found:
+            self.found[key] = self._material(material_id, dataset_id)
+        return self.found[key]
+
+    def _material(self, material_id: str, dataset_id: str | None) -> LibraryMaterial | str:
+        own = [d["dataset_id"] for d in self.datasets if d["material_id"] == material_id]
+        if not own:
+            plies = sorted({d["material_id"] for d in self.datasets if d["elastic_inputs"]})
+            return f"{material_id} is not a material of the library; its ply materials are {', '.join(plies)}"
+        if dataset_id is not None and dataset_id not in own:
+            return f"{material_id} has no dataset {dataset_id} in the library; its datasets are {', '.join(own)}"
+        if find_dataset(material_id, dataset_id).get("family") == CORE_FAMILY:
+            return f"{material_id} is a sandwich core, and a core in a region's layup is not offered yet"
+        try:
+            return library_material(material_id, dataset_id)
+        except ValueError as exc:  # the library's own words: what the dataset lacks
+            return f"the library cannot make a ply of {material_id}: {exc}"
+
+
+def _material_words(material: LibraryMaterial) -> str:
+    return f"{material.material_id} ({material.dataset})"
+
+
+# ---------------------------------------------------------------------------------------------------------------- reading the map
+
+def _read_map(part_map) -> tuple[dict[str, _Wall], list[_Body]]:
+    """The walls and bodies of a part map, refused unless each value this check reads is of its kind (see the module). The map's other
+    keys are not read, so a later field the map gains does not stop it."""
+    if not isinstance(part_map, dict):
+        raise PartSetupRefused("The part map is not an object")
+    if part_map.get("schema") != MAP_SCHEMA:
+        raise PartSetupRefused(f"This is not a part map this check reads: its schema is not {MAP_SCHEMA}")
+    walls: dict[str, _Wall] = {}
+    for n, entry in enumerate(_list(part_map.get("walls"), "The part map's walls", MOST_WALLS), start=1):
+        what = f"The part map's wall {n}"
+        if not isinstance(entry, dict):
+            raise PartSetupRefused(f"{what} is not an object")
+        ident = _id(entry.get("id"), _WALL_ID, f"{what}'s id", "W1")
+        if ident in walls:
+            raise PartSetupRefused(f"The part map holds two walls {ident}")
+        what = f"The part map's wall {ident}"
+        drawn_as = entry.get("drawn_as")
+        if drawn_as not in ("solid", "mid-surface"):
+            raise PartSetupRefused(f"{what} is drawn_as neither solid nor mid-surface")
+        area = _number(entry.get("area_mm2"), f"{what}'s area_mm2")
+        if area < 0:
+            raise PartSetupRefused(f"{what}'s area_mm2 is below zero")
+        normal = entry.get("normal")
+        if normal is not None:
+            normal = _vector(normal, f"{what}'s normal")
+            if abs(math.hypot(*normal) - 1) > UNIT_LENGTH:
+                raise PartSetupRefused(f"{what}'s normal is not a unit vector")
+        thickness, spread = _drawn_thickness(entry, drawn_as, what)
+        edges: dict[str, float] = {}
+        for k, edge in enumerate(_list(entry.get("edges"), f"{what}'s edges", MOST_EDGES), start=1):
+            if not isinstance(edge, dict):
+                raise PartSetupRefused(f"{what}'s edge {k} is not an object")
+            edge_id = _id(edge.get("id"), _EDGE_ID, f"{what}'s edge {k}'s id", "E1")
+            if edge_id in edges:
+                raise PartSetupRefused(f"{what} has two edges {edge_id}")
+            length = _number(edge.get("length_mm"), f"{what}'s edge {edge_id}'s length_mm")
+            if length < 0:
+                raise PartSetupRefused(f"{what}'s edge {edge_id}'s length_mm is below zero")
+            edges[edge_id] = length
+        walls[ident] = _Wall(id=ident, name=_name(entry.get("name"), f"{what}'s name"), drawn_as=drawn_as, area_mm2=area,
+                             normal=normal, thickness_mm=thickness, thickness_range_mm=spread, edges=edges)
+    bodies: list[_Body] = []
+    for n, entry in enumerate(_list(part_map.get("bodies"), "The part map's bodies", MOST_BODIES), start=1):
+        what = f"The part map's body {n}"
+        if not isinstance(entry, dict):
+            raise PartSetupRefused(f"{what} is not an object")
+        ident = _id(entry.get("id"), _BODY_ID, f"{what}'s id", "B1")
+        if any(body.id == ident for body in bodies):
+            raise PartSetupRefused(f"The part map holds two bodies {ident}")
+        if entry.get("is") not in _BODY_KINDS:
+            raise PartSetupRefused(f"The part map's body {ident} is none of {', '.join(_BODY_KINDS)}")
+        not_read = _list(entry.get("faces_not_read"), f"The part map's body {ident}'s faces_not_read", MOST_WALLS)
+        bodies.append(_Body(id=ident, name=_name(entry.get("name"), f"The part map's body {ident}'s name"), kind=entry["is"],
+                            faces_not_read=len(not_read)))
+    return walls, bodies
+
+
+def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | None, tuple[float, float] | None]:
+    """A solid wall's one thickness (None when it tapers) and its range; a surface has neither."""
+    if drawn_as == "mid-surface":
+        if entry.get("thickness_mm") is not None:
+            raise PartSetupRefused(f"{what} is drawn at its mid-surface, and states a thickness all the same")
+        return None, None
+    spread = entry.get("thickness_range_mm")
+    if not isinstance(spread, list) or len(spread) != 2:
+        raise PartSetupRefused(f"{what} is drawn solid and its thickness_range_mm is not two numbers")
+    low, high = (_number(v, f"{what}'s thickness_range_mm") for v in spread)
+    if not 0 < low <= high:
+        raise PartSetupRefused(f"{what}'s thickness_range_mm is not a thinnest above zero and a thickest")
+    constant = entry.get("constant_thickness")
+    if not isinstance(constant, bool):
+        raise PartSetupRefused(f"{what} is drawn solid and its constant_thickness is neither true nor false")
+    if not constant:
+        if entry.get("thickness_mm") is not None:
+            raise PartSetupRefused(f"{what} tapers, and states one thickness all the same")
+        return None, (low, high)
+    thickness = _number(entry.get("thickness_mm"), f"{what}'s thickness_mm")
+    if thickness <= 0:
+        raise PartSetupRefused(f"{what}'s thickness_mm is not above zero")
+    return thickness, (low, high)
+
+
+# -------------------------------------------------------------------------------------------------------------- reading the setup
+
+def _read_setup(setup) -> _Setup:
+    """The setup, refused unless it is one (see the module)."""
+    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion",))
+    if top["schema"] != SCHEMA:
+        raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
+    regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
+    supports = [_read_support(entry, n) for n, entry in enumerate(_list(top["supports"], "The setup's supports", MOST_SUPPORTS), start=1)]
+    loads = [_read_load(entry, n) for n, entry in enumerate(_list(top["loads"], "The setup's loads", MOST_LOADS), start=1)]
+    for kind, items in (("regions", regions), ("supports", supports), ("loads", loads)):
+        ids = [item.id for item in items]
+        twice = sorted({ident for ident in ids if ids.count(ident) > 1})
+        if twice:
+            raise PartSetupRefused(f"The setup's {kind} use the id {twice[0]} twice: each has its own")
+    criterion = None
+    if "criterion" in top:
+        word = top["criterion"]
+        known = {name.replace("_", "-"): name for name in CRITERIA} | {name: name for name in CRITERIA}
+        if not isinstance(word, str) or word not in known:
+            raise PartSetupRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
+        criterion = known[word]
+    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion)
+
+
+def _read_region(entry, n: int) -> _Region:
+    ident = _first_id(entry, f"The setup's region {n}", _REGION_ID, "R1")
+    region = _object(entry, ident, ("id", "walls", "plies", "zero_degrees"), ("name",))
+    walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(region["walls"], f"{ident}'s walls", MOST_LISTED), start=1)]
+    plies = []
+    for k, ply in enumerate(_list(region["plies"], f"{ident}'s plies", MOST_PLIES), start=1):
+        what = f"{ident} ply {k}"
+        values = _object(ply, what, ("material", "angle_degrees", "thickness_mm"), ("dataset",))
+        dataset = values.get("dataset")
+        plies.append(_Ply(material=_word(values["material"], f"{what}'s material", WORD_LONGEST),
+                          dataset=None if dataset is None else _word(dataset, f"{what}'s dataset", WORD_LONGEST),
+                          angle_degrees=_number(values["angle_degrees"], f"{what}'s angle_degrees"),
+                          thickness_mm=_number(values["thickness_mm"], f"{what}'s thickness_mm")))
+    return _Region(id=ident, name=_name(region.get("name"), f"{ident}'s name"), walls=walls, plies=plies,
+                   zero_degrees=_vector(region["zero_degrees"], f"{ident}'s zero_degrees"))
+
+
+def _read_support(entry, n: int) -> _Support:
+    ident = _first_id(entry, f"The setup's support {n}", _SUPPORT_ID, "S1")
+    support = _object(entry, ident, ("id", "on", "holds"))
+    if support["holds"] not in HOLDS:
+        raise PartSetupRefused(f"{ident} holds its edges clamped or pinned")
+    return _Support(id=ident, holds=support["holds"], on=_pairs(support["on"], ident))
+
+
+def _read_load(entry, n: int) -> _Load:
+    ident = _first_id(entry, f"The setup's load {n}", _LOAD_ID, "L1")
+    if not isinstance(entry.get("is"), str) or entry["is"] not in (EDGE_FORCE, PRESSURE):
+        raise PartSetupRefused(f"{ident} is an {EDGE_FORCE} or a {PRESSURE}")
+    if entry["is"] == EDGE_FORCE:
+        load = _object(entry, ident, ("id", "is", "on", "force_N"))
+        return _Load(id=ident, kind=EDGE_FORCE, edges=_pairs(load["on"], ident), walls=[], force_N=_vector(load["force_N"], f"{ident}'s force_N"),
+                     pressure_kPa=None, pushes_on=None)
+    load = _object(entry, ident, ("id", "is", "on", "pressure_kPa", "pushes_on"))
+    if load["pushes_on"] not in SIDES:
+        raise PartSetupRefused(f"{ident} pushes_on side_a or side_b")
+    walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]
+    return _Load(id=ident, kind=PRESSURE, edges=[], walls=walls, force_N=None, pressure_kPa=_number(load["pressure_kPa"], f"{ident}'s pressure_kPa"),
+                 pushes_on=load["pushes_on"])
+
+
+def _pairs(value, owner: str) -> list[tuple[str, str]]:
+    """Edges as {"wall": "W3", "edge": "E2"}: an edge's id is unique only within its wall."""
+    pairs = []
+    for k, entry in enumerate(_list(value, f"{owner}'s on", MOST_LISTED), start=1):
+        what = f"{owner}'s edge {k}"
+        if not isinstance(entry, dict) or not {"wall", "edge"} <= entry.keys():
+            raise PartSetupRefused(f"{what} is not an edge: an edge is named by its wall and its own id, as {{\"wall\": \"W1\", \"edge\": \"E1\"}}")
+        pair = _object(entry, what, ("wall", "edge"))
+        pairs.append((_id(pair["wall"], _WALL_ID, f"{what}'s wall", "W1"), _id(pair["edge"], _EDGE_ID, f"{what}'s edge", "E1")))
+    return pairs
+
+
+# ------------------------------------------------------------------------------------------------------------------- the readers
+
+def _first_id(entry, what: str, pattern: re.Pattern, example: str) -> str:
+    """An entry's id, read before its other keys, so what is said of them names it."""
+    if not isinstance(entry, dict):
+        raise PartSetupRefused(f"{what} is not an object")
+    if "id" not in entry:
+        raise PartSetupRefused(f"{what} has no id")
+    return _id(entry["id"], pattern, f"{what}'s id", example)
+
+
+def _object(value, what: str, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> dict:
+    if not isinstance(value, dict):
+        raise PartSetupRefused(f"{what} is not an object")
+    for key in value:
+        if key not in required and key not in optional:
+            raise PartSetupRefused(f"{what} has {_quoted(key)}, which it does not take: it takes {', '.join((*required, *optional))}")
+    for key in required:
+        if key not in value:
+            raise PartSetupRefused(f"{what} has no {key}")
+    return value
+
+
+def _list(value, what: str, most: int) -> list:
+    if not isinstance(value, list):
+        raise PartSetupRefused(f"{what} are not a list")
+    if len(value) > most:
+        raise PartSetupRefused(f"{what} are {len(value)}, and at most {most} are read")
+    return value
+
+
+def _id(value, pattern: re.Pattern, what: str, example: str) -> str:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise PartSetupRefused(f"{what} is not an id of the form {example}")
+    return value
+
+
+def _number(value, what: str) -> float:
+    """A finite number; a boolean is none, and neither is an integer too large to be a float."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise PartSetupRefused(f"{what} is not a number")
+    try:
+        number = float(value)
+    except OverflowError:
+        raise PartSetupRefused(f"{what} is not a finite number") from None
+    if not math.isfinite(number):
+        raise PartSetupRefused(f"{what} is not a finite number")
+    return number
+
+
+def _vector(value, what: str) -> tuple[float, float, float]:
+    if not isinstance(value, list) or len(value) != 3:
+        raise PartSetupRefused(f"{what} is not three numbers, along x, y and z")
+    x, y, z = (_number(v, what) for v in value)
+    return x, y, z
+
+
+def _word(value, what: str, longest: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise PartSetupRefused(f"{what} is not a word")
+    if len(value) > longest:
+        raise PartSetupRefused(f"{what} is longer than {longest} characters")
+    if any(unicodedata.category(ch).startswith("C") for ch in value):
+        raise PartSetupRefused(f"{what} holds a character that is not printed")
+    return value
+
+
+def _name(value, what: str) -> str | None:
+    return None if value is None else _word(value, what, NAME_LONGEST)
+
+
+def _quoted(key) -> str:
+    """A key someone else wrote, shown in a sentence: quoted, in ASCII, and cut."""
+    text = str(key)
+    return json.dumps(text if len(text) <= 40 else text[:40] + "...", ensure_ascii=True)
+
+
+# ------------------------------------------------------------------------------------------------------------------------- words
+
+def _named(item: _Wall | _Body) -> str:
+    return f"{item.id} ({item.name})" if item.name else item.id
+
+
+def _and(ids: list[str]) -> str:
+    shown = ids[:LISTED_IN_A_SENTENCE]
+    more = len(ids) - len(shown)
+    if more:
+        return f"{', '.join(shown)} and {more} more"
+    return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}" if shown else ""
+
+
+def _count(n: int, one: str) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"

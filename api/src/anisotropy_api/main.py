@@ -70,7 +70,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -80,7 +80,7 @@ from .schemas import (
     GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
     VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, ProjectShapeChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, ShapeChange,
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
-    STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
+    PART_SETUP_LIMIT_BYTES, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
@@ -113,6 +113,9 @@ MODEL_NAME_HEADER = "X-Anisotropy-Model-Name"  # the file's name, percent-encode
 MAX_MODEL_BYTES = 20_000_000  # the deck as sent; the fea package's own limit (`imported.MAX_BYTES`)
 IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP file for a plate's sizes, answered and not kept (ADR-0147)
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
+PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
+SETUP_NOT_CHECKED = "The setup could not be checked here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
+SETUP_BUSY = "The setup check is busy, or a file or a setup of yours is being read already. Try again in a moment."
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 STEP_WORDS_LIMIT = 600  # the most characters of a refusal passed on: the reader's own are under 300
 UPLOADS = "/v1/abaqus-uploads"  # the uploads from Abaqus, each its owner's alone (ADR-0094 part 6)
@@ -998,6 +1001,72 @@ def read_part_map(actor: Actor, request: Request, response: Response,
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, seconds=seconds)
+
+
+async def _read_part_setup(request: Request) -> PartSetupRequest:
+    """The request of a part's setup checked against its part map (ADR-0168), refused past `PART_SETUP_LIMIT_BYTES` before more of it
+    is read, whatever the request declares, and only then parsed."""
+    too_large = HTTPException(status_code=413, detail=f"A part's setup with its part map is at most {PART_SETUP_LIMIT_BYTES} bytes")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > PART_SETUP_LIMIT_BYTES:
+        raise too_large
+    received = bytearray()
+    async for chunk in request.stream():
+        received += chunk
+        if len(received) > PART_SETUP_LIMIT_BYTES:
+            raise too_large
+    try:
+        return PartSetupRequest.model_validate_json(bytes(received))
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors(include_url=False, include_context=False, include_input=False)) from exc
+
+
+@app.post(PART_SETUPS, response_model=PartSetupResponse)
+def check_part_setup(actor: Actor, request: Request, response: Response,
+                     problem: Annotated[PartSetupRequest, Depends(_read_part_setup)]) -> PartSetupResponse:
+    """A part's setup checked against its part map (ADR-0168). The body is JSON: `part_map`, the map as `/v1/part-maps` answered it, and
+    `setup`, the regions with their layups, the supports, the loads and the criterion stated on it (`anisotropy.part-setup.v1`). The fea
+    package checks them in a process of its own, as a part's file is read (`LiveSolver.check_part_setup`), and answers `ready` or
+    `incomplete` with the check (every problem with where it is, and the engine's numbers: each region's thickness, in-plane constants
+    and mass per area, each wall's mass), or `refused` with the sentence that says why the map or the setup is not one. Nothing is kept
+    or changed. The run record holds the request's size and SHA-256 and, for a setup checked, its state and the counts of regions, walls
+    and problems; for one refused, the sentence. 413 past the size a request may have, 422 for a body that is not the two objects, 429
+    when the checkers stay busy or the signed-in person has a file or a setup being read already, 503 when none can run. A check that
+    outlasts the time allowed is stopped and answered as a refusal."""
+    try:  # the request as the checker reads it: JSON with no number that is not finite, which the check would refuse in any case
+        data = json.dumps({"part_map": problem.part_map, "setup": problem.setup}, ensure_ascii=False, allow_nan=False,
+                          separators=(",", ":")).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The part map or the setup holds a number that is not finite") from exc
+    receipt = PartSetupReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            found = live.check_part_setup(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=SETUP_BUSY) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a part setup was not checked: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=SETUP_NOT_CHECKED) from exc
+    seconds = round(found.seconds, 3)
+    check = found.head.get("check")
+    if found.state not in ("ready", "incomplete") or not isinstance(check, dict):
+        if found.head.get("stopped") == "time":
+            words = f"Checking this setup took longer than {live.timeout_s:g} seconds, so it was stopped."
+        elif found.head.get("stopped") == "ended":
+            words = "This setup could not be checked: the check stopped before it finished."
+        else:
+            words = str(found.head.get("problem") or "The setup was not checked").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
+        run_id = _record(request, actor, receipt, error=words)
+        if run_id is not None:
+            response.headers[RUN_ID_HEADER] = str(run_id)
+        return PartSetupResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
+    run_id = _record(request, actor, receipt, response={
+        "state": found.state, "regions": len(check.get("regions") or []), "walls": len(check.get("walls") or []),
+        "problems": len(check.get("problems") or []), "seconds": seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PartSetupResponse(run_id=None if run_id is None else str(run_id), state=found.state, check=check, seconds=seconds)
 
 
 @app.post("/v1/tow-tests", response_model=TowTestResponse)

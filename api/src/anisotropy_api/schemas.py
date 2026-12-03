@@ -1547,6 +1547,39 @@ class PartMapResponse(Contract):
     seconds: float
 
 
+PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
+
+
+class PartSetupRequest(Contract):
+    """A part's setup checked against its part map (ADR-0168): `part_map`, the map as `/v1/part-maps` answered it
+    (`anisotropy.part-map.v1`), and `setup`, what is stated on it (`anisotropy.part-setup.v1`: regions with their layups, supports,
+    loads, the criterion). The fea package reads both, and refuses either when it is not one; here each is an object."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+
+class PartSetupReceipt(Contract):
+    """What the run record keeps of a part's setup checked (ADR-0168): the size and SHA-256 of the request as the checker read it, never
+    the map or the setup. The record's answer holds the state and the counts of regions, walls and problems, or a refusal's sentence."""
+
+    bytes: int
+    sha256: str
+
+
+class PartSetupResponse(Contract):
+    """A part's setup checked against its part map (ADR-0168). `state` is `ready` (nothing stops the solve) or `incomplete`, with
+    `check` the fea package's answer (`anisotropy.part-setup-check.v1`: the problems, each with where it is and what it says, what the
+    solve leaves out, the criterion, each region's thickness, in-plane engineering constants and mass per area from the engine, each
+    wall's mass and the walls' together), or `refused`, with `problem` saying why the map or the setup is not one. Nothing is kept."""
+
+    run_id: str | None
+    state: Literal["ready", "incomplete", "refused"]
+    problem: str | None = None
+    check: dict[str, Any] | None = None
+    seconds: float
+
+
 class ImportedShapeResponse(Contract):
     """A flat panel read from a STEP file, as the fea package answered it, and what it would change (ADR-0147). `state` is `read` or
     `refused`; a refusal's `problem` says what the file holds, and `check` carries the plate's own check's words when it is the sizes

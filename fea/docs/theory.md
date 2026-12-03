@@ -811,6 +811,80 @@ A linear deflection of half the thickness is a tenth too large on this plate, an
 
 One solver gives the followed answer, and the cases of Section 14.5 are deflections and bent strips: no ply stress of a followed plate has a published value behind it. A plate that is exactly flat under loads in its own plane does not buckle in this solve, there being nothing to start it leaving its plane; a buckling load is not found. The levels are a tenth of the load apart, so a failure load is placed within a tenth and then by a straight line. The share of a pressure on held nodes is taken on the first shape. No mesh study is made of a followed run. On the plate above the largest displacement is 1.855, 1.857 and 1.857 mm on 8, 16 and 32 elements a side. The largest failure index, in the element beside the clamped edge, is 0.126, 0.186 and 0.227, and at the centre 0.107, 0.110 and 0.110: a ply's stress is one value per element, the bending is steepest at the edge itself, and the element's value there climbs as the element shrinks. The further a plate deflects, the narrower the strip beside a clamp where it still bends: under fifty times the pressure the value beside the edge is 1.14, 1.78 and 2.54 on the same meshes. The deflection of a coarse plate can be relied on; the value beside a held edge cannot, and the page says so. Meshes past 10,000 elements times plies are refused. The tension coupon and the other pulled or bent coupons stay linear (Section 14.2).
 
+## 15. A part's surfaces solved in CalculiX (`part_solve.py`)
+
+A part read from a STEP file into a part map (ADR-0167) names its walls and their edges; a setup gives every wall a layup and puts supports on edges and loads on edges and walls. This section solves a part whose walls are drawn as surfaces at their mid-thickness (ADR-0169); a part drawn as solids is refused, solids being solved in a later slice. The setup is first checked against the map by ADR-0168's check (`part_setup.check_part_setup`), and one it does not answer ready is refused with its problems. Lengths at the boundary are millimetres, forces newtons, pressures kilopascals and angles degrees; the model is built in SI and the deck written in millimetres, newtons and megapascals.
+
+### 15.1 The mesh
+
+The file is read again as the map read it, and every wall's face is held to the map's area and every edge's curves to its length, so a map of another file is refused rather than guessed at. The surfaces are cut where they meet (an OpenCASCADE fragment), so a tee, a crossing or two surfaces that only touch edge to edge share their nodes along the seam and no tie is needed. Gmsh meshes quadrilaterals, the first of four ways that gives them well shaped (a minimum scaled Jacobian above 0.1) and about as many as the area holds at the size (between half and twice); they are promoted to eight-node S8R shells with straight edges, CalculiX's only composite shell (ADR-0030). The meshed, oriented model is computed by `build_model`. Without a size in the request the element size is the part's area over 2000 elements, at most a quarter of its narrowest wall, kept to two figures rounded down; it is computed by `default_element_size`.
+
+<!-- code: build_model, default_element_size -->
+
+### 15.2 Plies, side A and the order of the layers
+
+Every element's nodes are ordered so that its normal $`\mathbf{n}`$ points out of its wall's side A, the side the map names. The setup lists a wall's $`N`$ plies from side A to side B. CalculiX stacks a composite shell's layers from the element's $`-\mathbf{n}`$ face to its $`+\mathbf{n}`$ face, and the engine lists plies from its bottom face up with $`z`$ along $`\mathbf{n}`$ (ADR-0004), so both take the setup's list reversed:
+
+```math
+\text{layer } k \text{ of CalculiX} = \text{ply } k \text{ of the engine} = \text{ply } N + 1 - k \text{ of the setup}, \qquad k = 1, \dots, N ,
+```
+
+with the angles unchanged; the engine takes its list from `part_setup.engine_plies`, the function the setup's check uses. The deck, one composite section per group of elements of one orientation with its layers so listed, is computed by `write_deck`.
+
+<!-- code: write_deck -->
+
+### 15.3 The fibre directions
+
+A region states a 0 degree direction $`\mathbf{z}_0`$ in global axes. On an element of normal $`\mathbf{n}`$ it is projected onto the element's plane, and a ply at $`\theta`$ turns from it about $`\mathbf{n}`$:
+
+```math
+\mathbf{e}_0 = \frac{\mathbf{z}_0 - (\mathbf{z}_0 \cdot \mathbf{n})\,\mathbf{n}}{\lVert \mathbf{z}_0 - (\mathbf{z}_0 \cdot \mathbf{n})\,\mathbf{n} \rVert} , \qquad \mathbf{e}_1 = \cos\theta\,\mathbf{e}_0 + \sin\theta\,(\mathbf{n} \times \mathbf{e}_0) , \qquad \mathbf{e}_2 = \mathbf{n} \times \mathbf{e}_1 .
+```
+
+A wall where $`|\mathbf{z}_0 \cdot \mathbf{n}| > \cos 10^\circ`$ at any element is refused by name: there the projection is too short to give a direction. Elements of one region whose normals agree within 1 degree share one orientation, the projection on the first of them, as the wing's curved skins do (Section 10), so a fibre lies within a degree of where the rule puts it. The groups are computed by `orientation_groups`.
+
+<!-- code: orientation_groups -->
+
+### 15.4 Supports and loads
+
+A clamped edge holds its nodes' three translations and three rotations, a pinned edge the three translations. An edge force $`\mathbf{F}`$ is spread evenly over the listed edges' total length $`L`$: an element edge of length $`\ell`$ between its corner nodes $`a`$, $`b`$ and its middle node $`m`$ gets the consistent forces of a uniform line load,
+
+```math
+\mathbf{f}_a = \mathbf{f}_b = \tfrac{1}{6}\,\frac{\ell}{L}\,\mathbf{F} , \qquad \mathbf{f}_m = \tfrac{4}{6}\,\frac{\ell}{L}\,\mathbf{F} .
+```
+
+A pressure $`p`$ on side A pushes toward side B, along $`-\mathbf{n}`$, and one on side B along $`+\mathbf{n}`$. Its nodal forces are the integral of each shape function times the pressure over the element's mid-surface, by three by three Gauss points, $`\mathbf{f}_a = \int N_a\, (\mp p)\, \mathbf{n}\, dA`$. Every load goes to CalculiX as these nodal forces (`*CLOAD`), so the load it solves is the load the answer states and the reactions balance it (Section 15.6). CalculiX's own shell pressure (`*DLOAD` P) did not: on the product's example wing, whose lower skin carries 0.5 kPa, 422.75 N over its mid-surface, it put on 422.40 N, and the supports balanced the stated load only to 1.3e-5 of the forces added up (ADR-0169). The nodal forces of every load, a pressure's among them, are computed by `applied_forces` and `consistent_pressure`.
+
+<!-- code: applied_forces, consistent_pressure -->
+
+### 15.5 The stress on a ply's faces, and its strength ratio
+
+CalculiX prints each layer's stress at two levels, $`\zeta = \mp 1/\sqrt{3}`$ of the layer's half-thickness from its middle, under each of four in-plane points, in global axes (no COORD and no local axes, which stop CalculiX 2.21 on 14 layers or more, ADR-0030 amendment 9). The stress varies linearly through a layer, so the two levels give each face exactly:
+
+```math
+\boldsymbol{\sigma}_\text{bottom, top} = \frac{\boldsymbol{\sigma}_- + \boldsymbol{\sigma}_+}{2} \mp \frac{\sqrt{3}}{2}\,(\boldsymbol{\sigma}_+ - \boldsymbol{\sigma}_-) .
+```
+
+Each face's stress is turned into the ply's axes, $`\sigma_1 = \mathbf{e}_1 \cdot \boldsymbol{\sigma}\,\mathbf{e}_1`$, $`\sigma_2 = \mathbf{e}_2 \cdot \boldsymbol{\sigma}\,\mathbf{e}_2`$, $`\tau_{12} = \mathbf{e}_1 \cdot \boldsymbol{\sigma}\,\mathbf{e}_2`$, and its strength ratio $`R`$ is the engine's (`failure.scaled_strength_ratios`, Section 7): the factor on every load at which the criterion is reached, 1 at first-ply failure. A ply is checked at its faces, where the engine's laminate check reads it; the two levels lie 21 % of a ply's thickness inside them, so in bending a ratio read there, as the wing reads its own (Section 10), would miss part of the outer face's stress. Each wall's governing point is its lowest $`R`$ (`lowest_strength_ratio`), stated with its ply counted from side A, the ply's angle, its place and its mode. The faces and the answer are computed by `ply_faces` and `read_answer`.
+
+<!-- code: ply_faces, read_answer -->
+
+### 15.6 The supports' reactions
+
+CalculiX expands each S8R shell into a twenty-node brick through the laminate's thickness along each node's normal (the mean of the elements' normals at the node; elements whose normals differ by 20 degrees or more get their own, a knot), holds a clamped node's turning through the brick's nodes above and below it, and prints no reaction moment for a composite shell's node. The forces each element puts on the brick nodes at a support are therefore worked out from its printed stresses, by the brick's own reduced integration, two by two points in the plane and two through each layer:
+
+```math
+\mathbf{f}_a = \sum_\text{points} w\,\det\mathbf{J}\;\boldsymbol{\sigma}\,\nabla N_a ,
+```
+
+with $`N_a`$ the brick's shape functions and $`w`$ the point's weight. A held node's reaction is the sum of $`\mathbf{f}_a`$ over its brick nodes less the loads put straight onto it, which never pass through the elements; its share of the support's moment adds $`\sum (\mathbf{X}_a - \mathbf{x}) \times \mathbf{f}_a`$ about the node. Each support states its force and its moment about the length-weighted middle of its edges. On a flat edge, and on a pinned one, these forces agree with CalculiX's printed reactions to a part in a million or better. On a clamped curved edge they do not: CalculiX's printed reactions there miss the loads (a clamped tube 40 mm across, its free end pushed sideways: by 3 %, 1.6 % and 0.9 % of the load on 10, 5 and 2.5 mm elements), while these forces balance them to a part in a hundred million, so these are stated and the difference is reported as a check. The node normals, the brick forces and the reactions with their checks are computed by `node_normals`, `expanded_node_forces` and `support_reactions`.
+
+<!-- code: node_normals, expanded_node_forces, support_reactions -->
+
+### 15.7 What it leaves out
+
+Solid walls, sandwich cores and laminates offset from the drawn surface are refused or not yet offered. The solve is linear and static: no large displacement (Section 14), no buckling, no temperature, no contact. No mesh study is made; the size and where it came from are stated. A ply's strength ratio is read at the in-plane integration points, a little inside an element's edges, so beside a clamped edge it is read about a fifth of an element from the edge.
+
 ## Checks
 
 Each check below is a test in `fea/tests/`, in the file named after it; the tests run on every change to our code, and their output is not printed here.
@@ -834,6 +908,7 @@ Each check below is a test in `fea/tests/`, in the file named after it; the test
 - A repair's plies damaged beside its bond (Section 13). The law alone: it peaks at the strength, the stress integrated over the strain times the band's width is the fracture energy within a thousandth, damage only grows, and a crack pressed shut carries the pressure whole. A bar of one ply with a weak element breaks at that element's strength with 10, 20, 40 and 80 elements along it, for a 0° ply and a 90° ply, which is what the crack band is for. A cross-ply strip's first ply failure is laminate theory's, written out in the check, and the load it carries lies between the whole laminate's at the fibre's onset strain and its 0° plies' alone. A crack whose plane holds the load is not followed; an element too long to soften in is refused in words (`test_ply_damage.py`). On a repair: the element is cut to what a crack can soften in; a repair without the plies' strengths or fracture energies is refused with the list; the plies' forces add up to the load at every station; and on the example of a patch bonded over a hole, where the bond is the only way across, the load at which Section 12's own path method has the bond let go lies between the load this method holds and the load it does not, although the two share nothing past onset (`test_repair_plies.py`).
 - A plate followed as its shape changes (Section 14). The writer adds the step only when asked, prints at the fractions named and changes nothing else of the deck; a step that cannot be followed is refused. The exact answers are checked on their own: the elastica gives the printed tables' tips at $`PL^2/EI`$ = 1, 2, 5 and 10 and the small-deflection beam at a thousandth; the laminate strip's stiffnesses by hand are the engine's; the cases in the repository are what the tool writes and hold the report's table. CalculiX is held to every case of Section 14.5 at every fraction of the load, and under a thousandth of the load to its own linear solve and to our kernel's; the stretched strip's force over the linear one is the rule's factor; a pressure stays square to a strip bent far and a force keeps its direction; a history is read by the fraction of the load and keeps the levels a stopped run reached (`test_large_displacement.py`). The CalculiX runs are skipped where CalculiX is not installed.
 - The repair's slice for Abaqus and Ansys (Section 11.6): the Abaqus file holds the deck's nodes, elements, stiffness terms, supports, temperature and load, and solved by CalculiX, which reads the same keywords, it gives the deck's answer; the Ansys file's engineering constants give back the stiffness terms by an inverse written in the test, and its blocks hold the model's nodes, elements, materials, supports and load; stand-in output in each program's wording and figures is read back as the same answer, and a table with a row missing, of another model, with stresses that are not the stiffness times the strains, or with another width strain is refused (`test_repair_files.py`). Neither program runs in the tests.
+- A part's surfaces solved in CalculiX (Section 15), each against a closed form the engine computes: a [0/90/0/90]s strip clamped at one end and bent by a force at the other deflects as $`F L^3 d_{11} / (3b)`$ within 0.5 % (0.03 % on 5 mm elements), and at mid-span every ply face's strength ratio is the engine's first-ply failure of the moment there to 0.5 % (3e-7), the lowest, at the clamp, just below the free strip's; an unsymmetric, unbalanced [45/0/-30/90] strip pulled has every ply face's stress in its fibre axes within 1 % of laminate theory (0.53 %) away from the clamp and the free edges, and twists at the engine's $`\kappa_{xy}`$ within 1 % (0.05 %), with side A up and turned over; a [0/90] strip pulled bends toward its 0 degree ply's side by the engine's coupling, $`w = -b_{11} N_x L^2 / 2`$, within 1 % (0.004 %), and the other way when side A is turned over in the map; a [0/90/0/90]s plate pinned on its four edges deflects under a pressure on either side as Navier's series within 1 % (0.29 % on 10 mm elements), away from the side pushed; a stiffener's web standing on a skin shares every node of the seam with it and carries a load into the skin's clamp. Every answer balances its supports' forces and moments against its loads' to 1e-6 of the forces and moments added up. A part drawn as solids, a 0 degree direction within 10 degrees of a wall's normal, an edge the map does not have, a map of another file, a part its supports leave free and a criterion the setup cannot feed are refused in plain words (`test_part_solve.py`). The CalculiX runs are skipped where CalculiX is not installed.
 
 ## Not modeled yet
 

@@ -67,6 +67,8 @@ def matches(fact, wall: dict) -> bool:
     """Whether a wall of the map is the wall the fact describes: its body, name, thickness, shape and round holes."""
     if wall["body"] != fact.body or wall["shape"]["is"] != fact.shape or (fact.name is not None and wall["name"] != fact.name):
         return False
+    if fact.role is not None and wall["role"]["is"] != fact.role:
+        return False
     if fact.thickness is None:
         if wall["drawn_as"] != "mid-surface" or wall["thickness_mm"] is not None:
             return False
@@ -89,6 +91,14 @@ def test_every_part_of_the_library_reads_to_the_facts_it_was_drawn_with(drawn, p
     facts = part.facts
     assert mapped["schema"] == SCHEMA and mapped["file_unit"] == "millimetres" and mapped["names_read"] is True
     assert mapped["name"] == facts.name
+    assert mapped["kind"]["is"] == facts.kind, mapped["kind"]
+    assert mapped["kind"]["says"] and mapped["kind"]["why"] and mapped["kind"]["open"]  # what it is, why, and what to ask
+    assert all(wall["role"]["name_agrees"] is not False for wall in mapped["walls"])
+    for wall in mapped["walls"]:  # the way each wall runs lies in it: square to a flat wall's normal
+        assert math.isclose(sum(v * v for v in wall["along"]), 1.0, abs_tol=1e-6)
+        if wall["normal"] is not None:
+            assert abs(sum(a * n for a, n in zip(wall["along"], wall["normal"], strict=True))) < 1e-6
+    assert mapped["axes"][0]["size_mm"] >= mapped["axes"][1]["size_mm"] >= mapped["axes"][2]["size_mm"]
     assert len(mapped["bodies"]) == facts.bodies
     walls = list(mapped["walls"])
     assert len(walls) == len(facts.walls), [(w["id"], thickness_of(w), w["shape"]) for w in walls]
@@ -252,6 +262,40 @@ def test_the_products_own_wing_reads_back_as_its_skins_spars_and_ribs_joined_whe
     assert walls["Upper skin"]["side_a"]["is"] == walls["Lower skin"]["side_a"]["is"] == "outer"
     assert side_a_direction(step, walls["Upper skin"])[2] > 0.9 and side_a_direction(step, walls["Lower skin"])[2] < -0.9
     assert mapped["unit_checked"] is False  # an assembly of parts: placed, not compared corner to corner
+    kind = mapped["kind"]  # read as a wing from its shape, the names agreeing; which end is the root the shape cannot say
+    assert kind["is"] == "wing" and kind["span_mm"] == pytest.approx(WING_SPAN_MM, abs=SIZE_MM) and kind["span_axis"] == [0.0, 1.0, 0.0]
+    assert kind["says"].startswith("a wing 2000 mm long along y: 2 skins meeting at a rounded edge and a sharp edge")
+    assert kind["says"].endswith("2 spars along the span and 5 ribs across it")
+    assert any("root" in line and '"Rib 1"' in line and f'"Rib {len(WING_RIBS)}"' in line for line in kind["open"])
+    assert [walls[name]["role"]["is"] for name in walls] == ["skin", "skin", "spar", "spar", *["rib"] * len(WING_RIBS)]
+    assert all(wall["role"]["name_agrees"] is True for wall in walls.values())
+
+
+@needs_gmsh
+def test_a_name_that_disagrees_with_the_shape_is_kept_and_asked_about_not_obeyed(drawn):
+    """The shape decides what a wall does; a name that says otherwise is flagged and becomes a question, never the answer."""
+    step = drawn.write(stiffened_skin_surfaces)
+    named("Stiffener", "Skin", whole="Panel")(step)  # the names swapped
+    mapped = read_part_map(step)
+    roles = {wall["name"]: wall["role"] for wall in mapped["walls"]}
+    assert roles["Stiffener"]["is"] == "skin" and roles["Stiffener"]["name_agrees"] is False
+    assert roles["Skin"]["is"] == "stiffener" and roles["Skin"]["name_agrees"] is False
+    assert mapped["kind"]["is"] == "stiffened panel"
+    assert sum('is named "' in line for line in mapped["kind"]["open"]) == 2
+
+
+@needs_gmsh
+def test_walls_no_rule_fits_are_described_as_walls_and_the_part_is_asked_about(drawn):
+    """Two surfaces passing through each other, an X: no known kind, so the map counts what it found and asks what the part is."""
+    def crossed(occ):
+        occ.addRectangle(0, 0, 0, 100, 60)
+        occ.rotate([(2, occ.addRectangle(0, 0, 0, 100, 60))], 0, 30, 0, 1, 0, 0, math.pi / 2)  # across the first, through its middle
+
+    mapped = read_part_map(drawn.write(crossed))
+    assert [join["is"] for join in mapped["wall_joins"]] == ["crossing"]
+    assert mapped["kind"]["is"] == "walls" and mapped["kind"]["says"] == "2 walls joined by 1 crossing"
+    assert [wall["role"]["is"] for wall in mapped["walls"]] == ["wall", "wall"]
+    assert mapped["kind"]["open"] == ["what is this part, and what does it carry?"]
 
 
 @needs_gmsh
