@@ -1,0 +1,243 @@
+/**
+ * The part's page (ADR-0172): any part read from a STEP file, drawn with what each wall is, planned from the engineer's sentence and
+ * solved. These are its words and colours, read from what the fea package answered (the map, its drawing, the setup's check, the
+ * part-result); nothing here computes a result (ADR-0001). Pure, so `tests/part-page.test.ts` holds it.
+ */
+import type { CardVerdict } from "./wing";
+import { shown, WING_MATERIALS } from "./wing";
+import { marginRgb } from "./wing-model";
+import { customerText } from "./studio-copy";
+import type { PartCheck, PartLoad, PartMap, PartResult, PartResultWall, PartSetup, PartSolve, PartWall, Plan } from "./studio-api";
+import type { PlanAnswer } from "./plan-kinds";
+
+/** The quiet tones the walls are drawn in by role, in the order the roles first appear in the map: greys with a little colour, so the
+ * part reads as its parts without any one of them standing out. */
+export const ROLE_TONES: readonly (readonly [number, number, number])[] = [
+  [128, 142, 163], [146, 158, 136], [166, 152, 138], [140, 135, 165], [134, 160, 156], [165, 139, 146],
+];
+/** A wall the result does not reach (no ratio): the wing's grey of no result. */
+export const UNSOLVED_RGB: readonly [number, number, number] = [92, 96, 106];
+
+/** Each role's tone, by the order the roles first appear among the walls. */
+export function roleTones(map: PartMap): Map<string, readonly [number, number, number]> {
+  const tones = new Map<string, readonly [number, number, number]>();
+  for (const wall of map.walls) if (!tones.has(wall.role.is)) tones.set(wall.role.is, ROLE_TONES[tones.size % ROLE_TONES.length]);
+  return tones;
+}
+
+/** A wall's colour once solved: its strength used, one over its lowest strength ratio, on the scale the wing's 3D view uses (red past
+ * 100 %, a ply fails); grey where the result has no ratio for it. */
+export function usedRgb(wall: PartResultWall | undefined): readonly [number, number, number] {
+  const r = wall?.lowest_strength_ratio;
+  return r === null || r === undefined || !Number.isFinite(r) || r <= 0 ? UNSOLVED_RGB : marginRgb(r - 1);
+}
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A wall as the page names it: its id, and the file's name for it when the file has one. */
+export function wallName(wall: Pick<PartWall, "id" | "name"> | undefined, id = wall?.id ?? ""): string {
+  return wall?.name ? `${id} (${wall.name})` : id;
+}
+
+/** What a wall picked on the model says: its id, the file's name for it and its role, each as the reader found it. */
+export function wallWords(wall: PartWall): { title: string; lines: string[] } {
+  const lines = [
+    wall.name ? `Named “${wall.name}” in the file` : "No name in the file",
+    `${capital(wall.role.is)}${wall.role.why ? `: ${wall.role.why}` : ""}`,
+    `${capital(wall.shape.is)}, ${wall.size_mm.map((v) => shown(v, 4)).join(" × ")} mm${wall.thickness_mm ? `, ${shown(wall.thickness_mm, 3)} mm thick` : ""}`,
+  ];
+  return { title: wall.id, lines };
+}
+
+/** A list of walls in few words: "W1", "W1 and W2", "W1, W2 and W3", or "W1 to W9" for a run of four or more. */
+export function wallList(ids: readonly string[]): string {
+  if (ids.length === 0) return "–";
+  const numbered = ids.map((id) => /^W(\d+)$/.exec(id)?.[1]).map(Number);
+  const run = ids.length >= 4 && numbered.every((n, i) => Number.isInteger(n) && (i === 0 || n === numbered[i - 1] + 1));
+  if (run) return `${ids[0]} to ${ids[ids.length - 1]}`;
+  return ids.length === 1 ? ids[0] : `${ids.slice(0, -1).join(", ")} and ${ids[ids.length - 1]}`;
+}
+
+const CRITERIA: Record<string, string> = { max_stress: "maximum stress", max_strain: "maximum strain", tsai_hill: "Tsai-Hill", tsai_wu: "Tsai-Wu", hashin: "Hashin" };
+/** A criterion in words. */
+export const criterionWords = (id: string | null | undefined): string => (id ? CRITERIA[id] ?? id.replace(/_/g, " ") : "–");
+const materialName = (id: string): string => WING_MATERIALS.find((m) => m.id === id)?.name ?? id;
+const angle = (a: number): string => `${a < 0 ? "−" : ""}${shown(Math.abs(a), 3)}`;
+
+/** A region's plies as a layup: the angles from side A, written once with "s" when the second half mirrors the first. */
+export function layupWords(plies: readonly { angle_degrees: number }[]): string {
+  const angles = plies.map((p) => p.angle_degrees);
+  const half = angles.length / 2;
+  const mirrored = angles.length >= 2 && angles.length % 2 === 0 && angles.slice(0, half).every((a, i) => a === angles[angles.length - 1 - i]);
+  return mirrored ? `[${angles.slice(0, half).map(angle).join("/")}]s` : `[${angles.map(angle).join("/")}]`;
+}
+
+/** The setup as the model tree lists it, read-only: each region's walls and layup, each support, each load and the criterion. */
+export type SetupRows = { regions: { id: string; walls: string; layup: string; detail: string }[]; supports: { id: string; holds: string; on: string }[];
+  loads: { id: string; is: string; on: string }[]; criterion: string };
+
+const edgeList = (on: readonly (string | { wall: string; edge: string })[]): string => {
+  const edges = on.map((o) => (typeof o === "string" ? o : `${o.wall} ${o.edge}`));
+  return edges.length > 4 ? `${edges.length} edges: ${edges.slice(0, 3).join(", ")}…` : edges.join(", ");
+};
+
+function loadWords(load: PartLoad): string {
+  if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
+    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
+  }
+  if (Array.isArray(load.force_N)) return `${capital(load.is)} (${load.force_N.map((v) => shown(v, 4)).join(", ")}) N`;
+  return capital(load.is);
+}
+
+export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows {
+  return {
+    regions: setup.regions.map((r) => {
+      const materials = [...new Set(r.plies.map((p) => p.material))].map(materialName).join(", ");
+      const checked = (Array.isArray(check?.regions) ? check.regions as { id?: unknown; thickness_mm?: unknown }[] : []).find((c) => c.id === r.id);
+      const thickness = typeof checked?.thickness_mm === "number" ? `, ${shown(checked.thickness_mm, 4)} mm` : ""; // the check's, never added up here
+      return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}` };
+    }),
+    supports: setup.supports.map((s) => ({ id: s.id, holds: capital(s.holds), on: edgeList(s.on) })),
+    loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: edgeList(l.on) })),
+    criterion: setup.criterion ? capital(criterionWords(setup.criterion))
+      : check?.criterion ? `${capital(criterionWords(check.criterion))} (none stated)` : "None stated yet",
+  };
+}
+
+/** The walls and the edges a plan's changes touch, to light them on the model once it is approved: a layup's or a pressure's walls, a
+ * support's or a force's edges ("W1:E4"). */
+export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string> } {
+  const walls = new Set<string>(), edges = new Set<string>();
+  for (const step of plan.steps) {
+    const change = step.change as { regions?: { walls?: unknown }[]; on?: unknown } | null;
+    if (!change) continue;
+    for (const region of Array.isArray(change.regions) ? change.regions : []) {
+      for (const w of Array.isArray(region?.walls) ? region.walls : []) if (typeof w === "string") walls.add(w);
+    }
+    for (const on of Array.isArray(change.on) ? change.on : []) {
+      if (typeof on === "string") walls.add(on);
+      else if (on && typeof on === "object" && typeof (on as { wall?: unknown }).wall === "string" && typeof (on as { edge?: unknown }).edge === "string") {
+        edges.add(`${(on as { wall: string }).wall}:${(on as { edge: string }).edge}`);
+      }
+    }
+  }
+  return { walls, edges };
+}
+
+/** The solve's stages in plain words, as the job names them. */
+const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result" };
+
+/** Why a solve did not end done, fit to show: the solve's own sentence (a part past the elements a solve here takes, a setup that leaves
+ * the part free to move), or, when that names a tool or a path, what to do. */
+export function refusedWords(job: Pick<PartSolve, "state" | "problem" | "message">): string {
+  if (job.state === "failed") return customerText(job.problem) ?? "The solve could not finish this part. Check that the supports hold it, then approve the plan again.";
+  return customerText(job.message) ?? "The solve stopped before it finished. Approve the plan again to start it again.";
+}
+
+/** Where a solve stands, in a few words: waiting, the stage it is at (and how far along), solved, or why it stopped. */
+export function solveWords(job: PartSolve): string {
+  if (job.state === "queued") return "Waiting for a solver";
+  if (job.state === "running") {
+    const stage = job.stage ?? job.stages.find((s) => !job.stages_done.includes(s)) ?? "check";
+    const of = job.stages.length ? ` (${job.stages.indexOf(stage) + 1} of ${job.stages.length})` : "";
+    return `${STAGE_WORDS[stage] ?? capital(stage)}${of}`;
+  }
+  if (job.state === "done") return "Solved";
+  return refusedWords(job);
+}
+
+const at = (point: readonly number[] | null | undefined): string => (point ? `(${point.map((v) => shown(v, 4)).join(", ")}) mm` : "");
+/** A strength ratio as the result gives it, to three figures. */
+export const ratioText = (r: number | null | undefined): string => (r === null || r === undefined ? "–" : shown(r, 3));
+
+/** The walls by their lowest strength ratio, lowest first; a wall with none last. */
+export function wallsByRatio(result: PartResult): PartResultWall[] {
+  const key = (w: PartResultWall) => w.lowest_strength_ratio ?? Number.POSITIVE_INFINITY;
+  return [...result.walls].sort((a, b) => key(a) - key(b));
+}
+
+/** The result in the words of the results panel: the largest displacement and where, each wall's lowest strength ratio with its ply,
+ * angle and mode, each support's force and moment, and the checks that it balances as one plain line. */
+export type ResultWords = {
+  displacement: string;
+  lowest: PartResultWall | null;
+  walls: { id: string; name: string; ratio: string; ply: string; mode: string; lowest: boolean }[];
+  supports: { id: string; holds: string; force: string; moment: string }[];
+  balance: { passed: boolean; line: string };
+  basis: string;
+};
+
+export function resultWords(result: PartResult, map: PartMap): ResultWords {
+  const named = new Map(map.walls.map((w) => [w.id, w]));
+  const d = result.displacement;
+  const sorted = wallsByRatio(result);
+  const lowest = sorted[0]?.lowest_strength_ratio !== null && sorted[0] ? sorted[0] : null;
+  const criterion = result.walls[0]?.criterion ?? null;
+  const balanced = result.checks.filter((c) => c.name === "equilibrium" || c.name === "moment equilibrium");
+  const passed = balanced.length > 0 && balanced.every((c) => c.passed);
+  return {
+    displacement: `${shown(d.largest_mm, 3)} mm, on ${wallName(named.get(d.wall), d.wall)} at ${at(d.at_mm)}`,
+    lowest,
+    walls: sorted.map((w) => ({
+      id: w.id, name: named.get(w.id)?.name ?? "", ratio: ratioText(w.lowest_strength_ratio),
+      ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", lowest: w === lowest,
+    })),
+    supports: result.supports.map((s) => ({
+      id: s.id, holds: capital(s.holds), force: `(${s.force_N.map((v) => shown(v, 4)).join(", ")}) N`,
+      moment: `(${s.moment_N_mm.map((v) => shown(v, 4)).join(", ")}) N·mm`,
+    })),
+    balance: passed ? { passed, line: "The supports' reactions balance the loads, in force and in moment." }
+      : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },
+    basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} shell elements of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
+  };
+}
+
+/** A solve's result in one line, as the plan's solve step says it and reports it. */
+export function solvedLine(result: PartResult): string {
+  const lowest = wallsByRatio(result)[0];
+  const d = result.displacement;
+  const ratio = lowest && lowest.lowest_strength_ratio !== null ? `lowest strength ratio ${ratioText(lowest.lowest_strength_ratio)} on ${lowest.id}, ply ${lowest.ply}; ` : "";
+  return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`;
+}
+
+/** The verdict on the project card: the lowest strength ratio, and whether a ply fails under the loads stated. */
+export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
+  const lowest = wallsByRatio(result)[0];
+  if (!lowest || lowest.lowest_strength_ratio === null) return { lead: "Solved.", text: "No wall has a strength ratio in this result.", value: null, after: "", tone: "none" };
+  const r = lowest.lowest_strength_ratio;
+  const where = wallName(map.walls.find((w) => w.id === lowest.id), lowest.id);
+  return r >= 1
+    ? { lead: "Holds.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: no ply fails under the loads stated.`, tone: "holds" }
+    : { lead: "A ply fails.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: below 1, a ply fails under the loads stated.`, tone: "past" };
+}
+
+/** What a strength ratio is not: said beside every answer that gives one. */
+export const FIRST_PLY = "The strength ratio is the factor on the loads at which the first ply reaches its strength by the criterion: it is not the part's ultimate strength.";
+
+/** An answer step given from the result (ADR-0172), the way a repair's are given from its own: the question read for what it asks of
+ * the result, and the numbers the result holds. A question the result does not answer says so, with what can be asked. */
+export function partPlanAnswer(question: string, result: PartResult, map: PartMap): PlanAnswer {
+  const q = question.toLowerCase();
+  const words = resultWords(result, map);
+  const lowest = words.lowest;
+  const where = lowest ? wallName(map.walls.find((w) => w.id === lowest.id), lowest.id) : "";
+  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterionWords(lowest.criterion)}.` : "";
+  const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
+  if (/\b(holds?|fails?|safe|survives?|breaks?|ok)\b/.test(q) && lowest) {
+    const r = lowest.lowest_strength_ratio ?? 0;
+    return { state: "done", heading: r >= 1 ? `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.` : `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`,
+      more: [ratioLine, ...more], note: FIRST_PLY };
+  }
+  if (/(strength|ratio|weak|critical|lowest|most loaded|reserve|margin)/.test(q) && lowest) {
+    return { state: "done", heading: `${where} has the lowest strength ratio, ${ratioText(lowest.lowest_strength_ratio)}.`, more: [ratioLine, ...more], note: FIRST_PLY };
+  }
+  if (/(displac|deflect|move|tip|bend|sag)/.test(q)) {
+    return { state: "done", heading: `The largest displacement is ${words.displacement}.`, more: [], note: "Static, linear: the displacement scales with the loads." };
+  }
+  if (/(reaction|support|root|clamp|force|moment)/.test(q) && words.supports.length) {
+    return { state: "done", heading: words.supports.map((s) => `${s.id}: ${s.force}`).join("; "),
+      more: words.supports.map((s) => `${s.id} moment: ${s.moment}`).concat(words.balance.line), note: null };
+  }
+  return { state: "failed", heading: "This is not answered from the result yet",
+    more: ["Ask which wall has the lowest strength ratio, whether it holds, the largest displacement, or the supports' reactions."], note: null };
+}

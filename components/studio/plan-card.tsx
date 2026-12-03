@@ -195,8 +195,8 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
   /** the sentence back in the message box */
   onEdit: () => void;
   onPlanAgain: () => void;
-  /** the message read as before; the card is set aside */
-  onUsual: () => void;
+  /** the message read as before; the card is set aside. A page with no other reading (a part's, ADR-0172) gives none */
+  onUsual?: () => void;
 }) {
   if (plan.state === "question") {
     return (
@@ -219,7 +219,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
         <UnreadList lines={unreadLines(plan.unread)} />
         {stage === "edited" ? null : (
           <div className="chat-chips">
-            <button type="button" data-testid="plan-usual" onClick={onUsual}>Read it the usual way</button>
+            {onUsual ? <button type="button" data-testid="plan-usual" onClick={onUsual}>Read it the usual way</button> : null}
             <button type="button" data-testid="plan-edit" onClick={onEdit}>Edit the message</button>
           </div>
         )}
