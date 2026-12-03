@@ -1,7 +1,8 @@
 """A part's solve as a job (ADR-0170): `python -m anisotropy_fea.part_job` run as the API's job runs it, on the strip the solve's own tests
 draw (`test_part_solve.py`). Its part-result is the one `part_solve.solve` answers for the same request; its progress names the stages as
 they end; a refusal is the solve's own sentence; a part larger than a hosted job takes, fewer elements for a thicker laminate, is refused
-before it is meshed, or before CalculiX once its mesh is counted; and a stop names no folder of the machine. The tests that mesh skip when Gmsh is missing and the one that
+before it is meshed, or before CalculiX once its mesh is counted, and a default size past it is made larger to stay within it; and a
+stop names no folder of the machine. The tests that mesh skip when Gmsh is missing and the one that
 solves when CalculiX is.
 """
 
@@ -12,9 +13,9 @@ import subprocess
 import sys
 
 import pytest
-from test_part_solve import CROSS_PLY, clamped, needs_ccx, needs_gmsh, part, parts, pulled, setup  # noqa: F401  parts is the fixture
+from test_part_solve import CROSS_PLY, clamped, clamped_wing, needs_ccx, needs_gmsh, part, parts, pulled, setup  # noqa: F401  parts is the fixture
 
-from anisotropy_fea import part_job
+from anisotropy_fea import part_job, part_solve
 from anisotropy_fea.calculix import CalculixError
 from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
 from anisotropy_fea.part_solve import SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
@@ -135,6 +136,76 @@ def test_a_mesh_that_holds_more_than_the_ceiling_is_refused_before_calculix(part
         solve(path, mapped, bent_strip(), element_size_mm=6.0, most_elements=120, on_stage=stages.append)
     assert str(caught.value) == "At 6 mm the part's surfaces take 136 elements, and a solve here takes at most 120: give a larger element size"
     assert stages == ["check", "mesh"], "CalculiX never started"
+
+
+class Meshed(Exception):
+    """Raised where the solve would put on its loads and start CalculiX, once its mesh has passed the ceiling."""
+
+
+def meshed_models(monkeypatch) -> list:
+    """The models the solve meshes and passes to its loads, which then stop it: a test of the mesh and its ceiling without CalculiX."""
+    models = []
+
+    def stop(model, _stated):
+        models.append(model)
+        raise Meshed
+
+    monkeypatch.setattr(part_solve, "applied_forces", stop)
+    return models
+
+
+@needs_gmsh
+def test_the_wings_default_size_is_made_larger_to_stay_within_the_jobs_ceiling_and_says_so(tmp_path, monkeypatch):
+    """The product's wing at its rule's size, 7.4 mm (4 across its narrowest wall), would take about 35,347 elements, past the job's
+    30,000. With no size asked for, the size is made larger, to 8.5 mm, a tenth under the ceiling by its area; its mesh holds 28,464
+    and passes the ceiling, and the sentence says so. Asked for 7.4 mm, the solve refuses it as before. The solve is stopped where
+    CalculiX would start: a mesh of 28,464 takes minutes to solve, and the strip's test below solves a grown size."""
+    step = tmp_path / "wing.step"
+    mapped, stated = clamped_wing(step)
+    models, stages = meshed_models(monkeypatch), []
+    with pytest.raises(Meshed):
+        solve(step, mapped, stated, most_elements=MOST_ELEMENTS, on_stage=stages.append)
+    (model,) = models
+    assert stages == ["check", "mesh"] and model.element_size_mm == 8.5 and model.mesh.elements.shape[0] == 28_464 <= MOST_ELEMENTS
+    assert model.size_rule == (
+        "the part's 1.93556e+06 mm2 over about 2000 elements, and at least 4 across its narrowest wall (29.7068 mm), to two figures, gave "
+        "7.4 mm and about 35,347 elements; the size was made larger to stay within the 30,000 elements a solve here takes, to 8.5 mm, so "
+        "the narrowest wall is 3.5 elements across")
+    with pytest.raises(PartSolveRefused) as caught:
+        solve(step, mapped, stated, element_size_mm=7.4, most_elements=MOST_ELEMENTS)
+    assert str(caught.value) == ("At 7.4 mm the part's surfaces would take about 35,347 elements, and a solve here takes at most 30,000: "
+                                 "give a larger element size")
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_default_size_made_larger_for_the_ceiling_is_solved_and_its_result_says_why(parts, tmp_path):  # noqa: F811  the fixture
+    """The strip's rule gives 1.4 mm, about 2,041 elements. Under a ceiling of 1,000 and with no size asked for, the job makes it 2.1 mm
+    and solves it, and the part-result says where its size came from."""
+    file, _, _ = request(tmp_path, parts, bent_strip())
+    assert main([*arguments(tmp_path, file), "--most", "1000"]) == 0
+    mesh = read(tmp_path / "model" / REPORT)["mesh"]
+    assert mesh["element_size_mm"] == 2.1 and mesh["elements"] <= 1000
+    assert mesh["element_size_from"] == (
+        "the part's 4000 mm2 over about 2000 elements, and at least 4 across its narrowest wall (20 mm), to two figures, gave 1.4 mm and "
+        "about 2,041 elements; the size was made larger to stay within the 1,000 elements a solve here takes, to 2.1 mm, so the narrowest "
+        "wall is 9.5 elements across")
+
+
+@needs_gmsh
+def test_without_a_ceiling_or_within_it_the_default_size_is_the_rules(parts, monkeypatch):  # noqa: F811  the fixture, by name
+    """The studio tool's solve, run locally, has no ceiling: the strip keeps its rule's 1.4 mm and its sentence, as it does under a
+    ceiling its count is within. A size grown for a thicker laminate's lower ceiling names its plies."""
+    path, mapped = part(parts, "strip")
+    rule = "the part's 4000 mm2 over about 2000 elements, and at least 4 across its narrowest wall (20 mm), to two figures"
+    models = meshed_models(monkeypatch)
+    for most in (None, MOST_ELEMENTS):
+        with pytest.raises(Meshed):
+            solve(path, mapped, bent_strip(), most_elements=most)
+    assert [(model.element_size_mm, model.size_rule) for model in models] == [(1.4, rule), (1.4, rule)]
+    assert part_solve.size_within_ceiling(mapped, 1_500, [32]) == (1.8, (
+        f"{rule}, gave 1.4 mm and about 2,041 elements; the size was made larger to stay within the 1,500 elements of 32 plies a solve here "
+        "takes, to 1.8 mm, so the narrowest wall is 11 elements across"))
 
 
 def test_the_request_names_its_step_file_by_its_name_alone_in_its_own_folder(tmp_path):

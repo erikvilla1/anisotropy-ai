@@ -306,13 +306,9 @@ def test_a_stiffeners_web_drawn_standing_on_a_skin_is_joined_to_it_along_the_sea
     assert all(wall["lowest_strength_ratio"] > 0 and wall["region"] == "R1" for wall in answer["walls"])
 
 
-@needs_gmsh
-@needs_ccx
-def test_a_pressure_on_a_curved_skin_is_the_load_solved_so_the_supports_balance_it(tmp_path):
-    """The product's example wing clamped at its root with 0.5 kPa of lift on its lower skin: 422.75 N over the skin's mid-surface.
-    CalculiX's own shell pressure (*DLOAD) put 422.40 N on it, and the answer balanced the stated load only to 1.3e-5 (2026-12-03);
-    every load now goes to CalculiX as the nodal forces the answer states."""
-    step = tmp_path / "wing.step"
+def clamped_wing(step: Path) -> tuple[dict, dict]:
+    """The product's example wing drawn to `step`, its map, and a setup: skins and spars [0/90/0/90]s along the span, ribs the same
+    along the chord, clamped at its root, 0.5 kPa of lift on its lower skin."""
     product_wing(step)
     mapped = read_part_map(step)
     walls = {wall["id"]: wall for wall in mapped["walls"]}
@@ -325,6 +321,17 @@ def test_a_pressure_on_a_curved_skin_is_the_load_solved_so_the_supports_balance_
                                                                   "pushes_on": "side_a"}], zero=(0, 1, 0))
     stated["regions"].append({"id": "R2", "name": "Ribs", "walls": ribs, "zero_degrees": [1, 0, 0],
                               "plies": [{"material": MATERIAL, "angle_degrees": a, "thickness_mm": PLY_MM} for a in CROSS_PLY]})
+    return mapped, stated
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_pressure_on_a_curved_skin_is_the_load_solved_so_the_supports_balance_it(tmp_path):
+    """The product's example wing clamped at its root with 0.5 kPa of lift on its lower skin: 422.75 N over the skin's mid-surface.
+    CalculiX's own shell pressure (*DLOAD) put 422.40 N on it, and the answer balanced the stated load only to 1.3e-5 (2026-12-03);
+    every load now goes to CalculiX as the nodal forces the answer states."""
+    step = tmp_path / "wing.step"
+    mapped, stated = clamped_wing(step)
     answer = solve(step, mapped, stated, element_size_mm=30.0).answer
     balanced(answer)
     lift = answer["loads"][0]["force_N"]

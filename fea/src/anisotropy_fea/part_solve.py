@@ -118,6 +118,8 @@ MPA = 1e6
 KPA = 1e3
 TARGET_ELEMENTS = 2000  # the default element size covers the part's area with about this many elements: seconds in CalculiX
 ACROSS_NARROWEST = 4  # and puts at least this many elements across its narrowest wall
+GROWN_SPARE = 1.1  # a default size made larger for a solve's ceiling aims a tenth under it: a mesh holds a few percent more elements
+# than its area over the size squared (the product's wing 3.1 % more at 7.4 mm, 3.7 % at 8.2 mm, 6.2 % at 8.5 mm; ADR-0169 amendment 1)
 ZERO_LEANS_DEGREES = 10.0  # a 0 degree direction this close to a wall's normal gives it no fibre direction (the contract's rule)
 AREA_SHARE = 1e-6  # a wall's face is the map's when their areas agree to this share, or to `MAP_ROUNDING` (the map keeps a nanometre)
 MAP_ROUNDING = 1e-5
@@ -253,7 +255,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result. With `most_elements`, a part
     whose surfaces take more elements than that at the element size is refused, a ceiling stated for `CEILING_PLIES` plies and lowered
     for more (`most_elements_for`): before it is meshed, by its area at that size (`expected_elements`) and each wall's plies over its
-    area, and once meshed, by its mesh, which `_generate` lets hold up to twice that, and each element's plies. `on_stage`
+    area, and once meshed, by its mesh, which `_generate` lets hold up to twice that, and each element's plies. A size the request does
+    not give is the rule's, made larger when its count would pass the ceiling (`size_within_ceiling`, ADR-0169 amendment 1). `on_stage`
     is told each stage as it begins: `check` (the map and the setup), `mesh`, `solve` (CalculiX) and `read` (the answer from what
     CalculiX printed)."""
     stage = on_stage or (lambda _: None)
@@ -264,16 +267,20 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     if element_size_mm is not None and (isinstance(element_size_mm, bool) or not isinstance(element_size_mm, (int, float))
                                         or not math.isfinite(element_size_mm) or element_size_mm <= 0):
         raise PartSolveRefused("The element size must be a positive number of millimetres")
+    size_rule = None
     if most_elements is not None:
-        size = element_size_mm if element_size_mm is not None else default_element_size(part_map)[0]
         plies_of = {wall: len(region.plies) for region in stated.regions for wall in region.walls}
         plies = [plies_of[wall["id"]] for wall in part_map["walls"]]
-        expected, most = expected_elements(part_map, size), most_elements_for(most_elements, plies, [float(wall["area_mm2"]) for wall in part_map["walls"]])
+        most = most_elements_for(most_elements, plies, [float(wall["area_mm2"]) for wall in part_map["walls"]])
+        lowered = plies if most < most_elements else None
+        if element_size_mm is None:  # the rule's size, made larger when the ceiling would refuse it (ADR-0169 amendment 1)
+            element_size_mm, size_rule = size_within_ceiling(part_map, most, lowered)
+        expected = expected_elements(part_map, element_size_mm)
         if expected > most:
-            raise too_many_elements(expected, most, size, about=True, plies=plies if most < most_elements else None)
+            raise too_many_elements(expected, most, element_size_mm, about=True, plies=lowered)
     began = time.perf_counter()
     stage("mesh")
-    model = build_model(Path(step_path), part_map, stated, element_size_mm)
+    model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule)
     if most_elements is not None:
         count, plies = int(model.mesh.elements.shape[0]), np.array([len(region.plies) for region in stated.regions])[model.region_of]
         most = most_elements_for(most_elements, plies)
@@ -319,15 +326,38 @@ def most_elements_for(most: int, plies, weights=None) -> int:
     return most if weight <= allowed else math.floor(most * (allowed / weight) ** (1 / (1 + d)))
 
 
+def _of_plies(plies) -> str:
+    """The plies (each wall's or element's) that lowered the most elements a solve takes, as the words after its number."""
+    if plies is None:
+        return ""
+    low, high = int(np.min(plies)), int(np.max(plies))
+    return f" elements of {high} plies" if low == high else f" elements of layups of {low} to {high} plies"
+
+
 def too_many_elements(elements: int, most: int, element_size_mm: float, about: bool = False, plies=None) -> PartSolveRefused:
     """The refusal of a part whose mesh is larger than a solve here takes, in the solve's own words for a model too large; `plies`
     (each wall's or element's), given when its laminates lowered the most it takes, are said with it."""
-    of = ""
-    if plies is not None:
-        low, high = int(np.min(plies)), int(np.max(plies))
-        of = f" elements of {high} plies" if low == high else f" elements of layups of {low} to {high} plies"
     return PartSolveRefused(f"At {element_size_mm:g} mm the part's surfaces {'would take about' if about else 'take'} {elements:,} elements, "
-                            f"and a solve here takes at most {most:,}{of}: give a larger element size")
+                            f"and a solve here takes at most {most:,}{_of_plies(plies)}: give a larger element size")
+
+
+def size_within_ceiling(part_map: dict, most: int, plies=None) -> tuple[float, str]:
+    """The element size, mm, and where it came from, when the request gives none and a ceiling holds the solve to `most` elements
+    (ADR-0169 amendment 1): the rule's (`default_element_size`) when its count at that size is within the ceiling; otherwise the
+    smallest size of two figures whose count is `GROWN_SPARE` under it, said with the elements it then puts across the narrowest wall.
+    `plies` are the walls' plies when they lowered `most`, said with it."""
+    size, rule = default_element_size(part_map)
+    expected = expected_elements(part_map, size)
+    if expected <= most:
+        return size, rule
+    area = sum(float(wall["area_mm2"]) for wall in part_map["walls"])
+    narrowest = min(float(wall["size_mm"][1]) for wall in part_map["walls"])
+    wanted = math.sqrt(area * GROWN_SPARE / most)
+    exponent = math.floor(math.log10(wanted)) - 1
+    grown = max(float(f"{math.ceil(round(wanted / 10**exponent, 9))}e{exponent}"), size)  # two figures, rounded up
+    return grown, (f"{rule}, gave {size:g} mm and about {expected:,} elements; the size was made larger to stay within the {most:,}"
+                   f"{_of_plies(plies) or ' elements'} a solve here takes, to {grown:g} mm, so the narrowest wall is "
+                   f"{narrowest / grown:.2g} elements across")
 
 
 def solver_refusal(exc: CalculixError) -> Exception:
@@ -563,8 +593,9 @@ def default_element_size(part_map: dict) -> tuple[float, str]:
                   f"wall ({narrowest:.6g} mm), to two figures")
 
 
-def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None) -> PartModel:
-    """Read the file again, check it against the map, cut the surfaces where they meet, mesh them and orient every element."""
+def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None, size_rule: str | None = None) -> PartModel:
+    """Read the file again, check it against the map, cut the surfaces where they meet, mesh them and orient every element. Without a
+    size, the rule's (`default_element_size`); `size_rule` says where a size given here came from, None for the request."""
     data = step_path.read_bytes()
     if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(HEADER):
         raise PartSolveRefused("This is not a STEP file: a STEP file begins with ISO-10303-21;")
@@ -577,7 +608,6 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
         raise PartSolveRefused(str(exc)) from None
     if step_path.suffix.lower() not in (".step", ".stp"):
         raise PartSolveRefused("A STEP file's name ends in .step or .stp")
-    size_rule = None
     if element_size_mm is None:
         element_size_mm, size_rule = default_element_size(part_map)
 
