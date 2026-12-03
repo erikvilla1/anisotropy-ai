@@ -1,0 +1,310 @@
+{
+ "schema": "anisotropy.part-map.v1",
+ "name": null,
+ "bodies": [
+  {
+   "id": "B1",
+   "name": null,
+   "volume_mm3": 96000.0,
+   "centre_mm": [
+    100.0,
+    50.0,
+    5.666667
+   ],
+   "box_mm": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     200.0,
+     100.0,
+     44.0
+    ]
+   ],
+   "walls": [
+    "W1",
+    "W2"
+   ],
+   "faces": 10,
+   "faces_not_read": [],
+   "is": "walls"
+  }
+ ],
+ "walls": [
+  {
+   "id": "W1",
+   "body": "B1",
+   "name": null,
+   "drawn_as": "solid",
+   "thickness_mm": 4.0,
+   "thickness_range_mm": [
+    4.0,
+    4.0
+   ],
+   "constant_thickness": true,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 19800.0,
+   "size_mm": [
+    200.0,
+    100.0
+   ],
+   "along": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "centre_mm": [
+    100.0,
+    50.0,
+    2.0
+   ],
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "side_a": {
+    "faces": [
+     3,
+     7
+    ],
+    "is": "upward"
+   },
+   "side_b": {
+    "faces": [
+     5
+    ]
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "face": 1,
+     "length_mm": 100.0,
+     "centre_mm": [
+      0.0,
+      50.0,
+      2.0
+     ],
+     "facing": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "id": "E2",
+     "face": 2,
+     "length_mm": 196.0,
+     "centre_mm": [
+      100.0,
+      0.0,
+      5.666667
+     ],
+     "facing": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    {
+     "id": "E3",
+     "face": 4,
+     "length_mm": 196.0,
+     "centre_mm": [
+      100.0,
+      100.0,
+      5.666667
+     ],
+     "facing": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "id": "E4",
+     "face": 6,
+     "length_mm": 100.0,
+     "centre_mm": [
+      200.0,
+      50.0,
+      2.0
+     ],
+     "facing": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W2"
+   ],
+   "role": {
+    "is": "skin",
+    "why": "1 stiffener standing on it",
+    "name_agrees": null
+   }
+  },
+  {
+   "id": "W2",
+   "body": "B1",
+   "name": null,
+   "drawn_as": "solid",
+   "thickness_mm": 4.0,
+   "thickness_range_mm": [
+    4.0,
+    4.0
+   ],
+   "constant_thickness": true,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 4000.0,
+   "size_mm": [
+    100.0,
+    40.0
+   ],
+   "along": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "centre_mm": [
+    100.0,
+    50.0,
+    24.0
+   ],
+   "normal": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "side_a": {
+    "faces": [
+     9
+    ],
+    "is": "upward"
+   },
+   "side_b": {
+    "faces": [
+     8
+    ]
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "face": 2,
+     "length_mm": 40.0,
+     "centre_mm": [
+      100.0,
+      0.0,
+      5.666667
+     ],
+     "facing": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    {
+     "id": "E2",
+     "face": 4,
+     "length_mm": 40.0,
+     "centre_mm": [
+      100.0,
+      100.0,
+      5.666667
+     ],
+     "facing": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "id": "E3",
+     "face": 10,
+     "length_mm": 100.0,
+     "centre_mm": [
+      100.0,
+      50.0,
+      44.0
+     ],
+     "facing": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W1"
+   ],
+   "role": {
+    "is": "stiffener",
+    "why": "standing on the skin with its other edge free",
+    "name_agrees": null
+   }
+  }
+ ],
+ "wall_joins": [
+  {
+   "wall": "W1",
+   "with": "W2",
+   "angle_degrees": 90.0,
+   "is": "corner"
+  }
+ ],
+ "body_joins": [],
+ "limits": {
+  "slender": 5.0,
+  "taper_degrees": 10.0,
+  "smooth_degrees": 1.0
+ },
+ "axes": [
+  {
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "size_mm": 200.0
+  },
+  {
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "size_mm": 100.0
+  },
+  {
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "size_mm": 44.0
+  }
+ ],
+ "kind": {
+  "is": "stiffened panel",
+  "says": "a stiffened panel: a skin with 1 stiffener along y",
+  "why": [
+   "W2 standing on W1"
+  ],
+  "open": [
+   "the material and layup (a STEP file carries none)"
+  ]
+ },
+ "file_unit": "millimetres",
+ "unit_checked": true,
+ "names_read": true
+}

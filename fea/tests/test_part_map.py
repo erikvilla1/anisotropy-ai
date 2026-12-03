@@ -527,3 +527,41 @@ def test_the_library_holds_parts_of_every_kind_the_map_names():
     assert any(part.facts.blocks for part in LIBRARY) and any(part.facts.body_joins for part in LIBRARY)
     assert any(isinstance(wall.thickness, tuple) for part in LIBRARY for wall in part.facts.walls)
     assert math.isclose(SLENDER, 5.0)
+
+
+AGENT_FIXTURES = Path(__file__).parents[2] / "tests" / "fixtures" / "part-agent"
+AGENT_PARTS = ("product-wing", "plate-two-holes", "t-joint", "skin-panel-surface", "stiffened-skin-surfaces")
+AGENT_MM = 1e-5  # how far a number of a committed map may lie from today's read: the map writes six decimals
+
+
+def differences(today, kept, where: str = "map") -> list[str]:
+    """Where a map read today differs from a kept one: a key, a length or a text that is not the same, or a number further than
+    `AGENT_MM` (a part in a million of it for a large one)."""
+    if isinstance(today, dict) and isinstance(kept, dict):
+        if set(today) != set(kept):
+            return [f"{where}: keys {sorted(set(today) ^ set(kept))}"]
+        return [found for key in today for found in differences(today[key], kept[key], f"{where}.{key}")]
+    if isinstance(today, list) and isinstance(kept, list):
+        if len(today) != len(kept):
+            return [f"{where}: {len(today)} items, kept {len(kept)}"]
+        return [found for n, (a, b) in enumerate(zip(today, kept, strict=True)) for found in differences(a, b, f"{where}[{n}]")]
+    numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (today, kept))
+    if numbers and math.isclose(today, kept, rel_tol=1e-6, abs_tol=AGENT_MM):
+        return []
+    return [] if today == kept else [f"{where}: {today!r}, kept {kept!r}"]
+
+
+@needs_gmsh
+@pytest.mark.parametrize("name", AGENT_PARTS)
+def test_the_part_agents_maps_are_what_the_reader_writes_today(drawn, name):
+    """tests/fixtures/part-agent/<name>.json is a part map the part agent's planner is tested with (api/tests/test_part_planner.py,
+    ADR-0171): each is the map of a part of this library as the reader writes it today, the product's own wing among them. Rewrite
+    them with  ANISOTROPY_WRITE_FIXTURES=1 uv run pytest tests/test_part_map.py -k part_agents  after a change to what the reader
+    writes, and run the planner's tests again."""
+    part = next(part for part in LIBRARY if part.name == name)
+    today = read_part_map(written(drawn, part))
+    path = AGENT_FIXTURES / f"{name}.json"
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        AGENT_FIXTURES.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(today, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    assert differences(today, json.loads(path.read_text(encoding="utf-8"))) == []
