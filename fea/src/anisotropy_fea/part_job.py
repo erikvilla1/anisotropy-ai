@@ -33,8 +33,8 @@ REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job. A solver container has 8 GiB (standard-3, wrangler.jsonc) and runs one job,
 # which the queue stops after 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS). Measured on a 200 mm square plate, pinned, under a
-# pressure (ADR-0170): 10,000 elements of 32 plies took 79 s and 3.8 GiB at the peak, 20,000 of 16 plies 107 s and 4.5 GiB, 40,000 of
-# 8 plies 180 s and 7.3 GiB. The memory runs out before the time: CalculiX's grows faster than its elements, and the answer's with the
+# pressure (ADR-0170): 10,000 elements of 32 plies took 79 s and 3.7 GiB at the peak, 20,000 of 16 plies 107 s and 4.4 GiB, 40,000 of
+# 8 plies 180 s and 7.1 GiB. The memory runs out before the time: CalculiX's grows faster than its elements, and the answer's with the
 # elements times the plies, since every ply's stresses are read. A first choice, to be revised from the hosted jobs' peak memory.
 MOST_ELEMENTS = 10_000
 
