@@ -1883,9 +1883,10 @@ class PartApproveOutput(Contract):
 
 class PartStepReport(StepReport):
     """A step of a part's plan reported as the page carries it (ADR-0171): the solve, with the part-solve job the page started for it
-    (`POST /v1/part-solves`) and how it ended, and the answers. Only the solve names a job."""
+    (`POST /v1/part-solves`) and how it ended, and the answers. Only the solve names a job, by its id: a UUID as JSON writes one, a
+    string (`strict=False` for this field alone, as the route's body is read as Python, where a strict UUID is no string)."""
 
-    job: uuid.UUID | None = None
+    job: Annotated[uuid.UUID, Field(strict=False)] | None = None
 
 
 class CouponValuesOutput(Contract):

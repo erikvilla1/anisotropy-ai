@@ -318,7 +318,7 @@ def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
     for body in part_map.get("bodies") or []:
         if isinstance(body, dict) and _text(body.get("name")):
             own = [w for w in body.get("walls") or [] if w in walls]
-            if own:
+            if own and (body["name"], own) not in names:  # a surface model's body is often its one wall, named the same
                 names.append((body["name"], own))
     return Offer(part_map=part_map, setup=setup, nameless_map=nameless(part_map), walls=walls, groups=groups, canonical=canonical,
                  directions=_directions(axes, walls, kind.get("is") == "wing", span), materials=ply_materials(), kind=kind, axes=axes,
@@ -413,7 +413,8 @@ def _directions(axes: list[dict[str, Any]], walls: dict[str, Wall], wing: bool, 
     for n, axis in enumerate(axes):
         aligned = _axis_of(axis["direction"])
         role = roles[n] if n < len(roles) else None
-        size = f", {_mm(axis['size_mm'])} mm" if axis["size_mm"] is not None else ""
+        shown_mm = _mm(axis["size_mm"]) if axis["size_mm"] is not None else "0"
+        size = f", {shown_mm} mm" if shown_mm != "0" else ""  # a surface's thickness is its layup's: no size of 0
         where = aligned[1] if aligned else _direction_words(axis["direction"])
         out[f"axis-{n + 1}"] = {"words": f"along the part's {ordinals[n]} axis, {role}{size} ({where})", "short": f"along {role} ({where})",
                                 "vector": list(_unit(axis["direction"]))}
@@ -591,7 +592,8 @@ def _part_words(sentence: str, offer: Offer) -> dict[str, Any]:
     if says and any(re.search(rf"(?<![a-z0-9]){re.escape(_plain(name))}(?![a-z0-9])", _plain(says)) for name, _ in offer.names):
         says = None  # the shape's own words, unless a name found its way into them
     part: dict[str, Any] = {"is": offer.kind.get("is"), "says": says,
-                            "axes": [{"id": f"axis-{n + 1}", "direction": [round(v, 3) for v in axis["direction"]], "size_mm": axis["size_mm"]}
+                            "axes": [{"id": f"axis-{n + 1}", "direction": [round(v, 3) for v in axis["direction"]],
+                                      "size_mm": None if axis["size_mm"] is None else round(axis["size_mm"], 1)}
                                      for n, axis in enumerate(offer.axes)]}
     root = root_of(sentence, offer)
     if offer.root_open and offer.span is not None:
@@ -932,7 +934,8 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer) -> Type
     force[k] = float(newtons) * (1 if direction[0] == "+" else -1)
     effective = ("+" if force[k] > 0 else "-") + direction[1]
     out.change = {"action": "force", "on": _pairs(edges), "force_N": force}
-    out.line = f"A force of {words} along {effective} on {where}, spread evenly along them"
+    spread = "along it" if len(edges) == 1 else "along them"
+    out.line = f"A force of {words} along {effective} on {where}, spread evenly {spread}"
     return out
 
 
@@ -1161,6 +1164,7 @@ def _owners(planned: list[tuple], effects: list[dict[str, list[str]]]) -> dict[s
 def not_ready_question(check: dict[str, Any]) -> str:
     """The question asked back for a solve the setup is not ready for, in the check's own words: its first problems and how many more."""
     problems = [str(p.get("says", "")).rstrip(".") for p in check.get("problems") or [] if isinstance(p, dict)]
+    problems = [p[0].lower() + p[1:] if p[:1].isupper() and p[1:2].islower() else p for p in problems]  # "The setup …", not "W1 …"
     listed = "; ".join(problems[:NOT_READY_LISTED])
     more = len(problems) - NOT_READY_LISTED
     if more > 0:

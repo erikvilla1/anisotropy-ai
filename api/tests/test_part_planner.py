@@ -1,0 +1,575 @@
+"""The part agent's planner (ADR-0171, `part_planner.py`) and its services (`part_services.py`), without the routes: the edge groups the
+server makes from a part map, what the model is shown (never a name the sentence does not write, R-11), the services and the server's
+words for one not available yet, every reason a plan is refused, the change made on a copy of the setup, the layup's reader, the units'
+tables and the root asked back. The setup's own check runs here as the routes run it (`part_check.py`), on the maps of public parts
+(`tests/fixtures/part-agent/`): the product's example wing, a plate, a solid tee, a surface panel and a surface stiffened skin. No
+model is called: each plan is what a model might answer, written here."""
+
+from __future__ import annotations
+
+import copy
+import json
+from decimal import Decimal
+
+import pytest
+
+from anisotropy_api import part_planner as pp
+from anisotropy_api import part_services
+from anisotropy_api.planner import MAX_STEPS
+
+from part_check import checker, empty, part_map
+
+WING_ASK = ("Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer "
+            "side and run the static check")
+WING_NAMES = ("Example straight wing", "Upper skin", "Lower skin", "Front spar", "Rear spar", "Rib 1", "Rib 2", "Rib 3", "Rib 4", "Rib 5")
+PANEL_ASK = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve"
+
+
+def offer(name: str, setup: dict | None = None) -> pp.Offer:
+    return pp.read_offer(part_map(name), empty() if setup is None else setup)
+
+
+def step(tool: str, quote: str, **given) -> dict:
+    """A step as the schema has the model write it: every argument, null where the tool takes none."""
+    return {"tool": tool, "args": {name: given.get(name) for name in pp.ARGS}, "quote": quote}
+
+
+def plan(*steps, service: str | None = "static_check", question: str | None = None, unread=()) -> dict:
+    return {"service": service, "steps": list(steps), "question": question, "unread": list(unread)}
+
+
+WING_PLAN = plan(step("layup", "Put IM7/8552 [45/-45/0/90]s on every wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"),
+                 step("hold", "clamp the root at y = 0", edges=["end-y-low"], holds="clamped"),
+                 step("pressure", "put 0.5 kPa on the lower skin pushing on its outer side", walls=["W2"], value="0.5", unit="kPa",
+                      side="side_a"),
+                 step("solve", "run the static check"))
+PANEL_PLAN = plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+                  step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                  step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                  step("solve", "solve"))
+
+
+def checked(raw: dict, sentence: str, name: str = "skin-panel-surface", setup: dict | None = None):
+    return pp.check_part_plan(raw, sentence, offer(name, setup), checker)
+
+
+def with_args(raw: dict, n: int, **changed) -> dict:
+    """The plan with step n's arguments changed (n from 1)."""
+    copied = copy.deepcopy(raw)
+    copied["steps"][n - 1]["args"].update(changed)
+    return copied
+
+
+# ----------------------------------------------------------------------------------------------------------- the edge groups
+
+def groups_of(name: str, sentence: str = "clamp it") -> dict[str, dict]:
+    return {group["id"]: group for group in pp.part_view(sentence, offer(name))["edge_groups"]}
+
+
+def test_the_wings_edge_groups_are_its_ends_and_two_walls_edges_along_one_seam_are_one_edge():
+    groups = groups_of("product-wing")
+    assert list(groups) == ["end-x-low", "end-x-high", "end-y-low", "end-y-high"], "every edge meets another wall: no free edge"
+    assert groups["end-y-low"] == {"id": "end-y-low", "is": "the end at y = 0 mm, an end of the span", "walls": ["W1", "W2", "W3", "W4", "W5"],
+                                   "edges": 4, "length_mm": 935.5, "lying_in_it": ["W5"]}
+    assert groups["end-y-high"]["is"] == "the end at y = 2000 mm, an end of the span" and groups["end-y-high"]["lying_in_it"] == ["W9"]
+    assert groups["end-x-low"] == {"id": "end-x-low", "is": "the end at x = 3.7 mm", "walls": ["W1", "W2"], "edges": 1, "length_mm": 2000.0}, \
+        "the nose is the two skins' one seam"
+    wing = offer("product-wing")
+    assert [edge.key for edge in wing.groups["end-y-low"].edges] == [("W1", "E4"), ("W2", "E4"), ("W3", "E4"), ("W4", "E4"), ("W5", "E1"),
+                                                                     ("W5", "E2")]
+    assert wing.canonical[("W5", "E1")] == ("W1", "E4") and wing.canonical[("W5", "E2")] == ("W2", "E4"), "the root rib's edges are the skins'"
+
+
+def test_a_plates_edge_groups_are_its_four_ends_and_its_free_edges():
+    groups = groups_of("plate-two-holes")
+    assert [(g["id"], g["is"], g["edges"], g["length_mm"]) for g in groups.values()] == [
+        ("end-x-low", "the end at x = 0 mm", 1, 80.0), ("end-x-high", "the end at x = 200 mm", 1, 80.0),
+        ("end-y-low", "the end at y = 0 mm", 1, 200.0), ("end-y-high", "the end at y = 80 mm", 1, 200.0),
+        ("free-W1", "every edge of W1, none meeting another wall", 4, 560.0)]
+    assert "end-z-low" not in groups, "a plate 3 mm thick has no ends across its thickness: its edges' middles lie at mid-thickness"
+
+
+def test_a_tees_stiffener_top_is_an_end_and_a_solids_two_walls_keep_their_own_edges():
+    groups = groups_of("t-joint")
+    assert list(groups) == ["end-x-low", "end-x-high", "end-y-low", "end-y-high", "end-z-high", "free-W1", "free-W2"]
+    assert (groups["end-z-high"]["is"], groups["end-z-high"]["walls"], groups["end-z-high"]["edges"]) == ("the end at z = 44 mm", ["W2"], 1)
+    assert (groups["end-y-low"]["walls"], groups["end-y-low"]["edges"]) == (["W1", "W2"], 2), "a solid's walls each have their part of a face"
+    tee = offer("t-joint")
+    assert all(tee.canonical[key] == key for key in tee.canonical)
+
+
+def test_a_surface_stiffeners_edge_on_the_skin_is_not_free_and_the_skins_plane_is_an_end_it_lies_in():
+    groups = groups_of("stiffened-skin-surfaces")
+    assert groups["free-W2"] == {"id": "free-W2", "is": "the free edges of W2, meeting no other wall", "walls": ["W2"], "edges": 3, "length_mm": 260.0}
+    assert groups["end-z-low"]["lying_in_it"] == ["W1"] and groups["end-z-high"]["walls"] == ["W2"]
+
+
+# ----------------------------------------------------------------------------------------------------------- what the model sees
+
+def test_the_model_never_sees_a_name_the_sentence_does_not_write():
+    wing = offer("product-wing")
+    sentence = "clamp the end at y = 0 and put 2 kPa on W2"
+    blob = json.dumps(pp.part_view(sentence, wing)).lower()
+    assert not [name for name in WING_NAMES if name.lower() in blob]
+    assert pp.part_view(sentence, wing)["named"] == []
+    assert all("name" not in wall for wall in pp.part_view(sentence, wing)["walls"])
+    nameless = wing.nameless_map
+    assert nameless["name"] is None and all(w["name"] is None for w in nameless["walls"]) and all(b["name"] is None for b in nameless["bodies"])
+    assert part_map("product-wing")["walls"][0]["name"] == "Upper skin", "the map given is never changed"
+    stiffened = pp.part_view("clamp it", offer("stiffened-skin-surfaces"))
+    assert stiffened["part"]["says"] is None, "the shape's words are dropped when a name found its way into them"
+    assert all("name" not in wall for wall in stiffened["walls"])
+
+
+def test_a_name_the_sentence_writes_is_matched_by_the_server_and_only_its_words_reach_the_view():
+    wing = offer("product-wing")
+    view = pp.part_view(WING_ASK, wing)
+    assert view["named"] == [{"words": "lower skin", "walls": ["W2"]}]
+    blob = json.dumps(view).lower()
+    assert [name for name in WING_NAMES if name.lower() in blob] == ["Lower skin"], "the sentence's own words, and no other name"
+    assert pp.names_in("the Lower-Skin and RIB 5", wing) == [{"words": "lower-skin", "walls": ["W2"]}, {"words": "rib 5", "walls": ["W9"]}]
+    assert pp.names_in("the skin and the spar", wing) == [], "a name is matched whole, never a word of it"
+    assert pp.names_in("rib 50", wing) == [] and pp.names_in("upper skins", wing) == [], "whole words only"
+
+
+def test_a_name_too_short_or_shaped_like_an_id_names_nothing():
+    stated = part_map("plate-two-holes")
+    stated["walls"][0]["name"] = "W3"
+    assert pp.names_in("put 2 kPa on W3", pp.read_offer(stated, empty())) == []
+    stated["walls"][0]["name"] = "AB"
+    assert pp.names_in("put 2 kPa on ab", pp.read_offer(stated, empty())) == []
+    stated["walls"][0]["name"] = "Cover plate"
+    assert pp.names_in("put 2 kPa on the cover plate", pp.read_offer(stated, empty())) == [{"words": "cover plate", "walls": ["W1"]}]
+
+
+def test_the_view_holds_the_part_its_walls_the_directions_the_materials_and_the_setup_by_ids_and_numbers():
+    view = pp.part_view(WING_ASK, offer("product-wing"))
+    assert view["sentence"] == WING_ASK and view["services"] == part_services.catalog()
+    assert [tool["name"] for tool in view["tools"]] == list(pp.TOOLS) and "check" not in pp.TOOLS, "the check is the server's"
+    assert view["part"]["is"] == "wing" and view["part"]["root"] == "the sentence puts it at the end at y = 0 mm, an end of the span (end-y-low)"
+    assert view["walls"][0] == {"id": "W1", "role": "skin", "shape": "curved one way", "drawn": "at its mid-surface", "thickness_mm": None,
+                                "size_mm": [2000.0, 422.7], "centre_mm": [212.1, 1000.0, 21.9], "runs_along": "+y", "side_a": "the outer side"}
+    assert view["walls"][4]["side_a"] == "faces +y" and view["walls"][4]["role"] == "rib"
+    directions = {d["id"]: d["is"] for d in view["directions"]}
+    assert directions["axis-1"] == "along the part's first axis, the span, 2000 mm (y)"
+    assert directions["axis-2"] == "along the part's second axis, the chord, 422.7 mm (x)" and "along-W5" in directions
+    materials = {m["id"]: m for m in view["materials"]}
+    assert materials["im7-8552"]["ply_mm"] == 0.18288 and all("core" not in m["name"].lower() for m in materials.values())
+    panel = {d["id"]: d["is"] for d in pp.part_view("clamp it", offer("skin-panel-surface"))["directions"]}
+    assert panel["axis-3"] == "along the part's third axis, the thickness (z)", "a surface's thickness is its layup's: no size of 0"
+    stated = empty()
+    stated["regions"] = [{"id": "R1", "name": "Customer's own region name", "walls": ["W1"], "plies": [], "zero_degrees": [1, 0, 0]}]
+    shown = pp.part_view("clamp it", offer("skin-panel-surface", stated))
+    assert shown["setup"]["regions"] == [{"id": "R1", "walls": ["W1"], "plies": 0, "materials": [], "zero_degrees": [1, 0, 0]}]
+    assert "Customer" not in json.dumps(shown)
+
+
+def test_the_answers_schema_offers_only_the_parts_ids_and_asks_for_the_service():
+    wing = offer("product-wing")
+    schema = pp.part_schema(wing)
+    assert "service" in schema["required"]
+    assert schema["properties"]["service"]["anyOf"][0]["enum"] == list(part_services.SERVICE_IDS)
+    args = schema["properties"]["steps"]["items"]["properties"]["args"]
+    assert args["required"] == list(pp.ARGS)
+    assert args["properties"]["walls"]["anyOf"][0]["items"]["enum"] == [f"W{n}" for n in range(1, 10)] + ["all"]
+    assert args["properties"]["edges"]["anyOf"][0]["items"]["enum"] == list(wing.groups)
+    assert schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == list(pp.TOOLS)
+
+
+# ----------------------------------------------------------------------------------------------------------- the services
+
+def test_the_services_are_the_founders_build_order_and_only_the_static_check_is_available_now():
+    assert [s["id"] for s in part_services.catalog()] == ["static_check", "layup_design", "repair"]
+    assert [s.id for s in part_services.available_now()] == ["static_check"]
+    assert [(s.comes, s.available) for s in part_services.SERVICES] == [(None, True), ("slice 5", False), ("slice 6", False)]
+    assert part_services.unavailable_words("layup_design") == (
+        "Layup design is not available for a part yet. Available now: the static check, which gives the largest displacement, each "
+        "wall's lowest strength ratio and the supports' reactions under the loads stated on the part.")
+    assert part_services.unavailable_words("repair").startswith("Repair is not available for a part yet. Available now: the static check")
+
+
+def test_a_sentence_asking_for_a_service_not_available_is_answered_in_the_catalogs_words_and_settled():
+    for service in ("layup_design", "repair"):
+        out = checked(plan(step("layup", "design the layup", walls=["all"]), service=service), "design the layup of every wall")
+        assert (out.ok, out.final, out.steps) == (False, True, [])
+        assert out.said == part_services.unavailable_words(service) and out.reasons == [out.said]
+    out = checked(plan(service="beam_check"), "check the beam")
+    assert out.reasons == ["beam_check is not a service on offer; they are static_check, layup_design, repair"] and not out.final
+
+
+# ----------------------------------------------------------------------------------------------------------- a plan kept
+
+def test_the_wing_sentence_is_a_layup_a_clamped_root_a_pressure_the_check_and_the_solve():
+    out = checked(WING_PLAN, WING_ASK, "product-wing")
+    assert out.ok and out.question is None, out.reasons
+    assert [(s["n"], s["role"], s["tool"]) for s in out.steps] == [(1, "Setup", "layup"), (2, "Setup", "hold"), (3, "Setup", "pressure"),
+                                                                   (4, "Solver", "check"), (5, "Solver", "solve")]
+    assert [s["line"] for s in out.steps] == [
+        "Lay up W1 to W9 with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the span (y); "
+        "W5 to W9 stand across it, so each takes its own length (R1, R2)",
+        "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4 (S1)",
+        "A pressure of 0.5 kPa on W2, pushing on its side A toward side B (L1)",
+        "Check the setup before the solve",
+        "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions"]
+    layup, hold, pressure = (s["change"] for s in out.steps[:3])
+    assert layup["angles"] == [45.0, -45.0, 0.0, 90.0, 90.0, 0.0, -45.0, 45.0] and layup["thickness_mm"] == 0.18288
+    assert [r["walls"] for r in layup["regions"]] == [["W1", "W2", "W3", "W4"], ["W5", "W6", "W7", "W8", "W9"]]
+    assert layup["regions"][0]["zero_degrees"] == [0.0, 1.0, 0.0] and layup["regions"][1]["zero_degrees"][0] > 0.9999, "a rib's own length"
+    assert hold == {"action": "hold", "on": [{"wall": f"W{n}", "edge": "E4"} for n in range(1, 5)], "holds": "clamped"}, "one edge per seam"
+    assert pressure == {"action": "pressure", "on": ["W2"], "pressure_kPa": 0.5, "pushes_on": "side_a"}
+    assert out.steps[0]["regions"] == [f"W{n}" for n in range(1, 10)] and out.steps[2]["regions"] == ["W2"]
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert checker(pp.nameless(part_map("product-wing")), setup)["state"] == "ready"
+
+
+def test_a_panel_pulled_at_one_end_and_clamped_at_the_other_is_ready_and_a_force_is_converted_by_the_table():
+    out = checked(PANEL_PLAN, PANEL_ASK)
+    assert out.ok and out.question is None, out.reasons
+    assert out.steps[2]["line"] == "A force of 2 kN (2000 N) along +x on the end at x = 200 mm: 1 edge of W1, spread evenly along it (L1)"
+    assert out.steps[2]["change"] == {"action": "force", "on": [{"wall": "W1", "edge": "E2"}], "force_N": [2000.0, 0.0, 0.0]}
+
+
+def test_an_incomplete_setup_is_kept_for_a_plan_that_only_adds_to_it():
+    ask = "Lay up IM7/8552 [0/90]2s on all walls"
+    out = checked(plan(PANEL_PLAN["steps"][0]), ask)
+    assert out.ok and [s["tool"] for s in out.steps] == ["layup"]
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert checker(offer("skin-panel-surface").nameless_map, setup)["state"] == "incomplete"
+
+
+def test_a_solve_on_a_setup_not_ready_is_asked_back_in_the_checks_words():
+    ask = "Lay up IM7/8552 [0/90]2s on all walls and solve"
+    out = checked(plan(PANEL_PLAN["steps"][0], step("solve", "solve")), ask)
+    assert out.steps == [] and out.reasons == []
+    assert out.question == ("The setup is not ready to solve: the setup holds the part nowhere: state at least one support on an edge; the "
+                            "setup loads the part nowhere: state at least one load. What should be added before the solve?")
+    many = {"problems": [{"where": f"W{n}", "says": f"W{n} is in no region, so it has no layup yet."} for n in range(1, 6)]}
+    assert pp.not_ready_question(many) == ("The setup is not ready to solve: W1 is in no region, so it has no layup yet; W2 is in no region, so "
+                                           "it has no layup yet; W3 is in no region, so it has no layup yet; and 2 more. What should be "
+                                           "added before the solve?")
+
+
+def test_answers_come_after_the_solve_and_ask_the_engineers_question():
+    ask = PANEL_ASK + " and tell me which wall has the lowest strength ratio"
+    raw = plan(*PANEL_PLAN["steps"], step("answer", "tell me which wall has the lowest strength ratio",
+                                          question="Which wall has the lowest strength ratio?"))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    assert [(s["role"], s["tool"]) for s in out.steps][-3:] == [("Solver", "check"), ("Solver", "solve"), ("Report", "answer")]
+    assert out.steps[-1]["question"] == "Which wall has the lowest strength ratio?"
+
+
+def test_a_layup_with_its_ply_thickness_in_inches_and_a_named_zero_degrees():
+    ask = "Lay up IM7/8552 [0/90]2s with 0.005 in plies on all walls, 0 degrees along y"
+    out = checked(plan(step("layup", ask, walls=["all"], material="im7-8552", layup="[0/90]2s", value="0.005", unit="in", zero_degrees="y")), ask)
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"] == "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.005 in (0.127 mm) from side A, 0 degrees along y (R1)"
+    assert out.steps[0]["change"]["thickness_mm"] == pytest.approx(0.127) and out.steps[0]["change"]["regions"][0]["zero_degrees"] == [0.0, 1.0, 0.0]
+
+
+def test_the_wings_ribs_take_their_own_length_unless_the_sentence_names_a_direction_the_check_then_holds_to_the_walls():
+    ask = "Put IM7/8552 [45/-45/0/90]s on the skins with 0 degrees along the chord"
+    raw = plan(step("layup", ask, walls=["W1", "W2"], material="im7-8552", layup="[45/-45/0/90]s", zero_degrees="axis-2"))
+    out = checked(raw, ask, "product-wing")
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"] == ("Lay up W1 and W2 with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, "
+                                    "0 degrees along the chord (x) (R1)")
+    every = "Put IM7/8552 [45/-45/0/90]s on every wall with 0 degrees along the chord"
+    across = checked(with_args(plan(step("layup", every)), 1, walls=["all"], material="im7-8552", layup="[45/-45/0/90]s", zero_degrees="axis-2"),
+                     every, "product-wing")
+    assert not across.ok and across.reasons[0].startswith("step 1: W3 is flat and R1's zero_degrees stands on it"), "the chord stands on a spar"
+    mine = "Put IM7/8552 [45/-45/0/90]s on every wall, 0 degrees along each wall's own length"
+    own = checked(with_args(plan(step("layup", mine)), 1, walls=["all"], material="im7-8552", layup="[45/-45/0/90]s", zero_degrees="own"),
+                  mine, "product-wing")
+    assert own.ok, own.reasons
+    assert [r["walls"] for r in own.steps[0]["change"]["regions"]] == [["W1", "W2", "W3", "W4"], ["W5", "W6", "W7", "W8", "W9"]]
+
+
+# ----------------------------------------------------------------------------------------------------------- every refusal
+
+REFUSALS = [
+    # (what, plan, sentence, part, the reasons)
+    ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
+     ["step 1: check is not a tool on offer here; the tools are layup, hold, force, pressure, criterion, free, unload, solve, answer"]),
+    ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
+    ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),
+    ("an answer before the solve", plan(step("answer", "tell me if it holds", question="Does it hold?"), step("solve", "solve")),
+     "tell me if it holds and solve", "skin-panel-surface", ["step 1: an answer reads the result of the solve, so it comes after the solve"]),
+    ("a change after the solve", plan(step("solve", "solve"), PANEL_PLAN["steps"][1]), "solve, clamp the end at x = 0", "skin-panel-surface",
+     ["step 2: a change after the solve would not be in it: the changes come before the solve"]),
+    ("a wall the part does not have", with_args(plan(PANEL_PLAN["steps"][0]), 1, walls=["W7"]), "Lay up IM7/8552 [0/90]2s on all walls",
+     "skin-panel-surface", ["step 1: W7 is not a wall of this part; it has W1"]),
+    ("an edge group the part does not have", with_args(plan(PANEL_PLAN["steps"][1]), 1, edges=["end-z-low"]), "clamp the end at x = 0",
+     "skin-panel-surface", ["step 1: end-z-low is not an edge group of this part"]),
+    ("a material not in the library", with_args(plan(PANEL_PLAN["steps"][0]), 1, material="unobtainium"),
+     "Lay up IM7/8552 [0/90]2s on all walls", "skin-panel-surface",
+     ["step 1: unobtainium is not a material of the library; the materials are given by id"]),
+    ("a material the sentence does not name", with_args(plan(PANEL_PLAN["steps"][0]), 1, material="t650-5320-1"),
+     "Lay up IM7/8552 [0/90]2s on all walls", "skin-panel-surface", None),
+    ("a layup the sentence does not write", with_args(plan(PANEL_PLAN["steps"][0]), 1, layup="[0/90]4s"), "Lay up IM7/8552 [0/90]2s on all walls",
+     "skin-panel-surface", ["step 1: its layup is not written in the sentence"]),
+    ("a layup the reader does not read", with_args(plan(step("layup", "Lay up IM7/8552 quasi-isotropic on all walls")), 1, walls=["all"],
+                                                   material="im7-8552", layup="quasi-isotropic"),
+     "Lay up IM7/8552 quasi-isotropic on all walls", "skin-panel-surface",
+     ["step 1: quasi-isotropic is not a layup the reader reads: plies between brackets, such as [45/-45/0/90]s, at most 500"]),
+    ("no ply the library states and none written", with_args(plan(step("layup", "Lay up AS4/8552 [0/90]2s on all walls")), 1, walls=["all"],
+                                                             material="as4-8552", layup="[0/90]2s"),
+     "Lay up AS4/8552 [0/90]2s on all walls", "skin-panel-surface",
+     ["step 1: the sentence gives no ply thickness, and the library states none for AS4 / 8552: it is set only as the sentence writes it, "
+      "as 0.125 mm plies"]),
+    ("a ply thickness the sentence does not write", with_args(plan(PANEL_PLAN["steps"][0]), 1, value="0.125", unit="mm"),
+     "Lay up IM7/8552 [0/90]2s on all walls", "skin-panel-surface", None),
+    ("a support whose kind the sentence does not say", with_args(plan(PANEL_PLAN["steps"][1]), 1, holds="pinned"), "clamp the end at x = 0",
+     "skin-panel-surface", ["step 1: the sentence does not say the edges are pinned; a support is set only as the sentence names it"]),
+    ("a support of no kind", with_args(plan(PANEL_PLAN["steps"][1]), 1, holds=None), "clamp the end at x = 0", "skin-panel-surface",
+     ["step 1: a support is clamped or pinned, and this one names neither"]),
+    ("a support on no edge", with_args(plan(PANEL_PLAN["steps"][1]), 1, edges=None), "clamp the end at x = 0", "skin-panel-surface",
+     ["step 1: a support names the edge groups it goes on"]),
+    ("a force with no unit", with_args(plan(PANEL_PLAN["steps"][2]), 1, unit=None), "pull the end at x = 200 with 2 kN", "skin-panel-surface",
+     ["step 1: the sentence writes 2 kN, and the step gives it with no unit"]),
+    ("a force the sentence writes with no unit", plan(PANEL_PLAN["steps"][2]), "pull the end at x = 200 with 2 kN".replace(" kN", ""),
+     "skin-panel-surface", None),
+    ("a force in a unit not beside it", with_args(plan(PANEL_PLAN["steps"][2]), 1, unit="N"), "pull the end at x = 200 with 2 kN, not 3 N",
+     "skin-panel-surface", ["step 1: the sentence writes 2 kN, and the step gives it in N"]),
+    ("a force in a unit of pressure", with_args(plan(step("force", "pull the end at x = 200 with 2 kPa")), 1, edges=["end-x-high"], value="2",
+                                                unit="kPa", direction="+x"),
+     "pull the end at x = 200 with 2 kPa", "skin-panel-surface",
+     ["step 1: kPa is not a unit of a force; a force is taken in N, kN, lbf"]),
+    ("a force number the sentence does not write", with_args(plan(PANEL_PLAN["steps"][2]), 1, value="2000", unit="N"),
+     "pull the end at x = 200 with 2 kN", "skin-panel-surface", None),
+    ("a force with no direction", with_args(plan(PANEL_PLAN["steps"][2]), 1, direction=None), "pull the end at x = 200 with 2 kN",
+     "skin-panel-surface", ["step 1: a force names the direction it acts along: +x, -x, +y, -y, +z or -z"]),
+    ("a direction the sentence does not say", with_args(plan(step("force", "load the end at x = 200 with 2 kN")), 1, edges=["end-x-high"],
+                                                        value="2", unit="kN", direction="+y"),
+     "load the end at x = 200 with 2 kN", "skin-panel-surface",
+     ["step 1: the sentence does not say which way the force acts; a force acts only along a direction the sentence names (x, y or z, up "
+      "or down, or a pull or a push on an end)"]),
+    ("a pull that points inward", with_args(plan(PANEL_PLAN["steps"][2]), 1, direction="-x"), "pull the end at x = 200 with 2 kN",
+     "skin-panel-surface", ["step 1: the sentence pulls on the end, and the step's force points along -x"]),
+    ("a force down that points up", with_args(plan(step("force", "push the end at x = 200 down with 2 kN")), 1, edges=["end-x-high"],
+                                              value="2", unit="kN", direction="+z"),
+     "push the end at x = 200 down with 2 kN", "skin-panel-surface",
+     ["step 1: the sentence says down, and the step's force points along +z"]),
+    ("a pressure on no side", with_args(plan(step("pressure", "put 20 kPa on W1")), 1, walls=["W1"], value="20", unit="kPa"),
+     "put 20 kPa on W1", "skin-panel-surface", ["step 1: a pressure names the side it pushes on: side_a or side_b"]),
+    ("a pressure on no wall", with_args(plan(step("pressure", "put 20 kPa on it")), 1, value="20", unit="kPa", side="side_a"),
+     "put 20 kPa on it", "skin-panel-surface", ["step 1: a pressure names the walls it goes on"]),
+    ("a criterion the sentence does not name", plan(step("criterion", "use the strictest criterion", criterion="tsai_hill")),
+     "use the strictest criterion", "skin-panel-surface",
+     ["step 1: the sentence does not name Tsai-Hill; a criterion is set only when the sentence names it"]),
+    ("a criterion not on offer", plan(step("criterion", "use Tsai-Wu", criterion="tsai_wu")), "use Tsai-Wu", "skin-panel-surface",
+     ["step 1: tsai_wu is not a criterion on offer; they are max_stress and tsai_hill"]),
+    ("a 0 degree direction the sentence does not name", with_args(plan(PANEL_PLAN["steps"][0]), 1, zero_degrees="y"),
+     "Lay up IM7/8552 [0/90]2s on all walls", "skin-panel-surface",
+     ["step 1: the sentence does not say 0 degrees points along y; leave it null for the part's own rule"]),
+    ("a support to free where none is", plan(step("free", "free the end at x = 0", edges=["end-x-low"])), "free the end at x = 0",
+     "skin-panel-surface", ["step 1: no support holds those edges, so there is nothing to free"]),
+    ("a load to take off where none is", plan(step("unload", "take the loads off W1", walls=["W1"])), "take the loads off W1",
+     "skin-panel-surface", ["step 1: no load acts there, so there is nothing to take off"]),
+    ("a root the step's edges are not at", with_args(WING_PLAN, 2, edges=["end-y-high"]), WING_ASK, "product-wing",
+     ["step 2: the sentence puts the root at the end at y = 0 mm, an end of the span, and the step's edges are not there"]),
+    ("a layup the solid walls are not as thick as", plan(step("layup", "Put IM7/8552 [45/-45/0/90]s on every wall", walls=["all"],
+                                                              material="im7-8552", layup="[45/-45/0/90]s")),
+     "Put IM7/8552 [45/-45/0/90]s on every wall", "t-joint",
+     ["step 1: W1 is drawn 4 mm thick, and R1's layup is 1.46304 mm thick: a layup agrees with a wall drawn solid within 1 % of its thickness",
+      "step 1: W2 is drawn 4 mm thick, and R2's layup is 1.46304 mm thick: a layup agrees with a wall drawn solid within 1 % of its thickness"]),
+    ("an answer that states a verdict", plan(*PANEL_PLAN["steps"], step("answer", "tell me it holds", question="It holds, doesn't it?")),
+     PANEL_ASK + " and tell me it holds", "skin-panel-surface", None),
+    ("a solve that leaves out a change asked for", plan(step("solve", "solve"), unread=[{"quote": "make the walls thicker", "reason": "no_value"}]),
+     "make the walls thicker and solve", "skin-panel-surface",
+     ["the sentence asks for a change the plan leaves out (“make the walls thicker”): ask for it rather than run without it"]),
+    ("a question back that writes a number the sentence does not", plan(question="Which end: the end at x = 0 mm or the end at x = 200 mm?"),
+     "clamp one end and solve", "skin-panel-surface", ["the question back writes 0, 200, which the sentence does not"]),
+]
+
+
+@pytest.mark.parametrize(("what", "raw", "sentence", "name", "reasons"), REFUSALS, ids=[case[0] for case in REFUSALS])
+def test_every_reason_a_plan_is_refused(what, raw, sentence, name, reasons):
+    out = checked(raw, sentence, name)
+    assert not out.ok and out.steps == [] and out.reasons, what
+    assert out.question is None and not out.final
+    if reasons is not None:
+        assert out.reasons == reasons
+    else:
+        assert all(reason.startswith("step ") or reason.startswith("the sentence asks") or reason.startswith("the plan")
+                   for reason in out.reasons), out.reasons
+
+
+def test_the_reasons_of_the_refusals_written_by_the_planners_own_words():
+    """The refusals above whose words are the planner's shared ones, held here to the words themselves."""
+    quoted = checked(plan(step("solve", "run it twice")), "solve it")
+    assert quoted.reasons == ["step 1: its quote is not words of the sentence"]
+    material = checked(with_args(plan(PANEL_PLAN["steps"][0]), 1, material="t650-5320-1"), "Lay up IM7/8552 [0/90]2s on all walls")
+    assert material.reasons == ["step 1: the sentence does not name T650 / 5320-1; a material is set only when the sentence names it"]
+
+
+def test_a_plan_of_more_steps_than_a_plan_holds_is_refused():
+    clamps = [step("hold", f"clamp the end at x = 0 #{n}", edges=["end-x-low"], holds="clamped") for n in range(MAX_STEPS)]
+    sentence = " ".join(s["quote"] for s in clamps) + " and solve"
+    out = checked(plan(*clamps, step("solve", "solve")), sentence)
+    assert out.reasons == [f"the plan has {MAX_STEPS + 2} steps with the check the software adds; a plan has at most {MAX_STEPS}"]
+
+
+def test_a_question_asked_back_stands_alone_and_decides_nothing():
+    asked = checked(plan(question="Which end should be clamped: the end along x or the end along y?"), "clamp one end and solve")
+    assert asked.ok and asked.question == "Which end should be clamped: the end along x or the end along y?" and asked.steps == []
+    bad = checked(plan(question="Clamp the end at x = 0 mm."), "clamp one end and solve")
+    assert not bad.ok and bad.question is None
+
+
+# ----------------------------------------------------------------------------------------------------------- the change, a pure function
+
+def stated_setup() -> dict:
+    """A setup as a page might hold it: two regions, two supports, a force and a pressure."""
+    return {"schema": "anisotropy.part-setup.v1",
+            "regions": [{"id": "R1", "walls": ["W1", "W2"], "plies": [{"material": "im7-8552", "angle_degrees": 0, "thickness_mm": 0.2}],
+                         "zero_degrees": [1, 0, 0]},
+                        {"id": "R3", "walls": ["W3"], "plies": [{"material": "im7-8552", "angle_degrees": 0, "thickness_mm": 0.2}],
+                         "zero_degrees": [1, 0, 0]}],
+            "supports": [{"id": "S1", "on": [{"wall": "W1", "edge": "E1"}, {"wall": "W1", "edge": "E2"}], "holds": "clamped"},
+                         {"id": "S2", "on": [{"wall": "W2", "edge": "E1"}], "holds": "pinned"}],
+            "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E3"}], "force_N": [100.0, 0.0, 0.0]},
+                      {"id": "L2", "is": "pressure", "on": ["W1", "W2"], "pressure_kPa": 2.0, "pushes_on": "side_a"}],
+            "criterion": "max_stress"}
+
+
+def test_the_change_is_made_on_a_copy_and_each_says_what_it_made_emptied_and_took_a_part_of():
+    given = stated_setup()
+    before = copy.deepcopy(given)
+    changes = [
+        {"action": "layup", "material": "im7-8552", "thickness_mm": 0.18288, "angles": [0.0, 90.0],
+         "regions": [{"walls": ["W2", "W3"], "zero_degrees": [0.0, 1.0, 0.0]}]},
+        {"action": "hold", "on": [{"wall": "W1", "edge": "E2"}, {"wall": "W2", "edge": "E1"}], "holds": "pinned"},
+        {"action": "force", "on": [{"wall": "W1", "edge": "E3"}], "force_N": [-250.0, 0.0, 0.0]},
+        {"action": "pressure", "on": ["W2"], "pressure_kPa": 5.0, "pushes_on": "side_b"},
+        {"action": "criterion", "criterion": "tsai_hill"},
+    ]
+    new, effects = pp.change_part_setup(given, changes)
+    assert given == before, "the setup given is never changed"
+    assert effects == [{"made": ["R4"], "emptied": ["R3"], "changed": ["R1"]},
+                       {"made": ["S3"], "emptied": ["S2"], "changed": ["S1"]},
+                       {"made": ["L3"], "emptied": ["L1"], "changed": []},
+                       {"made": ["L4"], "emptied": [], "changed": ["L2"]},
+                       {"made": [], "emptied": [], "changed": []}]
+    assert [(r["id"], r["walls"]) for r in new["regions"]] == [("R1", ["W1"]), ("R4", ["W2", "W3"])]
+    assert new["regions"][1]["plies"] == [{"material": "im7-8552", "angle_degrees": 0.0, "thickness_mm": 0.18288},
+                                          {"material": "im7-8552", "angle_degrees": 90.0, "thickness_mm": 0.18288}]
+    assert [(s["id"], s["on"], s["holds"]) for s in new["supports"]] == [
+        ("S1", [{"wall": "W1", "edge": "E1"}], "clamped"), ("S3", [{"wall": "W1", "edge": "E2"}, {"wall": "W2", "edge": "E1"}], "pinned")]
+    assert [(load["id"], load["on"]) for load in new["loads"]] == [("L2", ["W1"]), ("L3", [{"wall": "W1", "edge": "E3"}]), ("L4", ["W2"])]
+    assert new["criterion"] == "tsai_hill"
+    assert pp._effect_words(effects[0]) == " (R4); R3 goes; R1 keeps the rest"
+
+
+def test_a_force_along_another_axis_on_the_same_edges_is_kept_beside_the_new_one():
+    new, effects = pp.change_part_setup(stated_setup(), [{"action": "force", "on": [{"wall": "W1", "edge": "E3"}], "force_N": [0.0, 0.0, -50.0]}])
+    assert [load["id"] for load in new["loads"]] == ["L1", "L2", "L3"] and effects == [{"made": ["L3"], "emptied": [], "changed": []}]
+
+
+def test_free_and_unload_take_off_what_is_there_and_are_refused_when_nothing_is():
+    new, effects = pp.change_part_setup(stated_setup(), [{"action": "free", "on": [{"wall": "W1", "edge": "E1"}, {"wall": "W2", "edge": "E1"}]},
+                                                         {"action": "unload", "on": [], "walls": ["W1"]}])
+    assert [s["id"] for s in new["supports"]] == ["S1"] and new["supports"][0]["on"] == [{"wall": "W1", "edge": "E2"}]
+    assert effects == [{"made": [], "emptied": ["S2"], "changed": ["S1"]}, {"made": [], "emptied": ["L1"], "changed": ["L2"]}]
+    assert [(load["id"], load["on"]) for load in new["loads"]] == [("L2", ["W2"])]
+    with pytest.raises(pp.ChangeRefused) as refused:
+        pp.change_part_setup(stated_setup(), [{"action": "criterion", "criterion": "tsai_hill"},
+                                              {"action": "free", "on": [{"wall": "W3", "edge": "E1"}]}])
+    assert (refused.value.index, refused.value.reason) == (2, "no support holds those edges, so there is nothing to free")
+    with pytest.raises(pp.ChangeRefused):
+        pp.change_part_setup(stated_setup(), [{"action": "unload", "on": [{"wall": "W3", "edge": "E1"}], "walls": []}])
+    with pytest.raises(pp.ChangeRefused):
+        pp.change_part_setup(stated_setup(), [{"action": "apply"}])
+
+
+def test_a_new_id_is_one_past_the_highest_so_no_id_is_used_again():
+    stated = stated_setup()
+    stated["regions"][1]["id"] = "R9"
+    new, effects = pp.change_part_setup(stated, [
+        {"action": "layup", "material": "im7-8552", "thickness_mm": 0.2, "angles": [0.0],
+         "regions": [{"walls": ["W1"], "zero_degrees": [1.0, 0.0, 0.0]}, {"walls": ["W2"], "zero_degrees": [0.0, 1.0, 0.0]}]},
+        {"action": "layup", "material": "im7-8552", "thickness_mm": 0.2, "angles": [0.0], "regions": [{"walls": ["W3"], "zero_degrees": [1.0, 0.0, 0.0]}]}])
+    assert [e["made"] for e in effects] == [["R10", "R11"], ["R12"]]
+    assert effects[0]["emptied"] == ["R1"] and effects[1]["emptied"] == ["R9"]
+
+
+# ----------------------------------------------------------------------------------------------------------- the fixed readers
+
+@pytest.mark.parametrize(("written", "angles"), [
+    ("[45/-45/0/90]s", [45, -45, 0, 90, 90, 0, -45, 45]),
+    ("[0/±45/90]s", [0, 45, -45, 90, 90, -45, 45, 0]),
+    ("[0/+-45/90]", [0, 45, -45, 90]),
+    ("[∓30]", [-30, 30]),
+    ("[0_2/90]", [0, 0, 90]),
+    ("[0₂/90]", [0, 0, 90]),
+    ("[45/0]2", [45, 0, 45, 0]),
+    ("[0/90]2s", [0, 90, 0, 90, 90, 0, 90, 0]),
+    ("[0, 90, 45]", [0, 90, 45]),
+    ("0/90", [0, 90]),
+    ("[22.5/-22.5]", [22.5, -22.5]),
+])
+def test_a_layup_is_read_by_the_fixed_reader(written, angles):
+    assert pp.read_layup(written) == [float(a) for a in angles]
+
+
+@pytest.mark.parametrize("written", ["[45/x]", "[]", "[45/-45]s and more", "quasi-isotropic", "[0]501", "[0_300/90_300]", "45/-45]"])
+def test_text_that_is_not_one_whole_layup_is_not_read(written):
+    assert pp.read_layup(written) is None
+
+
+@pytest.mark.parametrize(("value", "unit", "sentence", "table", "base", "words"), [
+    ("2", "kN", "pull with 2 kN", pp.FORCE_UNITS, Decimal(2000), "2 kN (2000 N)"),
+    ("450", "lbf", "pull with 450 lbf", pp.FORCE_UNITS, Decimal("2001.7"), "450 lbf (2001.7 N)"),
+    ("120", "N", "pull with 120 N", pp.FORCE_UNITS, Decimal(120), "120 N"),
+    ("500", "Pa", "press with 500 Pa", pp.PRESSURE_UNITS, Decimal("0.5"), "500 Pa (0.5 kPa)"),
+    ("0.2", "MPa", "press with 0.2 MPa", pp.PRESSURE_UNITS, Decimal(200), "0.2 MPa (200 kPa)"),
+    ("3", "psi", "press with 3 psi", pp.PRESSURE_UNITS, Decimal("20.6843"), "3 psi (20.6843 kPa)"),
+    ("0.005", "in", "plies of 0.005 in", pp.THICKNESS_UNITS, Decimal("0.127"), "0.005 in (0.127 mm)"),
+])
+def test_a_value_is_converted_by_the_fixed_table_from_the_unit_written_beside_it(value, unit, sentence, table, base, words):
+    number, converted, said, reasons = pp._measure(value, unit, sentence, table, "value")
+    assert reasons == [] and said == words
+    assert abs(converted - base) <= Decimal("1e-4") * max(Decimal(1), abs(base))
+
+
+# ----------------------------------------------------------------------------------------------------------- the root asked back
+
+def test_the_root_of_a_wing_whose_map_leaves_it_open_is_asked_back_in_the_servers_words_with_no_model():
+    wing = offer("product-wing")
+    assert wing.root_open and wing.span == 1
+    assert pp.root_of("clamp the root and put 2 kPa on W2", wing) == ("open", None)
+    assert pp.root_of(WING_ASK, wing) == ("named", "end-y-low")
+    assert pp.root_of("clamp the root, where W9 is", wing) == ("named", "end-y-high")
+    assert pp.root_of("clamp the root at rib 5", wing) == ("named", "end-y-high")
+    assert pp.root_of("load the tip at y = 0", wing) == ("named", "end-y-high"), "the tip is the other end"
+    assert pp.root_of("clamp the end at y = 0", wing) is None, "no root or tip, no question"
+    assert pp.root_of("clamp the root", offer("plate-two-holes")) is None, "a plate has no span"
+    assert pp.root_question(wing) == ("Which end of the span is the root: the end at y = 0 mm, where W5 lies, or the end at y = 2000 mm, "
+                                      "where W9 lies?")
+
+    class NoModel:
+        def __getattr__(self, name):
+            raise AssertionError("no model is asked")
+
+    calls: list = []
+    asked = pp.make_part_plan(NoModel(), "clamp the root and put 2 kPa on W2", wing, checker, calls)
+    assert (asked.state, asked.question, asked.writer, calls) == ("question", pp.root_question(wing), "template", [])
+
+
+def test_a_digest_is_the_same_map_and_setup_through_the_browsers_json():
+    stated = part_map("plate-two-holes")
+    browsers = json.loads(json.dumps(stated))
+    browsers["walls"][0]["thickness_mm"] = float(browsers["walls"][0]["thickness_mm"])
+    assert pp.part_digest(stated, empty()) == pp.part_digest(browsers, empty())
+    changed = copy.deepcopy(stated)
+    changed["walls"][0]["edges"][0]["length_mm"] += 1
+    assert pp.part_digest(changed, empty()) != pp.part_digest(stated, empty())
+
+
+def test_a_map_with_no_wall_or_too_many_is_not_planned():
+    with pytest.raises(pp.PartPlanRefused, match="holds no wall"):
+        pp.read_offer({"schema": pp.MAP_SCHEMA, "walls": [], "bodies": []}, empty())
+    many = part_map("plate-two-holes")
+    many["walls"] = [dict(many["walls"][0], id=f"W{n}") for n in range(1, pp.MOST_WALLS + 2)]
+    with pytest.raises(pp.PartPlanRefused, match=f"at most {pp.MOST_WALLS}"):
+        pp.read_offer(many, empty())
