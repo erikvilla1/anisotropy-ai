@@ -1,9 +1,10 @@
 """The part agent's tests' own setup check and maps (ADR-0171).
 
 The setup's check (`fea/src/anisotropy_fea/part_setup.py`, ADR-0168) reads only the engine, so these tests load it from its file, as a
-module of its own name, and run the real check with no fea environment: in this process for the planner's checks (`checker`), and in a
-process of its own behind the route's `LiveSolver` (`STAND_IN`, which plays the studio tool's `part-setup` as `fea/tools/studio_tool.py`
-does). The maps are those `tests/fixtures/part-agent/` keeps of the fea test library's public parts, held to the reader's own by
+module of its own name, and run the real check with no fea environment: in this process for the planner's checks (`checker`, from
+`scripts/part_setup_check.py`, which the real-model run's part reader uses too, ADR-0121 amendment 12), and in a process of its own
+behind the route's `LiveSolver` (`STAND_IN`, which plays the studio tool's `part-setup` as `fea/tools/studio_tool.py` does). The maps
+are those `tests/fixtures/part-agent/` keeps of the fea test library's public parts, held to the reader's own by
 `fea/tests/test_part_map.py`.
 """
 
@@ -12,34 +13,24 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-from functools import cache
 from pathlib import Path
-from types import ModuleType
-
-from anisotropy_api import part_planner
 
 ROOT = Path(__file__).resolve().parents[2]
-CHECK_FILE = ROOT / "fea" / "src" / "anisotropy_fea" / "part_setup.py"
 MAPS = ROOT / "tests" / "fixtures" / "part-agent"
 EMPTY = {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []}
 
 
-@cache
-def check_module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("part_setup_under_test", CHECK_FILE)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+def _shared():
+    """`scripts/part_setup_check.py`, loaded from its file as the API's tests load a script (`test_check_hosted.py`), once."""
+    if "part_setup_check" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("part_setup_check", ROOT / "scripts" / "part_setup_check.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+    return sys.modules["part_setup_check"]
 
 
-def checker(part_map: dict, setup: dict) -> dict:
-    """The setup's check as the planner calls it: the check, or CheckRefused in the check's words."""
-    module = check_module()
-    try:
-        return module.check_part_setup(part_map, setup)
-    except module.PartSetupRefused as exc:
-        raise part_planner.CheckRefused(str(exc)) from exc
+CHECK_FILE, check_module, checker = _shared().CHECK_FILE, _shared().check_module, _shared().checker
 
 
 def part_map(name: str) -> dict:
