@@ -119,6 +119,7 @@ KPA = 1e3
 TARGET_ELEMENTS = 2000  # the default element size covers the part's area with about this many elements: seconds in CalculiX
 ACROSS_NARROWEST = 4  # and puts at least this many elements across its narrowest wall
 GROWN_SPARE = 1.1  # a default size made larger for a solve's ceiling aims a tenth under it: a mesh holds a few percent more elements
+FEWEST_ACROSS = 2  # a default size made larger may leave the narrowest wall no fewer elements across: fewer cannot bend it (ADR-0169 am. 1)
 # than its area over the size squared (the product's wing 3.1 % more at 7.4 mm, 3.7 % at 8.2 mm, 6.2 % at 8.5 mm; ADR-0169 amendment 1)
 ZERO_LEANS_DEGREES = 10.0  # a 0 degree direction this close to a wall's normal gives it no fibre direction (the contract's rule)
 AREA_SHARE = 1e-6  # a wall's face is the map's when their areas agree to this share, or to `MAP_ROUNDING` (the map keeps a nanometre)
@@ -344,8 +345,8 @@ def too_many_elements(elements: int, most: int, element_size_mm: float, about: b
 def size_within_ceiling(part_map: dict, most: int, plies=None) -> tuple[float, str]:
     """The element size, mm, and where it came from, when the request gives none and a ceiling holds the solve to `most` elements
     (ADR-0169 amendment 1): the rule's (`default_element_size`) when its count at that size is within the ceiling; otherwise the
-    smallest size of two figures whose count is `GROWN_SPARE` under it, said with the elements it then puts across the narrowest wall.
-    `plies` are the walls' plies when they lowered `most`, said with it."""
+    smallest size of two figures whose count is `GROWN_SPARE` under it, said with the elements it then puts across the narrowest wall,
+    and refused when that is fewer than `FEWEST_ACROSS`. `plies` are the walls' plies when they lowered `most`, said with it."""
     size, rule = default_element_size(part_map)
     expected = expected_elements(part_map, size)
     if expected <= most:
@@ -355,6 +356,10 @@ def size_within_ceiling(part_map: dict, most: int, plies=None) -> tuple[float, s
     wanted = math.sqrt(area * GROWN_SPARE / most)
     exponent = math.floor(math.log10(wanted)) - 1
     grown = max(float(f"{math.ceil(round(wanted / 10**exponent, 9))}e{exponent}"), size)  # two figures, rounded up
+    if narrowest / grown < FEWEST_ACROSS:
+        raise PartSolveRefused(f"This part is too large to solve here: within the {most:,}{_of_plies(plies) or ' elements'} a solve here "
+                               f"takes, the element size would be {grown:g} mm, and its narrowest wall ({narrowest:g} mm) would be fewer "
+                               f"than {FEWEST_ACROSS} elements across")
     return grown, (f"{rule}, gave {size:g} mm and about {expected:,} elements; the size was made larger to stay within the {most:,}"
                    f"{_of_plies(plies) or ' elements'} a solve here takes, to {grown:g} mm, so the narrowest wall is "
                    f"{narrowest / grown:.2g} elements across")

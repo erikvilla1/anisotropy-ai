@@ -208,6 +208,16 @@ def test_without_a_ceiling_or_within_it_the_default_size_is_the_rules(parts, mon
         "takes, to 1.8 mm, so the narrowest wall is 11 elements across"))
 
 
+def test_a_part_whose_grown_size_leaves_its_narrowest_wall_under_two_elements_across_is_refused(parts):  # noqa: F811  the fixture
+    """A size made larger for the ceiling is never so large that the narrowest wall has fewer than two elements across, which could not
+    bend it: the strip, 20 mm wide, held to 30 elements would need 13 mm elements, so it is refused in words that say why."""
+    _, mapped = part(parts, "strip")
+    assert part_solve.size_within_ceiling(mapped, 50)[0] == 9.4  # 20 mm across 9.4 mm elements: two across, kept
+    with pytest.raises(PartSolveRefused, match=r"too large to solve here: within the 30 elements a solve here takes, the element size "
+                       r"would be 13 mm, and its narrowest wall \(20 mm\) would be fewer than 2 elements across"):
+        part_solve.size_within_ceiling(mapped, 30)
+
+
 def test_the_request_names_its_step_file_by_its_name_alone_in_its_own_folder(tmp_path):
     (tmp_path / "part.step").write_text("ISO-10303-21;", encoding="utf-8")
     file = tmp_path / "request.json"
