@@ -45,7 +45,7 @@
 
 ## Why (evidence)
 
-`cd fea && uv run --no-sync pytest -q tests/test_part_solve.py`: 28 passed in 9.3 s (CalculiX 2.21, Gmsh 4.15.2), 2026-12-03. Each physics check against a closed form computed with the engine's IM7/8552 (`fea/tests/test_part_solve.py`):
+`cd fea && uv run --no-sync pytest -q tests/test_part_solve.py`: 29 passed in 8.95 s (CalculiX 2.21, Gmsh 4.15.2), 2026-12-03, with the setup's check run first (slice 2 joined). Each physics check against a closed form computed with the engine's IM7/8552 (`fea/tests/test_part_solve.py`):
 
 | Check | Here | Closed form | Difference |
 | --- | --- | --- | --- |
