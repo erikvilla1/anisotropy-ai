@@ -67,10 +67,32 @@ def node(script: str, *args: str) -> Any:
     return json.loads(out.stdout)
 
 
+def part_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
+    """The plan `POST /v1/part-plans` would answer for a sentence on a part (ADR-0171), in the keys of its answer the page reads, from the
+    body the part's page sends (`{ask, part_map, setup}`): the map and the setup checked first, as the route checks them, then one call to
+    the model and one more with the reasons. The setup's own check runs in this process from its file (`part_setup_check.py`), in the
+    API's environment with no fea environment, where the route runs it in a process of the fea package's own. The route keeps the plan in
+    the database, which this run has none of; nothing is kept, approved or solved."""
+    from anisotropy_api import part_planner, planner
+    from part_setup_check import checker
+
+    part_map, setup = body["part_map"], body["setup"]
+    try:
+        checker(part_planner.nameless(part_map), setup)
+        offer = part_planner.read_offer(part_map, setup)
+    except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
+        raise RuntimeError(f"/v1/part-plans would answer 422: {exc}") from exc
+    made = part_planner.make_part_plan(assistant, body["ask"], offer, checker, [])
+    return {"kind": "part", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps),
+            "base": part_planner.part_digest(part_map, setup), "question": made.question, "unread": made.unread, "reason": made.reason,
+            "writer": made.writer, "model": made.model}
+
+
 def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, list], dict[str, Any]]:
     """Each question's requests through the API, in the page's order: a question of the results first, the setup's proposals only when
     that reading kept nothing. A sentence of a change and a run goes to the planner (ADR-0144) as the plans route calls it, on the setup the
-    page holds: the route itself keeps the project in the database, which this run has none of, and nothing is approved or run.
+    page holds: the route itself keeps the project in the database, which this run has none of, and nothing is approved or run. A sentence
+    on a part goes to the part's planner with the map and the setup the part's page sends (`part_plans`, ADR-0121 amendment 12).
     Returns the readings by question; on a dry run, none, and the first round's requests still to pay for."""
     from fastapi.testclient import TestClient
 
@@ -99,6 +121,8 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
             return plans(request["body"])
         if request["reader"] == "drafts":
             return drafts(request["body"])
+        if request["reader"] == "part-plans":
+            return part_plans(app.state.assistant, request["body"])
         response = api.post(f"/v1/workspace/{request['reader']}", json=request["body"])
         if response.status_code != 200:
             raise RuntimeError(f"/v1/workspace/{request['reader']} answered {response.status_code}: {response.text[:300]}")
