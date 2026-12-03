@@ -91,7 +91,7 @@ import numpy as np
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.lamina import Lamina
 
-from .calculix import CalculixError, parse_dat, run_calculix
+from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
 from .part_setup import PartSetupRefused, check_part_setup
@@ -138,6 +138,12 @@ COUNT_WITHIN = (0.5, 2.0)  # a mesh holds between these shares of the elements i
 # frontal-Delaunay put 137 elements on a tube that holds 1005 at 5 mm, some wrapped round it (2026-12-03), and frontal-Delaunay with
 # Blossom 1180
 SOLVER_THREADS = 4
+# A ceiling on a solve's elements (`solve`'s `most_elements`) is stated for laminates of CEILING_PLIES plies or fewer; a part of more
+# plies takes fewer, as many as CalculiX's estimated memory allows at the ceiling's 8 plies. CalculiX holds the memory of a composite
+# shell solve, a + b plies + c plies^2 an element (`calculix.TWIN_MEMORY_FIT`, fitted to coupons for ADR-0064 amendment 5), and the
+# part solves measured for ADR-0170, a plate of 8 to 64 plies and 8,100 to 40,000 elements and the product's wing, peaked within 0.4
+# and 0.5 GiB of it, our own process included.
+CEILING_PLIES = 8
 
 
 class PartSolveRefused(ShapeError):
@@ -245,9 +251,11 @@ class Solved:
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result. With `most_elements`, a part
-    whose surfaces take more elements than that at the element size is refused: before it is meshed, by its area at that size
-    (`expected_elements`), and once meshed, by its mesh, which `_generate` lets hold up to twice that. `on_stage` is told each stage as
-    it begins: `check` (the map and the setup), `mesh`, `solve` (CalculiX) and `read` (the answer from what CalculiX printed)."""
+    whose surfaces take more elements than that at the element size is refused, a ceiling stated for `CEILING_PLIES` plies and lowered
+    for more (`most_elements_for`): before it is meshed, by its area at that size (`expected_elements`) and each wall's plies over its
+    area, and once meshed, by its mesh, which `_generate` lets hold up to twice that, and each element's plies. `on_stage`
+    is told each stage as it begins: `check` (the map and the setup), `mesh`, `solve` (CalculiX) and `read` (the answer from what
+    CalculiX printed)."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -258,14 +266,19 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         raise PartSolveRefused("The element size must be a positive number of millimetres")
     if most_elements is not None:
         size = element_size_mm if element_size_mm is not None else default_element_size(part_map)[0]
-        expected = expected_elements(part_map, size)
-        if expected > most_elements:
-            raise too_many_elements(expected, most_elements, size, about=True)
+        plies_of = {wall: len(region.plies) for region in stated.regions for wall in region.walls}
+        plies = [plies_of[wall["id"]] for wall in part_map["walls"]]
+        expected, most = expected_elements(part_map, size), most_elements_for(most_elements, plies, [float(wall["area_mm2"]) for wall in part_map["walls"]])
+        if expected > most:
+            raise too_many_elements(expected, most, size, about=True, plies=plies if most < most_elements else None)
     began = time.perf_counter()
     stage("mesh")
     model = build_model(Path(step_path), part_map, stated, element_size_mm)
-    if most_elements is not None and model.mesh.elements.shape[0] > most_elements:
-        raise too_many_elements(int(model.mesh.elements.shape[0]), most_elements, model.element_size_mm)
+    if most_elements is not None:
+        count, plies = int(model.mesh.elements.shape[0]), np.array([len(region.plies) for region in stated.regions])[model.region_of]
+        most = most_elements_for(most_elements, plies)
+        if count > most:
+            raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
     forces = applied_forces(model, stated)
     deck = write_deck(model, stated, forces)
     owned = workdir is None
@@ -294,10 +307,27 @@ def expected_elements(part_map: dict, element_size_mm: float) -> int:
     return math.ceil(sum(float(wall["area_mm2"]) for wall in part_map["walls"]) / element_size_mm**2)
 
 
-def too_many_elements(elements: int, most: int, element_size_mm: float, about: bool = False) -> PartSolveRefused:
-    """The refusal of a part whose mesh is larger than a solve here takes, in the solve's own words for a model too large."""
+def most_elements_for(most: int, plies, weights=None) -> int:
+    """The most elements a part takes under a ceiling of `most` stated for `CEILING_PLIES` plies, `plies` holding each wall's plies
+    (`weights` their areas) or each element's: as many when its elements weigh no more than that many plies' on average, and fewer for
+    thicker laminates, as many as CalculiX's estimated memory (`calculix.TWIN_MEMORY_FIT`: a + b plies + c plies^2 an element, times
+    (elements / 20,000)^d) allows at the ceiling."""
+    a, b, c, d = TWIN_MEMORY_FIT
+    plies = np.asarray(plies, dtype=float)
+    weight = float(np.average(a + b * plies + c * plies**2, weights=weights))
+    allowed = a + b * CEILING_PLIES + c * CEILING_PLIES**2
+    return most if weight <= allowed else math.floor(most * (allowed / weight) ** (1 / (1 + d)))
+
+
+def too_many_elements(elements: int, most: int, element_size_mm: float, about: bool = False, plies=None) -> PartSolveRefused:
+    """The refusal of a part whose mesh is larger than a solve here takes, in the solve's own words for a model too large; `plies`
+    (each wall's or element's), given when its laminates lowered the most it takes, are said with it."""
+    of = ""
+    if plies is not None:
+        low, high = int(np.min(plies)), int(np.max(plies))
+        of = f" elements of {high} plies" if low == high else f" elements of layups of {low} to {high} plies"
     return PartSolveRefused(f"At {element_size_mm:g} mm the part's surfaces {'would take about' if about else 'take'} {elements:,} elements, "
-                            f"and a solve here takes at most {most:,}: give a larger element size")
+                            f"and a solve here takes at most {most:,}{of}: give a larger element size")
 
 
 def solver_refusal(exc: CalculixError) -> Exception:

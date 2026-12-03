@@ -11,9 +11,9 @@ read from what it printed) and its outcome at the end: `done` with the file, `re
 (`part_solve.PartSolveRefused`, which never states a path or the kernel's words, a CalculiX failure included), or `stopped` when this
 machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in words that name no folder; the cause goes to the console.
 
-A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size is refused before it is meshed, in the solve's
-own words (give a larger element size), and one whose mesh holds more is refused before CalculiX is started. Nothing here computes a
-result: `part_solve` does.
+A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size, fewer for laminates of more than 8 plies
+(`part_solve.most_elements_for`), is refused before it is meshed, in the solve's own words (give a larger element size), and one whose
+mesh holds more is refused before CalculiX is started. Nothing here computes a result: `part_solve` does.
 """
 
 from __future__ import annotations
@@ -31,12 +31,14 @@ from .wing_shape import ShapeError
 STAGES = ("check", "mesh", "solve", "read")  # what `part_solve.solve` tells as it goes (`on_stage`)
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
-# The most elements a part's solve takes as a hosted job. A solver container has 8 GiB (standard-3, wrangler.jsonc) and runs one job,
-# which the queue stops after 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS). Measured on a 200 mm square plate, pinned, under a
-# pressure (ADR-0170): 10,000 elements of 32 plies took 79 s and 3.7 GiB at the peak, 20,000 of 16 plies 107 s and 4.4 GiB, 40,000 of
-# 8 plies 180 s and 7.1 GiB. The memory runs out before the time: CalculiX's grows faster than its elements, and the answer's with the
-# elements times the plies, since every ply's stresses are read. A first choice, to be revised from the hosted jobs' peak memory.
-MOST_ELEMENTS = 10_000
+# The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
+# (`part_solve.most_elements_for`: 23,455 of 16 plies, 13,407 of 32, 5,280 of 64). A solver container has 8 GiB (standard-3,
+# ANISOTROPY_SOLVER_MEMORY_GIB in wrangler.jsonc), holds the API's own process beside the job, and runs one job, which the queue stops
+# after 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS). Measured on a 200 mm square plate, pinned, under a pressure (ADR-0170):
+# 8 plies took 4.5 GiB and 108 s at 25,600 elements, 6.4 GiB and 163 s at 35,344, 7.2 GiB and 180 s at 40,000; 32 plies 9.8 GiB at
+# 25,600. The memory runs out long before the time. 30,000 of 8 plies come to about 5.4 GiB, leaving 2.6 GiB; 35,000 would leave 1.6,
+# and less once the API's process is counted. A first choice, to be revised from the hosted jobs' peak memory (jobs.peak_memory_bytes).
+MOST_ELEMENTS = 30_000
 
 
 def read_request(path: Path) -> tuple[Path, dict, dict, object]:
@@ -84,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True, help="folder for part-result.json")
     parser.add_argument("--result", type=Path, required=True, help="the outcome, written at the end")
     parser.add_argument("--progress", type=Path, required=True, help="the stage, rewritten after every step")
-    parser.add_argument("--most", type=int, default=MOST_ELEMENTS, help=f"refuse a part of more elements than this (default {MOST_ELEMENTS:,})")
+    parser.add_argument("--most", type=int, default=MOST_ELEMENTS, help=f"refuse a part of more elements than this, fewer past 8 plies (default {MOST_ELEMENTS:,})")
     args = parser.parse_args(argv)
     began = time.monotonic()
     done: list[str] = []

@@ -1,7 +1,7 @@
 """A part's solve as a job (ADR-0170): `python -m anisotropy_fea.part_job` run as the API's job runs it, on the strip the solve's own tests
 draw (`test_part_solve.py`). Its part-result is the one `part_solve.solve` answers for the same request; its progress names the stages as
-they end; a refusal is the solve's own sentence; a part larger than a hosted job takes is refused before it is meshed, or before CalculiX
-once its mesh is counted; and a stop names no folder of the machine. The tests that mesh skip when Gmsh is missing and the one that
+they end; a refusal is the solve's own sentence; a part larger than a hosted job takes, fewer elements for a thicker laminate, is refused
+before it is meshed, or before CalculiX once its mesh is counted; and a stop names no folder of the machine. The tests that mesh skip when Gmsh is missing and the one that
 solves when CalculiX is.
 """
 
@@ -17,7 +17,7 @@ from test_part_solve import CROSS_PLY, clamped, needs_ccx, needs_gmsh, part, par
 from anisotropy_fea import part_job
 from anisotropy_fea.calculix import CalculixError
 from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
-from anisotropy_fea.part_solve import SCHEMA, PartSolveRefused, solve
+from anisotropy_fea.part_solve import SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
 
 
 def request(tmp_path, drawn: dict, stated: dict, **more) -> tuple:
@@ -86,19 +86,44 @@ def test_a_refusal_is_the_solves_own_sentence_and_no_part_result_is_written(part
 
 @needs_gmsh
 def test_a_part_larger_than_a_hosted_job_takes_is_refused_before_it_is_meshed(parts, tmp_path):  # noqa: F811  the fixture, by name
-    """The strip's 4000 mm2 at 0.5 mm would take 16,000 elements, past the job's 10,000: refused at the check, never meshed, in the words
-    the solve uses for a model too large; at 5 mm, with a ceiling of 100, the same."""
-    file, _, _ = request(tmp_path, parts, bent_strip(), element_size_mm=0.5)
-    assert MOST_ELEMENTS == 10_000
+    """The strip's 4000 mm2 at 0.3 mm would take 44,445 elements, past the job's 30,000 for its 8 plies: refused at the check, never
+    meshed, in the words the solve uses for a model too large; at 5 mm, with a ceiling of 100, the same."""
+    file, _, _ = request(tmp_path, parts, bent_strip(), element_size_mm=0.3)
+    assert MOST_ELEMENTS == 30_000
     assert main(arguments(tmp_path, file)) == 2
     outcome = read(tmp_path / "outcome.json")
     assert outcome["status"] == "refused" and outcome["message"] == (
-        "At 0.5 mm the part's surfaces would take about 16,000 elements, and a solve here takes at most 10,000: give a larger element size")
+        "At 0.3 mm the part's surfaces would take about 44,445 elements, and a solve here takes at most 30,000: give a larger element size")
     assert read(tmp_path / "progress.json")["done"] == ["check"], "refused before the mesh"
     file, _, _ = request(tmp_path, parts, bent_strip(), element_size_mm=5.0)
     assert main([*arguments(tmp_path, file), "--most", "100"]) == 2
     assert read(tmp_path / "outcome.json")["message"] == (
         "At 5 mm the part's surfaces would take about 160 elements, and a solve here takes at most 100: give a larger element size")
+
+
+@needs_gmsh
+def test_a_thicker_laminate_takes_fewer_elements_and_is_told_so(parts, tmp_path):  # noqa: F811  the fixture, by name
+    """The ceiling is stated for 8 plies; 32 take 13,407, as many as CalculiX's estimated memory allows at 30,000 of 8. The strip at
+    0.5 mm, about 16,000 elements, is within the ceiling with its 8 plies and past it with 32, refused at the check in words that name
+    its plies."""
+    thick = setup(["W1"], CROSS_PLY * 4, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
+    file, _, _ = request(tmp_path, parts, thick, element_size_mm=0.5)
+    assert main(arguments(tmp_path, file)) == 2
+    assert read(tmp_path / "outcome.json")["message"] == (
+        "At 0.5 mm the part's surfaces would take about 16,000 elements, and a solve here takes at most 13,407 elements of 32 plies: give "
+        "a larger element size")
+    assert read(tmp_path / "progress.json")["done"] == ["check"], "refused before the mesh"
+
+
+def test_the_ceiling_is_stated_for_eight_plies_and_lowered_for_more_as_calculixs_memory_grows():
+    """CalculiX's memory an element grows as a + b plies + c plies^2 (`calculix.TWIN_MEMORY_FIT`), which the part solves measured for
+    ADR-0170 follow: the most for thicker laminates keeps the estimate at the ceiling's, and a part of two layups weighs each by its area."""
+    assert most_elements_for(30_000, [2]) == most_elements_for(30_000, [8]) == most_elements_for(30_000, [4, 8], [1, 3]) == 30_000
+    assert [most_elements_for(30_000, [plies]) for plies in (16, 32, 64)] == [23_455, 13_407, 5_280]
+    assert most_elements_for(30_000, [8, 16], [2000.0, 2000.0]) == 26_318  # between 8 plies' and 16's
+    assert str(too_many_elements(27_000, 26_318, 1.2, about=True, plies=[8, 16])) == (
+        "At 1.2 mm the part's surfaces would take about 27,000 elements, and a solve here takes at most 26,318 elements of layups of 8 to "
+        "16 plies: give a larger element size")
 
 
 @needs_gmsh

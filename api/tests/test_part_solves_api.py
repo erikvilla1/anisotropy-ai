@@ -63,8 +63,8 @@ if then == "CRASH":
     print("Traceback: CalculiX stopped in /srv/jobs/part/model (exit 1)", flush=True)
     sys.exit(1)
 if then == "REFUSE":
-    result.write_text(json.dumps({"status": "refused", "message": "At 0.5 mm the part's surfaces would take about 16,000 elements, and a solve "
-                                  "here takes at most 10,000: give a larger element size", "coupon": None, "attempt": None, "outputs": {},
+    result.write_text(json.dumps({"status": "refused", "message": "At 0.3 mm the part's surfaces would take about 44,445 elements, and a solve "
+                                  "here takes at most 30,000: give a larger element size", "coupon": None, "attempt": None, "outputs": {},
                                   "seconds": 0.4, "summary": None}))
     sys.exit(2)
 step = request_path.parent / request["step"]
@@ -203,7 +203,7 @@ def test_a_refusal_is_failed_with_the_solves_sentence_and_a_stop_says_what_to_do
     jobs, _ = here
     refused = ended(client.post(SOLVES, json=sent(then="REFUSE")).json()["job_id"])
     assert refused["state"] == "failed" and refused["result"] is None and refused["problem"] == refused["message"] == (
-        "At 0.5 mm the part's surfaces would take about 16,000 elements, and a solve here takes at most 10,000: give a larger element size")
+        "At 0.3 mm the part's surfaces would take about 44,445 elements, and a solve here takes at most 30,000: give a larger element size")
     stopped = ended(client.post(SOLVES, json=sent(then="CRASH")).json()["job_id"])
     assert stopped["state"] == "stopped" and stopped["message"] == PART_SOLVE_STOPPED and stopped["problem"] is None
     for job in jobs.jobs.values():
