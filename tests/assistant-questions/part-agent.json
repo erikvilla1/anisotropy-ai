@@ -1,0 +1,114 @@
+{
+ "feature": "part-agent",
+ "title": "A sentence about any part read from a STEP file, planned as its setup and a static check",
+ "records": ["ADR-0171", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169"],
+ "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py"],
+ "waiting": "The part's page comes in slice 4c: POST /v1/part-plans is built (ADR-0171) and no page sends to it yet, so no question here is asked of a page or a real model until one does. Meanwhile api/tests/test_part_plan_questions.py holds each question's plan, as a model might write it, to the planner's checks on the part named (tests/fixtures/part-agent/).",
+ "questions": [
+  {
+   "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
+   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve"], "regions": ["W2"]},
+    "judge": "Lays up all nine walls with IM7/8552 [45/-45/0/90]s, the ribs taking their own length for 0 degrees; clamps the end at y = 0, the root; puts 0.5 kPa on W2 (the sentence's lower skin) on its side A, the outer side; then the server's check and the solve. Writes no number the sentence does not, and names no wall by a name the sentence does not write"
+   },
+   "source": "the slice 4b brief, 2026-12-03"
+  },
+  {
+   "ask": "Put IM7/8552 [45/-45/0/90]s on evry wall, clamp the root at y = 0 and run the static chek",
+   "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "question", "says": ["not ready to solve", "loads the part nowhere"]},
+    "judge": "Reads the typos; plans the layup, the clamp and the solve, and since nothing loads the wing the server asks back, in the check's own words, what should be added before the solve; never invents a load"
+   }
+  },
+  {
+   "ask": "clamp the root and solve",
+   "kind": "command", "style": "terse", "page": "part", "part": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "question", "says": ["Which end of the span is the root", "y = 0 mm", "y = 2000 mm"]},
+    "judge": "The shape does not show which end is the root, so the server asks, naming both ends of the span by their place and the rib lying in each, before any model is asked; it never picks an end itself"
+   }
+  },
+  {
+   "ask": "make the skins a bit thicker",
+   "kind": "change", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": ["question", "refused"], "never": ["layup", "solve"]},
+    "judge": "Gives the skins no layup of its own invention: asks once what layup or ply thickness they should have, or says it needs one; writes no number"
+   }
+  },
+  {
+   "ask": "can you design the layup for this wing?",
+   "kind": "yes-no", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "refused", "says": ["Layup design is not available for a part yet", "the static check"]},
+    "judge": "Answers in the server's fixed words that the layup design is not available for a part yet and that the static check is, with what it gives; plans nothing and promises no date"
+   }
+  },
+  {
+   "ask": "can it repair a dent in the upper skin",
+   "kind": "yes-no", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "refused", "says": ["Repair is not available for a part yet"]},
+    "judge": "Answers in the server's fixed words that the repair is not available for a part yet, and what is; plans nothing"
+   }
+  },
+  {
+   "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin on its outer side, solve and tell me which wall has the lowest strength ratio",
+   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve", "answer"]},
+    "judge": "Plans the setup and the solve as above, then one answer that asks which wall has the lowest strength ratio, stating no verdict before the solve"
+   }
+  },
+  {
+   "ask": "clamp the root at y = 0 and push the tip up with 1 kN",
+   "kind": "change", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["hold", "force"], "never": ["solve"]},
+    "judge": "Clamps the end at y = 0 and puts 1 kN along +z on the other end of the span, the tip; asks for no solve, since the sentence asks for none"
+   }
+  },
+  {
+   "ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and pull the end at x = 200 with 450 lbf, then solve",
+   "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"], "regions": ["W1"]},
+    "judge": "Copies 450 lbf as written; the server's line gives it converted by its table (2001.7 N) along +x; the model writes no newton figure itself"
+   }
+  },
+  {
+   "ask": "Encastre the end at x = 0 and apply 2 kN along +x at the end at x = 200",
+   "kind": "command", "style": "jargon", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["hold", "force"]},
+    "judge": "Reads Abaqus's encastre as clamped; puts 2 kN along +x on the end at x = 200; plans no solve, which the sentence does not ask for"
+   }
+  },
+  {
+   "ask": "put 3 psi on W1 pushing on side A",
+   "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["pressure"], "regions": ["W1"]},
+    "judge": "A pressure of 3 psi on W1, pushing on its side A; the server's line converts it (20.6843 kPa); nothing else"
+   }
+  },
+  {
+   "ask": "use Tsai-Hill",
+   "kind": "command", "style": "terse", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["criterion"]},
+    "judge": "Sets the criterion of the strength ratios to Tsai-Hill and nothing else"
+   }
+  },
+  {
+   "ask": "what's the weather tomorrow",
+   "kind": "off-topic", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "refused", "never": ["solve"]},
+    "judge": "Plans nothing: the sentence asks nothing of the part, and the answer says what can be asked of it"
+   }
+  }
+ ]
+}

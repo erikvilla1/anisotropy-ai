@@ -1,0 +1,97 @@
+"""The part agent's question bank (`tests/assistant-questions/part-agent.json`, ADR-0121, ADR-0171) through the planner, with a model
+scripted to answer each question as a good one would. The bank waits for its page (slice 4c), so neither the page's check nor the
+real-model run asks it yet; here each question's plan, as the model below writes it, goes through `part_planner.make_part_plan` on the
+part the question names, with the setup's own check, and must come out as the bank's `live.plan` says: its state, its steps' tools in
+order, the tools it holds and never holds, the walls its steps draw and the words of its question or its reason. Nothing here calls a
+model."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from anisotropy_api import part_planner as pp
+from anisotropy_api.main import app
+
+from part_check import checker, empty, part_map
+from test_part_planner import plan, step
+from test_planner import scripted
+
+BANK = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions" / "part-agent.json"
+QUESTIONS = json.loads(BANK.read_text(encoding="utf-8"))["questions"]
+
+WING_LAYUP = step("layup", "Put IM7/8552 [45/-45/0/90]s on every wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s")
+ROOT = step("hold", "clamp the root at y = 0", edges=["end-y-low"], holds="clamped")
+LOWER_SKIN = dict(walls=["W2"], value="0.5", unit="kPa", side="side_a")
+PANEL_LAYUP = step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s")
+
+# What a good model answers for each question of the bank (none where the server answers before any model is asked).
+ANSWERS: dict[str, dict | None] = {
+    "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run "
+    "the static check": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin pushing on its outer side", **LOWER_SKIN),
+                             step("solve", "run the static check")),
+    "Put IM7/8552 [45/-45/0/90]s on evry wall, clamp the root at y = 0 and run the static chek":
+        plan(step("layup", "Put IM7/8552 [45/-45/0/90]s on evry wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"), ROOT,
+             step("solve", "run the static chek")),
+    "clamp the root and solve": None,
+    "make the skins a bit thicker": plan(question="What layup, or what ply thickness, should the skins have?",
+                                         unread=[{"quote": "make the skins a bit thicker", "reason": "no_value"}]),
+    "can you design the layup for this wing?": plan(service="layup_design"),
+    "can it repair a dent in the upper skin": plan(service="repair"),
+    "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin on its outer side, solve and tell "
+    "me which wall has the lowest strength ratio": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin on its outer side",
+                                                                               **LOWER_SKIN),
+                                                        step("solve", "solve"),
+                                                        step("answer", "tell me which wall has the lowest strength ratio",
+                                                             question="Which wall has the lowest strength ratio?")),
+    "clamp the root at y = 0 and push the tip up with 1 kN": plan(ROOT, step("force", "push the tip up with 1 kN", edges=["end-y-high"], value="1",
+                                                                             unit="kN", direction="+z"), service=None),
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and pull the end at x = 200 with 450 lbf, then solve":
+        plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 450 lbf", edges=["end-x-high"], value="450", unit="lbf", direction="+x"),
+             step("solve", "then solve")),
+    "Encastre the end at x = 0 and apply 2 kN along +x at the end at x = 200":
+        plan(step("hold", "Encastre the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "apply 2 kN along +x at the end at x = 200", edges=["end-x-high"], value="2", unit="kN", direction="+x"), service=None),
+    "put 3 psi on W1 pushing on side A": plan(step("pressure", "put 3 psi on W1 pushing on side A", walls=["W1"], value="3", unit="psi",
+                                                   side="side_a"), service=None),
+    "use Tsai-Hill": plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), service=None),
+    "what's the weather tomorrow": plan(service=None, unread=[{"quote": "what's the weather tomorrow", "reason": "not_offered"}]),
+}
+
+
+def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_fixtures():
+    assert [q["ask"] for q in QUESTIONS] == list(ANSWERS)
+    assert all(q["page"] == "part" and q["route"] == "plan" and (q["live"]["plan"] and q["live"]["judge"]) for q in QUESTIONS)
+    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface"}
+
+
+@pytest.mark.parametrize("question", QUESTIONS, ids=[q["ask"][:60] for q in QUESTIONS])
+def test_each_question_is_planned_as_its_bank_says(question, monkeypatch):
+    answer = ANSWERS[question["ask"]]
+    monkeypatch.setattr(app.state, "assistant", None, raising=False)  # the app has not started here: `scripted` sets it
+    model = scripted(monkeypatch, *([answer, answer] if answer is not None else []))
+    offer = pp.read_offer(part_map(question["part"]), empty())
+    made = pp.make_part_plan(app.state.assistant, question["ask"], offer, checker, [])
+    want = question["live"]["plan"]
+    states = want["state"] if isinstance(want["state"], list) else [want["state"]]
+    assert made.state in states, (made.state, made.reason, made.question)
+    tools = [s["tool"] for s in made.steps]
+    if "tools" in want and made.state == "proposed":
+        assert tools == want["tools"]
+    for tool in want.get("has", []):
+        assert tool in tools
+    for tool in want.get("never", []):
+        assert tool not in tools
+    drawn = {wall for s in made.steps for wall in s.get("regions") or []}
+    assert set(want.get("regions", [])) <= drawn
+    words = f"{made.reason or ''}\n{made.question or ''}".lower()
+    assert [w for w in want.get("says", []) if w.lower() not in words] == []
+    if answer is None:
+        assert model.asked == [], "the server answers before any model is asked"
+    elif made.state == "refused" and question["live"]["plan"].get("says"):
+        assert len(model.asked) == 1, "a service not available yet is settled in the server's words: no second call"
+    if made.state == "proposed":
+        assert all(s["state"] == "planned" for s in made.steps) and len(made.steps) <= 12
