@@ -169,3 +169,44 @@ For the real-model run's place the founder was offered every pull request, weekl
 **Decision.** Option 2. `over_budget` in `scripts/assistant-live-mcp.py` unwraps the stop; any other fault still fails the run. `Spend.reserve` in `scripts/assistant_live_common.py` waits while requests are under way and the request would fit beside what is already spent, and stops the run only when it would not fit even with nothing under way.
 
 **Evidence.** `mcp-server/tests/test_live_check_budget.py`: the stop raised inside a real MCP client session is reported as stopped with the other conversation's answer (it failed before the change: the stop came to `talk_all` as an `ExceptionGroup`), a real fault still fails the run, and a request waits and is then sent, while one that never fits is stopped. `cd mcp-server && uv run pytest` 170 passed. No real-model run: the change spends nothing and is held by the tests.
+
+## Amendment 12, 2026-12-03 (a part's page in the banks, and a reader of a part's plans)
+
+**Context.** The part agent's planner ([ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md), `POST /v1/part-plans`) had never been asked by a real model. Its bank, `part-agent`, waited for three things ([ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md), As built):
+- the harness's talk read no page `part`;
+- the real-model run's `plans` reader plans on a kept project, while a part is kept nowhere and its page sends the part map and the setup with each sentence;
+- the site check has no STEP file to drop on the live page.
+
+While `waiting` was set, neither the free checks nor the real-model run asked the bank.
+
+**Options.**
+1. Keep the bank waiting until the site check can drop a file. Rejected: `waiting` stops all three checks, for a reason that belongs to the site check alone. The site check already leaves a page out by `NOT_OFFERED` (`scripts/site-check/plan.ts`), with its reason.
+2. Send a part's sentence through the `plans` reader with the map in its `content`. Rejected: that reader plans a project's setup, and its body is not what the part's page sends.
+3. Post to the route through the test client. Rejected: the route keeps the plan in the database and checks the setup in a process of the fea package (`LiveSolver`). The run has neither: the workflow syncs only the API's and the MCP server's environments.
+4. A reader of its own, `part-plans`, that takes the page's body and plans it in process, as `plans` and `drafts` do. The setup's own check (`fea/src/anisotropy_fea/part_setup.py`) reads only the engine, so it is loaded from its file. Chosen.
+
+Where that loader lives:
+- (a) In `api/src/anisotropy_api`. Rejected: the hosted API checks a setup in the fea package's process, and a loader of a file outside its package there would invite the product to run the check in its own.
+- (b) In `api/tests`, imported by the runner. Rejected: a script would depend on a test module.
+- (c) In `scripts/part_setup_check.py`, beside the runner's other shared module. The API's tests load it from its file, as they load other scripts (`test_check_hosted.py`). Chosen.
+
+**Decision.** Option 4, with the loader at (c).
+- **The bank format.** A question on page `part` names its `part`, a map of `tests/fixtures/part-agent/`. It may also name a `setup`: the setup the page holds, by the part page's fixture that keeps it (`tests/fixtures/part-page/<name>.json`, the setup a plan's approval left on that same part). With no `setup`, the page holds the empty setup of a part just read. `harness.ts` documents both fields, and the free check holds each setup to its part's map.
+- **The harness.**
+  - Page `part` routes every message to `plan`, whether a model reads it or not, since the page has no reading of its own. The page's own answer is the card's heading.
+  - `modelRequests` builds a `part-plans` request whose body is what `part-chat.tsx` posts: `{ask, part_map, setup}`. A reply to the plan's question is joined to the sentence it answers.
+  - `modelAnswer` shows the answer as the part's plan card does, and "No plan right now" when there is none.
+  - `liveFaults` holds the answer to the bank's `live.plan` by a part's contract, in which the solve is the run.
+- **The runner.** `part_plans` in `scripts/assistant-live.py` checks the map and the setup as the route does; a refusal is the route's 422 and stops the run. It then calls `part_planner.make_part_plan` with that check and answers the keys of the route's answer that the page reads.
+- **The bank.** It no longer waits. The site check still leaves page `part` out by `NOT_OFFERED`, because it has no STEP file to drop. Two questions are now asked on a part set up by an approval: "use Tsai-Hill and solve it again" on the wing, and "solve it" on the panel.
+
+**Evidence.**
+- `npm test`: 827 tests, 826 pass, 1 skipped (the course appendix, absent from this checkout), 0 fail. `npm run typecheck` exits 0.
+- New free checks in `tests/plan-faults.test.ts` and `tests/assistant-questions.test.ts` hold:
+  - each part question's route and request;
+  - each plan the bank expects, by a part's contract;
+  - the API's recorded part plans (`tests/fixtures/planner/part-plan-*.json`), by the bank.
+- `cd api && uv run pytest -q tests/test_part_plan_questions.py tests/test_part_planner.py tests/test_assistant_live_part_plans.py`: 111 passed. With `TEST_DATABASE_URL` set, `tests/test_part_plans_api.py`, `tests/test_part_setup_api.py` and `tests/test_part_solves_api.py` pass with the moved loader as well (2 skipped: Gmsh and CalculiX not installed).
+- `uv run --project api python scripts/assistant-live.py --features part-agent --dry-run`, run in a network namespace with no route out and no key: "15 questions for the API's readers and 0 for an MCP client. 14 of the readers' first requests are not stored yet, about $0.27 on the high side … Nothing was sent." The fifteenth question, "clamp the root and solve", is asked back by the server with no model.
+- `npx tsx scripts/site-check/run.ts --dry-run --mode full --features part-agent`: 0 asked; 15 left out for the STEP file.
+- A real-model run of the bank: no evidence yet.
