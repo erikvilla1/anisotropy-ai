@@ -395,7 +395,7 @@ def test_the_team_comparison_joins_the_document_and_the_package(coupon, tmp_path
     assert result("C2") is None  # the fixture reports no S12: the row waits for the team, as rows C1, C4 and C7 do
     # the fixture deck types the constants to two decimals in MPa, our library carries more digits: a real difference, sized for the auditor
     assert result("B5") == "Fail" and "Largest relative difference" in form["Rubric"].cell(rows["B5"], RUBRIC_COLUMNS.index("Difference") + 1).value
-    assert r"Audit} (rubric 0.5" in tex
+    assert r"Audit} (rubric 0.6" in tex
     assert coupon.build_document(src, pdf=False, theory=False)[1] == package  # a second build replaces the package it wrote
 
 
