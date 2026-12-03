@@ -211,7 +211,8 @@ def test_the_wing_sentence_is_a_layup_a_clamped_root_a_pressure_the_check_and_th
         "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4",
         "A pressure of 0.5 kPa on W2, pushing on its side A toward side B",
         "Check the setup before the solve",
-        "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions"]
+        "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Maximum stress criterion, "
+        "first ply to fail; static and linear, with no buckling, large displacement or mesh study"]
     layup, hold, pressure = (s["change"] for s in out.steps[:3])
     assert layup["angles"] == [45.0, -45.0, 0.0, 90.0, 90.0, 0.0, -45.0, 45.0] and layup["thickness_mm"] == 0.18288
     assert [r["walls"] for r in layup["regions"]] == [["W1", "W2", "W3", "W4"], ["W5", "W6", "W7", "W8", "W9"]]
@@ -233,6 +234,17 @@ def test_a_panel_pulled_at_one_end_and_clamped_at_the_other_is_ready_and_a_force
     assert out.steps[2]["line"] == "A force of 2 kN (2000 N) along +x on the end at x = 200 mm: 1 edge of W1, spread evenly along it"
     assert out.steps[2]["change"] == {"action": "force", "on": [{"wall": "W1", "edge": "E2"}], "force_N": [2000.0, 0.0, 0.0],
                                       "effect": {"made": ["L1"], "emptied": [], "changed": []}}
+
+
+def test_the_solve_says_its_basis_in_one_line_by_the_criterion_the_setup_is_checked_by():
+    ask = "use Tsai-Hill and solve it again"
+    out = checked(plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), step("solve", "solve it again")), ask, "product-wing",
+                  page_setup("product-wing"))
+    assert out.ok, out.reasons
+    assert out.steps[-1]["line"].endswith(". Tsai-Hill criterion, first ply to fail; static and linear, with no buckling, large displacement "
+                                          "or mesh study")
+    assert pp.solve_line({"criterion": "max_strain"}).split(". ")[1].startswith("Maximum strain criterion"), "a criterion the setup holds"
+    assert pp.solve_line({}).split(". ")[1].startswith("Maximum stress criterion"), "the engine's default"
 
 
 def test_an_incomplete_setup_is_kept_for_a_plan_that_only_adds_to_it():

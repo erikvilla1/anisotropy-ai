@@ -168,7 +168,7 @@
     "n": 5,
     "role": "Solver",
     "tool": "solve",
-    "line": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
+    "line": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Maximum stress criterion, first ply to fail; static and linear, with no buckling, large displacement or mesh study",
     "quote": "run the static check",
     "regions": [],
     "change": null,

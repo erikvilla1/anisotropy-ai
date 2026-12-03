@@ -61,7 +61,8 @@ MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_set
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
 HOLDS = ("clamped", "pinned")
 CRITERIA = ("max_stress", "tsai_hill")  # the criteria the setup's check works for a ply's strengths; the others need what a setup lacks
-CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill"}
+CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "max_strain": "maximum strain", "tsai_wu": "Tsai-Wu",
+                   "hashin": "Hashin"}  # a setup may hold a criterion the planner does not set (the page's `criterionWords`)
 DIRECTIONS = ("+x", "-x", "+y", "-y", "+z", "-z")
 SIDES = ("side_a", "side_b")
 AXES = "xyz"
@@ -76,6 +77,10 @@ ALIGNED_DEGREES = 1.0  # a direction this close to x, y or z is said as that axi
 END_SHARE = 1e-3
 LINES = {"check": "Check the setup before the solve",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions"}
+# What the solve rests on and what it does not establish, after its line, in the results card's own words (`resultWords` in
+# lib/part-page.ts) and what ADR-0169 leaves out: one line of basis, the criterion the setup the plan leaves is checked by (ADR-0171
+# amendment 1).
+SOLVE_BASIS = "{criterion} criterion, first ply to fail; static and linear, with no buckling, large displacement or mesh study"
 NOT_READY_LISTED = 3  # problems a question asked back before a solve names; past them, how many more
 
 # Each unit a value may be written in, to the setup's own (N, kPa, mm), by a fixed table with the engine's own factors (ADR-0002).
@@ -1173,6 +1178,14 @@ def not_ready_question(check: dict[str, Any]) -> str:
     return f"The setup is not ready to solve: {listed}. What should be added before the solve?"
 
 
+def solve_line(check: dict[str, Any]) -> str:
+    """The solve's line: what it gives, then one line of basis, the criterion the setup's check says the solve takes (the one stated, or
+    the engine's default) and what a static, linear solve does not establish."""
+    criterion = str(check.get("criterion") or "max_stress")
+    words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
+    return f"{LINES['solve']}. {SOLVE_BASIS.format(criterion=words[:1].upper() + words[1:])}"
+
+
 def check_note(check: dict[str, Any]) -> str:
     """Why the setup's check stops a plan at its check step, in the check's own words."""
     return ("; ".join(str(p.get("says", "")) for p in check.get("problems") or [] if isinstance(p, dict)) or "the setup is not ready")[:MAX_NOTE]
@@ -1279,7 +1292,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     for _, tool, typed, quote, asked in planned:
         if tool == "solve":
             kept.append(_step(0, "Solver", "check", LINES["check"]))
-            kept.append(_step(0, "Solver", "solve", LINES["solve"], quote=quote))
+            kept.append(_step(0, "Solver", "solve", solve_line(check), quote=quote))
         elif tool == "answer":
             kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
         else:
