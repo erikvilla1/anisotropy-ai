@@ -1,0 +1,429 @@
+"""A part's surfaces solved in CalculiX from its part map and a setup (ADR-0169).
+
+Each part is drawn with Gmsh's OpenCASCADE, written as a STEP file as a CAD program hands one over, mapped (`part_map`), set up and
+solved, and its answer held to a closed form the engine computes, never to the solver itself: a strip clamped at one end and bent by a
+force at the other against the beam the engine's bending compliance gives, and its plies' strength ratios against the engine's
+first-ply failure; a strip pulled along its length, its plies' stresses against classical laminate theory, with side A up and turned
+over; an unsymmetric cross-ply strip pulled, which bends toward one side, the side the engine's coupling says, and the other way when
+its side A is turned over (the proof that the plies stack from side A, as the setup lists them); a plate pinned on its four edges
+under a pressure on either side against Navier's series; and a stiffener's web drawn standing on a skin, joined to it along the seam.
+Every solved answer must balance: its supports' forces and moments against its loads'. Then the refusals: a part drawn as solids, a 0
+degree direction along a wall's normal, an edge the map does not have, a map of another file, a part its supports leave free, a
+criterion the setup cannot feed; and the studio tool's command.
+
+Every test that reads a shape skips with a reason when Gmsh is not installed (`uv sync --extra mesh`), and every test that solves when
+CalculiX is not.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from part_library import plate_two_holes, stiffened_skin_surfaces
+from test_plate_step import Drawn
+
+from anisotropy_engine.failure import first_ply_failure
+from anisotropy_engine.laminate import abd_matrices
+from anisotropy_engine.library import library_material
+from anisotropy_engine.response import Loads, abd_compliance, midplane_response
+from anisotropy_engine.rotation import stress_transformation, transformed_reduced_stiffness
+from anisotropy_fea.calculix import find_ccx
+from anisotropy_fea.mesher import gmsh_available
+from anisotropy_fea.part_map import read_part_map
+from anisotropy_fea.part_solve import (
+    SCHEMA,
+    PartSolveRefused,
+    _engine_plies,
+    build_model,
+    default_element_size,
+    read_setup,
+    solve,
+)
+
+FEA = Path(__file__).parents[1]
+STUDIO = FEA / "tools" / "studio_tool.py"
+needs_gmsh = pytest.mark.skipif(gmsh_available() is None,
+                                reason="Gmsh is not available: from fea/ run `uv sync --extra mesh` (on Linux also apt install libglu1-mesa)")
+needs_ccx = pytest.mark.skipif(find_ccx() is None, reason="CalculiX not found: set ANISOTROPY_CCX or put ccx on PATH (docs/installation-fea-tools.md)")
+
+MATERIAL = "im7-8552"
+PLY_MM = 0.18288  # the library's cured ply of IM7/8552
+LENGTH, WIDTH = 200.0, 20.0  # the strip, mm
+SIDE = 200.0  # the square plate, mm
+CROSS_PLY = [0, 90, 0, 90, 90, 0, 90, 0]  # symmetric, so it bends without stretching and stretches without bending
+
+
+def lamina():
+    return library_material(MATERIAL).lamina
+
+
+def engine_laminate(from_side_a: list[float]):
+    """The engine's laminate of plies listed from side A, by the module's mapping (the setup's last ply is the engine's first)."""
+    return _engine_plies([(lamina(), angle, PLY_MM) for angle in from_side_a])
+
+
+def plate_closed_forms():
+    spec = importlib.util.spec_from_file_location("plate_closed_forms", FEA / "tools" / "plate_closed_forms.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def parts(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
+    """The strip, the plate, the tee and a solid plate, drawn once, each with its map."""
+    if gmsh_available() is None:
+        pytest.skip("Gmsh is not available")
+    drawn = Drawn(tmp_path_factory.mktemp("parts"))
+    files = {"strip": drawn.write(lambda occ: occ.addRectangle(0, 0, 0, LENGTH, WIDTH), "strip.step"),
+             "plate": drawn.write(lambda occ: occ.addRectangle(0, 0, 0, SIDE, SIDE), "plate.step"),
+             "tee": drawn.write(stiffened_skin_surfaces, "tee.step"),
+             "solid": drawn.write(plate_two_holes, "solid.step")}
+    return {name: (path, read_part_map(path)) for name, path in files.items()}
+
+
+def part(parts, name: str, side_a_up: bool = True) -> tuple[Path, dict]:
+    """A part's file and a copy of its map, with its first wall's side A turned over when asked (the map's two facts about it)."""
+    path, mapped = parts[name]
+    mapped = copy.deepcopy(mapped)
+    if not side_a_up:
+        wall = mapped["walls"][0]
+        wall["side_a"]["along_normal"] = not wall["side_a"]["along_normal"]
+        wall["normal"] = [-v for v in wall["normal"]]
+    return path, mapped
+
+
+def setup(walls, angles, supports, loads, zero=(1, 0, 0), **more) -> dict:
+    """A setup of one region over `walls`, the plies listed from side A."""
+    return {"schema": "anisotropy.part-setup.v1",
+            "regions": [{"id": "R1", "name": "Skins", "walls": list(walls), "zero_degrees": list(zero),
+                         "plies": [{"material": MATERIAL, "angle_degrees": a, "thickness_mm": PLY_MM} for a in angles]}],
+            "supports": supports, "loads": loads, **more}
+
+
+def clamped(*edges, holds="clamped") -> list[dict]:
+    return [{"id": "S1", "on": [{"wall": w, "edge": e} for w, e in edges], "holds": holds}]
+
+
+def pulled(force, *edges) -> list[dict]:
+    return [{"id": "L1", "is": "edge force", "on": [{"wall": w, "edge": e} for w, e in edges], "force_N": list(force)}]
+
+
+def nearest(solved, point_mm) -> int:
+    return int(np.argmin(np.linalg.norm(solved.model.mesh.nodes - np.asarray(point_mm) * 1e-3, axis=1)))
+
+
+def balanced(answer: dict) -> None:
+    """Every check on the answer passed: the supports' forces and moments balance the loads', and they agree with CalculiX's own."""
+    assert answer["schema"] == SCHEMA and answer["state"] == "solved"
+    names = [check["name"] for check in answer["checks"]]
+    assert names == ["equilibrium", "moment equilibrium", "printed reactions"]
+    for check in answer["checks"]:
+        assert check["passed"], check["says"]
+
+
+# --- the physics --------------------------------------------------------------------------------------------------------------------
+
+@needs_gmsh
+@needs_ccx
+def test_a_strip_clamped_at_one_end_and_bent_by_a_force_at_the_other_deflects_as_the_engines_bending_compliance_says(parts):
+    path, mapped = part(parts, "strip")
+    force = 1.0
+    solved = solve(path, mapped, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, force), ("W1", "E2"))),
+                   element_size_mm=5.0)
+    answer = solved.answer
+    balanced(answer)
+    _, _, d = abd_compliance(engine_laminate(CROSS_PLY))
+    beam = force * (LENGTH * 1e-3) ** 3 * d[0, 0] / (3 * WIDTH * 1e-3)  # a strip free to bend across: delta = F L^3 d11 / (3 b)
+    tip = solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))]
+    assert tip[2] / beam == pytest.approx(1.0, abs=0.005)  # 0.03 % at 5 mm; the clamp holds the strip's bending across at its root
+    assert answer["displacement"]["largest_mm"] / (beam * 1e3) == pytest.approx(1.0, abs=0.005)
+    assert answer["displacement"]["wall"] == "W1" and answer["displacement"]["at_mm"][0] == pytest.approx(LENGTH)
+    (support,) = answer["supports"]
+    assert support["id"] == "S1" and support["holds"] == "clamped"
+    assert support["about_mm"] == pytest.approx([0.0, WIDTH / 2, 0.0])
+    assert support["force_N"] == pytest.approx([0.0, 0.0, -force], abs=1e-6)
+    assert support["moment_N_mm"] == pytest.approx([0.0, force * LENGTH, 0.0], abs=1e-4)
+    assert answer["mesh"] == {"elements": 160, "nodes": answer["mesh"]["nodes"], "element_size_mm": 5.0, "element": "S8R",
+                              "element_size_from": "the request"}
+    assert answer["solver"]["name"] == "CalculiX" and answer["solver"]["version"]
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_bent_strips_ply_strength_ratios_are_the_engines_first_ply_failure_at_mid_span_and_lowest_at_the_clamp(parts):
+    """Strength ratios are the engine's: R is the factor on every load at which the criterion is reached, 1 at first-ply failure, and
+    a wall's governing point the lowest R. At mid-span the strip bends freely and every ply face's R is the engine's
+    `first_ply_failure` of the moment there; at the clamp, which also holds the strip's bending across, the lowest R lies a little
+    below the free strip's."""
+    path, mapped = part(parts, "strip")
+    force, size = 1.0, 5.0
+    solved = solve(path, mapped, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, force), ("W1", "E2")),
+                                       criterion="max_stress"), element_size_mm=size)
+    balanced(solved.answer)
+    plies = engine_laminate(CROSS_PLY)
+    faces = solved.points
+    middle = np.nonzero((np.abs(faces.place[:, 0] * 1e3 - LENGTH / 2) < size) & (np.abs(faces.place[:, 1] * 1e3 - WIDTH / 2) < WIDTH / 4))[0]
+    assert middle.size
+    middle = middle[np.abs(faces.height[middle]) > 1e-9]  # the mid-plane faces bear no bending stress: no ratio to compare
+    for k in middle:
+        moment = -force * (LENGTH * 1e-3 - faces.place[k, 0]) / (WIDTH * 1e-3)  # the tip force bends side B into tension
+        engine = first_ply_failure(plies, Loads(Mx=moment), "max_stress")
+        z = round(float(faces.height[k]), 9)
+        expected = min(check.strength_ratio for check in engine.checks if round(check.z_m, 9) == z
+                       and check.ply_index == len(CROSS_PLY) - 1 - faces.ply[k])
+        assert faces.ratio[k] / expected == pytest.approx(1.0, abs=0.005)
+    (wall,) = solved.answer["walls"]
+    root = first_ply_failure(plies, Loads(Mx=-force * (LENGTH - wall["at_mm"][0]) * 1e-3 / (WIDTH * 1e-3)), "max_stress")
+    assert wall["criterion"] == "max-stress" and wall["mode"] == root.governing.mode == "transverse tension"
+    assert wall["ply"] == 7 and wall["angle_degrees"] == 90  # the 90 degree ply nearest side B, the face in tension
+    assert wall["at_mm"][0] < size and wall["at_mm"][2] == pytest.approx(-3 * PLY_MM)
+    assert 0.95 * root.strength_ratio <= wall["largest_strength_ratio"] <= root.strength_ratio  # 0.97 at 5 mm
+
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("side_a_up", [True, False], ids=["side A up", "side A turned over"])
+def test_a_strip_pulled_along_its_length_stresses_every_ply_and_twists_as_classical_laminate_theory_says(parts, side_a_up):
+    """An unsymmetric, unbalanced layup pulled: away from the clamp and from the free edges' boundary layer (a three-dimensional
+    effect about a thickness wide, which the expanded shell partly shows), every ply face's stress in its fibre axes is the engine's.
+    The 0 degree direction is stated leaning out of the strip's plane, so it is projected onto it. With side A turned over the plies
+    are listed from the other face and their angles turn about the other normal, and the engine's laminate in the wall's own axes is
+    the same, so the stresses are too. The stresses alone cannot tell which way the angles turn (the strip with every angle turned the
+    other way is the mirror image of this one, with the same stresses in its plies' axes); its twist can: the layup's coupling twists
+    the pulled strip at the engine's rate, kappa_xy = -2 w,xy, in the wall's own axes (x along the strip, z out of side A)."""
+    angles = [45, 0, -30, 90]
+    path, mapped = part(parts, "strip", side_a_up)
+    force, size = 1000.0, 5.0
+    solved = solve(path, mapped, setup(["W1"], angles, clamped(("W1", "E4")), pulled((force, 0, 0), ("W1", "E2")), zero=(3, 0, 1)),
+                   element_size_mm=size)
+    balanced(solved.answer)
+    eps0, kappa = midplane_response(engine_laminate(angles), Loads(Nx=force / (WIDTH * 1e-3)))
+    faces = solved.points
+    middle = np.nonzero((np.abs(faces.place[:, 0] * 1e3 - LENGTH / 2) < size) & (np.abs(faces.place[:, 1] * 1e3 - WIDTH / 2) < WIDTH / 4))[0]
+    assert middle.size == 2 * len(angles) * 4 * 4  # both faces of every ply under each of the four points of four elements
+    worst = 0.0
+    for k in middle:
+        angle = angles[faces.ply[k]]
+        strain = eps0 + faces.height[k] * kappa
+        expected = stress_transformation(angle) @ (transformed_reduced_stiffness(lamina(), angle) @ strain)
+        worst = max(worst, float(np.abs(faces.stress_12[k] - expected).max() / np.abs(expected).max()))
+    assert worst < 0.01  # 0.53 % at 5 mm
+    out_of_a = np.asarray(mapped["walls"][0]["normal"])
+    across = np.cross(out_of_a, [1.0, 0.0, 0.0])  # the wall's own y
+
+    def turned(x: float) -> float:  # the strip's turn about its length at x, w,y in the wall's own axes
+        one, other = (nearest(solved, (x, WIDTH / 2 + d, 0)) for d in (5.0, -5.0))
+        lift = (solved.displacements[one] - solved.displacements[other]) @ out_of_a
+        return lift / ((solved.model.mesh.nodes[one] - solved.model.mesh.nodes[other]) @ across)
+
+    twist = turned(150.0) - turned(50.0)
+    assert np.sign(twist) == np.sign(-kappa[2])
+    assert twist / (-kappa[2] / 2 * 0.1) == pytest.approx(1.0, abs=0.01)  # 0.05 % at 5 mm
+
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("side_a_up", [True, False], ids=["side A up", "side A turned over"])
+def test_an_unsymmetric_cross_ply_strip_pulled_bends_toward_the_side_the_engines_coupling_says_so_its_plies_stack_from_side_a(parts, side_a_up):
+    """[0/90] listed from side A: the 0 degree ply on side A carries most of the pull, so the pull, at the mid-surface, lies toward side
+    B of where the laminate is stiffest and bends the strip toward side A. The engine says how far (kappa_x = b11 N_x, its b the
+    coupling block of the inverted ABD matrix; w = -kappa_x L^2 / 2 from the clamp, w along the normal out of side A). Plies stacked
+    the other way would bend it the other way; with side A turned over in the map the strip bends toward the other face."""
+    angles = [0, 90]
+    path, mapped = part(parts, "strip", side_a_up)
+    force = 100.0
+    solved = solve(path, mapped, setup(["W1"], angles, clamped(("W1", "E4")), pulled((force, 0, 0), ("W1", "E2"))), element_size_mm=5.0)
+    balanced(solved.answer)
+    _, b, _ = abd_compliance(engine_laminate(angles))
+    kappa_x = b[0, 0] * force / (WIDTH * 1e-3)
+    toward_a = -kappa_x * (LENGTH * 1e-3) ** 2 / 2
+    assert toward_a > 0  # toward side A, the 0 degree ply's side
+    out_of_a = np.asarray(mapped["walls"][0]["normal"])
+    tip = solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))]
+    assert tip @ out_of_a / toward_a == pytest.approx(1.0, abs=0.01)  # 0.004 % at 5 mm
+    assert np.sign(tip[2]) == (1 if side_a_up else -1)
+
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("pushes_on", ["side_a", "side_b"])
+def test_a_plate_pinned_on_its_four_edges_under_a_pressure_deflects_as_naviers_series_says_away_from_the_side_pushed(parts, pushes_on):
+    path, mapped = part(parts, "plate")
+    pressure_kpa = 3.0
+    edges = [("W1", e["id"]) for e in mapped["walls"][0]["edges"]]
+    loads = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": pressure_kpa, "pushes_on": pushes_on}]
+    solved = solve(path, mapped, setup(["W1"], CROSS_PLY, clamped(*edges, holds="pinned"), loads), element_size_mm=10.0)
+    answer = solved.answer
+    balanced(answer)
+    _, _, D = abd_matrices(engine_laminate(CROSS_PLY))
+    centre = nearest(solved, (SIDE / 2, SIDE / 2, 0))
+    x, y, _ = solved.model.mesh.nodes[centre]
+    navier = plate_closed_forms().navier_fields(D, None, SIDE * 1e-3, SIDE * 1e-3, ("uniform", pressure_kpa * 1e3), x, y)["w"]
+    toward = -1 if pushes_on == "side_a" else 1  # a pressure on side A pushes toward side B, along -z here
+    w = solved.displacements[centre][2]
+    assert w / (toward * navier) == pytest.approx(1.0, abs=0.01)  # 0.28 % at 10 mm: Navier's plate here has no transverse shear
+    total = pressure_kpa * 1e3 * (SIDE * 1e-3) ** 2
+    assert answer["loads"] == [{"id": "L1", "force_N": pytest.approx([0.0, 0.0, toward * total], abs=1e-6)}]
+    assert answer["supports"][0]["force_N"] == pytest.approx([0.0, 0.0, -toward * total], abs=1e-6)
+    assert answer["supports"][0]["holds"] == "pinned"
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_stiffeners_web_drawn_standing_on_a_skin_is_joined_to_it_along_the_seam_and_carries_its_load_into_the_skin(parts):
+    """Only the skin is held, and the load is on the web's top edge: unjoined, the web would be free. The two surfaces share every
+    node along the seam (the fragment cuts the skin there), and the skin's clamp takes the web's load and its moment."""
+    path, mapped = part(parts, "tee")
+    plies = [45, -45, 0, 90, 90, 0, -45, 45]
+    force = np.array([0.0, 50.0, 100.0])
+    size = 10.0
+    solved = solve(path, mapped, setup(["W1", "W2"], plies, clamped(("W1", "E4")), pulled(force, ("W2", "E3")), criterion="max_stress"),
+                   element_size_mm=size)
+    answer = solved.answer
+    balanced(answer)
+    mesh, wall_of = solved.model.mesh, solved.model.wall_of
+    shared = np.intersect1d(mesh.elements[wall_of == "W1"], mesh.elements[wall_of == "W2"])
+    assert shared.size == 2 * round(200 / size) + 1  # the seam's corner and middle nodes, 200 mm long
+    assert np.abs(mesh.nodes[shared][:, 1] - 0.05).max() < 1e-9 and np.abs(mesh.nodes[shared][:, 2]).max() < 1e-9
+    stem = np.unique(mesh.elements[wall_of == "W2"])
+    assert np.abs(solved.displacements[stem]).max() > 0
+    (support,) = answer["supports"]
+    top = next(e for e in mapped["walls"][1]["edges"] if e["id"] == "E3")["centre_mm"]
+    arm = np.asarray(top) - np.asarray(support["about_mm"])
+    assert support["force_N"] == pytest.approx(list(-force), abs=1e-4)
+    moment = -np.cross(arm, force)
+    assert support["moment_N_mm"] == pytest.approx(list(moment), abs=1e-5 * np.linalg.norm(moment))  # stated to six figures
+    assert [wall["id"] for wall in answer["walls"]] == ["W1", "W2"]
+    assert all(wall["largest_strength_ratio"] > 0 and wall["region"] == "R1" for wall in answer["walls"])
+
+
+# --- refusals ----------------------------------------------------------------------------------------------------------------------
+
+def refusal(parts, name: str, stated: dict, size: float = 10.0) -> str:
+    path, mapped = part(parts, name)
+    with pytest.raises(PartSolveRefused) as caught:
+        solve(path, mapped, stated, element_size_mm=size)
+    said = str(caught.value)
+    assert str(path.parent) not in said and "gmsh" not in said.lower() and "opencascade" not in said.lower()
+    return said
+
+
+@needs_gmsh
+def test_a_part_drawn_as_solids_is_refused_until_solids_are_solved(parts):
+    said = refusal(parts, "solid", setup(["W1"], CROSS_PLY, clamped(("W1", "E1")), pulled((0, 0, 1), ("W1", "E2"))))
+    assert "drawn as solids (W1)" in said and "solids are solved in a later slice" in said
+
+
+@needs_gmsh
+@pytest.mark.parametrize("from_normal, refused", [(0.0, True), (9.0, True), (11.0, False)])
+def test_a_0_degree_direction_within_10_degrees_of_a_walls_normal_is_refused_naming_the_wall(parts, from_normal, refused):
+    lean = math.radians(from_normal)
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")), zero=(math.sin(lean), 0, math.cos(lean)))
+    path, mapped = part(parts, "strip")
+    if refused:
+        said = refusal(parts, "strip", stated)
+        assert said.startswith("Wall W1: region R1's 0 degree direction lies within 10 degrees of the wall's normal")
+    else:
+        model = build_model(path, mapped, read_setup(mapped, stated), 10.0)
+        (group,) = model.groups
+        assert group.reference == pytest.approx([1.0, 0.0, 0.0])  # the direction projected onto the strip and made a unit vector
+
+
+@needs_gmsh
+@pytest.mark.parametrize("edge, said", [
+    ({"wall": "W1", "edge": "E9"}, "Support S1 names edge E9 of wall W1, which has no such edge"),
+    ({"wall": "W7", "edge": "E1"}, "Support S1 names wall W7, which the part map does not have"),
+    ({"wall": "W1"}, "Support S1 names an edge as {\"wall\": ..., \"edge\": ...}"),
+])
+def test_an_edge_the_map_does_not_have_is_refused_by_its_wall_and_its_edge(parts, edge, said):
+    stated = setup(["W1"], CROSS_PLY, [{"id": "S1", "on": [edge], "holds": "clamped"}], pulled((0, 0, 1), ("W1", "E2")))
+    assert refusal(parts, "strip", stated) == said
+
+
+@needs_gmsh
+def test_a_map_of_another_file_is_refused_and_never_guessed_at(parts):
+    path, _ = parts["plate"]
+    _, strip_map = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
+    with pytest.raises(PartSolveRefused, match="The file does not match its part map: wall W1 is not where the map put it"):
+        solve(path, strip_map, stated, element_size_mm=10.0)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("changes, said", [
+    ({"criterion": "tsai-wu"}, "Tsai-Wu needs the interaction term f12*"),
+    ({"criterion": "tsai_wu"}, "Tsai-Wu needs the interaction term f12*"),
+    ({"criterion": "max-strain"}, "maximum strain needs each ply's strain limits"),
+    ({"criterion": "von-mises"}, "The setup's criterion is one of max-stress, max-strain, tsai-hill, tsai-wu"),
+    ({"supports": []}, "The setup holds the part nowhere"),
+    ({"loads": []}, "The setup puts no load on the part"),
+])
+def test_a_setup_the_solve_cannot_feed_is_refused_in_a_plain_sentence(parts, changes, said):
+    stated = {**setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2"))), **changes}
+    assert said in refusal(parts, "strip", stated)
+
+
+@needs_gmsh
+def test_a_criterion_is_read_in_either_spelling_and_is_maximum_stress_when_the_setup_states_none(parts):
+    _, mapped = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
+    assert read_setup(mapped, stated).criterion == "max-stress"
+    assert read_setup(mapped, {**stated, "criterion": "tsai_hill"}).criterion == "tsai-hill"
+    assert read_setup(mapped, {**stated, "criterion": "max-stress"}).criterion == "max-stress"
+
+
+@needs_gmsh
+def test_a_wall_with_no_layup_is_refused_naming_it(parts):
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E3")))
+    assert refusal(parts, "tee", stated) == "W2 has no layup: put it in a region"
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_part_its_supports_leave_free_to_turn_is_refused(parts):
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4"), holds="pinned"), pulled((0, 0, 1), ("W1", "E2")))
+    assert "the supports leave it free to move one way or turn about an edge" in refusal(parts, "strip", stated)
+
+
+def test_the_default_element_size_covers_the_part_with_about_two_thousand_elements_and_four_across_its_narrowest_wall():
+    size, rule = default_element_size({"walls": [{"area_mm2": 4000.0, "size_mm": [200.0, 20.0]}]})
+    assert size == 1.4  # sqrt(4000 / 2000) = 1.41, to two figures rounded down
+    assert rule.startswith("the part's 4000 mm2 over about 2000 elements")
+    size, _ = default_element_size({"walls": [{"area_mm2": 40000.0, "size_mm": [200.0, 200.0]},
+                                              {"area_mm2": 1200.0, "size_mm": [100.0, 12.0]}]})
+    assert size == 3.0  # four across the 12 mm wall
+
+
+# --- the studio tool's command ----------------------------------------------------------------------------------------------------
+
+@needs_gmsh
+@needs_ccx
+def test_the_studio_tools_part_solve_writes_the_part_result_or_the_reason_it_is_refused(parts, tmp_path):
+    path, mapped = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
+    request = tmp_path / "request.json"
+    (tmp_path / "strip.step").write_bytes(path.read_bytes())
+    request.write_text(json.dumps({"step": "strip.step", "part_map": mapped, "setup": stated, "element_size_mm": 10.0}), encoding="utf-8")
+    out = tmp_path / "out"
+    done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out), "--limit-s", "120"],
+                          capture_output=True, text=True, timeout=180)
+    assert done.returncode == 0, done.stderr
+    answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
+    balanced(answer)
+    assert answer["walls"][0]["id"] == "W1" and answer["supports"][0]["force_N"] == pytest.approx([0, 0, -1], abs=1e-6)
+    stated["supports"][0]["on"] = [{"wall": "W1", "edge": "E9"}]
+    request.write_text(json.dumps({"step": "strip.step", "part_map": mapped, "setup": stated}), encoding="utf-8")
+    done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out)], capture_output=True, text=True,
+                          timeout=180)
+    assert done.returncode == 0, done.stderr
+    answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
+    assert answer == {"schema": SCHEMA, "state": "refused", "problem": "Support S1 names edge E9 of wall W1, which has no such edge"}

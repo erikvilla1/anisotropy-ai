@@ -1,0 +1,1199 @@
+"""A part's surfaces solved in CalculiX from its part map and a setup (ADR-0169).
+
+The part map (`part_map`, ADR-0167) names a part's walls and their edges; a setup (`anisotropy.part-setup.v1`, stated by the engineer,
+a consultant or the agent) gives every wall a layup and puts supports on edges and loads on edges and walls. This solves the part and
+answers `anisotropy.part-result.v1`: the largest displacement, each wall's lowest strength ratio and where it lies, each support's
+reaction, and the checks that the answer balances. Version 1 solves walls drawn as surfaces at their mid-thickness (ADR-0167
+amendment 1); a part with solid walls is refused, solids being solved in a later slice. The setup is taken as slice 2 accepts it
+(`ready`); only what the solve itself needs is checked here.
+
+How it is built (`solve_part`):
+
+- The STEP file is read again as the map read it (millimetres, every dimension, names off: none are needed), twice: one model kept as the
+  file draws it, to measure against, and one cut and meshed. Every wall's face is checked by its area and every edge's curves by their
+  length against the map, so a map of another file, or one the kernel numbered otherwise, is refused rather than guessed at.
+- The surfaces are cut where they meet (an OpenCASCADE fragment, as `part_map._seams` finds the seams), so a tee, a crossing or two
+  surfaces that only touch edge to edge share their nodes along the seam: the mesh is conforming and no tie is needed. A piece knows
+  its wall by lying on that wall's face, and a loaded or supported edge its pieces by lying on its curve: the fragment's own map leaves
+  out the curves it only renumbers, so where things lie decides.
+- Gmsh meshes quadrilaterals, the first of four ways that makes them well (`_generate`: frontal-Delaunay for quadrilaterals, then
+  frontal-Delaunay, both recombined by Blossom, and last the wing's subdivision, `wing_shape._mesh`), promoted to eight-node S8R shells
+  with straight edges (`wing_model.quadratic`): CalculiX's composite shells are S8R only (ADR-0030). The element size is the request's,
+  or `default_element_size`, and the result states which.
+- Plies and side A (the contract's rule, ADR-0167 and ADR-0004). The setup lists a wall's plies from side A to side B. Every element's
+  nodes are ordered so that its normal points out of side A: the map's `side_a.along_normal` says whether side A lies along the
+  kernel's face normal, and the kernel's normal is read at each element's centre. CalculiX stacks a composite shell's layers from the
+  element's negative-normal side to its positive side (fea/checks/calculix-conventions.toml, `layer_order`), so the deck lists the
+  plies reversed: its first layer is the setup's last ply, the one on side B. The engine lists plies from the bottom face up (ADR-0004),
+  its z pointing out of side A in the wall's own axes, so the engine's laminate of a wall is the same reversed list (`_engine_plies`,
+  as slice 2's `part_setup.engine_plies`); the angles are unchanged, both measured about the normal out of side A. `test_part_solve.py`
+  proves the order on an unsymmetric [0/90] wall, whose tension bends it toward one side, and on the same wall with its side A turned
+  over, which bends it the other way.
+- Fibre axes. A wall's 0 degree direction at an element is the region's `zero_degrees` projected onto the element's plane, and a ply at
+  theta turns from it about the normal out of side A (right hand). A wall where the direction comes within `ZERO_LEANS_DEGREES` of an
+  element's normal is refused by name. Elements of one region whose normals agree within half of `ANGLE_STEP_DEG` share an orientation
+  (`wing_model.fibre_axes`), as the wing's curved skins do, so a fibre lies within a degree of where the rule puts it.
+- Supports hold an edge's nodes: clamped, all six freedoms; pinned, the three translations. A node on two supports' edges is held as the
+  stronger and its reaction counted with the first support that lists it.
+- Loads. An edge force is spread evenly over the listed edges' total length, as the consistent nodal forces of a uniform line load on
+  each quadratic element edge (1/6, 4/6, 1/6 of the edge's share). A pressure is CalculiX's `*DLOAD` P on every element of the listed
+  walls: P pushes along the element normal (calculix-conventions.toml, `pressure_direction`), the normal points out of side A, so a
+  pressure that pushes on side A, toward side B, is written negative, and one on side B positive.
+- The ply's out-of-plane constants follow the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0.
+
+What is read back:
+
+- Displacements of every node, and each ply's stresses at every integration point, printed in global axes (`*EL PRINT, GLOBAL=YES`, no
+  COORD: CalculiX 2.21 stops on 14 layers or more when it prints in the layers' own axes, ADR-0030 amendment 9). CalculiX integrates a
+  layer at two levels inside it, and its stress varies linearly through the layer, so the two give the stress on both of the ply's
+  faces exactly (`ply_faces`), where the engine checks a ply (`failure.first_ply_failure`); the stresses are turned into each ply's
+  fibre axes, the same axes its orientation gave the solver. The levels themselves lie 21 % of a ply's thickness inside its faces, so
+  in bending a ratio read there, as the wing model reads its own, would miss a part of the outer face's stress.
+- Strength ratios are the engine's (`anisotropy_engine.failure.scaled_strength_ratios`) on every ply face, the convention of the engine
+  and the wing model: R is the factor every load may be multiplied by before the criterion is reached, so R below 1 fails and 1 is first-ply
+  failure. A wall's governing point is therefore its lowest R; the contract's field for it is named `largest_strength_ratio`, and it
+  holds that lowest R (ADR-0169 names the misnomer). The criterion is the setup's, in the engine's names with a hyphen or an
+  underscore (`max-stress` or `max_stress`, `tsai-hill`, ...), and the result names it with a hyphen as the contract does; without one
+  it is maximum stress, the engine's default (`failure.first_ply_failure`) and the example wing's. Tsai-Wu is refused, as slice 2
+  refuses it: it needs the interaction term f12*, which a setup has no place to state yet. Maximum strain needs strain limits, which
+  the library does not state.
+- Reactions. A support's reaction is the force the elements' stresses need at its nodes, less the loads put straight onto those
+  nodes, which never pass through the elements. CalculiX expands each S8R shell into a twenty-node brick through the laminate's thickness and holds a
+  clamped node's turning through the brick's nodes above and below it, and it prints no reaction moment of a composite shell's node.
+  So the forces each element puts on the brick nodes at a support are worked out here from the element's printed stresses, by the
+  brick's own integration (`expanded_node_forces`): their sum at a node is its reaction force and their moment about it its share of
+  the support's moment. On a flat or pinned edge they agree with CalculiX's printed reactions (`*NODE PRINT` RF) to a part in a million
+  or better; on a clamped curved edge CalculiX's printed reactions do not balance the loads (by 1.6 % on a clamped tube at 5 mm
+  elements, 0.9 % at 2.5 mm) while these do to a part in a hundred million, so these are stated and the difference is a check.
+- Checks on every answer: the supports' forces balance the applied loads; their moments balance the loads' moments; and the forces
+  the elements put on the supports agree with CalculiX's printed reactions, or the check says by how much they differ and why.
+
+Units: the map, the setup and the result are in millimetres, newtons, kilopascals and degrees; the model is built in SI (metres,
+pascals, ADR-0002) and the deck written in millimetres, newtons and megapascals. A refusal (`PartSolveRefused`) is a plain sentence that
+never states a path or the kernel's words.
+"""
+
+from __future__ import annotations
+
+import math
+import shutil
+import tempfile
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from anisotropy_engine.failure import scaled_strength_ratios
+from anisotropy_engine.lamina import Lamina
+from anisotropy_engine.laminate import Ply as EnginePly
+
+from .calculix import CalculixError, parse_dat, run_calculix
+from .part_map import SCHEMA as MAP_SCHEMA
+from .part_map import TOUCH_MM
+from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
+from .wing_model import (
+    ANGLE_STEP_DEG,
+    GAUSS_3,
+    POINTS_IN_PLANE,
+    POINTS_PER_LAYER,
+    Group,
+    _angle_name,
+    _num,
+    _rows,
+    fibre_axes,
+    quadratic,
+    serendipity,
+)
+from .wing_shape import ShapeError, ShellMesh, _gmsh, _quiet
+
+SCHEMA = "anisotropy.part-result.v1"
+SETUP_SCHEMA = "anisotropy.part-setup.v1"
+MM = 1e-3  # metres per millimetre
+MPA = 1e6
+KPA = 1e3
+TARGET_ELEMENTS = 2000  # the default element size covers the part's area with about this many elements: seconds in CalculiX
+ACROSS_NARROWEST = 4  # and puts at least this many elements across its narrowest wall
+ZERO_LEANS_DEGREES = 10.0  # a 0 degree direction this close to a wall's normal gives it no fibre direction (the contract's rule)
+AREA_SHARE = 1e-6  # a wall's face is the map's when their areas agree to this share, or to `MAP_ROUNDING` (the map keeps a nanometre)
+MAP_ROUNDING = 1e-5
+KNOT_DEGREES = 20.0  # CalculiX expands a node of shells whose normals differ by less than this about their mean normal, and makes a knot
+# otherwise: two flat S8R elements folded by 19 degrees shared one pair of expanded nodes and by 20 degrees had two (CalculiX 2.21, run
+# 2026-12-03 on a fold of 0.5 to 45 degrees)
+PRINTED_DIGITS = 1e-6  # CalculiX prints seven digits; the checks allow this share of the forces and moments they add up
+REACTION_AGREES = 1e-5  # a node's expanded forces, worked out here, agree with CalculiX's printed reaction to this share of their size
+CRITERIA = {"max-stress": "max_stress", "max-strain": "max_strain", "tsai-hill": "tsai_hill", "tsai-wu": "tsai_wu"}
+DEFAULT_CRITERION = "max-stress"
+HOLDS = {"pinned": 3, "clamped": 6}  # the freedoms a support holds
+SIDES = ("side_a", "side_b")
+SOLVER_TIMEOUT_S = 600.0
+MESHINGS = ((8, 3, 0), (8, 1, 0), (6, 1, 0), (6, 1, 1))  # Gmsh's Mesh.Algorithm, RecombinationAlgorithm, SubdivisionAlgorithm (`_generate`)
+LEAST_QUALITY = 0.1  # the least minimum scaled Jacobian taken: 1 is a square, 0 a flat element, below 0 one turned inside out
+COUNT_WITHIN = (0.5, 2.0)  # a mesh holds between these shares of the elements its area holds at its size: Gmsh's quadrilateral
+# frontal-Delaunay put 137 elements on a tube that holds 1005 at 5 mm, some wrapped round it (2026-12-03), and frontal-Delaunay with
+# Blossom 1180
+SOLVER_THREADS = 4
+
+
+class PartSolveRefused(ShapeError):
+    """The part cannot be solved as mapped and set up; the message says why, in plain words."""
+
+
+@dataclass(frozen=True)
+class Ply:
+    material: str  # the library id, and the dataset when one is named: "im7-8552" or "im7-8552/dataset"
+    lamina: Lamina
+    angle_deg: float
+    thickness_m: float
+
+
+@dataclass(frozen=True)
+class Region:
+    id: str
+    walls: tuple[str, ...]
+    plies: tuple[Ply, ...]  # from side A to side B, as the setup lists them
+    zero: np.ndarray  # the 0 degree direction, a unit vector
+
+    @property
+    def thickness_m(self) -> float:
+        return sum(ply.thickness_m for ply in self.plies)
+
+
+@dataclass(frozen=True)
+class Support:
+    id: str
+    on: tuple[tuple[str, str], ...]  # (wall, edge)
+    holds: str
+
+
+@dataclass(frozen=True)
+class Load:
+    id: str
+    kind: str  # "edge force" or "pressure"
+    on: tuple  # (wall, edge) pairs for an edge force, wall ids for a pressure
+    force_N: np.ndarray | None = None
+    pressure_Pa: float | None = None
+    pushes_on: str | None = None
+
+
+@dataclass(frozen=True)
+class Setup:
+    regions: tuple[Region, ...]
+    supports: tuple[Support, ...]
+    loads: tuple[Load, ...]
+    criterion: str  # as the result names it: "max-stress", ...
+
+
+@dataclass
+class PartModel:
+    """The meshed part: nodes in metres, S8R elements ordered so that each normal points out of its wall's side A."""
+
+    mesh: object  # wing_model.QuadraticMesh
+    wall_of: np.ndarray  # (ne,) wall id of each element
+    region_of: np.ndarray  # (ne,) index into setup.regions
+    group_of: np.ndarray  # (ne,) index into groups
+    groups: list[Group]
+    normals: np.ndarray  # (ne, 3) unit, out of side A
+    edge_lines: dict[tuple[str, str], np.ndarray]  # (wall, edge) -> (k, 3) node indices of its quadratic segments: end, middle, end
+    element_size_mm: float
+    size_rule: str | None  # how the default size was found; None when the request gave it
+    centre: np.ndarray = field(default_factory=lambda: np.zeros(3))
+
+
+# ------------------------------------------------------------------------------------------------------------------------- the solve
+
+def solve_part(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
+               ccx: str | None = None) -> dict:
+    """The part-result (`anisotropy.part-result.v1`) of a part map's surface walls under a setup (see the module). Raises
+    `PartSolveRefused` with a plain reason for what cannot be solved; `ShapeError` where Gmsh is not installed; `CalculixError` where
+    CalculiX is not."""
+    return solve(step_path, part_map, setup, element_size_mm, workdir, ccx).answer
+
+
+@dataclass(frozen=True)
+class Points:
+    """Both faces of every ply under each in-plane integration point, one row each (`ply_faces`): the element, the ply (counted from
+    side A, from 0), where the point lies (m) and its height along the normal out of side A from the mid-surface (m), its stress in the
+    ply's fibre axes [sigma1, sigma2, tau12] (Pa) and its strength ratio."""
+
+    element: np.ndarray
+    ply: np.ndarray
+    place: np.ndarray
+    height: np.ndarray
+    stress_12: np.ndarray
+    ratio: np.ndarray
+
+
+@dataclass(frozen=True)
+class Solved:
+    """A solve kept whole: the meshed model, the setup as read, the loads as nodal forces, every node's displacement (m), every ply
+    face's stress and strength ratio, and the part-result."""
+
+    model: PartModel
+    setup: Setup
+    applied: Applied
+    displacements: np.ndarray
+    points: Points
+    answer: dict
+
+
+def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
+          ccx: str | None = None) -> Solved:
+    """`solve_part`, keeping the model, the displacements and the printed points beside the part-result."""
+    stated = read_setup(part_map, setup)
+    if element_size_mm is not None and (isinstance(element_size_mm, bool) or not isinstance(element_size_mm, (int, float))
+                                        or not math.isfinite(element_size_mm) or element_size_mm <= 0):
+        raise PartSolveRefused("The element size must be a positive number of millimetres")
+    began = time.perf_counter()
+    model = build_model(Path(step_path), part_map, stated, element_size_mm)
+    forces = applied_forces(model, stated)
+    deck = write_deck(model, stated, forces.pressures)
+    owned = workdir is None
+    folder = Path(tempfile.mkdtemp(prefix="part-")) if owned else Path(workdir)
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        (folder / "part.inp").write_text(deck, encoding="utf-8")
+        try:
+            run = run_calculix(folder / "part.inp", ccx=ccx, workdir=folder, timeout_s=SOLVER_TIMEOUT_S, threads=SOLVER_THREADS)
+        except CalculixError as exc:
+            raise solver_refusal(exc) from exc
+        answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map)
+    finally:
+        if owned:
+            shutil.rmtree(folder, ignore_errors=True)
+    answer["solver"] = {"name": "CalculiX", "version": run.version, "seconds": round(run.elapsed_s, 3)}
+    answer["seconds"] = round(time.perf_counter() - began, 3)
+    return Solved(model, stated, forces, displacements, points, answer)
+
+
+def solver_refusal(exc: CalculixError) -> Exception:
+    """CalculiX's failure in plain words (its own text names the job's folder): a solver that is not installed stays a `CalculixError`;
+    one that ran out of time, or whose equation solver stopped on a large model (`calculix.KNOWN_FATALS`), asks for larger elements;
+    any other stop is most often a part its supports leave free to move."""
+    said = str(exc)
+    if "not found" in said:
+        return exc
+    if "did not finish" in said:
+        return PartSolveRefused(f"CalculiX did not finish the part within {SOLVER_TIMEOUT_S:g} s: give a larger element size")
+    if "GPart_makeYCmap" in said or "ordering the equations" in said:
+        return PartSolveRefused("CalculiX's equation solver stopped while ordering the equations, as it does on some large models of "
+                                "composite shells: give a larger element size")
+    return PartSolveRefused("CalculiX could not solve the part as it is held: most often the supports leave it free to move one way or "
+                            "turn about an edge, so add a support or clamp one")
+
+
+# ------------------------------------------------------------------------------------------------------------------------- the setup
+
+def read_setup(part_map: dict, setup: dict) -> Setup:
+    """The setup read against the map: what the solve needs, each fault refused in a plain sentence (slice 2 checks the rest)."""
+    from anisotropy_engine.library import find_dataset, library_material
+
+    if not isinstance(part_map, dict) or part_map.get("schema") != MAP_SCHEMA:
+        raise PartSolveRefused(f"The part map is not a part map ({MAP_SCHEMA})")
+    if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
+        raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
+    walls = {wall["id"]: wall for wall in part_map.get("walls", [])}
+    solids = [w for w, wall in walls.items() if wall.get("drawn_as") != "mid-surface"]
+    blocks = [body["id"] for body in part_map.get("bodies", []) if body.get("is") not in ("surfaces",)]
+    if solids or blocks:
+        named = ", ".join(solids) if solids else ", ".join(blocks)
+        raise PartSolveRefused(f"This part is drawn as solids ({named}): this solve takes walls drawn as surfaces at their mid-thickness, "
+                               "and solids are solved in a later slice")
+    if not walls:
+        raise PartSolveRefused("The part map holds no wall to solve")
+
+    regions, owner = [], {}
+    for k, region in enumerate(_listed(setup, "regions")):
+        ident = _text(region.get("id"), f"region {k + 1}'s id")
+        listed = region.get("walls")
+        if not isinstance(listed, list) or not listed:
+            raise PartSolveRefused(f"Region {ident} names no wall")
+        for wall in listed:
+            if not isinstance(wall, str) or wall not in walls:
+                raise PartSolveRefused(f"Region {ident} names wall {wall}, which the part map does not have")
+            if wall in owner:
+                raise PartSolveRefused(f"Wall {wall} is in two regions, {owner[wall]} and {ident}: a wall takes one layup")
+            owner[wall] = ident
+        plies = []
+        stated_plies = region.get("plies")
+        if not isinstance(stated_plies, list) or not stated_plies:
+            raise PartSolveRefused(f"Region {ident} lists no ply")
+        for n, ply in enumerate(stated_plies, start=1):
+            where = f"Region {ident}'s ply {n}"
+            if not isinstance(ply, dict):
+                raise PartSolveRefused(f"{where} is not a ply")
+            material = _text(ply.get("material"), f"{where}'s material")
+            dataset = ply.get("dataset")
+            try:
+                record = find_dataset(material, dataset)
+            except ValueError:
+                raise PartSolveRefused(f"{where}: the material library has no {material}" + (f" with the dataset {dataset}" if dataset else "")) from None
+            if record.get("family") == "Sandwich cores":
+                raise PartSolveRefused(f"{where} is a core ({material}): this solve takes plies only, and a sandwich is solved in a later slice")
+            try:
+                lamina = library_material(material, dataset).lamina
+            except ValueError:
+                raise PartSolveRefused(f"{where}: the library gives {material} no elastic constants for a ply") from None
+            angle = _number(ply.get("angle_degrees"), f"{where}'s angle")
+            thickness = _number(ply.get("thickness_mm"), f"{where}'s thickness")
+            if thickness <= 0:
+                raise PartSolveRefused(f"{where}'s thickness must be more than zero")
+            plies.append(Ply(material if not dataset else f"{material}/{dataset}", lamina, angle, thickness * MM))
+        zero = region.get("zero_degrees")
+        if not isinstance(zero, list) or len(zero) != 3:
+            raise PartSolveRefused(f"Region {ident}'s zero_degrees is a direction of three numbers, x, y and z")
+        zero = np.array([_number(v, f"Region {ident}'s zero_degrees") for v in zero])
+        if not np.linalg.norm(zero) > 0:
+            raise PartSolveRefused(f"Region {ident}'s zero_degrees has no length")
+        regions.append(Region(ident, tuple(listed), tuple(plies), zero / np.linalg.norm(zero)))
+    bare = [w for w in walls if w not in owner]
+    if bare:
+        raise PartSolveRefused(f"{_and(bare)} {'has' if len(bare) == 1 else 'have'} no layup: put {'it' if len(bare) == 1 else 'them'} in a region")
+
+    def edge(item, where: str) -> tuple[str, str]:
+        if not isinstance(item, dict) or set(item) != {"wall", "edge"}:
+            raise PartSolveRefused(f"{where} names an edge as {{\"wall\": ..., \"edge\": ...}}")
+        wall, ident = item["wall"], item["edge"]
+        if not isinstance(wall, str) or wall not in walls:
+            raise PartSolveRefused(f"{where} names wall {wall}, which the part map does not have")
+        if not isinstance(ident, str) or ident not in {e["id"] for e in walls[wall]["edges"]}:
+            raise PartSolveRefused(f"{where} names edge {ident} of wall {wall}, which has no such edge")
+        return wall, ident
+
+    supports, seen = [], set()
+    for k, support in enumerate(_listed(setup, "supports")):
+        ident = _text(support.get("id"), f"support {k + 1}'s id")
+        if ident in seen:
+            raise PartSolveRefused(f"Two supports are called {ident}")
+        seen.add(ident)
+        holds = support.get("holds")
+        if holds not in HOLDS:
+            raise PartSolveRefused(f"Support {ident} holds its edges clamped or pinned, not {holds!r}")
+        on = support.get("on")
+        if not isinstance(on, list) or not on:
+            raise PartSolveRefused(f"Support {ident} names no edge")
+        pairs = tuple(edge(item, f"Support {ident}") for item in on)
+        if len(set(pairs)) != len(pairs):
+            raise PartSolveRefused(f"Support {ident} names an edge twice")
+        supports.append(Support(ident, pairs, holds))
+    if not supports:
+        raise PartSolveRefused("The setup holds the part nowhere: a solve needs at least one support")
+
+    loads, seen = [], set()
+    for k, load in enumerate(_listed(setup, "loads")):
+        ident = _text(load.get("id"), f"load {k + 1}'s id")
+        if ident in seen:
+            raise PartSolveRefused(f"Two loads are called {ident}")
+        seen.add(ident)
+        kind, on = load.get("is"), load.get("on")
+        if not isinstance(on, list) or not on:
+            raise PartSolveRefused(f"Load {ident} is put on nothing")
+        if kind == "edge force":
+            pairs = tuple(edge(item, f"Load {ident}") for item in on)
+            if len(set(pairs)) != len(pairs):
+                raise PartSolveRefused(f"Load {ident} names an edge twice")
+            force = load.get("force_N")
+            if not isinstance(force, list) or len(force) != 3:
+                raise PartSolveRefused(f"Load {ident}'s force_N is three numbers, newtons along x, y and z")
+            force = np.array([_number(v, f"Load {ident}'s force") for v in force])
+            if not np.linalg.norm(force) > 0:
+                raise PartSolveRefused(f"Load {ident}'s force is zero")
+            loads.append(Load(ident, kind, pairs, force_N=force))
+        elif kind == "pressure":
+            for wall in on:
+                if not isinstance(wall, str) or wall not in walls:
+                    raise PartSolveRefused(f"Load {ident} names wall {wall}, which the part map does not have")
+            if len(set(on)) != len(on):
+                raise PartSolveRefused(f"Load {ident} names a wall twice")
+            pressure = _number(load.get("pressure_kPa"), f"Load {ident}'s pressure")
+            if pressure <= 0:
+                raise PartSolveRefused(f"Load {ident}'s pressure must be more than zero; pushes_on says which side it pushes")
+            if load.get("pushes_on") not in SIDES:
+                raise PartSolveRefused(f"Load {ident} pushes on side_a or side_b")
+            loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"]))
+        else:
+            raise PartSolveRefused(f"Load {ident} is an edge force or a pressure, not {kind!r}")
+    if not loads:
+        raise PartSolveRefused("The setup puts no load on the part")
+
+    criterion = setup.get("criterion")
+    criterion = DEFAULT_CRITERION if criterion is None else criterion.replace("_", "-") if isinstance(criterion, str) else criterion
+    if criterion not in CRITERIA:
+        raise PartSolveRefused(f"The setup's criterion is one of {', '.join(CRITERIA)}")
+    if criterion == "tsai-wu":  # as slice 2's check (part_setup._criterion) says it
+        raise PartSolveRefused("Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet: "
+                               "choose max-stress or tsai-hill")
+    for region in regions:
+        for n, ply in enumerate(region.plies, start=1):
+            if criterion == "max-strain" and ply.lamina.strain_limits is None:
+                raise PartSolveRefused(f"Region {region.id}'s ply {n}: maximum strain needs each ply's strain limits, which the library "
+                                       f"does not state for {ply.material}: choose max-stress or tsai-hill")
+            if criterion != "max-strain" and ply.lamina.strengths is None:
+                raise PartSolveRefused(f"Region {region.id}'s ply {n}: the library gives {ply.material} no strengths, so its strength "
+                                       "ratios cannot be worked out")
+    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion)
+
+
+def _listed(setup: dict, key: str) -> list:
+    value = setup.get(key)
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        raise PartSolveRefused(f"The setup's {key} is a list")
+    return value
+
+
+def _text(value, what: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise PartSolveRefused(f"{what[0].upper()}{what[1:]} is missing")
+    return value
+
+
+def _number(value, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise PartSolveRefused(f"{what[0].upper()}{what[1:]} is not a number")
+    return float(value)
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+# ------------------------------------------------------------------------------------------------------------------------- the model
+
+def default_element_size(part_map: dict) -> tuple[float, str]:
+    """The element size, mm, when the request gives none: the part's area over `TARGET_ELEMENTS` elements, at most a
+    `ACROSS_NARROWEST`th of its narrowest wall, kept to two significant figures and rounded down."""
+    walls = part_map["walls"]
+    area = sum(float(wall["area_mm2"]) for wall in walls)
+    narrowest = min(float(wall["size_mm"][1]) for wall in walls)
+    size = min(math.sqrt(area / TARGET_ELEMENTS), narrowest / ACROSS_NARROWEST)
+    exponent = math.floor(math.log10(size)) - 1
+    size = float(f"{math.floor(size / 10**exponent)}e{exponent}")  # two figures, rounded down, written as they read (1.4, not 1.4000000000000001)
+    return size, (f"the part's {area:.6g} mm2 over about {TARGET_ELEMENTS} elements, and at least {ACROSS_NARROWEST} across its narrowest "
+                  f"wall ({narrowest:.6g} mm), to two figures")
+
+
+def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None) -> PartModel:
+    """Read the file again, check it against the map, cut the surfaces where they meet, mesh them and orient every element."""
+    data = step_path.read_bytes()
+    if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(HEADER):
+        raise PartSolveRefused("This is not a STEP file: a STEP file begins with ISO-10303-21;")
+    try:
+        plain, whole = _plain(data)
+        if not whole:
+            raise PartSolveRefused(NOT_READ)
+        _refuse_numbers(plain)
+    except PlateStepRefused as exc:
+        raise PartSolveRefused(str(exc)) from None
+    if step_path.suffix.lower() not in (".step", ".stp"):
+        raise PartSolveRefused("A STEP file's name ends in .step or .stp")
+    size_rule = None
+    if element_size_mm is None:
+        element_size_mm, size_rule = default_element_size(part_map)
+
+    gmsh = _gmsh()
+    owned = not gmsh.isInitialized()
+    if owned:
+        gmsh.initialize()
+    before = gmsh.option.getString("Geometry.OCCTargetUnit")
+    labels = gmsh.option.getNumber("Geometry.OCCImportLabels")
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.option.setNumber("General.Verbosity", 0)
+        gmsh.option.setString("Geometry.OCCTargetUnit", "MM")  # as the map read it
+        gmsh.option.setNumber("Geometry.OCCImportLabels", 0)  # no names are needed, and without them the kernel opens no other file
+        for name in ("part-as-drawn", "part-solved"):
+            gmsh.model.add(name)
+            try:
+                with _quiet():
+                    gmsh.model.occ.importShapes(str(step_path), highestDimOnly=False)
+                gmsh.model.occ.synchronize()
+            except Exception as exc:  # the kernel's own failure: a plain refusal, the cause chained for the log
+                raise PartSolveRefused(NOT_READ) from exc
+        gmsh.model.setCurrent("part-as-drawn")
+        _check_against_map(gmsh, part_map)
+        try:
+            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule)
+        except PartSolveRefused:
+            raise
+        except Exception as exc:  # none of the kernel's words reach a refusal
+            raise PartSolveRefused("The part's surfaces could not be meshed") from exc
+    finally:
+        gmsh.option.setString("Geometry.OCCTargetUnit", before)
+        gmsh.option.setNumber("Geometry.OCCImportLabels", labels)
+        if owned:
+            gmsh.finalize()
+        else:
+            for name in ("part-as-drawn", "part-solved"):
+                try:
+                    gmsh.model.setCurrent(name)
+                    gmsh.model.remove()
+                except Exception:  # noqa: S110  a model that was never added
+                    pass
+
+
+def _check_against_map(gmsh, part_map: dict) -> None:
+    """Every wall's face has the map's area and every edge's curves its length, in the file as the kernel reads it now."""
+    model = gmsh.model
+    if model.getEntities(3):
+        raise PartSolveRefused("This file holds solids: this solve takes walls drawn as surfaces at their mid-thickness, and solids are "
+                               "solved in a later slice")
+    faces = {tag for _, tag in model.getEntities(2)}
+    curves = {tag for _, tag in model.getEntities(1)}
+    mapped = set()
+    for wall in part_map["walls"]:
+        if len(wall["side_a"]["faces"]) != 1:  # a surface wall is one face (part_map._write_sheets)
+            raise PartSolveRefused(f"The part map's wall {wall['id']} is not one surface. Map the file again")
+        (face,) = wall["side_a"]["faces"]
+        mapped.add(face)
+        if face not in faces or not _agrees(float(model.occ.getMass(2, face)), float(wall["area_mm2"])):
+            raise PartSolveRefused(f"The file does not match its part map: wall {wall['id']} is not where the map put it. Map the file again")
+        for edge in wall["edges"]:
+            if not set(edge["curves"]) <= curves or not _agrees(sum(float(model.occ.getMass(1, c)) for c in edge["curves"]), float(edge["length_mm"])):
+                raise PartSolveRefused(f"The file does not match its part map: edge {edge['id']} of wall {wall['id']} is not where the map "
+                                       "put it. Map the file again")
+    if mapped != faces:
+        raise PartSolveRefused("The file does not match its part map: it holds surfaces the map does not. Map the file again")
+
+
+def _agrees(measured: float, mapped: float) -> bool:
+    return abs(measured - mapped) <= AREA_SHARE * abs(mapped) + MAP_ROUNDING
+
+
+def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_rule: str | None) -> PartModel:
+    model, occ = gmsh.model, gmsh.model.occ
+    walls = {wall["id"]: wall for wall in part_map["walls"]}
+    face_of = {wall["side_a"]["faces"][0]: wall["id"] for wall in walls.values()}
+    low, high = np.split(np.asarray(model.getBoundingBox(-1, -1), dtype=float), 2)
+    near = max(TOUCH_MM, 1e-6 * float(np.linalg.norm(high - low)))  # a point this close to a face or a curve lies on it
+
+    # Cut every surface where another meets it, so that the mesh shares nodes along each seam.
+    model.setCurrent("part-solved")
+    if len(face_of) > 1:
+        occ.fragment([(2, tag) for tag in sorted(face_of)], [])
+        occ.synchronize()
+    pieces = [tag for _, tag in model.getEntities(2)]
+    _generate(gmsh, element_size_mm)
+
+    node_tags, coords, _ = model.mesh.getNodes()
+    index = {int(tag): k for k, tag in enumerate(node_tags)}
+    nodes_mm = np.asarray(coords, dtype=float).reshape(-1, 3)
+    quads, piece_of = [], []
+    for piece in pieces:
+        types, _, connectivity = model.mesh.getElements(2, piece)
+        if [int(t) for t in types] != [3]:
+            raise PartSolveRefused("The part's surfaces could not be meshed with quadrilaterals only")
+        quads.append(np.vectorize(index.__getitem__)(np.asarray(connectivity[0], dtype=np.int64).reshape(-1, 4)))
+        piece_of += [piece] * len(quads[-1])
+    quads = np.vstack(quads)
+    piece_of = np.asarray(piece_of)
+    # Each piece's wall: the face it lies on, measured at a point of the piece near one of its elements' middle.
+    probe = {}
+    for piece in pieces:
+        first = int(np.nonzero(piece_of == piece)[0][0])
+        on, _ = model.getClosestPoint(2, piece, list(nodes_mm[quads[first]].mean(axis=0)))
+        probe[piece] = np.asarray(on, dtype=float)
+    curve_points = {}
+    for _, curve in model.getEntities(1):
+        lo, hi = model.getParametrizationBounds(1, curve)
+        curve_points[curve] = np.asarray(model.getValue(1, curve, [lo[0], (lo[0] + hi[0]) / 2, hi[0]]), dtype=float).reshape(3, 3)
+    lines = {}
+    for curve in curve_points:
+        types, _, connectivity = model.mesh.getElements(1, curve)
+        if [int(t) for t in types] != [1]:
+            raise PartSolveRefused("The part's edges could not be meshed")
+        lines[curve] = np.vectorize(index.__getitem__)(np.asarray(connectivity[0], dtype=np.int64).reshape(-1, 2))
+
+    model.setCurrent("part-as-drawn")
+    wall_of_piece = {}
+    for piece, point in probe.items():
+        found = [face for face in face_of if _distance(model, 2, face, point) <= near]
+        if len(found) != 1:
+            names = _and([face_of[f] for f in found]) if found else None
+            raise PartSolveRefused(f"Walls {names} lie on top of each other: two surfaces drawn in one place" if names and len(found) > 1
+                                   else "A piece of the cut surfaces lies on no wall of the map")
+        wall_of_piece[piece] = face_of[found[0]]
+    wall_of = np.array([wall_of_piece[p] for p in piece_of], dtype=object)
+    # Order every element's corners so that its normal points out of its wall's side A, as the kernel's face normal says it lies.
+    corner = nodes_mm[quads]
+    normal = np.cross(corner[:, 2] - corner[:, 0], corner[:, 3] - corner[:, 1])
+    if (np.linalg.norm(normal, axis=1) <= 1e-12 * element_size_mm**2).any():
+        raise PartSolveRefused("The mesh has an element without area")
+    for k, wall in enumerate(wall_of):
+        face = walls[wall]["side_a"]["faces"][0]
+        _, uv = model.getClosestPoint(2, face, list(corner[k].mean(axis=0)))
+        kernel = np.asarray(model.getNormal(face, list(uv)), dtype=float)
+        out_of_a = kernel if walls[wall]["side_a"]["along_normal"] else -kernel
+        if float(normal[k] @ out_of_a) < 0:
+            quads[k] = quads[k][::-1]
+    # Each loaded or supported edge: the curves of the cut model that lie along its own curves.
+    wanted = {pair for support in setup.supports for pair in support.on}
+    wanted |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
+    edge_curves = {}
+    for wall, ident in sorted(wanted):
+        edge = next(e for e in walls[wall]["edges"] if e["id"] == ident)
+        found = [curve for curve, points in curve_points.items()
+                 if any(all(_distance(model, 1, original, p) <= near for p in points) for original in edge["curves"])]
+        total = sum(float(np.linalg.norm(np.diff(nodes_mm[lines[c]], axis=1), axis=2).sum()) for c in found)
+        if not found or abs(total - float(edge["length_mm"])) > 0.01 * float(edge["length_mm"]):
+            raise PartSolveRefused(f"Edge {ident} of wall {wall} could not be followed through the mesh")
+        edge_curves[(wall, ident)] = found
+    model.setCurrent("part-solved")
+
+    used = np.unique(quads)
+    renumber = np.full(nodes_mm.shape[0], -1, dtype=np.int64)
+    renumber[used] = np.arange(used.size)
+    shell = ShellMesh(nodes=nodes_mm[used] * MM, elements=renumber[quads], element_sets={})
+    mesh = quadratic(shell)
+    middle = {}
+    for element in mesh.elements:
+        for k in range(4):
+            a, b = int(element[k]), int(element[(k + 1) % 4])
+            middle[(min(a, b), max(a, b))] = int(element[4 + k])
+    edge_lines = {}
+    for pair, found in edge_curves.items():
+        segments = []
+        for curve in found:
+            for a, b in renumber[lines[curve]].tolist():
+                if (min(a, b), max(a, b)) not in middle:
+                    raise PartSolveRefused(f"Edge {pair[1]} of wall {pair[0]} could not be followed through the mesh")
+                segments.append((a, middle[(min(a, b), max(a, b))], b))
+        edge_lines[pair] = np.asarray(segments, dtype=np.int64)
+
+    region_index = {wall: k for k, region in enumerate(setup.regions) for wall in region.walls}
+    region_of = np.array([region_index[w] for w in wall_of], dtype=np.int64)
+    corner = mesh.nodes[mesh.elements[:, :4]]
+    normals = np.cross(corner[:, 2] - corner[:, 0], corner[:, 3] - corner[:, 1])
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
+    return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
+                     edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
+                     centre=mesh.nodes.mean(axis=0))
+
+
+def _distance(model, dim: int, tag: int, point: np.ndarray) -> float:
+    reached, _ = model.getClosestPoint(dim, tag, list(point))
+    return float(np.linalg.norm(np.asarray(reached, dtype=float) - point))
+
+
+def _generate(gmsh, size_mm: float) -> None:
+    """Quadrilaterals of about `size_mm`, the first of `MESHINGS` that makes them well: frontal-Delaunay for quadrilaterals with
+    full-quad Blossom recombination, then with plain Blossom; then frontal-Delaunay with Blossom, which meshes a closed surface such as
+    a tube's that the first two cannot (the first refuses one, the second leaves a few elements wrapped round it); last, the wing's way
+    (`wing_shape._mesh`), every element split into quadrilaterals from a mesh twice as coarse, which always gives quadrilaterals and
+    shapes them less well. A mesh is taken when it holds only quadrilaterals, none turned inside out or nearly flat (Gmsh's minimum
+    scaled Jacobian above `LEAST_QUALITY`), and about as many as the area holds at that size (`COUNT_WITHIN`)."""
+    option, mesh = gmsh.option, gmsh.model.mesh
+    option.setNumber("Mesh.MeshSizeFromPoints", 0)
+    option.setNumber("Mesh.MeshSizeFromCurvature", 0)
+    option.setNumber("Mesh.RecombineAll", 1)
+    area = sum(float(gmsh.model.occ.getMass(2, tag)) for _, tag in gmsh.model.getEntities(2))
+    expected = area / size_mm**2
+    for algorithm, recombination, subdivision in MESHINGS:
+        mesh.clear()
+        coarse = 2.0 if subdivision else 1.0
+        option.setNumber("Mesh.Algorithm", algorithm)
+        option.setNumber("Mesh.MeshSizeMin", coarse * size_mm)
+        option.setNumber("Mesh.MeshSizeMax", coarse * size_mm)
+        option.setNumber("Mesh.RecombinationAlgorithm", recombination)
+        option.setNumber("Mesh.SubdivisionAlgorithm", subdivision)
+        try:
+            with _quiet():
+                mesh.generate(2)
+        except Exception:  # noqa: S112  the kernel cannot mesh the surfaces this way: the next way is tried
+            continue
+        types, tags, _ = mesh.getElements(2)
+        if [int(t) for t in types] != [3]:
+            continue
+        quality = np.asarray(mesh.getElementQualities(list(tags[0]), "minSICN"), dtype=float)
+        if quality.min() > LEAST_QUALITY and COUNT_WITHIN[0] <= len(tags[0]) / expected <= COUNT_WITHIN[1]:
+            return
+    raise PartSolveRefused(f"The part's surfaces could not be meshed with well-shaped quadrilaterals of {size_mm:g} mm: try another "
+                           "element size")
+
+
+def orientation_groups(normals: np.ndarray, region_of: np.ndarray, wall_of: np.ndarray, regions: tuple[Region, ...],
+                       step_deg: float = ANGLE_STEP_DEG) -> tuple[list[Group], np.ndarray]:
+    """Elements of one region whose normals agree within half of `step_deg`, each group with the region's 0 degree direction
+    projected onto its plane (see the module). A wall where that direction comes within `ZERO_LEANS_DEGREES` of an element's normal
+    is refused."""
+    leans = math.cos(math.radians(ZERO_LEANS_DEGREES))
+    tight = math.cos(math.radians(step_deg / 2))
+    groups: list[Group] = []
+    group_of = np.empty(len(normals), dtype=np.int64)
+    seeds: dict[int, list[int]] = defaultdict(list)  # region -> its groups
+    for k, n in enumerate(normals):
+        region = regions[region_of[k]]
+        if abs(float(region.zero @ n)) > leans:
+            raise PartSolveRefused(f"Wall {wall_of[k]}: region {region.id}'s 0 degree direction lies within {ZERO_LEANS_DEGREES:g} degrees "
+                                   "of the wall's normal, so it gives the wall no fibre direction. State a direction along the wall")
+        for g in seeds[region_of[k]]:
+            if float(groups[g].normal @ n) > tight:
+                group_of[k] = g
+                break
+        else:
+            reference = region.zero - (region.zero @ n) * n
+            groups.append(Group(name=f"G{len(groups) + 1}", section=int(region_of[k]), normal=n.copy(),
+                                reference=reference / np.linalg.norm(reference), members=np.zeros(0, dtype=np.int64)))
+            seeds[region_of[k]].append(len(groups) - 1)
+            group_of[k] = len(groups) - 1
+    groups = [Group(g.name, g.section, g.normal, g.reference, np.nonzero(group_of == k)[0]) for k, g in enumerate(groups)]
+    return groups, group_of
+
+
+# ------------------------------------------------------------------------------------------------------------------------- the loads
+
+@dataclass(frozen=True)
+class Applied:
+    nodal: np.ndarray  # (n, 3) N: every load as nodal forces, the pressure's consistent ones included
+    pressures: np.ndarray  # (ne,) Pa, CalculiX's P of each element: along its normal, out of side A
+    by_load: dict[str, np.ndarray]  # load id -> its total force, N
+
+
+def applied_forces(model: PartModel, setup: Setup) -> Applied:
+    """Each load as nodal forces: an edge force as the consistent forces of a uniform line load over its edges' whole length (1/6,
+    4/6 and 1/6 of each element edge's share); a pressure as its consistent forces over each element (three by three Gauss points
+    of the eight shape functions), on the side `pushes_on` names."""
+    mesh = model.mesh
+    nodal = np.zeros(mesh.nodes.shape)
+    pressures = np.zeros(mesh.elements.shape[0])
+    by_load = {}
+    for load in setup.loads:
+        if load.kind == "edge force":
+            segments = np.vstack([model.edge_lines[pair] for pair in load.on])
+            lengths = np.linalg.norm(mesh.nodes[segments[:, 2]] - mesh.nodes[segments[:, 0]], axis=1)
+            share = load.force_N[None, :] * (lengths / lengths.sum())[:, None]
+            for column, part in ((0, 1 / 6), (1, 4 / 6), (2, 1 / 6)):
+                np.add.at(nodal, segments[:, column], part * share)
+            by_load[load.id] = load.force_N.copy()
+        else:
+            on = np.isin(model.wall_of, list(load.on))
+            # P pushes along the element normal, which points out of side A: a pressure on side A pushes toward side B.
+            pressures[on] += -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
+            before = nodal.sum(axis=0)
+            signed = np.zeros_like(pressures)
+            signed[on] = -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
+            nodal += consistent_pressure(mesh, signed)
+            by_load[load.id] = nodal.sum(axis=0) - before
+    return Applied(nodal, pressures, by_load)
+
+
+def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
+    """The nodal forces of a pressure `pressure` (Pa per element, positive along the element normal) on the eight-node elements: the
+    integral of each shape function times the pressure times the normal over the element, by three by three Gauss points, exact for
+    the straight-sided element."""
+    out = np.zeros(mesh.nodes.shape)
+    points, weights = GAUSS_3
+    for xi, wx in zip(points, weights):
+        for eta, we in zip(points, weights):
+            n, dxi, deta = serendipity(float(xi), float(eta))
+            chosen = np.nonzero(pressure)[0]
+            X = mesh.nodes[mesh.elements[chosen]]  # (k, 8, 3)
+            area_normal = np.cross(np.einsum("a,kai->ki", dxi, X), np.einsum("a,kai->ki", deta, X))
+            force = pressure[chosen, None] * area_normal * wx * we
+            np.add.at(out, mesh.elements[chosen], n[None, :, None] * force[:, None, :])
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------------------------- the deck
+
+def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], np.ndarray]:
+    """Each support's nodes (a node on two supports' edges counted with the first that lists it) and every node's hold: 0 free, 3
+    pinned, 6 clamped, the stronger where two supports hold one node."""
+    hold = np.zeros(model.mesh.nodes.shape[0], dtype=np.int64)
+    owned, taken = {}, set()
+    for support in setup.supports:
+        nodes = np.unique(np.concatenate([model.edge_lines[pair].ravel() for pair in support.on]))
+        hold[nodes] = np.maximum(hold[nodes], HOLDS[support.holds])
+        mine = np.array([n for n in nodes.tolist() if n not in taken], dtype=np.int64)
+        taken.update(mine.tolist())
+        owned[support.id] = mine
+    return owned, hold
+
+
+def write_deck(model: PartModel, setup: Setup, pressures: np.ndarray) -> str:
+    """The CalculiX deck in mm, N and MPa: nodes, S8R elements, one material per library material, one composite section per
+    orientation group with the plies from side B up (see the module), the supports, the loads and the print requests."""
+    mesh = model.mesh
+    out = ["*HEADING", "A part's surfaces: written by anisotropy_fea.part_solve (ADR-0169); units mm, N, MPa",
+           f"** {mesh.elements.shape[0]} S8R shells at {model.element_size_mm:g} mm, every ply a layer, listed from side B up",
+           "*NODE, NSET=NALL"]
+    out += [f"{k + 1}, {_num(x / MM)}, {_num(y / MM)}, {_num(z / MM)}" for k, (x, y, z) in enumerate(mesh.nodes)]
+    out.append("*ELEMENT, TYPE=S8R, ELSET=EALL")
+    out += [f"{k + 1}, " + ", ".join(str(n + 1) for n in nodes) for k, nodes in enumerate(mesh.elements.tolist())]
+    materials = material_names(setup)
+    out.append("** The ply's out-of-plane constants by the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0.")
+    for key, name in materials.items():
+        lamina = next(ply.lamina for region in setup.regions for ply in region.plies if ply.material == key)
+        out += [f"** {name}: the library's {key}", f"*MATERIAL, NAME={name}", "*ELASTIC, TYPE=ENGINEERING CONSTANTS",
+                ", ".join(_num(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.E2 / MPA, lamina.nu12, 0.0, 0.0, lamina.G12 / MPA,
+                                            lamina.G12 / MPA)),
+                f"{_num(lamina.E2 / 3 / MPA)}, 293."]
+    for group in model.groups:
+        region = setup.regions[group.section]
+        out.append(f"*ELSET, ELSET={group.name}")
+        out += _rows(group.members + 1)
+        for angle in sorted({ply.angle_deg for ply in region.plies}):
+            fibre, across = fibre_axes(group, angle)
+            out.append(f"*ORIENTATION, NAME={group.name}_{_angle_name(angle)}")
+            out.append(", ".join(_num(v) for v in (*fibre, *across)))
+        out.append(f"*SHELL SECTION, ELSET={group.name}, COMPOSITE")
+        for ply in reversed(region.plies):  # CalculiX's first layer is on the element's negative-normal side: side B
+            out.append(f"{_num(ply.thickness_m / MM)}, , {materials[ply.material]}, {group.name}_{_angle_name(ply.angle_deg)}")
+    owned, hold = held_nodes(model, setup)
+    for k, support in enumerate(setup.supports, start=1):
+        out.append(f"*NSET, NSET=SUPPORT{k}")
+        out += _rows(owned[support.id] + 1)
+    for freedoms in (6, 3):
+        chosen = np.nonzero(hold == freedoms)[0]
+        if chosen.size:
+            out.append(f"*NSET, NSET=HELD{freedoms}")
+            out += _rows(chosen + 1)
+            out += ["*BOUNDARY", f"HELD{freedoms}, 1, {freedoms}"]
+    out += ["*STEP", "*STATIC"]
+    edge = np.zeros(mesh.nodes.shape)
+    for load in setup.loads:
+        if load.kind == "edge force":
+            edge += _edge_only(model, load)
+    lines = [f"{n + 1}, {d + 1}, {_num(edge[n, d])}" for n in range(edge.shape[0]) for d in range(3) if edge[n, d] != 0.0]
+    if lines:
+        out += ["*CLOAD"] + lines
+    chosen = np.nonzero(pressures)[0]
+    if chosen.size:
+        out += ["*DLOAD"] + [f"{k + 1}, P, {_num(pressures[k] / MPA)}" for k in chosen]
+    out += ["*NODE PRINT, NSET=NALL", "U"]
+    for k in range(1, len(setup.supports) + 1):
+        out += [f"*NODE PRINT, NSET=SUPPORT{k}", "RF"]
+    out += ["*EL PRINT, ELSET=EALL, GLOBAL=YES", "S", "*END STEP"]
+    return "\n".join(out) + "\n"
+
+
+def _edge_only(model: PartModel, load: Load) -> np.ndarray:
+    segments = np.vstack([model.edge_lines[pair] for pair in load.on])
+    lengths = np.linalg.norm(model.mesh.nodes[segments[:, 2]] - model.mesh.nodes[segments[:, 0]], axis=1)
+    share = load.force_N[None, :] * (lengths / lengths.sum())[:, None]
+    out = np.zeros(model.mesh.nodes.shape)
+    for column, part in ((0, 1 / 6), (1, 4 / 6), (2, 1 / 6)):
+        np.add.at(out, segments[:, column], part * share)
+    return out
+
+
+def material_names(setup: Setup) -> dict[str, str]:
+    """A CalculiX material name for each library material the plies use, in the order they first appear."""
+    names: dict[str, str] = {}
+    for region in setup.regions:
+        for ply in region.plies:
+            names.setdefault(ply.material, f"M{len(names) + 1}")
+    return names
+
+
+def _engine_plies(from_side_a: list[tuple[Lamina, float, float]]) -> list[EnginePly]:
+    """A region's plies as the engine takes them, the same mapping as slice 2's `part_setup.engine_plies` (one function when the slices
+    are joined): the setup lists them from side A, each (material, angle in degrees, thickness in mm); the engine lists them from the
+    bottom face up, its first ply at z = -h/2 (ADR-0004). In a wall's own axes z points out of side A, so side A is the engine's top
+    face: the setup's last ply, on side B, is the engine's first, and the angles are unchanged, since the setup and the engine both
+    turn them about that z. Thicknesses go to metres."""
+    return [EnginePly(material=lamina, angle_deg=angle, thickness_m=thickness_mm * MM) for lamina, angle, thickness_mm in reversed(from_side_a)]
+
+
+# ------------------------------------------------------------------------------------------------------------------------- the answer
+
+def ply_faces(model: PartModel, setup: Setup, element: np.ndarray, point: np.ndarray, stress_global: np.ndarray) -> tuple[np.ndarray, ...]:
+    """The stress on both faces of every ply under each of an element's four in-plane points, from the printed points. CalculiX
+    integrates each layer at two levels, 1/sqrt(3) of its half-thickness below and above its middle, and its stress varies linearly
+    through a layer, so the two give each face exactly. Answers, one row per face (the bottom, side B's, then the top, side A's):
+    the element; the ply, counted from side A from 0; where the face's point lies and its height from the mid-surface along the normal
+    out of side A (m); and [sigma1, sigma2, tau12] in the ply's fibre axes (Pa), the axes its orientation gave CalculiX."""
+    per_layer = POINTS_IN_PLANE * POINTS_PER_LAYER
+    number = point - 1
+    layer, level, which = number // per_layer, number % per_layer // POINTS_IN_PLANE, number % POINTS_IN_PLANE
+    counts = np.array([len(region.plies) for region in setup.regions])[model.region_of[element]]
+    if (layer >= counts).any():
+        raise PartSolveRefused("CalculiX printed more integration points than the elements' plies hold")
+    key = (element * int(counts.max()) + layer) * POINTS_IN_PLANE + which
+    lower, upper = np.nonzero(level == 0)[0], np.nonzero(level == 1)[0]
+    lower, upper = lower[np.argsort(key[lower], kind="stable")], upper[np.argsort(key[upper], kind="stable")]
+    if lower.size != upper.size or (key[lower] != key[upper]).any():
+        raise PartSolveRefused("CalculiX did not print both levels of every ply's integration points")
+    g = 1 / math.sqrt(3)
+    middle = (stress_global[lower] + stress_global[upper]) / 2
+    slope = (stress_global[upper] - stress_global[lower]) / (2 * g)  # per half-thickness of the layer
+    faces = np.concatenate([middle - slope, middle + slope]) * MPA  # every bottom face, then every top face
+    rows = np.concatenate([lower, lower])
+    top = np.repeat([0.0, 1.0], lower.size)
+    element_f, layer_f, which_f = element[rows], layer[rows], which[rows]
+    ply = counts[rows] - 1 - layer_f  # the layers stack from side B
+    height = np.zeros(rows.size)
+    for k, region in enumerate(setup.regions):
+        chosen = model.region_of[element_f] == k
+        if chosen.any():
+            edges = np.concatenate([[0.0], np.cumsum([p.thickness_m for p in reversed(region.plies)])]) - region.thickness_m / 2
+            height[chosen] = edges[layer_f[chosen] + top[chosen].astype(np.int64)]
+    in_plane = [(-g, -g), (g, -g), (-g, g), (g, g)]  # xi counted first (calculix-conventions.toml, point_order)
+    shapes = np.array([serendipity(xi, eta)[0] for xi, eta in in_plane])
+    place = np.einsum("ka,kai->ki", shapes[which_f], model.mesh.nodes[model.mesh.elements[element_f]])
+    place += height[:, None] * model.normals[element_f]
+    tensor = np.zeros((rows.size, 3, 3))
+    tensor[:, 0, 0], tensor[:, 1, 1], tensor[:, 2, 2] = faces[:, 0], faces[:, 1], faces[:, 2]
+    tensor[:, 0, 1] = tensor[:, 1, 0] = faces[:, 3]
+    tensor[:, 0, 2] = tensor[:, 2, 0] = faces[:, 4]
+    tensor[:, 1, 2] = tensor[:, 2, 1] = faces[:, 5]
+    local = np.zeros((rows.size, 3))
+    group_key = model.group_of[element_f] * 10_000 + ply
+    for gk in np.unique(group_key):
+        chosen = group_key == gk
+        group = model.groups[int(gk // 10_000)]
+        fibre, across = fibre_axes(group, setup.regions[group.section].plies[int(gk % 10_000)].angle_deg)
+        t = tensor[chosen]
+        local[chosen, 0] = np.einsum("i,kij,j->k", fibre, t, fibre)
+        local[chosen, 1] = np.einsum("i,kij,j->k", across, t, across)
+        local[chosen, 2] = np.einsum("i,kij,j->k", fibre, t, across)
+    return element_f, ply, place, height, local
+
+
+def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part_map: dict) -> tuple[dict, np.ndarray, Points]:
+    """The part-result from CalculiX's printed answer (see the module), every node's displacement (m) and every ply face."""
+    mesh = model.mesh
+    printed = parse_dat(dat)
+    moved = printed.displacements("NALL")
+    u = np.zeros(mesh.nodes.shape)
+    u[moved.ids[:, 0] - 1] = moved.values[:, :3] * MM
+    size = float(np.linalg.norm(mesh.nodes.max(axis=0) - mesh.nodes.min(axis=0)))
+    if not np.isfinite(u).all() or np.abs(u).max() > 1e3 * size:
+        raise PartSolveRefused("The part moves without bound under the loads: the supports leave it free to move one way or turn about an "
+                               "edge, so add a support or clamp one")
+    stresses = printed.stresses("EALL")
+    printed_element, printed_point = stresses.ids[:, 0] - 1, stresses.ids[:, 1]
+    element, ply, places, heights, local = ply_faces(model, setup, printed_element, printed_point, stresses.values[:, :6])
+
+    # Strength ratios, material by material.
+    ratio = np.full(len(element), np.inf)
+    material_of = np.empty(len(element), dtype=object)
+    for k, region in enumerate(setup.regions):
+        chosen = model.region_of[element] == k
+        material_of[chosen] = np.array([region.plies[p].material for p in ply[chosen]], dtype=object)
+    laminae = {p.material: p.lamina for region in setup.regions for p in region.plies}
+    engine_criterion = CRITERIA[setup.criterion]
+    for key, lamina in laminae.items():
+        chosen = material_of == key
+        if chosen.any():
+            ratio[chosen], _ = scaled_strength_ratios(engine_criterion, lamina, local[chosen], None, with_modes=False)
+    walls_out = []
+    for wall in part_map["walls"]:
+        chosen = np.nonzero(model.wall_of[element] == wall["id"])[0]
+        region = setup.regions[model.region_of[np.nonzero(model.wall_of == wall["id"])[0][0]]]
+        entry = {"id": wall["id"], "name": wall.get("name"), "largest_strength_ratio": None, "ply": None, "angle_degrees": None,
+                 "at_mm": None, "criterion": setup.criterion, "mode": None, "region": region.id}
+        finite = chosen[np.isfinite(ratio[chosen])]
+        if finite.size:
+            k = int(finite[np.argmin(ratio[finite])])
+            _, modes = scaled_strength_ratios(engine_criterion, laminae[material_of[k]], local[k:k + 1], None)
+            entry.update({"largest_strength_ratio": _round(ratio[k]), "ply": int(ply[k]) + 1,
+                          "angle_degrees": region.plies[int(ply[k])].angle_deg, "at_mm": _mm_point(places[k]), "mode": modes[0]})
+        walls_out.append(entry)
+
+    # The largest displacement and the wall it is on.
+    size_u = np.linalg.norm(u, axis=1)
+    worst = int(np.argmax(size_u))
+    first = int(np.nonzero((mesh.elements == worst).any(axis=1))[0][0])
+
+    supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6])
+    nodes = mesh.elements.shape[0]
+    answer = {
+        "schema": SCHEMA,
+        "state": "solved",
+        "mesh": {"elements": int(nodes), "nodes": int(mesh.nodes.shape[0]), "element_size_mm": model.element_size_mm, "element": "S8R",
+                 "element_size_from": "the request" if model.size_rule is None else model.size_rule},
+        "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
+                         "vector_mm": _mm_point(u[worst])},
+        "walls": walls_out,
+        "supports": supports_out,
+        "loads": [{"id": load_id, "force_N": [_round(v) for v in force]} for load_id, force in applied.by_load.items()],
+        "checks": checks,
+    }
+    return answer, u, Points(element, ply, places, heights, local, ratio)
+
+
+def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed, element: np.ndarray, point: np.ndarray,
+                      stress_global: np.ndarray) -> tuple[list[dict], list[dict]]:
+    """Each support's force and moment about its edges' middle, and the checks on them (see the module): the forces the elements need
+    at the held nodes (`expanded_node_forces`), less the loads put straight onto those nodes, are the supports' reactions; they must
+    balance the loads' forces and moments, and agree node by node with the reactions CalculiX prints."""
+    mesh = model.mesh
+    owned, _ = held_nodes(model, setup)
+    all_held = np.concatenate(list(owned.values()))
+    expanded = expanded_node_forces(model, setup, all_held, element, point, stress_global)
+    centre = model.centre
+    force_sum, force_scale = applied.nodal.sum(axis=0), float(np.abs(applied.nodal).sum())
+    turning = np.cross(mesh.nodes - centre, applied.nodal)
+    moment_sum, moment_scale = turning.sum(axis=0), float(np.abs(turning).sum())
+    out, apart, curved = [], 0.0, False
+    printed_sum = applied.nodal.sum(axis=0)
+    for k, support in enumerate(setup.supports, start=1):
+        mine = owned[support.id].tolist()
+        block = printed.forces(f"SUPPORT{k}")
+        rf = dict(zip((block.ids[:, 0] - 1).tolist(), block.values[:, :3]))
+        reaction = np.array([expanded[n][0] - applied.nodal[n] for n in mine])  # the force the elements need at the support's nodes,
+        # less the loads put straight onto them, which never pass through the elements
+        couples = np.array([expanded[n][1] for n in mine])
+        printed_sum = printed_sum + sum(rf[n] - applied.nodal[n] for n in mine)
+        for n in mine:
+            gap = float(np.abs(expanded[n][0] - rf[n]).max()) / max(expanded[n][2], 1e-300)
+            if gap > apart:
+                apart, curved = gap, support.holds == "clamped" and _bent_at(model, n)
+        segments = np.vstack([model.edge_lines[pair] for pair in support.on])
+        lengths = np.linalg.norm(mesh.nodes[segments[:, 2]] - mesh.nodes[segments[:, 0]], axis=1)
+        about = (lengths[:, None] * mesh.nodes[segments[:, 1]]).sum(axis=0) / lengths.sum()
+        force = reaction.sum(axis=0)
+        moment = np.cross(mesh.nodes[mine] - about, reaction).sum(axis=0) + couples.sum(axis=0)
+        force_sum = force_sum + force
+        force_scale += float(np.abs(reaction).sum())
+        moment_sum = moment_sum + moment + np.cross(about - centre, force)
+        moment_scale += float(np.abs(np.cross(mesh.nodes[mine] - centre, reaction)).sum()) + float(np.abs(couples).sum())
+        out.append({"id": support.id, "holds": support.holds, "force_N": [_round(v) for v in force],
+                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about)})
+    balance, turn = float(np.abs(force_sum).max()), float(np.abs(moment_sum).max())
+    checks = [
+        {"name": "equilibrium", "passed": bool(balance <= PRINTED_DIGITS * force_scale),
+         "says": f"the supports' reactions balance the applied loads to {balance / force_scale:.1e} of the forces added up (CalculiX "
+                 f"prints seven digits, so up to {PRINTED_DIGITS:.0e} is roundoff)"},
+        {"name": "moment equilibrium", "passed": bool(turn <= PRINTED_DIGITS * moment_scale),
+         "says": f"the supports' moments balance the loads' moments about the part's middle to {turn / moment_scale:.1e} of the moments "
+                 "added up"},
+    ]
+    if apart <= REACTION_AGREES:
+        says = (f"the forces the elements put on the supports agree with the reactions CalculiX prints to {apart:.1e} of each node's "
+                "forces")
+    elif curved:
+        says = (f"the forces the elements put on a clamped curved edge differ from the reactions CalculiX prints by up to {apart:.1e} of "
+                f"a node's forces: CalculiX's printed reactions balance the loads only to "
+                f"{float(np.abs(printed_sum).max()) / force_scale:.1e} of the forces added up, so the reactions stated are the elements' "
+                "forces, which balance them")
+    else:
+        says = (f"the forces the elements put on the supports differ from the reactions CalculiX prints by up to {apart:.1e} of a "
+                "node's forces")
+    checks.append({"name": "printed reactions", "passed": bool(apart <= REACTION_AGREES), "says": says})
+    return out, checks
+
+
+def _bent_at(model: PartModel, node: int) -> bool:
+    """Whether the elements at a node lie in planes that differ by more than a degree: the surface is curved or folded there."""
+    normals = model.normals[np.nonzero((model.mesh.elements == node).any(axis=1))[0]]
+    return bool((normals @ normals[0] < math.cos(math.radians(1.0))).any())
+
+
+# The twenty-node brick CalculiX expands an S8R shell into: its nodes' natural coordinates, bottom corners, top corners, bottom middles,
+# top middles, then the middles of the four edges through the thickness.
+BRICK = np.array([(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1),
+                  (0, -1, -1), (1, 0, -1), (0, 1, -1), (-1, 0, -1), (0, -1, 1), (1, 0, 1), (0, 1, 1), (-1, 0, 1),
+                  (-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], dtype=float)
+# Each brick node's shell node (0 to 7, S8R order) and its side: -1 the bottom (side B), +1 the top (side A), 0 the middle.
+BRICK_SHELL = [(k, -1) for k in range(4)] + [(k, 1) for k in range(4)] + [(4 + k, -1) for k in range(4)] + [(4 + k, 1) for k in range(4)] \
+    + [(k, 0) for k in range(4)]
+SHELL_NATURAL = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1), (0, -1), (1, 0), (0, 1), (-1, 0)], dtype=float)
+
+
+def brick_derivatives(xi: float, eta: float, zeta: float) -> np.ndarray:
+    """The derivatives of the twenty-node brick's shape functions in xi, eta and zeta, (20, 3)."""
+    out = np.zeros((20, 3))
+    for a, (p, q, r) in enumerate(BRICK):
+        if a < 8:
+            s = p * xi + q * eta + r * zeta - 2
+            A, B, C = 1 + p * xi, 1 + q * eta, 1 + r * zeta
+            out[a] = [0.125 * p * B * C * (s + A), 0.125 * q * A * C * (s + B), 0.125 * r * A * B * (s + C)]
+        elif p == 0:
+            out[a] = [-0.5 * xi * (1 + q * eta) * (1 + r * zeta), 0.25 * (1 - xi * xi) * q * (1 + r * zeta), 0.25 * (1 - xi * xi) * (1 + q * eta) * r]
+        elif q == 0:
+            out[a] = [0.25 * p * (1 - eta * eta) * (1 + r * zeta), -0.5 * eta * (1 + p * xi) * (1 + r * zeta), 0.25 * (1 + p * xi) * (1 - eta * eta) * r]
+        else:
+            out[a] = [0.25 * p * (1 + q * eta) * (1 - zeta * zeta), 0.25 * (1 + p * xi) * q * (1 - zeta * zeta), -0.5 * zeta * (1 + p * xi) * (1 + q * eta)]
+    return out
+
+
+def node_normals(model: PartModel, chosen: np.ndarray) -> dict[tuple[int, int], np.ndarray]:
+    """The normal CalculiX expands each node of the `chosen` elements along, by (element, node): the elements' own normals at the
+    node, averaged over those within `KNOT_DEGREES` of the first of a set; an element further than that keeps a set of its own (a
+    knot)."""
+    mesh = model.mesh
+    at: dict[int, list[tuple[int, np.ndarray]]] = defaultdict(list)
+    touching = np.unique(mesh.elements[chosen])
+    around = np.nonzero(np.isin(mesh.elements, touching).any(axis=1))[0]
+    for e in around.tolist():
+        X = mesh.nodes[mesh.elements[e]]
+        for k, (xi, eta) in enumerate(SHELL_NATURAL):
+            _, dxi, deta = serendipity(float(xi), float(eta))
+            n = np.cross(dxi @ X, deta @ X)
+            at[int(mesh.elements[e, k])].append((e, n / np.linalg.norm(n)))
+    out = {}
+    knot = math.cos(math.radians(KNOT_DEGREES))
+    for node, members in at.items():
+        sets: list[list[tuple[int, np.ndarray]]] = []
+        for e, n in members:
+            for one in sets:
+                if float(one[0][1] @ n) > knot:
+                    one.append((e, n))
+                    break
+            else:
+                sets.append([(e, n)])
+        for one in sets:
+            mean = sum(n for _, n in one)
+            for e, _ in one:
+                out[(e, node)] = mean / np.linalg.norm(mean)
+    return out
+
+
+def expanded_node_forces(model: PartModel, setup: Setup, held: np.ndarray, element: np.ndarray, point: np.ndarray,
+                         stress_global: np.ndarray) -> dict[int, tuple[np.ndarray, np.ndarray, float]]:
+    """For each held node: the sum of the internal forces on the brick nodes it expands into (N), their moment about the node (N m)
+    and the sum of their sizes, from the printed stresses of the elements at it. Each S8R element is CalculiX's twenty-node brick
+    through the laminate's thickness along each node's normal (`node_normals`), integrated as CalculiX integrates a composite shell:
+    two by two points in the plane, xi counted first, and two through each layer, from side B up (fea/checks/calculix-conventions.toml).
+    f_a = sum over the points of sigma times the gradient of N_a, times the point's weight and Jacobian."""
+    mesh = model.mesh
+    chosen = np.nonzero(np.isin(mesh.elements, held).any(axis=1))[0]
+    normals = node_normals(model, chosen)
+    g = 1 / math.sqrt(3)
+    in_plane = [(-g, -g), (g, -g), (-g, g), (g, g)]
+    by_element = defaultdict(list)
+    for row in np.nonzero(np.isin(element, chosen))[0].tolist():
+        by_element[int(element[row])].append(row)
+    sums = defaultdict(lambda: np.zeros(3))
+    couples = defaultdict(lambda: np.zeros(3))
+    sizes = defaultdict(float)
+    held_set = set(held.tolist())
+    for e in chosen.tolist():
+        region = setup.regions[model.region_of[e]]
+        stack = [ply.thickness_m for ply in reversed(region.plies)]
+        t = sum(stack)
+        edges = np.concatenate([[0.0], np.cumsum(stack)]) / t * 2 - 1
+        shell = mesh.elements[e]
+        X = np.zeros((20, 3))
+        for a, (k, side) in enumerate(BRICK_SHELL):
+            X[a] = mesh.nodes[shell[k]] + side * t / 2 * normals[(e, int(shell[k]))]
+        force = np.zeros((20, 3))
+        for row in by_element[e]:
+            p = int(point[row]) - 1
+            layer, level, which = p // 8, p % 8 // 4, p % 4
+            middle, half = (edges[layer] + edges[layer + 1]) / 2, (edges[layer + 1] - edges[layer]) / 2
+            xi, eta = in_plane[which]
+            D = brick_derivatives(xi, eta, middle + (-1 if level == 0 else 1) * half * g)
+            J = D.T @ X
+            gradient = D @ np.linalg.inv(J).T
+            s = stress_global[row] * MPA
+            sigma = np.array([[s[0], s[3], s[4]], [s[3], s[1], s[5]], [s[4], s[5], s[2]]])
+            force += gradient @ sigma * half * np.linalg.det(J)
+        for a, (k, _) in enumerate(BRICK_SHELL):
+            node = int(shell[k])
+            if node in held_set:
+                sums[node] += force[a]
+                couples[node] += np.cross(X[a] - mesh.nodes[node], force[a])
+                sizes[node] += float(np.abs(force[a]).sum())
+    return {n: (sums[n], couples[n], sizes[n]) for n in held_set}
+
+
+def _round(value: float) -> float:
+    return float(f"{float(value):.6g}") + 0.0
+
+
+def _mm_point(point: np.ndarray) -> list[float]:
+    return [round(float(v) / MM, 6) + 0.0 for v in point]
