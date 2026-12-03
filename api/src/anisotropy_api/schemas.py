@@ -1581,6 +1581,65 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+PART_SOLVE_BODY_LIMIT = STEP_BASE64_LIMIT + PART_SETUP_LIMIT_BYTES + VALUES_LIMIT_BYTES  # a part's solve as sent (ADR-0170): the file as
+# base64, the map with its setup, and the JSON around them
+
+
+class PartSolveRequest(Contract):
+    """A part's solve started as a job (ADR-0170): the STEP file as base64, its part map as `/v1/part-maps` answered it and the setup
+    (`anisotropy.part-setup.v1`), as `/v1/part-setups` takes them, and optionally the element size in millimetres (without it, the solve's
+    own: about 2000 elements over the part). The file's name is not sent: nothing here uses it."""
+
+    file_base64: Annotated[str, Field(min_length=1, max_length=STEP_BASE64_LIMIT)]
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+    element_size_mm: Annotated[float, Field(gt=0)] | None = None
+    _file: bytes = PrivateAttr(default=b"")
+
+    @model_validator(mode="after")
+    def a_file(self) -> Self:
+        try:
+            self._file = base64.b64decode(self.file_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError(f"file_base64 is not base64: {exc}") from None
+        return self
+
+    def file_bytes(self) -> bytes:
+        """The file as sent, decoded once. Its size is the route's to refuse (413), not a field's (422)."""
+        return self._file
+
+
+class PartSolveReceipt(Contract):
+    """What a part's solve keeps of its request (ADR-0170), in its job's row and its run record: the STEP file's size and SHA-256, the
+    SHA-256 of its map and setup as the setup's check read them (the `/v1/part-setups` record's own digest), and the element size asked
+    for, never the file, its name, the map or the setup. The record of a solve that ran adds the counts of walls and regions."""
+
+    bytes: int
+    sha256: str
+    setup_sha256: str
+    element_size_mm: float | None
+
+
+class PartSolveOutput(Contract):
+    """A part's solve as it stands (ADR-0170): `queued` until a solver takes it, `running` with its stage (check, mesh, solve, read),
+    then `done` with `result`, the part-result (`anisotropy.part-result.v1`: the mesh, the largest displacement, each wall's lowest
+    strength ratio, each support's reaction, each load as applied, the checks that it balances), `failed` with `problem`, the sentence
+    that says why the solve refused the part, or `stopped` when it did not finish, with what to do. `message` is shown as it is: the
+    queue's words, the result in one line, the refusal, or what to do after a stop; the causes of a stop stay in the log."""
+
+    job_id: str
+    state: Literal["queued", "running", "done", "failed", "stopped"]
+    started_at: str
+    finished_at: str | None = None
+    stage: str | None = None
+    stages_done: list[str] = []
+    stages: list[str] = []
+    message: str | None = None
+    run_id: str | None = None
+    result: dict[str, Any] | None = None
+    problem: str | None = None
+
+
 class ImportedShapeResponse(Contract):
     """A flat panel read from a STEP file, as the fea package answered it, and what it would change (ADR-0147). `state` is `read` or
     `refused`; a refusal's `problem` says what the file holds, and `check` carries the plate's own check's words when it is the sizes
