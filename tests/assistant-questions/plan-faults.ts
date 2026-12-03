@@ -33,6 +33,8 @@ export type PlanWant = {
 
 /** A plan as it was seen: the API's answer, or the card on the page. */
 export type PlanSeen = {
+  /** what it plans on, where the answer names it: on a part (ADR-0171) its solve is its run */
+  kind?: string | null;
   state: string;
   steps: { tool: string; role: string; state: string; line?: string; change?: Record<string, unknown> | null; regions?: string[] }[];
   question?: string | null;
@@ -45,6 +47,7 @@ export type PlanSeen = {
 export function planSeen(answer: Record<string, unknown>): PlanSeen {
   const steps = Array.isArray(answer.steps) ? (answer.steps as Record<string, unknown>[]) : [];
   return {
+    kind: typeof answer.kind === "string" ? answer.kind : null,
     state: String(answer.state),
     steps: steps.map((s) => ({ tool: String(s.tool), role: String(s.role), state: String(s.state), line: typeof s.line === "string" ? s.line : undefined,
       change: (s.change ?? null) as Record<string, unknown> | null, regions: Array.isArray(s.regions) ? (s.regions as string[]) : undefined })),
@@ -81,13 +84,20 @@ export function contractFaults(plan: PlanSeen): string[] {
     if (!(PLAN_ROLES as readonly string[]).includes(s.role)) out.push(`step ${s.tool} has the role ${s.role}`);
     if (s.state !== "planned") out.push(`step ${s.tool} is ${s.state} before the approval`);
   }
-  const runs = tools.filter((t) => t === "run").length;
+  // a part's solve is its run (ADR-0171, ADR-0172): the server's check before it and the page's answers after it, with no QA step, since
+  // the part-result carries its own checks that it balances
+  const part = plan.kind === "part";
+  const runTool = part ? "solve" : "run";
+  const runs = tools.filter((t) => t === runTool).length;
   if (runs > 1) out.push(`${runs} runs; a plan runs once`);
-  const run = tools.indexOf("run");
-  if (run >= 0 && (tools[run - 1] !== "check" || tools[run + 1] !== "qa")) out.push("the run is not between the setup check and the result's checks");
+  const run = tools.indexOf(runTool);
+  if (part) {
+    if (run >= 0 && tools[run - 1] !== "check") out.push("the solve does not follow the setup check");
+    for (const t of ["run", "qa"]) if (tools.includes(t)) out.push(`a ${t} step on a part, whose solve is its run`);
+  } else if (run >= 0 && (tools[run - 1] !== "check" || tools[run + 1] !== "qa")) out.push("the run is not between the setup check and the result's checks");
   if (run < 0 && tools.some((t) => SERVER.has(t))) out.push("a check or a QA step with no run");
   tools.forEach((t, i) => {
-    if (!READS.has(t) && run >= 0 && i > run) out.push(`the change ${t} comes after the run`);
+    if (!READS.has(t) && t !== runTool && run >= 0 && i > run) out.push(`the change ${t} comes after the run`);
     if (t === "answer" && (run < 0 || i < run)) out.push("an answer before any run");
   });
   return out;

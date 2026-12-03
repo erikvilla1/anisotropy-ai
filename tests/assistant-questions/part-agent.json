@@ -3,7 +3,7 @@
  "title": "A sentence about any part read from a STEP file, planned as its setup and a static check",
  "records": ["ADR-0171", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169"],
  "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py"],
- "waiting": "The part's page comes in slice 4c: POST /v1/part-plans is built (ADR-0171) and no page sends to it yet, so no question here is asked of a page or a real model until one does. Meanwhile api/tests/test_part_plan_questions.py holds each question's plan, as a model might write it, to the planner's checks on the part named (tests/fixtures/part-agent/).",
+ "waiting": "The part's page is built (/workspace/part, ADR-0172) and sends every message to POST /v1/part-plans with the map and the setup it holds, but the harness cannot drive it yet: its talk reads no page \"part\" (the page has no reading of its own, so every message is planned), the real-model run's \"plans\" reader posts to a project's planner rather than to /v1/part-plans with a part map, and the site check has no STEP file to drop on the live page. Until those three are taught, api/tests/test_part_plan_questions.py holds each question's plan, as a model might write it, to the planner's checks on the part named (tests/fixtures/part-agent/), and tests/browser/part.spec.ts drives the page itself on the API's recorded answers.",
  "questions": [
   {
    "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",

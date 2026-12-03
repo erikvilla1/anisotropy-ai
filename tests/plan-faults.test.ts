@@ -34,6 +34,24 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
   assert.deepEqual(contractFaults({ state: "question", steps: [], question: "Which edge." }), ["the question back is no question"]);
 });
 
+test("a part's solve is its run: the server's check before it and the answers after it keep the contract; a QA step or a run on a part does not", () => {
+  for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json"]) {
+    assert.deepEqual(contractFaults(planSeen(fixture(name))), [], name);
+  }
+  assert.equal(planSeen(fixture("part-plan-proposed.json")).kind, "part");
+  const step = (tool: string, role = "Setup") => ({ tool, role, state: "planned" });
+  const part = (...tools: string[]) => ({ kind: "part", state: "proposed", steps: tools.map((t) => step(t, t === "answer" ? "Report" : ["check", "solve"].includes(t) ? "Solver" : "Setup")) });
+  assert.deepEqual(contractFaults(part("layup", "hold", "force", "check", "solve", "answer")), []);
+  assert.deepEqual(contractFaults(part("layup", "check")), ["a check or a QA step with no run"], "a check with no solve still has no run");
+  assert.deepEqual(contractFaults(part("layup", "solve")), ["the solve does not follow the setup check"]);
+  assert.deepEqual(contractFaults(part("layup", "check", "solve", "qa")), ["a qa step on a part, whose solve is its run"]);
+  assert.deepEqual(contractFaults(part("check", "solve", "hold")), ["the change hold comes after the run"]);
+  assert.deepEqual(contractFaults(part("answer", "check", "solve")), ["an answer before any run"]);
+  assert.deepEqual(contractFaults(part("check", "solve", "check", "solve")), ["2 runs; a plan runs once"]);
+  // elsewhere a solve is no run: a coupon's check still wants its run
+  assert.deepEqual(contractFaults({ ...part("check", "solve"), kind: "coupon" }), ["a check or a QA step with no run"]);
+});
+
 test("a bank's plan is held to its state, steps, rows, regions and words", () => {
   const seen = planSeen(PROPOSED);
   assert.deepEqual(planFaults({ state: "proposed", tools: ["hold", "force", "check", "run", "qa", "answer"], regions: ["Edge-Bottom", "Edge-Top"] }, seen), []);

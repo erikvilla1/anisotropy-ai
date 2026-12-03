@@ -65,7 +65,8 @@ export const PAGES = ["blank", "setup", "ready", "results", "imported", "past", 
  * `lib/cad-wing-chat.ts`, ADR-0156), then the repair's CAD assistant (pages "cad-repair", the flush example, and "cad-repair-external",
  * the example bonded on top; `routeRepairCadAsk` in `lib/cad-repair-chat.ts`, ADR-0157), then the workspace's start box (page "workspace",
  * `routeWorkspace` in `lib/draft.ts`: a part and more drafted first with a model reading, ADR-0163). Page "part", a part read from a STEP
- * file, waits for its page (slice 4c of the part agent, ADR-0171): its questions name the planner's route, `plan`. */
+ * file, plans every message (ADR-0171, ADR-0172): its questions name the planner's route, `plan`, and its bank waits until this harness
+ * drives that page (the bank's `waiting` says what is missing). */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
   ...WORKSPACE_ROUTES] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number];

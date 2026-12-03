@@ -33,6 +33,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   "cad-open-hole": "an open-hole coupon is picked under Test in FEA first, and the check sets up the CAD page from a coupon just started",
   workspace: "the start box answers by opening a page, not in a chat the check reads; the real-model run asks its drafts of the API (ADR-0163)",
   "repair-plies": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
+  part: "a part's page starts from a STEP file dropped on it, and the check has none to drop (ADR-0172)",
 };
 
 /** A full run's planner questions (ADR-0144, step 4): each keeps its page's project on the site, so the site can plan on it, and asks
