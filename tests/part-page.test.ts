@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  layupWords, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, setupRows, solvedLine, solveWords, usedRgb, wallList, wallWords,
+  layupWords, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, setupRows, solvedLine, solveWords, usedRgb, vectorShown,
+  wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
 import { bannedIn } from "../lib/studio-copy";
@@ -66,8 +67,8 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   assert.deepEqual(ratios, [...ratios].sort((a, b) => a - b), "lowest first");
   assert.equal(words.walls.find((w) => w.id === "W5")?.ratio, "1.31 × 10⁶", "a rib the load barely reaches, as the result gives it");
   assert.equal(words.supports.length, 1);
-  assert.equal(words.supports[0].force, "(1.499, 1.271 × 10⁻⁶, −422.7) N", "each component as the result gives it, nothing added up");
-  assert.equal(words.supports[0].moment, "(−422,700, 1,914, −1,499) N·mm");
+  assert.equal(words.supports[0].force, "(1.5, 0.0, −422.7) N", "each component to the largest's fourth figure, nothing added up");
+  assert.equal(words.supports[0].moment, "(−422,700, 1,900, −1,500) N·mm");
   assert.deepEqual(words.balance, { passed: true, line: "The supports' reactions balance the loads, in force and in moment." });
   assert.match(words.basis, /^Maximum stress criterion, first ply to fail · 28,464 shell elements of 8\.5 mm/);
   const unbalanced = resultWords({ ...result, checks: result.checks.map((c) => (c.name === "equilibrium" ? { ...c, passed: false } : c)) }, map);
@@ -161,4 +162,13 @@ test("an answer step is given from the result, its numbers the result's, with wh
   const other = partPlanAnswer("what colour is it", result, map);
   assert.equal(other.state, "failed");
   assert.match(other.more[0], /^Ask which wall has the lowest strength ratio/);
+});
+
+test("a vector is shown to the place of its largest component's fourth figure, so a solver's residue reads 0", () => {
+  assert.equal(vectorShown([1.499, 1.271e-6, -422.7]), "1.5, 0.0, −422.7");
+  assert.equal(vectorShown([-422700, 1914, -1499]), "−422,700, 1,900, −1,500");
+  assert.equal(vectorShown([0, -50, -100]), "0.0, −50.0, −100.0");
+  assert.equal(vectorShown([0.00123, 0, 0]), "0.001230, 0.000000, 0.000000");
+  assert.equal(vectorShown([0, 0, 0]), "0, 0, 0", "all zero: each as it is");
+  assert.equal(vectorShown([-1e-9, 2, 0]), "0.000, 2.000, 0.000", "never a minus zero");
 });

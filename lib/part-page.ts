@@ -183,13 +183,27 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
       ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", lowest: w === lowest,
     })),
     supports: result.supports.map((s) => ({
-      id: s.id, holds: capital(s.holds), force: `(${s.force_N.map((v) => shown(v, 4)).join(", ")}) N`,
-      moment: `(${s.moment_N_mm.map((v) => shown(v, 4)).join(", ")}) N·mm`,
+      id: s.id, holds: capital(s.holds), force: `(${vectorShown(s.force_N)}) N`, moment: `(${vectorShown(s.moment_N_mm)}) N·mm`,
     })),
     balance: passed ? { passed, line: "The supports' reactions balance the loads, in force and in moment." }
       : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },
     basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} shell elements of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
   };
+}
+
+/** A vector's components as the page shows them: each to the place of the largest component's fourth figure, so a component that is
+ * the solver's residue beside the others (a reaction of 10⁻⁶ N beside one of 400 N) reads 0, as an engineer reads it. Only rounded:
+ * nothing is computed from the values. */
+export function vectorShown(values: readonly number[], figures = 4): string {
+  const largest = Math.max(...values.map((v) => (Number.isFinite(v) ? Math.abs(v) : 0)));
+  if (!(largest > 0)) return values.map((v) => shown(v, figures)).join(", ");
+  const place = Math.floor(Math.log10(largest)) - (figures - 1);
+  return values.map((v) => {
+    if (!Number.isFinite(v)) return "–";
+    const rounded = Math.round(v / 10 ** place) * 10 ** place;
+    const text = (Object.is(rounded, -0) || rounded === 0 ? 0 : rounded).toLocaleString("en-US", { minimumFractionDigits: Math.max(0, -place), maximumFractionDigits: Math.max(0, -place) });
+    return text.replace("-", "−");
+  }).join(", ");
 }
 
 /** A solve's result in one line, as the plan's solve step says it and reports it. */

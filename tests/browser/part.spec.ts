@@ -151,7 +151,7 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(page.getByTestId("part-legend")).toContainText("Strength used");
   await expect(page.getByTestId("part-answer-displacement")).toHaveText("Largest displacement18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
   await expect(page.getByTestId("part-answer-lowest")).toHaveText("Lowest strength ratio16.9 on W2 (Lower skin): ply 4, 90°, transverse tension");
-  await expect(page.getByTestId("part-answer-support")).toHaveText("S1, clampedForce (1.499, 1.271 × 10⁻⁶, −422.7) N · moment (−422,700, 1,914, −1,499) N·mm");
+  await expect(page.getByTestId("part-answer-support")).toHaveText("S1, clampedForce (1.5, 0.0, −422.7) N · moment (−422,700, 1,900, −1,500) N·mm");
   await expect(page.getByTestId("part-balance")).toHaveText("The supports' reactions balance the loads, in force and in moment.");
   await page.getByTestId("details-toggle").click();
   const walls = page.getByTestId("part-walls-table").locator("tbody tr");
