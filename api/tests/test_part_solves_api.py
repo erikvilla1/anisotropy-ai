@@ -13,6 +13,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -21,17 +22,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from anisotropy_api import access, coupon_jobs
-from anisotropy_api.coupon_jobs import PART_INPUT, CouponJobs, Job, part_job_command
+from anisotropy_api.coupon_jobs import JOBS_PREFIX, PART_INPUT, CouponJobs, Job, part_job_command
 from anisotropy_api.live import LiveSolver
 from anisotropy_api.main import (ENQUEUE_HEADER, NO_SUCH_RESULTS, PART_SOLVE_NOT_STARTED, PART_SOLVE_STOPPED, PART_SOLVE_TOO_LARGE,
                                  SETUP_BUSY, app, job_recorder)
-from anisotropy_api.records import fetch_job, fetch_run, update_job
+from anisotropy_api.records import fetch_job, fetch_run, insert_job, update_job
 from anisotropy_api.schemas import PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_LIMIT_BYTES
-from anisotropy_api.settings import AccessSettings
+from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 from anisotropy_api.storage import input_key, job_output_key
 
 from access_tokens import AUDIENCE, TEAM, key_for, token
-from conftest import needs_test_database
+from conftest import TEST_URL, needs_test_database
 from memory_store import MemoryStore
 from test_part_setup_api import STAND_IN as CHECKER
 
@@ -335,15 +336,57 @@ def test_through_the_queue_a_refusal_and_the_per_job_timeout_both_remove_the_fil
 
 
 @needs_test_database
-def test_a_solve_that_ended_without_its_solver_has_its_file_removed_when_it_is_next_read(queue):
-    """A queued job no solver took is swept after an hour, a running one whose container went silent after two minutes: its row says
-    stopped, and nothing ran to remove its file. The next read of it does."""
+def test_a_solve_swept_as_stale_has_its_file_removed_by_the_sweep_with_no_one_asking_after_it(queue, tmp_path):
+    """A queued job no solver took is swept after an hour, a running one whose solver went silent after two minutes (`sweep_stale`):
+    the sweep that stops each row removes its file and its request from the store, though nobody reads the job again. Another kind of
+    job's input stays where it is."""
+    front, solver, store, table = queue
+    lost = uuid.UUID(client.post(SOLVES, json=sent()).json()["job_id"])
+    silent = uuid.UUID(client.post(SOLVES, json=sent(), headers={"X-Anisotropy-Actor": "browser"}).json()["job_id"])
+    other = uuid.uuid4()
+    now = dt.datetime.now(dt.timezone.utc)
+    insert_job(table, job_id=other, actor="test", user_email=None, inputs={"kind": "wing"}, process="p", state="queued",
+               started_at=now - dt.timedelta(hours=2))
+    (tmp_path / "wing.json").write_text("{}", encoding="utf-8")
+    store.put(input_key(str(other), "wing.json"), tmp_path / "wing.json", "application/json")
+    assert len(store.objects) == 5
+    update_job(table, lost, started_at=now - dt.timedelta(hours=2))
+    update_job(table, silent, state="running", heartbeat_at=now - dt.timedelta(minutes=5))
+    assert front.sweep(force=True) == 3
+    assert [fetch_job(table, job_id).state for job_id in (lost, silent, other)] == ["stopped"] * 3
+    assert set(store.objects) == {input_key(str(other), "wing.json")}
+
+
+@needs_test_database
+def test_a_stopped_solve_whose_file_is_still_stored_has_it_removed_when_it_is_next_read(queue):
+    """A delete the sweep could not make (the store failed then) leaves the file; the next read of the stopped job removes it."""
     front, solver, store, table = queue
     job_id = uuid.UUID(client.post(SOLVES, json=sent()).json()["job_id"])
     assert len(store.objects) == 2
     update_job(table, job_id, state="stopped", message="no solver took this job up in 60 minutes; start it again")
     status = client.get(f"{SOLVES}/{job_id}").json()
     assert status["state"] == "stopped" and status["message"] == PART_SOLVE_STOPPED and store.objects == {}
+
+
+@needs_test_database
+def test_a_solve_left_running_by_a_process_that_stopped_has_its_file_removed_as_the_next_one_starts(empty_runs, tmp_path, monkeypatch):
+    """The local API runs each job in a jobs folder of its own process, in the temporary folder. A process that stopped mid-run leaves
+    its row running and that folder behind; the next process's start stops the row (`stop_orphans`) and removes the part's file and
+    request the stopped one left (`forget_ended`), and nothing of another kind of job."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setenv(RECORDING_VARIABLE, "on")
+    monkeypatch.setenv(DATABASE_VARIABLE, TEST_URL)
+    earlier = tmp_path / f"{JOBS_PREFIX}k3x9q1"
+    part, wing = uuid.uuid4(), uuid.uuid4()
+    for job_id, kind in ((part, "part_solve"), (wing, "wing")):
+        insert_job(empty_runs, job_id=job_id, actor="test", user_email=None, inputs={"kind": kind}, process="an earlier process",
+                   started_at=dt.datetime.now(dt.timezone.utc))
+        (earlier / str(job_id) / PART_INPUT).mkdir(parents=True)
+        (earlier / str(job_id) / PART_INPUT / "part.step").write_bytes(STEP)
+    with TestClient(app, headers={"X-Anisotropy-Actor": "test"}):  # the API's start
+        assert [fetch_job(empty_runs, job_id).state for job_id in (part, wing)] == ["stopped", "stopped"]
+        assert not (earlier / str(part) / PART_INPUT).exists() and (earlier / str(part)).is_dir()
+        assert (earlier / str(wing) / PART_INPUT / "part.step").read_bytes() == STEP
 
 
 # ------------------------------------------------------------------------------------------- the real tools behind the route

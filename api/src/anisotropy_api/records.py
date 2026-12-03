@@ -992,16 +992,18 @@ def jobs_started_since(engine: Engine, user_email: str | None, actor: str, since
         return session.scalar(_by_person(select(func.count()).select_from(JobRow).where(JobRow.started_at >= since), user_email, actor))
 
 
-def stop_orphans(engine: Engine, reason: str) -> int:
+def stop_orphans(engine: Engine, reason: str) -> list[tuple[uuid.UUID, dict]]:
     """Every row still `running` when a process starts belongs to a process that stopped before its job ended (one job at a time, one
-    process at a time in the beta): it is marked `stopped` with the reason. Returns how many."""
+    process at a time in the beta): it is marked `stopped` with the reason. Returns each such job's id and inputs, so what it left
+    beside its row can be removed (a part's solve's file, ADR-0170)."""
     with Session(engine) as session:
         rows = list(session.scalars(select(JobRow).where(JobRow.state == "running")))
         now = dt.datetime.now(dt.timezone.utc)
         for row in rows:
             row.state, row.message, row.finished_at = "stopped", reason, now
+        stopped = [(row.id, row.inputs) for row in rows]
         session.commit()
-        return len(rows)
+        return stopped
 
 
 # ------------------------------------------------------------------------------- the uploads from Abaqus (ADR-0094 part 6, step 5)
@@ -1187,18 +1189,21 @@ def naming_lock(engine: Engine):
         yield
 
 
-def sweep_stale(engine: Engine, now: dt.datetime, *, silent_after: dt.timedelta, queued_after: dt.timedelta) -> int:
+def sweep_stale(engine: Engine, now: dt.datetime, *, silent_after: dt.timedelta, queued_after: dt.timedelta) -> list[tuple[uuid.UUID, dict]]:
     """Stop the jobs nothing will finish: a running job whose container has sent no heartbeat for `silent_after` (the container is
-    gone), and a job queued longer than `queued_after` (its message was lost or ran out of retries). Returns how many."""
+    gone), and a job queued longer than `queued_after` (its message was lost or ran out of retries). Returns each stopped job's id and
+    inputs, read in the same statement that stops it, so whoever swept it removes what it left beside its row (ADR-0170)."""
     with Session(engine) as session:
         silent = session.execute(update(JobRow).where(JobRow.state == "running", JobRow.heartbeat_at.is_not(None), JobRow.heartbeat_at < now - silent_after)
                                  .values(state="stopped", finished_at=now, message=f"the solver running this job stopped answering for "
-                                                                                   f"{silent_after.total_seconds():g} s, so it did not finish; start it again"))
+                                                                                   f"{silent_after.total_seconds():g} s, so it did not finish; start it again")
+                                 .returning(JobRow.id, JobRow.inputs)).all()
         waiting = session.execute(update(JobRow).where(JobRow.state == "queued", JobRow.started_at < now - queued_after)
                                   .values(state="stopped", finished_at=now, message=f"no solver took this job up in {queued_after.total_seconds() / 60:g} minutes; "
-                                                                                    "start it again"))
+                                                                                    "start it again")
+                                  .returning(JobRow.id, JobRow.inputs)).all()
         session.commit()
-        return silent.rowcount + waiting.rowcount
+        return [(job_id, inputs) for job_id, inputs in (*silent, *waiting)]
 
 
 def queue_position(engine: Engine, job_id: uuid.UUID, queued_at: dt.datetime) -> int:

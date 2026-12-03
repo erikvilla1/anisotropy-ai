@@ -188,13 +188,15 @@ async def lifespan(app: FastAPI):
         if role is None:
             files, people = restore_owners(store, OWNERS_FEA)
             print(f"restored {files} file(s) of the coupons of {people} signed-in owner(s)", flush=True)
+    orphans = []
     if app.state.records is not None and role is None:
         orphans = stop_orphans(app.state.records, "the API stopped while this job ran, so it did not finish; start it again")
         if orphans:
-            print(f"marked {orphans} job(s) of a stopped process as stopped", flush=True)
+            print(f"marked {len(orphans)} job(s) of a stopped process as stopped", flush=True)
     app.state.coupon_jobs = CouponJobs(runner_command(), job_recorder(app), studio=studio_command(), store=store, table=app.state.records,
                                        per_day=settings.jobs_per_user_per_day if role != "solver" else None, role=role, wing=wing_check_command(), plies=repair_plies_command(),
                                        part=part_job_command())
+    app.state.coupon_jobs.forget_ended(orphans)  # a part's solve's file goes with its job, though no run ended it (ADR-0170)
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
@@ -1230,12 +1232,12 @@ def start_part_solve(actor: Actor, request: Request, response: Response,
 
 @app.get(PART_SOLVES + "/{job_id}", response_model=PartSolveOutput)
 def part_solve(job_id: uuid.UUID, request: Request) -> PartSolveOutput:
-    """A part's solve as it stands: its state and stage, and once done its part-result or once refused why (ADR-0170). A solve read back
-    from its row that ended without its solver (swept, its container gone) has its file removed from the store here; one that ended as
-    it should had it removed by its solver, and asking again changes nothing."""
+    """A part's solve as it stands: its state and stage, and once done its part-result or once refused why (ADR-0170). Its file was
+    removed by the solver that ended its run, or by whoever stopped its row (`CouponJobs.forget_ended`); a stopped solve read back from
+    its row is asked once more here, in case a delete failed, and asking again changes nothing."""
     jobs = _coupon_jobs(request)
     job = _part_solve_job(request, jobs, job_id)
-    if job.folder is None and job.state == "stopped":  # a solver that ended the run removed them; a sweep ends it stopped
+    if job.folder is None and job.state == "stopped":
         jobs.forget_inputs(job)
     return _part_solve_output(jobs, job)
 

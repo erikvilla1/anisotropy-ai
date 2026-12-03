@@ -33,7 +33,8 @@ SHA-256, the digest of its map and setup, the element size, the counts of walls 
 and its part-result is filed under the job's own key. What it solves travels beside the row, never in it: the STEP file as `part.step`
 and its part map and setup as `request.json`, in the job's `input/` folder here, or with the queue in the store under the job's input
 keys (`input_key`), from which the solver fetches them. Both are removed from the disk and the store as the run ends, whatever its end
-(`forget_inputs`); the part-result and the run record stay.
+(`forget_inputs`), or as its row is stopped with no run to end it, swept as stale or left by a process that stopped (`forget_ended`);
+the part-result and the run record stay.
 """
 
 from __future__ import annotations
@@ -102,6 +103,7 @@ PART_INPUT = "input"  # the folder of a part's solve that holds what it solves, 
 PART_STEP = "part.step"  # the STEP file as the solve's tool reads it: never the name the file was sent with, which is not asked for
 PART_REQUEST = "request.json"  # its part map and setup, and the element size, naming the STEP file beside it (anisotropy_fea.part_job)
 PART_INPUTS = (PART_REQUEST, PART_STEP)
+JOBS_PREFIX = "anisotropy-coupon-jobs-"  # a process's own folder of jobs in the temporary folder, when it is given none
 # The container's peak memory, one job per solver container: cgroup v2's file, else cgroup v1's (a Docker host still on v1)
 CGROUP_PEAKS = (Path("/sys/fs/cgroup/memory.peak"), Path("/sys/fs/cgroup/memory/memory.max_usage_in_bytes"))
 
@@ -492,8 +494,9 @@ class CouponJobs:
             stopped = sweep_stale(self.table, dt.datetime.now(dt.timezone.utc), silent_after=SILENT_AFTER, queued_after=QUEUED_AFTER)
         except SQLAlchemyError:
             return 0  # a sweep is housekeeping; the request it rides on goes on
+        self.forget_ended(stopped)  # a part's solve's file goes with its job, whether or not anyone asks after it (ADR-0170)
         self._ended()
-        return stopped
+        return len(stopped)
 
     def root_of(self, user_email: str | None) -> Path:
         """Where the coupons of whoever asked are kept (ADR-0106): a signed-in person's own folder, named by their key; with no email
@@ -542,7 +545,7 @@ class CouponJobs:
 
     def _folder(self) -> Path:
         if self.root is None:
-            self.root = Path(tempfile.mkdtemp(prefix="anisotropy-coupon-jobs-"))
+            self.root = Path(tempfile.mkdtemp(prefix=JOBS_PREFIX))
         self.root.mkdir(parents=True, exist_ok=True)
         return self.root
 
@@ -744,13 +747,28 @@ class CouponJobs:
     def forget_inputs(self, job: Job) -> None:
         """A part's solve's STEP file and request removed as its run ends (ADR-0170): its input folder from this disk and, with a store,
         its input keys from the store, whatever the run's end. Nothing for any other job. Safe to repeat: the API's container asks it
-        again of a job that ended without its solver, swept from its row."""
+        again of a stopped job it reads back, in case a delete failed."""
         if not is_part_solve(job):
             return
         if job.folder is not None:
             shutil.rmtree(job.folder / PART_INPUT, ignore_errors=True)
         if self.store is not None:
             self._forget_stored(job.id, PART_INPUTS)
+
+    def forget_ended(self, ended: list[tuple[uuid.UUID, dict]]) -> None:
+        """The same for jobs whose rows were stopped with no run to end them (ADR-0170), by id and inputs: swept as stale
+        (`records.sweep_stale`), or left running by a process that stopped (`records.stop_orphans`). A part's solve's input keys go
+        from the store, and its input folder from this disk wherever a jobs folder of this process or of an earlier one keeps it
+        (`JOBS_PREFIX` in the temporary folder, which an earlier process's own folder is). Nothing for any other job."""
+        for job_id, inputs in ended:
+            if (inputs or {}).get("kind") != PART_SOLVE:
+                continue
+            folders = [] if self.root is None else [self.root / str(job_id) / PART_INPUT]
+            folders += Path(tempfile.gettempdir()).glob(f"{JOBS_PREFIX}*/{job_id}/{PART_INPUT}")
+            for folder in folders:
+                shutil.rmtree(folder, ignore_errors=True)
+            if self.store is not None:
+                self._forget_stored(job_id, PART_INPUTS)
 
     def _tool_args(self, job: Job) -> list[str]:
         """A tool job's command line for a job whose folder exists: its description written there first, or, for a part's solve, the
