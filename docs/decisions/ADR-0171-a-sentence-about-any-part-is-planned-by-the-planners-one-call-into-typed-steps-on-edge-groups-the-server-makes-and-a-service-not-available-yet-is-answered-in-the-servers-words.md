@@ -65,7 +65,7 @@ Option 2 with server-made edge groups, as kind `part` of the planner (ADR-0144 a
 
 - A sentence on any part read from a STEP file plans its setup and a static check for approval, with the coupon's guards: nothing is computed in the API (ADR-0001), the model writes no number the sentence does not, and every word about availability and every question asked back on a root or a setup not ready is the server's.
 - An edge in no group (an edge inside the part, a hole's edge, the end of one wall that is not an end of the part) cannot be planned on yet; such a sentence is refused or asked back. A click on the page, in 4c or later, would add one.
-- The page carries the solve (`POST /v1/part-solves`, slice 4a) and reports it with its job. Until 4a lands, the job named is not checked to exist (UNVERIFIED).
+- The page carries the solve (`POST /v1/part-solves`, slice 4a) and reports it with its job. With 4a joined, the job named must be the requester's own part solve (404 otherwise, as its own route answers), and the solve is reported done only once its job has ended done (409 before): `api/tests/test_part_plans_api.py`.
 - Slice 4a may add a migration numbered 0020 too; whichever lands second takes 0021.
 - The layup design and the repair are answered as not available until slices 5 and 6 build them; the catalog's `available` and the words follow from one line each.
 

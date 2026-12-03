@@ -20,7 +20,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+import datetime as dt
+
 from anisotropy_api import access, part_services
+from anisotropy_api.coupon_jobs import PART_SOLVE, Job
 from anisotropy_api import part_planner as pp
 from anisotropy_api.assistant import PART_PLAN_SYSTEM, TemplateAssistant
 from anisotropy_api.live import LiveSolver
@@ -56,6 +59,15 @@ def parts_api(empty_runs, monkeypatch, tmp_path):
         monkeypatch.setattr(app.state, "assistant", TemplateAssistant(), raising=False)
         yield SimpleNamespace(client=client, engine=empty_runs, seen=seen_file, main=main_module)
         live.close()
+
+
+def solve_job(state: str = "done", email: str = EMAIL) -> str:
+    """A part's solve as the page would have started it (`POST /v1/part-solves`), registered with the API's jobs in the state given:
+    the plan's solve is reported with its id."""
+    job = Job(uuid.uuid4(), "browser", {"kind": PART_SOLVE}, None, dt.datetime.now(dt.timezone.utc), state=state, user_email=email,
+              snapshot={"stage": None, "done": [], "stages": [], "outputs": {}, "coupon": None, "attempt": None, "log_tail": [], "message": None})
+    app.state.coupon_jobs.jobs[job.id] = job
+    return str(job.id)
 
 
 def contract(name: str, body: dict) -> dict:
@@ -133,7 +145,7 @@ def test_the_wing_sentence_end_to_end(parts_api, monkeypatch):
     assert record.response["check"] == {"state": "ready", "problems": 0, "regions": 2, "walls": 9} and "setup" not in record.response
     assert approve(client, body).status_code == 409, "approved once"
 
-    job = str(uuid.uuid4())
+    job = solve_job()
     solved = client.post(f"{PART_PLANS}/{body['id']}/steps/5", json={"state": "done", "job": job})
     assert solved.status_code == 200, solved.text
     assert (solved.json()["state"], solved.json()["job"]) == ("done", job)
@@ -153,14 +165,19 @@ def test_a_panel_plan_with_an_answer_is_reported_by_the_page_step_by_step(parts_
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": str(uuid.uuid4())}).status_code == 409, "not approved"
     done = approve(client, body, "skin-panel-surface").json()
     assert [s["state"] for s in done["plan"]["steps"]] == ["done", "done", "done", "done", "planned", "planned"]
-    job = str(uuid.uuid4())
+    job = solve_job("running")
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done"}).status_code == 422, "the solve names its job"
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/6", json={"state": "done", "job": job}).status_code == 422, "only the solve names a job"
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/4", json={"state": "done"}).status_code == 409, "the check is the server's"
     running = client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "running", "job": job})
     assert running.status_code == 200 and running.json()["job"] == job
-    other = client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": str(uuid.uuid4())})
+    other = client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": solve_job()})
     assert other.status_code == 409 and job in other.json()["detail"], "the plan's solve is one job"
+    early = client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": job})
+    assert early.status_code == 409 and "has not ended done" in early.json()["detail"], "done only once its job is"
+    for stranger in (str(uuid.uuid4()), solve_job(email="someone-else@example.com")):
+        assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": stranger}).status_code == 404, "not theirs"
+    app.state.coupon_jobs.jobs[uuid.UUID(job)].state = "done"
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": job}).status_code == 200
     answered = client.post(f"{PART_PLANS}/{plan_id}/steps/6", json={"state": "done", "note": "W1, 3.2"})
     assert answered.status_code == 200 and answered.json()["state"] == "done"
@@ -173,7 +190,7 @@ def test_a_solve_that_fails_stops_the_plan_and_skips_the_answers(parts_api, monk
     client = parts_api.client
     body = asked(client, ask, "skin-panel-surface").json()
     approve(client, body, "skin-panel-surface")
-    failed = client.post(f"{PART_PLANS}/{body['id']}/steps/5", json={"state": "failed", "job": str(uuid.uuid4()), "note": "the solver stopped"})
+    failed = client.post(f"{PART_PLANS}/{body['id']}/steps/5", json={"state": "failed", "job": solve_job("stopped"), "note": "the solver stopped"})
     assert failed.status_code == 200, failed.text
     assert failed.json()["state"] == "stopped" and [s["state"] for s in failed.json()["steps"]][-2:] == ["failed", "skipped"]
 

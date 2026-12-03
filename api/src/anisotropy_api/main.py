@@ -3960,8 +3960,9 @@ def report_part_plan_step(plan_id: uuid.UUID, n: int, report: PartStepReport, ac
     """A step the page carries on a part's plan reported as it goes: the solve, with the part-solve job the page started for it and how
     it ended (as a wing's check is reported with its job's end), and the answers. The first report of the solve that names a job writes
     it on the plan. A failed step stops the plan and skips the steps after it; once every step is done or skipped the plan is `done`.
-    422 for a report of the solve that names no job (unless it is skipped) and for a job named on another step; 409 for a plan not yet
-    approved, a step of the server's, a step that ended otherwise, and a job other than the plan's."""
+    422 for a report of the solve that names no job (unless it is skipped) and for a job named on another step; 404 for a job that is not
+    the requester's part solve; 409 for a plan not yet approved, a step of the server's, a step that ended otherwise, a job other than the
+    plan's, and a solve reported done whose job has not ended done."""
     engine, plan = _requesters_part_plan(request, actor, plan_id)
     if plan.state not in ("approved", "running", "done", "stopped"):
         raise HTTPException(status_code=409, detail="This plan is not approved, so it has no step to report.")
@@ -3971,6 +3972,10 @@ def report_part_plan_step(plan_id: uuid.UUID, n: int, report: PartStepReport, ac
         raise HTTPException(status_code=422, detail=f"Only the solve names its job; step {n} is not the solve.")
     if solve and report.job is None and report.state != "skipped":
         raise HTTPException(status_code=422, detail="A report of the solve names the part-solve job it was carried by.")
+    if report.job is not None:  # the requester's own part solve (404 otherwise, as its own route answers), and done only once it is
+        carried = _part_solve_job(request, _coupon_jobs(request), report.job)
+        if report.state == "done" and carried.state != "done":
+            raise HTTPException(status_code=409, detail=f"The solve's job has not ended done: it is {carried.state}.")
     job = None if report.job is None else str(report.job)
 
     def edit(steps: list[dict[str, Any]], job_id: str | None) -> str:
