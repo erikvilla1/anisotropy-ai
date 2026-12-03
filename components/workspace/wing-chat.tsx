@@ -60,7 +60,7 @@ function planCheck(check: WingFeCheck | null, plan: Plan): WingFeCheck | null {
  * step 5) and shown on the plan's card, approved once; one change alone stays with the patterns and the Apply tap. What the patterns
  * cannot read is said plainly, with examples. */
 export function WingChat() {
-  const { apiBaseUrl, project, kept, wing, answer, replace, versions, adoptPlan } = useWing();
+  const { apiBaseUrl, project, kept, wing, answer, stale, problem, replace, versions, adoptPlan } = useWing();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -97,14 +97,15 @@ export function WingChat() {
   }, [apiBaseUrl]);
 
   // a message carried from another page (a first draft applied on the CAD page, ADR-0163, or "send it to FEA" with more said) is sent
-  // once, as typed here, when the page knows whether a model reads here and has opened its wing
+  // once, as typed here, when the page knows whether a model reads here, has opened its wing and has the engine's answer to it (or its
+  // refusal): asked earlier, "check its margins" was answered "the wing is being worked" while the first answer was on its way
   const carried = useRef(false);
   useEffect(() => {
-    if (carried.current || !modelKnown || project.id === OPENING.id) return;
+    if (carried.current || !modelKnown || project.id === OPENING.id || (stale && !problem)) return;
     carried.current = true;
     const { prompt } = takeHandoff(tabStorage());
     if (prompt) send(prompt);
-  }, [modelKnown, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [modelKnown, project.id, stale, problem]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a part asked about from the model: its own numbers, as the model gives them, answered here
   useEffect(() => {

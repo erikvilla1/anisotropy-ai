@@ -160,12 +160,16 @@ function readFeature(clause: string, shape: ShapeMap): Read {
   if (!feature) {
     // a coupon's tab length is the length its grips hold: "tabs 60 mm long" sets it, and a relative change of it is a size change
     if (id === "tabs" && !off && sizesNamed(clause, shape).includes("tab_length")) return null;
+    // and so does a length said of its tabs alone, "56 mm tabs" or "tabs of 56 mm", as the FEA chat reads it; a thickness or a bevel is
+    // of bonded tabs, which this coupon has not (refused below). Before, "56 mm tabs" was refused as bonded tabs.
+    const length = id === "tabs" && !off ? gripLength(clause, shape) : null;
+    if (length) return { changes: [{ action: "set", size: "tab_length", value: length.value, ...(length.unit ? { unit: length.unit } : {}) }] };
     // an open-hole coupon is its own test (ADR-0089 amendment 9): chosen under Test in FEA, where its hole is then set here
     if (id === "hole") return { refused: shape.template === "plate" ? "A plate takes one hole, at its centre."
       : ENABLED.tests.includes("open-hole tension") && (!shape.test || shape.test === "unnotched tension") // a coupon started here is a tension coupon
         ? "This tension coupon has no hole. For one with a centre hole, choose Open-hole tension under Test in FEA, then give its hole here."
         : "A hole isn't offered on this coupon. A flat plate can have one at its centre." };
-    if (id === "tabs") return { refused: "Bonded tabs aren't offered on this coupon. Its ends are held by the grips over the tab length, which you can change." };
+    if (id === "tabs") return { refused: `Bonded tabs aren't offered on this coupon. Its ends are held by the grips over the tab length, which you can change, for example: “56 ${shape.units.length} tabs”.` };
     return { refused: `A dog-bone outline isn't offered on this ${templateName(shape)}.` };
   }
   if (id === "hole" && !feature.on && !off && RELATIVE.test(clause)) { // "make the hole 2 mm bigger" with no hole: nothing to make bigger
@@ -183,6 +187,14 @@ function readFeature(clause: string, shape: ShapeMap): Read {
   if (missing.length) return { ask: featureQuestion(id, shape) };
   const sizes = Object.fromEntries(feature.needs.map((key) => [key, given.sizes[key]]));
   return { changes: [{ action: "feature", feature: id, on: true, sizes, ...unitPart }] };
+}
+
+/** The length a clause gives a coupon's tabs with no other size of them ("56 mm tabs", "add 56 mm tabs", "tabs of 56 mm"), on a coupon whose
+ * ends the grips hold over its tab length; null where the clause gives none, or a change by an amount, a thickness or a bevel. */
+function gripLength(clause: string, shape: ShapeMap): { value: string; unit?: string } | null {
+  if (!shape.sizes.some((s) => s.key === "tab_length") || RELATIVE.test(clause) || THICKNESS.test(clause) || /\b(?:bevel|taper|angle)/.test(clause)) return null;
+  const m = clause.match(new RegExp(String.raw`${NUM}${UNIT_OPT}\s*tabs?\b`)) ?? clause.match(new RegExp(String.raw`\btabs?\s*(?:of|at|=|:|,)?\s*${NUM}${UNIT_OPT}`));
+  return m ? { value: m[1], ...(m[2] ? { unit: unitOf(m[2]) } : {}) } : null;
 }
 
 /** What to ask for a feature turned on without the sizes it needs, with an example of the words that give them. */

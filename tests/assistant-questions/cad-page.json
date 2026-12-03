@@ -96,6 +96,38 @@
       }
     },
     {
+      "ask": "56 mm tabs",
+      "kind": "change",
+      "style": "terse",
+      "page": "cad",
+      "route": "cad-change",
+      "source": "the live run of the whole flow, 2026-12-03: the reply to “Tab length (mm): required” under a first draft, refused as bonded tabs before",
+      "answer": {
+        "kind": "change",
+        "change": [
+          {
+            "action": "set",
+            "size": "tab_length",
+            "value": "56",
+            "unit": "mm"
+          }
+        ]
+      }
+    },
+    {
+      "ask": "tabs 1.5 mm thick",
+      "kind": "change",
+      "style": "plain",
+      "page": "cad",
+      "route": "cad-refused",
+      "answer": {
+        "heading": "Bonded tabs aren't offered on this coupon",
+        "says": [
+          "which you can change, for example: “56 mm tabs”."
+        ]
+      }
+    },
+    {
       "ask": "what are the sizes",
       "kind": "value",
       "style": "plain",
