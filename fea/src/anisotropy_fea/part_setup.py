@@ -82,6 +82,7 @@ UNIT_LENGTH = 1e-3  # the setup's unit vectors may be off by this much from 1, t
 LARGEST_FORCE_N = 1e9  # about the weight of a hundred thousand tonnes: past it a force is a typing error
 LARGEST_PRESSURE_KPA = 1e7  # 10 GPa, past the strength of any ply
 MOST_REGIONS = 500
+DEEPEST_NESTING = 32  # a request's lists and objects nest at most this deep: a map and its setup nest 7 deep
 MOST_PLIES = 500  # a region's plies: 0.1 mm plies 50 mm thick
 MOST_SUPPORTS = 200
 MOST_LOADS = 200
@@ -201,9 +202,13 @@ def read_request(data: bytes) -> tuple[dict, dict]:
         return found
 
     try:
-        request = json.loads(data.decode("utf-8"), parse_constant=constant, object_pairs_hook=pairs)
+        text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise PartSetupRefused("The request is not text in UTF-8") from None
+    if _nesting(text) > DEEPEST_NESTING:  # counted, not left to the parser, whose own limit differs between versions of Python
+        raise PartSetupRefused("The request nests its lists and objects deeper than is read")
+    try:
+        request = json.loads(text, parse_constant=constant, object_pairs_hook=pairs)
     except RecursionError:
         raise PartSetupRefused("The request nests its lists and objects deeper than is read") from None
     except ValueError as exc:
@@ -363,6 +368,19 @@ def _layup(region: _Region, library: _Library, problem) -> _Layup | None:
                               f"the library states no density for {_and(without) or 'a ply of ' + region.id}",
     }
     return _Layup(plies=plies, materials=materials, answer=answer, areal_mass_kg_m2=summary.areal_mass_kg_per_m2)
+
+
+_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+_BRACKET = re.compile(r"[\[\]{}]")
+
+
+def _nesting(text: str) -> int:
+    """How deep a JSON text's lists and objects nest, its strings left out."""
+    depth = deepest = 0
+    for bracket in _BRACKET.findall(_STRING.sub('""', text)):
+        depth += 1 if bracket in "[{" else -1
+        deepest = max(deepest, depth)
+    return deepest
 
 
 def engine_plies(from_side_a: list[tuple[Lamina, float, float]]) -> list[Ply]:
