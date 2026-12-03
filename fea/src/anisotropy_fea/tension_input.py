@@ -9,7 +9,8 @@ checklist, the job's result and the package carry.
 
     values, built = complete_tension({"input": "tension", "library": "im7-8552", "angles": [45, 0, -45, 90], "symmetric": "yes"})
 
-Only a values file that says `"input": "tension"` is completed; the Excel form and the full panels keep their own strict rules.
+Only a values file that says `"input": "tension"` is completed; the Excel form and the full panels keep their own strict rules. The same
+screen's open-hole tension coupon (ADR-0089 amendment 9) is completed the same way, under no standard: its size and hole are the engineer's.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ PLATE_TEST = "plate"
 PLATE_LONG, PLATE_SHORT, PLATE_MOST = 50, 12, 20_000  # the element size chosen for a plate: elements along its longer side, across its shorter, and at most
 FOLLOWED_BRICKS = 5_000  # a plate whose shape is followed (ADR-0142): the most solid elements, one per element and ply, CalculiX is given
 TEST = "unnotched tension"
+OPEN_HOLE_TEST = "open-hole tension"  # the same screen's coupon with a centre hole, under no standard (ADR-0089 amendment 9)
 UNITS = "mm-MPa"
 D3039 = astm_d3039.DESIGNATION
 GRIP_LENGTH_MM = 56.0  # D3039 Table 2 gives no grip length for a balanced and symmetric laminate; ours, as in fea/checks/d3039-im7-8552
@@ -159,8 +161,13 @@ def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple
             built.append(Built(key, value, reason))
 
     choose("test", TEST, "the test this workspace runs")
+    open_hole = str(out["test"]).strip() == OPEN_HOLE_TEST
     choose("units", UNITS, "results and files use these units")
-    choose("standard", D3039, "the standard of the unnotched tension test of a polymer-matrix composite")
+    if open_hole:  # D3039 is the unnotched test's; ASTM D5766, the open-hole one's, is not among our standards yet
+        choose("standard", "none", "ASTM D5766, the open-hole tension standard, is not among this workspace's standards yet, so the coupon is "
+               "built to the size you give")
+    else:
+        choose("standard", D3039, "the standard of the unnotched tension test of a polymer-matrix composite")
     under_d3039 = str(out["standard"]).strip().lower() == D3039.lower()
     choose("filled_by", "workspace", "the coupon was set up in the workspace")
     choose("date", (today or date.today()).isoformat(), "the day the coupon was set up")
@@ -193,16 +200,24 @@ def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple
         choose("size_from", "the dimensions you give" + (f": the layup is in no {D3039} Table 2 class" if under_d3039 else ""),
                "no size could be chosen, so the length, width and tab length are asked for under Change settings")
 
-    choose("strain_device", "extensometer", f"strain is measured over a gauge length at mid-length ({D3039} §7.3)")
-    choose("strain_length", _in_units(EXTENSOMETER_MM, "length", units),
-           f"{_length_words(EXTENSOMETER_MM, units)}, within {D3039} §7.3.2's 10 to 50 mm, centred on the coupon")
+    if open_hole:
+        choose("strain_device", "extensometer", "strain is measured over a gauge length centred on the hole")
+        choose("strain_length", _in_units(EXTENSOMETER_MM, "length", units), f"{_length_words(EXTENSOMETER_MM, units)}, centred on the hole")
+    else:
+        choose("strain_device", "extensometer", f"strain is measured over a gauge length at mid-length ({D3039} §7.3)")
+        choose("strain_length", _in_units(EXTENSOMETER_MM, "length", units),
+               f"{_length_words(EXTENSOMETER_MM, units)}, within {D3039} §7.3.2's 10 to 50 mm, centred on the coupon")
     choose("grips", "nodal", "every node of each tab is held; the top tab moves")  # the screen shows the value as "Clamped"
     choose("region", "tabs", "the grips hold the whole tab")
     if _blank(out.get("value")):
         choose("control", "displacement", "the top grip moves; the bottom one is held")
         choose("value", _in_units(PULL_MM, "length", units), "the model is linear, so R, the loading at first-ply failure, does not depend on it")
-    choose("element_size", _in_units(ELEMENT_SIZE_MM, "length", units), "a structured mesh, with node rows at the tab lines and at the extensometer's ends; the analysis "
-           "also checks the result on finer meshes")
+    if open_hole:  # the hole's rings are the package's, finer than this at the hole (ADR-0030 amendment 10)
+        choose("element_size", _in_units(ELEMENT_SIZE_MM, "length", units), "the size away from the hole; round the hole the mesh is finer, in rings "
+               "that follow its edge")
+    else:
+        choose("element_size", _in_units(ELEMENT_SIZE_MM, "length", units), "a structured mesh, with node rows at the tab lines and at the extensometer's "
+               "ends; the analysis also checks the result on finer meshes")
     record = _record(out)
     if record is not None:  # the library gives no G13 or G23 (only CalculiX's brick and the Abaqus shell's transverse shear read them)
         estimate = transverse_estimates(str(out["library"]).strip())

@@ -1,6 +1,6 @@
 /**
  * One workflow first (ADR-0089): the studio offers the unnotched tension coupon, under ASTM D3039 or no standard, with a laminate of
- * plies, until its comparison with Abaqus is validated. The list comes from the form's definition, which the fea package writes
+ * plies, until its comparison with Abaqus is validated, and the open-hole tension coupon under no standard since amendment 9. The list comes from the form's definition, which the fea package writes
  * (`anisotropy_fea.enabled`); whether the development switch shows every test comes from the API (`allCouponTests`), and is false until
  * the API says otherwise. Every other test stays in the code, hidden: nothing here deletes a row, a word or a project.
  *
@@ -14,10 +14,11 @@ import { customerText } from "./studio-copy";
 
 export const ENABLED: EnabledList = formDefinition.enabled;
 
-/** The rows only the hidden tests and materials use: a hole, a bending span, a dog-bone, one isotropic material, and the rows that choose
- * them. With the list closed they are neither shown nor offered to a message. The Specimen row stays out too: D3039 names classes of
- * laminate, not specimens. */
-export const HIDDEN_ROW_KEYS: readonly string[] = [...HOLE_KEYS, ...BENDING_KEYS, ...DOGBONE_KEYS, ...ISOTROPIC_KEYS, "material_kind", "specimen"];
+/** The rows only the hidden tests and materials use: a bending span, a dog-bone, one isotropic material, the rows that choose them, and a
+ * hole while open-hole tension waits (it is offered since ADR-0089 amendment 9). With the list closed they are neither shown nor offered to
+ * a message. The Specimen row stays out too: D3039 names classes of laminate, not specimens. */
+export const HIDDEN_ROW_KEYS: readonly string[] = [...(ENABLED.tests.includes("open-hole tension") ? [] : HOLE_KEYS), ...BENDING_KEYS, ...DOGBONE_KEYS,
+  ...ISOTROPIC_KEYS, "material_kind", "specimen"];
 
 /** Whether the Test row's word is offered. */
 export const isTestEnabled = (test: string, all: boolean): boolean => all || ENABLED.tests.includes(test);

@@ -34,10 +34,10 @@ test("the chat keeps a coupon across messages and starts over on request", async
   const box = page.getByRole("textbox", { name: "Message the coupon assistant" });
   const size = page.getByTestId("panel-geometry").locator(".ws-panel-note"); // the tree says the setup tab by tab (ADR-0111)
   await expect(page.getByTestId("chat-question")).toHaveAttribute("data-step", "material"); // no test to pick: the first question
-  await box.fill("Open-hole tension 250 x 36 mm, 6 mm hole");
+  await box.fill("Compression 250 x 36 mm, 6 mm hole");
   await page.getByRole("button", { name: "Send message" }).click();
   // A test that is not offered is answered in words: its name and its hole stay out of the coupon, the size goes in.
-  await expect(page.getByTestId("chat-not-available")).toContainText("Open-hole tension is not offered yet.");
+  await expect(page.getByTestId("chat-not-available")).toContainText("Unnotched compression is not offered yet.");
   await expect(size).toHaveText("250 × 36 mm");
   await box.fill("AS4/8552, 20 kN");
   await box.press("Enter");

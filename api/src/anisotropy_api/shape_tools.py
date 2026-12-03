@@ -27,8 +27,10 @@ FEATURE_IDS = ("tabs", "hole", "dog_bone")
 MAX_SHAPE_CHANGES = 24
 # Every size row a coupon or a plate may have, in the order the part is described: its outline, a dog-bone's narrow section, its tabs, a hole.
 SIZE_KEYS = ("length", "width", "tab_length", "narrow_width", "narrow_length", "radius", "outer_radius", "tab_thickness", "tab_bevel", "hole_diameter")
-# The sizes the tension screen offers (SIZE_KEYS in lib/tension-screen.ts): a coupon's, where every test is not offered (ADR-0089).
+# The sizes the tension screen offers (SIZE_KEYS in lib/tension-screen.ts): a coupon's, where every test is not offered (ADR-0089), and an
+# open-hole coupon's hole, offered with it since ADR-0089 amendment 9.
 TENSION_SIZE_KEYS = ("length", "width", "tab_length")
+OPEN_HOLE_SIZE_KEYS = (*TENSION_SIZE_KEYS, "hole_diameter")
 DOGBONE_ROWS = ("narrow_width", "narrow_length", "radius", "outer_radius")
 TAB_ROWS = ("tab_thickness", "tab_bevel", "tab_material")
 DEGREE_WORDS = ("deg", "degs", "degree", "degrees", "°")
@@ -54,10 +56,29 @@ def template_of(content: dict[str, Any]) -> str:
     return "plate" if form_of(content).get("test") == setup_tools.plate_test() else "coupon"
 
 
+def offered(test: str) -> bool:
+    """Whether the coupon's test is on the list the workspace offers (`anisotropy_fea.enabled`, carried in the form's definition)."""
+    return test in (form_definition().get("enabled") or {}).get("tests", ())
+
+
+TENSION_TEST = "unnotched tension"
+NO_STANDARD = "none"  # the form's word for no standard (`standards.none` in its definition)
+
+
+def takes_a_hole(form: dict[str, str], every: bool) -> bool:
+    """Whether this is a customer's tension coupon that a centre hole makes the open-hole coupon, or that coupon, its hole taken off making
+    it the tension coupon again (ADR-0089 amendment 9: open-hole tension is its own test, chosen on the tree or by a hole added in CAD).
+    A founder's view, with every test offered, keeps the hole the open-hole test's own (it picks the test on the Test row)."""
+    return (not every and offered(setup_tools.OPEN_HOLE_TEST)
+            and _text(form.get("test")).strip() in ("", TENSION_TEST, setup_tools.OPEN_HOLE_TEST))
+
+
 def size_keys(form: dict[str, str], every: bool) -> list[str]:
-    """The size rows of this model: a plate's four, or the rows the coupon's test shows (with every test offered) or the tension screen's."""
+    """The size rows of this model: a plate's four, or the rows the coupon's test shows (with every test offered) or the tension screen's,
+    an offered open-hole coupon's hole among them."""
     plate = form.get("test") == setup_tools.plate_test()
-    keys = SIZE_KEYS if plate or every else TENSION_SIZE_KEYS
+    open_hole = _text(form.get("test")) == setup_tools.OPEN_HOLE_TEST and offered(setup_tools.OPEN_HOLE_TEST)
+    keys = SIZE_KEYS if plate or every else OPEN_HOLE_SIZE_KEYS if open_hole else TENSION_SIZE_KEYS
     return [k for k in keys if _visible(k, form) and _field(k) is not None]
 
 
@@ -100,6 +121,8 @@ def _feature_state(feature: str, form: dict[str, str], every: bool) -> dict[str,
     if feature == "hole":
         if plate:
             return {"on": _filled(form, "hole_diameter"), "sizes": ["hole_diameter"], "needs": ["hole_diameter"], "fixed": None}
+        if takes_a_hole(form, every):  # turned on, the coupon is the open-hole coupon; off, the tension coupon (ADR-0089 amendment 9)
+            return {"on": _text(test).strip() == setup_tools.OPEN_HOLE_TEST, "sizes": ["hole_diameter"], "needs": ["hole_diameter"], "fixed": None}
         if every and _visible("hole_diameter", form):
             return {"on": True, "sizes": ["hole_diameter"], "needs": ["hole_diameter"],
                     "fixed": "an open-hole tension coupon always has its hole: choose another test for a coupon without one"}
@@ -264,6 +287,9 @@ def change_shape(content: dict[str, Any], changes: list[dict[str, Any]], every: 
     rows: list[dict[str, Any]] = []
     notes: list[str | None] = []  # per row change, what its line adds: the arithmetic of a relative change
     origin: list[int] = []  # per row change, the shape change it was compiled from
+    # a hole added to a customer's tension coupon or taken off an open-hole one switches the test (ADR-0089 amendment 9): the shape change
+    # that does it, and the test it leaves. The test is no row a change sets (`setup_tools.FIXED_ROWS`), so it is switched here, once.
+    switched: tuple[int, str] | None = None
 
     def put(key: str, text: str, index: int, note: str | None = None) -> None:
         rows.append({"action": "row", "key": key, "value": text})
@@ -303,10 +329,15 @@ def change_shape(content: dict[str, Any], changes: list[dict[str, Any]], every: 
                 if fid == "tabs" and _filled(form, "tab_material"):  # a name the engineer writes, which no change writes (ADR-0143)
                     refuse("the tabs' material is written on the page: clear Tab material there first, then turn the tabs off")
                     continue
-                cleared = [*state["sizes"], *((k for k in HOLE_KEYS if k != "hole_diameter") if fid == "hole" else ())]
+                # a plate's hole takes its mesh rows with it; a coupon's hole the tension coupon keeps them, unseen (ADR-0089 amendment 9)
+                mesh_rows = fid == "hole" and not takes_a_hole(form, every)
+                cleared = [*state["sizes"], *((k for k in HOLE_KEYS if k != "hole_diameter") if mesh_rows else ())]
                 for key in cleared:
                     if _filled(form, key) and _visible(key, form):
                         put(key, "", index)
+                if fid == "hole" and takes_a_hole(form, every):  # without its hole the coupon is the tension coupon again
+                    switched = (index, TENSION_TEST)
+                    form["test"] = TENSION_TEST
                 continue
             given = change.get("sizes")
             if not isinstance(given, dict):
@@ -318,6 +349,12 @@ def change_shape(content: dict[str, Any], changes: list[dict[str, Any]], every: 
                 refuse("; ".join([*(f"{k} is not a size of the {title}" for k in unknown),
                                   *([f"turning on the {title} needs {', '.join(missing)}, each with a number; none is chosen for you"] if missing else [])]))
                 continue
+            if fid == "hole" and takes_a_hole(form, every):  # a hole makes the tension coupon the open-hole coupon, under no standard
+                switched = (index, setup_tools.OPEN_HOLE_TEST)
+                form["test"] = setup_tools.OPEN_HOLE_TEST
+                for key in TENSION_SIZE_KEYS:  # under no standard nothing chooses its size: the size it is drawn with is written
+                    if not _filled(form, key) and isinstance(start := _base(key, form, chosen), tuple):
+                        put(key, _number_text(start[0]), index)
             for key in state["sizes"]:
                 if key not in given:
                     continue
@@ -388,13 +425,26 @@ def change_shape(content: dict[str, Any], changes: list[dict[str, Any]], every: 
     if not rows:
         out.refused.append({"change": 0, "reason": "these changes leave the shape as it is"})
         return out
-    made = setup_tools.change_setup(content, rows)
+    base, switch_rows, switch_done = content, [], []
+    if switched is not None:
+        index, test = switched
+        old = form_of(content)
+        changes = {"test": test, **({"standard": NO_STANDARD} if test == setup_tools.OPEN_HOLE_TEST and _text(old.get("standard")).strip() != NO_STANDARD
+                                    else {})}
+        switch_rows = [{"action": "row", "key": key, "value": value} for key, value in changes.items()]
+        blank = {"test": TENSION_TEST, "standard": "the software's choice"}  # a blank test is the tension coupon, its standard chosen for it
+        switch_done = [f"{_label(key, old)}: {_text(old.get(key)).strip() or blank[key]} → {value}" for key, value in changes.items()]
+        if test == setup_tools.OPEN_HOLE_TEST:  # the hole's rows are an open-hole coupon's: switched first, so they can be set
+            base = {**content, "form": {**old, **changes}}
+    made = setup_tools.change_setup(base, rows)
     if not made.ok:  # a row the setup's own tool refuses, named by the shape change it was compiled from
         out.refused.extend({"change": origin[r["change"] - 1] if r["change"] >= 1 else 0, "reason": r["reason"]} for r in made.refused)
         return out
     out.content = made.content
-    out.rows = rows
-    out.done = [line + (f" ({note})" if note else "") for line, note in zip(made.done, notes)]
+    if switched is not None and switched[1] == TENSION_TEST:  # the hole's rows cleared while it was the open-hole coupon, then the test
+        out.content = {**made.content, "form": {**form_of(made.content), "test": TENSION_TEST}}
+    out.rows = [*switch_rows, *rows]
+    out.done = [*switch_done, *(line + (f" ({note})" if note else "") for line, note in zip(made.done, notes))]
     return out
 
 

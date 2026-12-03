@@ -21,7 +21,7 @@ def export_module():
 
 
 def test_the_list_names_only_words_the_form_holds():
-    assert set(enabled.TESTS) <= set(TESTS) and enabled.TESTS == ("unnotched tension",)
+    assert set(enabled.TESTS) <= set(TESTS) and enabled.TESTS == ("unnotched tension", "open-hole tension")  # open-hole since amendment 9
     assert set(enabled.STANDARDS) <= set(PROFILES) and enabled.STANDARDS == ("astm-d3039",)
     assert set(enabled.MATERIAL_KINDS) <= set(MATERIAL_KINDS) and enabled.MATERIAL_KINDS == ("plies",)
     assert standard_designations() == ("ASTM D3039/D3039M-17",)
@@ -51,8 +51,8 @@ def test_the_switch_is_read_from_the_process_on_every_call(monkeypatch):
 
 
 def test_with_the_switch_off_only_tension_under_d3039_or_no_standard_with_plies_is_offered():
-    assert is_test_enabled("unnotched tension", False)
-    for test in set(TESTS) - {"unnotched tension"}:
+    assert is_test_enabled("unnotched tension", False) and is_test_enabled("open-hole tension", False)
+    for test in set(TESTS) - {"unnotched tension", "open-hole tension"}:
         assert not is_test_enabled(test, False), test
     assert is_standard_enabled(NONE, False) and is_standard_enabled("", False) and is_standard_enabled(None, False)
     assert is_standard_enabled("ASTM D3039/D3039M-17", False) and is_standard_enabled("astm d3039/d3039m-17", False)
@@ -77,7 +77,7 @@ def test_the_form_definition_carries_the_list_and_never_the_switch(monkeypatch):
     with_off = module.render(module.definition())
     assert with_on == with_off
     block = module.definition()["enabled"]
-    assert block["tests"] == ["unnotched tension"] and block["standards"] == ["ASTM D3039/D3039M-17"]
+    assert block["tests"] == ["unnotched tension", "open-hole tension"] and block["standards"] == ["ASTM D3039/D3039M-17"]
     assert block["material_kinds"] == ["plies"] and block["dogbone"] is False and block["switch"] == ALL_TESTS_VARIABLE
     assert "ADR" not in block["not_available"]  # a sentence the page shows the engineer
     for words in (block["not_available"], block["unsymmetric"], block["offered"]):  # in the product's words, no tool (ADR-0091 amendment 2)
@@ -99,6 +99,8 @@ from anisotropy_fea.tow_test import tow_answer
 
 from test_checks import TOOLS
 from test_intake import OHT_FILL, PUBLIC_FILL
+
+HIDDEN_FILL = {**PUBLIC_FILL, "test": "unnotched compression"}  # a test still hidden: the tension coupon's rows, pushed (open-hole is offered since amendment 9)
 
 NOT_AVAILABLE = "is not offered yet. This workspace runs the unnotched tension coupon"
 
@@ -138,15 +140,21 @@ def test_with_the_switch_off_the_tension_coupon_under_no_standard_or_d3039_is_re
 
 
 def test_with_the_switch_off_a_hidden_test_is_refused_on_its_test_row(tmp_path, closed):
-    answer = checked(tmp_path, OHT_FILL)
+    answer = checked(tmp_path, HIDDEN_FILL)
     assert answer.state == "blocked"
-    assert "Test: open-hole tension " + NOT_AVAILABLE in "\n".join(answer.problems)
+    assert "Test: unnotched compression " + NOT_AVAILABLE in "\n".join(answer.problems)
     assert any("not offered yet" in item.message for item in answer.items if item.state in ("fail", "missing"))
 
 
 def test_with_the_switch_on_the_same_hidden_test_is_judged_as_before(tmp_path):
-    answer = checked(tmp_path, OHT_FILL)
+    answer = checked(tmp_path, HIDDEN_FILL)
     assert not any("not offered yet" in p for p in answer.problems)
+
+
+def test_with_the_switch_off_the_open_hole_coupon_under_no_standard_is_ready(tmp_path, closed):
+    """Offered since amendment 9, after its stress at the hole met Lekhnitskii's in the product and its answer is read at the hole's edge."""
+    answer = checked(tmp_path, OHT_FILL)
+    assert answer.state == "ready" and not any("not offered yet" in p for p in answer.problems), answer.problems
 
 
 @pytest.mark.parametrize(("changes", "words"), [
@@ -177,14 +185,15 @@ def test_the_api_matches_the_words_every_refusal_holds():
 
 
 def test_a_stored_coupon_of_a_hidden_test_is_kept_and_not_reopened_or_run(tmp_path, closed, monkeypatch):
-    with pytest.raises(NotOffered, match="its test, open-hole tension, is not offered yet, and the coupon is kept. This workspace runs"):
-        refuse_hidden_kind("open_hole_tension", "IM7-OHT-L1", False)
+    with pytest.raises(NotOffered, match="its test, unnotched compression, is not offered yet, and the coupon is kept. This workspace runs"):
+        refuse_hidden_kind("compression", "IM7-CMP-L1", False)
     refuse_hidden_kind("unnotched_tension", "IM7-UNT-L1", False)
-    refuse_hidden_kind("open_hole_tension", "IM7-OHT-L1", True)
-    name = "IM7-OHT-L9"
+    refuse_hidden_kind("open_hole_tension", "IM7-OHT-L1", False)  # offered since amendment 9
+    refuse_hidden_kind("compression", "IM7-CMP-L1", True)
+    name = "IM7-CMP-L9"
     ours = tmp_path / name / paths.OURS
     ours.mkdir(parents=True)
-    (ours / f"{name}.toml").write_text((paths.CHECKS / "open-hole-im7-8552" / "open-hole-im7-8552.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    (ours / f"{name}.toml").write_text((paths.CHECKS / "compression-im7-8552" / "compression-im7-8552.toml").read_text(encoding="utf-8"), encoding="utf-8")
     studio = load_tool("studio_tool", monkeypatch)
     with pytest.raises(studio.IntakeError, match="not offered yet"):
         studio.values(name, tmp_path)
@@ -195,11 +204,11 @@ def test_a_stored_coupon_of_a_hidden_test_is_kept_and_not_reopened_or_run(tmp_pa
 
 
 def test_the_blank_excel_form_offers_what_the_studio_offers():
-    assert offered_words("test", ("unnotched tension", "open-hole tension"), False) == ("unnotched tension",)
+    assert offered_words("test", ("unnotched tension", "unnotched compression", "open-hole tension"), False) == ("unnotched tension", "open-hole tension")
     assert offered_words("standard", ("none", "ASTM D3039/D3039M-17", "ASTM D638-22"), False) == ("none", "ASTM D3039/D3039M-17")
     assert offered_words("material_kind", ("plies", "isotropic"), False) == ("plies",)
     assert offered_words("units", ("mm-MPa", "in-psi"), False) == ("mm-MPa", "in-psi")
-    assert offered_words("test", ("unnotched tension", "open-hole tension"), True) == ("unnotched tension", "open-hole tension")
+    assert offered_words("test", ("unnotched tension", "unnotched compression", "open-hole tension"), True) == ("unnotched tension", "unnotched compression", "open-hole tension")
 
 
 # --------------------------------------------------------------------------------------------- amendment 4: a layup that only stretches
@@ -236,7 +245,8 @@ def test_a_library_material_without_a_ply_thickness_asks_for_it_on_its_row(tmp_p
 def test_the_test_rows_help_names_only_the_tests_offered():
     from anisotropy_fea.intake import FIELDS
 
-    assert enabled.offered_help("test", FIELDS["test"].help, False) == "the kind of test: unnotched tension, a plain strip pulled; other tests come later"
+    assert enabled.offered_help("test", FIELDS["test"].help, False) == ("the kind of test: unnotched tension, a plain strip pulled; open-hole tension, a strip with a "
+                                                                          "centre hole pulled; other tests come later")
     assert enabled.offered_help("test", FIELDS["test"].help, True) == FIELDS["test"].help  # the switch on: every test, as before
     # the default is said on its row, after what the row is: the workspace shows a row's first clause under it
     units = FIELDS["units"].help
@@ -253,12 +263,12 @@ from anisotropy_fea.enabled import every_test
 
 
 def test_every_test_offers_a_hidden_test_for_its_length_and_puts_the_switch_back(tmp_path, closed):
-    assert checked(tmp_path / "before", OHT_FILL).state == "blocked"
+    assert checked(tmp_path / "before", HIDDEN_FILL).state == "blocked"
     with every_test(True):
         assert all_tests() is True
-        assert not any("not offered yet" in p for p in checked(tmp_path / "during", OHT_FILL).problems)
+        assert not any("not offered yet" in p for p in checked(tmp_path / "during", HIDDEN_FILL).problems)
     assert all_tests() is False and os.environ[ALL_TESTS_VARIABLE] == "off"
-    assert "Test: open-hole tension " + NOT_AVAILABLE in "\n".join(checked(tmp_path / "after", OHT_FILL).problems)
+    assert "Test: unnotched compression " + NOT_AVAILABLE in "\n".join(checked(tmp_path / "after", HIDDEN_FILL).problems)
 
 
 def test_every_test_puts_an_unset_switch_back_unset_and_does_so_when_the_request_fails(monkeypatch):
@@ -281,7 +291,7 @@ def run_studio_check(folder: Path, *before: str) -> dict:
     """`studio_tool.py check` as the API starts it, with the machine's switch off: the checklist it wrote."""
     folder.mkdir(parents=True, exist_ok=True)
     values = folder / "values.json"
-    values.write_text(json.dumps({"form_version": FORM_VERSION, **OHT_FILL}), encoding="utf-8")
+    values.write_text(json.dumps({"form_version": FORM_VERSION, **HIDDEN_FILL}), encoding="utf-8")
     tool = paths.ROOT / "fea" / "tools" / "studio_tool.py"
     done = subprocess.run([sys.executable, str(tool), "--root", str(folder / "none"), *before, "check", str(values), "--out", str(folder / "out")],
                           capture_output=True, text=True, env={**os.environ, ALL_TESTS_VARIABLE: "off"}, timeout=120, check=False)
@@ -291,7 +301,7 @@ def run_studio_check(folder: Path, *before: str) -> dict:
 
 def test_the_studio_tool_offers_a_hidden_test_only_when_the_option_precedes_its_command(tmp_path):
     refused = run_studio_check(tmp_path / "plain")
-    assert "Test: open-hole tension " + NOT_AVAILABLE in "\n".join(refused["problems"])
+    assert "Test: unnotched compression " + NOT_AVAILABLE in "\n".join(refused["problems"])
     offered = run_studio_check(tmp_path / "every", "--every-test")
     assert not any("not offered yet" in p for p in offered["problems"])
 
@@ -300,7 +310,7 @@ def test_the_warm_worker_judges_each_request_on_its_own(tmp_path):
     """`studio_tool.py serve` with the machine's switch off: a request with `every` is offered the hidden test, and the next is not."""
     tool = paths.ROOT / "fea" / "tools" / "studio_tool.py"
     values = tmp_path / "values.json"
-    values.write_text(json.dumps({"form_version": FORM_VERSION, **OHT_FILL}), encoding="utf-8")
+    values.write_text(json.dumps({"form_version": FORM_VERSION, **HIDDEN_FILL}), encoding="utf-8")
     requests = [{"values": str(values), "out": str(tmp_path / "a"), "every": True}, {"values": str(values), "out": str(tmp_path / "b")},
                 {"values": str(values), "out": str(tmp_path / "c"), "every": "true"}]  # only the JSON true turns it on
     done = subprocess.run([sys.executable, str(tool), "--root", str(tmp_path / "none"), "serve"], input="".join(json.dumps(r) + "\n" for r in requests),

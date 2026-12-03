@@ -1704,7 +1704,8 @@
  },
  "enabled": {
   "tests": [
-   "unnotched tension"
+   "unnotched tension",
+   "open-hole tension"
   ],
   "standards": [
    "ASTM D3039/D3039M-17"
@@ -1713,9 +1714,9 @@
    "plies"
   ],
   "dogbone": false,
-  "not_available": "not offered yet. This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard.",
+  "not_available": "not offered yet. This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon under no standard.",
   "not_offered": "not offered yet",
-  "offered": "This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard.",
+  "offered": "This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon under no standard.",
   "symmetric_only": true,
   "unsymmetric": "This layup is not symmetric. Use a layup that reads the same from both faces, such as [0/45/-45/90]s.",
   "switch": "ANISOTROPY_ALL_TESTS"

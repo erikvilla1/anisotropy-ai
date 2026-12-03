@@ -12,7 +12,8 @@ import { fieldByKey, FOLLOWED_KEY, FOLLOWED_WORDS, followedRow, followsShape, fo
 import { plateValues, type PlateLists } from "@/lib/studio-plate";
 import { canBecomePlate, ownWords, plateFromCoupon } from "@/lib/plate-edits";
 import {
-  builtLines, D3039, isOwnMaterial, libraryValueLines, LOAD_KEYS, MESH_KEYS, needsPlyThickness, ownFromLibrary, OWN_MATERIAL_KEYS, TENSION_HINTS, TENSION_LABELS,
+  builtLines, D3039, isOpenHole, isOwnMaterial, libraryValueLines, LOAD_KEYS, MESH_KEYS, needsPlyThickness, OPEN_HOLE_TEST, ownFromLibrary, OWN_MATERIAL_KEYS,
+  TENSION_HINTS, TENSION_LABELS,
   plateTreeValues, tensionMissing, tensionReady, TRANSVERSE_HINTS, TRANSVERSE_KEYS, valuesInUse, tensionValues, underD3039, type BuiltLine, type ValueLine,
 } from "@/lib/tension-screen";
 import { FieldGrid } from "@/components/studio/coupon-form";
@@ -48,6 +49,8 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const busy = checking || isActive(job?.state);
   const hidden = hiddenItem(form, offersAll); // a project of a test the studio does not offer yet (ADR-0089); a founder's plate is (amendment 7)
   const isPlate = form.test === PLATE_TEST;
+  const openHole = isOpenHole(form); // the coupon with a centre hole, offered since ADR-0089 amendment 9
+  const openHoleOffered = ENABLED.tests.includes(OPEN_HOLE_TEST);
 
   useEffect(() => { setLayup(layupNotation(form)); }, [form.ply_1, form.symmetric]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -58,8 +61,10 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const usualSize = String(fieldByKey.element_size?.defaults?.[unitsOf(form)] ?? fieldByKey.element_size?.default ?? "");
   // what came across from the test when the button carried a coupon over, said in the step until another kind is picked (the chat says it in its card)
   const [kept, setKept] = useState("");
-  const pickKind = (kind: "tension" | "plate") => { setKept(""); edit(kind === "plate"
-    ? { ...withTest(form, PLATE_TEST).form, ...(form.element_size === usualSize ? { element_size: "" } : {}) } : { test: TENSION, standard: D3039 }); };
+  // an open-hole coupon has no standard here (ASTM D5766 is not among ours yet): its size and hole are the engineer's, set in CAD
+  const pickKind = (kind: "tension" | "open-hole" | "plate") => { setKept(""); edit(kind === "plate"
+    ? { ...withTest(form, PLATE_TEST).form, ...(form.element_size === usualSize ? { element_size: "" } : {}) }
+    : kind === "open-hole" ? { test: OPEN_HOLE_TEST, standard: NO_STANDARD } : { test: TENSION, standard: D3039 }); };
   /** Boundary conditions of the engineer's own, from a tension coupon (ADR-0089 amendment 8): the coupon becomes a plate held and loaded
    * as the test holds and loads it, from the model the setup built (checked first when it was not yet), ready to be changed. */
   async function ownConditions() {
@@ -170,24 +175,32 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
       </div>
 
       <StepPanel id="test" title="Test" step={1} state={state("test")} open={false}
-        note={isPlate ? "Plate, held and loaded where you say" : `Unnotched tension, ${underD3039(form) ? "ASTM D3039" : "no standard"}`}>
-        {/* a plate, held and loaded on any edge or face, where it is offered: everyone's since ADR-0089 amendment 8 */}
-        {plates ? (
+        note={isPlate ? "Plate, held and loaded where you say" : openHole ? "Open-hole tension, no standard"
+          : `Unnotched tension, ${underD3039(form) ? "ASTM D3039" : "no standard"}`}>
+        {/* a plate, held and loaded on any edge or face, where it is offered: everyone's since ADR-0089 amendment 8; an open-hole coupon,
+            everyone's since amendment 9 */}
+        {plates || openHoleOffered ? (
           <fieldset className="ws-question" data-testid="tree-kind" disabled={busy}>
             <legend>What are you analysing?</legend>
             <div className="ws-choices" role="radiogroup" aria-label="Model">
-              {([["tension", "Tension coupon", "Held by its grips and pulled, as in the test machine"],
-                ["plate", "Plate", "Held and loaded on any edge or face you choose"]] as const).map(([kind, title, detail]) => (
-                <label key={kind} className="ws-choice" data-checked={(kind === "plate") === isPlate}>
-                  <input type="radio" name="tree-kind" value={kind} checked={(kind === "plate") === isPlate} aria-label={title} onChange={() => pickKind(kind)} />
-                  <span className="ws-choice-title">{title}</span>
-                  <span className="ws-choice-detail">{detail}</span>
-                </label>
-              ))}
+              {([["tension", "Tension coupon", "Held by its grips and pulled, as in the test machine", true],
+                ["open-hole", "Open-hole tension", "The same coupon with a hole at its centre", openHoleOffered],
+                ["plate", "Plate", "Held and loaded on any edge or face you choose", plates]] as const).filter(([, , , shown]) => shown).map(([kind, title, detail]) => {
+                const on = kind === "plate" ? isPlate : kind === "open-hole" ? openHole : !isPlate && !openHole;
+                return (
+                  <label key={kind} className="ws-choice" data-checked={on}>
+                    <input type="radio" name="tree-kind" value={kind} checked={on} aria-label={title} onChange={() => pickKind(kind)} />
+                    <span className="ws-choice-title">{title}</span>
+                    <span className="ws-choice-detail">{detail}</span>
+                  </label>
+                );
+              })}
             </div>
           </fieldset>
         ) : null}
-        {isPlate ? null : <fieldset className="ws-question" data-testid="tension-standard" disabled={busy}>
+        {openHole ? <p className="studio-hint" data-testid="open-hole-standard">No standard: ASTM D5766 isn&apos;t in our list yet, so the coupon is built
+          to the size and hole you give in CAD.</p> : null}
+        {isPlate || openHole ? null : <fieldset className="ws-question" data-testid="tension-standard" disabled={busy}>
           <legend>Which standard?</legend>
           <div className="ws-choices" role="radiogroup" aria-label="Standard">
             {[[D3039, "ASTM D3039", "Specimen size from Table 2; extensometer at mid-length"],

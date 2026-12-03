@@ -1163,9 +1163,11 @@ def _shape_checklist(request: Request, content: dict[str, Any], *, needed: bool)
 
 
 def _from_a_chosen_size(content: dict[str, Any], changes: list[ShapeChange]) -> bool:
-    """Whether a relative change starts from a row left blank, whose size only the setup check of the setup as given can say."""
+    """Whether a relative change starts from a row left blank, whose size only the setup check of the setup as given can say, or a hole
+    makes a tension coupon the open-hole coupon, which keeps the size the standard chose for it (ADR-0089 amendment 9)."""
     form = setup_tools.form_of(content)
-    return any(c.action in ("scale", "add") and c.size and not (form.get(c.size) or "").strip() for c in changes)
+    return any(c.action in ("scale", "add") and c.size and not (form.get(c.size) or "").strip() for c in changes) \
+        or any(c.action == "feature" and c.feature == "hole" and c.on for c in changes)
 
 
 def _shape_output(request: Request, content: dict[str, Any], changes: list[ShapeChange], *, needed: bool) -> ShapeChangesOutput:

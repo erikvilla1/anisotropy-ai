@@ -570,17 +570,17 @@ test("the tension screen takes the material and the layup, builds the model, say
   await page.goto("/workspace/fea?for=coupon");
   const screen = page.getByTestId("tension-screen");
   await expect(screen).toBeVisible();
-  await expect(page.getByTestId("question-test")).toHaveCount(0); // one test: no test to pick, no other standard than D3039 or none
+  await expect(page.getByTestId("question-test")).toHaveCount(0); // the tree picks the test: no test question, no other standard than D3039 or none
   await expect(screen.locator("input[name=tension-standard]")).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Load example" })).toHaveCount(0);
   await expect(page.getByText(/Abaqus name|Your Abaqus mesh/)).toHaveCount(0); // no Abaqus row on the page
   await expect(page.getByTestId("build-button")).toBeDisabled();
   await expect(page.getByTestId("tension-missing")).toContainText("the material, the layup");
 
-  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Open-hole tension, 6 mm hole");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, 250 mm long");
   await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
-  await expect(page.getByTestId("chat-not-available").last()).toContainText(
-    "Open-hole tension is not offered yet. This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard."); // no tool, no open validation
+  await expect(page.getByTestId("chat-not-available").last()).toContainText("Unnotched compression is not offered yet. This workspace runs the "
+    + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon under no standard."); // no tool, no open validation
   // a layup that bends as it is pulled is refused on the page, before Run analysis, in the setup check's words (audit repository-2)
   await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]");
   await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
@@ -1129,14 +1129,68 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
-  test("where the API offers no plate, the tree offers none (ADR-0089 amendment 7)", async ({ page }) => {
+  test("where the API offers no plate, the tree offers the tension coupon and the open-hole coupon, and no plate (ADR-0089 amendments 7 and 9)", async ({ page }) => {
     const calls = { checks: [] as unknown[], solves: [] as unknown[] };
     await mockApi(page, calls, { allTests: false });
     await page.goto("/workspace/fea?for=coupon");
     await expect(page.getByTestId("tension-screen")).toBeVisible();
-    await expect(page.getByTestId("tree-kind")).toHaveCount(0);
+    await expect(page.getByTestId("tree-kind").locator(".ws-choice-title")).toHaveText(["Tension coupon", "Open-hole tension"]);
     await expect(page.getByTestId("own-conditions")).toHaveCount(0);
     await expect(page.getByTestId("chat-spec")).toHaveCount(0); // the tree says the setup: no summary strip above the model (ADR-0111)
+  });
+
+  test("an open-hole coupon is picked on the tree, runs under no standard with its size and hole from CAD, and sends its test and hole (ADR-0089 amendment 9)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false }); // the product's view
+    await page.goto("/workspace/fea?for=coupon");
+    const screen = page.getByTestId("tension-screen");
+    await page.getByTestId("panel-test").locator("summary").click();
+    await screen.getByRole("radio", { name: "Open-hole tension", exact: true }).check();
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Open-hole tension, no standard");
+    await expect(page.getByTestId("open-hole-standard")).toContainText("ASTM D5766 isn't in our list yet");
+    await expect(page.getByTestId("tension-standard")).toHaveCount(0); // no standard to pick: D5766 is not in the list
+    await expect(page.getByTestId("tension-missing")).toContainText("Hole diameter (mm)"); // its size and hole come from CAD
+    await expect(page.getByTestId("from-cad-none")).toHaveText("No size yet: give the part its length and width and its hole in CAD.");
+    // back to the tension coupon: D3039 again, and no hole asked for
+    await screen.getByRole("radio", { name: "Tension coupon", exact: true }).check();
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Unnotched tension, ASTM D3039");
+    await expect(page.getByTestId("open-hole-standard")).toHaveCount(0);
+    await expect(screen).not.toContainText("Hole diameter");
+    expect(browserErrors).toEqual([]);
+  });
+
+  test("an open-hole coupon sent from CAD shows its hole among the sizes, and the run is sent its test, no standard and the hole (ADR-0089 amendment 9)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false });
+    // the coupon as CAD sends it: 300 × 36 mm, 50 mm tabs, a 6 mm hole, under no standard
+    await page.addInitScript(() => {
+      if (window.sessionStorage.getItem("seeded")) return;
+      window.sessionStorage.setItem("seeded", "yes");
+      const now = new Date().toISOString();
+      window.localStorage.setItem("anisotropy.projects.v1", JSON.stringify([{ id: "local-open-hole", kind: "fea", name: "Open hole",
+        form: { units: "mm-MPa", test: "open-hole tension", standard: "none", length: "300", width: "36", tab_length: "50", hole_diameter: "6" },
+        plate: { supports: [], loads: [], regions: [] }, specimens: [], analysis: "coupon", created: now, updated: now }]));
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Open-hole tension, no standard");
+    const sizes = page.getByTestId("panel-geometry").getByTestId("geometry-from-cad");
+    await expect(sizes.locator("[data-key=hole_diameter] dd")).toHaveText("6 mm");
+    await expect(sizes.locator("[data-key=length] dd")).toHaveText("300 mm");
+    await expect(page.getByTestId("panel-geometry").locator(".ws-panel-note")).toHaveText("300 × 36 mm, 50 mm tabs, 6 mm hole");
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]s");
+    await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
+    await expect(page.getByTestId("tension-missing")).toHaveCount(0);
+    await page.getByTestId("build-button").click();
+    await expect.poll(() => calls.solves.length).toBe(1);
+    const sent = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+    expect([sent.input, sent.test, sent.standard, sent.length, sent.width, sent.tab_length, sent.hole_diameter])
+      .toEqual(["tension", "open-hole tension", "none", 300, 36, 50, 6]);
+    expect(browserErrors).toEqual([]);
   });
 
   test("a plate's sizes are read from a CAD file in the Geometry step: previewed, changed only on Apply, and a file that is no flat panel is refused with what it holds (ADR-0147)", async ({ page }) => {
@@ -3333,7 +3387,7 @@ test("no workspace page names a tool, its machinery or a record, in its head, it
   await expect(page.getByTestId("tension-screen")).toBeVisible();
   await expect(page.getByTestId("panel-loads").locator(".ws-panel-note")).toHaveText("1 mm pull"); // the load the package will apply, before any check, on its tab
   await hydrated(page.getByLabel("Message the coupon assistant", { exact: true }));
-  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Open-hole tension, 6 mm hole");
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, 250 mm long");
   await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
   await expect(page.getByTestId("chat-not-available").last()).toContainText("not offered yet");
   await expectNoBannedWords(page, "the coupon workspace, a hidden test named");
