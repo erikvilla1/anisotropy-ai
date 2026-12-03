@@ -12,7 +12,9 @@ That is the result: the progress file says it (`result`) before anything else is
 built (ADR-0064). Then what is read beside it: the mesh convergence study (convergence_study.py; after the result since ADR-0064
 amendment 3), the engine's drawings (build_model.py --drawings only) and the package (as docs/models/coupon.py). Last it adds the attempt's row to the case page's attempt log, a failed try included, refreshes the page's
 result and lists the files to open. It stops at the first step before the result that fails and names it; a document that fails
-after the result leaves the result standing, and the row and the outcome say which document is missing and why. Nothing is written before CalculiX
+after the result leaves the result standing, and the row and the outcome say which document is missing and why. CalculiX failing, or
+its record, leaves our engine's result standing too: the run ends done with the second solver's check not run and why, and writes the
+quality checks and the package with that check open (ADR-0064 amendment 4). Nothing is written before CalculiX
 is found (ANISOTROPY_CCX or ccx on PATH) and the coupon's case page reads. An input that the setup check blocks is refused with the
 failing items named, before anything is written.
 
@@ -33,6 +35,7 @@ import zipfile
 import json
 import os
 import platform
+import re
 import runpy
 import subprocess
 import sys
@@ -77,6 +80,9 @@ FOLLOWED_DOCUMENTS = "no report for a run with nonlinear geometry"  # the report
 DOCUMENT_STAGES = STAGES[STAGES.index("the mesh study"):]  # after the result: made in the background of the studio's view (ADR-0064; the study since its amendment 3)
 STUDIO = "studio"  # the attempt's run/studio/: the checklist and the preview the studio showed before the run, and the rows it ran on
 SETUP_KEYS = ("checklist", "preview", "values")  # that folder's files by key: kept on a run's outputs whatever became of the run
+TWIN_STEPS = ("CalculiX", "the CalculiX record")  # the second solver's check: its failure leaves our engine's result standing (ADR-0064 amendment 4)
+NOT_RUN = "the second solver's check not run"  # how a result without that check begins; the page reads these words (lib/studio-copy.ts)
+KILLED = re.compile(r"\(exit -9\)|exit -9\b|code (?:-9|137)\b|SIGKILL")  # a solver the system stopped: on our host, past its memory (gap 7 of B02)
 GATE_GO = "go"  # the word at the gate that lets a held run go on
 GATE_POLL_S = 0.1
 GATE_WAIT_S = 600.0  # a held run that hears nothing in this long is refused: whatever was to answer has gone
@@ -317,6 +323,19 @@ def script_process(step: str, args: list[str], cwd: Path) -> None:
         raise StepFailed(f"{step}: {Path(args[0]).name} exited with code {process.returncode}{words}")
 
 
+def not_run_why(step: str, message: str) -> str:
+    """Why the second solver's check was not run, in words a customer reads (no solver is named to them, ADR-0091): from the step that
+    failed and its message. A solver the system stopped (SIGKILL, exit -9) is most likely past the memory of its machine: the largest
+    models need more than the hosted solver's 8 GiB (B02's gap 7, 2026-12-02)."""
+    if step == "the CalculiX record":
+        return "its results could not be read"
+    if KILLED.search(message):
+        return "it was stopped before it finished, most likely because this model needs more memory than its machine has"
+    if "did not finish" in message:
+        return "it did not finish in the time a run is given"
+    return "it stopped with an error on this model"
+
+
 def study_of(path: Path) -> dict | None:
     """The run's mesh convergence study as tools/convergence_study.py wrote it, for the package to print instead of solving it again
     (ADR-0064 amendment 1); None when the run has none, and the package then solves it itself."""
@@ -326,11 +345,12 @@ def study_of(path: Path) -> dict | None:
         return None
 
 
-def package(name: str, pdf: bool, theory: bool, attempt: str | None = None, study: dict | None = None) -> Path:
+def package(name: str, pdf: bool, theory: bool, attempt: str | None = None, study: dict | None = None, not_run: str | None = None) -> Path:
     """The coupon's document and package, built in this process so that they read the coupon where this run wrote it; returns the
     package folder, which docs/models/coupon.py names by the day it is built. `attempt` is this run's, which the package names as the one
     it delivers: its results are this run's, not the case page's accepted attempt (on a new coupon, the reading of its input). `study`
-    is this run's convergence study, which the document prints as it is."""
+    is this run's convergence study, which the document prints as it is. `not_run`, why the second solver's check was not run: the
+    document is then built without a CalculiX record, with that check open (ADR-0064 amendment 4)."""
     module = sys.modules.get(COUPON_DOCUMENT)
     if module is None:
         spec = importlib.util.spec_from_file_location(COUPON_DOCUMENT, paths.ROOT / "docs" / "models" / "coupon.py")
@@ -338,7 +358,7 @@ def package(name: str, pdf: bool, theory: bool, attempt: str | None = None, stud
         sys.modules[COUPON_DOCUMENT] = module
         spec.loader.exec_module(module)
     try:
-        _, folder = module.build_document(module.sources(name, paths.LOCAL), pdf=pdf, theory=theory, attempt=attempt, study=study)
+        _, folder = module.build_document(module.sources(name, paths.LOCAL, not_run=not_run), pdf=pdf, theory=theory, attempt=attempt, study=study)
     except SystemExit as exc:  # the document code stops with a message, as a script does
         raise StepFailed(f"the package: {exc}") from None
     except Exception as exc:  # any other failure of the document is reported on the run, which stands (ADR-0064), and names the error
@@ -445,12 +465,14 @@ def mesh_study(name: str, out: Path, spec: Path, progress: Progress) -> Path | N
     return study
 
 
-def write_qa(path: Path, checklist, record: Path, study: Path | None) -> Path | None:
+def write_qa(path: Path, checklist, record: Path | None, study: Path | None, not_run: str | None = None) -> Path | None:
     """The run's quality checks and its verdict (ADR-0137), from the setup checklist, the CalculiX record and the mesh study the run
-    made; returns the file, or None when it could not be written. A reading beside the result, never a reason to stop the run."""
+    made, or why the second solver's check was not run (ADR-0064 amendment 4); returns the file, or None when it could not be written.
+    A reading beside the result, never a reason to stop the run."""
     try:
         data = json.loads(study.read_text(encoding="utf-8")) if study is not None else None
-        written = qa_record(run_checks(None if checklist is None else checklist.as_dict(), record, data if isinstance(data, dict) else None))
+        written = qa_record(run_checks(None if checklist is None else checklist.as_dict(), record, data if isinstance(data, dict) else None,
+                                       not_run))
         path.write_text(json.dumps(written, indent=1, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
         print(f"written    {rel(path)} (the quality checks: {written['verdict']})")
         return path
@@ -563,20 +585,30 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
                 "values": "the rows of this run, as the studio edits them"}[key], path)
          for key, path in progress.outputs.items() if key in SETUP_KEYS]
     start_ahead(twin, out / "calculix")  # CalculiX beside our engine; its step collects it (ADR-0056 amendment 11)
+    not_run = None  # why the second solver's check was not run, when it alone failed (ADR-0064 amendment 4)
     try:
         for step, args, made in steps:
+            if not_run is not None and step in TWIN_STEPS:
+                continue  # no record of a solver that did not finish
             progress.start(step)
             try:
                 script(step, args, paths.FEA)
                 if step == "the CalculiX record":
                     beside(out / "kernel" / f"{name}-fields.json", record, twin)  # CalculiX's numbers into the fields the result shows (ADR-0030 amendment 6)
+            except StepFailed as exc:
+                if followed or step not in TWIN_STEPS:  # our engine's failure is the result's; a followed plate's answer is CalculiX's own (ADR-0142)
+                    raise
+                not_run = not_run_why(step, str(exc))
+                print(f"{exc}\nThe second solver's check is not run ({not_run}); our engine's result stands and the run goes on", flush=True)
             finally:  # what the step wrote stays reported, a failed step's deck and console included
                 progress.made(**made)
+        if not_run is not None:
+            answer = twin_not_run(answer, record, out / "calculix" / f"{name}-nodal-ccx.log", progress)
         progress.start("the result")
         missing = [path for _, _, path in answer if not path.exists()]
         if missing:
             raise StepFailed(f"the result: {', '.join(rel(path) for path in missing)} not written")
-        result = outcome_line(folder)
+        result = outcome_line(folder) if not_run is None else f"{NOT_RUN}: {not_run}"
         if followed:
             result = f"nonlinear geometry, the shape followed by CalculiX {version}; on the linear check of the model, {result}"
         short = answer_of_run(shown / f"{name}-fields.json")
@@ -596,12 +628,12 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         study = mesh_study(name, out, spec, progress)
         if study is not None:
             answer.append(("convergence", "our engine: the mesh convergence study", study))
-        qa = write_qa(out / "qa.json", checklist, record, study)  # the checks describe the linear answer, as the study does (ADR-0137)
+        qa = write_qa(out / "qa.json", checklist, record, study, not_run)  # the checks describe the linear answer, as the study does (ADR-0137)
         if qa is not None:
             answer.append(("qa", "the run's quality checks and its verdict", qa))
             progress.made(qa=qa)
-        opens, documents, delivered = documents_of(name, out, spec, pdf, theory, progress, f"{number:02d}")
-    evidence = f"`ours/runs/{attempt.name}/run/`; `ours/{paths.VERIFICATION}/{record.name}`" + ("" if delivered is None else f"; `{paths.DOCUMENTS}/{delivered.name}/`")
+        opens, documents, delivered = documents_of(name, out, spec, pdf, theory, progress, f"{number:02d}", not_run)
+    evidence = f"`ours/runs/{attempt.name}/run/`" + ("" if not_run is not None else f"; `ours/{paths.VERIFICATION}/{record.name}`") + ("" if delivered is None else f"; `{paths.DOCUMENTS}/{delivered.name}/`")
     written = ("package written" if pdf else "package written without its PDF") if documents == "written" else documents
     add_row(folder, [f"{number:02d}", day, what, result, written, evidence])
     refresh_page(folder)
@@ -614,13 +646,26 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         print(f"The documents: {documents}")
     for _, label, path in opens:
         print(f"  {label:52} {rel(path)}")
-    if not record.with_suffix(".md").is_file():
+    if not_run is None and not record.with_suffix(".md").is_file():
         print(f"Next, by hand: the record's reading, {rel(record.with_suffix('.md'))}: what the numbers show (ADR-0031); the local tests "
               "name a record without one")
     judged = conformance(load_spec(spec))
     standard = None if judged is None else {"designation": judged.profile.designation, "words": judged.words(), "deviations": len(judged.deviations),
                                             "advisories": len(judged.advisories)}
     return Outcome(name, attempt, result, outputs, documents, result_at, standard, short)
+
+
+def twin_not_run(answer: list[tuple[str, str, Path]], record: Path, console: Path, progress: Progress) -> list[tuple[str, str, Path]]:
+    """The files of a run whose second solver did not finish (ADR-0064 amendment 4): no record and no CalculiX results among them, and
+    the solver's console, which says why it stopped. The coupon's record, when there is one, is an earlier attempt's, written from decks
+    this attempt has rewritten: it is removed, so that nothing reads it as this attempt's."""
+    if record.is_file():
+        record.unlink()
+        print(f"removed    {rel(record)} (an earlier attempt's record; this attempt has none)")
+    for key in ("record", "prepomax_results"):
+        progress.outputs.pop(key, None)
+    kept = [(key, label, path) for key, label, path in answer if key not in ("record", "prepomax_results") and (key != "prepomax_deck" or path.exists())]
+    return kept + ([("calculix_console", "the second solver's console: why it stopped", console)] if console.is_file() else [])
 
 
 def rows_of_run(spec: Path, path: Path) -> Path | None:
@@ -655,9 +700,10 @@ def outcome_line(folder: Path) -> str:
 
 
 def documents_of(name: str, out: Path, spec: Path, pdf: bool, theory: bool, progress: Progress,
-                 attempt: str | None = None) -> tuple[list[tuple[str, str, Path]], str, Path | None]:
-    """After the result (ADR-0064): our engine's drawings and the package. Returns the files to open, "written" or what is missing
-    and why, and the package folder when it was built. A failure here is reported, not raised: the result already stands."""
+                 attempt: str | None = None, not_run: str | None = None) -> tuple[list[tuple[str, str, Path]], str, Path | None]:
+    """After the result (ADR-0064): our engine's drawings and the package, with the second solver's check open when it was not run
+    (`not_run`, its amendment 4). Returns the files to open, "written" or what is missing and why, and the package folder when it was
+    built. A failure here is reported, not raised: the result already stands."""
     kernel = out / "kernel"
     opens: list[tuple[str, str, Path]] = []
     failed: list[str] = []
@@ -671,7 +717,7 @@ def documents_of(name: str, out: Path, spec: Path, pdf: bool, theory: bool, prog
     progress.start("the package")
     delivered = None
     try:
-        delivered = package(name, pdf, theory, attempt, study_of(kernel / f"{name}-convergence.json"))
+        delivered = package(name, pdf, theory, attempt, study_of(kernel / f"{name}-convergence.json"), not_run)
         progress.made(package=delivered)
     except StepFailed as exc:
         failed.append(f"the package not written ({exc})")

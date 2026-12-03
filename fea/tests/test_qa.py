@@ -73,6 +73,17 @@ def test_no_second_solver_and_no_mesh_study_warn():
     assert not_studied["verdict"] == "warn" and "gripped in-plane" in not_studied["message"]
 
 
+def test_a_second_solver_that_did_not_finish_is_a_warning_that_says_why_whatever_record_is_on_disk():
+    """ADR-0064 amendment 4: CalculiX failing leaves the result standing, with the check open; a record on disk is an earlier attempt's."""
+    why = "it was stopped before it finished, most likely because this model needs more memory than its machine has"
+    result = second_solver_check(RECORD, not_run=why)
+    assert result["verdict"] == "warn" and result["check"] == "FEA-SECOND-SOLVER" and result["evidence"] == {"run": False, "why": why}
+    assert result["message"].startswith(f"The second solver's check was not run: {why}. This result is not cross-checked")
+    assert not any(re.search(rf"\b{word}\b", result["message"]) for word in FORBIDDEN) and result["basis"] == "ADR-0064"
+    checks = run_checks(None, RECORD, {"studied": False, "reason": "a stand-in"}, why)
+    assert checks[-2] == result and run_verdict(checks) == "needs engineer"
+
+
 def test_the_mesh_check_passes_only_when_every_quantity_settled():
     settled = {"reaction": True, "gauge_strain": True, "plies": True, "peaks": True, "fpf": True, "fpf_gauge": True}
     assert mesh_check({"studied": True, "settled": settled, "settled_below": 0.01})["verdict"] == "pass"

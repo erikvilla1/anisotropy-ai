@@ -2,6 +2,7 @@
 stand-in as a coupon the team has not built, and a fixture coupon with a team comparison. The coupon models themselves are local
 (ADR-0042): the command line is run on one when this machine has it."""
 
+import dataclasses
 import json
 import importlib.util
 import re
@@ -240,6 +241,31 @@ def test_a_coupon_the_team_has_not_built_gets_its_chapters_and_one_package(coupo
     assert any(line.startswith(f"{package.name}-audit.xlsx ") for line in readme) and "There is no 1-team-model folder" in "\n".join(readme)
     plies = (package / "4-results/ours-all-plies.csv").read_text(encoding="utf-8").splitlines()
     assert plies[0].startswith("team element,our element,x (mm),y (mm),ply (1 = bottom),angle (deg),S11 (MPa)") and plies[1].startswith(",")  # no team numbers
+
+
+NOT_RUN = "it was stopped before it finished, most likely because this model needs more memory than its machine has"
+
+
+def test_a_coupon_whose_second_solver_did_not_finish_gets_its_document_with_that_check_open(coupon, tmp_path):
+    """ADR-0064 amendment 4: CalculiX failing leaves the result standing, and the package is written all the same, without a record: the
+    cover and Chapter 6 say the check is open and why, the mesh study and the deck to run it stay, and nothing points at what is left out."""
+    src = dataclasses.replace(public_sources(coupon, tmp_path), record=None, not_run=NOT_RUN)
+    tex_path, package = coupon.build_document(src, pdf=False, theory=False)
+    tex = tex_path.read_text(encoding="utf-8")
+    assert all(rf"\chapter{{{title}}}" in tex for title in CHAPTERS)
+    assert rf"\textbf{{Not checked by a second solver.}} CalculiX did not finish on this attempt: {NOT_RUN}." in tex
+    assert "Verified against CalculiX" not in tex and "Not compared with a second solver on this attempt" in tex
+    chapter6 = tex[tex.index(r"\chapter{Verification against other solvers}"):tex.index(r"\chapter{What this shows and what it does not}")]
+    assert "not run on this attempt" in chapter6 and r"\label{sec:convergence}" in chapter6 and r"\texttt{2-our-model/calculix/}" in chapter6
+    assert "CalculiX did not finish on this attempt, so its column is empty" in tex  # the hand check beside the twin, its CalculiX column empty
+    assert "The CalculiX record" not in tex and r"\label{sec:method}" not in tex and "fig:differences" not in tex
+    assert "There is no CalculiX comparison to read on this attempt" in tex
+    labels = set(re.findall(r"\\label\{([^}]+)\}", tex))
+    assert set(re.findall(r"\\ref\{([^}]+)\}", tex)) <= labels  # no pointer to a section that is not written
+    assert {"2-our-model/calculix/unnotched-im7-8552-nodal-ccx.inp", "README.txt"} <= files_in(package)
+    (tmp_path / "full").mkdir()
+    full = coupon.build_document(public_sources(coupon, tmp_path / "full"), pdf=False, theory=False)[0].read_text(encoding="utf-8")
+    assert tex.split(r"\chapter{Results from our engine}")[1].split(r"\chapter{")[0] == full.split(r"\chapter{Results from our engine}")[1].split(r"\chapter{")[0]
 
 
 EVERY_LAYER_PUBLIC = D3039_PUBLIC.replace("abaqus = { field_preselect = true, node_print = true, el_print = true }",

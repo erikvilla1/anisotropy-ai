@@ -97,10 +97,14 @@ def setup_checks(checklist: dict[str, Any] | None) -> list[dict[str, Any]]:
     return out
 
 
-def second_solver_check(record: Path | None) -> dict[str, Any]:
-    """Whether every value compared with the second solver agrees within the record's tolerance: pass, or warn with how many do not."""
+def second_solver_check(record: Path | None, not_run: str | None = None) -> dict[str, Any]:
+    """Whether every value compared with the second solver agrees within the record's tolerance: pass, or warn with how many do not.
+    `not_run`, why the second solver did not finish: a warning that says so, whatever record is on disk (ADR-0064 amendment 4)."""
     layer, check_id, basis = SECOND_SOLVER
     label = "Second solver agrees"
+    if not_run is not None:
+        return check(layer, check_id, "warn", label, f"The second solver's check was not run: {not_run}. This result is not cross-checked; "
+                     "an engineer should look at it before it is used.", {"run": False, "why": not_run}, "ADR-0064")
     if record is None or not record.is_file():
         return check(layer, check_id, "warn", label, "The second solver's comparison was not written, so this result is not cross-checked.", {}, basis)
     _, rows, data = record_rows(record)
@@ -146,9 +150,11 @@ def mesh_check(study: dict[str, Any] | None) -> dict[str, Any]:
                  evidence, basis)
 
 
-def run_checks(checklist: dict[str, Any] | None, record: Path | None, study: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Every check of a run that reached its result, in the record's order: the setup, the second solver, the mesh."""
-    return [*setup_checks(checklist), second_solver_check(record), mesh_check(study)]
+def run_checks(checklist: dict[str, Any] | None, record: Path | None, study: dict[str, Any] | None,
+               not_run: str | None = None) -> list[dict[str, Any]]:
+    """Every check of a run that reached its result, in the record's order: the setup, the second solver (`not_run`, why it did not
+    finish), the mesh."""
+    return [*setup_checks(checklist), second_solver_check(record, not_run), mesh_check(study)]
 
 
 def run_verdict(checks: list[dict[str, Any]]) -> str:

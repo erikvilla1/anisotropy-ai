@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   bannedIn, checkText, CUSTOMER_DOWNLOADS, customerText, downloadable, downloadName, DOWNLOAD_LABELS, downloadsFor, FILE_URL_KEY, heldWords, loadWords, queueAhead,
-  REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, withSymbols,
+  REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
 } from "../lib/studio-copy";
 
 const fixture = (name: string, dir = "studio") => JSON.parse(readFileSync(`tests/fixtures/${dir}/${name}.json`, "utf8"));
@@ -115,6 +115,11 @@ test("the verification line says verified only when every value agrees, from the
   assert.deepEqual(verificationOf("52 of 57 recorded values agree with CalculiX", null, true),
     { line: "A second solver differs on some values: treat this result with care", verified: false });
   assert.equal(verificationOf("the package not written"), null);
+  // ADR-0064 amendment 4: a second solver that did not finish leaves the result standing; the line says so and why, never as a pass
+  const killed = "the second solver's check not run: it was stopped before it finished, most likely because this model needs more memory than its machine has";
+  assert.deepEqual(verificationOf(killed, null, true), { line: "Not checked by a second solver: it was stopped before it finished, most likely because this model needs more memory than its machine has", verified: false });
+  assert.deepEqual(verificationOf(killed), { line: "Reference solver check not run: it was stopped before it finished, most likely because this model needs more memory than its machine has", verified: false });
+  assert.equal(killed.startsWith(NOT_RUN) && /CalculiX/.test(verificationOf(killed, null, true)!.line), false);
 });
 
 test("files are offered once the run has ended, never while they are still being written (ADR-0064 amendment 2)", () => {
