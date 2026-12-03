@@ -91,20 +91,24 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(page.getByTestId("part-tree-walls").locator("[data-wall=W5]")).toHaveText("W5 · Rib 1Rib");
   await expect(page.getByTestId("panel-part-layup")).toHaveAttribute("data-state", "missing");
 
-  // a wall pointed at names itself: its id, the file's name and its role. The view's middle may fall between two walls, so the pointer
-  // goes round it until it is over one
+  // a wall clicked names itself: its id, the file's name and its role. The view's middle may fall between two walls, so the click goes
+  // round it until one is picked; a pick stays where a hover would follow a pointer the camera moves under, so each spot is waited on
+  // (the scene answers a click on its next frame, later on a busy machine) and none is judged from one look
   const middle = await framedMiddle(page);
+  await page.waitForTimeout(300); // the first frame drawn, as the wing's spec waits
   for (const [dx, dy] of [[0, 0], [-40, 20], [40, -20], [-80, 40], [80, -40], [0, 40], [0, -40]]) {
-    await page.mouse.move(middle.x + dx, middle.y + dy, { steps: 3 });
-    if (await model.getAttribute("data-pointed")) break;
+    await page.mouse.click(middle.x + dx, middle.y + dy);
+    const picked = await expect.poll(() => model.getAttribute("data-picked"), { timeout: 2_000 }).not.toBe("").then(() => true, () => false);
+    if (picked) break;
   }
-  const wall = page.getByTestId("part-wall");
-  await expect(wall).toBeVisible();
-  const id = await wall.getAttribute("data-wall");
+  const id = await model.getAttribute("data-picked");
   expect(id).toMatch(/^W[1-9]$/);
-  await expect(model).toHaveAttribute("data-pointed", id!);
+  const wall = page.getByTestId("part-wall");
+  await expect(wall).toHaveAttribute("data-wall", id!);
   await expect(wall.getByTestId("part-wall-title")).toHaveText(id!);
   await expect(wall).toContainText(/Named “[^”]+” in the file/);
+  await wall.getByTestId("part-wall-close").click();
+  await expect(model).toHaveAttribute("data-picked", "");
 
   // the sentence planned with the map (never the drawing) and the setup the page holds, shown as the plan's card
   await say(page, "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check");
