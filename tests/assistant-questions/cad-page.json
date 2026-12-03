@@ -401,9 +401,9 @@
       "kind": "change",
       "style": "plain",
       "page": "cad-sized",
-      "route": "cad-refused",
+      "route": "cad-ask",
       "answer": {
-        "heading": "A hole isn't offered on this coupon"
+        "heading": "How big is the hole?"
       }
     },
     {

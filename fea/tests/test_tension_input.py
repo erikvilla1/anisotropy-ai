@@ -150,6 +150,22 @@ def test_no_reason_the_screen_shows_names_a_tool_a_file_or_the_team(given):
         assert not [word for word in banned if word in choice.reason.lower()], (choice.row, choice.reason)
 
 
+OPEN_HOLE = {**REFERENCE, "test": "open-hole tension", "length": 300, "width": 36, "tab_length": 50, "hole_diameter": 6}
+
+
+def test_an_open_hole_coupon_is_completed_under_no_standard_with_its_own_reasons(tmp_path, monkeypatch):
+    """The screen's open-hole tension coupon (ADR-0089 amendment 9): no standard, since D5766 is not among ours, and nothing said of D3039;
+    its size and hole are the engineer's, and the setup check finds it ready with the list closed."""
+    values, built = complete_tension(OPEN_HOLE, DAY)
+    picked = chosen(built)
+    assert values["test"] == "open-hole tension" and picked["standard"] == "none" and "D5766" in built[[b.row for b in built].index("standard")].reason
+    assert not any("D3039" in b.reason for b in built), [b.reason for b in built if "D3039" in b.reason]
+    assert all(values[key] == OPEN_HOLE[key] for key in ("length", "width", "tab_length", "hole_diameter")) and "hole_diameter" not in picked
+    monkeypatch.setenv(enabled.ALL_TESTS_VARIABLE, "off")
+    answer = setup_checklist(read_values(values_file(tmp_path, OPEN_HOLE)), tmp_path / "none", **TOOLS)[0]
+    assert answer.state == "ready", answer.problems
+
+
 def test_the_material_steps_estimates_are_the_ones_the_coupon_is_built_with_and_given_values_are_kept():
     """The Material step shows G13 and G23 before any check from the same function the coupon is built with (ADR-0111 amendment 5); values
     the engineer gives for a library material are kept and not chosen again."""
