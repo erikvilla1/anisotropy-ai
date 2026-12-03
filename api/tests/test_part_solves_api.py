@@ -10,6 +10,7 @@ import base64
 import datetime as dt
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -22,8 +23,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from anisotropy_api import access, coupon_jobs
-from anisotropy_api.coupon_jobs import JOBS_PREFIX, PART_INPUT, CouponJobs, Job, part_job_command
-from anisotropy_api.live import LiveSolver
+from anisotropy_api.coupon_jobs import JOBS_PREFIX, PART_INPUT, PART_SOLVE_ENVIRONMENT, CouponJobs, Job, part_job_command, part_solve_environment
+from anisotropy_api.live import STEP_ENVIRONMENT, LiveSolver
 from anisotropy_api.main import (ENQUEUE_HEADER, NO_SUCH_RESULTS, PART_SOLVE_NOT_STARTED, PART_SOLVE_STOPPED, PART_SOLVE_TOO_LARGE,
                                  SETUP_BUSY, app, job_recorder)
 from anisotropy_api.records import fetch_job, fetch_run, insert_job, update_job
@@ -40,6 +41,10 @@ SOLVES = "/v1/part-solves"
 client = TestClient(app, headers={"X-Anisotropy-Actor": "studio"})  # no lifespan: the jobs and the checker are the test's own
 STEP = b"ISO-10303-21;\nHEADER;\n/* a part the test made up */\nENDSEC;\nEND-ISO-10303-21;\n"
 MAP = {"schema": "anisotropy.part-map.v1", "bodies": [], "walls": [{"id": "W1"}, {"id": "W2"}]}
+# what the API process may hold that a part's solve must never be given (ADR-0170 amendment 1, as ADR-0147 for a STEP file's reader)
+SECRETS = {"DATABASE_URL": "postgresql://anisotropy:a-password@db.example/anisotropy", "ANTHROPIC_API_KEY": "sk-ant-a-model-key",
+           "R2_ACCESS_KEY_ID": "a-store-key-id", "R2_SECRET_ACCESS_KEY": "a-store-secret", "HTTPS_PROXY": "http://someone:a-password@proxy.example:3128",
+           "ANISOTROPY_SERVICE_TOKEN": "a-service-token"}
 HEADLINE = "Solved: the lowest strength ratio is 37.62 (max_stress) on wall W1, ply 1; the largest displacement is 4.552 mm on wall W1"
 
 SOLVER = r'''
@@ -53,11 +58,13 @@ args = parser.parse_args()
 request_path = pathlib.Path(args.request)
 request = json.loads(request_path.read_text(encoding="utf-8"))
 then, out, result, progress = request["setup"].get("then", "SOLVE"), pathlib.Path(args.out), pathlib.Path(args.result), pathlib.Path(args.progress)
+# what it was started with, beside this script, for the test that holds it to the names a STEP file's reader is given (ADR-0170 amendment 1)
+pathlib.Path(__file__).with_name("environment.json").write_text(json.dumps(dict(os.environ)))
 stages = ["check", "mesh", "solve", "read"]
 for done, stage in (([], "check"), (["check"], "mesh"), (["check", "mesh"], "solve")):
     progress.write_text(json.dumps({"stage": stage, "done": done, "stages": stages, "outputs": {}, "coupon": None, "attempt": None}))
 if then == "WAIT":
-    while not pathlib.Path(os.environ["STAND_IN_RELEASE"]).exists():
+    while not pathlib.Path(__file__).with_name("release").exists():  # beside this script: the solve is given none of the test's names
         time.sleep(0.02)
 if then == "CRASH":
     print("Traceback: CalculiX stopped in /srv/jobs/part/model (exit 1)", flush=True)
@@ -113,7 +120,6 @@ def stand_in(tmp_path) -> list[str]:
 def here(tmp_path, monkeypatch, checker, stand_in):
     """The local API: this process runs each solve itself, one at a time, with no table and no store."""
     monkeypatch.setattr(coupon_jobs, "REPO", tmp_path)
-    monkeypatch.setenv("STAND_IN_RELEASE", str(tmp_path / "release"))
     jobs = CouponJobs(None, lambda job, state, outcome: None, tmp_path / "jobs", part=stand_in)
     monkeypatch.setattr(app.state, "coupon_jobs", jobs, raising=False)
     return jobs, tmp_path
@@ -148,6 +154,26 @@ def test_a_solve_runs_in_the_background_and_its_part_result_comes_back_with_its_
     assert job.inputs == {"kind": "part_solve", "bytes": len(STEP), "sha256": hashlib.sha256(STEP).hexdigest(),
                           "setup_sha256": job.inputs["setup_sha256"], "element_size_mm": 10.0, "walls": 2, "regions": 1}
 
+
+def test_the_solve_opens_the_file_with_none_of_the_services_keys(here, monkeypatch):
+    """The file is someone else's and the kernel that opens it is large (ADR-0170 amendment 1): the solve is given what a STEP file's
+    reader is given (`step_environment`, ADR-0147) and where CalculiX is and the machine's memory, and nothing else the API process
+    holds: no database address, no model key, no store key, no proxy, no token."""
+    _, tmp_path = here
+    for name, value in SECRETS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ANISOTROPY_CCX", "/opt/calculix/ccx")
+    monkeypatch.setenv("ANISOTROPY_SOLVER_MEMORY_GIB", "8")
+    assert ended(client.post(SOLVES, json=sent()).json()["job_id"])["state"] == "done"
+    given = json.loads((tmp_path / "environment.json").read_text(encoding="utf-8"))
+    for name, value in SECRETS.items():
+        assert name not in given and value not in given.values(), f"{name} reached the solve"
+    assert set(given) <= STEP_ENVIRONMENT | PART_SOLVE_ENVIRONMENT | {"PYTHONIOENCODING"}, set(given) - STEP_ENVIRONMENT - PART_SOLVE_ENVIRONMENT
+    assert given["ANISOTROPY_CCX"] == "/opt/calculix/ccx" and given["ANISOTROPY_SOLVER_MEMORY_GIB"] == "8" and given["PYTHONIOENCODING"] == "utf-8"
+    assert given.get("PATH") == os.environ.get("PATH")
+    kept = part_solve_environment({**SECRETS, "PATH": "/usr/bin", "UV_FROZEN": "1", "ANISOTROPY_CCX": "/opt/ccx", "UV_INDEX_URL": "https://someone:a-password@index.example"})
+    assert kept == {"PATH": "/usr/bin", "UV_FROZEN": "1", "ANISOTROPY_CCX": "/opt/ccx", "PYTHONIOENCODING": "utf-8"}
+    assert not [name for name in PART_SOLVE_ENVIRONMENT if any(word in name for word in ("KEY", "TOKEN", "SECRET", "PASSWORD", "URL", "PROXY", "DATABASE"))]
 
 def test_the_file_and_the_request_are_removed_from_the_disk_once_the_run_ends_and_the_result_stays(here):
     jobs, _ = here
@@ -265,7 +291,6 @@ def queue(tmp_path, monkeypatch, empty_runs, checker, stand_in):
     database, the stand-in as the solve's tool."""
     monkeypatch.setattr(coupon_jobs, "REPO", tmp_path)
     monkeypatch.setattr(coupon_jobs, "HEARTBEAT_S", 0.05)
-    monkeypatch.setenv("STAND_IN_RELEASE", str(tmp_path / "release"))
     store = MemoryStore()
     monkeypatch.setattr(app.state, "records", empty_runs, raising=False)  # the receipts go to the test database
     recorder = job_recorder(app)
@@ -312,6 +337,19 @@ def test_through_the_queue_the_file_waits_in_the_store_never_the_row_and_is_gone
     kept = json.dumps([run.inputs, run.response, run.error])
     assert "part.step" not in kept and "request.json" not in kept and "ISO-10303" not in kept and "anisotropy.part-map.v1" not in kept
 
+
+@needs_test_database
+def test_through_the_queue_the_solver_opens_the_file_with_none_of_the_services_keys(queue, tmp_path, monkeypatch):
+    """The solver container holds the database address and the store's keys (worker/routing.ts): the part's solve it starts is given
+    none of them (ADR-0170 amendment 1)."""
+    _, solver, _, table = queue
+    for name, value in SECRETS.items():
+        monkeypatch.setenv(name, value)
+    job_id = uuid.UUID(client.post(SOLVES, json=sent()).json()["job_id"])
+    finished(table, solver.take(job_id))
+    given = json.loads((tmp_path / "environment.json").read_text(encoding="utf-8"))
+    assert [name for name in SECRETS if name in given] == [] and [value for value in SECRETS.values() if value in given.values()] == []
+    assert set(given) <= STEP_ENVIRONMENT | PART_SOLVE_ENVIRONMENT | {"PYTHONIOENCODING"}
 
 @needs_test_database
 def test_through_the_queue_a_refusal_and_the_per_job_timeout_both_remove_the_file(queue):

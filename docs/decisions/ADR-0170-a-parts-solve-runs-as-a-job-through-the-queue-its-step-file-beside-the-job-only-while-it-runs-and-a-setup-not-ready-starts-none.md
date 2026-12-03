@@ -129,3 +129,16 @@ The time is the job tool's, from the check to the answer read. The memory is the
 - Solves near the ceiling peak under 4 GiB on the hosted tier while customers' parts are refused for size: raise it.
 - A listing of the bucket finds a key under `jobs/<id>/input/` for a job that ended more than a day ago.
 - A customer asks to see a result on their part after the run, which needs the file kept (option 3).
+
+## Amendment 1, 2026-12-03 (a part's solve is started with none of the service's keys)
+
+**Context.** The merge desk's security read of PR #340 found that the job started `anisotropy_fea.part_job` with the whole environment of the process that runs it (`CouponJobs._tool_env`, `{**os.environ, ...}`). On the hosted tier that process is a solver container, whose environment holds the database address and the store's keys (`worker/routing.ts`, `solverEnvironment`, which drops only `NOT_FOR_SOLVERS`). The job opens someone else's STEP file in OpenCASCADE, through Gmsh. [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md)'s rule is that a process reading a STEP file from outside gets none of the service's keys: no database address, no model key, no store key, no proxy. `/v1/part-maps` and `/v1/part-setups` keep it through `live.step_environment`; this job did not, and this record did not say so.
+
+**Options.**
+1. Leave it, since the file is read inside the solver's own container. Rejected: a file aimed at the kernel would run beside the database address and the store's keys, which is what ADR-0147 rules out.
+2. Drop the known secret names from the environment. Rejected: a list of what to remove misses the next key added to the container.
+3. Start the job with an allowlist: what a STEP file's reader is given (`STEP_ENVIRONMENT`), and the names the solve itself reads. Chosen.
+
+**Decision.** A part's solve is started with `coupon_jobs.part_solve_environment()`: the names of `live.STEP_ENVIRONMENT` this process holds, `PYTHONIOENCODING`, and `PART_SOLVE_ENVIRONMENT`, which holds `ANISOTROPY_CCX` (where CalculiX is) and `ANISOTROPY_SOLVER_MEMORY_GIB` (the machine's memory). Nothing else. `CouponJobs._env_of` gives it to a part's solve both where it runs here (`_run`) and on a solver of the queue (`_solve_wing`); every other job keeps `_tool_env`. A name is added to `PART_SOLVE_ENVIRONMENT` only when the solve cannot run without it, and never one whose value is a key or an address with a password in it. CalculiX's own thread settings are set by the solve itself (`calculix.solver_environment`).
+
+**Evidence.** `cd api && uv run pytest -q tests/test_part_solves_api.py` with a test database: 17 passed, the real tools' test among them (Gmsh and CalculiX run with the allowlisted environment). Two new tests start a solve here and through the queue with a database address, a model key, the store's keys, a proxy with a password and a service token in the API's environment, and hold what the solve was given to the allowlist. Without the fix both fail ("DATABASE_URL" reached the solve).

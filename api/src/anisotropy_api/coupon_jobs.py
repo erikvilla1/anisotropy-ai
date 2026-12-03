@@ -103,6 +103,11 @@ PART_INPUT = "input"  # the folder of a part's solve that holds what it solves, 
 PART_STEP = "part.step"  # the STEP file as the solve's tool reads it: never the name the file was sent with, which is not asked for
 PART_REQUEST = "request.json"  # its part map and setup, and the element size, naming the STEP file beside it (anisotropy_fea.part_job)
 PART_INPUTS = (PART_REQUEST, PART_STEP)
+# What a part's solve reads beside the names a STEP file's reader is given (`live.step_environment`, ADR-0147): where CalculiX is and the
+# memory of the machine it solves on. It opens someone else's STEP file, so it is given those and nothing else of this process: no database
+# address, no model key, no store key, no proxy (ADR-0170 amendment 1). A name is added here only when the solve cannot run without it,
+# and never one whose value is a key or an address with a password in it.
+PART_SOLVE_ENVIRONMENT = frozenset({"ANISOTROPY_CCX", "ANISOTROPY_SOLVER_MEMORY_GIB"})
 JOBS_PREFIX = "anisotropy-coupon-jobs-"  # a process's own folder of jobs in the temporary folder, when it is given none
 # The container's peak memory, one job per solver container: cgroup v2's file, else cgroup v1's (a Docker host still on v1)
 CGROUP_PEAKS = (Path("/sys/fs/cgroup/memory.peak"), Path("/sys/fs/cgroup/memory/memory.max_usage_in_bytes"))
@@ -249,6 +254,15 @@ def repair_shape_command() -> list[str] | None:
     (ADR-0131, ADR-0135); None when uv is not on PATH."""
     uv = shutil.which("uv")
     return None if uv is None else [uv, "run", "--project", str(FEA), "--extra", "mesh", "python", "-m", "anisotropy_fea.repair_shape"]
+
+
+def part_solve_environment(environ: dict[str, str] | None = None) -> dict[str, str]:
+    """What a part's solve is started with (ADR-0170 amendment 1): what a STEP file's reader is given (`live.step_environment`) and the
+    names of `PART_SOLVE_ENVIRONMENT` that `environ` (this process's own by default) holds."""
+    from .live import step_environment  # live imports this module
+
+    held = os.environ if environ is None else environ
+    return {**step_environment(held), **{name: held[name] for name in PART_SOLVE_ENVIRONMENT if name in held}}
 
 
 def is_wing(job: "Job") -> bool:
@@ -507,6 +521,11 @@ class CouponJobs:
         """The environment a tool is started with: this process's, and the coupons' folder of whoever asked, so the tool and the API
         always mean the same folder."""
         return {**os.environ, "PYTHONIOENCODING": "utf-8", COUPONS_ROOT: str(self.root_of(user_email).resolve())}
+
+    def _env_of(self, job: Job) -> dict[str, str]:
+        """The environment a job's tool is started with: a part's solve, which opens someone else's STEP file, gets the names of
+        `part_solve_environment` alone (ADR-0170 amendment 1); every other job gets `_tool_env`."""
+        return part_solve_environment() if is_part_solve(job) else self._tool_env(job.user_email)
 
     def has_coupon(self, name: str, user_email: str | None) -> bool:
         """Whether the folder of whoever asked holds a coupon of that name: its spec is there."""
@@ -809,7 +828,7 @@ class CouponJobs:
         result = job.folder / "outcome.json"
         try:
             with job.log.open("wb") as log:
-                done = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email), check=False)
+                done = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._env_of(job), check=False)
             outcome = json.loads(result.read_text(encoding="utf-8")) if result.is_file() else {
                 "status": "stopped", "message": f"{self._tool_name(job)} exited with code {done.returncode} and wrote no outcome; "
                                                 "the end of its console says why", "coupon": None, "attempt": None, "outputs": {}}
@@ -1208,7 +1227,7 @@ class CouponJobs:
                 self.store.get(input_key(str(job.id), name), job.folder / PART_INPUT / name)
         args, result = self._tool_args(job), job.folder / "outcome.json"
         with job.log.open("wb") as log:
-            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email), **OWN_GROUP)
+            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._env_of(job), **OWN_GROUP)
             with self.lock:
                 job.process = process
             process.wait()
