@@ -94,8 +94,8 @@ test("the app's addresses get the workspace's header, and only the pages without
   for (const path of ["/workspace", "/workspace/", "/workspace/fea", "/workspace/laminate", "/workspace/cad", "/workspace/wing", "/workspace/repair", "/workspace/cad/wing", "/workspace/cad/repair", "/chat", "/about"])
     assert.ok(!headerLinksToProjects(path), path);
   // the pages in layout D draw no header: a floating logo leads back to the projects (ADR-0134 amendment 1)
-  for (const path of ["/workspace/fea", "/workspace/fea/", "/workspace/wing", "/workspace/repair", "/workspace/cad", "/workspace/cad/wing", "/workspace/cad/repair/"])
-    assert.ok(isCanvasPath(path) && isAppPath(path), path);
+  for (const path of ["/workspace/fea", "/workspace/fea/", "/workspace/wing", "/workspace/repair", "/workspace/cad", "/workspace/cad/wing", "/workspace/cad/repair/",
+    "/workspace/part"]) assert.ok(isCanvasPath(path) && isAppPath(path), path);
   for (const path of ["/workspace", "/workspace/fea/view", "/workspace/repair/report", "/workspace/laminate", "/chat", "/studio", "/"]) assert.ok(!isCanvasPath(path), path);
 });
 

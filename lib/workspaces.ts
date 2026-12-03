@@ -49,6 +49,11 @@ export const REPAIR_HREF = `${WORKSPACE_ROOT}/repair`;
 /** The patch repair on the CAD page (ADR-0157): the same repair the repair's FEA page holds, shaped by typed changes. */
 export const REPAIR_CAD_HREF = `${WORKSPACE_ROOT}/cad/repair`;
 
+/** Any part brought in as a STEP file (ADR-0172): read into its walls, planned from a sentence and solved, on a page of the FEA section.
+ * Reached by one entry, "Bring a part (STEP)", on the workspace's start and beside the FEA import. */
+export const PART_HREF = `${WORKSPACE_ROOT}/part`;
+export const PART_ENTRY = "Bring a part (STEP)";
+
 /** A kind of FEA work. A coupon is set up in the FEA project itself; a wing is a project of its own kind (ADR-0122) worked on its own
  * page, `href`, under FEA (ADR-0118 amendment 1); a stepped patch repair is worked on its own page too, kept in the browser as its
  * repair file (ADR-0135). */
