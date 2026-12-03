@@ -7,8 +7,9 @@ import { cadAnswer, cadExamples, routeCadAsk, type CadSaid } from "@/lib/cad-cha
 import { applicable, judgedWords, type ShapePreview } from "@/lib/cad-shape";
 import { takeDraft, type Draft } from "@/lib/draft";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
-import { PLATE_TEST } from "@/lib/studio-form";
-import { saysMore } from "@/lib/work-intent";
+import { applyMessage } from "@/lib/studio-chat";
+import { blankForm, PLATE_TEST } from "@/lib/studio-form";
+import { besidesFea, saysMore } from "@/lib/work-intent";
 import { REPAIR_CAD_HREF, WING_CAD_HREF, workspace } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
@@ -17,6 +18,8 @@ import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
 
 /** A message that asks FEA to run or solve: carried there, where its assistant runs a setup that is ready, or checks it. */
 const RUN = /\b(run|solve)\b/i;
+/** What the coupon's FEA chat reads as rows of its setup (a material, a layup, a load), as the start screen judges it. */
+const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), date: "" }, text).understood.length > 0;
 
 type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
 
@@ -117,7 +120,9 @@ export function CadChat() {
       }
       case "cad-section":
         if (ask.target === "fea") { // the same part, analysed there (ADR-0154); a message that only asks for FEA is not asked again there
-          if (saysMore(text) || RUN.test(text)) putHandoff(tabStorage(), { prompt: text });
+          const rest = besidesFea(text); // what it asks besides going there, without the words that asked to go
+          if (saysMore(rest, couponReads)) putHandoff(tabStorage(), { prompt: rest });
+          else if (RUN.test(text)) putHandoff(tabStorage(), { prompt: text }); // "run it in fea": the chat there runs it
           router.push(workspace("fea").href);
           return;
         }

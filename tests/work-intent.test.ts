@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readIntent, readRepair, routeStart, saysMore, sectionOf, TARGET_TITLES } from "../lib/work-intent";
+import { besidesFea, readIntent, readRepair, routeStart, saysMore, sectionOf, TARGET_TITLES } from "../lib/work-intent";
+import { readWingAsk } from "../lib/wing-chat";
 import { privateAsked } from "../lib/chat-private";
 import { HANDOFF_KEY, putHandoff, takeHandoff } from "../lib/handoff";
 import { ASKED_KINDS, COUPON_HREF, FEA_KINDS, WORKSPACES, workspace } from "../lib/workspaces";
@@ -53,6 +54,27 @@ test("a message is carried only when it says more than the kind of work", () => 
   assert.equal(saysMore("test a coupon at 10 kN"), true);
   assert.equal(saysMore("ABD of [0/90]s"), true);
   assert.equal(saysMore("an IM7/8552 open-hole coupon", () => true), true); // the receiving chat's own patterns read rows in it
+});
+
+test("from a CAD page, what a message asks besides going to FEA is what is carried there (the whole flow run live, 2026-12-03)", () => {
+  // before, only a message with a number was carried, whole: "send it to FEA and check its margins" opened FEA and the question was lost
+  const cases: [string, string][] = [
+    ["send it to FEA and check its margins", "check its margins"],
+    ["send it to FEA in IM7/8552, check its margins", "in IM7/8552, check its margins"],
+    ["open the wing in FEA and tell me which part fails first", "tell me which part fails first"],
+    ["send it to fea then what should I change", "what should I change"],
+    ["check its margins and send it to FEA", "check its margins"],
+    ["send the repair to FEA and what is the strength?", "what is the strength?"],
+    ["send it to the finite element page and check the bondline", "check the bondline"],
+    ["take it to FEA, then run it", "run it"],
+    ["send it to FEA", ""], ["Send to FEA please", ""], ["analyse it in fea", ""], ["go to FEA", ""], ["send it to FEA.", ""],
+    ["let's do FEA at 1.5 g", "let's do FEA at 1.5 g"], // asked to go in other words: left whole, carried by its number as before
+  ];
+  for (const [said, rest] of cases) assert.equal(besidesFea(said), rest, said);
+  const wingReads = (text: string) => readWingAsk(text).route !== "wing-unread";
+  assert.equal(saysMore(besidesFea("send it to FEA and check its margins"), wingReads), true);
+  assert.equal(saysMore(besidesFea("send it to FEA"), wingReads), false, "nothing more: FEA opens, and its chat is not asked anything");
+  assert.equal(saysMore(besidesFea("send it to FEA and make it nice"), wingReads), false, "words the wing's chat cannot read are not carried");
 });
 
 test("a message carried to another page is read once, and nothing is left when there is nothing to carry", () => {
