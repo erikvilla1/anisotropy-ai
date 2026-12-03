@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -41,7 +42,8 @@ from part_library import (
 from test_plate_step import Drawn, naming, restated
 
 from anisotropy_fea.mesher import gmsh_available
-from anisotropy_fea.part_map import SCHEMA, SLENDER, PartMapRefused, read_part_map
+from anisotropy_fea.part_map import SCHEMA, SLENDER, PartMapRefused, _names_safe, read_part_map
+from anisotropy_fea.plate_step import _plain
 
 STUDIO = Path(__file__).parents[1] / "tools" / "studio_tool.py"
 needs_gmsh = pytest.mark.skipif(gmsh_available() is None,
@@ -325,16 +327,35 @@ def test_a_name_is_kept_as_the_files_text_cut_to_its_length_without_control_char
     assert wall["name"] == ("Skin x" + "x" * 200)[:120]
 
 
+# The short names STEP gives the entities that name a document, which the kernel reads as the long ones (ISO 10303-21 short names).
+SHORT_NAMES = {
+    "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS": "PDWAD", "DOCUMENT_FILE": "DCMFL", "DOCUMENT_TYPE": "DCMTYP",
+    "APPLIED_EXTERNAL_IDENTIFICATION_ASSIGNMENT": "AEIA", "EXTERNAL_SOURCE": "EXTSRC", "APPLIED_DOCUMENT_REFERENCE": "APDCRF",
+    "DOCUMENT_REPRESENTATION_TYPE": "DCRPTY",
+}
+
+
+def shortened(text: str, names: dict[str, str]) -> str:
+    """The file's text with each entity of `names` written by its short name."""
+    for long, short in names.items():
+        text, count = re.subn(rf"(?<![A-Z_]){long}\(", f"{short}(", text)
+        assert count, long
+    return text
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a named pipe tells whether a file was opened, and this system has none")
 @needs_gmsh
-def test_names_are_not_read_from_a_file_that_names_another_document_and_that_file_is_never_opened(drawn):
-    """The kernel reads names with an assembly's documents and opens any file one names. A file that names a document is read with no
-    names, as `plate_step` reads every file, and its walls still are."""
+@pytest.mark.parametrize("spelling", ["long names", "short names"])
+def test_names_are_not_read_from_a_file_that_names_another_document_and_that_file_is_never_opened(drawn, spelling):
+    """The kernel reads names with an assembly's documents and opens any file one names, by an entity's long name or its short one
+    (DCMFL for DOCUMENT_FILE). A file that names a document is read with no names, as `plate_step` reads every file, and its walls
+    still are."""
     pipe = drawn.folder / "elsewhere.step"
     os.mkfifo(pipe)
     step = drawn.write(plate_two_holes)
     named("Mounting plate")(step)
-    step.write_text(naming(step.read_text(encoding="ascii"), str(pipe)), encoding="ascii")
+    text = naming(step.read_text(encoding="ascii"), str(pipe))
+    step.write_text(shortened(text, SHORT_NAMES) if spelling == "short names" else text, encoding="ascii")
     reader = subprocess.Popen([sys.executable, "-c", READ_ONE, str(step)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                               encoding="utf-8")
     opened = False
@@ -362,6 +383,32 @@ import json, sys
 from anisotropy_fea.part_map import read_part_map
 print(json.dumps(read_part_map(sys.argv[1])))
 """
+
+
+@needs_gmsh
+def test_a_file_that_writes_an_entity_by_its_short_name_is_read_without_names(drawn):
+    """Only the long names the reader expects turn names on: a short one, here CRTPNT for CARTESIAN_POINT, which names no document,
+    turns them off and nothing else, and the walls are read as before."""
+    step = drawn.write(plate_two_holes)
+    named("Mounting plate")(step)
+    step.write_text(shortened(step.read_text(encoding="ascii"), {"CARTESIAN_POINT": "CRTPNT"}), encoding="ascii")
+    mapped = read_part_map(step)
+    assert mapped["names_read"] is False and mapped["name"] is None
+    assert [wall["thickness_mm"] for wall in mapped["walls"]] == [3.0]
+
+
+@pytest.mark.parametrize(("text", "safe"), [
+    (b"#1=CARTESIAN_POINT('',(1.E-07,2.5E+3,3.));#2=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));", True),
+    (b"#1=DCMFL('',$);", False),  # a document by its short name
+    (b"#1=DOCUMENT_FILE('',$);", False),
+    (b"#1=cartesian_point('',(0.,0.,0.));", False),  # a long name in lower case
+    (b"#1=!FOO('');", False),  # a user-defined entity
+    (b"#1=8DCMFL('');", False),  # a word after a number
+    (b"#1=DOCUMENT/**/_FILE('');", False),  # a name cut by a comment
+    (b"#1=CARTESIAN_POINT(\"0ABC\");", False),  # a binary value's letters
+])
+def test_names_are_read_only_from_a_file_whose_every_word_is_a_long_name_the_reader_expects(text, safe):
+    assert _names_safe(_plain(text)[0]) is safe
 
 
 # --- what is refused --------------------------------------------------------------------------------------------------------------

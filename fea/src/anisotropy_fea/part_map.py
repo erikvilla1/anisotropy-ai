@@ -21,8 +21,9 @@ understand instead of guessing:
   crossing (they pass through each other: a spar web through a rib). Found by cutting the surfaces where they meet (an OpenCASCADE
   fragment) after everything else is measured: a seam bounds one piece of a surface it ends on and two of a surface it crosses;
 - the names the file gives its parts and its assembly are kept on the bodies and walls they name, as the file's text: a name says
-  what someone called a part, never what it is, and the shape decides that. The names are read only from a file that names no other
-  document: the kernel reads names with an assembly's documents and would open any other file one of them names (`_DOCUMENTS`).
+  what someone called a part, never what it is, and the shape decides that. The names are read only from a file made of entities known
+  to name no other document (`_NAMES_SAFE`): the kernel reads names with an assembly's documents and would open any other file one of
+  them names.
 
 How a wall is found (`_facings`, `_clusters`, `_walls`). Each face is sampled on a grid over its parameters (`GRID` by `GRID`, the
 points inside the trimmed face kept). From each point the material lies along the inward normal; the face across the material is the
@@ -80,9 +81,53 @@ MOST_BODIES = 500
 DIGITS = 6  # decimals of a millimetre kept in the map: a nanometre
 SMOOTH_DEGREES = 1.0  # two walls whose faces meet within this angle run on into each other: a bend, not a corner
 NAME_LONGEST = 120  # characters of a name the file gives a part kept in the map
-# An entity whose name has one of these in it is a document or an external reference: an assembly made of other files. Names are not
-# read from a file with one, because the kernel reads names with the documents and opens the files they name.
-_DOCUMENTS = re.compile(rb"DOCUMENT|EXTERN")
+# Names are read with the kernel's labels, and with labels the kernel also reads an assembly's documents and opens any other file one
+# names. So labels are on only for a file whose every word outside its strings and comments is one of these: the long names of the
+# entities a CAD program writes for shapes, their placement in an assembly, units, colours and layers, and who made the file, none of
+# them a document or an external reference. A short name (the kernel reads DCMFL as DOCUMENT_FILE), a name in lower case, a
+# user-defined entity or any other entity turns them off, and the file is read without names, as `plate_step` reads every file.
+_NAMES_SAFE = frozenset(name.encode("ascii") for name in """
+    ISO HEADER FILE_DESCRIPTION FILE_NAME FILE_SCHEMA ENDSEC DATA END
+    APPLICATION_CONTEXT APPLICATION_PROTOCOL_DEFINITION PRODUCT PRODUCT_CONTEXT MECHANICAL_CONTEXT PRODUCT_DEFINITION
+    PRODUCT_DEFINITION_CONTEXT DESIGN_CONTEXT PRODUCT_DEFINITION_FORMATION PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE
+    PRODUCT_DEFINITION_SHAPE PRODUCT_CATEGORY PRODUCT_RELATED_PRODUCT_CATEGORY PRODUCT_CATEGORY_RELATIONSHIP
+    NEXT_ASSEMBLY_USAGE_OCCURRENCE SHAPE_DEFINITION_REPRESENTATION CONTEXT_DEPENDENT_SHAPE_REPRESENTATION SHAPE_REPRESENTATION
+    SHAPE_REPRESENTATION_RELATIONSHIP REPRESENTATION_RELATIONSHIP REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION
+    ITEM_DEFINED_TRANSFORMATION ADVANCED_BREP_SHAPE_REPRESENTATION MANIFOLD_SURFACE_SHAPE_REPRESENTATION
+    FACETED_BREP_SHAPE_REPRESENTATION GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION
+    GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION EDGE_BASED_WIREFRAME_SHAPE_REPRESENTATION MAPPED_ITEM REPRESENTATION_MAP
+    REPRESENTATION REPRESENTATION_ITEM REPRESENTATION_CONTEXT GEOMETRIC_REPRESENTATION_CONTEXT GLOBAL_UNIT_ASSIGNED_CONTEXT
+    GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT UNCERTAINTY_MEASURE_WITH_UNIT PARAMETRIC_REPRESENTATION_CONTEXT DEFINITIONAL_REPRESENTATION
+    GEOMETRIC_REPRESENTATION_ITEM TOPOLOGICAL_REPRESENTATION_ITEM
+    LENGTH_UNIT PLANE_ANGLE_UNIT SOLID_ANGLE_UNIT MASS_UNIT AREA_UNIT VOLUME_UNIT NAMED_UNIT SI_UNIT CONVERSION_BASED_UNIT
+    DERIVED_UNIT DERIVED_UNIT_ELEMENT DIMENSIONAL_EXPONENTS MEASURE_WITH_UNIT LENGTH_MEASURE_WITH_UNIT PLANE_ANGLE_MEASURE_WITH_UNIT
+    LENGTH_MEASURE POSITIVE_LENGTH_MEASURE PLANE_ANGLE_MEASURE POSITIVE_PLANE_ANGLE_MEASURE RATIO_MEASURE POSITIVE_RATIO_MEASURE
+    PARAMETER_VALUE COUNT_MEASURE AREA_MEASURE VOLUME_MEASURE MASS_MEASURE
+    CARTESIAN_POINT DIRECTION VECTOR AXIS1_PLACEMENT AXIS2_PLACEMENT_2D AXIS2_PLACEMENT_3D CARTESIAN_TRANSFORMATION_OPERATOR_3D
+    LINE CIRCLE ELLIPSE PARABOLA HYPERBOLA POLYLINE CURVE BOUNDED_CURVE B_SPLINE_CURVE B_SPLINE_CURVE_WITH_KNOTS BEZIER_CURVE
+    RATIONAL_B_SPLINE_CURVE UNIFORM_CURVE QUASI_UNIFORM_CURVE TRIMMED_CURVE COMPOSITE_CURVE COMPOSITE_CURVE_SEGMENT
+    OFFSET_CURVE_3D PCURVE SURFACE_CURVE SEAM_CURVE INTERSECTION_CURVE BOUNDARY_CURVE OUTER_BOUNDARY_CURVE
+    SURFACE BOUNDED_SURFACE PLANE CYLINDRICAL_SURFACE CONICAL_SURFACE SPHERICAL_SURFACE TOROIDAL_SURFACE DEGENERATE_TOROIDAL_SURFACE
+    B_SPLINE_SURFACE B_SPLINE_SURFACE_WITH_KNOTS BEZIER_SURFACE RATIONAL_B_SPLINE_SURFACE UNIFORM_SURFACE QUASI_UNIFORM_SURFACE
+    SURFACE_OF_LINEAR_EXTRUSION SURFACE_OF_REVOLUTION OFFSET_SURFACE RECTANGULAR_TRIMMED_SURFACE CURVE_BOUNDED_SURFACE
+    VERTEX_POINT EDGE_CURVE ORIENTED_EDGE EDGE_LOOP VERTEX_LOOP POLY_LOOP FACE_BOUND FACE_OUTER_BOUND ADVANCED_FACE FACE_SURFACE
+    ORIENTED_FACE CONNECTED_FACE_SET OPEN_SHELL CLOSED_SHELL ORIENTED_OPEN_SHELL ORIENTED_CLOSED_SHELL MANIFOLD_SOLID_BREP
+    BREP_WITH_VOIDS SHELL_BASED_SURFACE_MODEL FACE_BASED_SURFACE_MODEL GEOMETRIC_SET GEOMETRIC_CURVE_SET
+    STYLED_ITEM OVER_RIDING_STYLED_ITEM PRESENTATION_STYLE_ASSIGNMENT PRESENTATION_STYLE_BY_CONTEXT SURFACE_STYLE_USAGE
+    SURFACE_SIDE_STYLE SURFACE_STYLE_FILL_AREA FILL_AREA_STYLE FILL_AREA_STYLE_COLOUR SURFACE_STYLE_RENDERING
+    SURFACE_STYLE_RENDERING_WITH_PROPERTIES SURFACE_STYLE_TRANSPARENT COLOUR_RGB DRAUGHTING_PRE_DEFINED_COLOUR CURVE_STYLE
+    DRAUGHTING_PRE_DEFINED_CURVE_FONT MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION PRESENTATION_LAYER_ASSIGNMENT
+    INVISIBILITY
+    PERSON ORGANIZATION PERSON_AND_ORGANIZATION PERSON_AND_ORGANIZATION_ROLE CC_DESIGN_PERSON_AND_ORGANIZATION_ASSIGNMENT APPROVAL
+    APPROVAL_STATUS APPROVAL_ROLE APPROVAL_DATE_TIME APPROVAL_PERSON_ORGANIZATION CC_DESIGN_APPROVAL DATE_AND_TIME CALENDAR_DATE
+    LOCAL_TIME COORDINATED_UNIVERSAL_TIME_OFFSET DATE_TIME_ROLE CC_DESIGN_DATE_AND_TIME_ASSIGNMENT SECURITY_CLASSIFICATION
+    SECURITY_CLASSIFICATION_LEVEL CC_DESIGN_SECURITY_CLASSIFICATION
+""".split())
+# A file's words are what is left of its text once its enumerations' values (.T., .MILLI.) and its numbers (an instance's #12, a
+# coordinate's 1.5E-07) are taken out: an entity's name, a typed value's, a user-defined entity's with its "!", and anything else.
+_ENUMERATION = re.compile(rb"\.[A-Za-z_][A-Za-z0-9_]*\.")
+_WORD_NUMBER = re.compile(rb"(?<![A-Za-z0-9_])[0-9]+(?:\.[0-9]*)?(?:[Ee][+-]?[0-9]+)?")
+_WORD = re.compile(rb"!?[A-Za-z0-9_]+")
 # The name OpenCASCADE's writer gives a product it was given no name for: the writer's, not the part's.
 _PLACEHOLDER = re.compile(r"Open CASCADE STEP translator [0-9. ]*")
 
@@ -146,13 +191,13 @@ def read_part_map(step_path: Path | str) -> dict:
         gmsh.initialize()
     before = gmsh.option.getString("Geometry.OCCTargetUnit")
     labels = gmsh.option.getNumber("Geometry.OCCImportLabels")
-    names = _DOCUMENTS.search(plain) is None
+    names = _names_safe(plain)
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.option.setNumber("General.Verbosity", 0)
         gmsh.option.setString("Geometry.OCCTargetUnit", "MM")  # the kernel converts every coordinate to millimetres as it reads
         # With labels the kernel reads the parts' names, and with them an assembly's documents, opening any other file one names: on
-        # only for a file that holds no document (`_DOCUMENTS`).
+        # only for a file every word of which is a known entity that is no document (`_NAMES_SAFE`).
         gmsh.option.setNumber("Geometry.OCCImportLabels", 1 if names else 0)
         gmsh.model.add("part-map")
         try:
@@ -179,6 +224,11 @@ def read_part_map(step_path: Path | str) -> dict:
             gmsh.finalize()
         else:
             gmsh.model.remove()
+
+
+def _names_safe(plain: bytes) -> bool:
+    """Whether every word of a file's text, as `_plain` leaves it, is one of `_NAMES_SAFE`: then its names may be read."""
+    return set(_WORD.findall(_WORD_NUMBER.sub(b" ", _ENUMERATION.sub(b" ", plain)))) <= _NAMES_SAFE
 
 
 def _unit_checked(gmsh, plain: bytes, factor: float) -> bool:
