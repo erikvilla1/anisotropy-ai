@@ -16,6 +16,9 @@ asked by in a line `<!-- also: taper, run-out, drop-off -->` under its heading; 
 The repair's sections (a `##` heading that names a file of the repair, as `repair/` or `repair_model.py`) are kept out of the default
 search the same way, as the subject "repair" (ADR-0102 amendments 5 and 6). The repair's chat searches them with the page "Bonded
 repairs", which is of the subject "repair-references" (ADR-0136): `repair_sections()`.
+
+The sections of any part read from a STEP file (a `##` heading that names a file of the part agent, as `part_solve.py`) are kept out of
+the default search the same way, as the subject "part" (ADR-0102 amendment 7): no chat answers a question about such a part yet.
 """
 
 from __future__ import annotations
@@ -53,8 +56,10 @@ also only one two both here ply plies value values""".split())
 # two spellings or forms of one word, so a question in one finds a page in the other
 SAME = {"max": "maximum", "min": "minimum", "tied": "tie", "fiber": "fibre", "sigma": "σ", "tau": "τ", "epsilon": "ε", "meshe": "mesh"}
 K1, B, TITLE_WEIGHT = 1.5, 0.75, 3
-# a heading that names a file of the wing (`wing/`, `wing_model.py`) or of the repair (`repair/`, `repair/step_lap.py`, `repair_model.py`) gives its subject
-SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`repair[/_][^`]*`\)\s*$")))
+# a heading that names a file of the wing (`wing/`, `wing_model.py`), of the repair (`repair/`, `repair/step_lap.py`, `repair_model.py`) or of
+# the part agent (`part_solve.py`) gives its subject
+SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`repair[/_][^`]*`\)\s*$")),
+                 ("part", re.compile(r"\(`part[/_][^`]*`\)\s*$")))
 MAX_SECTION_CHARS = 6000  # what one section may hand a model; a longer one is cut at a paragraph
 
 
