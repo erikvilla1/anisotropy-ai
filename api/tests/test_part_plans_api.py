@@ -3,7 +3,7 @@ part map and setup in the request; GET reads the plan; /approve makes its change
 check, once; /steps/{n} takes the solve's report with the part-solve job the page started, and the answers'. A scripted client plays the
 model, as api/tests/test_planner.py does, and the setup's own check runs behind the route's LiveSolver in a process of its own
 (`part_check.STAND_IN`): nothing here calls a model or a solver. The contract with the page is `tests/fixtures/planner/part-plan-*.json`
-and `part-approve.json`, written from these answers with ANISOTROPY_WRITE_PLANNER_FIXTURES=1, the model's name in them a placeholder."""
+and `part-approve*.json`, written from these answers with ANISOTROPY_WRITE_PLANNER_FIXTURES=1, the model's name in them a placeholder."""
 
 from __future__ import annotations
 
@@ -163,7 +163,7 @@ def test_a_panel_plan_with_an_answer_is_reported_by_the_page_step_by_step(parts_
     assert body["state"] == "proposed", body["reason"]
     plan_id = body["id"]
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": str(uuid.uuid4())}).status_code == 409, "not approved"
-    done = approve(client, body, "skin-panel-surface").json()
+    done = contract("part-approve-answered.json", approve(client, body, "skin-panel-surface").json())
     assert [s["state"] for s in done["plan"]["steps"]] == ["done", "done", "done", "done", "planned", "planned"]
     job = solve_job("running")
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done"}).status_code == 422, "the solve names its job"
