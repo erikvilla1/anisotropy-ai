@@ -378,7 +378,7 @@ test("the finite element check runs in the background, shows its stage, then set
   await expect(page.getByTestId("wing-fe-status")).toHaveText("Solving the flight loads (2 of 3)…");
   await expect(page.getByTestId("wing-fe-start")).toBeDisabled();
   expect(checks[0].wing).toEqual(ANSWER.wing); // the description as it stands
-  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
+  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Away from the clamped root (from 0.046 m out): lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
   await expect(page.getByTestId("wing-fe")).toContainText("skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, case 6");
   await expect(page.getByTestId("wing-fe-status")).toHaveText(`Checked in ${Math.round(CHECK.seconds.total)} s.`);
   await expect(page.getByTestId("panel-wing-fe")).toHaveAttribute("data-state", "pass");
@@ -437,7 +437,7 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.getByTestId("wing-fe-start").click();
   await expect(page.getByTestId("wing-fe-short")).toBeVisible(); // the check's headline in the card; its tables under Details (ADR-0134)
   expect((checks[0] as Record<string, unknown>).project_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Lowest margin +0.106");
+  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Away from the clamped root (from 0.046 m out): lowest margin +0.106");
 
   await page.goto("/workspace");
   const first = page.getByTestId("workspace-projects").locator("tr[data-kind=wing]");
@@ -625,6 +625,13 @@ test("one change to try is asked in words: the engine's pick with its margins an
   await expect(card.getByTestId("wing-chat-heading")).toHaveText("Add 2 0° plies to the spar caps from the root to 25 % span");
   await expect(card.getByTestId("wing-suggestion-margins")).toHaveText("Lowest margin +0.894 → +1.114 · 0.0513 kg added, one side");
   await expect(card.getByTestId("wing-suggestion-basis")).toHaveText("The most margin for the mass it adds, of the changes tried.");
+  // the message is brought to the top of the column once its answer has grown it, below the button that hides the panel, so the answer
+  // is read from its first line (before, the column stayed where it was when the message was sent, the answer and its Apply below it)
+  await expect.poll(() => page.evaluate(() => {
+    const message = [...document.querySelectorAll('[data-testid="wing-chat"] .chat-user')].at(-1)!;
+    const column = message.closest(".wing-assistant")!;
+    return column.scrollTop > 0 ? Math.round(message.getBoundingClientRect().top - column.getBoundingClientRect().top) : "not scrolled";
+  })).toBe(40);
   expect(suggested.at(-1)?.wing).toEqual(sent.at(-1)?.wing); // the wing as it stands, and nothing else
   await expect(card.getByTestId("wing-preview-words")).toHaveText(SUGGESTION.suggestion.words);
   await expect(card.getByTestId("wing-preview-table").locator("tbody tr").first().locator("td").last()).toHaveAttribute("data-better", "true");
