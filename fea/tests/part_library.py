@@ -7,13 +7,19 @@ brings joins the private set under `.local/`, never this file (ADR-0042).
 
 Each part is a function that draws it into `occ` (millimetres) and a `Facts` of what the part map must say. Sizes are compared within
 `SIZE_MM`; an area within `AREA_SHARE` (a curved side's area is the kernel's integral).
+
+Surface models (ADR-0167 amendment 1) are drawn as a shell model is: each surface at a wall's mid-thickness, with no thickness, and
+named as a CAD program names its parts (`named`). The product's own wing is one of them, written by the product's own exporter
+(`wing_shape.build_wing_shape`), so the map reads back the skins, spars and ribs the wing's description gives.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 SIZE_MM = 1e-6
 AREA_SHARE = 1e-6
@@ -21,12 +27,14 @@ AREA_SHARE = 1e-6
 
 @dataclass(frozen=True)
 class Wall:
-    thickness: float | tuple[float, float]  # one thickness, or the least and the most of a wall that tapers
+    # One thickness, the least and the most of a wall that tapers, or None for a surface: drawn at its mid-thickness, it has none.
+    thickness: float | tuple[float, float] | None
     shape: str  # "flat", "curved one way" or "curved both ways"
     holes: tuple[float, ...] = ()  # the round holes' diameters, smallest first
     area: float | None = None
     size: tuple[float, float] | None = None
     body: str = "B1"
+    name: str | None = None  # the name the file gives the wall's part
 
 
 @dataclass(frozen=True)
@@ -37,16 +45,46 @@ class Facts:
     body_joins: int = 0
     blocks: int = 0  # bodies with no wall at all
     faces_not_read: int = 0
-    volume: float | None = None  # of all bodies together, mm3
+    volume: float | None = None  # of all solids together, mm3
+    seams: tuple[tuple[str, float, float, bool], ...] = ()  # where surfaces meet: kind, angle, length and whether the file stitched them
+    name: str | None = None  # the name the file gives the whole part
 
 
 @dataclass(frozen=True)
 class Part:
     name: str
-    draw: Callable
+    draw: Callable | None  # draws the part into `occ`; None for a part that writes its own file (`make`)
     facts: Facts
     about: str = ""
     tags: tuple[str, ...] = field(default_factory=tuple)
+    written: Callable[[Path], None] | None = None  # done to the file once it is written: the parts named, the solids made surfaces
+    make: Callable[[Path], None] | None = None  # writes the file itself, as the product's own exporter does
+
+
+def named(*names: str, whole: str = "Assembly") -> Callable[[Path], None]:
+    """Names the file's parts in the order they were drawn, as a CAD program names them: one part by its own name, several as the
+    parts of an assembly called `whole`."""
+    def name(path: Path) -> None:
+        from anisotropy_fea.wing_shape import name_step_products
+
+        if len(names) > 1:
+            name_step_products(path, whole, list(names))
+            return
+        text = path.read_text(encoding="ascii")
+        pattern = re.compile(r"PRODUCT\('(Open CASCADE STEP translator [0-9.]+ \d+)',\s*'\1'")
+        assert len(pattern.findall(text)) == 1, "one part, one product"
+        path.write_text(pattern.sub(f"PRODUCT('{names[0]}',\n  '{names[0]}'", text), encoding="ascii")
+
+    return name
+
+
+def as_surfaces(path: Path) -> None:
+    """The file's solids written as surface models: each solid's faces one shell, stitched along their shared edges as a CAD
+    program's surface body is, with no solid inside. Gmsh's own writer gives each surface its own shell, unstitched."""
+    text = path.read_text(encoding="ascii")
+    text = re.sub(r"MANIFOLD_SOLID_BREP\('([^']*)',(#\d+)\)", r"SHELL_BASED_SURFACE_MODEL('\1',(\2))", text)
+    text = text.replace("CLOSED_SHELL", "OPEN_SHELL").replace("ADVANCED_BREP_SHAPE_REPRESENTATION", "MANIFOLD_SURFACE_SHAPE_REPRESENTATION")
+    path.write_text(text, encoding="ascii")
 
 
 def plate_two_holes(occ) -> None:
@@ -177,6 +215,59 @@ def pinned_lug(occ) -> None:
     occ.addCylinder(60, 20, -10, 0, 0, 25, 5)
 
 
+# --- surface models ---------------------------------------------------------------------------------------------------------------
+
+def skin_panel_surface(occ) -> None:
+    """The plate with two holes as a shell model draws it: one surface, 200 x 80, drilled 10 and 16 mm, at its mid-thickness."""
+    panel = occ.addRectangle(0, 0, 0, 200, 80)
+    occ.cut([(2, panel)], [(2, occ.addDisk(50, 40, 0, 5, 5)), (2, occ.addDisk(150, 40, 0, 8, 8))])
+
+
+def stiffened_skin_surfaces(occ) -> None:
+    """A skin 200 x 100 and a stiffener's web 30 tall standing on it along its middle, two parts drawn touching, not stitched: the
+    web's lower edge lies on the skin, a tee."""
+    occ.addRectangle(0, 0, 0, 200, 100)
+    web = occ.addRectangle(0, 0, 0, 200, 30)
+    occ.rotate([(2, web)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.translate([(2, web)], 0, 50, 0)
+
+
+def angle_surfaces(occ) -> None:
+    """An angle drawn as two surfaces, 100 x 40 and 60 x 40, meeting square along a 40 mm edge, each its own part: edge to edge."""
+    occ.addRectangle(0, 0, 0, 100, 40)
+    leg = occ.addRectangle(0, 0, 0, 60, 40)
+    occ.rotate([(2, leg)], 0, 0, 0, 0, 1, 0, -math.pi / 2)
+
+
+def tube_surface(occ) -> None:
+    """A tube 40 mm across and 200 long as its mid-surface: one closed surface, its side A outside."""
+    import gmsh
+
+    body = occ.addCylinder(0, 0, 0, 200, 0, 0, 20)
+    occ.remove([(3, body)])
+    occ.synchronize()
+    occ.remove([(2, t) for _, t in gmsh.model.getEntities(2) if gmsh.model.getType(2, t) == "Plane"], recursive=True)
+
+
+def box_surfaces(occ) -> None:
+    """A closed box 300 x 40 x 30 whose six faces are one stitched surface body (`as_surfaces`): a spar box's skins and webs."""
+    occ.addBox(0, 0, 0, 300, 40, 30)
+
+
+WING_RIBS = (0.0, 0.5, 1.0, 1.5, 2.0)  # the example wing's rib stations, m from the root: at the root, every 0.5 m, and at the tip
+WING_SPAN_MM = 2000.0
+
+
+def product_wing(path: Path) -> None:
+    """The example wing's skins, spars and ribs as the product exports them (`build_wing_shape`): named surfaces, unstitched."""
+    from anisotropy_fea.wing_shape import build_wing_shape, rib_stations
+    from test_wing_shape import example  # the engine's example wing, as the wing tests read it
+
+    wing = example()
+    assert len(rib_stations(wing)) == len(WING_RIBS) and all(math.isclose(a, b) for a, b in zip(rib_stations(wing), WING_RIBS, strict=True))
+    build_wing_shape(wing, path)
+
+
 LIBRARY: tuple[Part, ...] = (
     Part("plate-two-holes", plate_two_holes, Facts(
         bodies=1, walls=(Wall(3, "flat", holes=(10, 16), area=200 * 80 - math.pi * (25 + 64), size=(200, 80)),),
@@ -218,4 +309,25 @@ LIBRARY: tuple[Part, ...] = (
     Part("pinned-lug", pinned_lug, Facts(
         bodies=2, walls=(Wall(5, "flat", holes=(10,)),), blocks=1, faces_not_read=3, body_joins=1,
         volume=5 * (80 * 40 - math.pi * 25) + math.pi * 25 * 25)),
+    Part("skin-panel-surface", skin_panel_surface, Facts(
+        bodies=1, walls=(Wall(None, "flat", holes=(10, 16), area=200 * 80 - math.pi * (25 + 64), size=(200, 80), name="Skin panel"),),
+        name="Skin panel"), written=named("Skin panel")),
+    Part("stiffened-skin-surfaces", stiffened_skin_surfaces, Facts(
+        bodies=2, walls=(Wall(None, "flat", area=200 * 100, size=(200, 100), name="Skin"),
+                         Wall(None, "flat", area=200 * 30, size=(200, 30), body="B2", name="Stiffener")),
+        seams=(("tee", 90.0, 200.0, False),), name="Panel"), written=named("Skin", "Stiffener", whole="Panel")),
+    Part("angle-surfaces", angle_surfaces, Facts(
+        bodies=2, walls=(Wall(None, "flat", size=(100, 40), name="Base"), Wall(None, "flat", size=(60, 40), body="B2", name="Upright")),
+        seams=(("corner", 90.0, 40.0, False),), name="Angle"), written=named("Base", "Upright", whole="Angle")),
+    Part("tube-surface", tube_surface, Facts(bodies=1, walls=(Wall(None, "curved one way", area=2 * math.pi * 20 * 200, size=(200, 40)),))),
+    Part("box-surfaces", box_surfaces, Facts(
+        bodies=1, walls=tuple(Wall(None, "flat", size=size) for size in ((300, 40), (300, 40), (300, 30), (300, 30), (40, 30), (40, 30))),
+        seams=tuple(("corner", 90.0, length, True) for length in (300, 300, 300, 300, 40, 40, 40, 40, 30, 30, 30, 30))),
+        written=as_surfaces),
+    Part("product-wing", None, Facts(
+        bodies=9,
+        walls=(Wall(None, "curved one way", body="B1", name="Upper skin"), Wall(None, "curved one way", body="B2", name="Lower skin"),
+               Wall(None, "flat", body="B3", name="Front spar"), Wall(None, "flat", body="B4", name="Rear spar"),
+               *(Wall(None, "flat", body=f"B{5 + k}", name=f"Rib {k + 1}") for k in range(len(WING_RIBS)))),
+        name="Example straight wing"), make=product_wing),
 )

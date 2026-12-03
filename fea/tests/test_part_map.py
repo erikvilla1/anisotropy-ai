@@ -2,23 +2,43 @@
 
 Every part of the test library (`part_library.py`) is drawn with Gmsh's OpenCASCADE, written as a STEP file as a CAD program hands
 one over, read back, and held to the facts it was drawn with: its bodies, its walls (thickness, flat or curved, holes, size, area), how
-its walls join, which bodies touch, what is a block and what was not read, and its volume. Then the file's own checks: a unit the file
-states, files that are not STEP files, state no unit, hold a number that cannot be a size or hold no solid, and the studio tool's
-command. Every test that reads a shape skips with a reason when Gmsh is not installed (`uv sync --extra mesh`).
+its walls join, which bodies touch, what is a block and what was not read, and its volume. Surface models (amendment 1) are held to
+their walls drawn at the mid-surface, the names the file gives them and the seams where they meet; the product's own wing to the skins,
+spars and ribs its description gives. Then the file's own checks: a unit the file states, files that are not STEP files, state no
+unit, hold a number that cannot be a size or hold neither a solid nor a surface, names never read from a file that names another
+document, and the studio tool's command. Every test that reads a shape skips with a reason when Gmsh is not installed
+(`uv sync --extra mesh`).
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 import pytest
-from part_library import AREA_SHARE, LIBRARY, SIZE_MM, Part, frame_plate, j_strip, plate_two_holes, tube
-from test_plate_step import Drawn, restated
+from part_library import (
+    AREA_SHARE,
+    LIBRARY,
+    SIZE_MM,
+    WING_RIBS,
+    WING_SPAN_MM,
+    Part,
+    frame_plate,
+    j_strip,
+    named,
+    plate_two_holes,
+    product_wing,
+    skin_panel_surface,
+    stiffened_skin_surfaces,
+    tube,
+    tube_surface,
+)
+from test_plate_step import Drawn, naming, restated
 
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import SCHEMA, SLENDER, PartMapRefused, read_part_map
@@ -35,15 +55,22 @@ def drawn(tmp_path) -> Drawn:
     return Drawn(tmp_path)
 
 
-def thickness_of(wall: dict) -> float | tuple[float, float]:
+def thickness_of(wall: dict) -> float | tuple[float, float] | None:
+    if wall["drawn_as"] == "mid-surface":
+        return None
     return wall["thickness_mm"] if wall["constant_thickness"] else tuple(wall["thickness_range_mm"])
 
 
 def matches(fact, wall: dict) -> bool:
-    """Whether a wall of the map is the wall the fact describes: its body, thickness, shape and round holes."""
-    if wall["body"] != fact.body or wall["shape"]["is"] != fact.shape:
+    """Whether a wall of the map is the wall the fact describes: its body, name, thickness, shape and round holes."""
+    if wall["body"] != fact.body or wall["shape"]["is"] != fact.shape or (fact.name is not None and wall["name"] != fact.name):
         return False
-    if isinstance(fact.thickness, tuple):
+    if fact.thickness is None:
+        if wall["drawn_as"] != "mid-surface" or wall["thickness_mm"] is not None:
+            return False
+    elif wall["drawn_as"] != "solid":
+        return False
+    elif isinstance(fact.thickness, tuple):
         low, high = fact.thickness
         if wall["constant_thickness"] or not low - SIZE_MM <= wall["thickness_range_mm"][0] <= wall["thickness_range_mm"][1] <= high + SIZE_MM:
             return False
@@ -56,9 +83,10 @@ def matches(fact, wall: dict) -> bool:
 @needs_gmsh
 @pytest.mark.parametrize("part", LIBRARY, ids=[part.name for part in LIBRARY])
 def test_every_part_of_the_library_reads_to_the_facts_it_was_drawn_with(drawn, part: Part):
-    mapped = read_part_map(drawn.write(part.draw, f"{part.name}.step"))
+    mapped = read_part_map(written(drawn, part))
     facts = part.facts
-    assert mapped["schema"] == SCHEMA and mapped["file_unit"] == "millimetres"
+    assert mapped["schema"] == SCHEMA and mapped["file_unit"] == "millimetres" and mapped["names_read"] is True
+    assert mapped["name"] == facts.name
     assert len(mapped["bodies"]) == facts.bodies
     walls = list(mapped["walls"])
     assert len(walls) == len(facts.walls), [(w["id"], thickness_of(w), w["shape"]) for w in walls]
@@ -70,13 +98,29 @@ def test_every_part_of_the_library_reads_to_the_facts_it_was_drawn_with(drawn, p
             assert found["area_mm2"] == pytest.approx(fact.area, rel=AREA_SHARE)
         if fact.size is not None:
             assert found["size_mm"] == pytest.approx(list(fact.size), abs=SIZE_MM)
-    assert sorted((join["is"], join["angle_degrees"]) for join in mapped["wall_joins"]) == sorted(facts.joins)
+    solid_joins = [join for join in mapped["wall_joins"] if "length_mm" not in join]
+    assert sorted((join["is"], join["angle_degrees"]) for join in solid_joins) == sorted(facts.joins)
+    if part.make is None:  # the product's wing is held to its seams by a test of its own
+        seams = sorted((j["is"], j["angle_degrees"], j["length_mm"], j["stitched"]) for j in mapped["wall_joins"] if "length_mm" in j)
+        assert seams == pytest.approx(sorted(facts.seams), abs=SIZE_MM)
     assert len(mapped["body_joins"]) == facts.body_joins
     assert sum(body["is"] == "block" for body in mapped["bodies"]) == facts.blocks
     assert sum(len(body["faces_not_read"]) for body in mapped["bodies"]) == facts.faces_not_read
     if facts.volume is not None:
-        assert sum(body["volume_mm3"] for body in mapped["bodies"]) == pytest.approx(facts.volume, rel=1e-6)
+        assert sum(body["volume_mm3"] or 0.0 for body in mapped["bodies"]) == pytest.approx(facts.volume, rel=1e-6)
     json.dumps(mapped, allow_nan=False)  # the map goes out as JSON as it is
+
+
+def written(drawn, part: Part) -> Path:
+    """The part's STEP file: drawn, or written by the product's own exporter, then named or made surfaces as the part says."""
+    if part.make is not None:
+        path = drawn.folder / f"{part.name}.step"
+        part.make(path)
+    else:
+        path = drawn.write(part.draw, f"{part.name}.step")
+    if part.written is not None:
+        part.written(path)
+    return path
 
 
 @needs_gmsh
@@ -146,6 +190,180 @@ def test_a_plate_drilled_with_64_holes_reads_in_seconds(drawn):
     assert len(mapped["walls"][0]["holes"]) == 64
 
 
+# --- surface models (amendment 1) --------------------------------------------------------------------------------------------------
+
+def side_a_direction(step: Path, wall: dict) -> list[float]:
+    """The way side A faces at the middle of a surface wall's face, from the kernel: its normal, turned when side A lies against it."""
+    import gmsh
+
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.option.setNumber("Geometry.OCCImportLabels", 0)
+        gmsh.model.occ.importShapes(str(step))
+        gmsh.model.occ.synchronize()
+        (face,) = wall["side_a"]["faces"]
+        _, uv = gmsh.model.getClosestPoint(2, face, wall["centre_mm"])
+        normal = [float(v) for v in gmsh.model.getNormal(face, list(uv))]
+    finally:
+        gmsh.finalize()
+    return normal if wall["side_a"]["along_normal"] else [-v for v in normal]
+
+
+@needs_gmsh
+def test_the_products_own_wing_reads_back_as_its_skins_spars_and_ribs_joined_where_they_meet(drawn):
+    """The wing the product exports (skins, spar webs and ribs at their mid-surfaces, named, touching but not stitched) is read as
+    the wing its description gives: the ribs at their stations, the skins meeting smoothly at the nose and folding back at the trailing
+    edge, the spar webs standing on both skins along the span and passing through the inner ribs, the root and tip ribs closing the
+    skins' ends. The skins' side A is outside the wing, where a skin's plies are counted from."""
+    step = drawn.folder / "wing.step"
+    product_wing(step)
+    mapped = read_part_map(step)
+    walls = {wall["name"]: wall for wall in mapped["walls"]}
+    ribs = [f"Rib {k + 1}" for k in range(len(WING_RIBS))]
+    assert list(walls) == ["Upper skin", "Lower skin", "Front spar", "Rear spar", *ribs]
+    assert all(wall["drawn_as"] == "mid-surface" and wall["thickness_mm"] is None for wall in walls.values())
+    assert [walls[rib]["centre_mm"][1] for rib in ribs] == pytest.approx([1000 * y for y in WING_RIBS], abs=SIZE_MM)
+    ident = {name: wall["id"] for name, wall in walls.items()}
+
+    def seams(one: str, two: str) -> list[tuple[str, str | None]]:
+        pair = sorted((ident[one], ident[two]), key=lambda w: int(w[1:]))
+        return sorted((j["is"], j["stem"]) for j in mapped["wall_joins"] if [j["wall"], j["with"]] == pair)
+
+    skins = [j for j in mapped["wall_joins"] if {j["wall"], j["with"]} == {ident["Upper skin"], ident["Lower skin"]}]
+    nose, tail = sorted(skins, key=lambda j: j["angle_degrees"])
+    assert nose["is"] == "smooth" and tail["is"] == "corner" and tail["angle_degrees"] > 90  # the trailing edge folds back
+    assert nose["length_mm"] == pytest.approx(WING_SPAN_MM, abs=SIZE_MM) and tail["length_mm"] == pytest.approx(WING_SPAN_MM, abs=SIZE_MM)
+    for spar in ("Front spar", "Rear spar"):
+        for skin in ("Upper skin", "Lower skin"):
+            assert seams(spar, skin) == [("tee", ident[spar])]
+        assert seams(spar, ribs[0]) == seams(spar, ribs[-1]) == [("tee", ident[spar])]  # its ends on the root and tip ribs
+        assert all(seams(spar, rib) == [("crossing", None)] for rib in ribs[1:-1])
+        spanwise = [j for j in mapped["wall_joins"] if j["stem"] == ident[spar] and j["length_mm"] > 1000]
+        assert [j["length_mm"] for j in spanwise] == pytest.approx([WING_SPAN_MM] * 2, abs=SIZE_MM)
+    for skin in ("Upper skin", "Lower skin"):
+        assert seams(skin, ribs[0]) == seams(skin, ribs[-1]) == [("corner", None)]
+        assert all(seams(skin, rib) == [("tee", ident[rib])] for rib in ribs[1:-1])
+    assert not any(j["stitched"] for j in mapped["wall_joins"])
+    root = walls[ribs[0]]
+    assert sorted(w for edge in root["edges"] for w in edge["meets"]) == sorted([ident["Upper skin"], ident["Lower skin"]])
+    assert walls["Upper skin"]["side_a"]["is"] == walls["Lower skin"]["side_a"]["is"] == "outer"
+    assert side_a_direction(step, walls["Upper skin"])[2] > 0.9 and side_a_direction(step, walls["Lower skin"])[2] < -0.9
+    assert mapped["unit_checked"] is False  # an assembly of parts: placed, not compared corner to corner
+
+
+@needs_gmsh
+def test_a_surface_is_a_wall_drawn_at_its_mid_surface_with_its_edges_and_holes_and_no_thickness(drawn):
+    step = drawn.write(skin_panel_surface)
+    named("Skin panel")(step)
+    mapped = read_part_map(step)
+    (body,) = mapped["bodies"]
+    (wall,) = mapped["walls"]
+    assert body["is"] == "surfaces" and body["volume_mm3"] is None and body["name"] == "Skin panel"
+    assert wall["thickness_mm"] is None and wall["thickness_range_mm"] is None and wall["constant_thickness"] is None
+    assert wall["normal"] == [0.0, 0.0, 1.0] and wall["side_a"]["is"] == "upward"
+    assert sorted(edge["length_mm"] for edge in wall["edges"]) == pytest.approx([80.0, 80.0, 200.0, 200.0], abs=SIZE_MM)
+    assert all(edge["meets"] == [] for edge in wall["edges"])
+    holes = sorted(wall["holes"], key=lambda hole: hole["diameter_mm"])
+    assert [hole["diameter_mm"] for hole in holes] == pytest.approx([10.0, 16.0], abs=SIZE_MM)
+    assert [hole["centre_mm"] for hole in holes] == [pytest.approx([50.0, 40.0, 0.0], abs=1e-6), pytest.approx([150.0, 40.0, 0.0], abs=1e-6)]
+    assert mapped["unit_checked"] is True  # one body: the corners its text states span what the kernel read
+
+
+@needs_gmsh
+def test_a_stiffener_drawn_on_a_skin_is_a_tee_whose_edge_meets_the_skin_and_the_skins_edges_are_free(drawn):
+    step = drawn.write(stiffened_skin_surfaces)
+    named("Skin", "Stiffener", whole="Panel")(step)
+    mapped = read_part_map(step)
+    skin, web = mapped["walls"]
+    (seam,) = mapped["wall_joins"]
+    assert (seam["is"], seam["stem"], seam["stitched"]) == ("tee", web["id"], False)
+    assert [edge["meets"] for edge in skin["edges"]] == [[], [], [], []]  # a load or a support may go on any of them
+    assert sorted(len(edge["meets"]) for edge in web["edges"]) == [0, 0, 0, 1]
+    assert skin["joins"] == [web["id"]] and web["joins"] == [skin["id"]]
+
+
+@needs_gmsh
+def test_a_tube_drawn_as_a_surface_has_its_side_a_outside_and_its_two_ends_for_edges(drawn):
+    step = drawn.write(tube_surface)
+    mapped = read_part_map(step)
+    (wall,) = mapped["walls"]
+    assert wall["shape"] == {"is": "curved one way", "radius_mm": [20.0, 20.0]} and wall["side_a"]["is"] == "outer"
+    assert [edge["length_mm"] for edge in wall["edges"]] == pytest.approx([40 * math.pi] * 2, abs=SIZE_MM)  # not the closing line
+    outward = side_a_direction(step, wall)
+    centre = wall["centre_mm"]
+    import gmsh
+
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.occ.importShapes(str(step))
+        gmsh.model.occ.synchronize()
+        (face,) = wall["side_a"]["faces"]
+        point, _ = gmsh.model.getClosestPoint(2, face, centre)
+    finally:
+        gmsh.finalize()
+    assert outward[1] * point[1] + outward[2] * point[2] > 0  # away from the tube's axis, along x
+
+
+@needs_gmsh
+def test_a_surface_model_in_inches_reads_in_millimetres(drawn):
+    mapped = read_part_map(restated(drawn.write(skin_panel_surface), "inches"))
+    (wall,) = mapped["walls"]
+    assert mapped["file_unit"] == "inches" and mapped["unit_checked"] is True
+    assert wall["size_mm"] == pytest.approx([200 * 25.4, 80 * 25.4], abs=SIZE_MM)
+    assert sorted(hole["diameter_mm"] for hole in wall["holes"]) == pytest.approx([254.0, 406.4], abs=SIZE_MM)
+
+
+@needs_gmsh
+def test_a_name_is_kept_as_the_files_text_cut_to_its_length_without_control_characters(drawn):
+    step = drawn.write(skin_panel_surface)
+    long = "Skin " + "x" * 200
+    named(long)(step)
+    step.write_text(step.read_text(encoding="ascii").replace("Skin x", "Skin\\X\\09x", 1), encoding="ascii")  # a tab, as STEP writes one
+    (wall,) = read_part_map(step)["walls"]
+    assert wall["name"] == ("Skin x" + "x" * 200)[:120]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a named pipe tells whether a file was opened, and this system has none")
+@needs_gmsh
+def test_names_are_not_read_from_a_file_that_names_another_document_and_that_file_is_never_opened(drawn):
+    """The kernel reads names with an assembly's documents and opens any file one names. A file that names a document is read with no
+    names, as `plate_step` reads every file, and its walls still are."""
+    pipe = drawn.folder / "elsewhere.step"
+    os.mkfifo(pipe)
+    step = drawn.write(plate_two_holes)
+    named("Mounting plate")(step)
+    step.write_text(naming(step.read_text(encoding="ascii"), str(pipe)), encoding="ascii")
+    reader = subprocess.Popen([sys.executable, "-c", READ_ONE, str(step)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              encoding="utf-8")
+    opened = False
+    try:
+        started = time.monotonic()
+        while reader.poll() is None and time.monotonic() - started < 60 and not opened:
+            try:
+                os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK))  # succeeds only while a reader holds the pipe open
+                opened = True
+            except OSError:
+                time.sleep(0.01)
+        out, err = reader.communicate(timeout=60)
+    finally:
+        if reader.poll() is None:
+            reader.kill()
+    assert not opened, "the reader opened the file the upload names"
+    assert reader.returncode == 0, err[-2000:]
+    mapped = json.loads(out)
+    assert mapped["names_read"] is False and mapped["name"] is None and mapped["bodies"][0]["name"] is None
+    assert [wall["thickness_mm"] for wall in mapped["walls"]] == [3.0]
+
+
+READ_ONE = """
+import json, sys
+from anisotropy_fea.part_map import read_part_map
+print(json.dumps(read_part_map(sys.argv[1])))
+"""
+
+
 # --- what is refused --------------------------------------------------------------------------------------------------------------
 
 def refusal(path: Path) -> str:
@@ -177,10 +395,14 @@ def test_a_file_with_a_number_that_cannot_be_a_size_is_refused_before_the_kernel
 
 
 @needs_gmsh
-def test_a_file_of_surfaces_alone_is_refused_for_having_no_thickness(drawn):
-    step = drawn.write(lambda occ: occ.addRectangle(0, 0, 0, 100, 50))
-    assert refusal(step) == ("The file holds no solid, only 1 surface. A part is read from its solids: a surface model has no thickness "
-                             "to read")
+def test_a_file_of_curves_alone_is_refused_for_having_no_solid_and_no_surface(drawn):
+    def wire(occ):
+        corners = [occ.addPoint(x, y, 0) for x, y in ((0, 0), (100, 0), (100, 50))]
+        occ.addLine(corners[0], corners[1])
+        occ.addLine(corners[1], corners[2])
+
+    assert refusal(drawn.write(wire)) == ("The file holds no solid and no surface, only 2 curves. A part is read from its solids and its "
+                                          "surfaces")
 
 
 # --- the studio tool --------------------------------------------------------------------------------------------------------------
@@ -194,19 +416,23 @@ def test_the_tool_writes_the_map_or_the_refusal_as_part_map_json(drawn, tmp_path
     assert done.returncode == 0 and done.stdout.startswith("read: "), done.stdout + done.stderr
     answer = json.loads((out / "part-map.json").read_text(encoding="utf-8"))
     assert answer["state"] == "read" and answer["map"]["walls"][0]["thickness_mm"] == 3.0
-    surfaces = drawn.write(lambda occ: occ.addRectangle(0, 0, 0, 100, 50))
-    done = subprocess.run([sys.executable, str(STUDIO), "part-map", str(surfaces), "--out", str(out)],
+    curve = drawn.write(lambda occ: occ.addLine(occ.addPoint(0, 0, 0), occ.addPoint(100, 0, 0)))
+    done = subprocess.run([sys.executable, str(STUDIO), "part-map", str(curve), "--out", str(out)],
                           capture_output=True, text=True, encoding="utf-8", timeout=180)
     answer = json.loads((out / "part-map.json").read_text(encoding="utf-8"))
-    assert done.returncode == 0 and answer["state"] == "refused" and "no solid" in answer["problem"]
+    assert done.returncode == 0 and answer["state"] == "refused" and "no solid and no surface" in answer["problem"]
 
 
 def test_the_library_holds_parts_of_every_kind_the_map_names():
-    """The library covers each kind of wall, join and body the map can state, so none goes untested."""
+    """The library covers each kind of wall, join and body the map can state, so none goes untested (the product's wing holds the
+    smooth joins, the folds and the crossings of surfaces: its own test)."""
     shapes = {wall.shape for part in LIBRARY for wall in part.facts.walls}
     joins = {kind for part in LIBRARY for kind, _ in part.facts.joins}
+    seams = {(kind, stitched) for part in LIBRARY for kind, _, _, stitched in part.facts.seams}
     assert shapes == {"flat", "curved one way", "curved both ways"}
     assert joins == {"smooth", "corner", "step"}
+    assert seams == {("tee", False), ("corner", False), ("corner", True)}
+    assert any(wall.thickness is None and wall.shape != "flat" for part in LIBRARY for wall in part.facts.walls)
     assert any(part.facts.blocks for part in LIBRARY) and any(part.facts.body_joins for part in LIBRARY)
     assert any(isinstance(wall.thickness, tuple) for part in LIBRARY for wall in part.facts.walls)
     assert math.isclose(SLENDER, 5.0)
