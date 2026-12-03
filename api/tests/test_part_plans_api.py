@@ -15,6 +15,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -29,7 +30,7 @@ from anisotropy_api.schemas import PART_SETUP_LIMIT_BYTES
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, token
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, alembic_config, needs_test_database
 from part_check import empty, part_map, seen, stand_in
 from test_part_planner import PANEL_ASK, PANEL_PLAN, WING_ASK, WING_NAMES, WING_PLAN, plan, step
 from test_planner import calls, has_keys, scripted
@@ -194,6 +195,18 @@ def test_a_setup_not_ready_after_approval_stops_the_plan_at_its_check(parts_api,
 
 
 @needs_test_database
+def test_a_plan_of_changes_alone_is_done_at_its_approval_and_its_setup_may_stay_incomplete(parts_api, monkeypatch):
+    scripted(monkeypatch, plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), service=None))
+    client = parts_api.client
+    body = asked(client, "use Tsai-Hill", "skin-panel-surface").json()
+    assert [s["line"] for s in body["steps"]] == ["Strength ratios by Tsai-Hill"]
+    done = approve(client, body, "skin-panel-surface").json()
+    assert (done["plan"]["state"], [s["state"] for s in done["plan"]["steps"]]) == ("done", ["done"])
+    assert done["setup"]["criterion"] == "tsai_hill" and done["check"]["state"] == "incomplete", "nothing holds or loads the panel yet"
+    assert done["check"]["check"]["walls"][0]["name"] is None, "the check is worked on the map with no name"
+
+
+@needs_test_database
 def test_a_map_or_setup_changed_since_the_plan_is_409_and_nothing_is_approved(parts_api, monkeypatch):
     scripted(monkeypatch, WING_PLAN)
     client = parts_api.client
@@ -297,6 +310,25 @@ def test_the_checkers_busy_is_429(parts_api, monkeypatch):
     monkeypatch.setattr(LiveSolver, "check_part_setup", busy)
     answer = parts_api.client.post(PART_PLANS, json={"ask": WING_ASK, "part_map": part_map("product-wing"), "setup": empty()})
     assert answer.status_code == 429 and answer.json()["detail"] == SETUP_BUSY
+
+
+@needs_test_database
+def test_the_migration_takes_a_parts_plan_and_its_downgrade_refuses_while_one_is_kept(parts_api):
+    config = alembic_config(TEST_URL)
+    insert = text("INSERT INTO agent_plans (id, kind, project_id, actor, ask, state, steps, base, unread, writer, created_at, updated_at) "
+                  "VALUES (:id, 'part', NULL, 'browser', 'x', 'proposed', '[]', :base, '[]', 'template', now(), now())")
+    with parts_api.engine.begin() as connection:
+        connection.execute(insert, {"id": str(uuid.uuid4()), "base": "0" * 64})
+    with pytest.raises(RuntimeError, match="1 part plan"):
+        command.downgrade(config, "0019")
+    with parts_api.engine.begin() as connection:
+        connection.execute(text("DELETE FROM agent_plans WHERE kind = 'part'"))
+    command.downgrade(config, "0019")
+    try:
+        with pytest.raises(IntegrityError), parts_api.engine.begin() as connection:
+            connection.execute(insert, {"id": str(uuid.uuid4()), "base": "0" * 64})
+    finally:
+        command.upgrade(config, "head")
 
 
 @needs_test_database
