@@ -1,0 +1,1179 @@
+"""Any part read from a STEP file into a part map: its bodies, the thin walls they are made of, each wall's thickness, shape, holes and
+sides, and where walls and bodies meet (ADR-0167).
+
+The part map is what the workspace and its agent know of a part no template made. A customer's STEP file holds the shape, and at most
+the names its CAD program gave the parts: no plies, no material. So this reads only what the shape shows, and says what it did not
+understand instead of guessing:
+
+- a body is one solid of the file, or a set of surfaces that are not the faces of a solid (a surface model, as a shell model is
+  drawn: each surface at a wall's mid-thickness), surfaces that share an edge in the file being one body;
+- a wall is two sets of faces of one body that face each other across the material at one thickness, or a thickness that changes
+  smoothly (a taper), and that is at least `SLENDER` times as wide as it is thick: the part of a body a shell element can stand for;
+- a wall's sides are its faces that run through the thickness from one of its faces to the other: its edges (where a support or a load
+  goes) and the walls of its holes;
+- two walls join where their faces meet, smoothly (a bend) or at an angle (a corner, a rib on a skin);
+- two bodies are joined where their faces touch;
+- everything else (a face no wall explains, a body with no wall at all: a block) is listed as not read;
+- each surface of a surface model is a wall drawn at its mid-surface (ADR-0167 amendment 1). The file states no thickness for it: its
+  layup gives one. Where two surfaces meet (`_seams`), whether the file stitched them along a shared edge or only drew them touching,
+  the seam is a join: edge to edge (smooth, or a corner with the angle one turns from the other: near 180 where they fold back, as a
+  wing's skins at a sharp trailing edge), a tee (the edge of one, the stem, lies on the other: a rib or a spar web on a skin), or a
+  crossing (they pass through each other: a spar web through a rib). Found by cutting the surfaces where they meet (an OpenCASCADE
+  fragment) after everything else is measured: a seam bounds one piece of a surface it ends on and two of a surface it crosses;
+- the names the file gives its parts and its assembly are kept on the bodies and walls they name, as the file's text: a name says
+  what someone called a part, never what it is, and the shape decides that. The names are read only from a file made of entities known
+  to name no other document (`_NAMES_SAFE`): the kernel reads names with an assembly's documents and would open any other file one of
+  them names.
+
+How a wall is found (`_facings`, `_clusters`, `_walls`). Each face is sampled on a grid over its parameters (`GRID` by `GRID`, the
+points inside the trimmed face kept). From each point the material lies along the inward normal; the face across the material is the
+nearest face of the same body that the point projects onto along that normal, inside its trimmed outline, facing back within `ANGLE`,
+with material all the way between (`BETWEEN` points checked). Faces reached by at least `FACING_SHARE` of a face's points face it, at
+the thicknesses those points measured. Facings that share a face and agree on the thickness are one candidate wall, its faces split
+into two sides. The candidates are taken thinnest first: one is a wall when it is slender enough and none of its faces is already a
+side (an edge or a hole) of a thinner wall. Thinnest first is what reads a 3 mm strip bent into a J, 10 mm wide, as a curved strip
+3 mm thick, rather than a flat plate 10 mm thick cut to the shape of a J: both pairs of faces face each other, and the strip's faces
+make the J's outline faces its edges.
+
+Sizes are in millimetres, the kernel's unit here as in `plate_step` (the file's own unit is read and named, `file_unit`). The file is
+someone else's: its text is read in one pass, numbers that cannot be sizes are refused before the kernel sees them, and the kernel opens
+no other file the file names, by `plate_step`'s own checks. A refusal (`PartMapRefused`) never states a path or the kernel's words.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from .plate_step import (
+    HEADER,
+    MOST_CORNERS,
+    NOT_READ,
+    PlateStepRefused,
+    _plain,
+    _refuse_numbers,
+    _span,
+    _stated_unit,
+)
+from .wing_shape import ShapeError, _gmsh, _quiet
+
+SCHEMA = "anisotropy.part-map.v1"
+# A wall is at least this many times as wide (its second largest extent) as it is thick: the usual limit where a shell element still
+# stands for a solid one. A thicker piece is a block, for solid elements, which a later slice offers.
+SLENDER = 5.0
+GRID = 6  # points along each of a face's two parameters: 36 at most per face, those outside its trimmed outline left out
+FINER = 18  # the grid tried again on a face that kept fewer than `FEWEST` points (a narrow face)
+FEWEST = 4
+FACING_SHARE = 0.2  # a face faces another when at least this share of its points reach it
+ANGLE = math.radians(10)  # how far from facing straight back two faces of a wall may lean: a taper of up to 10 degrees
+BETWEEN = 3  # points checked inside the body between a point and the face across it
+SAME_THICKNESS = 0.01  # two thicknesses are one when they differ by less than this share of the larger
+SIZE_TOLERANCE_MM = 1e-6  # a nanometre, as `plate_step`: closer than this is the same size
+TOUCH_MM = 1e-3  # two bodies closer than a micrometre touch
+MOST_FACES = 4000  # faces read in one file; a larger file is refused by its count, not read for minutes
+MOST_BODIES = 500
+DIGITS = 6  # decimals of a millimetre kept in the map: a nanometre
+SMOOTH_DEGREES = 1.0  # two walls whose faces meet within this angle run on into each other: a bend, not a corner
+NAME_LONGEST = 120  # characters of a name the file gives a part kept in the map
+# Names are read with the kernel's labels, and with labels the kernel also reads an assembly's documents and opens any other file one
+# names. So labels are on only for a file whose every word outside its strings and comments is one of these: the long names of the
+# entities a CAD program writes for shapes, their placement in an assembly, units, colours and layers, and who made the file, none of
+# them a document or an external reference. A short name (the kernel reads DCMFL as DOCUMENT_FILE), a name in lower case, a
+# user-defined entity or any other entity turns them off, and the file is read without names, as `plate_step` reads every file.
+_NAMES_SAFE = frozenset(name.encode("ascii") for name in """
+    ISO HEADER FILE_DESCRIPTION FILE_NAME FILE_SCHEMA ENDSEC DATA END
+    APPLICATION_CONTEXT APPLICATION_PROTOCOL_DEFINITION PRODUCT PRODUCT_CONTEXT MECHANICAL_CONTEXT PRODUCT_DEFINITION
+    PRODUCT_DEFINITION_CONTEXT DESIGN_CONTEXT PRODUCT_DEFINITION_FORMATION PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE
+    PRODUCT_DEFINITION_SHAPE PRODUCT_CATEGORY PRODUCT_RELATED_PRODUCT_CATEGORY PRODUCT_CATEGORY_RELATIONSHIP
+    NEXT_ASSEMBLY_USAGE_OCCURRENCE SHAPE_DEFINITION_REPRESENTATION CONTEXT_DEPENDENT_SHAPE_REPRESENTATION SHAPE_REPRESENTATION
+    SHAPE_REPRESENTATION_RELATIONSHIP REPRESENTATION_RELATIONSHIP REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION
+    ITEM_DEFINED_TRANSFORMATION ADVANCED_BREP_SHAPE_REPRESENTATION MANIFOLD_SURFACE_SHAPE_REPRESENTATION
+    FACETED_BREP_SHAPE_REPRESENTATION GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION
+    GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION EDGE_BASED_WIREFRAME_SHAPE_REPRESENTATION MAPPED_ITEM REPRESENTATION_MAP
+    REPRESENTATION REPRESENTATION_ITEM REPRESENTATION_CONTEXT GEOMETRIC_REPRESENTATION_CONTEXT GLOBAL_UNIT_ASSIGNED_CONTEXT
+    GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT UNCERTAINTY_MEASURE_WITH_UNIT PARAMETRIC_REPRESENTATION_CONTEXT DEFINITIONAL_REPRESENTATION
+    GEOMETRIC_REPRESENTATION_ITEM TOPOLOGICAL_REPRESENTATION_ITEM
+    LENGTH_UNIT PLANE_ANGLE_UNIT SOLID_ANGLE_UNIT MASS_UNIT AREA_UNIT VOLUME_UNIT NAMED_UNIT SI_UNIT CONVERSION_BASED_UNIT
+    DERIVED_UNIT DERIVED_UNIT_ELEMENT DIMENSIONAL_EXPONENTS MEASURE_WITH_UNIT LENGTH_MEASURE_WITH_UNIT PLANE_ANGLE_MEASURE_WITH_UNIT
+    LENGTH_MEASURE POSITIVE_LENGTH_MEASURE PLANE_ANGLE_MEASURE POSITIVE_PLANE_ANGLE_MEASURE RATIO_MEASURE POSITIVE_RATIO_MEASURE
+    PARAMETER_VALUE COUNT_MEASURE AREA_MEASURE VOLUME_MEASURE MASS_MEASURE
+    CARTESIAN_POINT DIRECTION VECTOR AXIS1_PLACEMENT AXIS2_PLACEMENT_2D AXIS2_PLACEMENT_3D CARTESIAN_TRANSFORMATION_OPERATOR_3D
+    LINE CIRCLE ELLIPSE PARABOLA HYPERBOLA POLYLINE CURVE BOUNDED_CURVE B_SPLINE_CURVE B_SPLINE_CURVE_WITH_KNOTS BEZIER_CURVE
+    RATIONAL_B_SPLINE_CURVE UNIFORM_CURVE QUASI_UNIFORM_CURVE TRIMMED_CURVE COMPOSITE_CURVE COMPOSITE_CURVE_SEGMENT
+    OFFSET_CURVE_3D PCURVE SURFACE_CURVE SEAM_CURVE INTERSECTION_CURVE BOUNDARY_CURVE OUTER_BOUNDARY_CURVE
+    SURFACE BOUNDED_SURFACE PLANE CYLINDRICAL_SURFACE CONICAL_SURFACE SPHERICAL_SURFACE TOROIDAL_SURFACE DEGENERATE_TOROIDAL_SURFACE
+    B_SPLINE_SURFACE B_SPLINE_SURFACE_WITH_KNOTS BEZIER_SURFACE RATIONAL_B_SPLINE_SURFACE UNIFORM_SURFACE QUASI_UNIFORM_SURFACE
+    SURFACE_OF_LINEAR_EXTRUSION SURFACE_OF_REVOLUTION OFFSET_SURFACE RECTANGULAR_TRIMMED_SURFACE CURVE_BOUNDED_SURFACE
+    VERTEX_POINT EDGE_CURVE ORIENTED_EDGE EDGE_LOOP VERTEX_LOOP POLY_LOOP FACE_BOUND FACE_OUTER_BOUND ADVANCED_FACE FACE_SURFACE
+    ORIENTED_FACE CONNECTED_FACE_SET OPEN_SHELL CLOSED_SHELL ORIENTED_OPEN_SHELL ORIENTED_CLOSED_SHELL MANIFOLD_SOLID_BREP
+    BREP_WITH_VOIDS SHELL_BASED_SURFACE_MODEL FACE_BASED_SURFACE_MODEL GEOMETRIC_SET GEOMETRIC_CURVE_SET
+    STYLED_ITEM OVER_RIDING_STYLED_ITEM PRESENTATION_STYLE_ASSIGNMENT PRESENTATION_STYLE_BY_CONTEXT SURFACE_STYLE_USAGE
+    SURFACE_SIDE_STYLE SURFACE_STYLE_FILL_AREA FILL_AREA_STYLE FILL_AREA_STYLE_COLOUR SURFACE_STYLE_RENDERING
+    SURFACE_STYLE_RENDERING_WITH_PROPERTIES SURFACE_STYLE_TRANSPARENT COLOUR_RGB DRAUGHTING_PRE_DEFINED_COLOUR CURVE_STYLE
+    DRAUGHTING_PRE_DEFINED_CURVE_FONT MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION PRESENTATION_LAYER_ASSIGNMENT
+    INVISIBILITY
+    PERSON ORGANIZATION PERSON_AND_ORGANIZATION PERSON_AND_ORGANIZATION_ROLE CC_DESIGN_PERSON_AND_ORGANIZATION_ASSIGNMENT APPROVAL
+    APPROVAL_STATUS APPROVAL_ROLE APPROVAL_DATE_TIME APPROVAL_PERSON_ORGANIZATION CC_DESIGN_APPROVAL DATE_AND_TIME CALENDAR_DATE
+    LOCAL_TIME COORDINATED_UNIVERSAL_TIME_OFFSET DATE_TIME_ROLE CC_DESIGN_DATE_AND_TIME_ASSIGNMENT SECURITY_CLASSIFICATION
+    SECURITY_CLASSIFICATION_LEVEL CC_DESIGN_SECURITY_CLASSIFICATION
+""".split())
+# A file's words are what is left of its text once its enumerations' values (.T., .MILLI.) and its numbers (an instance's #12, a
+# coordinate's 1.5E-07) are taken out: an entity's name, a typed value's, a user-defined entity's with its "!", and anything else.
+_ENUMERATION = re.compile(rb"\.[A-Za-z_][A-Za-z0-9_]*\.")
+_WORD_NUMBER = re.compile(rb"(?<![A-Za-z0-9_])[0-9]+(?:\.[0-9]*)?(?:[Ee][+-]?[0-9]+)?")
+_WORD = re.compile(rb"!?[A-Za-z0-9_]+")
+# The name OpenCASCADE's writer gives a product it was given no name for: the writer's, not the part's.
+_PLACEHOLDER = re.compile(r"Open CASCADE STEP translator [0-9. ]*")
+
+
+class PartMapRefused(ShapeError):
+    """The file could not be read into a part map; the message says what was found."""
+
+
+@dataclass
+class _Face:
+    tag: int
+    body: int
+    kind: str  # the kernel's surface type: Plane, Cylinder, Cone, Sphere, Torus, BSplineSurface, ...
+    area: float
+    centre: np.ndarray
+    low: np.ndarray
+    high: np.ndarray
+    points: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))
+    normals: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))  # outward, from the body
+    uvs: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+    curves: set[int] = field(default_factory=set)
+
+
+@dataclass
+class _Facing:
+    a: int
+    b: int
+    thickness: list[float]  # the distances the points of `a` that reach `b` measured
+
+
+@dataclass
+class _Wall:
+    body: int
+    a: list[int]
+    b: list[int]
+    thickness: list[float]
+
+
+def read_part_map(step_path: Path | str) -> dict:
+    """The part map of a STEP file (see the module). Raises `PartMapRefused` with what was found for a file that is not a STEP file,
+    states no length unit it can read, holds a number that cannot be a size, or holds no solid; `ShapeError` where Gmsh is not
+    installed."""
+    path = Path(step_path)
+    data = path.read_bytes()
+    if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(HEADER):
+        raise PartMapRefused("This is not a STEP file: a STEP file begins with ISO-10303-21;")
+    try:
+        plain, whole = _plain(data)
+        factor, file_unit = _stated_unit(plain)
+        if not whole:
+            raise PartMapRefused(NOT_READ)
+        _refuse_numbers(plain)
+    except PlateStepRefused as exc:
+        raise PartMapRefused(str(exc)) from None
+    if path.suffix.lower() not in (".step", ".stp"):
+        raise ShapeError("A STEP file's name ends in .step or .stp")
+
+    gmsh = _gmsh()
+    owned = not gmsh.isInitialized()
+    if owned:
+        gmsh.initialize()
+    before = gmsh.option.getString("Geometry.OCCTargetUnit")
+    labels = gmsh.option.getNumber("Geometry.OCCImportLabels")
+    names = _names_safe(plain)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.option.setNumber("General.Verbosity", 0)
+        gmsh.option.setString("Geometry.OCCTargetUnit", "MM")  # the kernel converts every coordinate to millimetres as it reads
+        # With labels the kernel reads the parts' names, and with them an assembly's documents, opening any other file one names: on
+        # only for a file every word of which is a known entity that is no document (`_NAMES_SAFE`).
+        gmsh.option.setNumber("Geometry.OCCImportLabels", 1 if names else 0)
+        gmsh.model.add("part-map")
+        try:
+            with _quiet():
+                gmsh.model.occ.importShapes(str(path), highestDimOnly=False)
+            gmsh.model.occ.synchronize()
+        except Exception as exc:  # the kernel's own failure: a plain refusal, the cause chained for the log
+            raise PartMapRefused(NOT_READ) from exc
+        checked = _unit_checked(gmsh, plain, factor)  # before the map, which cuts the surfaces where they meet and adds corners
+        try:
+            mapped = _map(gmsh, names)
+        except PartMapRefused:
+            raise
+        except Exception as exc:  # none of the kernel's words reach a refusal
+            raise PartMapRefused("The file's shape could not be measured, so nothing was read from it") from exc
+        mapped["file_unit"] = file_unit
+        mapped["unit_checked"] = checked
+        mapped["names_read"] = names
+        return mapped
+    finally:
+        gmsh.option.setString("Geometry.OCCTargetUnit", before)
+        gmsh.option.setNumber("Geometry.OCCImportLabels", labels)
+        if owned:
+            gmsh.finalize()
+        else:
+            gmsh.model.remove()
+
+
+def _names_safe(plain: bytes) -> bool:
+    """Whether every word of a file's text, as `_plain` leaves it, is one of `_NAMES_SAFE`: then its names may be read."""
+    return set(_WORD.findall(_WORD_NUMBER.sub(b" ", _ENUMERATION.sub(b" ", plain)))) <= _NAMES_SAFE
+
+
+def _unit_checked(gmsh, plain: bytes, factor: float) -> bool:
+    """Whether the unit the text states was checked against the shape the kernel read: for one body, the largest distance between two
+    of its corners as the text states them, times the unit, is the kernel's. An assembly places its bodies, which moves corners apart,
+    and a file of more than `MOST_CORNERS` corners is not compared point by point: those are not checked, and the map says so. A check
+    that fails refuses the file, as `plate_step` does."""
+    solids = [tag for _, tag in gmsh.model.getEntities(3)]
+    loose = _loose(gmsh, solids)
+    if not ((len(solids) == 1 and not loose) or (not solids and len(_sheets(gmsh, loose)) == 1)):
+        return False
+    span = _span(plain)
+    corners = [np.asarray(gmsh.model.getValue(0, tag, []), dtype=float) for _, tag in gmsh.model.getEntities(0)]
+    if span is None or not 2 <= len(corners) <= MOST_CORNERS:
+        return False
+    at = np.asarray(corners)
+    read = float(np.sqrt(((at[:, None, :] - at[None, :, :]) ** 2).sum(axis=2).max()))
+    if abs(span * factor - read) > 1e-6 * read + 10 * SIZE_TOLERANCE_MM:
+        raise PartMapRefused("The file's sizes could not be checked against the unit it states: the corner points in its text and the shape "
+                             "read from it do not agree, so nothing was read from it")
+    return True
+
+
+# --------------------------------------------------------------------------------------------------------------------------- the map
+
+def _map(gmsh, names: bool) -> dict:
+    model = gmsh.model
+    bodies = [tag for _, tag in model.getEntities(3)]
+    surfaces = [tag for _, tag in model.getEntities(2)]
+    if not surfaces:
+        raise PartMapRefused(f"The file holds no solid and no surface, only {_count(len(model.getEntities(1)), 'curve')}. A part is read "
+                             "from its solids and its surfaces")
+    if len(bodies) > MOST_BODIES:
+        raise PartMapRefused(f"The file holds {len(bodies)} solids; a part of at most {MOST_BODIES} is read")
+    if len(surfaces) > MOST_FACES:
+        raise PartMapRefused(f"The file holds {len(surfaces)} faces; a part of at most {MOST_FACES} is read")
+
+    faces: dict[int, _Face] = {}
+    faces_of: dict[int, list[int]] = {}
+    for body in bodies:
+        faces_of[body] = [abs(tag) for _, tag in model.getBoundary([(3, body)], combined=False, oriented=False)]
+        for tag in faces_of[body]:
+            if tag in faces:  # a face two solids share: the file's solids are glued into one; read with the first
+                continue
+            low, high = np.split(np.asarray(model.getBoundingBox(2, tag), dtype=float), 2)
+            faces[tag] = _Face(tag=tag, body=body, kind=model.getType(2, tag), area=float(model.occ.getMass(2, tag)),
+                               centre=np.asarray(model.occ.getCenterOfMass(2, tag), dtype=float), low=low, high=high,
+                               curves={abs(c) for _, c in model.getBoundary([(2, tag)], combined=False, oriented=False)})
+            _sample(gmsh, faces[tag])
+    loose = [tag for tag in surfaces if tag not in faces]
+    sheets = _sheets(gmsh, loose)
+    if len(bodies) + len(sheets) > MOST_BODIES:
+        raise PartMapRefused(f"The file holds {len(bodies) + len(sheets)} bodies; a part of at most {MOST_BODIES} is read")
+
+    by_curve: dict[int, set[int]] = defaultdict(set)
+    for face in faces.values():
+        for curve in face.curves:
+            by_curve[curve].add(face.tag)
+
+    facings = _facings(gmsh, faces, faces_of)
+    walls = _walls(gmsh, _clusters(facings), faces, by_curve)
+    named = _Names(gmsh) if names else None
+    mapped = _write(gmsh, faces, faces_of, walls, by_curve, named)
+    _write_sheets(gmsh, mapped, sheets, named)  # last: it cuts the surfaces where they meet
+    return mapped
+
+
+def _sample(gmsh, face: _Face) -> None:
+    """Points on the face, inside its trimmed outline, each with the normal pointing out of its body."""
+    model = gmsh.model
+    low, high = model.getParametrizationBounds(2, face.tag)
+    for n in (GRID, FINER):
+        uvs = [(low[0] + (i + 0.5) / n * (high[0] - low[0]), low[1] + (j + 0.5) / n * (high[1] - low[1])) for i in range(n) for j in range(n)]
+        kept = [uv for uv in uvs if model.isInside(2, face.tag, list(uv), parametric=True)]
+        if len(kept) >= FEWEST:
+            break
+    if not kept:
+        return
+    flat = [value for uv in kept for value in uv]
+    points = np.asarray(model.getValue(2, face.tag, flat), dtype=float).reshape(-1, 3)
+    normals = np.asarray(model.getNormal(face.tag, flat), dtype=float).reshape(-1, 3)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-300)
+    # The kernel's normal follows the face's own orientation; out of the body is the way the body is not.
+    reach = max(float(np.linalg.norm(face.high - face.low)), 1.0) * 1e-4
+    probe = points[len(points) // 2] - reach * normals[len(points) // 2]
+    if not model.isInside(3, face.body, list(probe)):
+        normals = -normals
+    face.points, face.normals, face.uvs = points, normals, np.asarray(kept, dtype=float)
+
+
+def _facings(gmsh, faces: dict[int, _Face], faces_of: dict[int, list[int]]) -> list[_Facing]:
+    """For each face, the faces across the material from it and the thicknesses its points measured to each (see the module)."""
+    model = gmsh.model
+    cos = math.cos(ANGLE)
+    found: list[_Facing] = []
+    for body, tags in faces_of.items():
+        own = [faces[tag] for tag in tags if faces[tag].body == body]
+        for face in own:
+            if not len(face.points):
+                continue
+            # A wall is at most its width over `SLENDER` thick, and its width is at most the face's largest extent.
+            reach = float(np.max(face.high - face.low)) / SLENDER + SIZE_TOLERANCE_MM
+            near = [other for other in own if other.tag != face.tag and _boxes_meet(face, other, reach)]
+            hits: dict[int, list[float]] = defaultdict(list)
+            for point, normal in zip(face.points, face.normals, strict=True):
+                best: tuple[float, int] | None = None
+                for other in near:
+                    reached, uv = model.getClosestPoint(2, other.tag, list(point))
+                    reached = np.asarray(reached, dtype=float)
+                    step = reached - point
+                    distance = float(np.linalg.norm(step))
+                    if distance <= SIZE_TOLERANCE_MM or distance > reach or (best is not None and distance >= best[0]):
+                        continue
+                    if float(np.dot(step / distance, -normal)) < cos:
+                        continue
+                    if not model.isInside(2, other.tag, list(uv), parametric=True):
+                        continue
+                    back = np.asarray(model.getNormal(other.tag, list(uv)), dtype=float)
+                    back /= max(float(np.linalg.norm(back)), 1e-300)
+                    if abs(float(np.dot(back, normal))) < cos:
+                        continue
+                    if not all(model.isInside(3, body, list(point + step * k / (BETWEEN + 1))) for k in range(1, BETWEEN + 1)):
+                        continue
+                    best = (distance, other.tag)
+                if best is not None:
+                    hits[best[1]].append(best[0])
+            for other, thickness in hits.items():
+                if len(thickness) >= FACING_SHARE * len(face.points):
+                    found.append(_Facing(a=face.tag, b=other, thickness=thickness))
+    return found
+
+
+def _boxes_meet(face: _Face, other: _Face, reach: float) -> bool:
+    return bool(np.all(other.low <= face.high + reach) and np.all(other.high >= face.low - reach))
+
+
+def _same(a: list[float], b: list[float]) -> bool:
+    """Whether two sets of thicknesses are one wall's: their ranges overlap, within `SAME_THICKNESS` of the larger."""
+    slack = SAME_THICKNESS * max(max(a), max(b)) + SIZE_TOLERANCE_MM
+    return min(a) <= max(b) + slack and min(b) <= max(a) + slack
+
+
+def _clusters(facings: list[_Facing]) -> list[list[_Facing]]:
+    """Facings that share a face and agree on the thickness, gathered: each gathering is one candidate wall."""
+    parent = list(range(len(facings)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    by_face: dict[int, list[int]] = defaultdict(list)
+    for i, facing in enumerate(facings):
+        by_face[facing.a].append(i)
+        by_face[facing.b].append(i)
+    for indices in by_face.values():
+        for i in indices:
+            for j in indices:
+                if i < j and _same(facings[i].thickness, facings[j].thickness):
+                    parent[root(i)] = root(j)
+    gathered: dict[int, list[_Facing]] = defaultdict(list)
+    for i, facing in enumerate(facings):
+        gathered[root(i)].append(facing)
+    return list(gathered.values())
+
+
+def _sides(cluster: list[_Facing]) -> tuple[list[int], list[int]] | None:
+    """The cluster's faces split into its two sides: a face and the faces it faces are on opposite sides. None when they cannot be
+    split so (a face would be on both sides)."""
+    links: dict[int, set[int]] = defaultdict(set)
+    for facing in cluster:
+        links[facing.a].add(facing.b)
+        links[facing.b].add(facing.a)
+    side: dict[int, int] = {}
+    for start in sorted(links):
+        if start in side:
+            continue
+        side[start] = 0
+        queue = [start]
+        while queue:
+            at = queue.pop()
+            for other in links[at]:
+                if other not in side:
+                    side[other] = 1 - side[at]
+                    queue.append(other)
+                elif side[other] == side[at]:
+                    return None
+    return sorted(t for t, s in side.items() if s == 0), sorted(t for t, s in side.items() if s == 1)
+
+
+def _extents(points: np.ndarray) -> np.ndarray:
+    """The extents of a cloud of points along its own principal directions, largest first."""
+    if len(points) < 2:
+        return np.zeros(3)
+    centred = points - points.mean(axis=0)
+    _, _, axes = np.linalg.svd(centred, full_matrices=False)
+    spans = np.ptp(centred @ axes.T, axis=0)
+    return np.sort(np.pad(spans, (0, 3 - len(spans))))[::-1]
+
+
+def _rectangle(gmsh, points: np.ndarray, tags: list[int], faces: dict[int, _Face]) -> np.ndarray:
+    """A flat side's length and width: the sides of the smallest rectangle in its plane around it, turned to one of its straight edges
+    or to its principal directions. A square's principal directions are any two, so the edges are tried too."""
+    normal = np.mean(np.vstack([faces[t].normals for t in tags if len(faces[t].normals)]), axis=0)
+    normal /= np.linalg.norm(normal)
+    helper = np.eye(3)[int(np.argmin(np.abs(normal)))]
+    u = np.cross(normal, helper)
+    u /= np.linalg.norm(u)
+    v = np.cross(normal, u)
+    flat = np.column_stack([points @ u, points @ v])
+    directions = [np.asarray([1.0, 0.0])]
+    centred = flat - flat.mean(axis=0)
+    _, _, principal = np.linalg.svd(centred, full_matrices=False)
+    directions.append(principal[0])
+    for tag in tags:
+        for curve in faces[tag].curves:
+            if gmsh.model.getType(1, curve) == "Line":
+                low, high = gmsh.model.getParametrizationBounds(1, curve)
+                ends = np.asarray(gmsh.model.getValue(1, curve, [low[0], high[0]]), dtype=float).reshape(2, 3)
+                along = ends[1] - ends[0]
+                d = np.asarray([along @ u, along @ v])
+                if np.linalg.norm(d) > SIZE_TOLERANCE_MM:
+                    directions.append(d / np.linalg.norm(d))
+    best = None
+    for d in directions:
+        across = np.asarray([-d[1], d[0]])
+        sides = sorted((float(np.ptp(flat @ d)), float(np.ptp(flat @ across))), reverse=True)
+        if best is None or sides[0] * sides[1] < best[0] * best[1] - 1e-12:
+            best = sides
+    return np.asarray([best[0], best[1], 0.0])
+
+
+def _outline(gmsh, tags: list[int], faces: dict[int, _Face]) -> np.ndarray:
+    """Points on the boundary curves and the sample points of a side of a wall: what its extents are measured on."""
+    model = gmsh.model
+    points = [faces[tag].points for tag in tags if len(faces[tag].points)]
+    for tag in tags:
+        for curve in faces[tag].curves:
+            low, high = model.getParametrizationBounds(1, curve)
+            ts = list(np.linspace(low[0], high[0], 9))
+            points.append(np.asarray(model.getValue(1, curve, ts), dtype=float).reshape(-1, 3))
+    return np.vstack(points) if points else np.zeros((0, 3))
+
+
+def _walls(gmsh, clusters: list[list[_Facing]], faces: dict[int, _Face], by_curve: dict[int, set[int]]) -> list[_Wall]:
+    """The walls among the candidates, thinnest first (see the module). A candidate too short to be a wall on its own is still one when
+    it runs on smoothly, at the same thickness, from a wall: the bend between two legs of a bracket is a few millimetres of arc, and part
+    of one sheet with them."""
+    candidates = []
+    for cluster in clusters:
+        split = _sides(cluster)
+        if split is None:
+            continue
+        thickness = [t for facing in cluster for t in facing.thickness]
+        candidates.append(_Wall(body=faces[cluster[0].a].body, a=split[0], b=split[1], thickness=thickness))
+    candidates.sort(key=lambda c: float(np.median(c.thickness)))
+    taken: list[_Wall] = []
+    edge_faces: set[int] = set()
+    waiting: list[_Wall] = []
+    for wall in candidates:
+        if edge_faces & set(wall.a + wall.b):
+            continue
+        if _extents(_outline(gmsh, wall.a, faces))[1] < SLENDER * max(wall.thickness):  # its width, measured to its outline
+            waiting.append(wall)
+            continue
+        taken.append(wall)
+        edge_faces.update(_edges_of(wall, faces, by_curve))
+    grew = True
+    while grew:
+        grew = False
+        for wall in list(waiting):
+            if edge_faces & set(wall.a + wall.b) or not any(_runs_on(gmsh, wall, other, faces) for other in taken):
+                continue
+            waiting.remove(wall)
+            taken.append(wall)
+            edge_faces.update(_edges_of(wall, faces, by_curve))
+            grew = True
+    return taken
+
+
+def _runs_on(gmsh, wall: _Wall, other: _Wall, faces: dict[int, _Face]) -> bool:
+    """Whether a wall runs on smoothly from another at the same thickness: a face of each side meets a face of the same side of the
+    other along a curve, the two faces' normals agreeing there."""
+    if wall.body != other.body or not _same(wall.thickness, other.thickness):
+        return False
+    meets = 0
+    for mine, theirs in ((wall.a, other.a), (wall.a, other.b), (wall.b, other.a), (wall.b, other.b)):
+        for one in mine:
+            for two in theirs:
+                shared = faces[one].curves & faces[two].curves
+                if shared and _angle(gmsh, min(shared), one, two) <= SMOOTH_DEGREES:
+                    meets += 1
+    return meets >= 2
+
+
+def _edges_of(wall: _Wall, faces: dict[int, _Face], by_curve: dict[int, set[int]]) -> set[int]:
+    """The faces that run through the wall's thickness: each meets a face of one side and a face of the other."""
+    def touching(tags: list[int]) -> set[int]:
+        return {other for tag in tags for curve in faces[tag].curves for other in by_curve[curve]} - set(tags)
+
+    return (touching(wall.a) & touching(wall.b)) - set(wall.a) - set(wall.b)
+
+
+# ---------------------------------------------------------------------------------------------------------------------- the writing
+
+def _write(gmsh, faces: dict[int, _Face], faces_of: dict[int, list[int]], walls: list[_Wall], by_curve: dict[int, set[int]],
+           named: _Names | None) -> dict:
+    model = gmsh.model
+    body_ids = {body: f"B{n}" for n, body in enumerate(sorted(faces_of, key=lambda b: -float(model.occ.getMass(3, b))), start=1)}
+    counted: dict[int, int] = defaultdict(int)
+    for wall in walls:
+        for tag in wall.a + wall.b:
+            counted[tag] += 1
+    shared = frozenset(tag for tag, n in counted.items() if n > 1)
+    walls = sorted(walls, key=lambda w: (int(body_ids[w.body][1:]), -_area(w, faces, shared)))
+    wall_ids = {id(wall): f"W{n}" for n, wall in enumerate(walls, start=1)}
+    explained: set[int] = set()
+    written_walls = []
+    for wall in walls:
+        a, b = _outer_first(wall, faces)
+        wall.a, wall.b = a, b
+        edges = sorted(_edges_of(wall, faces, by_curve))
+        holes, sides = _holes(gmsh, wall, edges, faces, by_curve)
+        explained.update(wall.a + wall.b + edges)
+        thickness = np.asarray(wall.thickness)
+        mean = float(thickness.mean())
+        constant = float(thickness.max() - thickness.min()) <= SAME_THICKNESS * float(thickness.max()) + SIZE_TOLERANCE_MM
+        outline = _outline(gmsh, wall.a, faces)
+        spans = _extents(outline) if _bent(wall, faces) else _rectangle(gmsh, outline, wall.a, faces)
+        written_walls.append({
+            "id": wall_ids[id(wall)],
+            "body": body_ids[wall.body],
+            "name": named.common(2, wall.a + wall.b) if named else None,
+            "drawn_as": "solid",
+            "thickness_mm": _mm(mean) if constant else None,
+            "thickness_range_mm": [_mm(float(thickness.min())), _mm(float(thickness.max()))],
+            "constant_thickness": constant,
+            "shape": _shape(gmsh, wall, faces, float(spans[0])),
+            "area_mm2": _mm(_area(wall, faces, shared)),
+            "size_mm": [_mm(float(spans[0])), _mm(float(spans[1]))],
+            "centre_mm": _point((_centre(wall.a, faces) + _centre(wall.b, faces)) / 2),
+            "normal": _normal(wall, faces),
+            "side_a": {"faces": wall.a, "is": "outer" if _bent(wall, faces) else "upward"},
+            "side_b": {"faces": wall.b},
+            "edges": sides,
+            "holes": holes,
+        })
+    joins = _joins(gmsh, walls, wall_ids, faces, by_curve)
+    for written in written_walls:
+        joined = [join["with"] for join in joins if join["wall"] == written["id"]] + [join["wall"] for join in joins if join["with"] == written["id"]]
+        written["joins"] = sorted(joined, key=lambda w: int(w[1:]))
+    written_bodies = []
+    for body, ident in sorted(body_ids.items(), key=lambda item: int(item[1][1:])):
+        own = [tag for tag in faces_of[body] if faces[tag].body == body]
+        low, high = np.split(np.asarray(model.getBoundingBox(3, body), dtype=float), 2)
+        other = [tag for tag in own if tag not in explained]
+        written_bodies.append({
+            "id": ident,
+            "name": named.of(3, body) if named else None,
+            "volume_mm3": _mm(float(model.occ.getMass(3, body))),
+            "centre_mm": _point(np.asarray(model.occ.getCenterOfMass(3, body), dtype=float)),
+            "box_mm": [_point(low), _point(high)],
+            "walls": [w["id"] for w in written_walls if w["body"] == ident],
+            "faces": len(own),
+            "faces_not_read": [{"face": tag, "kind": faces[tag].kind, "area_mm2": _mm(faces[tag].area)} for tag in other],
+            "is": "walls" if not other else ("block" if not any(w["body"] == ident for w in written_walls) else "walls and more"),
+        })
+    return {
+        "schema": SCHEMA,
+        "name": named.assembly if named else None,
+        "bodies": written_bodies,
+        "walls": written_walls,
+        "wall_joins": joins,
+        "body_joins": _touching(gmsh, faces_of, faces, body_ids),
+        "limits": {"slender": SLENDER, "taper_degrees": math.degrees(ANGLE), "smooth_degrees": SMOOTH_DEGREES},
+    }
+
+
+def _area(wall: _Wall, faces: dict[int, _Face], shared: frozenset[int] = frozenset()) -> float:
+    """A wall's area at its mid-surface: the mean of its two sides' (exact for a flat wall and for a bend, whose sides' areas grow with
+    the radius). A side with a face another wall shares (the one face under a step in thickness) is wider than this wall, so the other
+    side's area alone is taken then."""
+    area_a, area_b = (sum(faces[t].area for t in side) for side in (wall.a, wall.b))
+    if shared & set(wall.a) and not shared & set(wall.b):
+        return area_b
+    if shared & set(wall.b) and not shared & set(wall.a):
+        return area_a
+    return (area_a + area_b) / 2
+
+
+def _centre(tags: list[int], faces: dict[int, _Face]) -> np.ndarray:
+    weights = np.asarray([faces[t].area for t in tags])
+    return np.average(np.asarray([faces[t].centre for t in tags]), axis=0, weights=weights)
+
+
+def _bent(wall: _Wall, faces: dict[int, _Face]) -> bool:
+    return any(faces[t].kind != "Plane" for t in wall.a + wall.b)
+
+
+def _outer_first(wall: _Wall, faces: dict[int, _Face]) -> tuple[list[int], list[int]]:
+    """Side A is the outer side of a bent wall (the larger) and the side facing up of a flat one: +z, else +y, else +x."""
+    area_a, area_b = (sum(faces[t].area for t in side) for side in (wall.a, wall.b))
+    if _bent(wall, faces) and abs(area_a - area_b) > 1e-9 * max(area_a, area_b):
+        return (wall.a, wall.b) if area_a > area_b else (wall.b, wall.a)
+    facing = np.mean(np.vstack([faces[t].normals for t in wall.a if len(faces[t].normals)]), axis=0)
+    for axis in (2, 1, 0):
+        if abs(facing[axis]) > 1e-6:
+            return (wall.a, wall.b) if facing[axis] > 0 else (wall.b, wall.a)
+    return wall.a, wall.b
+
+
+def _shape(gmsh, wall: _Wall, faces: dict[int, _Face], span: float) -> dict:
+    """Flat, curved one way (a bend, a tube, a cone) or curved both ways (a dome, a blade), from the principal curvatures of side A."""
+    model = gmsh.model
+    largest: list[float] = []
+    smallest: list[float] = []
+    for tag in wall.a:
+        face = faces[tag]
+        if not len(face.uvs):
+            continue
+        k1, k2, *_ = model.getPrincipalCurvatures(tag, [v for uv in face.uvs for v in uv])
+        for one, two in zip(k1, k2, strict=True):
+            big, small = sorted((abs(one), abs(two)), reverse=True)
+            largest.append(big)
+            smallest.append(small)
+    flat_below = 1e-6 / max(span, 1e-9)
+    if not largest or max(largest) <= flat_below:
+        return {"is": "flat"}
+    radii = [1 / k for k in largest if k > flat_below]
+    if max(smallest) <= flat_below:
+        return {"is": "curved one way", "radius_mm": [_mm(min(radii)), _mm(max(radii))]}
+    return {"is": "curved both ways", "radius_mm": [_mm(min(radii)), _mm(max(radii))]}
+
+
+def _normal(wall: _Wall, faces: dict[int, _Face]) -> list[float] | None:
+    """The way side A faces, for a flat wall; None for a bent one."""
+    if _bent(wall, faces):
+        return None
+    normal = np.mean(np.vstack([faces[t].normals for t in wall.a if len(faces[t].normals)]), axis=0)
+    return [round(float(v), 9) + 0.0 for v in normal / np.linalg.norm(normal)]
+
+
+def _holes(gmsh, wall: _Wall, edges: list[int], faces: dict[int, _Face], by_curve: dict[int, set[int]]) -> tuple[list[dict], list[dict]]:
+    """A wall's through-thickness faces split into its holes (their faces meet side A on an inner loop of its outline) and its edges.
+    A hole made of several faces is one hole; a round one is stated by its diameter, any other by its extents."""
+    model = gmsh.model
+    inner: set[int] = set()
+    for tag in wall.a:
+        _, loops = model.occ.getCurveLoops(tag)
+        loops = [{abs(int(c)) for c in loop} for loop in loops]
+        if len(loops) > 1:
+            outer = max(loops, key=lambda loop: _curve_extent(gmsh, loop))
+            for loop in loops:
+                if loop is not outer:
+                    inner.update(loop)
+    side_a = set(wall.a)
+    hole_faces = [tag for tag in edges if any(curve in inner and by_curve[curve] & side_a for curve in faces[tag].curves)]
+    groups: list[set[int]] = []
+    for tag in hole_faces:
+        joined = [group for group in groups if any(faces[tag].curves & faces[other].curves for other in group)]
+        merged = {tag}.union(*joined) if joined else {tag}
+        groups = [group for group in groups if group not in joined] + [merged]
+    holes = []
+    for n, group in enumerate(sorted(groups, key=lambda g: min(g)), start=1):
+        rim = [curve for tag in group for curve in faces[tag].curves if curve in inner and by_curve[curve] & side_a]
+        points = _curve_points(gmsh, rim)
+        centre = points.mean(axis=0)
+        radius = _one_cylinder(gmsh, sorted(group), faces)
+        hole = {"id": f"H{n}", "faces": sorted(group), "centre_mm": _point(centre)}
+        if radius is not None:
+            hole.update({"is": "round", "diameter_mm": _mm(2 * radius)})
+        else:
+            spans = _extents(points)
+            hole.update({"is": "other", "size_mm": [_mm(float(spans[0])), _mm(float(spans[1]))]})
+        holes.append(hole)
+    in_holes = {tag for group in groups for tag in group}
+    sides = []
+    for n, tag in enumerate(sorted(t for t in edges if t not in in_holes), start=1):
+        shared = [curve for curve in faces[tag].curves if by_curve[curve] & side_a]
+        face = faces[tag]
+        sides.append({"id": f"E{n}", "face": tag, "length_mm": _mm(sum(float(model.occ.getMass(1, c)) for c in shared)),
+                      "centre_mm": _point(face.centre),
+                      "facing": None if face.kind != "Plane" or not len(face.normals) else [round(float(v), 9) + 0.0 for v in face.normals[0]]})
+    return holes, sides
+
+
+def _one_cylinder(gmsh, tags: list[int], faces: dict[int, _Face]) -> float | None:
+    """The radius of a hole whose faces are all one round cylinder (one radius, one axis), as the kernel states it; None otherwise."""
+    radii, axes, centres = [], [], []
+    for tag in tags:
+        if faces[tag].kind != "Cylinder":
+            return None
+        values = [float(v) for v in gmsh.model.getEntityProperties(2, tag)[1]]
+        if len(values) != 7:
+            return None
+        centres.append(np.asarray(values[:3]))
+        axes.append(np.asarray(values[3:6]) / np.linalg.norm(values[3:6]))
+        radii.append(values[6])
+    if max(radii) - min(radii) > 1e-9 * max(radii) + SIZE_TOLERANCE_MM:
+        return None
+    for axis, centre in zip(axes, centres, strict=True):
+        if abs(abs(float(np.dot(axis, axes[0]))) - 1) > 1e-9:
+            return None
+        off = (centre - centres[0]) - np.dot(centre - centres[0], axes[0]) * axes[0]
+        if float(np.linalg.norm(off)) > SIZE_TOLERANCE_MM:
+            return None
+    return float(np.mean(radii))
+
+
+def _curve_points(gmsh, curves: list[int], n: int = 16) -> np.ndarray:
+    """Points along curves at the middles of `n` equal steps of each one's parameter: a closed curve's start is not counted twice."""
+    model = gmsh.model
+    points = []
+    for curve in curves:
+        low, high = model.getParametrizationBounds(1, curve)
+        ts = [low[0] + (k + 0.5) / n * (high[0] - low[0]) for k in range(n)]
+        points.append(np.asarray(model.getValue(1, curve, ts), dtype=float).reshape(-1, 3))
+    return np.vstack(points)
+
+
+def _curve_extent(gmsh, curves: set[int]) -> float:
+    return float(_extents(_curve_points(gmsh, sorted(curves), 5))[0])
+
+
+def _joins(gmsh, walls: list[_Wall], wall_ids: dict[int, str], faces: dict[int, _Face], by_curve: dict[int, set[int]]) -> list[dict]:
+    """Walls whose faces meet along a curve: smoothly (the faces' normals agree where they meet) or at an angle."""
+    owners: dict[int, list[_Wall]] = defaultdict(list)
+    for wall in walls:
+        for tag in wall.a + wall.b:
+            owners[tag].append(wall)
+
+    def key(one: _Wall, two: _Wall) -> tuple[str, str]:
+        return tuple(sorted((wall_ids[id(one)], wall_ids[id(two)]), key=lambda w: int(w[1:])))  # type: ignore[return-value]
+
+    found: dict[tuple[str, str], tuple[float, str]] = {}
+    for walls_on_face in owners.values():  # two walls with one face in common: a step in thickness, that face their common side
+        for i, one in enumerate(walls_on_face):
+            for two in walls_on_face[i + 1:]:
+                found[key(one, two)] = (0.0, "step")
+    for curve, tags in by_curve.items():
+        meeting = sorted(tags)
+        for i, first in enumerate(meeting):
+            for second in meeting[i + 1:]:
+                for one in owners.get(first, []):
+                    for two in owners.get(second, []):
+                        if one is two or found.get(key(one, two), (0.0, ""))[1] == "step":
+                            continue
+                        angle = _angle(gmsh, curve, first, second)
+                        if angle < found.get(key(one, two), (180.0, ""))[0]:
+                            found[key(one, two)] = (angle, "smooth" if angle <= SMOOTH_DEGREES else "corner")
+    return [{"wall": a, "with": b, "angle_degrees": round(angle, 3), "is": kind}
+            for (a, b), (angle, kind) in sorted(found.items(), key=lambda item: (int(item[0][0][1:]), int(item[0][1][1:])))]
+
+
+def _angle(gmsh, curve: int, first: int, second: int) -> float:
+    """The angle between two faces' normals where they meet, at the middle of the curve they share: 0 where one runs on into the other."""
+    model = gmsh.model
+    low, high = model.getParametrizationBounds(1, curve)
+    at = model.getValue(1, curve, [(low[0] + high[0]) / 2])
+    normals = []
+    for face in (first, second):
+        _, uv = model.getClosestPoint(2, face, list(at))
+        normal = np.asarray(model.getNormal(face, list(uv)), dtype=float)
+        normals.append(normal / np.linalg.norm(normal))
+    cosine = abs(float(np.dot(normals[0], normals[1])))
+    return math.degrees(math.acos(min(1.0, cosine)))
+
+
+def _touching(gmsh, faces_of: dict[int, list[int]], faces: dict[int, _Face], body_ids: dict[int, str]) -> list[dict]:
+    """Bodies whose faces touch, and which faces: where one body is bonded, bolted or pressed on another."""
+    model = gmsh.model
+    bodies = sorted(faces_of, key=lambda b: int(body_ids[b][1:]))
+    boxes = {b: np.split(np.asarray(model.getBoundingBox(3, b), dtype=float), 2) for b in bodies}
+    joined = []
+    for i, one in enumerate(bodies):
+        for two in bodies[i + 1:]:
+            (low1, high1), (low2, high2) = boxes[one], boxes[two]
+            if not (np.all(low2 <= high1 + TOUCH_MM) and np.all(high2 >= low1 - TOUCH_MM)):
+                continue
+            if float(model.occ.getDistance(3, one, 3, two)[0]) > TOUCH_MM:
+                continue
+            pairs = []
+            for f1 in faces_of[one]:
+                for f2 in faces_of[two]:
+                    a, b = faces[f1], faces[f2]
+                    if not _boxes_meet(a, b, TOUCH_MM):
+                        continue
+                    if float(model.occ.getDistance(2, f1, 2, f2)[0]) > TOUCH_MM:
+                        continue
+                    if a.kind == "Plane" and b.kind == "Plane" and len(a.normals) and len(b.normals) \
+                            and float(np.dot(a.normals[0], b.normals[0])) < -math.cos(ANGLE):
+                        pairs.append([f1, f2])
+            joined.append({"bodies": [body_ids[one], body_ids[two]], "faces": pairs, "is": "faces touch" if pairs else "touch"})
+    return joined
+
+
+# ---------------------------------------------------------------------------------------------------------------- names and surfaces
+
+class _Names:
+    """The names the file gives its parts, as the kernel read them with labels: each entity's name is the path of names down the
+    assembly to its part ("Shapes/<assembly>/<instance>/<part>"), and the part's own name is the last of them. A name is the file's
+    text, cut to `NAME_LONGEST` characters without control characters; the writer's placeholder is no name."""
+
+    def __init__(self, gmsh):
+        self.gmsh = gmsh
+        paths = [gmsh.model.getEntityName(dim, tag) for dim in (2, 3) for _, tag in gmsh.model.getEntities(dim)]
+        roots = {path.split("/")[1] for path in paths if path.count("/") >= 1}
+        self.assembly = _clean(roots.pop()) if len(roots) == 1 else None
+
+    def of(self, dim: int, tag: int) -> str | None:
+        path = self.gmsh.model.getEntityName(dim, tag)
+        return _clean(path.rsplit("/", 1)[-1]) if path else None
+
+    def common(self, dim: int, tags: list[int]) -> str | None:
+        """The one name all the entities have, or None."""
+        found = {self.of(dim, tag) for tag in tags}
+        return found.pop() if len(found) == 1 else None
+
+
+def _clean(name: str) -> str | None:
+    kept = " ".join("".join(" " if unicodedata.category(ch).startswith("C") else ch for ch in name).split())[:NAME_LONGEST].strip()
+    return None if not kept or _PLACEHOLDER.fullmatch(kept) else kept
+
+
+def _loose(gmsh, solids: list[int]) -> list[int]:
+    """The surfaces that are no solid's faces."""
+    bounding = {abs(tag) for body in solids for _, tag in gmsh.model.getBoundary([(3, body)], combined=False, oriented=False)}
+    return [tag for _, tag in gmsh.model.getEntities(2) if tag not in bounding]
+
+
+def _sheets(gmsh, loose: list[int]) -> list[list[int]]:
+    """The surfaces that are no solid's faces, gathered into bodies: surfaces that share an edge in the file are one body."""
+    parent = {tag: tag for tag in loose}
+
+    def root(tag: int) -> int:
+        while parent[tag] != tag:
+            parent[tag] = parent[parent[tag]]
+            tag = parent[tag]
+        return tag
+
+    by_curve: dict[int, list[int]] = defaultdict(list)
+    for tag in loose:
+        for _, curve in gmsh.model.getBoundary([(2, tag)], combined=False, oriented=False):
+            by_curve[abs(curve)].append(tag)
+    for tags in by_curve.values():
+        for tag in tags[1:]:
+            parent[root(tag)] = root(tags[0])
+    gathered: dict[int, list[int]] = defaultdict(list)
+    for tag in loose:
+        gathered[root(tag)].append(tag)
+    return [sorted(tags) for tags in gathered.values()]
+
+
+def _write_sheets(gmsh, mapped: dict, sheets: list[list[int]], named: _Names | None) -> None:
+    """The surface model's bodies and walls, added to the map after the solids', and the seams where surfaces meet."""
+    if not sheets:
+        return
+    model = gmsh.model
+    faces: dict[int, _Face] = {}
+    for n, tags in enumerate(sheets):
+        for tag in tags:
+            low, high = np.split(np.asarray(model.getBoundingBox(2, tag), dtype=float), 2)
+            faces[tag] = _Face(tag=tag, body=-1 - n, kind=model.getType(2, tag), area=float(model.occ.getMass(2, tag)),
+                               centre=np.asarray(model.occ.getCenterOfMass(2, tag), dtype=float), low=low, high=high,
+                               curves={abs(c) for _, c in model.getBoundary([(2, tag)], combined=False, oriented=False)})
+            _sample_sheet(gmsh, faces[tag])
+    every = list(faces.values())
+    middle = np.average(np.asarray([f.centre for f in every]), axis=0, weights=np.asarray([f.area for f in every]))
+    # Largest first; bodies and walls alike in size (a wing's ribs) in the order of their centres along x, then y, then z.
+    order = lambda tags: (-round(sum(faces[t].area for t in tags), DIGITS), *(round(float(v), DIGITS) for v in faces[min(tags)].centre))  # noqa: E731
+    sheets = sorted(sheets, key=order)
+    first_body = len(mapped["bodies"]) + 1
+    next_wall = len(mapped["walls"]) + 1
+    wall_of: dict[int, dict] = {}
+    edge_points: dict[int, list[tuple[dict, np.ndarray]]] = {}
+    for n, tags in enumerate(sheets):
+        ident = f"B{first_body + n}"
+        written = []
+        for tag in sorted(tags, key=lambda t: order([t])):
+            face = faces[tag]
+            wall = _Wall(body=face.body, a=[tag], b=[tag], thickness=[])
+            outline = _outline(gmsh, [tag], faces)
+            flat_spans = None if face.kind != "Plane" else _rectangle(gmsh, outline, [tag], faces)
+            shape = _shape(gmsh, wall, faces, float(_extents(outline)[0]))
+            if shape["is"] == "flat" and flat_spans is None and len(face.normals):
+                flat_spans = _rectangle(gmsh, outline, [tag], faces)
+            spans = flat_spans if shape["is"] == "flat" and flat_spans is not None else _extents(outline)
+            along, side = _sheet_side(face, shape, middle)
+            edges, holes = _sheet_edges(gmsh, face)
+            entry = {
+                "id": f"W{next_wall}",
+                "body": ident,
+                "name": named.of(2, tag) if named else None,
+                "drawn_as": "mid-surface",
+                "thickness_mm": None,  # a surface states no thickness: its layup gives one
+                "thickness_range_mm": None,
+                "constant_thickness": None,
+                "shape": shape,
+                "area_mm2": _mm(face.area),
+                "size_mm": [_mm(float(spans[0])), _mm(float(spans[1]))],
+                "centre_mm": _point(face.centre),
+                "normal": None if shape["is"] != "flat" or not len(face.normals) else
+                          [round(float(v), 9) + 0.0 for v in (1 if along else -1) * np.mean(face.normals, axis=0) / np.linalg.norm(np.mean(face.normals, axis=0))],
+                "side_a": {"faces": [tag], "is": side, "along_normal": along},
+                "side_b": {"faces": [tag], "along_normal": not along},
+                "edges": [entry for entry, _ in edges],
+                "holes": holes,
+                "joins": [],
+            }
+            edge_points[tag] = edges
+            next_wall += 1
+            wall_of[tag] = entry
+            written.append(entry)
+        low = np.min([faces[t].low for t in tags], axis=0)
+        high = np.max([faces[t].high for t in tags], axis=0)
+        area = sum(faces[t].area for t in tags)
+        mapped["bodies"].append({
+            "id": ident,
+            "name": named.common(2, tags) if named else None,
+            "volume_mm3": None,
+            "area_mm2": _mm(area),
+            "centre_mm": _point(np.average(np.asarray([faces[t].centre for t in tags]), axis=0, weights=np.asarray([faces[t].area for t in tags]))),
+            "box_mm": [_point(low), _point(high)],
+            "walls": [w["id"] for w in written],
+            "faces": len(tags),
+            "faces_not_read": [],
+            "is": "surfaces",
+        })
+        mapped["walls"] += written
+    mapped["wall_joins"] += _seams(gmsh, wall_of, edge_points)
+    for written in mapped["walls"]:
+        joined = {join["with"] for join in mapped["wall_joins"] if join["wall"] == written["id"]}
+        joined |= {join["wall"] for join in mapped["wall_joins"] if join["with"] == written["id"]}
+        written["joins"] = sorted(joined, key=lambda w: int(w[1:]))
+
+
+def _sample_sheet(gmsh, face: _Face) -> None:
+    """Points on a surface, inside its trimmed outline, each with the surface's own normal: a surface has no inside to point out of."""
+    model = gmsh.model
+    low, high = model.getParametrizationBounds(2, face.tag)
+    for n in (GRID, FINER):
+        uvs = [(low[0] + (i + 0.5) / n * (high[0] - low[0]), low[1] + (j + 0.5) / n * (high[1] - low[1])) for i in range(n) for j in range(n)]
+        kept = [uv for uv in uvs if model.isInside(2, face.tag, list(uv), parametric=True)]
+        if len(kept) >= FEWEST:
+            break
+    if not kept:
+        return
+    flat = [value for uv in kept for value in uv]
+    normals = np.asarray(model.getNormal(face.tag, flat), dtype=float).reshape(-1, 3)
+    face.points = np.asarray(model.getValue(2, face.tag, flat), dtype=float).reshape(-1, 3)
+    face.normals = normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-300)
+    face.uvs = np.asarray(kept, dtype=float)
+
+
+def _sheet_side(face: _Face, shape: dict, middle: np.ndarray) -> tuple[bool, str]:
+    """Side A of a surface, and whether it lies along the surface's own normal: for a curved one the side facing away from the middle
+    of the part's surfaces (out of a wing, out of a tube), for a flat one the side facing up (+z, else +y, else +x), as a solid wall's."""
+    if not len(face.normals):
+        return True, "upward"
+    if shape["is"] != "flat":
+        away = float(np.mean(np.einsum("ij,ij->i", face.normals, face.points - middle)))
+        if abs(away) > SIZE_TOLERANCE_MM:
+            return away > 0, "outer"
+    facing = np.mean(face.normals, axis=0)
+    for axis in (2, 1, 0):
+        if abs(facing[axis]) > 1e-6:
+            return bool(facing[axis] > 0), "upward"
+    return True, "upward"
+
+
+def _sheet_edges(gmsh, face: _Face) -> tuple[list[tuple[dict, np.ndarray]], list[dict]]:
+    """A surface's outline: its outer loop's curves are its edges, each with points along it to tell later which walls it meets; each
+    inner loop is a hole, round when all its points are one distance from one centre in its plane."""
+    model = gmsh.model
+    _, loops = model.occ.getCurveLoops(face.tag)
+    loops = [[abs(int(c)) for c in loop] for loop in loops]
+    if not loops:
+        return [], []
+    outer = max(loops, key=lambda loop: _curve_extent(gmsh, set(loop)))
+    edges = []
+    # A curve the outer loop runs along twice, once each way, is where a closed surface (a tube's) meets itself: no edge.
+    for n, curve in enumerate((c for c in dict.fromkeys(outer) if outer.count(c) == 1), start=1):
+        low, high = model.getParametrizationBounds(1, curve)
+        points = np.asarray(model.getValue(1, curve, [low[0] + k / 4 * (high[0] - low[0]) for k in (1, 2, 3)]), dtype=float).reshape(-1, 3)
+        edges.append(({"id": f"E{n}", "curves": [curve], "length_mm": _mm(float(model.occ.getMass(1, curve))),
+                       "centre_mm": _point(np.asarray(model.occ.getCenterOfMass(1, curve), dtype=float)), "meets": []}, points))
+    holes = []
+    for n, loop in enumerate((loop for loop in loops if loop is not outer), start=1):
+        points = _curve_points(gmsh, loop)
+        hole = {"id": f"H{n}", "curves": loop}
+        centre, radius = _circle(points)
+        if radius is not None:
+            hole.update({"centre_mm": _point(centre), "is": "round", "diameter_mm": _mm(2 * radius)})
+        else:
+            spans = _extents(points)
+            hole.update({"centre_mm": _point(points.mean(axis=0)), "is": "other", "size_mm": [_mm(float(spans[0])), _mm(float(spans[1]))]})
+        holes.append(hole)
+    return edges, holes
+
+
+def _circle(points: np.ndarray) -> tuple[np.ndarray, float | None]:
+    """The centre and radius of the circle through points in a plane (least squares), the radius None when they are not one circle."""
+    middle = points.mean(axis=0)
+    centred = points - middle
+    _, _, axes = np.linalg.svd(centred, full_matrices=False)
+    if float(np.max(np.abs(centred @ axes[2]))) > SIZE_TOLERANCE_MM:
+        return middle, None
+    flat = np.column_stack([centred @ axes[0], centred @ axes[1]])
+    solved, *_ = np.linalg.lstsq(np.column_stack([2 * flat, np.ones(len(flat))]), (flat ** 2).sum(axis=1), rcond=None)
+    centre2 = solved[:2]
+    radii = np.linalg.norm(flat - centre2, axis=1)
+    radius = float(radii.mean())
+    if float(radii.max() - radii.min()) > 1e-9 * radius + SIZE_TOLERANCE_MM:
+        return middle, None
+    return middle + centre2[0] * axes[0] + centre2[1] * axes[1], radius
+
+
+def _seams(gmsh, wall_of: dict[int, dict], edge_points: dict[int, list[tuple[dict, np.ndarray]]]) -> list[dict]:
+    """Where the surfaces meet, each seam a join (see the module): the surfaces are cut where they meet, and each curve two of them
+    share afterwards is part of a seam. A curve bounds one piece of a surface it lies on the edge of, and two of one it runs across.
+    The curves of one kind between two walls that join end to end are one seam, its length theirs together. Stitched: the file drew
+    the two surfaces sharing an edge. Each edge of a wall that lies along a seam where it ends meets the other wall."""
+    model = gmsh.model
+    originals = sorted(wall_of)
+    if len(originals) < 2:
+        return []
+    shared_in_file = {tag: {abs(c) for _, c in model.getBoundary([(2, tag)], combined=False, oriented=False)} for tag in originals}
+    _, pieces = model.occ.fragment([(2, tag) for tag in originals], [])
+    model.occ.synchronize()
+    piece_of: dict[int, set[int]] = defaultdict(set)
+    for tag, made in zip(originals, pieces, strict=True):
+        for _, piece in made:
+            piece_of[piece].add(tag)
+    bounded: dict[int, set[int]] = defaultdict(set)
+    for piece in piece_of:
+        for _, curve in model.getBoundary([(2, piece)], combined=False, oriented=False):
+            bounded[abs(curve)].add(piece)
+    between: dict[tuple[int, int], list[tuple[int, str, int | None, int, int]]] = defaultdict(list)
+    for curve, around in bounded.items():
+        by_original: dict[int, list[int]] = defaultdict(list)
+        for piece in around:
+            for tag in piece_of[piece]:
+                by_original[tag].append(piece)
+        meeting = sorted(by_original)
+        for i, one in enumerate(meeting):
+            for two in meeting[i + 1:]:
+                ends_one, ends_two = len(by_original[one]) == 1, len(by_original[two]) == 1
+                kind = "edge" if ends_one and ends_two else "tee" if ends_one or ends_two else "crossing"
+                stem = None if kind != "tee" else (one if ends_one else two)
+                between[(one, two)].append((curve, kind, stem, by_original[one][0], by_original[two][0]))
+    joins = []
+    for (one, two), curves in between.items():
+        for kind, stem, chain in _chains(gmsh, curves):
+            longest = max(chain, key=lambda item: float(model.occ.getMass(1, item[0])))
+            turn, planes = _turn(gmsh, *longest)
+            if kind == "edge":
+                kind, angle = ("smooth" if turn <= SMOOTH_DEGREES else "corner"), turn
+            else:
+                angle = planes
+            first, second = sorted((wall_of[one]["id"], wall_of[two]["id"]), key=lambda w: int(w[1:]))
+            joins.append({"wall": first, "with": second, "angle_degrees": round(angle, 3), "is": kind,
+                          "length_mm": _mm(sum(float(model.occ.getMass(1, c)) for c, *_ in chain)),
+                          "stitched": bool(shared_in_file[one] & shared_in_file[two]),
+                          "stem": None if stem is None else wall_of[stem]["id"]})
+            ends = [tag for tag, ending in ((one, kind in ("smooth", "corner") or stem == one), (two, kind in ("smooth", "corner") or stem == two)) if ending]
+            for tag in ends:
+                other = wall_of[two if tag == one else one]["id"]
+                for edge, points in edge_points[tag]:
+                    if other not in edge["meets"] and any(_on_curve(gmsh, point, c) for point in points for c, *_ in chain):
+                        edge["meets"].append(other)
+    for wall in wall_of.values():
+        for edge in wall["edges"]:
+            edge["meets"].sort(key=lambda w: int(w[1:]))
+    return sorted(joins, key=lambda j: (int(j["wall"][1:]), int(j["with"][1:]), -j["length_mm"]))
+
+
+def _chains(gmsh, curves: list[tuple[int, str, int | None, int, int]]) -> list[tuple[str, int | None, list]]:
+    """The curves of one kind (and stem) between two surfaces, gathered into chains of curves that share an end."""
+    groups: dict[tuple[str, int | None], list] = defaultdict(list)
+    for item in curves:
+        groups[(item[1], item[2])].append(item)
+    chains = []
+    for (kind, stem), items in groups.items():
+        ends = {item[0]: {abs(p) for _, p in gmsh.model.getBoundary([(1, item[0])], combined=False, oriented=False)} for item in items}
+        left = list(items)
+        while left:
+            chain = [left.pop(0)]
+            grew = True
+            while grew:
+                grew = False
+                for item in list(left):
+                    if any(ends[item[0]] & ends[c[0]] for c in chain):
+                        chain.append(item)
+                        left.remove(item)
+                        grew = True
+            chains.append((kind, stem, chain))
+    return chains
+
+
+def _turn(gmsh, curve: int, kind: str, stem: int | None, first: int, second: int) -> tuple[float, float]:
+    """At the middle of a seam: the angle one surface turns from the other where they meet edge to edge (0 where one runs on into the
+    other, 90 at a square corner, near 180 where it folds back), and the angle between their planes (0 to 90)."""
+    model = gmsh.model
+    low, high = model.getParametrizationBounds(1, curve)
+    t = (low[0] + high[0]) / 2
+    at = np.asarray(model.getValue(1, curve, [t]), dtype=float)
+    along = np.asarray(model.getDerivative(1, curve, [t]), dtype=float)
+    along /= max(float(np.linalg.norm(along)), 1e-300)
+    normals, into = [], []
+    for piece in (first, second):
+        _, uv = model.getClosestPoint(2, piece, list(at))
+        normal = np.asarray(model.getNormal(piece, list(uv)), dtype=float)
+        normal /= max(float(np.linalg.norm(normal)), 1e-300)
+        across = np.cross(normal, along)
+        across /= max(float(np.linalg.norm(across)), 1e-300)
+        low2, high2 = np.split(np.asarray(model.getBoundingBox(2, piece), dtype=float), 2)
+        step = 1e-4 * max(float(np.linalg.norm(high2 - low2)), 1.0)
+        best, way = -math.inf, across
+        for candidate in (across, -across):
+            reached, uv2 = model.getClosestPoint(2, piece, list(at + step * candidate))
+            if not model.isInside(2, piece, list(uv2), parametric=True):
+                continue
+            gone = float(np.dot(np.asarray(reached, dtype=float) - at, candidate))
+            if gone > best:
+                best, way = gone, candidate
+        normals.append(normal)
+        into.append(way)
+    turn = 180.0 - math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(into[0], into[1]))))))
+    planes = math.degrees(math.acos(min(1.0, abs(float(np.dot(normals[0], normals[1]))))))
+    return turn, planes
+
+
+def _on_curve(gmsh, point: np.ndarray, curve: int) -> bool:
+    reached, _ = gmsh.model.getClosestPoint(1, curve, list(point))
+    return float(np.linalg.norm(np.asarray(reached, dtype=float) - point)) <= TOUCH_MM
+
+
+def _count(n: int, one: str) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
+
+def _mm(value: float) -> float:
+    return round(float(value), DIGITS) + 0.0
+
+
+def _point(point: np.ndarray) -> list[float]:
+    return [_mm(float(v)) for v in point]

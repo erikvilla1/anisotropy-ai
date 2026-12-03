@@ -413,6 +413,24 @@ class LiveSolver:
         in it. `values` are the plate's, as for a check; `root` as for `solve`. A plate needs every test offered (ADR-0089 amendment 8),
         so the option is always passed. A file waits `STEP_WAIT_S` at most for one of the `STEP_AT_ONCE` readers, not the live solve's
         longer wait, and is then refused with `LiveBusy`."""
+        limit = f"{self.timeout_s + STEP_OWN_LIMIT_OVER_S:g}"
+        return self._read_file(content, {"values.json": values}, lambda source, files, out: [
+            *([] if root is None else ["--root", str(root.resolve())]), "--every-test", "step", str(source), "--values", str(files["values.json"]),
+            "--out", str(out), "--limit-s", limit], "step.json")
+
+    def read_part(self, content: bytes) -> StepRead:
+        """Any part read from a STEP file into a part map (ADR-0167), by `studio_tool.py part-map`, exactly as `read_step` reads a panel:
+        a fresh process of its own in a folder of its own, removed whatever happens, with none of the service's keys, at most
+        `STEP_AT_ONCE` at a time, stopped whole when it outlasts the time allowed and ending itself a little later. Answered `read` with
+        the map, `refused` with why, or `unavailable` (no Gmsh)."""
+        limit = f"{self.timeout_s + STEP_OWN_LIMIT_OVER_S:g}"
+        return self._read_file(content, {}, lambda source, files, out: ["part-map", str(source), "--out", str(out), "--limit-s", limit],
+                               "part-map.json")
+
+    def _read_file(self, content: bytes, beside: dict[str, bytes], arguments, answer_name: str) -> StepRead:
+        """A STEP file read by a fresh `studio_tool.py` command (`read_step`, `read_part`): `beside` are the files written next to it
+        by name, `arguments` the command's arguments from the file's path, those files' paths and the folder it answers in, and
+        `answer_name` the file it answers in."""
         if self.command is None:
             raise LiveRefused("uv is not on PATH; a STEP file is read by fea/tools/studio_tool.py through `uv run --project fea`")
         wait_s = min(self.wait_s, STEP_WAIT_S)
@@ -427,13 +445,13 @@ class LiveSolver:
             if not own_folder(self.folder):  # no file from outside is written into a folder someone else could read, or swept from it
                 raise LiveRefused(f"the folder STEP files are read in, {self.folder}, is a link or another user's")
             folder = Path(tempfile.mkdtemp(prefix="step-", dir=self.folder))
-            source, rows, out = folder / "shape.step", folder / "values.json", folder / "out"
+            source, out = folder / "shape.step", folder / "out"
             source.write_bytes(content)
-            rows.write_bytes(values)
-            arguments = [*([] if root is None else ["--root", str(root.resolve())]), "--every-test", "step", str(source), "--values", str(rows), "--out", str(out),
-                         "--limit-s", f"{self.timeout_s + STEP_OWN_LIMIT_OVER_S:g}"]
+            files = {name: folder / name for name in beside}
+            for name, data in beside.items():
+                files[name].write_bytes(data)
             try:
-                done = run_tool([*self.command, *arguments], cwd=FEA, env=step_environment(), timeout_s=self.timeout_s)
+                done = run_tool([*self.command, *arguments(source, files, out)], cwd=FEA, env=step_environment(), timeout_s=self.timeout_s)
             except subprocess.TimeoutExpired:
                 return StepRead(state="refused", head={"state": "refused", "stopped": "time"}, seconds=time.perf_counter() - started)
             except OSError as exc:
@@ -445,7 +463,7 @@ class LiveSolver:
             if done.returncode != 0:
                 tail = (done.stderr or done.stdout).strip().splitlines()[-3:]
                 raise LiveRefused("the STEP reader failed: " + (" | ".join(tail) or f"exit code {done.returncode}"))
-            answer = out / "step.json"
+            answer = out / answer_name
             if not answer.is_file():
                 raise LiveRefused("the tool wrote no answer for the STEP file")
             head = json.loads(answer.read_bytes())
