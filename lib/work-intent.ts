@@ -106,5 +106,17 @@ export function saysMore(text: string, reads: (text: string) => boolean = () => 
   return /\d|\[/.test(text) || reads(text);
 }
 
+/** The words that ask to take the part to FEA ("send it to FEA", "open the wing in FEA", "analyse it in fea, please"). */
+const TO_FEA = /\b(?:please\s+)?(?:send|take|move|open|put|bring|carry|pass|hand|go|switch|analy[sz]e|run|solve|check|test|load)(?:\s+(?:it|this|that|them|the\s+(?:part|wing|repair|coupon|model|plate|patch)))?(?:\s+(?:over|across|back|straight))?\s+(?:to|in|into|with|on|through)\s+(?:the\s+)?(?:fea|finite[- ]elements?)\b(?:\s+(?:section|page|analysis))?(?:\s+please)?/gi;
+
+/** What a message says to FEA's assistant once the CAD page has taken the part there (ADR-0163): the message without the words that
+ * asked to go, and without the "and" or "then" that joined them, so "send it to FEA and check its margins" carries "check its margins"
+ * and "send it to FEA" carries nothing. A message that asks to go in other words is left whole. */
+export function besidesFea(text: string): string {
+  return text.replace(TO_FEA, " ").replace(/\s+/g, " ")
+    .replace(/^[\s,;:.!-]*(?:(?:and|then|and then|also|so|to)\b[\s,;:]*)*/i, "")
+    .replace(/[\s,;:-]*(?:\b(?:and|then|and then)\b)?[\s,;:-]*$/i, "").trim();
+}
+
 /** Each target's name as the page says it: on a button, a question and a card. */
 export const TARGET_TITLES: Record<WorkTarget, string> = { coupon: "Coupon test", wing: "Wing analysis", fea: "FEA", laminate: "Laminate", cad: "CAD" };
