@@ -82,6 +82,7 @@ import shutil
 import tempfile
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -242,16 +243,29 @@ class Solved:
 
 
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
-          ccx: str | None = None) -> Solved:
-    """`solve_part`, keeping the model, the displacements and the printed points beside the part-result."""
+          ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None) -> Solved:
+    """`solve_part`, keeping the model, the displacements and the printed points beside the part-result. With `most_elements`, a part
+    whose surfaces take more elements than that at the element size is refused: before it is meshed, by its area at that size
+    (`expected_elements`), and once meshed, by its mesh, which `_generate` lets hold up to twice that. `on_stage` is told each stage as
+    it begins: `check` (the map and the setup), `mesh`, `solve` (CalculiX) and `read` (the answer from what CalculiX printed)."""
+    stage = on_stage or (lambda _: None)
+    stage("check")
     surface_walls(part_map)
     setup_ready(part_map, setup)
     stated = read_setup(part_map, setup)
     if element_size_mm is not None and (isinstance(element_size_mm, bool) or not isinstance(element_size_mm, (int, float))
                                         or not math.isfinite(element_size_mm) or element_size_mm <= 0):
         raise PartSolveRefused("The element size must be a positive number of millimetres")
+    if most_elements is not None:
+        size = element_size_mm if element_size_mm is not None else default_element_size(part_map)[0]
+        expected = expected_elements(part_map, size)
+        if expected > most_elements:
+            raise too_many_elements(expected, most_elements, size, about=True)
     began = time.perf_counter()
+    stage("mesh")
     model = build_model(Path(step_path), part_map, stated, element_size_mm)
+    if most_elements is not None and model.mesh.elements.shape[0] > most_elements:
+        raise too_many_elements(int(model.mesh.elements.shape[0]), most_elements, model.element_size_mm)
     forces = applied_forces(model, stated)
     deck = write_deck(model, stated, forces)
     owned = workdir is None
@@ -259,10 +273,12 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     folder.mkdir(parents=True, exist_ok=True)
     try:
         (folder / "part.inp").write_text(deck, encoding="utf-8")
+        stage("solve")
         try:
             run = run_calculix(folder / "part.inp", ccx=ccx, workdir=folder, timeout_s=SOLVER_TIMEOUT_S, threads=SOLVER_THREADS)
         except CalculixError as exc:
             raise solver_refusal(exc) from exc
+        stage("read")
         answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map)
     finally:
         if owned:
@@ -270,6 +286,18 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     answer["solver"] = {"name": "CalculiX", "version": run.version, "seconds": round(run.elapsed_s, 3)}
     answer["seconds"] = round(time.perf_counter() - began, 3)
     return Solved(model, stated, forces, displacements, points, answer)
+
+
+def expected_elements(part_map: dict, element_size_mm: float) -> int:
+    """About how many elements the map's surfaces take at that size: their area over the square of the size, as `_generate` counts the
+    elements a mesh should hold."""
+    return math.ceil(sum(float(wall["area_mm2"]) for wall in part_map["walls"]) / element_size_mm**2)
+
+
+def too_many_elements(elements: int, most: int, element_size_mm: float, about: bool = False) -> PartSolveRefused:
+    """The refusal of a part whose mesh is larger than a solve here takes, in the solve's own words for a model too large."""
+    return PartSolveRefused(f"At {element_size_mm:g} mm the part's surfaces {'would take about' if about else 'take'} {elements:,} elements, "
+                            f"and a solve here takes at most {most:,}: give a larger element size")
 
 
 def solver_refusal(exc: CalculixError) -> Exception:

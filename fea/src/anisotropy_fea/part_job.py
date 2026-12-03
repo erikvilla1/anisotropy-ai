@@ -1,0 +1,135 @@
+"""A part's solve as a job (ADR-0170): the solve of ADR-0169 (`part_solve.solve`), run in a process of its own the way a wing's check
+is (ADR-0119), so the API can start it, follow its stage and read its answer when it ends.
+
+    python -m anisotropy_fea.part_job request.json --out DIR --result outcome.json --progress progress.json [--most N]
+
+`request.json` is {"step": the STEP file's name, a file in the request's own folder, "part_map": the file's part map, "setup": the setup
+(`anisotropy.part-setup.v1`), and optionally "element_size_mm"}, as the studio tool's `part-solve` takes it: the file is named by its
+name alone, so a request reaches no other file. The job writes DIR/part-result.json, the part-result (`anisotropy.part-result.v1`), and
+like the wing's check its progress after every stage (`STAGES`: the map and the setup checked, the mesh, CalculiX's solve, the answer
+read from what it printed) and its outcome at the end: `done` with the file, `refused` with the solve's own sentence
+(`part_solve.PartSolveRefused`, which never states a path or the kernel's words, a CalculiX failure included), or `stopped` when this
+machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in words that name no folder; the cause goes to the console.
+
+A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size is refused before it is meshed, in the solve's
+own words (give a larger element size), and one whose mesh holds more is refused before CalculiX is started. Nothing here computes a
+result: `part_solve` does.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+import traceback
+from pathlib import Path
+
+from .calculix import CalculixError
+from .part_solve import PartSolveRefused, solve
+from .wing_shape import ShapeError
+
+STAGES = ("check", "mesh", "solve", "read")  # what `part_solve.solve` tells as it goes (`on_stage`)
+REPORT = "part-result.json"
+OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
+# The most elements a part's solve takes as a hosted job. A solver container has 8 GiB (standard-3, wrangler.jsonc) and runs one job,
+# which the queue stops after 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS). Measured on a 200 mm square plate, pinned, under a
+# pressure (ADR-0170): 10,000 elements of 32 plies took 79 s and 3.8 GiB at the peak, 20,000 of 16 plies 107 s and 4.5 GiB, 40,000 of
+# 8 plies 180 s and 7.3 GiB. The memory runs out before the time: CalculiX's grows faster than its elements, and the answer's with the
+# elements times the plies, since every ply's stresses are read. A first choice, to be revised from the hosted jobs' peak memory.
+MOST_ELEMENTS = 10_000
+
+
+def read_request(path: Path) -> tuple[Path, dict, dict, object]:
+    """The request's STEP file, part map, setup and element size (None when it names none). Refused, in a plain sentence, when the request
+    is not JSON or lacks one of the three, or names its STEP file by anything but its name in the request's own folder, or that file is
+    not there. The map, the setup and the size are the solve's to judge."""
+    try:
+        request = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise PartSolveRefused("The request is not a JSON file") from None
+    if not isinstance(request, dict) or not {"step", "part_map", "setup"} <= set(request) or not isinstance(request["step"], str):
+        raise PartSolveRefused("The request names the STEP file (step), its part map (part_map) and the setup (setup)")
+    if Path(request["step"]).name != request["step"] or request["step"] in ("", ".", ".."):
+        raise PartSolveRefused("The request names its STEP file by the file's name alone, in the request's own folder")
+    step = path.parent / request["step"]
+    if not step.is_file():
+        raise PartSolveRefused("The request's STEP file is not there")
+    return step, request["part_map"], request["setup"], request.get("element_size_mm")
+
+
+def headline(answer: dict) -> str:
+    """The part-result in one line, for the outcome and the run record: the lowest strength ratio and its wall, and the largest
+    displacement."""
+    rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
+    displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
+    if not rated:
+        return f"Solved: {displaced}; no ply is stressed"
+    lowest = min(rated, key=lambda wall: wall["lowest_strength_ratio"])
+    return (f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} ({lowest['criterion']}) on wall {lowest['id']}, "
+            f"ply {lowest['ply']}; {displaced}")
+
+
+def _write(path: Path, payload: dict) -> None:
+    """A JSON file written whole: to a neighbour first, then moved into place, so a reader never sees half of it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_name(path.name + ".draft")
+    draft.write_text(json.dumps(payload, indent=1), encoding="utf-8")
+    draft.replace(path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m anisotropy_fea.part_job",
+                                     description="Solve a part's surfaces in CalculiX from its STEP file, part map and setup, as a job (ADR-0170).")
+    parser.add_argument("request", type=Path, help="request.json: {step, part_map, setup, element_size_mm?}, the STEP file beside it")
+    parser.add_argument("--out", type=Path, required=True, help="folder for part-result.json")
+    parser.add_argument("--result", type=Path, required=True, help="the outcome, written at the end")
+    parser.add_argument("--progress", type=Path, required=True, help="the stage, rewritten after every step")
+    parser.add_argument("--most", type=int, default=MOST_ELEMENTS, help=f"refuse a part of more elements than this (default {MOST_ELEMENTS:,})")
+    args = parser.parse_args(argv)
+    began = time.monotonic()
+    done: list[str] = []
+    timings: dict[str, float] = {}
+    clock: dict = {"stage": None, "at": began}
+
+    def progress(stage: str | None) -> None:
+        now = time.monotonic()
+        if clock["stage"] is not None:
+            done.append(clock["stage"])
+            timings[f"{clock['stage']}_s"] = round(now - clock["at"], 1)
+        clock.update(stage=stage, at=now)
+        _write(args.progress, {"stage": stage, "done": list(done), "stages": list(STAGES), "outputs": {}, "coupon": None, "attempt": None,
+                               "timings": dict(timings)})
+
+    def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None) -> int:
+        progress(None)
+        _write(args.result, {"status": status, "message": message, "result": message if status == "done" else None, "coupon": None,
+                             "attempt": None, "outputs": outputs or {}, "documents": None, "seconds": round(time.monotonic() - began, 1),
+                             "summary": summary})
+        print(f"{status}: {message}", flush=True)
+        return 0 if status == "done" else 2
+
+    progress(None)
+    try:
+        step, part_map, setup, size = read_request(args.request)
+        solved = solve(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+    except PartSolveRefused as error:  # the solve's own sentence: what the request, the setup or the part does not allow
+        return end("refused", str(error))
+    except CalculixError as error:  # `solver_refusal` keeps only a solver that is not there as this error
+        print(f"CalculiX could not be run: {error}", flush=True)
+        return end("stopped", "The part could not be solved here: CalculiX is not installed where this job ran")
+    except ShapeError as error:  # Gmsh not installed (a refusal is a PartSolveRefused, caught above)
+        print(f"Gmsh could not be run: {error}", flush=True)
+        return end("stopped", "The part could not be meshed here: Gmsh is not installed where this job ran")
+    except Exception as error:  # a fault of ours or the machine's: the cause goes to the console, the outcome names no folder
+        traceback.print_exc()
+        return end("stopped", f"The part could not be solved: the solve stopped on a fault of its own ({type(error).__name__})")
+    answer = solved.answer
+    report = args.out / REPORT
+    _write(report, answer)
+    summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
+               "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"]}
+    return end("done", headline(answer), {OUTPUT_KEY: str(report.resolve())}, summary)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

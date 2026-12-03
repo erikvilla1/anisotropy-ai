@@ -1,0 +1,146 @@
+"""A part's solve as a job (ADR-0170): `python -m anisotropy_fea.part_job` run as the API's job runs it, on the strip the solve's own tests
+draw (`test_part_solve.py`). Its part-result is the one `part_solve.solve` answers for the same request; its progress names the stages as
+they end; a refusal is the solve's own sentence; a part larger than a hosted job takes is refused before it is meshed, or before CalculiX
+once its mesh is counted; and a stop names no folder of the machine. The tests that mesh skip when Gmsh is missing and the one that
+solves when CalculiX is.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+
+import pytest
+from test_part_solve import CROSS_PLY, clamped, needs_ccx, needs_gmsh, part, parts, pulled, setup  # noqa: F401  parts is the fixture
+
+from anisotropy_fea import part_job
+from anisotropy_fea.calculix import CalculixError
+from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
+from anisotropy_fea.part_solve import SCHEMA, PartSolveRefused, solve
+
+
+def request(tmp_path, drawn: dict, stated: dict, **more) -> tuple:
+    """The job's folder as the API leaves it: the strip's STEP file as `part.step` and request.json beside it."""
+    path, mapped = part(drawn, "strip")
+    folder = tmp_path / "input"
+    folder.mkdir(exist_ok=True)
+    (folder / "part.step").write_bytes(path.read_bytes())
+    (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": stated, **more}), encoding="utf-8")
+    return folder / "request.json", path, mapped
+
+
+def arguments(tmp_path, file) -> list[str]:
+    return [str(file), "--out", str(tmp_path / "model"), "--result", str(tmp_path / "outcome.json"), "--progress", str(tmp_path / "progress.json")]
+
+
+def read(path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def bent_strip() -> dict:
+    return setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
+
+
+def untimed(answer: dict) -> dict:
+    """A part-result without the seconds it took, which no two runs share."""
+    return {**{key: value for key, value in answer.items() if key != "seconds"}, "solver": {**answer["solver"], "seconds": None}}
+
+
+@needs_gmsh
+@needs_ccx
+def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they_end(parts, tmp_path):  # noqa: F811  the fixture, by name
+    file, path, mapped = request(tmp_path, parts, bent_strip(), element_size_mm=10.0)
+    done = subprocess.run([sys.executable, "-m", "anisotropy_fea.part_job", *arguments(tmp_path, file)], capture_output=True, text=True,
+                          timeout=300)
+    assert done.returncode == 0, done.stdout + done.stderr
+    outcome = read(tmp_path / "outcome.json")
+    assert outcome["status"] == "done" and outcome["coupon"] is None and outcome["attempt"] is None and outcome["documents"] is None
+    assert outcome["outputs"] == {OUTPUT_KEY: str((tmp_path / "model" / REPORT).resolve())}
+    written = read(tmp_path / "model" / REPORT)
+    direct = solve(path, mapped, bent_strip(), element_size_mm=10.0).answer
+    assert written["schema"] == SCHEMA and untimed(written) == untimed(direct)  # the solve's own answer, nothing added or changed
+    lowest = min(written["walls"], key=lambda wall: wall["lowest_strength_ratio"])
+    assert outcome["message"] == outcome["result"] == (
+        f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} (max_stress) on wall W1, ply {lowest['ply']}; the largest "
+        f"displacement is {written['displacement']['largest_mm']:.4g} mm on wall W1")
+    assert outcome["summary"] == {"elements": 40, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
+                                  "seconds": written["seconds"]}
+    progress = read(tmp_path / "progress.json")
+    assert progress["stage"] is None and progress["done"] == list(STAGES) == ["check", "mesh", "solve", "read"]
+    assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s"}
+
+
+@needs_gmsh
+def test_a_refusal_is_the_solves_own_sentence_and_no_part_result_is_written(parts, tmp_path):  # noqa: F811  the fixture, by name
+    stated = bent_strip()
+    stated["supports"][0]["on"] = [{"wall": "W1", "edge": "E9"}]
+    file, _, _ = request(tmp_path, parts, stated)
+    assert main(arguments(tmp_path, file)) == 2
+    outcome = read(tmp_path / "outcome.json")
+    assert outcome["status"] == "refused" and outcome["outputs"] == {} and outcome["result"] is None and outcome["summary"] is None
+    assert outcome["message"] == "The setup is not ready to solve: S1 names edge E9 of W1, which has no such edge: its edges are E1, E2, E3 and E4"
+    assert not (tmp_path / "model" / REPORT).exists()
+    assert read(tmp_path / "progress.json")["done"] == ["check"]
+
+
+@needs_gmsh
+def test_a_part_larger_than_a_hosted_job_takes_is_refused_before_it_is_meshed(parts, tmp_path):  # noqa: F811  the fixture, by name
+    """The strip's 4000 mm2 at 0.5 mm would take 16,000 elements, past the job's 10,000: refused at the check, never meshed, in the words
+    the solve uses for a model too large; at 5 mm, with a ceiling of 100, the same."""
+    file, _, _ = request(tmp_path, parts, bent_strip(), element_size_mm=0.5)
+    assert MOST_ELEMENTS == 10_000
+    assert main(arguments(tmp_path, file)) == 2
+    outcome = read(tmp_path / "outcome.json")
+    assert outcome["status"] == "refused" and outcome["message"] == (
+        "At 0.5 mm the part's surfaces would take about 16,000 elements, and a solve here takes at most 10,000: give a larger element size")
+    assert read(tmp_path / "progress.json")["done"] == ["check"], "refused before the mesh"
+    file, _, _ = request(tmp_path, parts, bent_strip(), element_size_mm=5.0)
+    assert main([*arguments(tmp_path, file), "--most", "100"]) == 2
+    assert read(tmp_path / "outcome.json")["message"] == (
+        "At 5 mm the part's surfaces would take about 160 elements, and a solve here takes at most 100: give a larger element size")
+
+
+@needs_gmsh
+def test_a_mesh_that_holds_more_than_the_ceiling_is_refused_before_calculix(parts):  # noqa: F811  the fixture, by name
+    """At 6 mm the strip's area holds 112 elements, and the mesh, whole elements across its 20 mm and along its 200 mm, holds 136."""
+    path, mapped = part(parts, "strip")
+    stages = []
+    with pytest.raises(PartSolveRefused) as caught:
+        solve(path, mapped, bent_strip(), element_size_mm=6.0, most_elements=120, on_stage=stages.append)
+    assert str(caught.value) == "At 6 mm the part's surfaces take 136 elements, and a solve here takes at most 120: give a larger element size"
+    assert stages == ["check", "mesh"], "CalculiX never started"
+
+
+def test_the_request_names_its_step_file_by_its_name_alone_in_its_own_folder(tmp_path):
+    (tmp_path / "part.step").write_text("ISO-10303-21;", encoding="utf-8")
+    file = tmp_path / "request.json"
+    for named, said in (("part.step", None), ("../part.step", "by the file's name alone"), (str(tmp_path / "part.step"), "by the file's name alone"),
+                        ("other.step", "is not there")):
+        file.write_text(json.dumps({"step": named, "part_map": {}, "setup": {}, "element_size_mm": 4}), encoding="utf-8")
+        if said is None:
+            assert read_request(file) == (tmp_path / "part.step", {}, {}, 4)
+        else:
+            with pytest.raises(PartSolveRefused, match=said):
+                read_request(file)
+    file.write_text("not json", encoding="utf-8")
+    with pytest.raises(PartSolveRefused, match="The request is not a JSON file"):
+        read_request(file)
+
+
+@pytest.mark.parametrize("fault, said", [
+    (CalculixError("CalculiX not found: set ANISOTROPY_CCX; looked in /srv/jobs/1234/model"), "CalculiX is not installed where this job ran"),
+    (RuntimeError("could not open /srv/jobs/1234/input/part.step"), "the solve stopped on a fault of its own (RuntimeError)"),
+])
+def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp_path, monkeypatch, fault, said):
+    (tmp_path / "part.step").write_text("ISO-10303-21;", encoding="utf-8")
+    file = tmp_path / "request.json"
+    file.write_text(json.dumps({"step": "part.step", "part_map": {}, "setup": {}}), encoding="utf-8")
+
+    def stops(*_args, **_kwargs):
+        raise fault
+
+    monkeypatch.setattr(part_job, "solve", stops)
+    assert main(arguments(tmp_path, file)) == 2
+    outcome = read(tmp_path / "outcome.json")
+    assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"]
