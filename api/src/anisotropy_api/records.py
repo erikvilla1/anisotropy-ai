@@ -219,7 +219,9 @@ class ModelVersionRow(Base):
 # counted against the day's planned requests. What a plan plans on, as `planner.KINDS` names them: a repair is no kept project.
 PLAN_STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
 PLANS_UNCOUNTED = ("capped", "unavailable")
-PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft")  # a draft, like a repair's plan, names no project (ADR-0163)
+# A draft, like a repair's plan, names no project (ADR-0163), and nor does a part's plan, whose map and setup the page holds (ADR-0171).
+PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft", "part")
+PROJECTLESS_KINDS = ("repair", "draft", "part")
 
 
 class AgentPlanRow(Base):
@@ -228,7 +230,8 @@ class AgentPlanRow(Base):
     (`base`, the digest of the content or of the repair's description), the question asked back or why there is no plan, the words not
     read, who wrote it, and the job and version its approval made. A coupon's, a plate's or a wing's goes with its project and is the
     project owner's (`owns_project`); a repair's names no project, since the page holds the repair, and is its asker's (`owns_plan`), and so
-    does a first draft (ADR-0163, migration 0019), whose part is made on the CAD page only once the engineer applies it."""
+    does a first draft (ADR-0163, migration 0019), whose part is made on the CAD page only once the engineer applies it, and a part's plan
+    (ADR-0171, migration 0020), whose part map and setup the page holds."""
 
     __tablename__ = "agent_plans"
 
@@ -254,7 +257,7 @@ class AgentPlanRow(Base):
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(PLAN_STATES)})", name="agent_plans_state_known"),
                       CheckConstraint(f"kind IN ({_sql_list(PLAN_KINDS)})", name="agent_plans_kind_known"),
-                      CheckConstraint("(kind IN ('repair', 'draft')) = (project_id IS NULL)", name="agent_plans_project_by_kind"))
+                      CheckConstraint(f"(kind IN ({_sql_list(PROJECTLESS_KINDS)})) = (project_id IS NULL)", name="agent_plans_project_by_kind"))
 
 
 UPLOAD_VERDICTS = ("agrees", "differs", "incomplete", "refused")
@@ -777,11 +780,21 @@ def owns_plan(row: AgentPlanRow, actor: str, user_email: str | None) -> bool:
     return row.user_email is None and row.actor == actor
 
 
-def fetch_repair_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
-    """A repair's plan by its id; None when there is none or the plan is a project's. Whose it is (`owns_plan`) is the caller's to check."""
+def _projectless_plan(engine: Engine, plan_id: uuid.UUID, kind: str) -> AgentPlanRow | None:
     with Session(engine, expire_on_commit=False) as session:
         row = session.get(AgentPlanRow, plan_id)
-        return row if row is not None and row.kind == "repair" and row.project_id is None else None
+        return row if row is not None and row.kind == kind and row.project_id is None else None
+
+
+def fetch_repair_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
+    """A repair's plan by its id; None when there is none or the plan is a project's. Whose it is (`owns_plan`) is the caller's to check."""
+    return _projectless_plan(engine, plan_id, "repair")
+
+
+def fetch_part_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
+    """A part's plan by its id (ADR-0171); None when there is none or the plan is of another kind. Whose it is (`owns_plan`) is the
+    caller's to check."""
+    return _projectless_plan(engine, plan_id, "part")
 
 
 def update_plan(engine: Engine, plan_id: uuid.UUID, **fields) -> AgentPlanRow:
@@ -796,19 +809,23 @@ def update_plan(engine: Engine, plan_id: uuid.UUID, **fields) -> AgentPlanRow:
         return row
 
 
-def edit_plan(engine: Engine, plan_id: uuid.UUID, edit, now: dt.datetime) -> AgentPlanRow | None:
+def edit_plan(engine: Engine, plan_id: uuid.UUID, edit, now: dt.datetime, job_id: str | None = None) -> AgentPlanRow | None:
     """A plan's steps and state changed by `edit(steps, job_id) -> state` with its row locked, so two reports at once never lose one;
     `job_id` is the job the row names as it then stands, or None. Whatever `edit` raises leaves the row as it was, and so do a
     state of None and an edit that leaves the steps and the state as they were: nothing is written then, the row's time of change
-    neither. None when there is no such plan."""
+    neither. A `job_id` given is written on a row that names no job yet, with the edit (a part's solve, which the page starts, names
+    its job as it is reported, ADR-0171); `edit` is the one to refuse a job other than the row's. None when there is no such plan."""
     with Session(engine, expire_on_commit=False) as session:
         row = session.scalars(select(AgentPlanRow).where(AgentPlanRow.id == plan_id).with_for_update()).first()
         if row is None:
             return None
         steps = json.loads(json.dumps(row.steps))
         state = edit(steps, row.job_id)
-        if state is not None and (steps != row.steps or state != row.state):  # an edit that changes nothing writes nothing
+        named = job_id is not None and row.job_id is None
+        if state is not None and (steps != row.steps or state != row.state or named):  # an edit that changes nothing writes nothing
             row.steps, row.state, row.updated_at = steps, state, now
+            if named:
+                row.job_id = job_id
         session.commit()
         return row
 
@@ -916,6 +933,19 @@ def approve_plan(engine: Engine, plan_id: uuid.UUID, project_id: uuid.UUID, *, b
 
 
 STALE_REPAIR = "The repair changed since this plan was made. Ask again for a new plan."
+STALE_PART = "The part map or its setup changed since this plan was made. Ask again for a new plan."
+
+
+def _approve_projectless(engine: Engine, plan_id: uuid.UUID, kind: str, stale: str, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
+    with Session(engine, expire_on_commit=False) as session:
+        plan = session.scalars(select(AgentPlanRow).where(AgentPlanRow.id == plan_id, AgentPlanRow.kind == kind).with_for_update()).first()
+        if plan is None or plan.state != "proposed":
+            raise PlanTaken("This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+        if plan.base != base:
+            raise PlanTaken(stale)
+        plan.state, plan.steps, plan.approved_at, plan.updated_at = "approved", steps, now, now
+        session.commit()
+        return plan
 
 
 def approve_repair_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
@@ -923,15 +953,13 @@ def approve_repair_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps:
     (`base`, its digest), and set `approved` with its steps. There is no project to change: the page holds the repair, and the approval
     answers the description the plan makes of it. PlanTaken when it is no plan to approve, or the description is another; nothing is
     written then."""
-    with Session(engine, expire_on_commit=False) as session:
-        plan = session.scalars(select(AgentPlanRow).where(AgentPlanRow.id == plan_id, AgentPlanRow.kind == "repair").with_for_update()).first()
-        if plan is None or plan.state != "proposed":
-            raise PlanTaken("This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
-        if plan.base != base:
-            raise PlanTaken(STALE_REPAIR)
-        plan.state, plan.steps, plan.approved_at, plan.updated_at = "approved", steps, now, now
-        session.commit()
-        return plan
+    return _approve_projectless(engine, plan_id, "repair", STALE_REPAIR, base=base, steps=steps, now=now)
+
+
+def approve_part_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
+    """A part's plan approved, once (ADR-0171), as a repair's is: still `proposed`, worked out on the map and setup the approval carries
+    (`base`, their digest), and set `approved` with its steps. The page holds the part's map and setup, so no project changes."""
+    return _approve_projectless(engine, plan_id, "part", STALE_PART, base=base, steps=steps, now=now)
 
 
 def fetch_version(engine: Engine, project_id: uuid.UUID, n: int | None) -> ModelVersionRow | None:
