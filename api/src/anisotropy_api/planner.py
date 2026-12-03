@@ -55,6 +55,13 @@ ENDED = ("done", "failed", "skipped")  # a step's states once it has ended
 KINDS = ("coupon", "plate", "wing", "repair", "part")
 # A request that asked no model is no plan: it is not counted against the day's planned requests.
 UNCOUNTED = ("capped", "unavailable")
+
+
+def counted(state: str, writer: str) -> bool:
+    """Whether a planned request counts against the day's: each that asked the model, kept as a plan or not. One capped or with no
+    model asks none, and nor does a question the server asks back in its own words before any model is asked (a part's root, ADR-0171,
+    the one question written by the `template`); `records.plans_since` counts the kept rows by the same rule."""
+    return state not in UNCOUNTED and not (state == "question" and writer == "template")
 # Why no model was asked: the person's planned requests today reached the day's limit (ADR-0144). The page reads the state `capped`.
 PLAN_LIMIT_REASON = "the day's limit of planned requests for this sign-in is reached"
 AGENT_REQUESTS_DEFAULT = 30

@@ -1593,7 +1593,7 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
                         created_at=now, updated_at=now)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    counted = made.state not in planner.UNCOUNTED
+    counted = planner.counted(made.state, made.writer)
     return PlanOutput.of(kept, requests_left=None if left is None else max(left - counted, 0))
 
 

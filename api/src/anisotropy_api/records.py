@@ -880,9 +880,12 @@ def settle_plan_runs(engine: Engine, settle, now: dt.datetime, *, kinds: tuple[s
 
 def plans_since(engine: Engine, user_email: str, since: dt.datetime) -> int:
     """How many planned requests the signed-in person made at or after `since`, whatever the project or the client (ADR-0144): each one
-    that asked the model, kept as a plan or not, and none that asked none (`PLANS_UNCOUNTED`)."""
+    that asked the model, kept as a plan or not, and none that asked none (`PLANS_UNCOUNTED`, and a question the server asked back in its
+    own words before any model was asked, written by the `template`: a part's root, ADR-0171), as `planner.counted` counts one."""
+    asked_by_the_server = (AgentPlanRow.state == "question") & (AgentPlanRow.writer == "template")
     statement = (select(func.count()).select_from(AgentPlanRow)
-                 .where(AgentPlanRow.user_email == user_email, AgentPlanRow.created_at >= since, AgentPlanRow.state.not_in(PLANS_UNCOUNTED)))
+                 .where(AgentPlanRow.user_email == user_email, AgentPlanRow.created_at >= since, AgentPlanRow.state.not_in(PLANS_UNCOUNTED),
+                        ~asked_by_the_server))
     with Session(engine) as session:
         return session.scalar(statement) or 0
 

@@ -1,0 +1,309 @@
+"""A part's plans through the API (ADR-0171): POST /v1/part-plans plans an engineer's sentence on a part read from a STEP file, with its
+part map and setup in the request; GET reads the plan; /approve makes its changes on a copy of the setup and answers the setup and its
+check, once; /steps/{n} takes the solve's report with the part-solve job the page started, and the answers'. A scripted client plays the
+model, as api/tests/test_planner.py does, and the setup's own check runs behind the route's LiveSolver in a process of its own
+(`part_check.STAND_IN`): nothing here calls a model or a solver. The contract with the page is `tests/fixtures/planner/part-plan-*.json`
+and `part-approve.json`, written from these answers with ANISOTROPY_WRITE_PLANNER_FIXTURES=1, the model's name in them a placeholder."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import sys
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from anisotropy_api import access, part_services
+from anisotropy_api import part_planner as pp
+from anisotropy_api.assistant import PART_PLAN_SYSTEM, TemplateAssistant
+from anisotropy_api.live import LiveSolver
+from anisotropy_api.main import PART_PLANS, RUN_ID_HEADER, SETUP_BUSY, app
+from anisotropy_api.records import STALE_PART
+from anisotropy_api.schemas import PART_SETUP_LIMIT_BYTES
+from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
+
+from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, token
+from conftest import TEST_URL, needs_test_database
+from part_check import empty, part_map, seen, stand_in
+from test_part_planner import PANEL_ASK, PANEL_PLAN, WING_ASK, WING_NAMES, WING_PLAN, plan, step
+from test_planner import calls, has_keys, scripted
+from test_planner_kinds import FIXTURES, WRITE, close, fixed, run_of
+
+MODEL = "the-model"  # the contract names no model: the page shows whichever the server names
+
+
+@pytest.fixture
+def parts_api(empty_runs, monkeypatch, tmp_path):
+    """The API behind Cloudflare Access with run records on, the setup's own check behind its LiveSolver, and no model until a test
+    scripts one."""
+    import anisotropy_api.main as main_module
+    monkeypatch.setenv(RECORDING_VARIABLE, "on")
+    monkeypatch.setenv(DATABASE_VARIABLE, TEST_URL)
+    monkeypatch.setenv(ACCESS_TEAM_DOMAIN_VARIABLE, TEAM)
+    monkeypatch.setenv(ACCESS_AUDIENCE_VARIABLE, AUDIENCE)
+    script, seen_file = stand_in(tmp_path)
+    with TestClient(app, headers={"X-Anisotropy-Actor": "browser", access.HEADER: token()}) as client:
+        app.state.access_verifier = access.verifier(AccessSettings(TEAM, AUDIENCE), key_for=key_for)
+        live = LiveSolver([sys.executable, str(script)], tmp_path / "live", 0, timeout_s=60.0, wait_s=60.0)
+        monkeypatch.setattr(app.state, "live", live, raising=False)
+        monkeypatch.setattr(app.state, "assistant", TemplateAssistant(), raising=False)
+        yield SimpleNamespace(client=client, engine=empty_runs, seen=seen_file, main=main_module)
+        live.close()
+
+
+def contract(name: str, body: dict) -> dict:
+    """The contract's file for this answer, as `test_planner_kinds.contract` keeps one, with the model's name a placeholder."""
+    ours = fixed(body)
+    if ours.get("model") is not None:
+        ours["model"] = MODEL
+    if isinstance(ours.get("plan"), dict) and ours["plan"].get("model") is not None:
+        ours["plan"]["model"] = MODEL
+    path = FIXTURES / name
+    if os.environ.get(WRITE) == "1":
+        path.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert path.exists(), f"no {name}: run these tests with {WRITE}=1"
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    assert close(ours, kept), f"{name} is not this answer: if the change is meant, run these tests with {WRITE}=1"
+    return kept
+
+
+def asked(client, ask: str = WING_ASK, name: str = "product-wing", setup: dict | None = None, **headers):
+    answer = client.post(PART_PLANS, json={"ask": ask, "part_map": part_map(name), "setup": empty() if setup is None else setup},
+                         headers=headers)
+    assert answer.status_code == 200, answer.text
+    return answer
+
+
+def approve(client, body: dict, name: str = "product-wing", setup: dict | None = None):
+    return client.post(f"{PART_PLANS}/{body['id']}/approve",
+                       json={"part_map": part_map(name), "setup": empty() if setup is None else setup, "base": body["base"]})
+
+
+@needs_test_database
+def test_the_wing_sentence_end_to_end(parts_api, monkeypatch):
+    model = scripted(monkeypatch, WING_PLAN)
+    client = parts_api.client
+    answer = asked(client)
+    body = answer.json()
+    kept = contract("part-plan-proposed.json", body)
+    has_keys(body, kept)
+    assert (body["state"], body["kind"], body["project"], body["ask"], body["writer"]) == ("proposed", "part", None, WING_ASK, "anthropic")
+    assert body["model"] and body["base"] == pp.part_digest(part_map("product-wing"), empty()) and body["requests_left"] == 29
+    assert body["run_id"] == answer.headers[RUN_ID_HEADER]
+    assert [(s["n"], s["tool"]) for s in body["steps"]] == [(1, "layup"), (2, "hold"), (3, "pressure"), (4, "check"), (5, "solve")]
+    assert body["done"] == [s["line"] for s in body["steps"][:3]]
+    [request] = model.asked
+    assert request["system"] == PART_PLAN_SYSTEM
+    assert request["output_config"]["format"]["schema"] == pp.part_schema(pp.read_offer(part_map("product-wing"), empty()))
+    shown = request["messages"][0]["content"].lower()
+    assert [name for name in WING_NAMES if name.lower() in shown] == ["Lower skin"], "only the name the sentence writes"
+    assert EMAIL not in shown
+    checks = seen(parts_api.seen)
+    assert len(checks) == 2, "the map and setup as given, then the setup the plan makes"
+    assert all(c["part_map"]["name"] is None and all(w["name"] is None for w in c["part_map"]["walls"]) for c in checks), "R-11"
+    assert checks[0]["setup"] == empty() and [r["id"] for r in checks[1]["setup"]["regions"]] == ["R1", "R2"]
+    record = run_of(parts_api.engine, body["run_id"])
+    assert (record.endpoint, record.llm_provider) == (PART_PLANS, "anthropic")
+    data = json.dumps({"part_map": part_map("product-wing"), "setup": empty()}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    assert record.inputs["ask"] == WING_ASK and record.inputs["bytes"] == len(data) and set(record.inputs) == {"ask", "bytes", "sha256"}
+    assert "upper skin" not in json.dumps(record.inputs).lower() + json.dumps(record.response).lower()
+    assert len(calls(parts_api.engine)) == 1
+    assert client.get(f"{PART_PLANS}/{body['id']}").json()["steps"] == body["steps"]
+
+    approved = approve(client, body)
+    assert approved.status_code == 200, approved.text
+    done = approved.json()
+    kept = contract("part-approve.json", done)
+    has_keys(done, kept)
+    has_keys(done["plan"], kept["plan"])
+    assert [s["state"] for s in done["plan"]["steps"]] == ["done", "done", "done", "done", "planned"] and done["plan"]["state"] == "running"
+    assert [r["id"] for r in done["setup"]["regions"]] == ["R1", "R2"] and [s["id"] for s in done["setup"]["supports"]] == ["S1"]
+    assert done["setup"]["loads"] == [{"id": "L1", "is": "pressure", "on": ["W2"], "pressure_kPa": 0.5, "pushes_on": "side_a"}]
+    assert done["check"]["state"] == "ready" and done["check"]["check"]["state"] == "ready"
+    assert done["run_id"] == approved.headers[RUN_ID_HEADER]
+    record = run_of(parts_api.engine, done["run_id"])
+    assert record.endpoint == PART_PLANS + "/{plan_id}/approve" and set(record.inputs) == {"base", "bytes", "sha256"}
+    assert record.response["check"] == {"state": "ready", "problems": 0, "regions": 2, "walls": 9} and "setup" not in record.response
+    assert approve(client, body).status_code == 409, "approved once"
+
+    job = str(uuid.uuid4())
+    solved = client.post(f"{PART_PLANS}/{body['id']}/steps/5", json={"state": "done", "job": job})
+    assert solved.status_code == 200, solved.text
+    assert (solved.json()["state"], solved.json()["job"]) == ("done", job)
+    assert client.get(f"{PART_PLANS}/{body['id']}").json()["job"] == job
+
+
+@needs_test_database
+def test_a_panel_plan_with_an_answer_is_reported_by_the_page_step_by_step(parts_api, monkeypatch):
+    ask = PANEL_ASK + " and tell me which wall has the lowest strength ratio"
+    scripted(monkeypatch, plan(*PANEL_PLAN["steps"], step("answer", "tell me which wall has the lowest strength ratio",
+                                                          question="Which wall has the lowest strength ratio?")))
+    client = parts_api.client
+    body = asked(client, ask, "skin-panel-surface").json()
+    contract("part-plan-answered.json", body)
+    assert body["state"] == "proposed", body["reason"]
+    plan_id = body["id"]
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": str(uuid.uuid4())}).status_code == 409, "not approved"
+    done = approve(client, body, "skin-panel-surface").json()
+    assert [s["state"] for s in done["plan"]["steps"]] == ["done", "done", "done", "done", "planned", "planned"]
+    job = str(uuid.uuid4())
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done"}).status_code == 422, "the solve names its job"
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/6", json={"state": "done", "job": job}).status_code == 422, "only the solve names a job"
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/4", json={"state": "done"}).status_code == 409, "the check is the server's"
+    running = client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "running", "job": job})
+    assert running.status_code == 200 and running.json()["job"] == job
+    other = client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": str(uuid.uuid4())})
+    assert other.status_code == 409 and job in other.json()["detail"], "the plan's solve is one job"
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/5", json={"state": "done", "job": job}).status_code == 200
+    answered = client.post(f"{PART_PLANS}/{plan_id}/steps/6", json={"state": "done", "note": "W1, 3.2"})
+    assert answered.status_code == 200 and answered.json()["state"] == "done"
+
+
+@needs_test_database
+def test_a_solve_that_fails_stops_the_plan_and_skips_the_answers(parts_api, monkeypatch):
+    ask = PANEL_ASK + " and tell me if it holds"
+    scripted(monkeypatch, plan(*PANEL_PLAN["steps"], step("answer", "tell me if it holds", question="Does it hold?")))
+    client = parts_api.client
+    body = asked(client, ask, "skin-panel-surface").json()
+    approve(client, body, "skin-panel-surface")
+    failed = client.post(f"{PART_PLANS}/{body['id']}/steps/5", json={"state": "failed", "job": str(uuid.uuid4()), "note": "the solver stopped"})
+    assert failed.status_code == 200, failed.text
+    assert failed.json()["state"] == "stopped" and [s["state"] for s in failed.json()["steps"]][-2:] == ["failed", "skipped"]
+
+
+@needs_test_database
+def test_a_setup_not_ready_after_approval_stops_the_plan_at_its_check(parts_api, monkeypatch):
+    """A plan made on a setup that was ready, approved on a page whose setup the plan's changes leave incomplete, cannot be: the
+    approval's digest is the plan's. So an approval that leaves the check not ready is one whose own changes do: the plan stops there."""
+    ask = "Lay up IM7/8552 [0/90]2s on all walls and solve"
+    stated = empty()
+    stated["supports"] = [{"id": "S1", "on": [{"wall": "W1", "edge": "E1"}], "holds": "clamped"}]
+    stated["loads"] = [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E2"}], "force_N": [100.0, 0.0, 0.0]}]
+    scripted(monkeypatch, plan(PANEL_PLAN["steps"][0], step("solve", "solve")))
+    client = parts_api.client
+    body = asked(client, ask, "skin-panel-surface", stated).json()
+    assert body["state"] == "proposed", body
+    done = approve(client, body, "skin-panel-surface", stated).json()
+    assert done["check"]["state"] == "ready" and done["plan"]["steps"][1]["state"] == "done"
+
+
+@needs_test_database
+def test_a_map_or_setup_changed_since_the_plan_is_409_and_nothing_is_approved(parts_api, monkeypatch):
+    scripted(monkeypatch, WING_PLAN)
+    client = parts_api.client
+    body = asked(client).json()
+    changed = empty()
+    changed["criterion"] = "tsai_hill"
+    stale = approve(client, body, setup=changed)
+    assert stale.status_code == 409 and stale.json()["detail"] == STALE_PART
+    other = client.post(f"{PART_PLANS}/{body['id']}/approve", json={"part_map": part_map("product-wing"), "setup": empty(), "base": "0" * 64})
+    assert other.status_code == 409 and other.json()["detail"] == STALE_PART
+    assert client.get(f"{PART_PLANS}/{body['id']}").json()["state"] == "proposed"
+    browsers = json.loads(json.dumps(part_map("product-wing")))
+    browsers["axes"][0]["size_mm"] = int(browsers["axes"][0]["size_mm"])  # 2000.0 through the browser's JSON is 2000
+    approved = client.post(f"{PART_PLANS}/{body['id']}/approve", json={"part_map": browsers, "setup": empty(), "base": body["base"]})
+    assert approved.status_code == 200, approved.text
+
+
+@needs_test_database
+def test_the_root_is_asked_back_in_the_servers_words_with_no_model_and_not_counted(parts_api, monkeypatch):
+    model = scripted(monkeypatch)
+    client = parts_api.client
+    body = asked(client, "clamp the root, put 2 kPa on W2 on its side A and solve").json()
+    wing = pp.read_offer(part_map("product-wing"), empty())
+    assert (body["state"], body["question"], body["writer"], body["model"], body["steps"]) == ("question", pp.root_question(wing), "template",
+                                                                                                None, [])
+    assert body["requests_left"] == 30 and model.asked == [] and calls(parts_api.engine) == [], "no model, so no request counted"
+    contract("part-plan-question.json", body)
+    again = asked(client, "load the tip with 2 kN up").json()
+    assert (again["state"], again["requests_left"]) == ("question", 30), "the kept questions are not counted either"
+
+
+@needs_test_database
+def test_a_service_not_available_is_answered_in_the_catalogs_words_after_one_call(parts_api, monkeypatch):
+    model = scripted(monkeypatch, plan(service="layup_design"))
+    body = asked(parts_api.client, "design the layup of every wall for the loads on it", "stiffened-skin-surfaces").json()
+    assert (body["state"], body["reason"], body["steps"]) == ("refused", part_services.unavailable_words("layup_design"), [])
+    assert len(model.asked) == 1 and len(calls(parts_api.engine)) == 1, "the server's answer is settled: no second call"
+    contract("part-plan-unavailable.json", body)
+
+
+@needs_test_database
+def test_a_plan_refused_twice_says_why_in_the_checks_words(parts_api, monkeypatch):
+    bad = plan(step("layup", "Put IM7/8552 [45/-45/0/90]s on every wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"))
+    model = scripted(monkeypatch, bad, bad)
+    body = asked(parts_api.client, "Put IM7/8552 [45/-45/0/90]s on every wall", "t-joint").json()
+    assert body["state"] == "refused" and body["withheld"] and len(model.asked) == 2
+    assert body["reason"].startswith("step 1: W1 is drawn 4 mm thick, and R1's layup is 1.46304 mm thick")
+    retried = json.loads(model.asked[1]["messages"][0]["content"])
+    assert retried["refused"]["plan"] == bad and retried["refused"]["reasons"][0].startswith("step 1: W1 is drawn 4 mm thick")
+
+
+@needs_test_database
+def test_a_map_or_setup_the_check_refuses_and_a_request_too_large_are_refused_before_a_model(parts_api, monkeypatch):
+    model = scripted(monkeypatch)
+    client = parts_api.client
+    unread = part_map("plate-two-holes")
+    unread["walls"] = "not a list"
+    refused = client.post(PART_PLANS, json={"ask": "solve it", "part_map": unread, "setup": empty()})
+    assert refused.status_code == 422 and RUN_ID_HEADER in refused.headers and refused.json()["detail"].endswith(".")
+    bad_setup = client.post(PART_PLANS, json={"ask": "solve it", "part_map": part_map("plate-two-holes"), "setup": {"schema": "nope"}})
+    assert bad_setup.status_code == 422
+    big = client.post(PART_PLANS, content=b'{"ask": "solve it", "part_map": {"x": "' + b"a" * (PART_SETUP_LIMIT_BYTES + 1) + b'"}}',
+                      headers={"content-type": "application/json"})
+    assert big.status_code == 413
+    assert model.asked == []
+
+
+@needs_test_database
+def test_a_plan_is_its_owners_and_a_service_token_is_not_counted(parts_api, monkeypatch):
+    scripted(monkeypatch, WING_PLAN)
+    client = parts_api.client
+    body = asked(client).json()
+    theirs = {access.HEADER: token(email="other@example.com")}
+    assert client.get(f"{PART_PLANS}/{body['id']}", headers=theirs).status_code == 404
+    assert client.post(f"{PART_PLANS}/{body['id']}/approve", json={"part_map": part_map("product-wing"), "setup": empty(), "base": body["base"]},
+                       headers=theirs).status_code == 404
+    assert client.get(f"{PART_PLANS}/{uuid.uuid4()}").status_code == 404
+    assert client.get(f"/v1/workspace/repair-plans/{body['id']}").status_code == 404, "a part's plan is read at its own route"
+
+
+@needs_test_database
+def test_with_no_model_a_part_plan_is_unavailable_and_past_the_cap_it_is_capped(parts_api, monkeypatch):
+    body = asked(parts_api.client).json()
+    assert (body["state"], body["writer"], body["model"], body["requests_left"]) == ("unavailable", "template", None, 30)
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, agent_requests_per_user_per_day=1))
+    model = scripted(monkeypatch, WING_PLAN, WING_PLAN)
+    first, second = asked(parts_api.client).json(), asked(parts_api.client).json()
+    assert (first["state"], first["requests_left"], second["state"], second["requests_left"]) == ("proposed", 0, "capped", 0)
+    assert len(model.asked) == 1
+
+
+@needs_test_database
+def test_the_checkers_busy_is_429(parts_api, monkeypatch):
+    from anisotropy_api.live import LiveBusy
+
+    scripted(monkeypatch, WING_PLAN)
+
+    def busy(self, data):
+        raise LiveBusy("busy")
+
+    monkeypatch.setattr(LiveSolver, "check_part_setup", busy)
+    answer = parts_api.client.post(PART_PLANS, json={"ask": WING_ASK, "part_map": part_map("product-wing"), "setup": empty()})
+    assert answer.status_code == 429 and answer.json()["detail"] == SETUP_BUSY
+
+
+@needs_test_database
+def test_a_parts_plan_has_no_project(parts_api):
+    insert = text("INSERT INTO agent_plans (id, kind, project_id, actor, ask, state, steps, base, unread, writer, created_at, updated_at) "
+                  "VALUES (:id, :kind, :project, 'browser', 'x', 'proposed', '[]', :base, '[]', 'template', now(), now())")
+    with parts_api.engine.begin() as connection:
+        connection.execute(insert, {"id": str(uuid.uuid4()), "kind": "part", "project": None, "base": "0" * 64})
+    with pytest.raises(IntegrityError), parts_api.engine.begin() as connection:
+        connection.execute(insert, {"id": str(uuid.uuid4()), "kind": "part", "project": str(uuid.uuid4()), "base": "0" * 64})
