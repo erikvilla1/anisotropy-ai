@@ -38,9 +38,10 @@ How it is built (`solve_part`):
 - Supports hold an edge's nodes: clamped, all six freedoms; pinned, the three translations. A node on two supports' edges is held as the
   stronger and its reaction counted with the first support that lists it.
 - Loads. An edge force is spread evenly over the listed edges' total length, as the consistent nodal forces of a uniform line load on
-  each quadratic element edge (1/6, 4/6, 1/6 of the edge's share). A pressure is CalculiX's `*DLOAD` P on every element of the listed
-  walls: P pushes along the element normal (calculix-conventions.toml, `pressure_direction`), the normal points out of side A, so a
-  pressure that pushes on side A, toward side B, is written negative, and one on side B positive.
+  each quadratic element edge (1/6, 4/6, 1/6 of the edge's share). A pressure goes on as the consistent nodal forces of a uniform
+  pressure on each element's mid-surface, pushing toward side B when it pushes on side A. Every load is written to CalculiX as these
+  nodal forces (`*CLOAD`), so the load solved is the load the answer states: CalculiX's own shell pressure (`*DLOAD` P) put 422.40 N
+  on the example wing whose lower skin's 0.5 kPa makes 422.75 N over its mid-surface, and the answer balanced neither (ADR-0169).
 - The ply's out-of-plane constants follow the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0.
 
 What is read back:
@@ -252,7 +253,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     began = time.perf_counter()
     model = build_model(Path(step_path), part_map, stated, element_size_mm)
     forces = applied_forces(model, stated)
-    deck = write_deck(model, stated, forces.pressures)
+    deck = write_deck(model, stated, forces)
     owned = workdir is None
     folder = Path(tempfile.mkdtemp(prefix="part-")) if owned else Path(workdir)
     folder.mkdir(parents=True, exist_ok=True)
@@ -776,8 +777,7 @@ def orientation_groups(normals: np.ndarray, region_of: np.ndarray, wall_of: np.n
 
 @dataclass(frozen=True)
 class Applied:
-    nodal: np.ndarray  # (n, 3) N: every load as nodal forces, the pressure's consistent ones included
-    pressures: np.ndarray  # (ne,) Pa, CalculiX's P of each element: along its normal, out of side A
+    nodal: np.ndarray  # (n, 3) N: every load as nodal forces, the pressure's consistent ones included; the deck's *CLOAD
     by_load: dict[str, np.ndarray]  # load id -> its total force, N
 
 
@@ -787,7 +787,6 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
     of the eight shape functions), on the side `pushes_on` names."""
     mesh = model.mesh
     nodal = np.zeros(mesh.nodes.shape)
-    pressures = np.zeros(mesh.elements.shape[0])
     by_load = {}
     for load in setup.loads:
         if load.kind == "edge force":
@@ -799,14 +798,13 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             by_load[load.id] = load.force_N.copy()
         else:
             on = np.isin(model.wall_of, list(load.on))
-            # P pushes along the element normal, which points out of side A: a pressure on side A pushes toward side B.
-            pressures[on] += -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
+            # Positive along the element normal, which points out of side A: a pressure on side A pushes toward side B.
             before = nodal.sum(axis=0)
-            signed = np.zeros_like(pressures)
+            signed = np.zeros(mesh.elements.shape[0])
             signed[on] = -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
             nodal += consistent_pressure(mesh, signed)
             by_load[load.id] = nodal.sum(axis=0) - before
-    return Applied(nodal, pressures, by_load)
+    return Applied(nodal, by_load)
 
 
 def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
@@ -842,9 +840,10 @@ def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], n
     return owned, hold
 
 
-def write_deck(model: PartModel, setup: Setup, pressures: np.ndarray) -> str:
+def write_deck(model: PartModel, setup: Setup, applied: Applied) -> str:
     """The CalculiX deck in mm, N and MPa: nodes, S8R elements, one material per library material, one composite section per
-    orientation group with the plies from side B up (see the module), the supports, the loads and the print requests."""
+    orientation group with the plies from side B up (see the module), the supports, every load as its nodal forces (`*CLOAD`, see the
+    module) and the print requests."""
     mesh = model.mesh
     out = ["*HEADING", "A part's surfaces: written by anisotropy_fea.part_solve (ADR-0169); units mm, N, MPa",
            f"** {mesh.elements.shape[0]} S8R shells at {model.element_size_mm:g} mm, every ply a layer, listed from side B up",
@@ -882,31 +881,15 @@ def write_deck(model: PartModel, setup: Setup, pressures: np.ndarray) -> str:
             out += _rows(chosen + 1)
             out += ["*BOUNDARY", f"HELD{freedoms}, 1, {freedoms}"]
     out += ["*STEP", "*STATIC"]
-    edge = np.zeros(mesh.nodes.shape)
-    for load in setup.loads:
-        if load.kind == "edge force":
-            edge += _edge_only(model, load)
-    lines = [f"{n + 1}, {d + 1}, {_num(edge[n, d])}" for n in range(edge.shape[0]) for d in range(3) if edge[n, d] != 0.0]
+    nodal = applied.nodal
+    lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(3) if nodal[n, d] != 0.0]
     if lines:
         out += ["*CLOAD"] + lines
-    chosen = np.nonzero(pressures)[0]
-    if chosen.size:
-        out += ["*DLOAD"] + [f"{k + 1}, P, {_num(pressures[k] / MPA)}" for k in chosen]
     out += ["*NODE PRINT, NSET=NALL", "U"]
     for k in range(1, len(setup.supports) + 1):
         out += [f"*NODE PRINT, NSET=SUPPORT{k}", "RF"]
     out += ["*EL PRINT, ELSET=EALL, GLOBAL=YES", "S", "*END STEP"]
     return "\n".join(out) + "\n"
-
-
-def _edge_only(model: PartModel, load: Load) -> np.ndarray:
-    segments = np.vstack([model.edge_lines[pair] for pair in load.on])
-    lengths = np.linalg.norm(model.mesh.nodes[segments[:, 2]] - model.mesh.nodes[segments[:, 0]], axis=1)
-    share = load.force_N[None, :] * (lengths / lengths.sum())[:, None]
-    out = np.zeros(model.mesh.nodes.shape)
-    for column, part in ((0, 1 / 6), (1, 4 / 6), (2, 1 / 6)):
-        np.add.at(out, segments[:, column], part * share)
-    return out
 
 
 def material_names(setup: Setup) -> dict[str, str]:

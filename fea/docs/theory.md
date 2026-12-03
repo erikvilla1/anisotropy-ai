@@ -853,7 +853,7 @@ A clamped edge holds its nodes' three translations and three rotations, a pinned
 \mathbf{f}_a = \mathbf{f}_b = \tfrac{1}{6}\,\frac{\ell}{L}\,\mathbf{F} , \qquad \mathbf{f}_m = \tfrac{4}{6}\,\frac{\ell}{L}\,\mathbf{F} .
 ```
 
-A pressure is CalculiX's `*DLOAD` P on every element of the listed walls. P pushes along $`\mathbf{n}`$ (fea/checks/calculix-conventions.toml, `pressure_direction`), so a pressure on side A, which pushes toward side B, is written $`-p`$, and one on side B $`+p`$. Its nodal forces, needed to take the share that falls on held nodes off their reactions (Section 15.6), are the integral of each shape function times the pressure over the element, by three by three Gauss points. The nodal forces of every load, a pressure's among them, are computed by `applied_forces` and `consistent_pressure`.
+A pressure $`p`$ on side A pushes toward side B, along $`-\mathbf{n}`$, and one on side B along $`+\mathbf{n}`$. Its nodal forces are the integral of each shape function times the pressure over the element's mid-surface, by three by three Gauss points, $`\mathbf{f}_a = \int N_a\, (\mp p)\, \mathbf{n}\, dA`$. Every load goes to CalculiX as these nodal forces (`*CLOAD`), so the load it solves is the load the answer states and the reactions balance it (Section 15.6). CalculiX's own shell pressure (`*DLOAD` P) did not: on the product's example wing, whose lower skin carries 0.5 kPa, 422.75 N over its mid-surface, it put on 422.40 N, and the supports balanced the stated load only to 1.3e-5 of the forces added up (ADR-0169). The nodal forces of every load, a pressure's among them, are computed by `applied_forces` and `consistent_pressure`.
 
 <!-- code: applied_forces, consistent_pressure -->
 

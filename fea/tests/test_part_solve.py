@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from part_library import plate_two_holes, stiffened_skin_surfaces
+from part_library import plate_two_holes, product_wing, stiffened_skin_surfaces
 from test_plate_step import Drawn
 
 from anisotropy_engine.failure import first_ply_failure
@@ -304,6 +304,32 @@ def test_a_stiffeners_web_drawn_standing_on_a_skin_is_joined_to_it_along_the_sea
     assert support["moment_N_mm"] == pytest.approx(list(moment), abs=1e-5 * np.linalg.norm(moment))  # stated to six figures
     assert [wall["id"] for wall in answer["walls"]] == ["W1", "W2"]
     assert all(wall["lowest_strength_ratio"] > 0 and wall["region"] == "R1" for wall in answer["walls"])
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_pressure_on_a_curved_skin_is_the_load_solved_so_the_supports_balance_it(tmp_path):
+    """The product's example wing clamped at its root with 0.5 kPa of lift on its lower skin: 422.75 N over the skin's mid-surface.
+    CalculiX's own shell pressure (*DLOAD) put 422.40 N on it, and the answer balanced the stated load only to 1.3e-5 (2026-12-03);
+    every load now goes to CalculiX as the nodal forces the answer states."""
+    step = tmp_path / "wing.step"
+    product_wing(step)
+    mapped = read_part_map(step)
+    walls = {wall["id"]: wall for wall in mapped["walls"]}
+    skins = [w for w, wall in walls.items() if wall["role"]["is"] == "skin"]
+    spars = [w for w, wall in walls.items() if wall["role"]["is"] == "spar"]
+    ribs = [w for w, wall in walls.items() if wall["role"]["is"] == "rib"]
+    root = [(w, edge["id"]) for w in skins + spars for edge in walls[w]["edges"] if abs(edge["centre_mm"][1]) < 1e-6]
+    lower = min(skins, key=lambda w: walls[w]["centre_mm"][2])
+    stated = setup(skins + spars, CROSS_PLY, clamped(*root), [{"id": "L1", "is": "pressure", "on": [lower], "pressure_kPa": 0.5,
+                                                                  "pushes_on": "side_a"}], zero=(0, 1, 0))
+    stated["regions"].append({"id": "R2", "name": "Ribs", "walls": ribs, "zero_degrees": [1, 0, 0],
+                              "plies": [{"material": MATERIAL, "angle_degrees": a, "thickness_mm": PLY_MM} for a in CROSS_PLY]})
+    answer = solve(step, mapped, stated, element_size_mm=30.0).answer
+    balanced(answer)
+    lift = answer["loads"][0]["force_N"]
+    assert lift[2] == pytest.approx(422.75, abs=0.01)  # up, out of the lower skin's side A
+    assert answer["supports"][0]["force_N"] == pytest.approx([-f for f in lift], abs=1e-6 * 422.75)
 
 
 # --- refusals ----------------------------------------------------------------------------------------------------------------------

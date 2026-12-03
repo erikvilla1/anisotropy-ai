@@ -21,6 +21,7 @@
 4. **Each wall meshed alone and joined to its neighbours by tie constraints.** Rejected: a tie of a shell's edge to another shell's face must carry the rotations too, which CalculiX's `*TIE` of expanded shells does through its own equations, untested here; a fragment gives the same joint with shared nodes and nothing to check.
 5. **The supports' reactions as CalculiX prints them (`*NODE PRINT` RF).** Rejected as the stated value: no moment is printed, and on a clamped curved edge the printed forces do not balance the loads (Context). Kept as a check.
 6. **A ply's strength ratio at the two integration points CalculiX prints in each layer, as the wing model reads its own.** Rejected: the points lie 21 % of a ply's thickness inside its faces, so in bending they miss part of the outer face's stress, and the engine's laminate check (`failure.first_ply_failure`) reads a ply at its faces. The two points give the faces exactly, the stress varying linearly through a layer.
+7. **A pressure as CalculiX's own shell pressure (`*DLOAD` P).** Rejected on review, 2026-12-03: on the product's example wing, clamped at its root with 0.5 kPa on its lower skin (422.75 N over the skin's mid-surface), CalculiX put on 422.40 N, so the answer balanced the load it stated only to 1.3e-5 of the forces and 2.2e-5 of the moments added up, failing both balance checks; written as the consistent nodal forces, the same wing balanced to 3.3e-9 and 1.5e-8. On the tests' flat plate both ways balanced.
 
 ## Decision
 
@@ -29,7 +30,7 @@
 - Read the file again and hold every wall's face to the map's area and every edge's curves to its length; refuse a map that does not match.
 - Order each element's nodes so its normal points out of its wall's side A. List each wall's plies to CalculiX, and to the engine for every closed form, reversed: CalculiX's layer k and the engine's ply k are the setup's ply N + 1 - k, the angles unchanged (slice 2's `part_setup.engine_plies`, one function for both slices).
 - Give fibre axes per group of elements whose normals agree within 1 degree: the region's 0 degree direction projected onto the group's plane, a ply turning from it about the normal out of side A.
-- Clamped edges hold six freedoms, pinned edges three. An edge force goes on as the consistent forces of a uniform line load over the listed edges' total length; a pressure as `*DLOAD` P, negative when it pushes on side A.
+- Clamped edges hold six freedoms, pinned edges three. An edge force goes on as the consistent forces of a uniform line load over the listed edges' total length, and a pressure as the consistent forces of a uniform pressure on each element's mid-surface; every load is written as these nodal forces (`*CLOAD`), so the load CalculiX solves is the load the answer states.
 - Read each ply's stress on both faces from the two printed levels, in the ply's fibre axes, and its strength ratio by the engine: R is the factor on every load at which the criterion is reached, 1 at first-ply failure, so a wall's governing point is its lowest R (`lowest_strength_ratio`). Without a criterion in the setup, maximum stress (the engine's default and the example wing's); Tsai-Wu is refused, as slice 2 refuses it, the setup having no place for f12*, and maximum strain while the library states no strain limits.
 - State each support's force and moment from the forces the elements put on its brick nodes, less the loads put straight onto its nodes, about the length-weighted middle of its edges; check on every answer that they balance the loads' forces and moments, and that they agree with CalculiX's printed reactions (a clamped curved edge's disagreement is reported, not hidden).
 - Without a size in the request, an element size from the part's area over 2000 elements, at most a quarter of its narrowest wall, to two figures; the result says where the size came from.
@@ -37,7 +38,7 @@
 ## As built (2026-12-03)
 
 - `fea/src/anisotropy_fea/part_solve.py`: `solve_part` (the part-result) and `solve` (the same, keeping the model, the displacements and every ply face), `surface_walls`, `setup_ready` (slice 2's check), `read_setup`, `build_model` (re-import, check against the map, fragment, `_generate`'s four meshing ways, orientation), `orientation_groups`, `applied_forces`, `write_deck`, `ply_faces`, `read_answer`, `support_reactions`, `expanded_node_forces`, `node_normals`; `PartSolveRefused`.
-- `fea/tests/test_part_solve.py`: 29 tests, every physics test against the engine's closed forms (Why), the refusals, and the studio tool's command.
+- `fea/tests/test_part_solve.py`: 30 tests, every physics test against the engine's closed forms (Why), the refusals, and the studio tool's command.
 - `fea/tools/studio_tool.py part-solve <request.json> --out <dir>`: the request {step, part_map, setup, element_size_mm}, part-result.json with `solved`, `refused` or `unavailable`.
 - `fea/docs/theory.md` Section 15 states the equations with their code markers.
 - **Where the result goes beyond the contract.** Each support also states `holds` and `about_mm`, the point its moment is taken about, which the contract does not name; each wall `mode` (the criterion's governing mode) and `region`; the displacement `vector_mm`; the mesh `element_size_from`; the result `loads` (each load's total force as applied) and `seconds`; the checks a third, `printed reactions`. The criterion is named as the engine and slice 2's check name it (`max_stress`); a setup may write it with a hyphen or an underscore.
@@ -45,7 +46,7 @@
 
 ## Why (evidence)
 
-`cd fea && uv run --no-sync pytest -q tests/test_part_solve.py`: 29 passed in 8.95 s (CalculiX 2.21, Gmsh 4.15.2), 2026-12-03, with the setup's check run first (slice 2 joined). Each physics check against a closed form computed with the engine's IM7/8552 (`fea/tests/test_part_solve.py`):
+`cd fea && uv run --no-sync pytest -q tests/test_part_solve.py`: 30 passed in 20.5 s (CalculiX 2.21, Gmsh 4.15.2), 2026-12-03, with the setup's check run first (slice 2 joined) and every load written as nodal forces; the example wing's pressure test fails with `*DLOAD` (run here by putting the earlier code back). Each physics check against a closed form computed with the engine's IM7/8552 (`fea/tests/test_part_solve.py`):
 
 | Check | Here | Closed form | Difference |
 | --- | --- | --- | --- |
