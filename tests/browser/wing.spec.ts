@@ -611,6 +611,27 @@ test("the wing's chat answers from the wing's own numbers and pages, and preview
   await expect(newest).toContainText("Spar cap zones along the span: blank → root to 40 % [0/0/0/45/-45/0]s");
 });
 
+test("words carried from the CAD page are asked once the wing's answer is in, so they are answered from it (ADR-0163)", async ({ page }) => {
+  const sent = await playWings(page);
+  // the engine's first answer is slow to come, as on a service just woken: played after the routes above, so it is asked first
+  await page.route(/\/v1\/wings\/analyze$/, async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.fallback(); });
+  // a wing project this browser keeps, and the words a first draft applied on the CAD page left for FEA (lib/handoff.ts)
+  await page.addInitScript((wing) => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    localStorage.setItem("anisotropy.wing.v1", JSON.stringify(wing));
+    sessionStorage.setItem("composite-scope-handoff", JSON.stringify({ prompt: "in IM7/8552, check its margins", setUp: "" }));
+  }, ANSWER.wing);
+  await page.goto("/workspace/wing");
+  const chat = page.getByTestId("wing-chat");
+  await expect(chat.locator(".chat-user")).toHaveText(["in IM7/8552, check its margins"]);
+  // before, they were answered while the answer was on its way: "The wing is being worked. Ask again once its answer is shown."
+  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run");
+  await expect(chat).not.toContainText("The wing is being worked");
+  expect(sent.length).toBeGreaterThan(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("composite-scope-handoff"))).toBeNull(); // read once
+});
+
 test("one change to try is asked in words: the engine's pick with its margins and mass, the others under Details, and Apply works the wing it gives (ADR-0165)", async ({ page }) => {
   const sent = await playWings(page, (body) => ({ status: 200, body: body.wing?.spar_caps ? CAPS : ANSWER }));
   await page.goto("/workspace/wing");

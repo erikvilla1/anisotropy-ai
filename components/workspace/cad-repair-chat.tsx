@@ -8,7 +8,8 @@ import { repairCadAnswer, repairCadExamples, routeRepairCadAsk, type RepairCadSa
 import { takeDraft, type Draft } from "@/lib/draft";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { EXAMPLE_REPAIR, EXTERNAL_REPAIR, sameRepair } from "@/lib/repair";
-import { saysMore } from "@/lib/work-intent";
+import { readRepairAsk } from "@/lib/repair-chat";
+import { besidesFea, saysMore } from "@/lib/work-intent";
 import { REPAIR_HREF, WING_CAD_HREF } from "@/lib/workspaces";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
@@ -17,6 +18,9 @@ import { useRepair } from "./repair-context";
 import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
 
 type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
+
+/** What the repair's FEA chat reads by its own patterns: a question or a change it answers, so it is worth carrying there. */
+const repairReads = (text: string): boolean => readRepairAsk(text).route !== "repair-unread";
 
 function firstSentence(words: string): [string, string] {
   const split = /^(.+?)\.\s+(.+)$/.exec(words);
@@ -121,8 +125,9 @@ export function RepairCadChat() {
       case "repair-cad-apply": applyNow(); return;
       case "repair-cad-ignore": { latest.current.cad.discard(); const words = repairCadAnswer(ask, shape); reply(words.heading, <p>{words.lines.join(" ")}</p>, "cad-reply-action"); return; }
       case "repair-cad-section":
-        if (ask.target === "fea") { // the same repair, given its plies, adhesive and load there; a message that asks for more is carried to its assistant
-          if (saysMore(text)) putHandoff(tabStorage(), { prompt: text });
+        if (ask.target === "fea") { // the same repair, given its plies, adhesive and load there; what a message asks besides is carried to its assistant
+          const rest = besidesFea(text); // "send it to FEA and what is the strength" carries "what is the strength"
+          if (saysMore(rest, repairReads)) putHandoff(tabStorage(), { prompt: rest });
           router.push(REPAIR_HREF);
           return;
         }

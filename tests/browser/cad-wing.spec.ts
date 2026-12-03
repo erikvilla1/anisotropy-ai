@@ -117,6 +117,23 @@ test("the wing's CAD assistant shows a rib added over the wing and applies it on
   await expect(page.getByTestId("cad-reply-refused").last()).toContainText("Sweep isn't part of the wing template yet");
 });
 
+test("“send it to FEA and check its margins” opens the wing in FEA, whose assistant is asked the question once the wing's answer is in (ADR-0163)", async ({ page }) => {
+  await api(page);
+  await page.addInitScript((wing) => {
+    if (!localStorage.getItem("anisotropy.projects.v1")) localStorage.setItem("anisotropy.wing.v1", JSON.stringify(wing));
+  }, ANSWER.wing);
+  await page.goto("/workspace/cad/wing");
+  await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "pass");
+  const box = page.getByLabel("Message the CAD assistant", { exact: true });
+  await box.fill("send it to FEA and check its margins");
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
+  // before, a message with no number in it was not carried: FEA opened and the question was lost (found live, 2026-12-03)
+  const chat = page.getByTestId("wing-chat");
+  await expect(chat.locator(".chat-user")).toHaveText(["check its margins"]); // what it asks besides going there
+  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run");
+});
+
 test("a change the check refuses is shown but cannot be applied, and a rib moved by typing its place is sent as typed (ADR-0156)", async ({ page }) => {
   const asked = await api(page);
   await page.goto("/workspace/cad/wing");
