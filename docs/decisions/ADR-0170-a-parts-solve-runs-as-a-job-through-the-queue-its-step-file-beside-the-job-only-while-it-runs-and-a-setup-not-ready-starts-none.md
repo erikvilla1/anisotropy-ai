@@ -121,7 +121,7 @@ The time is the job tool's, from the check to the answer read. The memory is the
 - A swept job writes no run record, as with every swept job. The record of a refused or stopped solve keeps only the sentence, since a rejected run keeps its error and no response (the `runs` table's constraint).
 - Nothing keeps the map or the setup. To solve the part again, the caller sends the request again.
 - The ceiling rests on CalculiX's memory fit, made on coupons of 4 to 32 plies; past 32 plies it is extrapolated, checked here by one run of 64 plies (7.85 GiB measured, 7.94 estimated). It weighs each element by its own plies, so a part of several layups takes what their mix allows: an even mix of 4 and 12 plies takes 29,484, since the 12-ply half weighs more than the 4-ply half saves.
-- The 30,000 refuses the product's example wing (`fea/tests/part_library.py`, `product_wing`) at its own default size. Its 7.4 mm (4 elements across its narrowest wall, ADR-0169) gives it 36,456 elements, which peaked at 6.74 GiB, 1.26 GiB under 8. At 8.2 mm it meshes to 29,855 and is solved. A default size that stays within the ceiling would be a change to ADR-0169's rule, not made here.
+- The product's example wing (`fea/tests/part_library.py`, `product_wing`) at its rule's default size, 7.4 mm (4 elements across its narrowest wall, ADR-0169), would take 36,456 elements, which peaked at 6.74 GiB, 1.26 GiB under 8: past the ceiling. With no size asked for, the solve now makes the size larger to stay within the ceiling (ADR-0169 amendment 1): 8.5 mm, 28,464 elements, 3.5 across its narrowest wall. A size the request gives is still refused past it.
 
 ## How we will know it was wrong
 
