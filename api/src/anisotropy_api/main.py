@@ -70,7 +70,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -112,6 +112,7 @@ IMPORTED_MODELS = "/v1/imported-models"  # a model brought in as an Abaqus deck,
 MODEL_NAME_HEADER = "X-Anisotropy-Model-Name"  # the file's name, percent-encoded: a header, so it stays out of the address
 MAX_MODEL_BYTES = 20_000_000  # the deck as sent; the fea package's own limit (`imported.MAX_BYTES`)
 IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP file for a plate's sizes, answered and not kept (ADR-0147)
+PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 STEP_WORDS_LIMIT = 600  # the most characters of a refusal passed on: the reader's own are under 300
 UPLOADS = "/v1/abaqus-uploads"  # the uploads from Abaqus, each its owner's alone (ADR-0094 part 6)
@@ -850,6 +851,15 @@ def import_model(actor: Actor, request: Request, data: Annotated[bytes, Depends(
 async def _read_shape(request: Request) -> ImportedShapeRequest:
     """The request of a STEP file read into a plate (ADR-0147), refused past the size it may have before more of it is read, and
     only then parsed: the file's bytes are someone else's, and the limit holds whatever the request declares."""
+    return await _step_request(request, ImportedShapeRequest)
+
+
+async def _read_part(request: Request) -> PartMapRequest:
+    """The request of a STEP file read into a part map (ADR-0167), held to the same size, before parsing, as a panel's."""
+    return await _step_request(request, PartMapRequest)
+
+
+async def _step_request(request: Request, model):
     too_large = HTTPException(status_code=413, detail=f"A STEP file read here is at most {STEP_LIMIT_BYTES} bytes")
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > STEP_BODY_LIMIT:
@@ -860,7 +870,7 @@ async def _read_shape(request: Request) -> ImportedShapeRequest:
         if len(received) > STEP_BODY_LIMIT:
             raise too_large
     try:
-        problem = ImportedShapeRequest.model_validate_json(bytes(received))
+        problem = model.model_validate_json(bytes(received))
     except ValidationError as exc:
         if any(error.get("type") == "string_too_long" and error.get("loc") == ("file_base64",) for error in exc.errors()):
             raise too_large from exc
@@ -945,6 +955,49 @@ def import_shape(actor: Actor, request: Request, response: Response,
     return answered(run_id, state="read", units=head.get("units"), unit=head.get("unit"), found=head.get("found"), file_unit=head.get("file_unit"),
                     length_from=head.get("length_from"), layup=head.get("layup"), then=head.get("then"), changes=changes,
                     done=[] if out is None else out.done, digest=setup_tools.content_digest(content), content=content if out is None else out.content)
+
+
+@app.post(PART_MAPS, response_model=PartMapResponse)
+def read_part_map(actor: Actor, request: Request, response: Response,
+                  problem: Annotated[PartMapRequest, Depends(_read_part)]) -> PartMapResponse:
+    """Any part brought in as a STEP file, read into a part map (ADR-0167): its bodies, its thin walls with their thickness, shape,
+    size, edges and holes, how they join, which bodies touch, and what was not read. The body is JSON: `file_base64`, the file. The fea
+    package reads it with its geometry kernel in a process of its own, exactly as a flat panel is read (ADR-0147), and answers the map
+    or refuses with what the file holds. Nothing is kept or changed: the file is gone once answered and its name is not asked for. The
+    run record holds the file's size and SHA-256 and, for a file that is read, how many bodies, walls and holes it has and the unit it
+    states; for one refused, the sentence that says why. 413 past the size a file may have, 429 when the readers stay busy or the
+    signed-in person has a file being read already, 503 when none can run or Gmsh is not installed. A read that outlasts the time
+    allowed is stopped and answered as a refusal."""
+    data = problem.file_bytes()
+    receipt = PartMapReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            found = live.read_part(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a STEP file was not mapped: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=STEP_NOT_READ) from exc
+    if found.state == "unavailable":
+        print(f"a STEP file was not mapped: {found.head.get('problem', 'no reason given')}", flush=True)
+        run_id = _record(request, actor, receipt, error="the shape builder is not installed")
+        raise HTTPException(status_code=503, detail=SHAPE_BUILDER_ABSENT, headers=_run_header(run_id))
+    seconds = round(found.seconds, 3)
+    if found.state != "read" or not isinstance(found.head.get("map"), dict):
+        words = _step_words(found, live.timeout_s)
+        run_id = _record(request, actor, receipt, error=words)
+        if run_id is not None:
+            response.headers[RUN_ID_HEADER] = str(run_id)
+        return PartMapResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
+    mapped = found.head["map"]
+    walls = mapped.get("walls") or []
+    run_id = _record(request, actor, receipt, response={
+        "state": "read", "bodies": len(mapped.get("bodies") or []), "walls": len(walls),
+        "holes": sum(len(wall.get("holes") or []) for wall in walls), "file_unit": mapped.get("file_unit"), "seconds": seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, seconds=seconds)
 
 
 @app.post("/v1/tow-tests", response_model=TowTestResponse)

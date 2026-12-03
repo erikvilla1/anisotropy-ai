@@ -1508,6 +1508,45 @@ class ImportedShapeReceipt(Contract):
     setup_sha256: str
 
 
+class PartMapRequest(Contract):
+    """Any part as a STEP file, read into a part map (ADR-0167): the file as base64, and nothing else. Its name is not sent."""
+
+    file_base64: Annotated[str, Field(min_length=1, max_length=STEP_BASE64_LIMIT)]
+    _file: bytes = PrivateAttr(default=b"")
+
+    @model_validator(mode="after")
+    def a_file(self) -> Self:
+        try:
+            self._file = base64.b64decode(self.file_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError(f"file_base64 is not base64: {exc}") from None
+        return self
+
+    def file_bytes(self) -> bytes:
+        """The file as sent, decoded once. Its size is the route's to refuse (413), not a field's (422)."""
+        return self._file
+
+
+class PartMapReceipt(Contract):
+    """What the run record keeps of a STEP file read into a part map (ADR-0167): its size and digest, never the file or its name. The
+    record's answer holds the counts of what was read, or the sentence a refusal gave."""
+
+    bytes: int
+    sha256: str
+
+
+class PartMapResponse(Contract):
+    """A part read from a STEP file (ADR-0167). `state` is `read`, with `map` the part map (`anisotropy.part-map.v1`: bodies, walls
+    with their thickness, shape, size, edges and holes, joins between walls, bodies that touch, what was not read), or `refused`, with
+    `problem` saying what the file holds. Nothing is kept or changed."""
+
+    run_id: str | None
+    state: Literal["read", "refused"]
+    problem: str | None = None
+    map: dict[str, Any] | None = None
+    seconds: float
+
+
 class ImportedShapeResponse(Contract):
     """A flat panel read from a STEP file, as the fea package answered it, and what it would change (ADR-0147). `state` is `read` or
     `refused`; a refusal's `problem` says what the file holds, and `check` carries the plate's own check's words when it is the sizes
