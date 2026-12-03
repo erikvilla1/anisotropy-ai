@@ -57,7 +57,7 @@ from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECK
                           SolverBusy, UnknownCoupon, REPAIR_PLIES, WING, is_repair_plies, is_wing, neutral_deck, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_PLAN, STALE_REPAIR, add_plan, approve_plan, approve_repair_plan, edit_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan,
+                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       upsert_project, use_upload_token)
@@ -82,9 +82,10 @@ from .schemas import (
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     PART_SETUP_LIMIT_BYTES, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
+    PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, repair_shape_tools
+from . import draft, part_planner, repair_shape_tools
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -1006,7 +1007,13 @@ def read_part_map(actor: Actor, request: Request, response: Response,
 async def _read_part_setup(request: Request) -> PartSetupRequest:
     """The request of a part's setup checked against its part map (ADR-0168), refused past `PART_SETUP_LIMIT_BYTES` before more of it
     is read, whatever the request declares, and only then parsed."""
-    too_large = HTTPException(status_code=413, detail=f"A part's setup with its part map is at most {PART_SETUP_LIMIT_BYTES} bytes")
+    return await _read_with_a_map(request, PartSetupRequest, "A part's setup with its part map")
+
+
+async def _read_with_a_map(request: Request, model, what: str):
+    """A request that carries a part map (a setup's check, ADR-0168; a part's plan and its approval, ADR-0171), refused past
+    `PART_SETUP_LIMIT_BYTES` before more of it is read, whatever it declares, and only then parsed as `model`."""
+    too_large = HTTPException(status_code=413, detail=f"{what} is at most {PART_SETUP_LIMIT_BYTES} bytes")
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > PART_SETUP_LIMIT_BYTES:
         raise too_large
@@ -1016,7 +1023,7 @@ async def _read_part_setup(request: Request) -> PartSetupRequest:
         if len(received) > PART_SETUP_LIMIT_BYTES:
             raise too_large
     try:
-        return PartSetupRequest.model_validate_json(bytes(received))
+        return model.model_validate_json(bytes(received))
     except ValidationError as exc:
         raise RequestValidationError(exc.errors(include_url=False, include_context=False, include_input=False)) from exc
 
@@ -3603,6 +3610,210 @@ def report_repair_plan_step(plan_id: uuid.UUID, n: int, report: StepReport, acto
 
     try:
         edited = edit_plan(engine, plan.id, edit, dt.datetime.now(dt.timezone.utc))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except planner.StepRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if edited is None:
+        raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
+    return _plan_output(request, engine, edited)
+
+
+# ----------------------------------------------------------------------------- a part's plans (ADR-0171, slice 4b of the part agent)
+
+PART_PLANS = "/v1/part-plans"
+
+
+async def _read_part_plan(request: Request) -> PartPlanRequest:
+    return await _read_with_a_map(request, PartPlanRequest, "A part's plan with its part map and setup")
+
+
+async def _read_part_approval(request: Request) -> PartApproveRequest:
+    return await _read_with_a_map(request, PartApproveRequest, "A part's approval with its part map and setup")
+
+
+def _map_and_setup(part_map: dict[str, Any], setup: dict[str, Any]) -> bytes:
+    """A map and a setup as the setup's check reads them: JSON with no number that is not finite (422 for one)."""
+    try:
+        return json.dumps({"part_map": part_map, "setup": setup}, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The part map or the setup holds a number that is not finite") from exc
+
+
+def _part_checker(request: Request) -> part_planner.Checker:
+    """The setup's check as the part's planner and its approval call it: each map and setup checked by the fea package in a process of
+    its own (`LiveSolver.check_part_setup`), one at a time for the signed-in person, as `POST /v1/part-setups` checks one, and the same
+    map and setup checked once per request. 429 when the checkers stay busy, 503 when none can run; a check refused or stopped raises
+    `part_planner.CheckRefused` with the sentence that says why."""
+    live: LiveSolver = request.app.state.live
+    email = _email(request)
+    checked: dict[str, dict[str, Any] | str] = {}
+
+    def check(part_map: dict[str, Any], setup: dict[str, Any]) -> dict[str, Any]:
+        data = _map_and_setup(part_map, setup)
+        key = hashlib.sha256(data).hexdigest()
+        if key not in checked:
+            try:
+                with live.one_read_of(email):
+                    found = live.check_part_setup(data)
+            except LiveBusy as exc:
+                raise HTTPException(status_code=429, detail=SETUP_BUSY) from exc
+            except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+                print(f"a part setup was not checked: {exc}", flush=True)
+                raise HTTPException(status_code=503, detail=SETUP_NOT_CHECKED) from exc
+            result = found.head.get("check")
+            if found.state in ("ready", "incomplete") and isinstance(result, dict):
+                checked[key] = result
+            elif found.head.get("stopped") == "time":
+                checked[key] = f"Checking this setup took longer than {live.timeout_s:g} seconds, so it was stopped"
+            elif found.head.get("stopped") == "ended":
+                checked[key] = "This setup could not be checked: the check stopped before it finished"
+            else:
+                checked[key] = str(found.head.get("problem") or "The setup was not checked").strip()[:STEP_WORDS_LIMIT].rstrip(".")
+        if isinstance(checked[key], str):
+            raise part_planner.CheckRefused(checked[key])
+        return checked[key]
+
+    return check
+
+
+def _requesters_part_plan(request: Request, actor: str, plan_id: uuid.UUID):
+    """A part's plan when it is the requester's (`owns_plan`); 404 otherwise, in the same words for another's as for none."""
+    engine = _records_engine(request)
+    try:
+        plan = fetch_part_plan(engine, plan_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if plan is None or not owns_plan(plan, actor, _email(request)):
+        raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
+    return engine, plan
+
+
+@app.post(PART_PLANS, response_model=PlanOutput)
+def plan_a_part(actor: Actor, request: Request, response: Response,
+                problem: Annotated[PartPlanRequest, Depends(_read_part_plan)]) -> PlanOutput:
+    """An engineer's sentence on a part read from a STEP file planned as typed steps that fill its setup and solve it (ADR-0171,
+    `part_planner.py`): layups, supports, forces, pressures, the criterion, what is taken off, the solve and answers. A part is not a
+    kept project, so the body carries the sentence (`ask`), the part map as `/v1/part-maps` answered it and the setup as the page holds
+    it, and is read with a size limit before it is parsed (413 past `PART_SETUP_LIMIT_BYTES`). The setup's check reads the map and the
+    setup first, on the map with no name in it, and a map or setup it refuses is refused here (422, in its words), as is a part the
+    planner does not take (more than `part_planner.MOST_WALLS` walls). Then as a repair's plan: one call to the model, one more with the
+    reasons, then `proposed`, `question` or `refused`; a sentence that says the root or the tip of a wing whose map leaves it open is
+    asked back with no call; a service not available yet is `refused` in the server's words with no second call; `unavailable` with no
+    model; `capped` past the day's planned requests, every kind counted together. The plan's `base` is the digest of the map and the
+    setup. Nothing changes here. Recorded as a run, with the sentence and the size and SHA-256 of the map and setup alone, and each call
+    to the model as a row of `model_calls`. 429 when the setup's checkers stay busy, 503 when none can run."""
+    engine = _records_engine(request)
+    data = _map_and_setup(problem.part_map, problem.setup)
+    receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    calls: list[ModelCall] = []
+
+    def compute() -> PlanOutput:
+        checker = _part_checker(request)
+        try:
+            checker(part_planner.nameless(problem.part_map), problem.setup)
+            offer = part_planner.read_offer(problem.part_map, problem.setup)
+        except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
+            raise HTTPException(status_code=422, detail=f"{str(exc).rstrip('.')}.") from exc
+        return _plan_and_keep(request, actor, engine, problem.ask, kind="part", project_id=None,
+                              base=part_planner.part_digest(problem.part_map, problem.setup),
+                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls), calls=calls)
+
+    return _deliver(request, response, actor, receipt, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_PLANS)
+
+
+@app.get(PART_PLANS + "/{plan_id}", response_model=PlanOutput)
+def read_part_plan(plan_id: uuid.UUID, actor: Actor, request: Request) -> PlanOutput:
+    """A part's plan as it stands: its steps with their states and notes as the approval and the page left them, and the part-solve job
+    its solve was reported with."""
+    engine, plan = _requesters_part_plan(request, actor, plan_id)
+    return _plan_output(request, engine, plan)
+
+
+def _part_approval_summary(body: PartApproveOutput) -> dict[str, Any]:
+    """A part's approval as its run record keeps it: the plan as it then stands, the digest of the setup it leaves and its check's state
+    and counts; never the setup or the check, which name the customer's regions."""
+    check = body.check.check
+    return {"plan": body.plan.model_dump(mode="json"), "setup_sha256": planner_kinds.repair_digest(body.setup),
+            "check": {"state": body.check.state, "problems": len(check.get("problems") or []), "regions": len(check.get("regions") or []),
+                      "walls": len(check.get("walls") or [])}}
+
+
+@app.post(PART_PLANS + "/{plan_id}/approve", response_model=PartApproveOutput)
+def approve_a_part_plan(plan_id: uuid.UUID, actor: Actor, request: Request, response: Response,
+                        approval: Annotated[PartApproveRequest, Depends(_read_part_approval)]) -> PartApproveOutput:
+    """A part's plan approved, once, with the map and the setup the page holds now: 409 when the plan is not `proposed`, or when their
+    digest, or the `base` sent, is not the plan's. The plan's changes are made on a copy of that setup (`change_part_setup`) and the
+    setup they leave is checked, on the map with no name in it, before anything is approved (422, and nothing approved, when the check
+    refuses it or is stopped); then the plan is approved with its changes done, and its check step done when the setup is `ready`, or the
+    plan stopped there with the check's problems as its note. The solve and the answers are the page's to carry: it starts the solve as
+    `POST /v1/part-solves` starts one and reports it with its job (`/steps/{n}`). The answer is the plan, the setup, which the page takes as the part's, and its check. Recorded as a run, with the
+    plan, the setup's digest and the check's state and counts alone. 429 and 503 as the plan's."""
+    engine, plan = _requesters_part_plan(request, actor, plan_id)
+    if plan.state != "proposed":
+        raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+    if approval.base != plan.base or part_planner.part_digest(approval.part_map, approval.setup) != plan.base:
+        raise HTTPException(status_code=409, detail=STALE_PART)
+    data = _map_and_setup(approval.part_map, approval.setup)
+    receipt = PartApproveReceipt(base=approval.base, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    steps = [dict(step) for step in plan.steps]
+
+    def compute() -> PartApproveOutput:
+        try:
+            setup, _ = part_planner.change_part_setup(approval.setup, part_planner.changes_of(steps))
+        except part_planner.ChangeRefused as exc:  # the plan's own setup took its changes: a refusal here is a changed one
+            raise HTTPException(status_code=409, detail=STALE_PART) from exc
+        try:
+            check = _part_checker(request)(part_planner.nameless(approval.part_map), setup)
+        except part_planner.CheckRefused as exc:  # the plan's setup was checked as it was made: nothing is approved on one not checked now
+            raise HTTPException(status_code=422, detail=f"The setup this plan makes was not checked, so nothing was approved: "
+                                                        f"{str(exc).rstrip('.')}.") from exc
+        planner.settle(steps, part_planner.CHANGES, "done")
+        check_step = planner.step_of(steps, "check")
+        if check_step is not None:
+            if check.get("state") == "ready":
+                planner.settle(steps, ("check",), "done")
+            else:
+                planner.stop_at(steps, check_step["n"], part_planner.check_note(check))
+        try:
+            approve_part_plan(engine, plan.id, base=plan.base, steps=steps, now=dt.datetime.now(dt.timezone.utc))
+            kept = update_plan(engine, plan.id, state=planner.plan_state(steps), updated_at=dt.datetime.now(dt.timezone.utc))
+        except PlanTaken as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        return PartApproveOutput(plan=_plan_output(request, engine, kept), setup=setup, check=PartCheckOutput(state=check["state"], check=check))
+
+    return _deliver(request, response, actor, receipt, compute, endpoint=PART_PLANS + "/{plan_id}/approve", recorded=_part_approval_summary)
+
+
+@app.post(PART_PLANS + "/{plan_id}/steps/{n}", response_model=PlanOutput)
+def report_part_plan_step(plan_id: uuid.UUID, n: int, report: PartStepReport, actor: Actor, request: Request) -> PlanOutput:
+    """A step the page carries on a part's plan reported as it goes: the solve, with the part-solve job the page started for it and how
+    it ended (as a wing's check is reported with its job's end), and the answers. The first report of the solve that names a job writes
+    it on the plan. A failed step stops the plan and skips the steps after it; once every step is done or skipped the plan is `done`.
+    422 for a report of the solve that names no job (unless it is skipped) and for a job named on another step; 409 for a plan not yet
+    approved, a step of the server's, a step that ended otherwise, and a job other than the plan's."""
+    engine, plan = _requesters_part_plan(request, actor, plan_id)
+    if plan.state not in ("approved", "running", "done", "stopped"):
+        raise HTTPException(status_code=409, detail="This plan is not approved, so it has no step to report.")
+    step = next((s for s in plan.steps if s["n"] == n), None)
+    solve = step is not None and step["tool"] == "solve"
+    if report.job is not None and not solve:
+        raise HTTPException(status_code=422, detail=f"Only the solve names its job; step {n} is not the solve.")
+    if solve and report.job is None and report.state != "skipped":
+        raise HTTPException(status_code=422, detail="A report of the solve names the part-solve job it was carried by.")
+    job = None if report.job is None else str(report.job)
+
+    def edit(steps: list[dict[str, Any]], job_id: str | None) -> str:
+        if job is not None and job_id is not None and job_id != job:
+            raise planner.StepRefused(f"The plan's solve is job {job_id}; this report names another.")
+        return planner.report_step(steps, n, report.state, report.note, part_planner.REPORTED)
+
+    try:
+        edited = edit_plan(engine, plan.id, edit, dt.datetime.now(dt.timezone.utc), job_id=job)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except planner.StepRefused as exc:

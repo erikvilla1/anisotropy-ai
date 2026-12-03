@@ -4,6 +4,7 @@ import base64
 import binascii
 import hashlib
 import json
+import uuid
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, PrivateAttr, Tag, model_validator
@@ -1684,12 +1685,14 @@ class PlanStep(Contract):
     ADR-0136) or a run's own request (a repair's `sweep` its `RepairSweep`, a `solve` its cut faces), the question an `answer` answers, and
     its state with a note once it has one. A coupon's `check` is the server's setup check; a wing's is its finite element check. A first
     draft's steps (ADR-0163) are its `template`, its typed shape changes (`set`, `scale`, `add`, `feature`, the rib and step actions) and
-    the words it carries to FEA (`fea`)."""
+    the words it carries to FEA (`fea`). A part's steps (ADR-0171) are its setup's changes (`layup`, `hold`, `force`, `pressure`,
+    `criterion`, `free`, `unload`), each with the change `part_planner.change_part_setup` makes and the walls it draws, the server's
+    `check` of the setup, the `solve` and the answers."""
 
     n: int
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
-                  "add_plies", "remove_plies", "analyze",
+                  "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea"]
     line: str
@@ -1705,21 +1708,22 @@ PlanState = Literal["proposed", "question", "refused", "unavailable", "capped", 
 # The tools whose steps change the model, the wing or the repair: their lines are a plan's `done`. A run's `change` is its own request.
 CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "add_plies", "remove_plies", "set", "add_steps",
                             "remove_steps", "set_steps", "regroup", "regroup_steps", "use_pick", "scale", "add", "feature", "add_rib",
-                            "remove_rib", "move_rib"})
+                            "remove_rib", "move_rib", "layup", "criterion"})
 
 
 class PlanOutput(Contract):
     """A plan as the page reads it (`plan-proposed.json`, `plan-question.json`, `wing-plan-proposed.json`, `repair-plan-proposed.json`):
-    what it plans on (`kind`: a coupon, a plate, a wing, a repair, or a first `draft` of a part from one sentence, ADR-0163) and its
-    project (null for a repair, which the page holds, and for a draft, made on the CAD page only once applied), its steps
-    and the preview's lines (`done`), the digest of the setup or the repair's description it was worked out on (`base`), the question
-    asked back or why there is no plan (`reason`), the words not read, who wrote it, the job and version its approval made (a wing's
-    check is its job; a wing's versions are the browser's), and how many planned requests the person has left today, every kind together
-    (null when none are counted: a service token, or a server that keeps no count). `withheld` is true when the model's plans failed the
+    what it plans on (`kind`: a coupon, a plate, a wing, a repair, a first `draft` of a part from one sentence, ADR-0163, or a `part`
+    read from a STEP file, ADR-0171) and its project (null for a repair and a part, which the page holds, and for a draft, made on the
+    CAD page only once applied), its steps and the preview's lines (`done`), the digest of the setup, the repair's description or the
+    part's map and setup it was worked out on (`base`), the question asked back or why there is no plan (`reason`), the words not read,
+    who wrote it, the job and version its approval made (a wing's check is its job, a part's solve its part-solve job; a wing's versions
+    are the browser's), and how many planned requests the person has left today, every kind together (null when none are counted: a
+    service token, or a server that keeps no count). `withheld` is true when the model's plans failed the
     checks (`refused`), as the guards' weekly view reads it (ADR-0139); `run_id` names the run record of the request that answered with it."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing", "repair", "draft"]
+    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part"]
     project: str | None
     ask: str
     state: PlanState
@@ -1821,6 +1825,67 @@ class StepReport(Contract):
 
     state: Literal["running", "done", "failed", "skipped"]
     note: Annotated[str, Field(max_length=400)] | None = None
+
+
+class PartPlanRequest(PlanRequest):
+    """An engineer's sentence on a part read from a STEP file (ADR-0171), with its part map as `/v1/part-maps` answered it and its setup
+    as the page holds it (`anisotropy.part-setup.v1`, ADR-0168): a part is not a kept project, so both come with the sentence, and the
+    request is read with `PART_SETUP_LIMIT_BYTES` before it is parsed."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+
+class PartPlanReceipt(Contract):
+    """What the run record keeps of a part's plan asked for (ADR-0171): the sentence, and the size and SHA-256 of the map and the setup
+    as the checker reads them; never the map or the setup, whose names are the customer's."""
+
+    ask: str
+    bytes: int
+    sha256: str
+
+
+class PartApproveRequest(Contract):
+    """A part's plan approved: the map and the setup as the page holds them now, whose digest must be the plan's `base`, and that
+    `base`."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+    base: Annotated[str, Field(min_length=64, max_length=64)]
+
+
+class PartApproveReceipt(Contract):
+    """What the run record keeps of a part's approval asked for: the `base` sent, and the size and SHA-256 of the map and the setup."""
+
+    base: str
+    bytes: int
+    sha256: str
+
+
+class PartCheckOutput(Contract):
+    """The setup's check of a part's setup as an approval leaves it (`anisotropy.part-setup-check.v1`, ADR-0168): `ready`, or
+    `incomplete` with its problems. It is worked on the map with no name in it (R-11), so a wall's or a body's name is null in it."""
+
+    state: Literal["ready", "incomplete"]
+    check: dict[str, Any]
+
+
+class PartApproveOutput(Contract):
+    """What a part's approval did (`part-approve.json`): the plan as it then stands (its changes done; its check done, or the plan
+    stopped there with the check's problems; its solve and answers the page's to carry), the setup its changes leave, which the page
+    takes as the part's setup, and that setup's check."""
+
+    plan: PlanOutput
+    setup: dict[str, Any]
+    check: PartCheckOutput
+    run_id: str | None = None
+
+
+class PartStepReport(StepReport):
+    """A step of a part's plan reported as the page carries it (ADR-0171): the solve, with the part-solve job the page started for it
+    (`POST /v1/part-solves`) and how it ended, and the answers. Only the solve names a job."""
+
+    job: uuid.UUID | None = None
 
 
 class CouponValuesOutput(Contract):
