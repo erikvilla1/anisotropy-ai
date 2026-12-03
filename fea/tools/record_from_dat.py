@@ -22,11 +22,18 @@ from anisotropy_fea.femodel import build_model
 from anisotropy_fea.frd import FrdError, FrdPly, frd_peaks, frd_ply_peaks, read_frd
 from anisotropy_fea.spec import load_spec
 from anisotropy_fea.units import deck_units_of, from_si
+from anisotropy_fea.write_calculix import STIFF_NORMAL_MARK
 
 KNOWN_DIFFERENCES = {
     "kernel": "bilinear four-node membrane element, full 2 by 2 integration, membrane only (B = 0), no transverse shear, strain at the element centroid",
     "reference": "S8R expanded to a C3D20R brick, reduced integration, three-dimensional constitutive law with E3, nu13, nu23, transverse shear, "
                  "drilling rotation removed, values averaged over the element's integration points",
+}
+KNOWN_DIFFERENCES_STIFF_NORMAL = {
+    "kernel": KNOWN_DIFFERENCES["kernel"],
+    "reference": "S8R expanded to a C3D20R brick, reduced integration, a stiff normal (E3, G13 and G23 a million times E2 and G12, nu13 = nu23 = 0) "
+                 "so the normal stays straight as laminate theory assumes; its out-of-plane stresses and strains (zz, xz, yz) mean nothing and "
+                 "are not compared (ADR-0030 amendment 11); drilling rotation removed, values averaged over the element's integration points",
 }
 KNOWN_DIFFERENCES_BENDING = {
     "kernel": "four-node MITC4 flat shell (ADR-0053), full 2 by 2 integration, first-order shear deformation with the correction factor 5/6, "
@@ -82,6 +89,7 @@ def main() -> None:
     conventions = load_conventions(args.conventions)
     if conventions["calculix_version"].split(".")[0] != args.version.split(".")[0]:
         raise SystemExit(f"conventions were detected on CalculiX {conventions['calculix_version']}; this run is {args.version}: re-run the detection first")
+    stiff = STIFF_NORMAL_MARK in args.deck_reference.read_text(encoding="utf-8")  # the deck CalculiX ran says whether its normal was stiff
     dat = parse_dat(args.dat.read_text(encoding="utf-8", errors="replace"))
     expected = reference_quantities(model, dat, conventions, element_probes=args.element_probes, node_probes=args.node_probes, reactions=not args.no_reactions)
     expected = {"tolerance": args.tolerance, "floor": args.floor, **expected}
@@ -90,7 +98,7 @@ def main() -> None:
     if frd_path is not None and frd_path.is_file():
         try:
             frd_file = read_frd(frd_path)
-            frd = frd_peaks(frd_file, gauge_rows(spec))
+            frd = frd_peaks(frd_file, gauge_rows(spec), in_plane=stiff)
             # each ply's peaks in its own fibre axes beside the viewer's global ones (ADR-0066); the thicknesses in the file's units
             plies = [FrdPly(p.angle_deg, p.fibre_deg, from_si(p.thickness_m, "length", deck_units_of(spec.units))) for p in model.section.plies]
             frd["plies"] = frd_ply_peaks(frd_file, plies, gauge_rows(spec))
@@ -109,7 +117,7 @@ def main() -> None:
         "solver": {"name": "calculix", "version": args.version, "element_type": "S8R", "run_by": args.run_by, "run_date": args.run_date,
                    "machine": args.machine, "source": "dat",
                    "conventions": args.conventions.resolve().relative_to(out_dir.resolve(), walk_up=True).as_posix(), "notes": args.notes},
-        "known_differences": KNOWN_DIFFERENCES_BENDING if model.bending else KNOWN_DIFFERENCES,
+        "known_differences": KNOWN_DIFFERENCES_BENDING if model.bending else KNOWN_DIFFERENCES_STIFF_NORMAL if stiff else KNOWN_DIFFERENCES,
         "expected": expected,
         **({"frd": frd} if frd else {}),
     }

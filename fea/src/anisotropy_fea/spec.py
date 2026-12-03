@@ -231,6 +231,11 @@ class CalculixOutput(Record):
     el_print: bool
     frd: bool
     el_print_global: bool
+    # the twin's normal on a linear membrane run of a layered material (ADR-0030 amendment 11): "stiff" writes E3, G13 and G23 a million
+    # times E2 and G12 and nu13 = nu23 = 0, so the normal stays straight as in our membrane kernel; "stated" writes the constants the spec
+    # states, as every deck did before 2026-12-02. The coupon input form writes "stiff"; a spec that does not say keeps "stated", so the
+    # committed check records keep the decks they were made from
+    normal: Literal["stiff", "stated"] = "stated"
 
 
 ABAQUS_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_\-]{0,79}$")  # a letter, then letters, digits, - or _: no spaces or commas, at most 80

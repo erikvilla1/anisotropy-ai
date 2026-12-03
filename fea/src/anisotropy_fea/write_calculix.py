@@ -17,6 +17,8 @@ from .units import deck_units_of, from_si
 from .write_abaqus import _rows, number
 
 REFERENCE_TEMPERATURE = 293.0  # K, the temperature the constants are stated at; CalculiX needs a value on the second line
+STIFF_NORMAL = 1.0e6  # how many times E2 and G12 a stiff normal writes for E3, G13 and G23 (ADR-0030 amendment 11)
+STIFF_NORMAL_MARK = "** Stiff normal (ADR-0030 amendment 11):"  # the line a deck with a stiff normal carries; record_from_dat.py reads it
 
 
 class CalculixWriterError(ValueError):
@@ -101,6 +103,14 @@ class LargeDisplacement:
 TIME_POINTS = "Printed"  # the name of the fractions of the load a large-displacement step prints at
 
 
+def stiff_normal(model: FEModel, large: LargeDisplacement | None = None) -> bool:
+    """Whether the twin's deck writes a stiff normal (ADR-0030 amendment 11): a linear run of a layered material that our membrane kernel
+    solves, when the spec asks for it (`output.calculix.normal = "stiff"`, which the coupon input form writes). A bending run, an isotropic
+    one and a large-displacement one keep the constants the spec states."""
+    return (large is None and not model.material.isotropic and not model.bending
+            and model.spec.output.calculix.normal == "stiff")
+
+
 def write_calculix(model: FEModel, units: str | None = None, el_print_coord: bool = False, large: LargeDisplacement | None = None) -> str:
     """The deck text. A printed integration point is mapped to its ply by its number (`calculix.point_heights`), so no deck asks for
     COORD: CalculiX 2.21 keeps an element's printed coordinates in a table of 27 points, and a composite shell has 8 per layer, so COORD
@@ -137,6 +147,18 @@ def write_calculix(model: FEModel, units: str | None = None, el_print_coord: boo
     if material.isotropic:  # ADR-0075
         out.append("*ELASTIC, TYPE=ISO")
         out.append(f"{number(stress(material.E1))}, {number(material.nu12)}, {number(REFERENCE_TEMPERATURE)}")
+    elif stiff_normal(model, large):
+        # CalculiX expands an S8R into one brick through the laminate, which lets each ply's in-plane motion vary through the thickness on
+        # its own, so ±45 plies relax at a free edge as a laminate does not in our membrane kernel. A stiff normal keeps the normal straight
+        # and unstretched, as laminate theory assumes, and gives the same answer as one brick per ply tied straight (ADR-0030 amendment 11).
+        out.append(f"{STIFF_NORMAL_MARK} E3 = {STIFF_NORMAL:.0f} E2, G13 = G23 = {STIFF_NORMAL:.0f} G12, nu13 = nu23 = 0, in place of the "
+                   f"stated E3 {number(stress(material.E3))}, G13 {number(stress(material.G13))}, G23 {number(stress(material.G23))}, nu13 "
+                   f"{number(material.nu13)}, nu23 {number(material.nu23)}, so the twin keeps the normal straight as our membrane kernel does. "
+                   "Its out-of-plane stresses and strains (zz, xz, yz) mean nothing and are never compared.")
+        out.append("*ELASTIC, TYPE=ENGINEERING CONSTANTS")
+        out.append(", ".join(number(stress(v)) for v in (material.E1, material.E2, STIFF_NORMAL * material.E2)) + f", {number(material.nu12)}, 0., 0., "
+                   + ", ".join(number(stress(v)) for v in (material.G12, STIFF_NORMAL * material.G12)))
+        out.append(f"{number(stress(STIFF_NORMAL * material.G12))}, {number(REFERENCE_TEMPERATURE)}")
     else:
         out.append("*ELASTIC, TYPE=ENGINEERING CONSTANTS")
         out.append(", ".join(number(stress(v)) for v in (material.E1, material.E2, material.E3)) + f", {number(material.nu12)}, {number(material.nu13)}, "

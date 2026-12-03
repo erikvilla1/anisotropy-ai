@@ -113,15 +113,23 @@ def von_mises(s: tuple[float, ...]) -> float:
     return math.sqrt(0.5 * ((sxx - syy) ** 2 + (syy - szz) ** 2 + (szz - sxx) ** 2) + 3.0 * (sxy ** 2 + syz ** 2 + szx ** 2))
 
 
+def von_mises_in_plane(s: tuple[float, ...]) -> float:
+    """The von Mises invariant of the in-plane components alone (SXX, SYY, SXY), for a twin whose out-of-plane stresses mean nothing
+    (a stiff normal, ADR-0030 amendment 11)."""
+    sxx, syy, _, sxy = s[:4]
+    return math.sqrt(sxx ** 2 - sxx * syy + syy ** 2 + 3.0 * sxy ** 2)
+
+
 def _place(frd: Frd, node: int) -> list[float]:
     return [round(v, 4) for v in frd.nodes.get(node, (math.nan, math.nan, math.nan))]
 
 
-def frd_peaks(frd: Frd, gauge: tuple[float, float] | None = None, digits: int = 5) -> dict:
+def frd_peaks(frd: Frd, gauge: tuple[float, float] | None = None, digits: int = 5, in_plane: bool = False) -> dict:
     """What a viewer shows of the stress block: the largest nodal von Mises and where it sits, the extremes of SXX and SYY and the
     largest |SXY|, each with its node and position; and, with `gauge` = (y_from, y_to) in the file's units, the same extremes over
     the nodes between those rows, where the field is uniform and the two solvers agree. Flat keys, so the record's TOML writer
-    takes them as they are."""
+    takes them as they are. `in_plane` takes the von Mises of SXX, SYY and SXY alone, for a deck with a stiff normal, whose SZZ,
+    SYZ and SZX mean nothing (ADR-0030 amendment 11); the block then says so in `mises`."""
 
     def rounded(v: float) -> float:
         return float(f"{v:.{digits}g}")
@@ -130,7 +138,9 @@ def frd_peaks(frd: Frd, gauge: tuple[float, float] | None = None, digits: int = 
         return {name: rounded(value), f"{name}_node": node, f"{name}_xyz": _place(frd, node)}
 
     out: dict = {"nodes": frd.node_count, "axes": AXES, "layers": LAYERS}
-    mises = {node: von_mises(s) for node, s in frd.stress.items()}
+    if in_plane:
+        out["mises"] = "in-plane: SXX, SYY and SXY only"
+    mises = {node: (von_mises_in_plane if in_plane else von_mises)(s) for node, s in frd.stress.items()}
     node = max(mises, key=mises.get)
     out.update(at(node, mises[node], "mises_max"))
     for index, name in ((0, "sxx"), (1, "syy")):
