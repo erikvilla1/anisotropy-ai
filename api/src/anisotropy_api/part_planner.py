@@ -25,6 +25,8 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
 - `root_of`: when the sentence says the root or the tip of a wing whose map leaves open which end that is, the plan asks, naming both
   ends in the server's words, and the model is not called.
 - `change_part_setup`: the plan's changes made in order on a copy of a setup, a pure function, for the plan and for its approval.
+- A step's line is the engineer's to read, in plain words: the setup's ids a change makes or takes the place of (R1, S1, L1) are kept in
+  its change (`effect`), never in its line, which says only that it replaces what was there before (ADR-0171 amendment 1).
 """
 
 from __future__ import annotations
@@ -1132,16 +1134,15 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     return new, effects
 
 
-def _effect_words(effect: dict[str, list[str]]) -> str:
-    """What a change did to the setup's ids, after its line: what it made, what goes, and what keeps the rest of its own."""
-    words = f" ({', '.join(effect['made'])})" if effect["made"] else ""
-    if effect["emptied"]:
-        gone = effect["emptied"]
-        words += f"; {_id_words(gone)} {'goes' if len(gone) == 1 else 'go'}"
-    if effect["changed"]:
-        kept = effect["changed"]
-        words += f"; {_id_words(kept)} {'keeps' if len(kept) == 1 else 'keep'} the rest"
-    return words
+REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "pressure": "the pressure"}
+
+
+def _replaced_words(tool: str, effect: dict[str, list[str]]) -> str:
+    """What a change takes the place of, after its line, in plain words: the setup's ids (R1, S1, L1) stay in the step's change
+    (`effect`), out of the line the engineer reads (ADR-0171 amendment 1). A step that frees or unloads says what goes in its own line."""
+    if tool not in REPLACED or not (effect["emptied"] or effect["changed"]):
+        return ""
+    return f"; it replaces {REPLACED[tool]} there before"
 
 
 # ===================================================================================================== the checks before a plan is kept
@@ -1282,7 +1283,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         elif tool == "answer":
             kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
         else:
-            kept.append(_step(0, "Setup", tool, typed.line + _effect_words(next(effect)), quote=quote, regions=typed.walls, change=typed.change))
+            made = next(effect)
+            kept.append(_step(0, "Setup", tool, typed.line + _replaced_words(tool, made), quote=quote, regions=typed.walls,
+                              change={**typed.change, "effect": made}))
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
@@ -1306,4 +1309,7 @@ def part_digest(part_map: dict[str, Any], setup: dict[str, Any]) -> str:
 
 
 def changes_of(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [copy.deepcopy(step["change"]) for step in steps if step["tool"] in CHANGES and step.get("change") is not None]
+    """The changes a plan's steps make, as `change_part_setup` takes them: each step's change without the ids it made when the plan was
+    worked out (`effect`), which the approval makes again on the same setup."""
+    return [{key: copy.deepcopy(value) for key, value in step["change"].items() if key != "effect"}
+            for step in steps if step["tool"] in CHANGES and step.get("change") is not None]
