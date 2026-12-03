@@ -21,7 +21,8 @@ export function FromCad({ form, inUse, standard, busy }: { form: StudioForm; inU
         {busy ? <span aria-disabled="true" title="CAD opens once the run has ended" data-testid="edit-in-cad">{label}</span>
           : <Link href={workspace("cad").href} className="studio-text-button" data-testid="edit-in-cad">{label}</Link>}
       </div>
-      {none ? <p className="studio-hint" data-testid="from-cad-none">No size yet: give the part its length and width in CAD.</p> : (
+      {none ? <p className="studio-hint" data-testid="from-cad-none">
+        No size yet: give the part its length and width{rows.some((r) => r.key === "hole_diameter") ? " and its hole" : ""} in CAD.</p> : (
         <dl className="ws-tree-values" aria-label="Sizes from CAD">
           {rows.map((r) => (
             <div key={r.key} data-key={r.key} data-chosen={r.chosen}>

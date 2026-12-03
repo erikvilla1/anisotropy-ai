@@ -1,6 +1,6 @@
 # ADR-0064: A coupon job reports its result before it draws and builds the package
 
-- Status: Proposed; the drawings in the report's step, the run's study printed by the package and every step's seconds on the page, amendment 1 (2026-11-14); Report ready only with the PDF and files once the run has ended, amendment 2 (2026-11-14); the mesh study after the result and the PDF written when it is asked for, amendment 3 (2026-11-17)
+- Status: Proposed; the drawings in the report's step, the run's study printed by the package and every step's seconds on the page, amendment 1 (2026-11-14); Report ready only with the PDF and files once the run has ended, amendment 2 (2026-11-14); the mesh study after the result and the PDF written when it is asked for, amendment 3 (2026-11-17); a second solver that fails leaves the result standing, its check open, amendment 4 (2026-12-02, not yet confirmed by the founder)
 - Date: 2026-11-07
 - Decided by: Erik Villa (asked for "point 2": plots, the package and the PDF out of the job's critical path) | Drafted by: Claude
 - Related: ADR-0049 (one command per coupon), ADR-0050 (coupon jobs), ADR-0051 (the studio), ADR-0056 amendment 3 (the job queue); `fea/tools/run_coupon.py`, `fea/examples/build_model.py`, `api/src/anisotropy_api/coupon_jobs.py`, `api/src/anisotropy_api/schemas.py`; tests `fea/tests/test_run_coupon.py`, `fea/tests/test_build_model_script.py`, `api/tests/test_coupon_jobs_api.py`, `api/tests/test_job_queue.py`, `tests/browser/studio.spec.ts`
@@ -118,3 +118,62 @@ write the solution once and draw from it.
 **What it changes.** Amendment 2's "Report ready means the PDF exists" becomes: the step is ticked when the PDF exists or can be had by asking, and a run that kept neither is still crossed out. The package's zip of a hosted run no longer holds the PDF; the report is a file of its own beside it. The mesh study's seconds count in the report's step on the page, not in the solving.
 
 **Evidence.** The public T650 tension coupon at 2 mm in a cloud container, no PDF, 2026-11-17: the result 3.4 s after the attempt was numbered with the study after it, 7.0 s with the study before it (the same two runs as ADR-0056 amendment 11); the study itself 3.0 s and 2.7 s. Tests: `fea/tests/test_run_coupon.py` (a real run ends with `document_source`, a zip of the `.tex` and the figures; the study is in the fields after the result), `api/tests/test_job_queue.py` (a report is written on request from the job's own attempt's source and filed with its files; one under way is not started twice and a failed one can be asked again; the refusals in the page's words; Report ready without a PDF needs the source), `api/tests/test_coupon_jobs_api.py` (with no store the report lands in the package), `tests/studio-copy.test.ts` and `tests/studio-api.test.ts` (the button's states, the ask), `tests/browser/studio.spec.ts` (a run ends without its PDF; the button writes it, says so, and it downloads). The API's tests stand in a script for Tectonic. UNVERIFIED: a real report typeset by Tectonic from a `document_source` (no Tectonic in the cloud container the tests ran in), the half minute the page names for it, and all of it on the hosted tier.
+
+## Amendment 4, 2026-12-02 (a second solver that fails leaves our engine's result standing: the run ends done with that check marked not run and why, and writes its quality checks and its report with the check open; chosen by the benchmark thread, not yet confirmed by the founder)
+
+**Context.**
+- CalculiX solves beside our engine as the check of its result ([ADR-0030](ADR-0030-models-from-a-spec-calculix-as-reference-solver.md)); it is not part of the result.
+- Measured in a cloud container on 2026-12-02, as the product runs CalculiX (two threads for the assembly, one for SPOOLES), the largest models need more memory than the hosted solver's 8 GiB (`standard-3`, [ADR-0056](ADR-0056-the-hosted-tier-runs-on-cloudflare-with-one-solver-image-r2-access-and-neon-postgres-invite-only.md)):
+  - a 24-ply plate with a 6 mm hole, 36,288 elements, peaked at 10.5 GiB;
+  - a 10-ply open hole, 39,952 elements, peaked at 7.4 GiB, beside our engine's 1.3 GiB.
+- Both are under the 40,000-element limit, so a customer can ask for either.
+- A run whose CalculiX is killed was tried locally, with a stand-in solver sent SIGKILL 3 s in. The job ended `stopped` at CalculiX, and the page said "Analysis: Stopped" and "contact us". Yet our engine's finished result was shown beside it. No check line, quality record, mesh study or report was written, and running it again would stop the same way.
+
+**Options.**
+- (1) **Finish the run when only the check fails** (chosen). It is needed whatever else is chosen, since a solver can fail for reasons other than memory.
+- (2) Skip or coarsen the check above an estimate of CalculiX's memory, and say so before the run. This changes what a customer gets, so it is put to the founder.
+- (3) A larger instance for large jobs. This changes what we pay, so it is put to the founder. Even `standard-4`'s 12 GiB does not hold the 24-ply plate beside our engine.
+- (4) Measure on the host first. This runs on the live service, so it is put to the founder.
+
+**Decision.**
+
+The run, in `fea/tools/run_coupon.py`:
+- A failure of the step "CalculiX" or "the CalculiX record" no longer stops a linear run. The run skips the record step and ends `done`.
+- Its result line is `the second solver's check not run: <why>` (`NOT_RUN`, `not_run_why`). The reasons, in words that name no solver ([ADR-0091](ADR-0091-the-workspace-speaks-to-the-customer-in-the-products-own-words-mapped-in-the-page-and-guarded-by-a-test.md)):
+
+| How CalculiX ended | Why |
+| --- | --- |
+| Killed (exit -9, SIGKILL) | "it was stopped before it finished, most likely because this model needs more memory than its machine has" |
+| A timeout | "it did not finish in the time a run is given" |
+| Any other failure | "it stopped with an error on this model" |
+| The record failed | "its results could not be read" |
+
+- The run offers no record and no CalculiX results. It offers the solver's console, which says why it stopped.
+- The coupon's record, when there is one, is an earlier attempt's, written from decks this attempt has rewritten. It is removed, so that nothing reads it as this attempt's.
+- `fea/examples/run_calculix.py` ends a failure with the solver's own first line, which carries the exit code the run reads.
+- A plate followed by CalculiX ([ADR-0142](ADR-0142-a-plate-that-deflects-far-is-followed-by-calculix-alone-under-our-composite-layer-proven-first-on-problems-with-exact-or-published-answers-and-the-tension-coupon-stays-linear.md)) still stops: its answer is CalculiX's own.
+
+The quality checks ([ADR-0137](ADR-0137-every-coupon-run-writes-its-quality-checks-into-a-qa-record-never-edited-and-gets-one-verdict-from-them.md)):
+- `FEA-SECOND-SOLVER` warns "The second solver's check was not run: <why>. This result is not cross-checked; an engineer should look at it before it is used."
+- Its evidence is `{"run": false, "why": ...}` and its basis this record. The run's verdict is then "needs engineer".
+
+The report, `docs/models/coupon.py` (`sources(..., not_run=...)`), is built without a record:
+- The cover says "Not checked by a second solver." and why, and the footer says the attempt was not compared.
+- Chapter 6 says the check was not run. It keeps the mesh study and points to the CalculiX deck in the package, to run on a larger machine.
+- The hand check's CalculiX column is empty and says so, and the reading chapter says there is no comparison to read.
+- The appendices on the record and on how it was judged are left out.
+- A team comparison needs the record and is refused without it.
+
+The page, `lib/studio-copy.ts` (`verificationOf`):
+- The product's view says "Not checked by a second solver: <why>"; the development view says "Reference solver check not run: <why>".
+- Neither is shown as a pass.
+
+**Evidence.**
+- `fea/tests/test_run_coupon.py`:
+  - a real run with a `ccx` that is killed as it starts (SIGKILL) ends done, with the result line, the quality checks, no record, and the report's source with the open check;
+  - stand-in steps cover a kill, a timeout, an error and an unreadable record;
+  - a followed plate still stops.
+- `fea/tests/test_qa.py` covers the warning and its words.
+- `fea/tests/test_coupon_document.py` builds the document without a record: every chapter is there, every pointer lands, and Chapter 5 is the same as with the record.
+- `tests/studio-copy.test.ts` covers the two lines.
+- UNVERIFIED: what the hosted container does at its ceiling. The out-of-memory killer may stop another process than CalculiX, or the whole instance may be stopped; this amendment covers only CalculiX being stopped. Nothing was run on the host.

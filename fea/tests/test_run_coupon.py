@@ -186,9 +186,9 @@ def test_a_step_in_this_process_ends_as_a_python_of_its_own_would(tool, tmp_path
 def test_a_failed_step_gets_its_row(tool, tmp_path, monkeypatch):
     pretend_calculix(tool, monkeypatch)
 
-    def script(step, args, cwd):  # our engine passes, CalculiX stops the run
-        if step == "CalculiX":
-            raise tool.StepFailed(f"{step}: run_calculix.py exited with code 1")
+    def script(step, args, cwd):  # our engine stops the run: there is no result without it
+        if step == "our engine":
+            raise tool.StepFailed(f"{step}: build_model.py exited with code 1")
 
     monkeypatch.setattr(tool, "script", script)
     progress_path = tmp_path / "progress.json"
@@ -197,9 +197,9 @@ def test_a_failed_step_gets_its_row(tool, tmp_path, monkeypatch):
     folder = paths.LOCAL / DESIGNATION
     assert read_case(folder).attempts == 2 and [p.name[:10] for p in paths.runs(DESIGNATION).iterdir()] == ["attempt-02"]
     row = next(line for line in (folder / "README.md").read_text(encoding="utf-8").splitlines() if line.startswith("| 02 |"))
-    assert "stopped at CalculiX: run_calculix.py exited with code 1" in row
+    assert "stopped at our engine: build_model.py exited with code 1" in row
     progress = json.loads(progress_path.read_text(encoding="utf-8"))
-    assert progress["stage"] == "CalculiX" and progress["done"] == ["the setup check", "the input", "the decks", "the attempt", "our engine"]
+    assert progress["stage"] == "our engine" and progress["done"] == ["the setup check", "the input", "the decks", "the attempt"]
     assert set(progress["outputs"]) == {"checklist", "preview", "values"}  # the stand-in steps wrote nothing; the studio files are there, the run's rows among them (ADR-0109)
     assert (folder / "team" / progress["attempt"].rsplit("_", 1)[-1] / "values.json").is_file()  # the values file is filed with the coupon
 
@@ -341,7 +341,7 @@ def stand_in_steps(tool, monkeypatch, seen: dict) -> None:
             seen["result when the study started"] = json.loads(seen["progress"].read_text(encoding="utf-8"))["result"]
         seen.setdefault("steps", []).append(step)
 
-    def package(name, pdf, theory, attempt=None, study=None):
+    def package(name, pdf, theory, attempt=None, study=None, not_run=None):
         seen["result when the package started"] = json.loads(seen["progress"].read_text(encoding="utf-8"))["result"]
         seen["attempt"] = attempt  # the run's own, which the package names
         seen["study"] = study  # the run's own study, which the package prints instead of solving it again (ADR-0064 amendment 1)
@@ -389,6 +389,95 @@ def test_the_outcome_file_keeps_the_result_apart_from_a_missing_document(tool, t
     assert rows["test"] == "unnotched tension" and rows["units"] == "mm-MPa" and outcome["answer"] is None
 
 
+KILLED = "CalculiX: run_calculix.py exited with code 1: CalculiX failed on IM7-UNT-L1-nodal-ccx (exit -9):"  # the step's message for a solver killed past its memory
+
+
+@pytest.mark.parametrize("failing, message, why", [
+    ("CalculiX", KILLED, "it was stopped before it finished, most likely because this model needs more memory than its machine has"),
+    ("CalculiX", "CalculiX: run_calculix.py exited with code 1: CalculiX did not finish IM7-UNT-L1-nodal-ccx within 600 s",
+     "it did not finish in the time a run is given"),
+    ("CalculiX", "CalculiX: run_calculix.py exited with code 1: CalculiX failed on IM7-UNT-L1-nodal-ccx (exit 201):", "it stopped with an error on this model"),
+    ("the CalculiX record", "the CalculiX record: record_from_dat.py exited with code 1: no stresses", "its results could not be read"),
+])
+def test_a_second_solver_that_fails_leaves_the_result_standing_with_its_check_open(tool, tmp_path, monkeypatch, failing, message, why):
+    """ADR-0064 amendment 4: CalculiX, or its record, failing no longer stops the run. It ends done with our engine's result, the check
+    marked not run and why, the quality checks and the package with that check open; an earlier attempt's record is removed, so that
+    nothing reads it as this attempt's."""
+    pretend_calculix(tool, monkeypatch)
+    seen = {"progress": tmp_path / "progress.json"}
+    stand_in_steps(tool, monkeypatch, seen)
+    stand_in = tool.script
+
+    def script(step, args, cwd):
+        stand_in(step, args, cwd)
+        if step == failing:
+            if step == "CalculiX":  # the console the solver left before it was stopped
+                (Path(args[args.index("--out") + 1]) / f"{DESIGNATION}-nodal-ccx.log").write_text("killed", encoding="utf-8")
+            raise tool.StepFailed(message)
+
+    def package(name, pdf, theory, attempt=None, study=None, not_run=None):
+        seen["package not_run"] = not_run
+        raise tool.StepFailed("the package: Tectonic stopped")
+
+    monkeypatch.setattr(tool, "script", script)
+    monkeypatch.setattr(tool, "package", package)
+    monkeypatch.setattr(tool, "outcome_line", lambda folder: pytest.fail("the result line read a record"))
+    monkeypatch.setattr(tool, "write_qa", lambda path, checklist, record, study, not_run=None: seen.update(qa=not_run))
+    record = paths.verification(DESIGNATION) / f"{DESIGNATION}-calculix.toml"
+    record.parent.mkdir(parents=True)
+    record.write_text("an earlier attempt's record", encoding="utf-8")
+    result = tmp_path / "outcome.json"
+    monkeypatch.setattr("sys.argv", ["run_coupon.py", str(public_values(tmp_path)), "--run-by", "A. Engineer", "--result", str(result),
+                                     "--progress", str(seen["progress"])])
+    tool.main()
+    outcome = json.loads(result.read_text(encoding="utf-8"))
+    assert outcome["status"] == "done" and outcome["result"] == f"{tool.NOT_RUN}: {why}" and "CalculiX" not in outcome["result"]
+    assert seen["steps"] == ["our engine", "CalculiX", *(["the CalculiX record"] if failing == "the CalculiX record" else []), "the mesh study", "the drawings"]
+    assert seen["qa"] == seen["package not_run"] == why and not record.exists()
+    assert {"fields", "explanation", "kernel_summary", "kernel_vtu", *(["calculix_console"] if failing == "CalculiX" else [])} <= set(outcome["outputs"])
+    assert not {"record", "prepomax_results"} & set(outcome["outputs"])
+    row = next(line for line in (paths.LOCAL / DESIGNATION / "README.md").read_text(encoding="utf-8").splitlines() if line.startswith("| 02 |"))
+    assert f"{tool.NOT_RUN}: {why}" in row and "stopped at" not in row and "-calculix.toml" not in row
+
+
+@needs_ccx
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in solver is a shell script")
+def test_a_solver_killed_past_its_memory_leaves_the_result_its_checks_and_its_package(tool, tmp_path, monkeypatch):
+    """B02's gap 7 (2026-12-02): the largest models need more memory than the hosted solver's 8 GiB, and the system then kills CalculiX
+    (SIGKILL). Seeded here with a ccx that is killed as it starts: the run ends done on our engine's result, its quality checks hold the
+    second solver's check as not run and why, and its package is written with that check open (ADR-0064 amendment 4)."""
+    shim = tmp_path / "ccx-killed"
+    shim.write_text(f'#!/bin/sh\nif [ "$1" = "-v" ]; then exec "{find_ccx()}" "$@"; fi\nkill -9 $$\n', encoding="utf-8")
+    shim.chmod(0o755)
+    monkeypatch.setenv(calculix.ENV_VARIABLE, str(shim))
+    result = tmp_path / "outcome.json"
+    monkeypatch.setattr("sys.argv", ["run_coupon.py", str(public_values(tmp_path)), "--run-by", "A. Engineer", "--result", str(result), "--no-pdf",
+                                     "--no-theory"])
+    tool.main()
+    outcome = json.loads(result.read_text(encoding="utf-8"))
+    why = "it was stopped before it finished, most likely because this model needs more memory than its machine has"
+    assert outcome["status"] == "done" and outcome["result"] == f"{tool.NOT_RUN}: {why}" and outcome["documents"] == "written"
+    outputs = {key: paths.ROOT / path for key, path in outcome["outputs"].items()}  # an absolute path stays itself under `/`
+    assert not {"record", "prepomax_results"} & set(outputs) and {"calculix_console", "qa", "document_source", "convergence"} <= set(outputs)
+    qa = json.loads(outputs["qa"].read_text(encoding="utf-8"))
+    second = next(c for c in qa["checks"] if c["check"] == "FEA-SECOND-SOLVER")
+    assert second["verdict"] == "warn" and second["evidence"] == {"run": False, "why": why} and qa["verdict"] == "needs engineer"
+    assert "calculix" not in json.loads(outputs["fields"].read_text(encoding="utf-8"))["summary"]  # nothing of CalculiX's beside ours
+    with zipfile.ZipFile(outputs["document_source"]) as source:
+        tex = source.read(f"{DESIGNATION}.tex").decode("utf-8")
+    assert rf"\textbf{{Not checked by a second solver.}} CalculiX did not finish on this attempt: {why}." in tex
+    assert not (paths.verification(DESIGNATION) / f"{DESIGNATION}-calculix.toml").exists() and not calculix.AHEAD
+
+
+def test_a_plate_followed_by_calculix_still_stops_when_calculix_fails(tool, tmp_path, monkeypatch):
+    """ADR-0142: a followed plate's answer is CalculiX's own, so its CalculiX failing stops the run as before (ADR-0064 amendment 4)."""
+    pretend_calculix(tool, monkeypatch)
+    monkeypatch.setattr(tool, "follows_shape", lambda spec: True)
+    monkeypatch.setattr(tool, "script", lambda step, args, cwd: (_ for _ in ()).throw(tool.StepFailed(KILLED)) if step == "CalculiX" else None)
+    with pytest.raises(tool.StepFailed, match=r"exit -9"):
+        tool.run(str(public_values(tmp_path)), "A. Engineer", pdf=False)
+
+
 def test_a_done_run_carries_its_answer_in_a_few_values(tool, tmp_path, monkeypatch):
     """ADR-0109: the outcome's `answer` is picked from the summary our engine wrote into the fields; nothing is computed for it."""
     fields = tmp_path / "fields.json"
@@ -407,7 +496,7 @@ def test_any_failure_of_the_document_is_a_failed_package_step_that_names_the_err
     CalculiX record once stopped the whole run with a bare ValueError from a figure, and the run wrote no outcome."""
     class Document:
         @staticmethod
-        def sources(name, root):
+        def sources(name, root, not_run=None):
             return name
 
         @staticmethod

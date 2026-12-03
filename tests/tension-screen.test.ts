@@ -32,6 +32,18 @@ test("the screen sends its own rows only, and leaves the rest to the package", (
   assert.deepEqual([changed.element_size, changed.control, changed.value, changed.standard], [1.5, "force", 5000, D3039]);
 });
 
+test("an open-hole coupon sends its test, no standard and its hole, and needs its size and hole from CAD (ADR-0089 amendment 9)", () => {
+  const holed = { ...reference, test: "open-hole tension", standard: "none" };
+  assert.equal(underD3039(holed), false);
+  assert.deepEqual(tensionMissing(holed), ["Length (mm)", "Width (mm)", "Tab length (mm)", "Hole diameter (mm)"]);
+  const sized = { ...holed, length: "300", width: "36", tab_length: "50", hole_diameter: "6", hole_circumferential: "96", grips: "coupling" };
+  assert.equal(tensionReady(sized), true);
+  const values = tensionValues(sized);
+  assert.deepEqual([values.input, values.test, values.standard, values.hole_diameter, values.width], ["tension", "open-hole tension", "none", 6, 36]);
+  for (const key of ["hole_circumferential", "grips"]) assert.equal(values[key], undefined, key); // the hole's rings are the package's
+  assert.equal(tensionValues({ ...reference, hole_diameter: "6" }).hole_diameter, undefined, "a tension coupon sends no hole");
+});
+
 test("a coupon in inches sends its units, and the inch default element size is left to the package (ADR-0090 amendment 2)", () => {
   // the second site check (2026-11-25): "switch to inches" sent a 0.0787 in element size with no units, read as 0.0787 mm
   const inches = { ...blankForm("in-psi"), library: "im7-8552", ply_1: "45", ply_2: "0", ply_3: "-45", ply_4: "90", symmetric: "yes" };
@@ -189,4 +201,28 @@ test("editing a library material copies its record into the engineer's own rows,
   assert.equal(ownNameFromLibrary("7781-5245c"), "M7781-5245C");
   assert.equal(ownFromLibrary({ ...reference, library: "" }), null);
   assert.equal(ownFromLibrary({ ...reference, library: "no-such-material" }), null);
+});
+
+test("a question whether an open-hole coupon or a hole can be had is answered Yes with where, and changes nothing; a standard not in our list is said (ADR-0089 amendment 9)", async () => {
+  const { aboutAsked, aboutAnswer } = await import("../lib/chat-about");
+  const { routeMessage } = await import("../lib/chat-route");
+  const { applyMessage } = await import("../lib/studio-chat");
+  const asked = (text: string, test = "unnotched tension") => {
+    const topic = aboutAsked(text);
+    return topic === "open-hole" ? aboutAnswer(topic, text, { form: { test }, results: false, readOnly: false }) : null;
+  };
+  for (const text of ["can I run an open-hole coupon?", "is OHT offered?", "do you support open hole tension?"]) {
+    assert.equal(asked(text)?.title, "Yes, under no standard", text);
+  }
+  assert.equal(asked("can I add a hole to it?")?.title, "Yes, in CAD");
+  assert.match(asked("can I add a hole to it?")?.lines.join(" ") ?? "", /add a 6 mm hole.*open-hole tension coupon, under no standard/);
+  assert.equal(asked("can I add a hole to it?", "open-hole tension")?.title, "It has its hole");
+  assert.equal(asked("can I add a hole to it?", "plate")?.title, "Yes, in CAD");
+  // a change with its value, or a test named, is still read as a change
+  for (const text of ["can I add a 6 mm hole?", "open hole tension, 6 mm hole", "OHT", "add a hole"]) assert.equal(asked(text), null, text);
+  const state = { form: { test: "unnotched tension" }, api: true, modelReads: true, results: false, readOnly: false } as unknown as Parameters<typeof routeMessage>[1];
+  assert.equal(routeMessage("can I add a hole to it?", state).route, "about", "a model read it as the test to change");
+  assert.equal(applyMessage({}, "use ASTM D5766").note, "ASTM D5766 isn't in our list of standards yet, so the coupon runs under no standard.");
+  assert.equal(applyMessage({}, "use ASTM D5766").rows.test, "open-hole tension");
+  assert.equal(applyMessage({}, "use D3039").note, null);
 });

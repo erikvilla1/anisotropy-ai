@@ -6,7 +6,7 @@
  */
 import { formatNumber } from "./number-format";
 import { fieldByKey, fieldByLabel, PLY_KEYS, unitLabels, unitsOf, type Checklist, type StudioForm } from "./studio-form";
-import { LOAD_KEYS, MESH_KEYS, OWN_MATERIAL_KEYS, SIZE_KEYS, type BuiltLine } from "./tension-screen";
+import { LOAD_KEYS, MESH_KEYS, OWN_MATERIAL_KEYS, SIZE_KEYS, sizeKeysOf, type BuiltLine } from "./tension-screen";
 import type { ChatStep } from "./studio-chat";
 import type { PanelState } from "./workspace-panels";
 import type { PlateLists } from "./studio-plate";
@@ -94,7 +94,8 @@ export function sizeLine(form: StudioForm, inUse: Record<string, string>): strin
   if (!length || !width) return null;
   const n = (text: string) => formatNumber(Number(text), { zeros: false });
   const mm = unitLabels(unitsOf(form)).length;
-  return `${n(length)} × ${n(width)} ${mm}${tabs ? `, ${n(tabs)} ${mm} tabs` : ""}`;
+  const hole = form.test === "open-hole tension" ? valueOf(form, inUse, "hole_diameter") : "";
+  return `${n(length)} × ${n(width)} ${mm}${tabs ? `, ${n(tabs)} ${mm} tabs` : ""}${hole ? `, ${n(hole)} ${mm} hole` : ""}`;
 }
 
 /** A size of the coupon as FEA's Geometry tab shows it now that CAD holds the part's sizes (ADR-0154): its label without the unit, its value
@@ -104,7 +105,7 @@ export type CadSizeRow = { key: string; label: string; text: string | null; chos
 /** The coupon's sizes, sent from CAD, in the order CAD lists them: read here, changed only in CAD. */
 export function fromCadRows(form: StudioForm, inUse: Record<string, string>): CadSizeRow[] {
   const unit = unitLabels(unitsOf(form)).length;
-  return SIZE_KEYS.map((key) => {
+  return sizeKeysOf(form).map((key) => {
     const written = given(form, key);
     const value = written || inUse[key] || "";
     const label = (fieldByKey[key]?.label ?? key).replace(/\s*\(.*\)$/, "");

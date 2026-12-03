@@ -23,11 +23,11 @@ import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type Sugge
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
 import {
-  blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
+  blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, OPEN_HOLE_TEST, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
 } from "@/lib/studio-form";
 import {
   applyMessage, COMMON_MATERIALS, couponLines, isBending, unitsNamed, labelOf, libraryConstants, LAYUP_CHOICES, layupNotation, layupRows, libraryThickness, LOAD_CHIPS,
-  missingIn, nextStep, parseLayup, PUSH_CHIPS, SIZE_CHIPS, stepOfKey, switchUnits, TEST_CHOICES, type ChatStep,
+  missingIn, nextStep, parseLayup, PUSH_CHIPS, sizeChipOf, stepOfKey, switchUnits, TEST_CHOICES, type ChatStep,
 } from "@/lib/studio-chat";
 import { chatTool, toolNamed } from "@/lib/chat-tools";
 import { ASKING, asksUnread, modelAsksResults, routeMessage, type SectionAsked } from "@/lib/chat-route";
@@ -1219,9 +1219,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "geometry":
         return (
           <Chips>
-            {!isBending(form) && SIZE_CHIPS[units] ? (
-              <button type="button" onClick={() => answer(SIZE_CHIPS[units].words, SIZE_CHIPS[units].rows)}>
-                <Layers3 size={14} /> {SIZE_CHIPS[units].words}</button>
+            {!isBending(form) && sizeChipOf(form, units) ? (
+              <button type="button" onClick={() => answer(sizeChipOf(form, units).words, sizeChipOf(form, units).rows)}>
+                <Layers3 size={14} /> {sizeChipOf(form, units).words}</button>
             ) : null}
             <PanelLink id="geometry">The size, under Geometry</PanelLink>
           </Chips>
@@ -1573,7 +1573,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     if (entry.kind === "ask") {
       const q = QUESTIONS[entry.step];
       const isLive = entry.id === active && !checking;
-      content = <div data-step={entry.step} data-testid={isLive ? "chat-question" : undefined}><h4>{q.title}</h4>{isLive && q.text ? <p>{q.text}</p> : null}{askWidget(entry.step, isLive)}</div>;
+      // an open-hole coupon's size has its hole (ADR-0089 amendment 9)
+      const text = entry.step === "geometry" && form.test === OPEN_HOLE_TEST ? "Length runs along the load, e.g. “300 x 36 mm, 50 mm tabs, 6 mm hole”." : q.text;
+      content = <div data-step={entry.step} data-testid={isLive ? "chat-question" : undefined}><h4>{q.title}</h4>{isLive && text ? <p>{text}</p> : null}{askWidget(entry.step, isLive)}</div>;
     } else if (entry.kind === "text") content = <div className={entry.tone === "problem" ? "chat-problem" : undefined}>{entry.title ? <h4>{entry.title}</h4> : null}{entry.body}</div>;
     else if (entry.kind === "check") content = checkMessage(entry.answer, entry.id === latestCheck && checked === entry.answer, entry.asked);
     else if (entry.kind === "job") content = job?.job_id === entry.job ? <ChatRun job={job} /> : <p className="chat-note">An earlier run.</p>;

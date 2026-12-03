@@ -5,7 +5,7 @@ import { printed } from "../../lib/studio-colors";
 const API = /\/v1\/.*/;
 const SERVER_PROJECT = {
   id: "7c1a2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b", kind: "fea", name: "From the server", actor: "studio", user_email: null, form_version: "0.6", units: "mm-MPa",
-  content: { form: { test: "open-hole tension", length: "250", width: "36" }, plate: { supports: [], loads: [], regions: [] } },
+  content: { form: { test: "unnotched compression", length: "250", width: "36" }, plate: { supports: [], loads: [], regions: [] } },
   designation: null, last_check_run_id: null, created_at: "2026-11-01T10:00:00+00:00", updated_at: "2026-11-01T10:00:00+00:00", jobs: [],
 };
 
@@ -115,7 +115,7 @@ test("the workspace opens on the start box, three tiles and the projects, the se
   await expect(rows.first()).toHaveAttribute("data-kind", "laminate");
   await expect(rows.first()).toContainText("ABD check");
   await expect(rows.nth(2)).toContainText("From the server");
-  await expect(rows.nth(2)).toContainText("Open-hole tension: not offered yet"); // kept and listed, not offered (ADR-0089)
+  await expect(rows.nth(2)).toContainText("Unnotched compression: not offered yet"); // kept and listed, not offered (ADR-0089)
   await expect(rows.first().locator("td").nth(1)).toHaveText("Laminate");
   await expect(rows.nth(1).locator("td").nth(1)).toHaveText("FEA · Coupon test");
   await expect.poll(() => Object.values(store).some((p) => p.name === "ABD check" && p.kind === "laminate"), { timeout: 10_000 }).toBe(true);

@@ -416,6 +416,9 @@ export const FOLLOWED_CHECK = "Nonlinear geometry: one solver gives this answer,
  * peak stress beside a held edge rises as the mesh is refined (ADR-0142: a clamped plate's failure index 0.126, 0.186, 0.227 on 8, 16
  * and 32 elements a side, its deflection the same to 0.1 %). */
 export const FOLLOWED_MESH = "No mesh study is made of this run. The deflection settles on a coarse mesh; a peak stress beside a held edge rises as the mesh is refined, so solve again with a smaller element size before relying on the failure index.";
+/** How a done run's result line begins when its second solver did not finish: the reason follows, in a customer's words
+ * (fea/tools/run_coupon.py, NOT_RUN; ADR-0064 amendment 4). Our engine's result stands; the check is open. */
+export const NOT_RUN = "the second solver's check not run: ";
 /** The reference solver's check in one line, from the summary the package wrote when it is there, else from the result line the
  * pipeline reported ("57 of 57 recorded values agree with …"); null before the reference solver has run. "Verified" only when every
  * value agrees; otherwise the line says how many did and, from the summary, which values differ and by how much against the largest
@@ -428,6 +431,11 @@ export function verificationOf(result: string | null | undefined, beside?: { agr
   // nonlinear geometry (ADR-0142): the counts in its result line are of the linear check of the model, not of the answer shown, which one
   // solver gives. Said as it is, and never as a pass.
   if (result?.startsWith("nonlinear geometry")) return { line: FOLLOWED_CHECK, verified: false, note: true };
+  // the second solver did not finish (ADR-0064 amendment 4): said with why, never as a pass, and with no count to read
+  if (result?.startsWith(NOT_RUN)) {
+    const why = result.slice(NOT_RUN.length);
+    return { line: brief ? `Not checked by a second solver: ${why}` : `Reference solver check not run: ${why}`, verified: false };
+  }
   const counted = beside && /\d+\s+of\s+\d+/.test(beside.agree) ? beside.agree.match(/(\d+)\s+of\s+(\d+)/)
     : result?.match(/(\d+)\s+of\s+(\d+)\s+recorded values agree/);
   if (!counted) return null;

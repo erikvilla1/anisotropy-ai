@@ -6,7 +6,7 @@
 import { formatNumber } from "./number-format";
 import { customerText } from "./studio-copy";
 import {
-  buildValues, DEFAULT_UNITS, FORM_VERSION, fieldByKey, labelFor, libraryConstantsIn, libraryOptions, libraryValuesIn, NO_STANDARD, PLATE_TEST, PLY_KEYS, shortHelp, unitLabels, unitsOf,
+  buildValues, DEFAULT_UNITS, FORM_VERSION, fieldByKey, labelFor, libraryConstantsIn, libraryOptions, libraryValuesIn, NO_STANDARD, OPEN_HOLE_TEST, PLATE_TEST, PLY_KEYS, shortHelp, unitLabels, unitsOf,
   unitWords, type Checklist,
   type FieldDefinition, type StudioForm, type StudioValues,
 } from "./studio-form";
@@ -24,6 +24,11 @@ export const OWN_REQUIRED = ["own_name", "own_E1", "own_E2", "own_G12", "own_nu1
 /** What "Change a choice" offers besides the own material (Erik, 2026-11-11): the pull or force, the size and tabs, the element size. */
 export const LOAD_KEYS = ["control", "value"];
 export const SIZE_KEYS = ["length", "width", "tab_length"];
+/** The same screen's coupon with a centre hole, offered since ADR-0089 amendment 9: under no standard, its size and hole set in CAD. */
+export { OPEN_HOLE_TEST };
+export const isOpenHole = (form: StudioForm): boolean => (form.test ?? "").trim() === OPEN_HOLE_TEST;
+/** The coupon's sizes: the three of the tension coupon, and an open-hole coupon's hole. */
+export const sizeKeysOf = (form: StudioForm): string[] => (isOpenHole(form) ? [...SIZE_KEYS, "hole_diameter"] : SIZE_KEYS);
 export const MESH_KEYS = ["element_size"];
 /** The screen's own hints under its inputs (audit fea-run-6): the form's help is written for the Excel form and names the team's tools, so
  * the product view says what a value is in its own words. A row not listed here keeps the first sentence of its help. */
@@ -63,8 +68,9 @@ export function fixRowWords(field: FieldDefinition, units: string, allTests: boo
   };
 }
 
-/** Every row the screen may send: nothing else of an older project's rows goes with it. */
+/** Every row the screen may send: nothing else of an older project's rows goes with it. An open-hole coupon sends its test and its hole too. */
 export const TENSION_KEYS = ["library", ...PLY_KEYS, "symmetric", "standard", "filled_by", ...OWN_MATERIAL_KEYS, ...LOAD_KEYS, ...SIZE_KEYS, ...MESH_KEYS];
+const OPEN_HOLE_KEYS = ["test", "hole_diameter"];
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 const filled = (form: StudioForm, key: string): boolean => Boolean((form[key] ?? "").trim());
@@ -92,7 +98,7 @@ export function tensionMissing(form: StudioForm): string[] {
     else for (const key of OWN_REQUIRED) if (!filled(form, key)) missing.push(tensionLabel(key));
   } else if (needsPlyThickness(form) && !filled(form, "ply_thickness")) missing.push(fieldByKey.ply_thickness?.label ?? "ply_thickness");
   if (!filled(form, "ply_1") || !filled(form, "symmetric")) missing.push("the layup");
-  if (!underD3039(form)) for (const key of SIZE_KEYS) if (!filled(form, key)) missing.push(fieldByKey[key]?.label ?? key);
+  if (!underD3039(form)) for (const key of sizeKeysOf(form)) if (!filled(form, key)) missing.push(fieldByKey[key]?.label ?? key);
   return missing;
 }
 export const tensionReady = (form: StudioForm): boolean => tensionMissing(form).length === 0;
@@ -116,7 +122,7 @@ export function tensionValues(form: StudioForm): StudioValues {
   // so the package's choice of it, with its reason, stays under How we built it
   if (units !== DEFAULT_UNITS) values.units = units;
   const own = isOwnMaterial(form);
-  for (const key of TENSION_KEYS) {
+  for (const key of isOpenHole(form) ? [...TENSION_KEYS, ...OPEN_HOLE_KEYS] : TENSION_KEYS) {
     if (own ? key === "library" : OWN_MATERIAL_KEYS.includes(key) && !LIBRARY_TOO.includes(key)) continue;
     if (key === "standard" && !(form.test ?? "").trim()) continue; // a new form: the package chooses D3039
     const text = (form[key] ?? "").trim();

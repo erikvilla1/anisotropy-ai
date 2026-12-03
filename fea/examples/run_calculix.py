@@ -45,8 +45,8 @@ def main() -> None:
         print("written", ccx_deck, f"({model.mesh.node_count} nodes, {model.mesh.element_count} S8R elements)")
     try:
         result = run_calculix(ccx_deck, threads=os.cpu_count() or 1)  # every core for the assembly, one for SPOOLES (ADR-0056 amendments 6 and 7)
-    except CalculixError as exc:
-        raise SystemExit(f"{exc}\n(the solver's console is {ccx_deck.with_suffix('.log')})") from None
+    except CalculixError as exc:  # its first line again last, as the step's last words: how the solver ended, which the run reads (ADR-0064 amendment 4)
+        raise SystemExit(f"{exc}\n(the solver's console is {ccx_deck.with_suffix('.log')})\n{str(exc).splitlines()[0]}") from None
     print(f"CalculiX {result.version}: {result.elapsed_s:.1f} s, {len(result.warnings)} warnings; results in {result.workdir} (.dat, .frd)")
     for warning in result.warnings[:5]:
         print("  warning:", warning[:200])
