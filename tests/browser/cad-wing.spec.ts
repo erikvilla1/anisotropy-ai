@@ -57,6 +57,8 @@ test("a change typed in the wing's tree is shown over the wing, applied as a ver
   await page.goto("/workspace/cad/wing");
   await expect(page.getByTestId("cad-part-words")).toHaveText("2 m half span, 0.45 m chord, NACA 2412, spars at 25 % and 65 % of the chord, 5 ribs.");
   await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "pass");
+  // a page of the workspace in layout D: the model takes the window, with no header or footer of the website over it
+  await expect(page.locator(".site-header, .site-footer")).toHaveCount(0);
   await expect(page.getByTestId("cad-ribs").locator("[data-testid^=cad-rib-][data-where]")).toHaveCount(5);
   await expect(page.getByTestId("cad-size-front_spar")).toHaveValue("25");
 

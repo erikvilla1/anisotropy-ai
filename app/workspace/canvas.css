@@ -306,6 +306,8 @@
 .cv-shell .cv-chat .wing-assistant { flex: 1; min-height: 0; margin: 0; padding: 18px 22px 14px; border: 0; border-radius: 0; background: transparent; display: flex; flex-direction: column;
   overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
 .cv-shell .cv-chat .wing-assistant > h3 { padding-right: 40px; font-size: 13.5px; font-weight: 600; }
+/* a message brought to the top of the column (wing-chat.tsx, repair-chat.tsx) stops below the button that hides the panel */
+.cv-shell .cv-chat .wing-assistant .chat-user { scroll-margin-top: 40px; }
 /* the chat's box gives way so its composer is the panel's own child: it sticks at the foot however long the words above it run */
 .cv-shell .cv-chat .wing-chat { display: contents; }
 .cv-shell .cv-chat .wing-chat-scroll { margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--cv-hair); }

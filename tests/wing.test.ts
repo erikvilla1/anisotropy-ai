@@ -139,7 +139,7 @@ test("the finite element check is worded from its report: both lowest margins, w
   assert.equal(feProgress(at({ state: "refused", message: "The wing has ribs but no rib layup" })), "The wing has ribs but no rib layup");
   assert.equal(feProgress(at({ state: "stopped" })), FE_STOPPED);
   const words = feWords(CHECK);
-  assert.equal(words.headline, "Lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
+  assert.equal(words.headline, "Away from the clamped root (from 0.046 m out): lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
   assert.equal(words.where, "The model's: skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, "
     + "case 6 (Positive high angle of attack). Both are read from 0.046 m out, one web height from the root.");
   assert.match(words.root, /At the root itself the model's lowest is −0\.221 \(skin strength, lower skin, case 7\)\.$/);

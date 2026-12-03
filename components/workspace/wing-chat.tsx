@@ -76,10 +76,12 @@ export function WingChat() {
   // about from the model is answered here and becomes the subject of the questions after it
   const marks = useModelMarks<WingMark, WingSubject>();
   const subject = marks.subject;
-  // a message just sent is brought to the top of the column, so its answer is read from its first line, as the repair's chat does
+  // a message just sent is brought to the top of the column, so its answer is read from its first line, as the repair's chat does: again
+  // when its answer arrives, since a short column cannot bring the message up until the answer below it has grown it
   const newest = useRef<HTMLDivElement>(null);
   const asked = entries.filter((e) => e.role === "user").length;
-  useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked]);
+  const arrived = entries.filter((e) => e.role !== "user" && !(e.role === "assistant" && e.waiting)).length;
+  useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked, arrived]);
   const lastAsked = [...entries].reverse().find((e) => e.role === "user")?.id;
   const update = (id: number, change: Partial<Extract<Entry, { role: "assistant" }>>) =>
     setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" ? { ...e, ...change } : e)));
