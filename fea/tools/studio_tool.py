@@ -569,11 +569,12 @@ def fixtures(values_path: Path, out: Path, root: Path) -> None:
 
 def part_map_read(step_path: Path, out: Path) -> str:
     """Any part read from a STEP file into a part map (ADR-0167): part-map.json, always. Returns `read` (the map: its bodies, walls,
-    holes, edges and joins; surfaces as walls drawn at their mid-surface, and their seams), `refused` (the file is not a STEP file, states
-    no unit read here, holds a number that cannot be a size, or neither a solid nor a surface: the reason says which) or `unavailable` (no Gmsh here). Nothing is kept or changed: the map is the page's and the agent's
-    to show and to ask about."""
+    holes, edges and joins; surfaces as walls drawn at their mid-surface, and their seams; and beside it, never in it, the drawing the
+    page draws the part with, amendment 3), `refused` (the file is not a STEP file, states no unit read here, holds a number that cannot
+    be a size, or neither a solid nor a surface: the reason says which) or `unavailable` (no Gmsh here). Nothing is kept or changed: the
+    map is the page's and the agent's to show and to ask about."""
     from anisotropy_fea.mesher import gmsh_available
-    from anisotropy_fea.part_map import PartMapRefused, read_part_map
+    from anisotropy_fea.part_map import PartMapRefused, read_part
     from anisotropy_fea.wing_shape import ShapeError
 
     def answer(state: str, **data) -> str:
@@ -584,12 +585,12 @@ def part_map_read(step_path: Path, out: Path) -> str:
     if gmsh_available() is None:
         return answer("unavailable", problem="Gmsh is not available; from fea/ run `uv sync --extra mesh` (on Linux the wheel also needs libGLU: apt install libglu1-mesa)")
     try:
-        mapped = read_part_map(step_path)
+        mapped, drawing = read_part(step_path)
     except PartMapRefused as exc:
         return answer("refused", problem=str(exc))
     except ShapeError as exc:
         return answer("unavailable", problem=str(exc))
-    return answer("read", map=mapped)
+    return answer("read", map=mapped, drawing=drawing)
 
 
 def part_setup_check(request_path: Path, out: Path) -> str:
