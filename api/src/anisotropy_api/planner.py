@@ -39,7 +39,8 @@ from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_
                         unit_named)
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
-MAX_STEPS = 12  # a plan's steps, the server's check and qa among them (ADR-0144)
+MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
+MAX_CASES = 8  # the cases one sentence may plan one after another, each its own plan (ADR-0144 amendment 5)
 MAX_QUESTION = 200
 MAX_UNREAD = 5
 MAX_NOTE = 400
@@ -67,7 +68,7 @@ AGENT_REQUESTS_DEFAULT = 30
 
 PLATE_TOOLS = ("hold", "move", "force", "pressure", "free", "unload")
 CHANGE_TOOLS = setup_tools.ACTIONS
-OFFERED = (*PLATE_TOOLS, "row", "run", "answer")  # what a model may name; `check` and `qa` are the server's
+OFFERED = (*PLATE_TOOLS, "row", "layup", "run", "answer")  # what a model may name; `check` and `qa` are the server's
 SERVER_TOOLS = ("check", "qa")
 REPORTED = ("run", "qa", "answer")  # the steps the page carries and reports (ADR-0144)
 DOFS = (1, 2, 3, 4, 5, 6)
@@ -76,6 +77,7 @@ ARGS = ("region", "dofs", "dof", "sense", "value", "unit", "distribution", "key"
 CHANGE_ARGS: dict[str, tuple[str, ...]] = {
     "hold": ("region", "dofs"), "move": ("region", "dof", "value", "unit"), "force": ("region", "sense", "dof", "value", "unit"),
     "pressure": ("region", "value", "unit", "distribution"), "free": ("region",), "unload": ("region",), "row": ("key", "value", "unit"),
+    "layup": ("value",),
 }
 # The rows of size or shape: a change to one of them is the Geometry's; every other change is the Setup's.
 GEOMETRY_KEYS = frozenset({"length", "width", "thickness", "tab_length", "tab_thickness", "tab_bevel", "narrow_width", "narrow_length",
@@ -127,6 +129,8 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "row": ("Set a row of the form, by its key: a size, the material, a ply's angle, the element size.",
             {"key": "the row's key, from those listed", "value": "the value as the sentence writes it, or a choice of the row's",
              "unit": "the unit written beside it, or null"}),
+    "layup": ("Set the whole layup at once, bottom ply first: every ply's angle and whether it is mirrored about the mid-plane.",
+              {"value": "the layup exactly as the sentence writes it, brackets and all, such as [45/0/-45/90]s or [±45/0₂]s"}),
     "run": ("Run the analysis of the model as it then stands, after every change before it.", {}),
     "answer": ("Answer a question about the result of the run, from the result's own checks and values, after the run.",
                {"question": "the engineer's question about the result, in one short sentence"}),
@@ -146,7 +150,7 @@ def kind_of(content: dict[str, Any]) -> str:
 
 def tool_names(content: dict[str, Any]) -> list[str]:
     """The tools offered for this model: a coupon's supports and loads are its test's grips, so it is offered rows, a run and answers."""
-    return [*PLATE_TOOLS, "row", "run", "answer"] if is_plate(content) else ["row", "run", "answer"]
+    return [*PLATE_TOOLS, "row", "layup", "run", "answer"] if is_plate(content) else ["row", "layup", "run", "answer"]
 
 
 def tools_for(content: dict[str, Any]) -> list[dict[str, Any]]:
@@ -180,12 +184,14 @@ def offered_rows(content: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def plan_view(ask: str, content: dict[str, Any], refused: dict[str, Any] | None = None) -> dict[str, Any]:
-    """What the model is shown: the sentence, the setup as `read_setup` reads it, the rows and the tools. With `refused`, the plan it
-    gave before and why the server refused it, for its one more try."""
+def plan_view(ask: str, content: dict[str, Any], refused: dict[str, Any] | None = None, cases_done: list[str] | None = None) -> dict[str, Any]:
+    """What the model is shown: the sentence, the setup as `read_setup` reads it, the rows and the tools, and the sentence's cases planned
+    before this request, when it states several (`cases_done`, the words of each). With `refused`, the plan it gave before and why the
+    server refused it, for its one more try."""
     setup = setup_tools.read_setup(content)
     setup.pop("digest", None)
-    view: dict[str, Any] = {"sentence": ask, "setup": setup, "rows": offered_rows(content), "tools": tools_for(content)}
+    view: dict[str, Any] = {"sentence": ask, "setup": setup, "rows": offered_rows(content), "tools": tools_for(content),
+                            "cases_done": list(cases_done or [])}
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
@@ -222,8 +228,9 @@ def plan_schema(content: dict[str, Any]) -> dict[str, Any]:
     unread = {"type": "object", "properties": {"quote": text, "reason": {"type": "string", "enum": list(UNREAD_REASONS)}},
               "required": ["quote", "reason"], "additionalProperties": False}
     return {"type": "object",
-            "properties": {"steps": {"type": "array", "items": step}, "question": _nullable(text), "unread": {"type": "array", "items": unread}},
-            "required": ["steps", "question", "unread"], "additionalProperties": False}
+            "properties": {"steps": {"type": "array", "items": step}, "question": _nullable(text), "unread": {"type": "array", "items": unread},
+                           "cases": {"type": "array", "items": text}, "case": _nullable(text)},
+            "required": ["steps", "question", "unread", "cases", "case"], "additionalProperties": False}
 
 
 # ----------------------------------------------------------------------------------------------- the checks before a plan is kept
@@ -244,6 +251,9 @@ class Checked:
     # the answer is settled and no more try could change it: a part's sentence that asks for a service not available yet is answered in
     # the server's fixed words (`said`), and the model is not asked again (ADR-0171)
     final: bool = False
+    # the sentence's cases when it states several, the words of each, and the one this plan sets up (ADR-0144 amendment 5)
+    cases: list[str] = field(default_factory=list)
+    case: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -533,9 +543,64 @@ def run_leaves_out(unread: list[dict[str, str]], *, ran: bool, changes: bool, re
     return reasons
 
 
-def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> Checked:
+def _span_of(words: str, sentence: str) -> tuple[int, int] | None:
+    """Where words copied from the sentence stand in it, compared as the quotes are (any case, any run of spaces, one kind of minus and
+    quote mark); None when they do not."""
+    kinds = {"-": "[-−–]", "−": "[-−–]", "–": "[-−–]", '"': '["“”]', "“": '["“”]', "”": '["“”]', "'": "['’]", "’": "['’]"}
+    parts = [r"\s+" if ch.isspace() else kinds.get(ch, re.escape(ch)) for ch in re.sub(r"\s+", " ", words.strip())]
+    found = re.search("".join(parts), sentence, re.IGNORECASE) if parts else None
+    return found.span() if found else None
+
+
+def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[list[str], str | None, list[str]]:
+    """The sentence's cases as the model lists them, when it asks the same of several (layups, sizes, loads), and the one this plan sets
+    up: the first not planned before (`done`, the words of each), in the sentence's order (ADR-0144 amendment 5). Each case is words of
+    the sentence; one case is none. Returns the cases, the case and why they cannot stand."""
+    reasons: list[str] = []
+    cases: list[str] = []
+    given = raw.get("cases")
+    for n, item in enumerate(given if isinstance(given, list) else [], start=1):
+        if not isinstance(item, str) or not item.strip():
+            continue
+        if _quote_reason(item, sentence):
+            reasons.append(f"case {n} is not words of the sentence: each case is the words that state it, copied as written")
+        elif _plain(item) not in {_plain(c) for c in cases}:
+            cases.append(item.strip())
+    if len(cases) > MAX_CASES:
+        reasons.append(f"the sentence is planned as at most {MAX_CASES} cases, one after another; {len(cases)} were read")
+    if len(cases) < 2:
+        if done:
+            reasons.append("the sentence's cases were planned one at a time before this plan, and it lists none: list them under cases "
+                           "and plan the next")
+        return [], None, reasons
+    planned = {_plain(d) for d in done}
+    if not planned <= {_plain(c) for c in cases}:
+        reasons.append("the cases planned before are not all among the cases listed: list the sentence's cases as before")
+    left = [c for c in cases if _plain(c) not in planned]
+    if not left:
+        reasons.append("every case the sentence states was planned before")
+        return cases, None, reasons
+    case = raw.get("case")
+    if not isinstance(case, str) or _plain(case) != _plain(left[0]):
+        reasons.append(f"case {cases.index(left[0]) + 1} of {len(cases)} is the next to plan: plan it alone, with its words as the case")
+    return cases, left[0], reasons
+
+
+def own_words(sentence: str, cases: list[str], case: str | None) -> str:
+    """The sentence as one case's plan reads it: the other cases' words blanked, so a step takes a value that differs between the cases
+    from its own case's words, or from words every case shares (ADR-0144 amendment 5)."""
+    out = sentence
+    for other in (c for c in cases if case is not None and _plain(c) != _plain(case)):
+        span = _span_of(other, out)
+        if span:
+            out = out[:span[0]] + " " * (span[1] - span[0]) + out[span[1]:]
+    return out
+
+
+def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
     """The model's answer judged against the sentence and the setup it was worked out on. A question asked back stands alone, with no
-    step; otherwise every check below must pass, or the plan is not kept and each reason says which step failed and why."""
+    step; otherwise every check below must pass, or the plan is not kept and each reason says which step failed and why. A sentence of
+    several cases is planned one case at a time (`read_cases`): its steps read their own case's words and those every case shares."""
     out = Checked()
     steps = raw.get("steps")
     steps = steps if isinstance(steps, list) else []
@@ -554,6 +619,11 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> C
     if not steps:
         out.reasons.append(no_step_reason(out.unread))
         return out
+    out.cases, out.case, case_reasons = read_cases(raw, sentence, list(cases_done or []))
+    out.reasons += case_reasons
+    own = own_words(sentence, out.cases, out.case)
+    if own != sentence:  # another case's words are its own plan's, not words this plan leaves unread
+        out.unread = [u for u in out.unread if _plain(u["quote"]) in _plain(own)]
 
     offered = tool_names(content)
     plate = is_plate(content)
@@ -577,6 +647,9 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> C
         if quote_reason:
             refuse(quote_reason)
             continue
+        if _quote_reason(step.get("quote"), own):
+            refuse(f"its words are another case's, and this plan sets up case {out.cases.index(out.case) + 1 if out.case else 1}")
+            continue
         quote = step["quote"].strip()
         if tool == "run":
             if ran_at is not None:
@@ -586,7 +659,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> C
             planned.append((index, tool, None, quote, None))
             continue
         if tool == "answer":
-            reason = _question_reason(args.get("question"), sentence)
+            reason = _question_reason(args.get("question"), own)
             if reason:
                 refuse(reason)
             elif ran_at is None:
@@ -598,6 +671,15 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> C
         if ran_at is not None:
             refuse("a change after the run would not be in it: the changes come before the run")
             continue
+        if tool == "layup":  # the layup as written, read by the setup's own reader when it is previewed (ADR-0144 amendment 5)
+            value = change.get("value")
+            if not isinstance(value, str) or not value.strip() or len(value) > MAX_QUOTE:
+                refuse("a layup step gives the layup as the sentence writes it")
+            elif _squash(value) not in _squash(own):
+                refuse("its layup is not written so in the sentence: copy it as written, brackets and all")
+            else:
+                planned.append((index, tool, {"action": "layup", "value": value.strip()}, quote, None))
+            continue
         if tool == "row":
             if change.get("key") not in rows:
                 refuse(f"{shown(change.get('key'), 'the row given') if change.get('key') else 'no row'} is not a row on offer")
@@ -607,8 +689,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> C
             refuse(f"{named} is not a region of this model; it has {', '.join(sorted(regions)) or 'none'}")
             continue
         material = tool == "row" and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
-        value_reasons = [] if material else _value_reasons(change, sentence)
-        free = _free_value_reason(change, sentence) if tool == "row" and not value_reasons else None
+        value_reasons = [] if material else _value_reasons(change, own)
+        free = _free_value_reason(change, own) if tool == "row" and not value_reasons else None
         if value_reasons or free:
             for reason in [*value_reasons, *([free] if free else [])]:
                 refuse(reason)
@@ -677,6 +759,8 @@ class Planned:
     reason: str | None = None
     writer: str = "template"
     model: str | None = None
+    cases: list[str] = field(default_factory=list)
+    case: str | None = None
 
 
 def _billed(calls: list, reading: Any) -> Any:
@@ -722,13 +806,15 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
     if checked.question is not None:  # with the steps read when the server asked back on what they leave (a part's, ADR-0171 amendment 1)
         return Planned("question", steps=checked.steps, question=checked.question, unread=checked.unread, writer=reading.writer,
                        model=reading.model)
-    return Planned("proposed", steps=checked.steps, unread=checked.unread, writer=reading.writer, model=reading.model)
+    return Planned("proposed", steps=checked.steps, unread=checked.unread, writer=reading.writer, model=reading.model,
+                   cases=checked.cases, case=checked.case)
 
 
-def make_plan(assistant: Any, sentence: str, content: dict[str, Any], calls: list) -> Planned:
-    """The plan for a sentence on a coupon's or a plate's setup: `plan_with` this module's view, schema and checks."""
-    return plan_with(assistant, calls, view=lambda refused: plan_view(sentence, content, refused), schema=plan_schema(content),
-                     check=lambda raw: check_plan(raw, sentence, content))
+def make_plan(assistant: Any, sentence: str, content: dict[str, Any], calls: list, cases_done: list[str] | None = None) -> Planned:
+    """The plan for a sentence on a coupon's or a plate's setup: `plan_with` this module's view, schema and checks; a sentence of several
+    cases, the next case after `cases_done`."""
+    return plan_with(assistant, calls, view=lambda refused: plan_view(sentence, content, refused, cases_done), schema=plan_schema(content),
+                     check=lambda raw: check_plan(raw, sentence, content, cases_done))
 
 
 # ----------------------------------------------------------------------------------------------- the values a run takes

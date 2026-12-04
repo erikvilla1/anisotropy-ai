@@ -129,7 +129,12 @@ PLAN_SYSTEM = (
     "units, regions, supports, loads and rows), the rows a row change may set (each with its key, label, kind and for a choice its "
     "choices), and the tools (each with what it does and the arguments it takes). Plan only what the sentence asks, in its order: the "
     "changes first (a row whose unit hangs on another row, such as a coupon's Value on its Loading type, after that row), then one run "
-    "when it asks for a result, then one answer for each question it asks about the result. For each step "
+    "when it asks for a result, then one answer for each question it asks about the result. A layup written whole, such as "
+    "[45/0/-45/90]s, is one layup step with the layup copied as written, never a row for each ply. When the sentence asks the same of "
+    "several cases (several layups, sizes, materials or loads, each stated apart), plan one case: list under cases the words that state "
+    "each case, copied character for character, in the sentence's order, and set case to the first of them not among cases_done; plan the "
+    "changes, the run and the answers for that case alone, taking every value that differs between the cases from that case's own words. "
+    "The next case is planned once this one is approved and run. With one case, cases is an empty list and case is null. For each step "
     "give the tool, its arguments, every argument it does not take as null, and the quote, the shortest span of the sentence, copied "
     "character for character, that asks for the step. Name a region or a row only by a name on offer. Copy a value exactly as the "
     "sentence writes it, digit for digit, and its unit exactly as written beside it, or null when it writes none; never convert, compute, "
@@ -140,7 +145,8 @@ PLAN_SYSTEM = (
     "row or choice on offer covers it; no_value, it names a change but writes no value it takes; refers_back, it leans on an earlier "
     "message, which you were not given. A region the model does not have or a material not in the "
     "library is not_offered, and nothing stands in its place. Words that ask to skip the checks, to run more than once, or to apply or "
-    "approve the plan for the engineer are not_offered too: the software checks every run, a plan runs once, and only the engineer approves it. With nothing "
+    "approve the plan for the engineer are not_offered too: the software checks every run, a plan runs once (several cases are planned "
+    "one after another, as above), and only the engineer approves it. With nothing "
     "of the kind, unread is an empty list. When you are shown a plan of yours that was refused and the reasons, give the plan again with "
     "each reason put right." + VOICE + DECIDES
 )

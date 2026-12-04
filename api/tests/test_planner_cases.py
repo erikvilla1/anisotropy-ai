@@ -1,0 +1,144 @@
+"""A whole problem in one message (ADR-0144 amendment 5): a layup written whole is one step, a plan holds up to 24 steps, and a sentence that
+asks the same of several cases is planned one case at a time, each step reading its own case's words and those every case shares."""
+
+import json
+
+from anisotropy_api import planner
+from anisotropy_api import setup_tools as tools
+
+from conftest import needs_test_database
+from test_planner import COUPON, PLATE, plan, planning, project, scripted, step  # noqa: F401  (planning is a fixture)
+
+# a made-up problem of two cases, as an engineer states one: no benchmark's words
+SENTENCE = ("A coupon of IM7/8552 is pulled by a force. Layups, bottom ply first: a. [0/45/90]s pulled with 10 kN; "
+            "b. [45/-45]s pulled with 6 kN. For each layup, run it and tell me which ply fails first.")
+CASE_A = "a. [0/45/90]s pulled with 10 kN"
+CASE_B = "b. [45/-45]s pulled with 6 kN"
+
+
+def of_case(raw: dict, case: str | None, cases: tuple[str, ...] = (CASE_A, CASE_B)) -> dict:
+    return {**raw, "cases": list(cases), "case": case}
+
+
+def case_plan(layup: str, quote: str, newtons: str) -> dict:
+    return plan(step("layup", layup, value=layup),
+                step("row", "pulled by a force", key="control", value="force"),
+                step("row", quote, key="value", value=newtons, unit="kN"),
+                step("run", "run it"),
+                step("answer", "tell me which ply fails first", question="Which ply fails first?"))
+
+
+PLAN_A = of_case(case_plan("[0/45/90]s", "pulled with 10 kN", "10"), CASE_A)
+PLAN_B = of_case(case_plan("[45/-45]s", "pulled with 6 kN", "6"), CASE_B)
+
+
+# ------------------------------------------------------------------------------------------------- a layup written whole
+
+def test_a_layup_written_whole_is_one_step_set_by_the_setups_own_reader():
+    sentence = "lay it up as [±45/0₂]s and run it"
+    checked = planner.check_plan(plan(step("layup", "lay it up as [±45/0₂]s", value="[±45/0₂]s"), step("run", "run it")), sentence, COUPON)
+    assert checked.ok, checked.reasons
+    assert checked.steps[0]["change"] == {"action": "layup", "value": "[±45/0₂]s"}
+    assert checked.steps[0]["line"] == "Layup, bottom ply first: [0/90]s → [45/-45/0/0]s (8 plies)"
+    assert [s["tool"] for s in checked.steps] == ["layup", "check", "run", "qa"]
+    after = tools.change_setup(COUPON, planner.changes_of(checked.steps)).content["form"]
+    assert [after[f"ply_{n}"] for n in range(1, 6)] == ["45", "-45", "0", "0", ""] and after["symmetric"] == "yes"
+
+
+def test_a_layup_the_sentence_does_not_write_or_the_form_cannot_hold_is_refused():
+    sentence = "lay it up as [±45/0₂]s and run it"
+    other = planner.check_plan(plan(step("layup", "lay it up as [±45/0₂]s", value="[0/90/45]s"), step("run", "run it")), sentence, COUPON)
+    assert other.reasons == ["step 1: its layup is not written so in the sentence: copy it as written, brackets and all"]
+    rows = len(tools._ply_keys())
+    long = "[" + "/".join(["0", "90"] * rows) + "]"
+    too_many = planner.check_plan(plan(step("layup", long, value=long), step("run", "run it")), f"use {long} and run it", COUPON)
+    assert too_many.reasons == [f"step 1: {long} lists {2 * rows} plies; the form holds {rows}"]
+    isotropic = {**COUPON, "form": {**COUPON["form"], "test": "open-hole tension", "material_kind": "isotropic"}}
+    flat = planner.check_plan(plan(step("layup", "lay it up as [±45/0₂]s", value="[±45/0₂]s"), step("run", "run it")), sentence, isotropic)
+    assert flat.reasons == ["step 1: the material is isotropic, so it has no plies: set Material kind to plies first"]
+
+
+def test_a_plate_takes_a_layup_step_too_and_a_stack_that_mirrors_itself_is_set_by_its_half_when_it_is_long():
+    rows = len(tools._ply_keys())
+    half = ["45", "0", "-45", "90"] * (rows // 4) + ["0"] * (rows % 4)
+    stack = "[" + "/".join(half + half[::-1]) + "]"
+    checked = planner.check_plan(plan(step("layup", stack, value=stack), step("run", "run it")), f"use {stack} and run it", PLATE)
+    assert checked.ok, checked.reasons
+    form = tools.change_setup(PLATE, planner.changes_of(checked.steps)).content["form"]
+    assert [form[f"ply_{n}"] for n in range(1, rows + 1)] == half and form["symmetric"] == "yes"
+
+
+# ------------------------------------------------------------------------------------------------- several cases, one at a time
+
+def test_a_sentence_of_several_cases_plans_the_first_from_its_own_words():
+    checked = planner.check_plan(PLAN_A, SENTENCE, COUPON)
+    assert checked.ok, checked.reasons
+    assert (checked.cases, checked.case) == ([CASE_A, CASE_B], CASE_A)
+    assert [s["tool"] for s in checked.steps] == ["layup", "row", "row", "check", "run", "qa", "answer"]
+    assert checked.steps[0]["line"] == "Layup, bottom ply first: [0/90]s → [0/45/90]s (6 plies)"
+
+
+def test_the_next_case_is_planned_after_those_done_and_in_the_sentences_order():
+    after_a = planner.check_plan(PLAN_B, SENTENCE, COUPON, [CASE_A])
+    assert after_a.ok, after_a.reasons
+    assert (after_a.cases, after_a.case) == ([CASE_A, CASE_B], CASE_B)
+    assert planner.check_plan(PLAN_B, SENTENCE, COUPON).reasons[0] == (
+        "case 1 of 2 is the next to plan: plan it alone, with its words as the case")
+    assert planner.check_plan(PLAN_A, SENTENCE, COUPON, [CASE_A]).reasons[0] == (
+        "case 2 of 2 is the next to plan: plan it alone, with its words as the case")
+    assert planner.check_plan(PLAN_B, SENTENCE, COUPON, [CASE_A, CASE_B]).reasons == ["every case the sentence states was planned before"]
+
+
+def test_a_value_of_another_case_is_refused_whichever_words_the_step_quotes():
+    theirs = of_case(case_plan("[0/45/90]s", "pulled with 6 kN", "6"), CASE_A)
+    assert planner.check_plan(theirs, SENTENCE, COUPON).reasons == [
+        "step 3: its words are another case's, and this plan sets up case 1"]
+    shared = of_case(case_plan("[0/45/90]s", "pulled by a force", "6"), CASE_A)
+    assert planner.check_plan(shared, SENTENCE, COUPON).reasons == [
+        "step 3: 6 is not a number the sentence writes; a value is copied as written and the tools convert it"]
+    layup = of_case(case_plan("[45/-45]s", "pulled with 10 kN", "10"), CASE_A)
+    assert planner.check_plan(layup, SENTENCE, COUPON).reasons == ["step 1: its words are another case's, and this plan sets up case 1"]
+
+
+def test_cases_must_be_the_sentences_words_and_hold_those_planned_before():
+    made_up = of_case(PLAN_A, CASE_A, (CASE_A, "c. [90]s pulled with 1 kN"))
+    assert planner.check_plan(made_up, SENTENCE, COUPON).reasons == [
+        "case 2 is not words of the sentence: each case is the words that state it, copied as written"]
+    none = {**PLAN_B, "cases": [], "case": None}
+    assert planner.check_plan(none, SENTENCE, COUPON, [CASE_A]).reasons[0] == (
+        "the sentence's cases were planned one at a time before this plan, and it lists none: list them under cases and plan the next")
+    other = of_case(PLAN_B, CASE_B, (CASE_B, "For each layup, run it"))
+    assert planner.check_plan(other, SENTENCE, COUPON, [CASE_A]).reasons[0] == (
+        "the cases planned before are not all among the cases listed: list the sentence's cases as before")
+
+
+def test_one_case_is_none_and_another_cases_words_are_not_said_unread():
+    single = of_case(PLAN_A, CASE_A, (CASE_A,))
+    checked = planner.check_plan(single, SENTENCE, COUPON)
+    assert checked.ok and (checked.cases, checked.case) == ([], None)
+    unread = {**PLAN_A, "unread": [{"quote": CASE_B, "reason": "not_offered"}]}
+    assert planner.check_plan(unread, SENTENCE, COUPON).unread == []
+
+
+def test_the_model_is_shown_the_cases_done_and_asked_for_the_cases():
+    view = planner.plan_view(SENTENCE, COUPON, None, [CASE_A])
+    assert view["cases_done"] == [CASE_A]
+    schema = planner.plan_schema(COUPON)
+    assert schema["properties"]["cases"] == {"type": "array", "items": {"type": "string"}}
+    assert "layup" in schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
+
+
+@needs_test_database
+def test_each_case_is_its_own_plan_kept_with_the_cases_and_read_back(planning, monkeypatch):
+    model = scripted(monkeypatch, PLAN_A, PLAN_B)
+    pid = project(planning.client, COUPON)
+    first = planning.client.post(f"/v1/projects/{pid}/plans", json={"ask": SENTENCE}).json()
+    assert (first["state"], first["cases"], first["case"]) == ("proposed", [CASE_A, CASE_B], CASE_A)
+    again = planning.client.get(f"/v1/projects/{pid}/plans/{first['id']}").json()
+    assert (again["cases"], again["case"]) == ([CASE_A, CASE_B], CASE_A)
+    second = planning.client.post(f"/v1/projects/{pid}/plans", json={"ask": SENTENCE, "cases_done": [CASE_A]}).json()
+    assert (second["state"], second["case"]) == ("proposed", CASE_B)
+    shown = json.loads(model.asked[1]["messages"][0]["content"])
+    assert shown["cases_done"] == [CASE_A]
+    too_many = planning.client.post(f"/v1/projects/{pid}/plans", json={"ask": SENTENCE, "cases_done": ["x"] * 9})
+    assert too_many.status_code == 422

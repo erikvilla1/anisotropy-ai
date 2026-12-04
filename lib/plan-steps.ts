@@ -118,3 +118,13 @@ export function planDrawing(plan: Pick<Plan, "steps">): PlanDrawing | null {
   }
   return out.supports.length || out.loads.length ? out : null;
 }
+
+/** Which case of a sentence's several a plan sets up (ADR-0144 amendment 5), as its card says it: its place among them, its words, the
+ * cases done once it has run (those up to it, in the sentence's order, as the next request names them) and the case after it. Null for a
+ * plan of one case. */
+export function planCase(plan: Pick<Plan, "cases" | "case">): { n: number; of: number; words: string; done: string[]; next: string | null } | null {
+  const cases = plan.cases ?? [];
+  const at = plan.case ? cases.indexOf(plan.case) : -1;
+  if (cases.length < 2 || at < 0 || !plan.case) return null;
+  return { n: at + 1, of: cases.length, words: plan.case, done: cases.slice(0, at + 1), next: cases[at + 1] ?? null };
+}

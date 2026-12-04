@@ -1861,6 +1861,9 @@ class PlanRequest(Contract):
     """An engineer's sentence for the planner (ADR-0144): one call to the model reads it into a plan of typed tool steps."""
 
     ask: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    # a sentence of several cases is planned one case at a time: the words of each case planned before, as their plans gave them
+    # (ADR-0144 amendment 5); empty for the first
+    cases_done: Annotated[list[Annotated[str, Field(min_length=1, max_length=400)]], Field(max_length=8)] = []
 
     @model_validator(mode="after")
     def words(self) -> Self:
@@ -1948,6 +1951,9 @@ class PlanOutput(Contract):
     approved_at: str | None
     withheld: bool = False
     run_id: str | None = None
+    # a sentence of several cases (ADR-0144 amendment 5): the words of each, in order, and the one this plan sets up; [] and null for one
+    cases: list[str] = []
+    case: str | None = None
 
     @classmethod
     def of(cls, row, version=None, requests_left: int | None = None) -> "PlanOutput":
@@ -1958,7 +1964,7 @@ class PlanOutput(Contract):
                    unread=[UnreadPart(**part) for part in row.unread], reason=row.reason, writer=row.writer, model=row.model, job=row.job_id,
                    version=None if version is None else ModelVersionOutput.of(version), requests_left=requests_left,
                    created_at=row.created_at.isoformat(), approved_at=None if row.approved_at is None else row.approved_at.isoformat(),
-                   withheld=row.state == "refused")
+                   withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None))
 
 
 class ApproveRequest(Contract):
