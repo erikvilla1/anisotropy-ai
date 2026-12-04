@@ -170,15 +170,17 @@ export function designVerdict(design: PartDesign, map: PartMap | null): CardVerd
 }
 
 /** The results panel's table of the regions: each region's walls, the layup it started with, the one chosen, the walls' mass before and
- * after, its lowest strength ratio in the verifying solve and where. */
-export type DesignRow = { id: string; walls: string; start: string; chosen: string; mass: string; ratio: string; meets: boolean | null; where: string };
+ * after, its lowest strength ratio in the verifying solve and where; and, for the card, its plies before and after in a few words. */
+export type DesignRow = { id: string; walls: string; start: string; chosen: string; plies: string; mass: string; ratio: string; meets: boolean | null;
+  where: string };
 
 export function designRows(design: PartDesign, map: PartMap | null): DesignRow[] {
   return design.regions.map((r) => ({
     id: r.id,
-    walls: capital(regionWalls(r.walls, map)),
+    walls: wallList(r.walls),
     start: startWords(r),
     chosen: r.designed ? (unchanged(r) ? `${chosenWords(r)}, unchanged` : chosenWords(r)) : "Not designed: kept",
+    plies: unchanged(r) ? `${r.chosen.count} plies, unchanged` : `${r.start.count} → ${r.chosen.count} plies`,
     mass: r.start.mass_g !== null && r.chosen.mass_g !== null ? `${shown(r.start.mass_g, 4)} → ${shown(r.chosen.mass_g, 4)} g` : "–",
     ratio: ratioShown(r.lowest_strength_ratio, design.target_strength_ratio),
     meets: r.meets_target,

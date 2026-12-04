@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
-import { partVerdict, resultWords, roleTones, usedRgb, wallList, wallWords } from "@/lib/part-page";
+import { partVerdict, resultWords, roleTones, usedRgb, wallWords } from "@/lib/part-page";
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { shown } from "@/lib/wing";
 import type { PartDesign, PartMap, PartResult } from "@/lib/studio-api";
@@ -224,11 +224,10 @@ function DesignCard({ design, map, choice }: { design: PartDesign; map: PartMap;
   const mass = massWords(design);
   return (
     <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-shows="design">
-      <dl className="part-answer-rows">
+      <dl className="part-answer-rows part-design-rows">
         {mass ? <div data-testid="part-design-card-mass"><dt>Walls&apos; mass</dt><dd>{mass}</dd></div> : null}
         {rows.map((r) => (
-          <div key={r.id} data-testid="part-design-card-region" data-region={r.id}><dt>{r.id} · {wallList(design.regions.find((g) => g.id === r.id)?.walls ?? [])}</dt>
-            <dd>{r.chosen}; lowest strength ratio {r.ratio}</dd></div>
+          <div key={r.id} data-testid="part-design-card-region" data-region={r.id}><dt>{r.id} · {r.walls}</dt><dd>{r.plies}, ratio {r.ratio}</dd></div>
         ))}
       </dl>
       <p className="cv-answer-note" data-testid="part-design-card-choice">{choice === "applied" ? "Applied: the model tree holds this layup."
@@ -246,7 +245,7 @@ function DesignDetails({ design, map }: { design: PartDesign; map: PartMap }) {
   const rounds = roundRows(design);
   const stopped = stoppedWords(design);
   return (
-    <>
+    <div className="part-design-details">
       <section className="studio-panel" data-testid="part-design-details">
         <p className="cv-eyebrow">Layup design · static, linear</p>
         <h2>{said.heading}</h2>
@@ -286,6 +285,6 @@ function DesignDetails({ design, map }: { design: PartDesign; map: PartMap }) {
         <p className="studio-muted">Each round solves the part with the plies shown, reads the lowest strength ratio, and again by laminate theory on the loads
           the walls carried, then chooses the lightest stack that reaches the target on those loads.{stopped ? ` ${stopped}` : ""}</p>
       </section>
-    </>
+    </div>
   );
 }

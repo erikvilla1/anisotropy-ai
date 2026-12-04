@@ -472,6 +472,13 @@
 .part-answer-rows div { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 8px; font-size: 12.5px; line-height: 1.45; }
 .part-answer-rows dt { color: var(--muted); }
 .part-answer-rows dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+/* a layup's design (ADR-0172 amendment 2): the card's rows a region's short name wide, and its tables wrapped within the details */
+.part-design-rows div { grid-template-columns: 104px minmax(0, 1fr); }
+.part-design-details { display: contents; }
+.part-design-details .studio-table-scroll > .studio-table { width: 100%; }
+.part-design-details .studio-table td, .part-design-details .studio-table tbody th { overflow-wrap: anywhere; }
+.part-design-answer .part-design-regions { font-size: 12.5px; }
+.part-design-choice svg { vertical-align: -2px; color: var(--accent); }
 .part-wall-readout { width: min(320px, calc(100% - 16px)); }
 .part-wall-readout p { margin: 6px 0 0; line-height: 1.5; color: #cfcfcf; }
 /* the file's name in the title's place, in the type of the wing's and the repair's name (not the small capitals of a title's label) */

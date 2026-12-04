@@ -349,12 +349,11 @@ test("a layup designed: planned, approved, its rounds ticking in plain words, it
   // the results panel: the verdict, the mass and each region's choice; the full tables under Details. Nothing applied yet
   await expect(page.getByTestId("card-verdict")).toHaveText("Designed. Every region reaches 1.5.");
   await expect(page.getByTestId("part-design-card-mass")).toHaveText("Walls' mass5,554 g, from 4,474 g");
-  await expect(page.getByTestId("part-design-card-region")).toHaveText(["R1 · W1 to W4[45/−45/0/90/0]s, 10 plies; lowest strength ratio 1.61",
-    "R2 · W5 to W9[45/−45/0/90]s, 8 plies, unchanged; lowest strength ratio 11.8"]);
+  await expect(page.getByTestId("part-design-card-region")).toHaveText(["R1 · W1 to W48 → 10 plies, ratio 1.61", "R2 · W5 to W98 plies, unchanged, ratio 11.8"]);
   await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("part-design-table").locator("tbody tr")).toHaveText([
-    "R1 · The skins and spars (W1 to W4)[45/−45/0/90]s, 8 plies[45/−45/0/90/0]s, 10 plies4,320 → 5,400 g1.61W2 (Lower skin), ply 4 at 90°, transverse tension",
-    "R2 · The ribs (W5 to W9)[45/−45/0/90]s, 8 plies[45/−45/0/90]s, 8 plies, unchanged154.1 → 154.1 g11.8W6 (Rib 2), ply 4 at 90°, transverse tension",
+    "R1 · W1 to W4[45/−45/0/90]s, 8 plies[45/−45/0/90/0]s, 10 plies4,320 → 5,400 g1.61W2 (Lower skin), ply 4 at 90°, transverse tension",
+    "R2 · W5 to W9[45/−45/0/90]s, 8 plies[45/−45/0/90]s, 8 plies, unchanged154.1 → 154.1 g11.8W6 (Rib 2), ply 4 at 90°, transverse tension",
   ]);
   await expect(page.getByTestId("part-rounds-table").locator("tbody tr")).toHaveText([
     "1R1 · W1 to W48 plies1.071.07[45/−45/0/90/0]s, 10 pliesYes", "1R2 · W5 to W98 plies7.77.71[45/−45/0/90]s, 8 pliesNo",

@@ -123,10 +123,10 @@ test("a ratio is shown in the result's digits, with more where three would put i
 test("the results panel holds each region's start, choice, mass, ratio and where, and each round as it was solved and sized", () => {
   const done = designOf(DONE);
   assert.deepEqual(designRows(done, MAP), [
-    { id: "R1", walls: "The skins and spars (W1 to W4)", start: "[45/−45/0/90]s, 8 plies", chosen: "[45/−45/0/90/0]s, 10 plies", mass: "4,320 → 5,400 g",
+    { id: "R1", walls: "W1 to W4", start: "[45/−45/0/90]s, 8 plies", chosen: "[45/−45/0/90/0]s, 10 plies", plies: "8 → 10 plies", mass: "4,320 → 5,400 g",
       ratio: "1.61", meets: true, where: "W2 (Lower skin), ply 4 at 90°, transverse tension" },
-    { id: "R2", walls: "The ribs (W5 to W9)", start: "[45/−45/0/90]s, 8 plies", chosen: "[45/−45/0/90]s, 8 plies, unchanged", mass: "154.1 → 154.1 g",
-      ratio: "11.8", meets: true, where: "W6 (Rib 2), ply 4 at 90°, transverse tension" },
+    { id: "R2", walls: "W5 to W9", start: "[45/−45/0/90]s, 8 plies", chosen: "[45/−45/0/90]s, 8 plies, unchanged", plies: "8 plies, unchanged",
+      mass: "154.1 → 154.1 g", ratio: "11.8", meets: true, where: "W6 (Rib 2), ply 4 at 90°, transverse tension" },
   ]);
   assert.deepEqual(roundRows(done).map((r) => [r.round, r.id, r.walls, r.solved, r.solve, r.resultants, r.chosen, r.changed]), [
     [1, "R1", "W1 to W4", "8 plies", "1.07", "1.07", "[45/−45/0/90/0]s, 10 plies", true],
