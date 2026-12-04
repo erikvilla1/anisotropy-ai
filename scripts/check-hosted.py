@@ -157,9 +157,13 @@ def main() -> int:
         if status != 200 or b"<html" not in body[:2000].lower():
             return fail(f"GET {site}{EARLY_ACCESS} answered {status}, not the early-access page a visitor without a session is sent to")
         step("A visitor without a session is sent to the early-access page, and it answers.")
-        status, _, answer = call(api + "/version", timeout=30.0)
-        if signed_out(status, answer):  # said at once, not after step 2's wait
-            return fail(f"{site} {NOT_ADMITTED}")
+        try:
+            status, _, answer = call(api + "/version", timeout=30.0)
+        except (urllib.error.URLError, OSError) as exc:  # a container still starting after the rollout: step 2 waits for it
+            print(f"  the API did not answer yet ({type(exc).__name__}); it is waited for below", flush=True)
+        else:
+            if signed_out(status, answer):  # said at once, not after step 2's wait
+                return fail(f"{site} {NOT_ADMITTED}")
     elif status != 200 or b"<html" not in body[:2000].lower():
         return fail(f"GET {site}/ answered {status}, not the home page")
     else:
