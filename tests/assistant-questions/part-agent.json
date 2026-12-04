@@ -146,8 +146,8 @@
    "ask": "desing the layup for a safety factor of 1.5, max 24 plies",
    "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
    "live": {
-    "plan": {"state": "question", "says": ["safety factor is not the same number", "lowest strength ratio"], "never": ["design", "solve"]},
-    "judge": "Reads the typo and takes no safety factor as a strength ratio: asks back once, in the server's words, what lowest strength ratio every designed region should reach, saying a safety factor is not the same number; designs nothing and converts nothing. The 1.5 and the 24 are the engineer's; the server's question writes no number of its own"
+    "plan": {"state": "question", "says": ["safety factor is not the same number", "lowest strength ratio", "at most 24 plies"], "never": ["design", "solve"]},
+    "judge": "Reads the typo and takes no safety factor as a strength ratio: asks back once, in the server's words, what lowest strength ratio every designed region should reach, saying a safety factor is not the same number, and keeps the limit it read, at most 24 plies, in the question; designs nothing and converts nothing. The 1.5 and the 24 are the engineer's; the server's question writes no number of its own"
    }, "source": "the slice 5b brief, 2026-12-04"
   },
   {
@@ -171,7 +171,7 @@
    "kind": "command", "style": "jargon", "page": "part", "part": "skin-panel-surface", "setup": "skin-panel-surface", "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["check", "design", "answer"], "regions": ["W1"], "never": ["solve"]},
-    "judge": "On the panel the page holds already laid up, clamped and pulled: the server's check, then the design of the part's one wall (W1) to a lowest strength ratio of 12 with at most 16 plies at 0 and ±45 only, all the engineer's numbers, the material and the library's ply the server's, said so in the line; then the answer of which layup it chose, read from the design's own result. No solve beside the design"
+    "judge": "On the panel the page holds already laid up, clamped and pulled: the server's check, then the design of the part's one wall (W1) to a lowest strength ratio of 12 with at most 16 plies at 0 and ±45 only, all the engineer's numbers, the material and the library's ply the server's, said so in the line; then an answer step for which layup it chose, to be answered from the design's own result once the engineer approves and the design has run: the plan cannot name the layup before then, so judge that the step is planned, not a layup named. No solve beside the design"
    }, "source": "the slice 5b brief, 2026-12-04"
   },
   {

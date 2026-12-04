@@ -1365,7 +1365,8 @@ def design_question(read: DesignRead) -> str | None:
     """The question asked back for a design's target or its most plies, once, in the server's words (ADR-0174): a factor the sentence
     names that is not a strength ratio is said to be another number, never converted; strength ratios given more than one are named;
     a ply limit below the thinnest stack of the angles allowed is said to be (`part_design.candidate_stacks` finds no stack there, and
-    the route would refuse it). None when nothing is asked."""
+    the route would refuse it). A question for the target keeps the most plies and the angles the sentence wrote, so nothing read is
+    lost (ADR-0171 amendment 1's rule for a question back). None when nothing is asked."""
     most = "at most how many plies may a region have"
     if "target" not in read.asks and "most" in read.asks:
         return f"The most plies is the thickest stack the design may choose, and it sets the mesh: {most}?"
@@ -1384,7 +1385,14 @@ def design_question(read: DesignRead) -> str | None:
     else:
         head = ("A design reaches a lowest strength ratio, the factor on the stated loads at which the first ply fails: what lowest "
                 "strength ratio should every designed region reach")
-    return f"{head}{', and ' + most if 'most' in read.asks else ''}?"
+    if "most" in read.asks:
+        return f"{head}, and {most}?"
+    if read.targets:  # a choice between the sentence's own ratios: nothing else to keep in it
+        return f"{head}?"
+    kept = f"at most {read.most} plies" if read.most is not None else ""
+    if read.angles is not None:
+        kept = f"{_angle_words(read.angles)} plies" + (f", at most {read.most} of them" if read.most is not None else "")
+    return f"{head}{', with ' + kept + ' as the sentence writes' if kept else ''}?"  # what was read stays in the question (ADR-0171 am. 1)
 
 
 @dataclass

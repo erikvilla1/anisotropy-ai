@@ -495,7 +495,8 @@ def test_a_safety_factor_a_margin_or_a_reserve_factor_is_never_taken_as_a_streng
     out = wing_held(plan(step("design", ask, **{**DESIGN_ARGS, "target": number}), service="layup_design"), ask)
     assert out.ok and out.steps == [] and not out.final
     assert out.question == (f"A design reaches a lowest strength ratio, the factor on the stated loads at which the first ply fails, and a "
-                            f"{named} is not the same number: what lowest strength ratio should every designed region reach?")
+                            f"{named} is not the same number: what lowest strength ratio should every designed region reach, with at most "
+                            "32 plies as the sentence writes?"), "the ply limit read stays in the question (Assistant check 47278753792)"
 
 
 def test_a_design_with_no_target_no_most_plies_or_two_targets_is_asked_back_once_in_the_servers_words():
@@ -505,7 +506,11 @@ def test_a_design_with_no_target_no_most_plies_or_two_targets_is_asked_back_once
         ("design every wall for a lowest strength ratio 2", {"target": "2"},
          "The most plies is the thickest stack the design may choose, and it sets the mesh: at most how many plies may a region have?"),
         ("design the layup with at most 32 plies", {"most_plies": "32"}, "A design reaches a lowest strength ratio, the factor on the "
-         "stated loads at which the first ply fails: what lowest strength ratio should every designed region reach?"),
+         "stated loads at which the first ply fails: what lowest strength ratio should every designed region reach, with at most 32 plies "
+         "as the sentence writes?"),
+        ("design the layup with at most 24 plies, only 0 and 45 degree plies", {"most_plies": "24", "angles": ["0", "45"]}, "A design "
+         "reaches a lowest strength ratio, the factor on the stated loads at which the first ply fails: what lowest strength ratio should "
+         "every designed region reach, with 0 and ±45 plies, at most 24 of them as the sentence writes?"),
         ("design the layup to a strength ratio of 1.5 or a strength ratio of 2 with at most 32 plies", {"target": "2", "most_plies": "32"},
          "The sentence gives more than one strength ratio, and a design reaches one on every region it designs: is it 1.5 or 2?"),
         ("design the layup to a strength ratio of 2 with at most 6 plies", {"target": "2", "most_plies": "6"},
