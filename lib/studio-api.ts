@@ -17,6 +17,9 @@ import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS,
 
 export const ACTOR = "studio";
 export const POLL_MS = 2000;
+/** The most characters of one message to the assistant, as the API takes it (`MAX_MESSAGE` in `api/src/anisotropy_api/schemas.py`, ADR-0144
+ * amendment 4): a problem stated whole, with its geometry, materials and load, fits in one message. */
+export const MAX_MESSAGE = 6000;
 /** `queued` with the hosted tier's job queue (ADR-0056 amendment 3): filed, waiting for a free solver; the message says what for. */
 export type JobState = "queued" | "running" | "done" | "stopped" | "refused";
 /** Still going: queued for a solver or running; the page keeps polling. */
@@ -52,7 +55,9 @@ export type Preview = {
    * nothing is drawn for a missing list, and the setup stays blocked (ADR-0101 amendment 1). Absent on a model the setup built. */
   shape?: ("supports" | "loads")[];
   /** `range` on an imported model's pressure stated element by element (ADR-0105): its least and its greatest; `value` is then the largest in magnitude. */
-  loads?: { set: string; through: string | null; control: string; dof: number; direction: string; value: number; unit: string; nodes: number; range?: [number, number] }[];
+  loads?: { set: string; through: string | null; control: string; dof: number; direction: string; value: number; unit: string; nodes: number; range?: [number, number];
+    /** A pressure spread over its area other than uniformly (ADR-0054 amendment 2): "sine", the value at the area's middle. */
+    distribution?: string }[];
   regions?: { edges: string[]; areas: string[] } | null;
   plies: { index: number; angle: number; thickness: number; z_bottom: number; z_top: number; material: string }[];
   material: { name: string; source: string; rights: string; E1: number; E2: number; G12: number; nu12: number; G13: number; G23: number;
@@ -127,7 +132,9 @@ export type Fields = {
     touching_held?: number[]; at_held_corners?: number[] };
   nodal: { displacement: number[][]; magnitude: number[]; reaction: number[][]; rotation?: number[][]; moment_reaction?: number[][];
     averages: { strain: (number | null)[][]; section_force: (number | null)[][]; laminate_stress?: (number | null)[][]; ply_stress_12: Faced<(number | null)[]>[][]; ply_mises: Faced<number | null>[][];
-      failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][] };
+      failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][];
+      /** Each ply's S13 and S23 on its two faces, a shell's alone (ADR-0053 amendment 2); absent from a job solved before them. */
+      ply_transverse_shear_12?: (number | null)[][][][] };
     averages_note: string };
   element: { strain: number[][]; section_force: number[][]; centroids: number[][];
     /** The stress of the whole laminate, the section force over its thickness, in the model's axes x, y and xy (ADR-0111 amendment 7);
@@ -138,6 +145,10 @@ export type Fields = {
       stress_12: Faced<number[]>[][]; stress_xy: Faced<number[]>[][]; strain_12: Faced<number[]>[][]; mises: Faced<number>[][];
       /** Tresca, the three principal stresses and the pressure of each ply (ADR-0066 amendment 2); absent from a job solved before them. */
       invariants?: Record<string, Faced<number>[][]>;
+      /** A shell's shear stress through the thickness on both faces of every ply (ADR-0053 amendment 2), from the shear forces by the
+       * plies' equilibrium: [S13, S23] in the ply's fibre axes, and [τxz, τyz] in the model's axes; absent from a membrane solve and from a
+       * job solved before them. */
+      transverse_shear_12?: number[][][][]; transverse_shear_xy?: number[][][][];
     };
     failure: Record<string, { ratio: Faced<number | null>[][]; index: Faced<number>[][]; mode: Faced<number>[][]; worst_ply: number[]; worst_face?: string[];
       element_index: number[] }>; modes: string[] };
@@ -1446,25 +1457,34 @@ export type PartPly = { material: string; angle_degrees: number; thickness_mm: n
 export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
 export type PartEdgeRef = { wall: string; edge: string };
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
-export type PartLoad = { id: string; is: string; on: (string | PartEdgeRef)[]; pressure_kPa?: number; pushes_on?: string; force_N?: number[] } & Record<string, unknown>;
-/** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, and the criterion when
- * one is stated. */
-export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; criterion?: string } & Record<string, unknown>;
+/** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
+export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string;
+  force_N?: number[] } & Record<string, unknown>;
+/** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
+export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
+/** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, the points read when it
+ * names some, and the criterion when one is stated. */
+export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[]; criterion?: string }
+  & Record<string, unknown>;
 export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
 /** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
 export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
   criterion_stated: boolean } & Record<string, unknown>;
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
   at_mm: number[] | null; criterion: string; mode: string | null; region: string };
-/** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each wall's lowest strength
- * ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
+/** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
+ * and its displacement. */
+export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
+/** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each point read, each wall's lowest
+ * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
   schema: string; state: string;
   mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
-  loads: { id: string; force_N: number[] }[];
+  loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
+  probes?: PartResultProbe[];
   checks: { name: string; passed: boolean; says: string }[];
 };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;

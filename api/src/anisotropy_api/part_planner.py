@@ -61,22 +61,22 @@ from anisotropy_engine.units import INCH, LBF, PSI
 from . import part_services
 from .assistant import PART_PLAN_SYSTEM
 from .planner import (MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
-                      plan_with, run_leaves_out, shown, units_beside)
+                      plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
 from .proposals import _NUMBER, _plain, _squash, _written, numbers_written, unit_named
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
-CHANGES = ("layup", "hold", "force", "pressure", "criterion", "free", "unload")
+CHANGES = ("layup", "hold", "force", "point_force", "pressure", "criterion", "free", "unload", "probe")
 TOOLS = (*CHANGES, "solve", "design", "repair", "answer")  # what a model may name; `check` is the server's, before the run
 # a plan's one run: the static check's solve, or in its place the layup design, which ends with its own solve, or a repair on one wall,
 # which begins with one (ADR-0176)
 RUNS = ("solve", "design", "repair")
 REPORTED = (*RUNS, "answer")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
-        "target", "most_plies", "angles", "quantities")
+        "target", "most_plies", "angles", "quantities", "at")
 # never null in the schema (`part_schema`): empty where a step takes none
-EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": []}
+EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": []}
 MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
@@ -101,6 +101,8 @@ LINES = {"check": "Check the setup before the solve",
          "check design": "Check the setup before the design",
          "check repair": "Check the setup before the repair",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
+         "solve probes": "Solve the part: the largest displacement, how far each point read moves, each wall's lowest strength ratio and "
+                         "the supports' reactions",
          # a plan that changes nothing before its solve says so: the setup the page holds is solved as it stands (ADR-0171 amendment 1)
          "solve as it stands": "Solve the part as it is set up, changing nothing: the largest displacement, each wall's lowest strength "
                                "ratio and the supports' reactions"}
@@ -196,6 +198,7 @@ _LENGTH_WORD = r"(?:\s*(mm|cm|m|inch(?:es)?|in(?!\s+(?:the|a|an|its|this|that|ea
 POINT_EACH = re.compile(rf"(?<![a-z0-9])x\s*=\s*{_SIGNED}{_LENGTH_WORD}?\s*,?\s*(?:and\s+)?y\s*=\s*{_SIGNED}{_LENGTH_WORD}?\s*,?\s*"
                         rf"(?:and\s+)?z\s*=\s*{_SIGNED}{_LENGTH_WORD}?")
 POINT_TRIPLE = re.compile(rf"\(\s*{_SIGNED}\s*,\s*{_SIGNED}\s*,\s*{_SIGNED}\s*\){_LENGTH_WORD}")
+COORDINATE = re.compile(rf"{_SIGNED}{_LENGTH_WORD}?")
 WEAKEST = re.compile(r"\bweakest\b|\b(?:lowest|least|smallest|minimum)\s+strength[\s-]*ratio|"
                      r"\bstrength[\s-]*ratio\s+is\s+(?:the\s+)?(?:lowest|least|smallest)")
 _COUNTED = r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
@@ -231,6 +234,10 @@ CAN_ASKED = re.compile(r"^\s*(?:can|could)\s+(?:it|you|we|this|the\s+(?:agent|so
                        r"\bare\s+you\s+able\b|\bis\s+there\s+a\s+way\b")
 CAN_ANSWER = "Yes, a repair can be worked on {where}: the damage is cut out as a hole and repaired in steps."
 
+AT_WORDS = ("the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit "
+            "(such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's "
+            "plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool")
+
 TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "layup": ("Give walls one layup: plies of one material of the library, listed from side A to side B as the sentence writes the "
               "layup; it takes the place of the layup those walls had.",
@@ -248,6 +255,10 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
               {"edges": "the edge groups, by id", "walls": "the walls whose edges in those groups carry it, or null for all of them",
                "value": "the force as the sentence writes it", "unit": "the unit written beside it",
                "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"}),
+    "point_force": ("A force at one point of a wall, as an actuator or a weight puts it on; it takes the place of a force at the same "
+                    "point.",
+                    {"walls": "the one wall the point is on, by id", "at": AT_WORDS, "value": "the force as the sentence writes it",
+                     "unit": "the unit written beside it", "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"}),
     "pressure": ("A pressure on walls, pushing on the side named toward the other; it takes the place of the pressure those walls had.",
                  {"walls": "the walls, by id, or [\"all\"]", "value": "the pressure as the sentence writes it, with a minus sign for suction",
                   "unit": "the unit written beside it", "side": "side_a or side_b, the side it pushes on"}),
@@ -258,8 +269,11 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "unload": ("Take the loads off edges or walls: every force on an edge named, and the pressure on each wall named (with walls and no "
                "edges, every load on those walls and their edges).",
                {"edges": "the edge groups, by id, or null", "walls": "the walls, by id, or null"}),
-    "solve": ("Solve the part as the changes before it leave it, the static check: the largest displacement, each wall's lowest strength "
-              "ratio and the supports' reactions. The software checks the setup first.", {}),
+    "probe": ("Read how far one point of a wall moves when the part is solved: its displacement along x, y and z, given beside the "
+              "largest displacement. One step for each point the sentence asks about.",
+              {"walls": "the one wall the point is on, by id", "at": AT_WORDS}),
+    "solve": ("Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read "
+              "moves, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first.", {}),
     "design": ("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
                "balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it "
                "settles. It ends with its own solve, so it stands in place of the solve. The software checks the setup first, and asks "
@@ -771,10 +785,14 @@ def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
         if load.get("is") == "pressure":
             loads.append({"id": load.get("id"), "is": "pressure", "walls": list(load.get("on") or []), "pressure_kPa": load.get("pressure_kPa"),
                           "pushes_on": load.get("pushes_on")})
+        elif load.get("is") == "point force":
+            loads.append({"id": load.get("id"), "is": "point force", "walls": [load.get("wall")], "at_mm": load.get("at_mm"),
+                          "force_N": load.get("force_N")})
         else:
             loads.append({"id": load.get("id"), "is": "edge force", "edges": len(load.get("on") or []), "force_N": load.get("force_N"),
                           "walls": list(dict.fromkeys(p.get("wall") for p in load.get("on") or [] if isinstance(p, dict)))})
-    return {"regions": regions, "supports": supports, "loads": loads, "criterion": setup.get("criterion")}
+    probes = [{"id": p.get("id"), "wall": p.get("wall"), "at_mm": p.get("at_mm")} for p in setup.get("probes") or [] if isinstance(p, dict)]
+    return {"regions": regions, "supports": supports, "loads": loads, "probes": probes, "criterion": setup.get("criterion")}
 
 
 def _part_words(sentence: str, offer: Offer) -> dict[str, Any]:
@@ -840,7 +858,8 @@ def part_schema(offer: Offer) -> dict[str, Any]:
         # parameter: the structured outputs' limits on both are near, ADR-0176), and [] for every other tool
         "quantities": {"type": "array", "items": {"type": "object", "properties": {"what": {"type": "string", "enum": list(REPAIR_QUANTITIES)},
                                                                                  "text": text},
-                                                  "required": ["what", "text"], "additionalProperties": False}}})
+                                                  "required": ["what", "text"], "additionalProperties": False}},
+        "at": {"type": "array", "items": text}})
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -1103,6 +1122,8 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer) -> Type
     if reasons:
         out.reasons += reasons
         return out
+    if tool in ("point_force", "probe"):
+        return _at_point(tool, args, walls, sentence, offer, out)
     if tool in ("layup", "pressure"):
         if walls is None:
             out.reasons.append(f"a {tool} names the walls it goes on")
@@ -1156,6 +1177,79 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer) -> Type
     out.change = {"action": "force", "on": _pairs(edges), "force_N": force}
     spread = "along it" if len(edges) == 1 else "along them"
     out.line = f"A force of {words} {_sense_words(effective, out.groups, sentence, offer)} on {where}, spread evenly {spread}"
+    return out
+
+
+def coordinate(value: Any, sentence: str) -> tuple[Decimal | None, str, list[str]]:
+    """One coordinate of a point, as a step copies it: a number the sentence writes with a unit of length, the unit written right after
+    it there or after the brackets of a point "(x, y, z) in" that holds it; 0 needs no unit. The value in mm and its words, or why not."""
+    text = str(value).strip() if isinstance(value, (str, int, float)) and not isinstance(value, bool) else ""
+    match = COORDINATE.fullmatch(_plain(text))
+    if match is None:
+        return None, "", [f"{shown(value, 'a coordinate given')} is not one number with its unit of length"]
+    number, reason = _number(match.group(1), sentence, "coordinate")
+    if reason:
+        return None, "", [reason]
+    if number == 0:
+        return Decimal(0), "0", []
+    named = unit_named(match.group(2)) if match.group(2) else None
+    if named not in LENGTH_UNITS:
+        return None, "", [f"the coordinate {_written(number)} has no unit of length ({', '.join(LENGTH_UNITS)}); a coordinate is taken only "
+                          "with the unit the sentence writes"]
+    beside = {unit_named(u) if u else None for u in units_beside(sentence, number)}
+    for triple in POINT_TRIPLE.finditer(_plain(sentence)):
+        if any(Decimal(triple.group(n)).copy_abs() == number.copy_abs() for n in (1, 2, 3)):
+            beside.add(unit_named(triple.group(4)))
+    if named not in beside:
+        typed = sorted(u for u in beside if u)
+        said = f"in {typed[0]}" if typed else "with no unit beside it"
+        return None, "", [f"the sentence writes {_written(abs(number))} {said}, and the step gives it in {named}"]
+    return number * LENGTH_UNITS[named], f"{_written(number)} {named}", []
+
+
+def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence: str, offer: Offer, out: Typed) -> Typed:
+    """A point force or a probe: one wall, and a point whose three coordinates are each the sentence's (`coordinate`); a point force's
+    force read as an edge force's is, its direction held to the sentence's words."""
+    what = "a point force" if tool == "point_force" else "a probe"
+    if walls is None or len(walls) != 1:
+        out.reasons.append(f"{what} names the one wall its point is on")
+    at = args.get("at")
+    if not isinstance(at, list) or len(at) != 3:
+        out.reasons.append(f"{what} gives its point as three values, x, y and z, each with its unit")
+        return out
+    mm, words = [], []
+    for axis, value in zip(AXES, at, strict=True):
+        number, word, reasons = coordinate(value, sentence)
+        out.reasons += [f"{axis}: {reason}" for reason in reasons]
+        mm.append(number)
+        words.append(f"{axis} = {word}")
+    if out.reasons:
+        return out
+    wall = walls[0]
+    out.walls = [wall]
+    point = [float(v) for v in mm]
+    place = ", ".join(words) + (" (" + ", ".join(_number_words(v) for v in mm) + " mm)" if any("mm" not in w and w[-1] != "0" for w in words) else "")
+    on = _walls_words([wall], sentence, offer)
+    if tool == "probe":
+        out.change = {"action": "probe", "wall": wall, "at_mm": point}
+        out.line = f"Read how far the point {place} of {on} moves"
+        return out
+    number, newtons, force_words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
+    direction = args.get("direction")
+    if direction not in DIRECTIONS:
+        reasons.append("a force names the direction it acts along: +x, -x, +y, -y, +z or -z")
+    if reasons:
+        out.reasons += reasons
+        return out
+    out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, [], sentence, offer)
+    if out.reasons:
+        return out
+    k = AXES.index(direction[1])
+    force = [0.0, 0.0, 0.0]
+    force[k] = float(newtons) * (1 if direction[0] == "+" else -1)
+    effective = ("+" if force[k] > 0 else "-") + direction[1]
+    out.change = {"action": "point force", "wall": wall, "at_mm": point, "force_N": force}
+    out.line = f"A force of {force_words} {_sense_words(effective, [], sentence, offer)} at the point {place} of {on}"
     return out
 
 
@@ -2032,6 +2126,11 @@ def _parallel(a: list[float], b: list[float]) -> bool:
     return math.hypot(*a) > 0 and math.hypot(*b) > 0 and math.hypot(*across) <= 1e-9 * math.hypot(*a) * math.hypot(*b)
 
 
+def _same_point(a: Any, b: list[float]) -> bool:
+    """Two points within a micrometre of each other."""
+    return isinstance(a, list) and len(a) == 3 and math.dist([float(v) for v in a], b) <= 1e-3
+
+
 def _keys(on: list[dict[str, str]]) -> set[tuple[str, str]]:
     return {(p["wall"], p["edge"]) for p in on}
 
@@ -2068,6 +2167,8 @@ def _off_loads(on: set[tuple[str, str]], walls: set[str], item: dict[str, Any], 
     """A pressure's walls without those named; a force that acts on an edge named, or on a wall named, goes whole."""
     if item.get("is") == "pressure":
         return [w for w in before if w not in walls]
+    if item.get("is") == "point force":
+        return None if item.get("wall") in walls else before
     hit = any((p["wall"], p["edge"]) in on or p["wall"] in walls for p in before)
     return None if hit else before
 
@@ -2079,10 +2180,12 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     - `layup`: a region for each of its 0 degree directions, its walls taken out of every other region;
     - `hold`: a support, its edges taken out of every other support (an edge is held one way);
     - `force`: an edge force, in place of a force on the same edges along the same axis;
+    - `point force`: a force at a point of one wall, in place of a force at the same point along the same axis;
+    - `probe`: a point of a wall where the solve reads the displacement, unless the setup reads that point already;
     - `pressure`: a pressure, its walls taken out of every other pressure;
     - `criterion`: the criterion;
     - `free`, `unload`: the edges out of every support; every force on an edge named (or on a wall named) and the walls named out of every
-      pressure. Each is refused when it takes nothing off.
+      pressure; every point force on a wall named. Each is refused when it takes nothing off.
 
     A new id is one past the highest of its kind, so no id is used again. ChangeRefused for a change that cannot be made."""
     new = copy.deepcopy(setup)
@@ -2134,6 +2237,23 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
             loads.append({"id": ident, "is": "edge force", "on": [dict(p) for p in change["on"]], "force_N": list(change["force_N"])})
             made.append(ident)
             made_ids.append(ident)
+        elif action == "point force":
+            gone = [load["id"] for load in loads if load.get("is") == "point force" and load.get("wall") == change["wall"]
+                    and _same_point(load.get("at_mm"), change["at_mm"]) and _parallel(list(load.get("force_N") or [0, 0, 0]), change["force_N"])]
+            emptied += gone
+            loads[:] = [load for load in loads if load["id"] not in gone]
+            ident = _next_id(setup.get("loads") or [], "L", made_ids)
+            loads.append({"id": ident, "is": "point force", "wall": change["wall"], "at_mm": list(change["at_mm"]),
+                          "force_N": list(change["force_N"])})
+            made.append(ident)
+            made_ids.append(ident)
+        elif action == "probe":
+            probes = new.setdefault("probes", [])
+            if not any(p.get("wall") == change["wall"] and _same_point(p.get("at_mm"), change["at_mm"]) for p in probes):
+                ident = _next_id(setup.get("probes") or [], "P", made_ids)
+                probes.append({"id": ident, "wall": change["wall"], "at_mm": list(change["at_mm"])})
+                made.append(ident)
+                made_ids.append(ident)
         elif action == "pressure":
             walls = set(change["on"])
             loads[:] = _take(loads, partial(_off_pressed_walls, walls), emptied, changed)
@@ -2155,7 +2275,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     return new, effects
 
 
-REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "pressure": "the pressure"}
+REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "point_force": "the force", "pressure": "the pressure"}
 
 
 def _replaced_words(tool: str, effect: dict[str, list[str]]) -> str:
@@ -2196,13 +2316,14 @@ def not_ready_question(check: dict[str, Any], run: str = "solve") -> str:
     return f"The setup is not ready to {doing}: {listed}. What should be added before the {run}?"
 
 
-def solve_line(check: dict[str, Any], changed: bool = True) -> str:
+def solve_line(check: dict[str, Any], changed: bool = True, probed: bool = False) -> str:
     """The solve's line: what it gives, then its basis in two short sentences, the criterion the setup's check says the solve takes (the
     one stated, or the engine's default) and what a static, linear solve does not establish. A plan that changes nothing before it
-    says it solves the setup as it stands."""
+    says it solves the setup as it stands; one whose setup reads points says it gives how far they move."""
     criterion = str(check.get("criterion") or "max_stress")
     words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
-    return f"{LINES['solve' if changed else 'solve as it stands']}. {SOLVE_BASIS.format(criterion=words)}"
+    line = LINES["solve probes"] if probed and changed else LINES["solve" if changed else "solve as it stands"]
+    return f"{line}. {SOLVE_BASIS.format(criterion=words)}"
 
 
 def check_note(check: dict[str, Any]) -> str:
@@ -2231,8 +2352,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     if service is not None and not part_services.BY_ID[service].available:
         words = part_services.unavailable_words(service)
         return Checked(reasons=[words], said=words, final=True)
-    # a question back may name the ends on offer by where the file puts them ("the end at x = 0 mm or the end at x = 400 mm?")
-    out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()))
+    # a question back may name the ends on offer by where the file puts them ("the end at x = 0 mm or the end at x = 400 mm?"), and any
+    # number the view showed by the word it names it by ("the hole of 16 mm", ADR-0139 amendment 1)
+    out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()), shown_numbers(part_view(sentence, offer)))
     if steps is None:
         return out
     root = root_of(sentence, offer)
@@ -2342,7 +2464,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         if tool == "solve":
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             changed = any(step["role"] == "Setup" for step in kept)
-            kept.append(_step(0, "Solver", "solve", solve_line(check, changed), quote=quote))
+            kept.append(_step(0, "Solver", "solve", solve_line(check, changed, bool(setup.get("probes"))), quote=quote))
         elif tool == "design":  # asked back, once, in the server's words for what the sentence leaves out; else checked, then designed
             asked_back = design_question(design) or (not_ready_question(check, "design") if check.get("state") != "ready" else None)
             choice = _design_choice(design, setup, offer) if asked_back is None else None

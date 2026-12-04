@@ -1,5 +1,5 @@
 {
- "form_version": "0.9",
+ "form_version": "0.10",
  "fea_version": "0.1.0",
  "units": "mm-MPa",
  "row_units": {
@@ -870,6 +870,54 @@
      "unit": null
     },
     {
+     "key": "ply_17",
+     "label": "Ply 17",
+     "kind": "angle",
+     "help": "",
+     "required": false,
+     "default": null,
+     "words": [],
+     "at_least": null,
+     "above": null,
+     "unit": null
+    },
+    {
+     "key": "ply_18",
+     "label": "Ply 18",
+     "kind": "angle",
+     "help": "",
+     "required": false,
+     "default": null,
+     "words": [],
+     "at_least": null,
+     "above": null,
+     "unit": null
+    },
+    {
+     "key": "ply_19",
+     "label": "Ply 19",
+     "kind": "angle",
+     "help": "",
+     "required": false,
+     "default": null,
+     "words": [],
+     "at_least": null,
+     "above": null,
+     "unit": null
+    },
+    {
+     "key": "ply_20",
+     "label": "Ply 20",
+     "kind": "angle",
+     "help": "",
+     "required": false,
+     "default": null,
+     "words": [],
+     "at_least": null,
+     "above": null,
+     "unit": null
+    },
+    {
      "key": "symmetric",
      "label": "Symmetric",
      "kind": "list",
@@ -888,7 +936,7 @@
      "key": "ply_thickness",
      "label": "Ply thickness (mm)",
      "kind": "number",
-     "help": "the cured thickness of one ply, e.g. 0.127; leave blank only when the library material gives one (its Ply thickness column on the sheet Library materials)",
+     "help": "the cured thickness of one ply, e.g. 0.127; or, when the plies differ, one per ply row from the bottom, separated by commas, e.g. 0.1, 0.1, 0.4; leave blank only when the library material gives one (its Ply thickness column on the sheet Library materials)",
      "required": false,
      "default": null,
      "words": [],

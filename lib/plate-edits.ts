@@ -13,7 +13,7 @@
 import type { Preview } from "./studio-api";
 import { heldWords } from "./studio-copy";
 import { NO_STANDARD, fieldByKey, formDefinition, isIsotropic, unitLabels, unitsOf, withTest, type StudioForm } from "./studio-form";
-import { DOF_WORDS, PLATE_TEST, regionOptions, type PlateLists, type PlateLoad, type PlateSupport } from "./studio-plate";
+import { DOF_WORDS, PLATE_TEST, SINE_WORDS, regionOptions, type PlateLists, type PlateLoad, type PlateSupport } from "./studio-plate";
 import { tensionReady } from "./tension-screen";
 
 export type PlateEdit = {
@@ -248,12 +248,15 @@ export function readPlateEdit(text: string, form: StudioForm, current: PlateList
         const edge = targets.find((region) => kindOf(region) !== "area");
         if (edge) { notes.push(`A pressure acts on an area, and ${edge} is an edge.`); continue; }
         const sign = says(/\b(?:suction|vacuum|from below|from underneath|upward|upwards)\b/) ? -1 : 1;
+        // a sine over the area, its value at the middle (ADR-0054 amendment 2), only when the clause says so; otherwise uniform
+        const sine = says(/\bsin(?:e|es|usoid|usoidal|usoidally)?\b/);
         const value = amount !== null ? Number(inRow(amount, labels.stress)) : bare[0];
         if (!value) return null;
         const pressure = written(sign * value);
         for (const region of targets) {
-          lists = { ...lists, loads: [...lists.loads.filter((l) => !(l.region === region && l.kind === "pressure")), { region, kind: "pressure", pressure }] };
-          done.push(`${region}: pressure of ${pressure} ${labels.stress}${sign < 0 ? ", lifting the plate" : ", pressing down on the plate"}`);
+          const load: PlateLoad = { region, kind: "pressure", pressure, ...(sine ? { distribution: "sine" as const } : {}) };
+          lists = { ...lists, loads: [...lists.loads.filter((l) => !(l.region === region && l.kind === "pressure")), load] };
+          done.push(`${region}: pressure of ${pressure} ${labels.stress}${sine ? SINE_WORDS : ""}${sign < 0 ? ", lifting the plate" : ", pressing down on the plate"}`);
         }
         tab = tab ?? "loads";
         continue;

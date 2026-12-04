@@ -27,6 +27,14 @@ test("a plate's form hides the grips and the loading rows and sends its lists (A
   assert.deepEqual(blankValue.supports, [{ region: "Edge-Top", dofs: [2] }]); // a blank travel is left out so the check judges the row
 });
 
+test("a sine pressure keeps its distribution through the lists, the values and the words (ADR-0054 amendment 2)", () => {
+  const sine = plateFromValues({ loads: [{ region: "Face", pressure: 0.001, distribution: "sine" }, { region: "Patch", pressure: 2, distribution: "uniform" }] });
+  assert.deepEqual(sine.loads, [{ region: "Face", kind: "pressure", pressure: "0.001", distribution: "sine" }, { region: "Patch", kind: "pressure", pressure: "2" }]);
+  assert.deepEqual(plateValues(sine).loads, [{ region: "Face", pressure: 0.001, distribution: "sine" }, { region: "Patch", pressure: 2 }]);
+  assert.equal(plateWords(sine)[0], "Face under a pressure of 0.001 MPa at its middle, falling as a double half-sine to nothing on its sides");
+  assert.equal(plateWords(sine)[1], "Patch under a pressure of 2 MPa");
+});
+
 test("the regions a plate offers follow the form, the boxes and the hole", () => {
   const form = { ...blankForm(), test: PLATE_TEST, tab_length: "20" };
   const names = regionOptions(form, { ...emptyPlate(), regions: [{ name: "Patch", x0: "1", x1: "2", y0: "1", y1: "2" }] }).map((o) => o.name);

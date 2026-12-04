@@ -308,6 +308,30 @@ At every element's centroid the membrane strain, the curvature and the transvers
 
 <!-- code: element_states -->
 
+### 8.5 A pressure that varies over the plate
+
+A plate's pressure may vary over its region as a double half-sine (ADR-0054 amendment 2): over the region's rectangle $`x_0 \le x \le x_1`$, $`y_0 \le y \le y_1`$,
+
+```math
+p(x, y) = p_0 \sin\frac{\pi (x - x_0)}{x_1 - x_0} \sin\frac{\pi (y - y_0)}{y_1 - y_0} ,
+```
+
+$`p_0`$ at the middle and nothing on its sides. Each element carries the mean of $`p`$ over its own area, by the same bilinear map and three by three Gauss points, $`\bar p_e = \sum_g w_g \det\mathbf{J}_g\, p(x_g, y_g) / \sum_g w_g \det\mathbf{J}_g`$, computed by `element_means` and `pressure_definition`; the deck writes one `*Dload` line per element, and each element's pressure then becomes nodal forces as in Section 8.2. So the total force is the integral of the sine within the Gauss rule's error, $`4 p_0 (x_1 - x_0)(y_1 - y_0)/\pi^2`$ over a whole plate, and on a structured mesh it is the deck the cross-ply Navier case writes (`plate-ss-cross-ply-sinusoidal-navier`, its element averages in closed form): the plate stated with the sine reproduces that case's deflection to $`10^{-8}`$ (`tests/test_varying_pressure.py`). Between elements the load is a staircase of element means, which converges to the sine as the mesh is refined.
+
+<!-- code: element_means, pressure_definition -->
+
+### 8.6 The shear stress through the thickness
+
+The shell's transverse shear strain is constant through the thickness, so its constitutive shear stress, a ply's $`G_{13}`$ or $`G_{23}`$ times that strain, steps from ply to ply and is not zero on the free faces: it is not the stress between the plies. Each ply's shear stress through the thickness is taken instead from the equilibrium of the plies, $`\partial \tau_{xz}/\partial z = -(\partial \sigma_x/\partial x + \partial \tau_{xy}/\partial y)`$ and $`\partial \tau_{yz}/\partial z = -(\partial \tau_{xy}/\partial x + \partial \sigma_y/\partial y)`$, with the in-plane stress of a ply $`\bar{\mathbf{Q}}(z)(\mathbf{b} + z\,\mathbf{d})`$ times the moments' gradient ($`\mathbf{b}`$, $`\mathbf{d}`$ the blocks of the inverse of the ABD matrix) and the plate taken to bend cylindrically about each axis, $`\partial\mathbf{M}/\partial x = (Q_x, 0, 0)`$ and $`\partial\mathbf{M}/\partial y = (0, Q_y, 0)`$, the in-plane forces constant (Rolfes and Rohwer, 1997; the estimate Abaqus and Nastran print for a composite shell). With $`\mathbf{F}(z) = \int_{-h/2}^{z} \bar{\mathbf{Q}}(\zeta)(\mathbf{b} + \zeta\,\mathbf{d})\, d\zeta`$,
+
+```math
+\tau_{xz}(z) = -\left(F_{11}\, Q_x + F_{32}\, Q_y\right) , \qquad \tau_{yz}(z) = -\left(F_{31}\, Q_x + F_{22}\, Q_y\right) ,
+```
+
+quadratic through each ply and continuous across the interfaces. It is zero on the bottom face by construction and on the top face because $`\mathbf{F}(h/2) = \mathbf{A}\mathbf{b} + \mathbf{B}\mathbf{d} = \mathbf{0}`$, and it integrates to the shear forces because $`\int z\,\bar{\mathbf{Q}}(\mathbf{b} + z\,\mathbf{d})\,dz = \mathbf{B}\mathbf{b} + \mathbf{D}\mathbf{d} = \mathbf{I}`$. Each element's stresses on both faces of every ply, in the laminate axes and turned to the ply's fibre axes as $`\tau_{13} = c\,\tau_{xz} + s\,\tau_{yz}`$, $`\tau_{23} = -s\,\tau_{xz} + c\,\tau_{yz}`$ ($`S_{13}`$ and $`S_{23}`$), from factors at the interfaces fixed once per section, are computed by `shear_through_thickness` and `transverse_shear_stresses`. Cylindrical bending leaves out the part of the shear force carried by the twisting moment's gradient, $`\partial M_{xy}/\partial y`$ in $`Q_x`$, which loads the plies by their shear stiffness rather than their bending stiffness: on a simply supported square [0/90/90/0] plate under a double sine load, the mid-plane $`\tau_{xz}`$ at the middle of an edge is 0.8 % below the equilibrium of the full first-order shear deformation solution when the plate is thin, and 1.7 % below when its span is four thicknesses. Like every element value it is read at the element's centroid, half an element from an edge.
+
+<!-- code: shear_through_thickness, transverse_shear_stresses -->
+
 ## 9. The quantities of a test standard (`test_quantities.py`)
 
 A coupon that names a test standard, or states a strain measurement, gets the numbers the standard reduces a test to (ADR-0072), each from the solved model by the standard's own formula. The cross-section the standards divide by disregards a hole, computed by `gross_area`, and through the hole of an open-hole coupon it is the net section, computed by `net_area`:
@@ -856,6 +880,16 @@ A clamped edge holds its nodes' three translations and three rotations, a pinned
 A pressure $`p`$ on side A pushes toward side B, along $`-\mathbf{n}`$, and one on side B along $`+\mathbf{n}`$. Its nodal forces are the integral of each shape function times the pressure over the element's mid-surface, by three by three Gauss points, $`\mathbf{f}_a = \int N_a\, (\mp p)\, \mathbf{n}\, dA`$. Every load goes to CalculiX as these nodal forces (`*CLOAD`), so the load it solves is the load the answer states and the reactions balance it (Section 15.6). CalculiX's own shell pressure (`*DLOAD` P) did not: on the product's example wing, whose lower skin carries 0.5 kPa, 422.75 N over its mid-surface, it put on 422.40 N, and the supports balanced the stated load only to 1.3e-5 of the forces added up (ADR-0169). The nodal forces of every load, a pressure's among them, are computed by `applied_forces` and `consistent_pressure`.
 
 <!-- code: applied_forces, consistent_pressure -->
+
+A point force $`\mathbf{F}`$ at a point $`\mathbf{p}`$ of a wall goes on the element of that wall whose mid-surface comes nearest the point. Its place $`(\xi, \eta)`$ in the element is found by Gauss-Newton steps on the element's map, kept within $`[-1, 1]^2`$,
+
+```math
+\mathbf{x}(\xi, \eta) = \sum_{a=1}^{8} N_a(\xi, \eta)\, \mathbf{X}_a , \qquad \begin{pmatrix} \Delta\xi \\ \Delta\eta \end{pmatrix} = \arg\min \left\lVert \mathbf{J} \begin{pmatrix} \Delta\xi \\ \Delta\eta \end{pmatrix} - \big(\mathbf{p} - \mathbf{x}(\xi, \eta)\big) \right\rVert , \qquad \mathbf{J} = \left[ \frac{\partial \mathbf{x}}{\partial \xi} \;\; \frac{\partial \mathbf{x}}{\partial \eta} \right] ,
+```
+
+and each of its eight nodes gets $`\mathbf{f}_a = N_a(\xi, \eta)\,\mathbf{F}`$. Since $`\sum_a N_a = 1`$ and $`\sum_a N_a \mathbf{X}_a = \mathbf{x}(\xi, \eta)`$, the forces add up to $`\mathbf{F}`$ and their moment about any point is $`\mathbf{x} \times \mathbf{F}`$, the force's at its place. The point must lie within half the wall's laminate thickness and a tenth of the element size of $`\mathbf{x}(\xi, \eta)`$, or the solve is refused before it runs: a point on the laminate's face is half its thickness off the mid-surface, and a curved wall's straight-edged element stands up to $`h^2 / 8R`$ off the surface drawn, under $`h/10`$ where $`R \ge 1.25\,h`$. A probe, a point where the displacement is read, is placed the same way, and its displacement is $`\mathbf{u} = \sum_a N_a(\xi, \eta)\, \mathbf{u}_a`$ from its element's nodes. The places are computed by `place_on_wall` and `probe_places`.
+
+<!-- code: place_on_wall, probe_places -->
 
 ### 15.5 The stress on a ply's faces, and its strength ratio
 

@@ -108,13 +108,16 @@ class PlateChange(BaseModel):
     action: Literal["hold", "move", "force", "pressure", "free", "unload", "row"] = Field(description=(
         "hold: the region holds dofs, in place of its hold. move: the region moved along dof 1-3 or turned about dof 4-6 by value. force: "
         "value, the total over the region, along dof 1-3 signed, or with sense tension or compression on a straight edge. pressure: value "
-        "on an area, positive pressing down. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value"))
+        "on an area, positive pressing down, uniform or with distribution sine. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value"))
     region: str | None = Field(default=None, max_length=80, description="A region read_plate names: Edge-Bottom, Edge-Top, Edge-Left, Edge-Right, Face, ...")
     dofs: list[int] | None = Field(default=None, max_length=6, description="For hold: the directions held, each once: 1 to 3 along x, y, z; 4 to 6 about them")
     dof: int | None = Field(default=None, ge=1, le=6, description="For move (1-6) or a signed force (1-3): the direction")
     sense: Literal["tension", "compression"] | None = Field(default=None, description="For a force on a straight edge, instead of dof")
     value: float | str | None = Field(default=None, description="The value as the engineer wrote it; blank for a row clears it")
     unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (kN, MPa, mm, degrees, ...); leave out for the model's own. Never convert")
+    distribution: Literal["uniform", "sine"] | None = Field(default=None, description=(
+        "For pressure: sine when the engineer gives it as a sine over the area, the value at the area's middle falling as a double "
+        "half-sine to nothing on its sides; leave out for a uniform pressure"))
     key: str | None = Field(default=None, max_length=40, description="For row: the row's key, as describe_coupon_form names it")
 
 
@@ -195,7 +198,8 @@ class WingShapeChange(BaseModel):
 
 
 Step = Literal["strain", "stress", "criterion", "loading"]  # the steps of the fea package's working, in order (ADR-0103)
-Quantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12"]
+Quantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
+                   "S13", "S23"]
 READS = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 ASKS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)  # a run record is written when the API keeps records
 
@@ -230,6 +234,12 @@ def form_definition(path: Path = FORM) -> dict:
         raise ToolError(f"The coupon form's definition could not be read at {path}: {exc}. This server runs from a checkout of the repository.") from exc
 
 
+def ply_rows(definition: dict) -> int:
+    """How many ply rows the form holds (ply_1, ply_2, ...): the most angles a setup lists."""
+    return sum(1 for section in definition["sections"] for field in section["fields"]
+               if field["key"].startswith("ply_") and field["key"][4:].isdigit())
+
+
 def plies_as_rows(form: dict[str, Any]) -> dict[str, Any]:
     """A setup's form with an `angles` list, the plies as describe_coupon_form and check_setup name them, written as the workspace keeps
     them: one ply_1, ply_2, ... row each, the angle as text. A form with ply rows already, or no list, is kept as it came."""
@@ -238,15 +248,16 @@ def plies_as_rows(form: dict[str, Any]) -> dict[str, Any]:
         return form
     if any(key.startswith("ply_") and key != "ply_thickness" for key in form):
         raise ToolError("setup's form gives the plies twice: as an angles list and as ply_1, ply_2, ... rows. Give them once, as the rows.")
-    if not 1 <= len(angles) <= 16 or not all(isinstance(angle, (int, float)) and not isinstance(angle, bool) for angle in angles):
-        raise ToolError("setup's angles is the plies' fibre angles in degrees, bottom ply first: one to sixteen numbers.")
+    most = ply_rows(form_definition())
+    if not 1 <= len(angles) <= most or not all(isinstance(angle, (int, float)) and not isinstance(angle, bool) for angle in angles):
+        raise ToolError(f"setup's angles is the plies' fibre angles in degrees, bottom ply first: one to {most} numbers.")
     rows = {key: value for key, value in form.items() if key != "angles"}
     rows.update({f"ply_{i}": str(int(angle)) if float(angle).is_integer() else str(angle) for i, angle in enumerate(angles, start=1)})
     return rows
 
 
 def form_rows(definition: dict) -> list[dict]:
-    """The form's rows as a setup names them: each section's rows with their help, the sixteen ply rows as one `angles` list."""
+    """The form's rows as a setup names them: each section's rows with their help, the ply rows as one `angles` list."""
     sections = []
     for section in definition["sections"]:
         rows = []
@@ -255,7 +266,7 @@ def form_rows(definition: dict) -> list[dict]:
                 if field["key"] == "ply_1":
                     rows.append({"key": "angles", "kind": "list of angles in degrees", "required": True,
                                  "help": "the fibre angle of each ply, bottom ply first, counted from the coupon's length axis, the direction it is "
-                                         "pulled: 0 = fibres along the pull. With symmetric = yes, list the lower half only. At most 16 entries."})
+                                         f"pulled: 0 = fibres along the pull. With symmetric = yes, list the lower half only. At most {ply_rows(definition)} entries."})
                 continue
             row = {"key": field["key"], "label": field["label"], "kind": field["kind"], "required": bool(field.get("required")), "help": field.get("help") or ""}
             if field.get("default") is not None:

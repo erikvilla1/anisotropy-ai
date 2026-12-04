@@ -184,6 +184,43 @@ def test_a_strip_drawn_as_two_surfaces_in_one_plane_is_solved_as_two_walls_and_b
 
 @needs_gmsh
 @needs_ccx
+def test_a_point_force_between_nodes_bends_a_strip_as_a_cantilever_loaded_there_and_probes_read_its_displacement(parts):
+    """A point force goes on the element that holds its point, each node getting its shape function there times the force (ADR-0169
+    amendment 2): the forces add up to the force and their moment is the force's at its point, and the strip, clamped at x = 0 and
+    pushed at x = a off its centre line, bends as a cantilever loaded at a, its tip deflecting F a^2 (3L - a) d11 / (6 b). A probe reads
+    the displacement at its point from its element's nodes the same way: at a node, the node's own; inside an element, the cantilever's."""
+    path, mapped = part(parts, "strip")
+    force, a = 1.0, 0.62 * LENGTH  # 124 mm and 7 mm across: no node at 5 mm elements
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")),
+                   [{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [a, 7.0, 0.0], "force_N": [0.0, 0.0, force]}],
+                   probes=[{"id": "P1", "name": "tip", "wall": "W1", "at_mm": [LENGTH, WIDTH / 2, 0.0]},
+                           {"id": "P2", "wall": "W1", "at_mm": [LENGTH - 1.25, WIDTH / 2 + 1.0, 0.0]}])
+    solved = solve(path, mapped, stated, element_size_mm=5.0)
+    answer = solved.answer
+    balanced(answer)
+    nodal, nodes = solved.applied.nodal, solved.model.mesh.nodes
+    assert np.count_nonzero(np.abs(nodal).sum(axis=1)) == 8  # one element's eight nodes
+    assert nodal.sum(axis=0) == pytest.approx([0.0, 0.0, force], abs=1e-12)
+    point = np.array([a, 7.0, 0.0]) * 1e-3
+    assert np.cross(nodes, nodal).sum(axis=0) == pytest.approx(np.cross(point, [0.0, 0.0, force]), abs=1e-12)
+    assert answer["loads"] == [{"id": "L1", "force_N": [0.0, 0.0, force], "at_mm": pytest.approx([a, 7.0, 0.0], abs=1e-9), "off_mm": 0.0}]
+
+    _, _, d = abd_compliance(engine_laminate(CROSS_PLY))
+    beam = force * (a * 1e-3) ** 2 * (3 * LENGTH * 1e-3 - a * 1e-3) * d[0, 0] / (6 * WIDTH * 1e-3)
+    tip, near_tip = answer["probes"]
+    assert (tip["id"], tip["name"], tip["wall"], tip["off_mm"]) == ("P1", "tip", "W1", 0.0)
+    assert tip["at_mm"] == pytest.approx([LENGTH, WIDTH / 2, 0.0], abs=1e-9)
+    assert tip["displacement_mm"][2] / (beam * 1e3) == pytest.approx(1.0, abs=0.005)
+    # the answer gives millimetres to six decimals, so a component near zero (the tip's x and y here) reads 0.0 or one in the sixth
+    assert tip["displacement_mm"] == pytest.approx(solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))] * 1e3, rel=1e-5, abs=1e-6)
+    assert near_tip["name"] is None and near_tip["off_mm"] == 0.0
+    x = (LENGTH - 1.25) * 1e-3  # inside an element, beyond the load, where the cantilever's deflection is F a^2 (3x - a) d11 / (6 b)
+    between = force * (a * 1e-3) ** 2 * (3 * x - a * 1e-3) * d[0, 0] / (6 * WIDTH * 1e-3)
+    assert near_tip["displacement_mm"][2] / (between * 1e3) == pytest.approx(1.0, abs=0.005)
+
+
+@needs_gmsh
+@needs_ccx
 def test_a_bent_strips_ply_strength_ratios_are_the_engines_first_ply_failure_at_mid_span_and_lowest_at_the_clamp(parts):
     """Strength ratios are the engine's: R is the factor on every load at which the criterion is reached, 1 at first-ply failure, and
     a wall's governing point the lowest R. At mid-span the strip bends freely and every ply face's R is the engine's
@@ -373,6 +410,22 @@ def refusal(parts, name: str, stated: dict, size: float = 10.0) -> str:
     said = str(caught.value)
     assert str(path.parent) not in said and "gmsh" not in said.lower() and "opencascade" not in said.lower()
     return said
+
+
+@needs_gmsh
+@pytest.mark.parametrize(("loads", "probes", "said"), [
+    ([{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [LENGTH + 30, 10, 0], "force_N": [0, 0, 1]}], [],
+     "Load L1's point (230, 10, 0) mm is not on wall W1: it lies 30 mm from the wall's mesh, and a point of a wall lies within 1.73 mm "
+     "of its mid-surface here (half its laminate's thickness and a tenth of an element): state a point of the wall"),
+    (None, [{"id": "P1", "wall": "W1", "at_mm": [100, WIDTH + 2.5, 0]}],
+     "Probe P1's point (100, 22.5, 0) mm is not on wall W1: it lies 2.5 mm from the wall's mesh, and a point of a wall lies within "
+     "1.73 mm of its mid-surface"),
+])
+def test_a_point_force_or_a_probe_outside_its_walls_outline_is_refused_before_the_solve_runs(parts, loads, probes, said):
+    """The setup's check finds a point on its flat wall's plane (ADR-0168 amendment 1); whether it lies inside the outline is the
+    solve's, on the mesh, before CalculiX runs."""
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), loads or pulled((0, 0, 1), ("W1", "E2")), probes=probes)
+    assert refusal(parts, "strip", stated).startswith(said)
 
 
 @needs_gmsh

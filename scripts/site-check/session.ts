@@ -8,9 +8,11 @@ export const SESSION = "CF_Authorization";
 /** A path the redirect rule leaves alone: a request to it reaches Access, which answers a service token with its cookie. */
 export const SESSION_PATH = "/api/version";
 
-/** The service token's two headers, or none when the run has no token (a local copy of the site). */
+/** The service token's two headers, or none when the run has no token (a local copy of the site). Their names are in lower case: the
+ * redirect rule's exception for the token reads a name as sent, and a request sent over HTTP/1.1 keeps the case it is given
+ * (docs/walkthroughs/early-access.md). */
 export function tokenHeaders(id: string | undefined, secret: string | undefined): Record<string, string> {
-  return id?.trim() && secret?.trim() ? { "CF-Access-Client-Id": id.trim(), "CF-Access-Client-Secret": secret.trim() } : {};
+  return id?.trim() && secret?.trim() ? { "cf-access-client-id": id.trim(), "cf-access-client-secret": secret.trim() } : {};
 }
 
 /** Signs the context in as a browser is signed in: one request with the token to a path the redirect rule leaves alone, whose answer

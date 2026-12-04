@@ -256,7 +256,8 @@ def _followed_most(data: dict) -> int:
     """The most elements chosen for a plate whose shape is followed (ADR-0142): what keeps CalculiX's solid elements, one per element and
     ply, within `FOLLOWED_BRICKS`. The plies are counted as sent; a count that cannot be read leaves the usual limit to the check."""
     angles = data.get("angles")
-    plies = len(angles) if isinstance(angles, list) else sum(1 for i in range(1, 17) if not _blank(data.get(f"ply_{i}")))
+    plies = len(angles) if isinstance(angles, list) else sum(1 for key, value in data.items()
+                                                          if key.startswith("ply_") and key[4:].isdigit() and not _blank(value))
     if str(data.get("symmetric") or "").strip().lower() in ("yes", "true") or data.get("symmetric") is True:
         plies *= 2
     if not _blank(data.get("thickness")) and plies == 0:

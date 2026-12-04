@@ -11,6 +11,7 @@ import { EXAMPLE_REPAIR, EXTERNAL_REPAIR, sameRepair } from "@/lib/repair";
 import { readRepairAsk } from "@/lib/repair-chat";
 import { besidesFea, saysMore } from "@/lib/work-intent";
 import { REPAIR_HREF, WING_CAD_HREF } from "@/lib/workspaces";
+import { MAX_MESSAGE } from "@/lib/studio-api";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useRepairCad } from "./cad-repair-context";
@@ -183,7 +184,7 @@ export function RepairCadChat() {
         ))}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="Change the repair, e.g. “add two steps”"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="composer-footer">

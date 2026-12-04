@@ -5,7 +5,7 @@ import { takeHandoff } from "@/lib/handoff";
 import { tabStorage } from "@/components/studio/project-context";
 import Link from "next/link";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, suggestRepairChange,
+import { MAX_MESSAGE, approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, suggestRepairChange,
   sweepRepair, type AssistantInfo, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { repairSuggestionLines, repairSuggestionPreview, type RepairSuggestion } from "@/lib/repair-suggestion";
 import {
@@ -313,7 +313,7 @@ export function RepairChat() {
       <div className="chat-foot">
         <ChatSubject subject={subject} whole="the whole repair" onClear={() => marks.setSubject(null)} />
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-          <textarea ref={composer} aria-label="Message the repair assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+          <textarea ref={composer} aria-label="Message the repair assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about the repair, one change, or a sweep, e.g. “add a step” or “make each step 0.5 in”"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-footer">

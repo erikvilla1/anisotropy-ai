@@ -35,7 +35,7 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, service_token, token
 from conftest import TEST_URL, needs_test_database
 from memory_store import MemoryStore
-from test_planner import GOOD, PLATE, calls, has_keys, project, scripted
+from test_planner import GOOD, PLATE, calls, has_keys, project, scripted, whole
 from test_repairs_api import close
 from test_repairs_api import example as repair_example
 from test_wings_api import capped
@@ -173,6 +173,14 @@ def test_an_unknown_part_and_a_change_after_the_check_are_refused():
     refused = kinds.check_wing_plan(removed, too_many, capped()).reasons
     expected = str(_refusal(lambda: preview_change(capped(), PlyChange(action="remove_plies", part="spar", angle=0, count=12, start=0, end=1))))
     assert refused == [f"step 1: {expected}"], "the engine's own refusal: the spar has four 0° plies"
+
+
+def test_a_wing_or_repair_problem_stated_whole_is_seen_and_checked_whole():
+    for ask, view, check, good, model in ((WING_ASK, kinds.wing_view, kinds.check_wing_plan, WING_GOOD, capped()),
+                                          (REPAIR_ASK, kinds.repair_view, kinds.check_repair_plan, REPAIR_GOOD, repair())):
+        long = whole(ask)
+        assert view(long, model)["sentence"] == long
+        assert check(good, long, model).steps == check(good, ask, model).steps != []
 
 
 # ------------------------------------------------------------------------------------------- a repair's plan
