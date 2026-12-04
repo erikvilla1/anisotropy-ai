@@ -1217,7 +1217,7 @@ Not covered, and refused where the description could state it: flush patch plies
 E_1 = E_2 = E, \qquad \nu_{12} = \nu, \qquad G_{12} = \frac{E}{2 (1 + \nu)}
 ```
 
-and isotropic in every direction also $`E_3 = E`$, $`G_{13} = G_{23} = G_{12}`$ and $`\nu_{13} = \nu_{23} = \nu`$. A layup of plies isotropic in their plane may be stated by their number alone, at 0°, since their angle changes nothing; any other ply's angles are stated. Nothing else is filled in: the reader refuses a description that leaves out what it needs.
+and isotropic in every direction also $`E_3 = E`$, $`G_{13} = G_{23} = G_{12}`$ and $`\nu_{13} = \nu_{23} = \nu`$. A layup of plies isotropic in their plane may be stated by their number alone, at 0°, since their angle changes nothing; any other ply's angles are stated. Nothing else is filled in: the reader refuses a description that leaves out what it needs. The description stated and each value in the file's units are computed by `describe_repair` and `in_units`.
 
 <!-- code: describe_repair, in_units -->
 
