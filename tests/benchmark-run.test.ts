@@ -107,3 +107,14 @@ test("a STEP file dropped is a turn of its own, with what the page read of it", 
   assert.match(md, /A flat panel 1440 x 240 mm/);
   assert.doesNotMatch(md, /> plate\.step/);
 });
+
+test("a message typed in the workspace's start box is a turn of its own, with what the box said under it", () => {
+  assert.equal(readStatement(folder({ "statement.md": "a", "run.json": "{\"page\": \"/workspace\"}" })).page, "/workspace");
+  const asked = { who: "assistant" as const, text: "One question first\nHow thick is the plate?", folded: "", plan: null };
+  const md = markdown({ statement: "B00-example", commit: "abc1234", started: "", ended: "", stop: "a question back: answer it in the next run's replies",
+    turns: [{ n: 1, kind: "start", sent: "A square plate under a sine load", seconds: 9, timedOut: false, page: "/workspace", outside: "",
+      chat: [asked], screenshot: null }] });
+  assert.match(md, /## 1\. Typed in the start box \(9 s, \/workspace\)/);
+  assert.match(md, /> A square plate under a sine load/);
+  assert.match(md, /How thick is the plate\?/);
+});

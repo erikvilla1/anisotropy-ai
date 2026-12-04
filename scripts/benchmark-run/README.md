@@ -15,7 +15,9 @@ value is in the repository, and the runner compares the transcript with the priv
 - At most one STEP file (`.step` or `.stp`) of plain geometry: the run starts on the part page and drops it there, then waits for the
   walls to be read before it writes.
 - `run.json` (optional): `{"page": "/workspace/fea"}` to start on another page of the workspace. Without a STEP file the run starts on
-  `/workspace/fea`.
+  `/workspace/fea`. `{"page": "/workspace"}` starts where a customer with no file starts on the site, the workspace's start box: each
+  message is typed there until one opens a page (that page's chat answers it, and the rest are sent there), a question the box asks back
+  under it is answered by the next message, and the run stops when the box makes no first draft or asks which section should take it.
 
 Only the statement and its STEP file live here, and they are public. Their source, reference values, pass marks, examiner notes,
 results, comparisons and anything from a licensed run never go in this repository or in a workflow's log or artifact.
