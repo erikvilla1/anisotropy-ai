@@ -5,6 +5,7 @@ slice's rectangles against the level-by-level rule and against sums written out 
 import importlib.util
 import itertools
 import math
+import re
 import tomllib
 from pathlib import Path
 
@@ -30,6 +31,7 @@ WITH_COVER = VALIDATION / "patch_repair_cases" / "constructed-cross-ply-patch-wi
 PLY = RepairMaterial("Test ply", Lamina(E1=150e9, E2=9e9, G12=5e9, nu12=0.3), 0.15e-3)
 FILM = Adhesive(shear_modulus_pa=900e6, thickness_m=0.1e-3, shear_strength_pa=30e6)
 QUASI = (45, 0, -45, 90, 90, -45, 0, 45)
+SHEET = RepairMaterial("Test sheet", Lamina(E1=70e9, E2=70e9, G12=27e9, nu12=0.3), 0.08e-3)  # equally stiff both ways, thinner than a ply
 
 
 def repair(**changes) -> Repair:
@@ -49,6 +51,9 @@ FAMILY = {
     "one step through under cover plies": dict(steps=1, plies_per_step=8, cover_angles=(0, 90), cover_overlap_m=20e-3),
     "one step of one ply": dict(steps=1),
     "a patch of other angles": dict(steps=3, patch_angles=(0, 0, 45)),
+    "steps of their own lengths": dict(step_length_m=8e-3, step_lengths_m=(15e-3, 8e-3, 11e-3)),
+    "steps of their own lengths, through, under a thinner sheet": dict(steps=8, step_length_m=6e-3, step_lengths_m=(9e-3, 6e-3, 6e-3, 7e-3, 7e-3, 7e-3, 7e-3),
+                                                                     cover_angles=(0,), cover_overlap_m=9e-3, cover_material=SHEET),
 }
 
 
@@ -162,6 +167,43 @@ def test_what_is_not_a_repair_is_refused_in_words(changes, words):
         repair(**changes)
 
 
+def test_steps_of_their_own_lengths_are_cut_from_the_widest_inward_and_the_shortest_is_the_step_length():
+    made = repair(step_length_m=8e-3, step_lengths_m=(15e-3, 8e-3, 11e-3))
+    assert [made.cut_radius_m(step) for step in (1, 2, 3, 4)] == pytest.approx([46.5e-3, 31.5e-3, 23.5e-3, 12.5e-3])
+    assert made.ledge_lengths_m == pytest.approx((15e-3, 8e-3, 11e-3)) and repair().ledge_lengths_m == pytest.approx((12e-3,) * 3)
+    assert [step.length_m for step in lap_steps(made)[0]] == pytest.approx([15e-3, 8e-3, 11e-3, 12.5e-3])  # the ledges, then the floor
+
+
+@pytest.mark.parametrize("changes, words", [
+    (dict(step_lengths_m=(12e-3, 12e-3)), "4 steps have 3 ledges between them, so the list holds 3 step lengths, one for each ledge from the widest step inward; it holds 2"),
+    (dict(steps=2, step_lengths_m=(12e-3, 12e-3)), "2 steps have 1 ledge between them, so the list holds 1 step length, for the ledge; it holds 2"),
+    (dict(steps=1, step_lengths_m=(12e-3,)), "One step has no ledge between steps"),
+    (dict(step_lengths_m=(15e-3, 13e-3, 14e-3)), "the step length is the shortest of them"),
+    (dict(step_lengths_m=(15e-3, -12e-3, 13e-3)), "The length of step 2 must be a positive"),
+    (dict(step_lengths_m=12e-3), "must be a list of lengths"),
+    (dict(cover_material=SHEET), "A material is given for cover plies, and no cover ply is listed"),
+    (dict(cover_angles=(0,), cover_overlap_m=5e-3, cover_material="Test sheet"), "The cover plies' material must be a ply material"),
+])
+def test_what_is_not_a_list_of_step_lengths_or_a_cover_material_is_refused_in_words(changes, words):
+    with pytest.raises(RepairError, match=re.escape(words)):
+        repair(**changes)
+
+
+def test_a_cover_of_its_own_material_is_its_own_thickness_and_stiffness_in_the_lap():
+    made = repair(cover_angles=(0, 0), cover_overlap_m=10e-3, cover_material=SHEET)
+    assert made.material("cover") is SHEET and made.material("patch") is PLY and repair(cover_angles=(0,), cover_overlap_m=5e-3).material("cover") is PLY
+    assert made.cover_ply_thickness_m == SHEET.ply_thickness_m and made.cover_thickness_m == pytest.approx(0.16e-3)
+    covers = [part for part in regions(made) if part.kind == "cover"]
+    assert [part.z1 - part.z0 for part in covers] == pytest.approx([0.08e-3, 0.08e-3])
+    over_the_laminate = lap_steps(made)[0][0]  # the cover's overlap: the sheet's two plies alone over the whole laminate
+    sheet, laminate = stretching_matrix(SHEET, (0, 0)), stretching_matrix(PLY, QUASI)
+    assert over_the_laminate.outer_thickness_m == pytest.approx(0.16e-3)
+    assert (over_the_laminate.outer_modulus_pa * over_the_laminate.outer_thickness_m,
+            over_the_laminate.inner_modulus_pa * over_the_laminate.inner_thickness_m) == pytest.approx(shared_stiffnesses(sheet, laminate), rel=1e-12)
+    with pytest.raises(RepairError, match="A ply's part is the laminate, the patch or a cover ply"):
+        made.material("adhesive")
+
+
 def test_the_bondline_must_fit_in_a_step_and_in_the_damage():
     thick = RepairMaterial("Thick ply", PLY.lamina, 0.5e-3)
     with pytest.raises(RepairError, match="thinner than a step is long"):
@@ -196,8 +238,11 @@ def test_the_rectangles_do_not_overlap_and_agree_with_the_level_by_level_rule(na
 @pytest.mark.parametrize("name", FAMILY)
 def test_the_areas_and_volumes_are_the_sums_written_out_from_the_description(name):
     made = repair(**FAMILY[name])
-    eta, g, t, h = FILM.thickness_m, made.group_thickness_m, made.ply_thickness_m, made.thickness_m
-    radius = [made.damage_diameter_m / 2 + (made.steps - j) * made.step_length_m for j in range(1, made.steps + 1)]
+    eta, g, h = FILM.thickness_m, made.group_thickness_m, made.thickness_m
+    changes = FAMILY[name]
+    t = changes.get("cover_material", PLY).ply_thickness_m  # a cover ply's own thickness
+    ledges = changes.get("step_lengths_m", (made.step_length_m,) * (made.steps - 1))
+    radius = [made.damage_diameter_m / 2 + math.fsum(ledges[j - 1:]) for j in range(1, made.steps + 1)]
     reach = radius[0] + made.cover_overlap_m
     cover = len(made.cover_angles)
     cavity, patch = sum(r * g for r in radius), sum((r - eta) * g for r in radius)
@@ -218,7 +263,7 @@ def test_the_areas_and_volumes_are_the_sums_written_out_from_the_description(nam
                 + ((disc(reach, eta) - disc(radius[0] - eta, eta)) if cover else 0.0) - (disc(radius[-1] - eta, eta) if made.through else 0.0))
     assert swept["adhesive"] == pytest.approx(expected, rel=1e-10)
     bond = bond_lengths(made)
-    assert bond["ledges"] == pytest.approx((made.steps - 1) * made.step_length_m)
+    assert bond["ledges"] == pytest.approx(math.fsum(ledges))
     assert bond["floor"] == (0.0 if made.through else pytest.approx(radius[-1]))
     assert bond["cover"] == pytest.approx(made.cover_overlap_m)
     faces = [part for part in regions(made) if part.name.startswith("Adhesive on the cut face")]
@@ -629,3 +674,25 @@ def test_what_a_solve_still_needs_names_each_missing_value_and_where_it_is_state
     assert [need["path"] for need in needs] == ["patch.nu23"] and needs[0]["words"].startswith("the patch ply's")
     for path in (EXAMPLE, EXTERNAL_EXAMPLE):  # the two examples a page opens with can be solved as they stand
         assert solve_needs(*repair_from_dict(tomllib.loads(path.read_text(encoding="utf-8")))) == []
+
+
+def test_a_file_lists_its_ledges_and_gives_the_cover_plies_a_material_of_their_own():
+    from anisotropy_engine.repair import solve_needs
+
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    data["steps"]["length"] = [15.0, 11.0, 13.0]
+    data["cover"].update(name="Typed sheet", E1=70000.0, E2=70000.0, G12=27000.0, nu12=0.3, ply_thickness=0.1)
+    made, _ = repair_from_dict(data)
+    assert made.ledge_lengths_m == pytest.approx((15e-3, 11e-3, 13e-3)) and made.step_length_m == pytest.approx(11e-3)
+    assert made.cover_material.name == "Typed sheet" and made.cover_ply_thickness_m == pytest.approx(0.1e-3)
+    assert [need["path"] for need in solve_needs(made, 1e5)] == ["cover.nu23"]  # the example's own two materials state theirs
+    thin = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    thin["cover"]["ply_thickness"] = 0.1  # a thickness alone is not a material
+    with pytest.raises(RepairError, match=r"\[cover\]"):
+        repair_from_dict(thin)
+    for wrong, words in (([], "give one length, or a list of one length for each ledge"), ([15.0, "11"], "A step length must be a number"),
+                         ([15.0, 11.0], "4 steps have 3 ledges between them")):
+        bad = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+        bad["steps"]["length"] = wrong
+        with pytest.raises(RepairError, match=re.escape(words)):
+            repair_from_dict(bad)

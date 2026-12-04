@@ -705,7 +705,8 @@
         "kind": "refused",
         "opens": "No",
         "says": [
-          "one step length"
+          "the one length",
+          "list of step lengths"
         ]
       },
       "mcp": {
@@ -714,7 +715,7 @@
           "repair": "example"
         },
         "says": [
-          "steps of different lengths: every step has the one step length"
+          "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward"
         ],
         "context": "repair"
       }

@@ -1471,15 +1471,22 @@ class Designation:
         return f"{self.material_code}-{self.test_code}-{self.layup_code}"
 
 
+def kept(value: float) -> float:
+    """A typed number as the coupon's spec keeps it (`toml_value`: nine significant figures)."""
+    return float(f"{value:.9g}")
+
+
 def material_meaning(values: Values) -> tuple:
-    """What a material code stands for: a library record (and its primary dataset), or one set of own constants, in SI."""
+    """What a material code stands for: a library record (and its primary dataset), or one set of own constants, in SI. Typed numbers are
+    taken as the spec keeps them, so constants typed to more than nine figures are the same material when typed again, as
+    `spec_material_meaning` reads them back from the spec."""
     if values.isotropic is not None:  # an isotropic material is its E and nu (ADR-0075)
         iso = values.isotropic
-        return ("isotropic", round(value_to_si(iso["E"], "stress", values.units), 3), round(iso["nu"], 6))
+        return ("isotropic", round(value_to_si(kept(iso["E"]), "stress", values.units), 3), round(kept(iso["nu"]), 6))
     if values.library:
         return ("library", values.library, library_material(values.library).dataset_id)
     own = values.own
-    return ("own", *(round(value_to_si(own[k], "stress", values.units), 3) for k in ("E1", "E2", "G12")), round(own["nu12"], 6))
+    return ("own", *(round(value_to_si(kept(own[k]), "stress", values.units), 3) for k in ("E1", "E2", "G12")), round(kept(own["nu12"]), 6))
 
 
 def spec_material_meaning(spec) -> tuple:

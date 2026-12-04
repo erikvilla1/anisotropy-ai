@@ -310,6 +310,23 @@ def test_a_code_is_reused_proposed_or_refused_by_what_the_machine_already_has(bl
         name(layup_code="L3")
 
 
+def test_own_constants_typed_past_nine_figures_are_the_same_material_when_typed_again(blank, tmp_path):
+    """The spec keeps a typed number to nine significant figures (`toml_value`). Constants typed to more figures, converted from psi
+    say, are the same material when they are typed again: their code is kept, or found when none is given, never refused as another
+    material's (found by a benchmark on 2026-12-04, where a coupon's finer mesh was refused under its own code)."""
+    many = dict(own_constants(), own_E1=129345.64681983845, own_E2=10824.768950274327, own_G12=5653.700980398055, own_nu12=0.3123456789)
+    root = tmp_path / "root"
+    main, _ = specs_of(blank, tmp_path / "seed", PUBLIC_FILL, material_code="X29", **many)
+    seeded = parse_spec(main).coupon.designation
+    (root / seeded / "ours").mkdir(parents=True)
+    (root / seeded / "ours" / f"{seeded}.toml").write_text(main, encoding="utf-8", newline="\n")
+    name = lambda **changes: parse_spec(specs_of(blank, tmp_path / "a", PUBLIC_FILL, root, **changes)[0]).coupon.designation  # noqa: E731
+    assert name(material_code="X29", **many) == seeded == "X29-UNT-L1"
+    assert name(material_code=None, **many) == seeded
+    with pytest.raises(IntakeError, match="Material code: X29 already names another material on this machine"):
+        name(material_code="X29", **dict(many, own_E1=129345.7))  # a tenth of a megapascal apart is another material
+
+
 # --------------------------------------------------------------------------------------------- filing a form
 
 def test_a_filled_form_is_filed_and_its_coupon_started(blank, tmp_path):

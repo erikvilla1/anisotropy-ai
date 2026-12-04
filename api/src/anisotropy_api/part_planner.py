@@ -2231,7 +2231,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     if service is not None and not part_services.BY_ID[service].available:
         words = part_services.unavailable_words(service)
         return Checked(reasons=[words], said=words, final=True)
-    out, steps = _opened(raw, sentence)
+    # a question back may name the ends on offer by where the file puts them ("the end at x = 0 mm or the end at x = 400 mm?")
+    out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()))
     if steps is None:
         return out
     root = root_of(sentence, offer)

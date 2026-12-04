@@ -262,5 +262,5 @@ export const EXAMPLE_PART = {
   path: "/examples/c-channel.step",
   name: "example-c-channel.step",
   says: "a C-channel, 400 mm long",
-  request: "IM7/8552 [45/-45/0/90]s on every wall, clamp the end at x = 0, 200 N down on the other end, solve",
+  request: "IM7/8552 [45/-45/0/90]s on every wall, clamp the end at x = 0, 200 N in -z on the end at x = 400, solve",
 } as const;

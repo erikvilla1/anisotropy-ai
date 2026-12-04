@@ -1146,7 +1146,15 @@ R_j = \frac{d}{2} + (n - j)\,L
 
 <!-- code: Repair.cut_radius_m -->
 
-Each step removes the same number of plies, of thickness $`g`$ together. The cavity is lined with adhesive of thickness $`\eta`$ and filled with one group of patch plies for each step, group 1 at the top; unless the description says otherwise the patch is the laminate's own material in the angles of the plies removed. Cover plies may lie over the patch and a ring of the laminate around it, reaching $`c`$ past the widest cut.
+The ledges may each have their own length (ADR-0131 amendment 3): with $`L_1, \dots, L_{n-1}`$ listed from the widest step inward, ledge $`k`$ lying between the cuts of steps $`k`$ and $`k + 1`$,
+
+```math
+R_j = \frac{d}{2} + \sum_{k = j}^{n - 1} L_k
+```
+
+which is the line above when every $`L_k`$ is $`L`$. Wherever a single step length is still needed (the checks that the bondline is thinner than a step is long, and the slice's longest element), it is the shortest ledge.
+
+Each step removes the same number of plies, of thickness $`g`$ together. The cavity is lined with adhesive of thickness $`\eta`$ and filled with one group of patch plies for each step, group 1 at the top; unless the description says otherwise the patch is the laminate's own material in the angles of the plies removed. Cover plies may lie over the patch and a ring of the laminate around it, reaching $`c`$ past the widest cut. They are of the patch's material unless the description gives them one of their own, typed or from the library, which brings its own ply thickness: the cover plies lie over the filled cut, so their thickness need not be the laminate's (ADR-0131 amendment 3).
 
 **The slice.** The repair is cut along the load through its middle, and one half is described, $`r`$ from the middle outward and $`z`$ up from the bottom face of a laminate of thickness $`h`$. Every part is a rectangle there:
 
@@ -1174,6 +1182,8 @@ The second term of the adhesive's area is the top of the patch above the laminat
 <!-- code: areas, volumes, bond_lengths -->
 
 **The lap.** Along the slice from the repair's edge inward, the patch and the laminate are bonded ledge by ledge, and each stretch is one step of a stepped lap (Section 16): under the cover plies' overlap, the cover plies over the whole laminate; on the ledge of step $`j`$, the cover plies and patch groups 1 to $`j`$ over the laminate less the plies steps 1 to $`j`$ removed; and over the floor, the whole patch over the plies left under it, as far as the repair's middle. The middle is a plane of symmetry, so the lap ends there with no shear stress. A cut through every ply has no floor, and its lap ends at the deepest cut, where the laminate ends and the patch carries the whole load. The steps are computed by `lap_steps`.
+
+Over a ledge the outer stack is the patch's groups and the cover plies together, each ply of its own material, so its stretching matrix $`A_o`$ is the sum of the patch's and the cover's.
 
 An adherend's stiffness in a step has to count plies at an angle. Where the load has passed across, the patch and the laminate strain alike, as one bonded section pulled along $`x`$ and free to contract and to shear as a whole. With $`A_o`$ and $`A_i`$ the stretching matrices of the two stacks (Section 3) and $`a = (A_o + A_i)^{-1}`$, that strain per unit load is the first column of $`a`$, so the outer stack carries the fraction $`f`$ of the load and the two stiffnesses are computed by `shared_stiffnesses`:
 
