@@ -205,8 +205,21 @@ export function repairFileName(repair: RepairDescription, extension = "toml"): s
   return `${slug || "repair"}.${extension}`;
 }
 
+/** Where this browser keeps its one repair (ADR-0135): the repair file's table. The repair page reads and writes it
+ * (`components/workspace/repair-context.tsx`), and the part's page writes a repair cut from a wall there (ADR-0172 amendment 3). */
+export const REPAIR_STORAGE_KEY = "anisotropy.repair.v1";
+
+/** The repair a browser's storage holds under `REPAIR_STORAGE_KEY`, as its text; null when it holds none or something else. */
+export function readKeptRepair(text: string | null): RepairDescription | null {
+  try {
+    const value: unknown = JSON.parse(text ?? "null");
+    if (value && typeof value === "object" && !Array.isArray(value) && "parent" in value) return value as RepairDescription;
+  } catch { /* something else: nothing kept */ }
+  return null;
+}
+
 /** Whether two descriptions are the same repair, value for value. */
-export const sameRepair = (a: RepairDescription | null, b: RepairDescription | null): boolean => a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
+export const sameRepair =(a: RepairDescription | null, b: RepairDescription | null): boolean => a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
 
 /** A layup as it is read aloud: "[45/0/−45/90]". */
 export function layupText(angles: RepairValue | undefined): string {

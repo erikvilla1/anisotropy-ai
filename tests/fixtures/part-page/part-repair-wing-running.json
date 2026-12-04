@@ -1,0 +1,121 @@
+{
+ "about": "A part's repair as GET /v1/part-repairs/{id} answers it while it runs, polled from its start (slice 6 contract). PROVISIONAL until the join of slice 6 replaces it with the API's own answer (6b's test, 6a's part_repair): shaped from the slice 6 contract, not written by the server. Its stages as the contract names them.",
+ "polls": [
+  {
+   "job_id": "8b6f3d2e-1c4a-4f7e-9a50-3e2d1c0b9a87",
+   "state": "queued",
+   "started_at": "2026-12-04T10:00:00+00:00",
+   "finished_at": null,
+   "stage": null,
+   "stages_done": [],
+   "stages": [],
+   "message": null,
+   "run_id": null,
+   "problem": null
+  },
+  {
+   "job_id": "8b6f3d2e-1c4a-4f7e-9a50-3e2d1c0b9a87",
+   "state": "running",
+   "started_at": "2026-12-04T10:00:00+00:00",
+   "finished_at": null,
+   "stage": "check",
+   "stages_done": [],
+   "stages": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "message": null,
+   "run_id": null,
+   "problem": null
+  },
+  {
+   "job_id": "8b6f3d2e-1c4a-4f7e-9a50-3e2d1c0b9a87",
+   "state": "running",
+   "started_at": "2026-12-04T10:00:00+00:00",
+   "finished_at": null,
+   "stage": "mesh",
+   "stages_done": [
+    "check"
+   ],
+   "stages": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "message": null,
+   "run_id": null,
+   "problem": null
+  },
+  {
+   "job_id": "8b6f3d2e-1c4a-4f7e-9a50-3e2d1c0b9a87",
+   "state": "running",
+   "started_at": "2026-12-04T10:00:00+00:00",
+   "finished_at": null,
+   "stage": "solve",
+   "stages_done": [
+    "check",
+    "mesh"
+   ],
+   "stages": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "message": null,
+   "run_id": null,
+   "problem": null
+  },
+  {
+   "job_id": "8b6f3d2e-1c4a-4f7e-9a50-3e2d1c0b9a87",
+   "state": "running",
+   "started_at": "2026-12-04T10:00:00+00:00",
+   "finished_at": null,
+   "stage": "site",
+   "stages_done": [
+    "check",
+    "mesh",
+    "solve"
+   ],
+   "stages": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "message": null,
+   "run_id": null,
+   "problem": null
+  },
+  {
+   "job_id": "8b6f3d2e-1c4a-4f7e-9a50-3e2d1c0b9a87",
+   "state": "running",
+   "started_at": "2026-12-04T10:00:00+00:00",
+   "finished_at": null,
+   "stage": "repair",
+   "stages_done": [
+    "check",
+    "mesh",
+    "solve",
+    "site"
+   ],
+   "stages": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "message": null,
+   "run_id": null,
+   "problem": null
+  }
+ ]
+}
