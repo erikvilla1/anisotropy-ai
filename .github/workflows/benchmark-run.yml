@@ -82,6 +82,9 @@ jobs:
             done
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit to build: name one, or let a Deploy run of main end well first"; exit 2; }
+          # only a commit of main is built with the model's key in the API's environment, never a fork's pull request head
+          on=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq '.status') || on=""
+          [ "$on" = ahead ] || [ "$on" = identical ] || { echo "::error::commit $sha is not on main"; exit 2; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "The page and the API of $sha; the statements and the runner of $GITHUB_SHA."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

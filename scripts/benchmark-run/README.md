@@ -39,7 +39,7 @@ gh api -X POST repos/erikvilla1/anisotropy-ai/actions/workflows/benchmark-run.ym
 ```
 
 Inputs: `statement` (the folder's name), `replies` (a JSON list of strings, `[]` by default), `commit` (empty: the newest commit
-Deploy put live), `calls` (the most model calls, 80 by default; past it the API answers as the site does past its cap) and `minutes`.
+Deploy put live; a named commit must be on main), `calls` (the most model calls, 80 by default; past it the API answers as the site does past its cap) and `minutes`.
 The statement and this runner come from the branch the workflow is started on, so a statement added after the live commit runs on it.
 
 ## Read a run
