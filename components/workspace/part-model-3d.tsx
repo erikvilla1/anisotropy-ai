@@ -86,7 +86,8 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, onPoin
   };
   return (
     <div ref={frame} className="studio-canvas part-model" data-testid="part-model" data-drawn="false" data-walls={drawing.walls.filter((w) => w.triangles.length).length}
-      data-picked={picked ?? ""} data-pointed={pointed ?? ""} data-touched={touched ? [...touched.walls].sort().join(" ") : ""}>
+      data-picked={picked ?? ""} data-pointed={pointed ?? ""} data-touched={touched ? [...touched.walls].sort().join(" ") : ""}
+      data-colours={[...colours].map(([id, rgb]) => `${id} ${rgb.join(",")}`).join("; ")}>
       <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}
         camera={{ position: [centre[0] + size, centre[1] - size, centre[2] + size], up: [0, 0, 1], fov: 32, near: size / 1000, far: size * 40 }}
         onPointerMissed={() => onPick(null, null)}>

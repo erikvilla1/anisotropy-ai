@@ -4,8 +4,10 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
-import { partVerdict, resultWords, roleTones, usedRgb, wallWords } from "@/lib/part-page";
-import type { PartMap, PartResult } from "@/lib/studio-api";
+import { partVerdict, resultWords, roleTones, usedRgb, wallList, wallWords } from "@/lib/part-page";
+import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
+import { shown } from "@/lib/wing";
+import type { PartDesign, PartMap, PartResult } from "@/lib/studio-api";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
@@ -84,12 +86,15 @@ function Legend({ map, result }: { map: PartMap; result: PartResult | null }) {
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { map, drawing, solve, setup, solvedSetup, touched } = usePart();
+  const { map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, shownResult } = usePart();
   const slots = useCanvasSlots();
   const [pointed, setPointed] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   const [picked, setPicked] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
-  const result = solve?.state === "done" ? solve.result : null;
-  const stale = result !== null && solvedSetup !== JSON.stringify(setup);
+  // the result the walls are coloured by: the solve's, or the verifying solve of a design applied (ADR-0172 amendment 2)
+  const result = shownResult;
+  const designed = design?.state === "done" ? design.result : null;
+  const stale = solve?.state === "done" ? result !== null && solvedSetup !== JSON.stringify(setup)
+    : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
   const colours = useMemo(() => {
     const out = new Map<string, readonly [number, number, number]>();
     if (!map) return out;
@@ -120,7 +125,8 @@ export function PartStage() {
           onPoint={(id, at) => setPointed(id && at ? { id, at } : null)} onPick={(id, at) => setPicked(id && at ? { id, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="project">
-        {result ? <CardVerdictLine verdict={partVerdict(result, map)} stale={stale} />
+        {designed ? <CardVerdictLine verdict={designVerdict(designed, map)} stale={false} />
+          : result ? <CardVerdictLine verdict={partVerdict(result, map)} stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
             <span>{capital(map.kind.says)}.</span></p>}
       </Slot>
@@ -131,7 +137,8 @@ export function PartStage() {
         </div>
       </Slot>
       <Slot name="answer">
-        {words ? (
+        {designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
+          : words ? (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer">
             <dl className="part-answer-rows">
               <div data-testid="part-answer-displacement"><dt>Largest displacement</dt><dd>{words.displacement}</dd></div>
@@ -153,7 +160,8 @@ export function PartStage() {
           </section>
         )}
       </Slot>
-      {words && result ? (
+      {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
+      {words && result && !designed ? (
         <Slot name="details">
           <section className="studio-panel" data-testid="part-details">
             <p className="cv-eyebrow">Part · static, linear</p>
@@ -205,5 +213,79 @@ export function PartStage() {
         </Slot>
       ) : null}
     </div>
+  );
+}
+
+/** A design done, in the results card's answer column (ADR-0172 amendment 2): the walls' mass before and after, and each designed
+ * region's chosen layup with its lowest strength ratio in the verifying solve; the full tables under Details. */
+function DesignCard({ design, map, choice }: { design: PartDesign; map: PartMap; choice: "applied" | "kept" | null }) {
+  const slots = useCanvasSlots();
+  const rows = designRows(design, map).filter((_, i) => design.regions[i].designed);
+  const mass = massWords(design);
+  return (
+    <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-shows="design">
+      <dl className="part-answer-rows">
+        {mass ? <div data-testid="part-design-card-mass"><dt>Walls&apos; mass</dt><dd>{mass}</dd></div> : null}
+        {rows.map((r) => (
+          <div key={r.id} data-testid="part-design-card-region" data-region={r.id}><dt>{r.id} · {wallList(design.regions.find((g) => g.id === r.id)?.walls ?? [])}</dt>
+            <dd>{r.chosen}; lowest strength ratio {r.ratio}</dd></div>
+        ))}
+      </dl>
+      <p className="cv-answer-note" data-testid="part-design-card-choice">{choice === "applied" ? "Applied: the model tree holds this layup."
+        : choice === "kept" ? "Not applied: the current layup is kept." : "Not applied yet: apply it, or keep the current layup, in the chat."}</p>
+      <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
+    </section>
+  );
+}
+
+/** A design's tables in the details over the model (ADR-0172 amendment 2), as a solve's sit there: each region's start, choice, mass,
+ * lowest strength ratio in the verifying solve and where; then each round, its plies solved, the solve's lowest strength ratio and
+ * laminate theory's on the loads its walls carried, the stack chosen and whether it changed. */
+function DesignDetails({ design, map }: { design: PartDesign; map: PartMap }) {
+  const said = designAnswer(design, map);
+  const rounds = roundRows(design);
+  const stopped = stoppedWords(design);
+  return (
+    <>
+      <section className="studio-panel" data-testid="part-design-details">
+        <p className="cv-eyebrow">Layup design · static, linear</p>
+        <h2>{said.heading}</h2>
+        {said.mass ? <p className="studio-muted">{said.mass}</p> : null}
+        <p className="studio-muted" data-testid="part-design-panel-basis">{said.basis}</p>
+      </section>
+      <section className="studio-panel">
+        <h3>Each region&apos;s layup</h3>
+        <div className="studio-table-scroll">
+          <table className="studio-table studio-table-compact" data-testid="part-design-table">
+            <thead><tr><th scope="col">Region</th><th scope="col">Start</th><th scope="col">Chosen</th><th scope="col">Mass</th>
+              <th scope="col" className="studio-num-head">Strength ratio</th><th scope="col">Where</th></tr></thead>
+            <tbody>{designRows(design, map).map((r) => (
+              <tr key={r.id} data-region={r.id} data-meets={r.meets === null ? undefined : String(r.meets)}>
+                <th scope="row" className="studio-text-cell">{r.id} · {r.walls}</th>
+                <td>{r.start}</td><td>{r.chosen}</td><td>{r.mass}</td><td className="studio-num">{r.ratio}</td><td>{r.where}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="studio-muted">The strength ratio is the verifying solve&apos;s, of the layup chosen; the target is {shown(design.target_strength_ratio, 4)}.</p>
+      </section>
+      <section className="studio-panel">
+        <h3>The rounds</h3>
+        <div className="studio-table-scroll">
+          <table className="studio-table studio-table-compact" data-testid="part-rounds-table">
+            <thead><tr><th scope="col">Round</th><th scope="col">Region</th><th scope="col">Solved</th><th scope="col" className="studio-num-head">Solve&apos;s ratio</th>
+              <th scope="col" className="studio-num-head">On its loads</th><th scope="col">Chosen</th><th scope="col">Changed</th></tr></thead>
+            <tbody>{rounds.map((r) => (
+              <tr key={`${r.round}-${r.id}`} data-round={r.round} data-region={r.id} data-changed={r.changed ? "true" : "false"}>
+                <td className="studio-num">{r.round}</td><th scope="row" className="studio-text-cell">{r.id} · {r.walls}</th><td>{r.solved}</td>
+                <td className="studio-num">{r.solve}</td><td className="studio-num">{r.resultants}</td><td>{r.chosen}</td><td>{r.changed ? "Yes" : "No"}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="studio-muted">Each round solves the part with the plies shown, reads the lowest strength ratio, and again by laminate theory on the loads
+          the walls carried, then chooses the lightest stack that reaches the target on those loads.{stopped ? ` ${stopped}` : ""}</p>
+      </section>
+    </>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { solveWords } from "@/lib/part-page";
+import { designWords } from "@/lib/part-design";
 import { workspace } from "@/lib/workspaces";
 import { CanvasShell, type Stage } from "./canvas-shell";
 import { PartChat } from "./part-chat";
@@ -20,10 +21,11 @@ export function PartWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function PartColumns() {
-  const { map, file, setup, solve } = usePart();
+  const { map, file, setup, solve, design } = usePart();
   const set = setup.regions.length > 0 && setup.supports.length > 0 && setup.loads.length > 0;
-  const solved = solve?.state === "done";
-  const running = solve?.state === "queued" || solve?.state === "running";
+  // a layup's design is the part's run as a solve is (ADR-0172 amendment 2): solved once it is done, its answer in the results
+  const solved = solve?.state === "done" || design?.state === "done";
+  const running = [solve?.state, design?.state].some((s) => s === "queued" || s === "running");
   const stages: Stage[] = map ? [
     { label: "Read", state: "done" },
     { label: "Set up", state: set ? "done" : "now" },
@@ -47,9 +49,16 @@ function PartColumns() {
 
 /** What the part is at, under its name in the card. */
 function PartStatus() {
-  const { map, reading, solve } = usePart();
+  const { map, reading, solve, design, applied, kept } = usePart();
+  const designed = design?.state === "done" ? design.result : null;
   const [state, words] = reading ? ["working", "Reading the part…"]
     : !map ? ["waiting", "Drop a STEP file of the part on the model's area."]
+    : design && (design.state === "queued" || design.state === "running") ? ["working", `${designWords(design)}…`]
+    : designed && applied === design?.job_id ? ["current", "Designed layup applied. Tell the assistant what to change, and approve to solve again."]
+    : designed && kept === design?.job_id ? ["current", "The current layup is kept. Tell the assistant what to change, and approve to solve again."]
+    : designed ? ["current", designed.state === "designed" ? "Designed. Apply its layup or keep the current one, in the chat."
+      : "The design fell short of its target. Apply its layup or keep the current one, in the chat."]
+    : design ? ["stale", designWords(design)]
     : solve && (solve.state === "queued" || solve.state === "running") ? ["working", `${solveWords(solve)}…`]
     : solve?.state === "done" ? ["current", "Solved. Tell the assistant what to change, and approve to solve again."]
     : solve ? ["stale", solveWords(solve)]
