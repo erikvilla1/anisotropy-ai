@@ -19,6 +19,7 @@ import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_N
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import { REPAIR_HREF } from "@/lib/workspaces";
 import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
+import { keepUnits } from "@/lib/number-format";
 import { AnswerWorking } from "./answer-working";
 import { useModelMarks } from "./model-mark";
 import { heldOf, pliesUnderWay, useRepair } from "./repair-context";
@@ -356,7 +357,7 @@ function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, on
       <AnswerSteps steps={said.steps} />
       <h4 data-testid="repair-chat-heading"><Figured heading={heading} large={!reference && !!said.mark} /></h4>
       {reference && first ? <p>{prose(first.text)[0]}</p> : null}
-      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{line}</p>)}
+      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{keepUnits(line)}</p>)}
       <AnswerWorking working={said.working} open={said.kind === "working"} />
       {reference && !first && !entry.waiting ? <p className="chat-note">Ask why the shear stress peaks where it does, what peel stress is, or what a sweep&apos;s pick means.</p> : null}
       {first ? (
@@ -438,18 +439,18 @@ function Carried({ entry }: { entry: Said }) {
  * and why, then the change's preview card with Apply, and what else was tried under Details. */
 function Suggested({ entry, stale, current, onApply, onDismiss, onUndo }: { entry: Said; stale: boolean; current: boolean; onApply(): void; onDismiss(): void; onUndo(): void }) {
   if (entry.problem) return <><h4>No suggestion right now</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
-  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{l}</p>)}
+  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
     {entry.waiting ? <p className="chat-typing">Working each change on a copy of the repair…</p> : null}</>;
   const lines = repairSuggestionLines(entry.suggestion);
   return (
     <div className="chat-suggestion" data-testid="repair-suggestion" data-state={entry.suggestion.state}>
-      <h4 data-testid="repair-chat-heading">{lines.heading}</h4>
-      {lines.line ? <p><strong data-testid="repair-suggestion-limits">{lines.line}</strong></p> : null}
+      <h4 data-testid="repair-chat-heading">{keepUnits(lines.heading)}</h4>
+      {lines.line ? <p><strong data-testid="repair-suggestion-limits">{keepUnits(lines.line)}</strong></p> : null}
       {lines.basis ? <p className="chat-note" data-testid="repair-suggestion-basis">{lines.basis}</p> : null}
-      {lines.why ? <p>{lines.why}</p> : null}
+      {lines.why ? <p>{keepUnits(lines.why)}</p> : null}
       {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
       {lines.details.length ? (
-        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{d}</p>)}</details>
+        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{keepUnits(d)}</p>)}</details>
       ) : null}
     </div>
   );
@@ -460,7 +461,7 @@ function Preview({ preview, outcome, stale, current, onApply, onDismiss, onUndo 
   return (
     <div data-testid="repair-preview">
       <h4>Preview: {outcome === "applied" ? "applied" : outcome === "undone" ? "undone" : outcome === "dismissed" ? "not applied" : "not applied yet"}</h4>
-      <p data-testid="repair-preview-words">{preview.words}</p>
+      <p data-testid="repair-preview-words">{keepUnits(preview.words)}</p>
       <div className="studio-table-scroll">
         <table className="studio-table studio-table-num studio-table-compact" data-testid="repair-preview-table">
           <thead><tr><th scope="col">By the hand calculation</th><th scope="col" className="studio-num-head">As it is</th><th scope="col" className="studio-num-head">Changed</th></tr></thead>

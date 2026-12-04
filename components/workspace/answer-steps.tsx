@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Crosshair, X } from "lucide-react";
+import { keepUnits } from "@/lib/number-format";
 
 /** What the page did to find an answer about the model, one ticked line a step, as the approved mockup shows it (results plan, slice 5;
  * ADR-0159). The steps are the page's own: what it read, what it found, and that it marked it. */
@@ -14,7 +15,7 @@ export function AnswerSteps({ steps }: { steps?: string[] }) {
  * model; the words are the heading's own, unchanged. */
 export function Figured({ heading, large }: { heading: string; large: boolean }) {
   const found = large ? /^(\d[\d,.]*\s(?:MPa|GPa|kPa|psi|ksi|mm|in|N\/mm|lbf\/in|kg|lb|°))\s(.+)$/.exec(heading) : null;
-  return found ? <><span className="chat-figure">{found[1]}</span> {found[2]}</> : <>{heading}</>;
+  return found ? <><span className="chat-figure">{found[1]}</span> {keepUnits(found[2])}</> : <>{keepUnits(heading)}</>;
 }
 
 /** An answer's two taps (ADR-0159): the part it names shown on the model again, and its one next step. */

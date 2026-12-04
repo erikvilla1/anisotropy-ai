@@ -1250,7 +1250,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
   }
 
-  function checkMessage(result: CheckAnswer, latest: boolean, asked = false): ReactNode {
+  /** A check, as the chat says it. `latest` is the check of the setup as it stands; `ran` says a run of it has finished since, whose
+   * result answers it, so the check offers no Run analysis of its own (the chat skill's criterion 9: never a live Run analysis beside a
+   * past run). A run that failed or stopped leaves it, to run again. */
+  function checkMessage(result: CheckAnswer, latest: boolean, asked = false, ran = false): ReactNode {
     const items = result.checklist.items;
     const blocking = items.filter((i) => i.state === "fail" || i.state === "missing");
     const warnings = items.filter((i) => i.state === "warn");
@@ -1281,7 +1284,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         <details className="chat-details"><summary>All checks</summary>
           <ul className="chat-allchecks">{items.map((i) => <li key={i.id} data-state={i.state}>{i.state === "pass" ? "✓" : i.state === "warn" ? "!" : "✕"} {i.label}: {checkText(i)}</li>)}</ul>
         </details>
-        {latest && result.state === "ready" ? (
+        {latest && !ran && result.state === "ready" ? (
           <div className="chat-actions">
             <button type="button" className="chat-primary" onClick={run} disabled={isActive(job?.state)} data-testid="chat-run"><Play size={14} /> Run analysis</button>
             <button type="button" className="chat-secondary" onClick={() => showPanel(allTests ? "mesh" : "geometry")}><SlidersHorizontal size={14} /> Edit the setup</button>
@@ -1577,7 +1580,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       const text = entry.step === "geometry" && form.test === OPEN_HOLE_TEST ? "Length runs along the load, e.g. “300 x 36 mm, 50 mm tabs, 6 mm hole”." : q.text;
       content = <div data-step={entry.step} data-testid={isLive ? "chat-question" : undefined}><h4>{q.title}</h4>{isLive && text ? <p>{text}</p> : null}{askWidget(entry.step, isLive)}</div>;
     } else if (entry.kind === "text") content = <div className={entry.tone === "problem" ? "chat-problem" : undefined}>{entry.title ? <h4>{entry.title}</h4> : null}{entry.body}</div>;
-    else if (entry.kind === "check") content = checkMessage(entry.answer, entry.id === latestCheck && checked === entry.answer, entry.asked);
+    else if (entry.kind === "check") content = checkMessage(entry.answer, entry.id === latestCheck && checked === entry.answer, entry.asked,
+      entries.some((e) => e.role === "assistant" && e.kind === "result" && e.id > entry.id));
     else if (entry.kind === "job") content = job?.job_id === entry.job ? <ChatRun job={job} /> : <p className="chat-note">An earlier run.</p>;
     else if (entry.kind === "values") content = valuesMessage(entry);
     else if (entry.kind === "extremes") content = extremesMessage(entry);

@@ -16,6 +16,7 @@ import { wingKey } from "@/lib/wing-versions";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import type { WingDescription, WingFeCheck } from "@/lib/wing";
 import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
+import { keepUnits } from "@/lib/number-format";
 import { AnswerWorking } from "./answer-working";
 import { useModelMarks } from "./model-mark";
 import { OPENING, useWing } from "./wing-context";
@@ -321,7 +322,7 @@ function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
       <AnswerSteps steps={said.steps} />
       <h4 data-testid="wing-chat-heading"><Figured heading={heading} large={!reference && !!said.mark} /></h4>
       {reference && first ? <p>{prose(first.text)[0]}</p> : null}
-      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{line}</p>)}
+      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{keepUnits(line)}</p>)}
       <AnswerWorking working={said.working} open={said.kind === "working"} />
       {reference && !first && !entry.waiting ? <p className="chat-note">Ask about a design rule, a test method or an allowable, for example “what ply drop ratio should I use?”.</p> : null}
       {first ? (
@@ -341,18 +342,18 @@ function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
  * the pick and why, then the change's preview card with Apply, and what else was tried under Details. */
 function Suggested({ entry, stale, onApply, onDismiss }: { entry: Extract<Entry, { role: "assistant" }>; stale: boolean; onApply(): void; onDismiss(): void }) {
   if (entry.problem) return <><h4>No suggestion right now</h4><p className="chat-problem" role="alert">{entry.problem}</p></>;
-  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{l}</p>)}
+  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
     {entry.waiting ? <p className="chat-typing">Working each change on a copy of the wing…</p> : null}</>;
   const lines = wingSuggestionLines(entry.suggestion);
   return (
     <div className="chat-suggestion" data-testid="wing-suggestion" data-state={entry.suggestion.state}>
-      <h4 data-testid="wing-chat-heading">{lines.heading}</h4>
-      {lines.line ? <p><strong data-testid="wing-suggestion-margins">{lines.line}</strong></p> : null}
+      <h4 data-testid="wing-chat-heading">{keepUnits(lines.heading)}</h4>
+      {lines.line ? <p><strong data-testid="wing-suggestion-margins">{keepUnits(lines.line)}</strong></p> : null}
       {lines.basis ? <p className="chat-note" data-testid="wing-suggestion-basis">{lines.basis}</p> : null}
-      {lines.why ? <p>{lines.why}</p> : null}
+      {lines.why ? <p>{keepUnits(lines.why)}</p> : null}
       {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} onApply={onApply} onDismiss={onDismiss} /> : null}
       {lines.details.length ? (
-        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{d}</p>)}</details>
+        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{keepUnits(d)}</p>)}</details>
       ) : null}
     </div>
   );
@@ -364,7 +365,7 @@ function Preview({ preview, outcome, stale, onApply, onDismiss }: { preview: Win
   return (
     <div data-testid="wing-preview">
       <h4>Preview: {outcome === "applied" ? "applied" : outcome === "dismissed" ? "not applied" : "not applied yet"}</h4>
-      <p data-testid="wing-preview-words">{preview.words}</p>
+      <p data-testid="wing-preview-words">{keepUnits(preview.words)}</p>
       <p className="chat-note" data-testid="wing-preview-basis">{previewBasis(preview)}</p>
       <div className="studio-table-scroll">
         <table className="studio-table studio-table-num studio-table-compact" data-testid="wing-preview-table">
