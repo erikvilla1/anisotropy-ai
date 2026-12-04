@@ -30,6 +30,10 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
   its change (`effect`), never in its line, which says only that it replaces what was there before. Walls a name of the sentence names
   are written in the sentence's words beside their ids ("the lower skin (W2)"), a side by the face the map says it is ("side A (the
   outer side)"), and a force by the sentence's word for its sense ("up (+z)") (ADR-0171 amendment 1).
+- The layup design (ADR-0174): a `design` step stands in place of the solve, after the server's check, its every value the sentence's
+  (`_design_read`): a target only as a strength ratio the sentence writes, the most plies only as it writes them, else one question back
+  in the server's words (`design_question`); the material, the ply and the regions taken from the setup the plan leaves where the
+  sentence names none, each said so in the line (`_design_choice`). The step carries `design`, the request ADR-0173's design reads.
 """
 
 from __future__ import annotations
@@ -51,14 +55,16 @@ from .assistant import PART_PLAN_SYSTEM
 from .planner import (MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       plan_with, run_leaves_out, shown, units_beside)
 from .planner_kinds import _number, _opened, _schema, _step, repair_digest
-from .proposals import _plain, _squash, _written, unit_named
+from .proposals import _plain, _squash, _written, numbers_written, unit_named
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
 CHANGES = ("layup", "hold", "force", "pressure", "criterion", "free", "unload")
-TOOLS = (*CHANGES, "solve", "answer")  # what a model may name; `check` is the server's, before the solve
-REPORTED = ("solve", "answer")  # the page carries the solve (`POST /v1/part-solves`) and the answers, and reports them
-ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question")
+TOOLS = (*CHANGES, "solve", "design", "answer")  # what a model may name; `check` is the server's, before the solve or the design
+RUNS = ("solve", "design")  # a plan's one run: the static check's solve, or in its place the layup design, which ends with its own solve
+REPORTED = (*RUNS, "answer")  # the page carries the run (`POST /v1/part-solves` or `/v1/part-designs`) and the answers, and reports them
+ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
+        "target", "most_plies", "angles")
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
@@ -79,6 +85,7 @@ ALIGNED_DEGREES = 1.0  # a direction this close to x, y or z is said as that axi
 # the map standing a little off its faces, as the kernel's boxes do (0.03 mm on the example wing's ribs, 422 mm across).
 END_SHARE = 1e-3
 LINES = {"check": "Check the setup before the solve",
+         "check design": "Check the setup before the design",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
          # a plan that changes nothing before its solve says so: the setup the page holds is solved as it stands (ADR-0171 amendment 1)
          "solve as it stands": "Solve the part as it is set up, changing nothing: the largest displacement, each wall's lowest strength "
@@ -89,6 +96,14 @@ LINES = {"check": "Check the setup before the solve",
 SOLVE_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
                "no buckling, large displacement or mesh study")
 NOT_READY_LISTED = 3  # problems a question asked back before a solve names; past them, how many more
+# The layup design (ADR-0174), held to what its reader takes (`anisotropy_fea.part_design.read_design`, ADR-0173): the route reads the
+# design again by that reader before any job starts, so a value past these is refused there too.
+LARGEST_TARGET = Decimal(100)  # part_design.LARGEST_TARGET
+MOST_DESIGN_PLIES = 64  # part_design.MOST_PLIES
+THICKEST_PLY_MM = Decimal(2)  # part_setup.THICKEST_PLY_MM
+DESIGN_ANGLES = {"0": (0.0,), "45": (45.0, -45.0), "90": (90.0,)}  # what the model names: 45 is the pair, +45 and -45 together
+FAMILY = (0.0, 45.0, -45.0, 90.0)  # part_design.FAMILY, in its order
+DESIGN_BASIS = "; a region made thinner is not checked for buckling"  # after the solve's basis: what a design adds to what it leaves out
 
 # Each unit a value may be written in, to the setup's own (N, kPa, mm), by a fixed table with the engine's own factors (ADR-0002).
 FORCE_UNITS = {"N": Decimal(1), "kN": Decimal(1000), "lbf": Decimal(repr(LBF))}
@@ -107,6 +122,20 @@ VERTICAL = re.compile(r"\bvertical(?:ly)?\b")
 PULL = re.compile(r"\b(?:pull\w*|tension|tensile|stretch\w*)\b")
 PUSH = re.compile(r"\b(?:push\w*|compress\w*)\b")
 ROOT_WORDS = re.compile(r"\b(root|tip)s?\b")
+# A design's target and its most plies, only as the sentence writes them (ADR-0174): a number after the words strength ratio, or just
+# before them, and a whole number of plies with at most, no more than, up to or a maximum beside it. A safety factor, a margin or a
+# reserve factor is not read as a strength ratio: it is asked back.
+STRENGTH_RATIO = re.compile(r"strength[\s-]*ratios?")
+RATIO_AFTER = re.compile(r"[^\d]{0,40}?(?<![\w.])(\d+(?:\.\d+)?)(?!\d|\.\d)(?!\s*(?:%|mm|in\b|n\b|kn|lbf|pa|kpa|mpa|psi|ply|plies|layers?|deg|°))")
+RATIO_BEFORE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:or (?:more|higher|above)\s+)?(?:as\s+)?(?:(?:the|its|a)\s+)?(?:(?:lowest|least|minimum|min)\s+)?$")
+SAFETY = re.compile(r"\b(?:safety[\s-]*factors?|factors?[\s-]*of[\s-]*safety|fos|sf|safety[\s-]*margins?|margins?(?:[\s-]*of[\s-]*safety)?|"
+                    r"reserve[\s-]*factors?|rf)\b")
+MOST_PLIES_SAID = (
+    re.compile(r"\b(?:at most|at the most|no more than|not more than|up to|a maximum of|maximum of|max(?:imum)?\.?)\s+(\d+)\s*(?:plies|ply|layers)\b"),
+    re.compile(r"\b(\d+)\s*(?:plies|ply|layers)\s+(?:at most|at the most|or fewer|or less|max(?:imum)?)\b"),
+    re.compile(r"\b(?:most|max(?:imum)?)\s+(?:number of\s+)?(?:plies|layers)\s*(?:of|is|=|:)?\s*(\d+)\b"),
+    re.compile(r"\b(?:plies|ply count|layers)\s+(?:of\s+)?(?:at most|no more than|not more than|up to)\s+(\d+)\b"),
+)
 _ID_SHAPED = re.compile(r"[a-z]\d+")
 
 TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
@@ -138,6 +167,18 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
                {"edges": "the edge groups, by id, or null", "walls": "the walls, by id, or null"}),
     "solve": ("Solve the part as the changes before it leave it, the static check: the largest displacement, each wall's lowest strength "
               "ratio and the supports' reactions. The software checks the setup first.", {}),
+    "design": ("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
+               "balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it "
+               "settles. It ends with its own solve, so it stands in place of the solve. The software checks the setup first, and asks "
+               "the engineer for any value the sentence does not write.",
+               {"walls": "the walls whose layup is designed, by id, or [\"all\"]; null when the sentence names none",
+                "target": "the lowest strength ratio exactly as the sentence writes it, or null when it writes none (a safety factor, "
+                          "margin or reserve factor is no strength ratio: leave it null)",
+                "most_plies": "the most plies a region may have exactly as the sentence writes it, or null",
+                "material": "the material, by id, when the sentence names one; null for the layup's material now",
+                "value": "the ply thickness as the sentence writes it, or null for the library's ply",
+                "unit": "the unit written beside the ply thickness, or null",
+                "angles": "the ply angles the sentence allows, of 0, 45 (meaning +45 and -45) and 90, or null when it names none"}),
     "answer": ("Answer a question about the result of the solve, from the result's own values, after it.",
                {"question": "the engineer's question about the result, in one short sentence"}),
 }
@@ -685,7 +726,8 @@ def part_schema(offer: Offer) -> dict[str, Any]:
         "side": _nullable({"type": "string", "enum": list(SIDES)}),
         "zero_degrees": _nullable({"type": "string", "enum": list(offer.directions)}),
         "criterion": _nullable({"type": "string", "enum": list(CRITERIA)}),
-        "question": _nullable(text)})
+        "question": _nullable(text), "target": _nullable(text), "most_plies": _nullable(text),
+        "angles": _nullable({"type": "array", "items": {"type": "string", "enum": list(DESIGN_ANGLES)}})})
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -1059,6 +1101,281 @@ def _pressure(args: dict[str, Any], walls: list[str], sentence: str, offer: Offe
     return out
 
 
+# ===================================================================================================== the layup design (ADR-0174)
+
+def stated_ratios(sentence: str) -> list[Decimal]:
+    """The strength ratios the sentence writes: each number written just after the words strength ratio ("a strength ratio of at least
+    1.5", "lowest strength ratio 2"), the first within a few words and no unit after it, or just before them ("1.5 or more as the lowest
+    strength ratio"), once each in the order written."""
+    text = _plain(sentence)
+    found: list[Decimal] = []
+    for words in STRENGTH_RATIO.finditer(text):
+        after = RATIO_AFTER.match(text, words.end())
+        before = RATIO_BEFORE.search(text[:words.start()])
+        for match in (before, after):
+            if match is not None and Decimal(match.group(1)) not in found:
+                found.append(Decimal(match.group(1)))
+    return found
+
+
+def safety_words(sentence: str) -> str | None:
+    """What the sentence calls a factor it asks for that is not a strength ratio, in plain words: a safety factor, a margin of safety or
+    a reserve factor; None when it says none of them."""
+    said = SAFETY.search(_plain(sentence))
+    if said is None:
+        return None
+    word = said.group(0)
+    return "reserve factor" if word.startswith(("reserve", "rf")) else "margin of safety" if "margin" in word else "safety factor"
+
+
+def stated_most_plies(sentence: str) -> list[int]:
+    """The most plies the sentence allows, as it writes them: a whole number of plies with at most, no more than, up to or a maximum
+    beside it ("at most 32 plies", "no more than 24 plies", "32 plies or fewer"), once each."""
+    text = _plain(sentence)
+    found: list[int] = []
+    for pattern in MOST_PLIES_SAID:
+        for match in pattern.finditer(text):
+            if int(match.group(1)) not in found:
+                found.append(int(match.group(1)))
+    return found
+
+
+@dataclass
+class DesignRead:
+    """A design step's values as the sentence writes them, read before the setup is known (`_design_read`): what is asked back for
+    (`asks`: "target", "most"), with the sentence's word for a factor that is not a strength ratio (`safety`) or the strength ratios it
+    gives when it gives more than one (`targets`); or why the step is not the sentence's (`reasons`)."""
+
+    target: Decimal | None = None
+    most: int | None = None
+    material: str | None = None
+    thickness: Decimal | None = None
+    thickness_words: str = ""
+    angles: list[float] | None = None
+    walls: list[str] | None = None
+    asks: list[str] = field(default_factory=list)
+    safety: str | None = None
+    targets: list[Decimal] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+
+
+def _design_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str = "") -> DesignRead:
+    """A design step's values held to the sentence (ADR-0174): every number one the sentence writes; the target only as a strength ratio
+    it writes, from 1 to 100, else asked for; the most plies only as it writes them, a whole number from 2 to 64, else asked for; a
+    material only as it names one, with the strengths a ratio needs; a ply thickness with its unit, more than 0 and at most 2 mm; angles
+    only of 0, 45 (the pair) and 90 as it writes them; walls by id on offer, and some when the step's words name a wall (a design of
+    no wall named designs every region)."""
+    out = DesignRead()
+    out.walls, reasons = _walls(args.get("walls"), offer)
+    out.reasons += reasons
+    named = [n["words"] for n in names_in(quote, offer)] + [w for w in offer.walls if re.search(rf"(?<![a-z0-9]){w.lower()}(?![a-z0-9])",
+                                                                                                    _plain(quote))]
+    if out.walls is None and not reasons and named:
+        out.reasons.append(f"the step's words name {named[0]}, and the design step names no wall, which would design every one")
+    stated = stated_ratios(sentence)
+    if args.get("target") is None:
+        if stated:
+            out.reasons.append(f"the sentence states a strength ratio of {_written(stated[0])}, and the design step gives none")
+        else:
+            out.asks.append("target")
+    else:
+        number, reason = _number(args.get("target"), sentence, "strength ratio")
+        if reason:
+            out.reasons.append(reason)
+        elif abs(number) in stated:
+            if len(stated) > 1:
+                out.asks.append("target")
+                out.targets = stated
+            elif not 1 <= abs(number) <= LARGEST_TARGET:
+                out.reasons.append(f"a design reaches a lowest strength ratio from 1 to {LARGEST_TARGET}, and the sentence gives {_written(abs(number))}")
+            else:
+                out.target = abs(number)
+        elif stated:
+            out.reasons.append(f"the sentence's strength ratio is {_written(stated[0])}, not {_written(abs(number))}")
+        else:  # a number the sentence writes, but not as a strength ratio: never read as one (a safety factor is asked back)
+            out.asks.append("target")
+    out.safety = safety_words(sentence) if "target" in out.asks and not out.targets else None
+    said = stated_most_plies(sentence)
+    if args.get("most_plies") is None:
+        if said:
+            out.reasons.append(f"the sentence allows at most {said[0]} plies, and the design step gives no most plies")
+        else:
+            out.asks.append("most")
+    else:
+        number, reason = _number(args.get("most_plies"), sentence, "most plies")
+        if reason:
+            out.reasons.append(reason)
+        elif number != number.to_integral_value() or int(number) not in said:
+            if said:
+                out.reasons.append(f"the sentence allows at most {said[0]} plies, not {_written(abs(number))}")
+            else:
+                out.asks.append("most")
+        elif not 2 <= int(number) <= MOST_DESIGN_PLIES:
+            out.reasons.append(f"a design allows a region from 2 to {MOST_DESIGN_PLIES} plies, and the sentence allows {int(number)}")
+        else:
+            out.most = int(number)
+    material = args.get("material")
+    if material is not None:
+        reason = material_reason(str(material), {m: d["name"] for m, d in offer.materials.items()}, sentence)
+        if reason:
+            out.reasons.append(reason)
+        elif not _has_strengths(str(material)):
+            out.reasons.append(f"the library gives {offer.materials[material]['name']} no strengths, so no stack of it has a strength ratio")
+        else:
+            out.material = str(material)
+    if args.get("value") is not None:
+        _, thickness, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, THICKNESS_UNITS, "ply thickness")
+        out.reasons += reasons
+        if thickness is not None and not 0 < thickness <= THICKEST_PLY_MM:
+            out.reasons.append(f"a design's ply is more than 0 and at most {THICKEST_PLY_MM} mm thick")
+        elif thickness is not None:
+            out.thickness, out.thickness_words = thickness, words
+    angles = args.get("angles")
+    if angles:
+        named = angles if isinstance(angles, list) else [angles]
+        unknown = [a for a in named if a not in DESIGN_ANGLES]
+        written = {abs(n) for n in numbers_written(sentence)}
+        if unknown:
+            out.reasons.append(f"{shown(unknown[0], 'the angle given')} is not an angle a design takes; they are 0, 45 (as ±45) and 90")
+        elif [a for a in named if Decimal(a) not in written]:
+            missing = next(a for a in named if Decimal(a) not in written)
+            out.reasons.append(f"the sentence does not write {missing} degrees; a design's angles are only the ones the sentence names")
+        else:
+            allowed = {angle for a in named for angle in DESIGN_ANGLES[a]}
+            out.angles = [a for a in FAMILY if a in allowed]
+    return out
+
+
+def _has_strengths(material_id: str) -> bool:
+    try:
+        return library_material(material_id, None).lamina.strengths is not None
+    except (ValueError, KeyError):
+        return False
+
+
+def design_question(read: DesignRead) -> str | None:
+    """The question asked back for a design's target or its most plies, once, in the server's words (ADR-0174): a factor the sentence
+    names that is not a strength ratio is said to be another number, never converted; strength ratios given more than one are named;
+    a ply limit below the thinnest stack of the angles allowed is said to be (`part_design.candidate_stacks` finds no stack there, and
+    the route would refuse it). None when nothing is asked."""
+    most = "at most how many plies may a region have"
+    if "target" not in read.asks and "most" in read.asks:
+        return f"The most plies is the thickest stack the design may choose, and it sets the mesh: {most}?"
+    if "target" not in read.asks:
+        least = 2 * len(read.angles or FAMILY)  # one ply of each angle on each side of the middle: the thinnest stack of the family
+        if read.most is not None and read.most < least:
+            return (f"A symmetric, balanced stack at {_angle_words(read.angles)} has at least {least} plies, one of each angle on each side "
+                    f"of its middle, and the sentence allows at most {read.most}: should a region have more plies, or fewer angles?")
+        return None
+    if read.targets:
+        listed = " or ".join(_written(t) for t in read.targets)
+        head = f"The sentence gives more than one strength ratio, and a design reaches one on every region it designs: is it {listed}"
+    elif read.safety:
+        head = (f"A design reaches a lowest strength ratio, the factor on the stated loads at which the first ply fails, and a "
+                f"{read.safety} is not the same number: what lowest strength ratio should every designed region reach")
+    else:
+        head = ("A design reaches a lowest strength ratio, the factor on the stated loads at which the first ply fails: what lowest "
+                "strength ratio should every designed region reach")
+    return f"{head}{', and ' + most if 'most' in read.asks else ''}?"
+
+
+@dataclass
+class DesignChoice:
+    """A design resolved on the setup the plan leaves (`_design_choice`): the regions designed and their walls, the material and its ply
+    with the words the line gives them; or the question asked back, or why it cannot be."""
+
+    regions: list[dict[str, Any]] = field(default_factory=list)
+    walls: list[str] = field(default_factory=list)
+    material: str | None = None
+    material_words: str = ""
+    thickness: Decimal | None = None
+    thickness_words: str = ""
+    question: str | None = None
+    reasons: list[str] = field(default_factory=list)
+
+
+def _design_choice(read: DesignRead, setup: dict[str, Any], offer: Offer) -> DesignChoice:
+    """The regions, the material and the ply of a design on the setup the plan leaves, ready by its check (ADR-0174): a region only when
+    the step names every one of its walls (a named wall that shares a region with one not named is asked back, naming both), every
+    region when it names none; the material the sentence names, else the one every ply of those regions holds, said so (more than one,
+    or none with strengths, asked back); the ply the sentence writes, else the library's, said so (none in the library, asked back)."""
+    out = DesignChoice()
+    regions = [r for r in setup.get("regions") or [] if isinstance(r, dict)]
+    if read.walls is None:
+        out.regions = regions
+    else:
+        out.regions = [r for r in regions if any(w in read.walls for w in r.get("walls") or [])]
+        unnamed = [w for r in out.regions for w in r.get("walls") or [] if w not in read.walls]
+        if unnamed:
+            named = [w for w in offer.walls if w in read.walls]
+            shares = "shares" if len(named) == 1 else "share"
+            together = [w for w in offer.walls if w in named or w in unnamed]
+            out.question = (f"{_id_words(named)} {shares} a layup region with {_id_words(unnamed)}, which the sentence does not name, and a "
+                            f"design gives each region one layup: should {_id_words(together)} be designed together?")
+            return out
+    out.walls = [w for w in offer.walls if any(w in (r.get("walls") or []) for r in out.regions)]
+    if read.material is not None:
+        out.material, out.material_words = read.material, offer.materials[read.material]["name"]
+    else:
+        held = sorted({str(p.get("material")) for r in out.regions for p in r.get("plies") or [] if isinstance(p, dict)})
+        if len(held) == 1 and held[0] in offer.materials and _has_strengths(held[0]):
+            out.material, out.material_words = held[0], f"{offer.materials[held[0]]['name']}, the layup's material now"
+        else:
+            names = [offer.materials[m]["name"] if m in offer.materials else m for m in held]
+            now = f" hold {' and '.join(names)} now" if len(held) > 1 else (f" hold {names[0]}, which has no strengths in the library" if held else " hold no ply")
+            out.question = f"The walls to design{now}: which material of the library should the design use?"
+            return out
+    if read.thickness is not None:
+        out.thickness, out.thickness_words = read.thickness, read.thickness_words
+    else:
+        ply = offer.materials[out.material]["ply_mm"]
+        if ply is None:
+            out.question = (f"The sentence gives no ply thickness, and the library states none for {offer.materials[out.material]['name']}: "
+                            "what ply thickness should the design use?")
+            return out
+        out.thickness, out.thickness_words = Decimal(repr(ply)), f"{_written(Decimal(repr(ply)))} mm (the library's ply)"
+    return out
+
+
+def _angle_words(angles: list[float] | None) -> str:
+    """The angles a design allows in its line: "0, ±45 and 90", or all four said so when the sentence names none."""
+    named = [("0" if a == 0 else "±45" if a == 45 else "90") for a in (angles or FAMILY) if a != -45]
+    listed = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
+    return listed if angles is not None else f"{listed} (all four, as the sentence names no angle)"
+
+
+def design_line(read: DesignRead, choice: DesignChoice, check: dict[str, Any], sentence: str, offer: Offer) -> str:
+    """A design's line: the walls in the sentence's words beside their ids (every wall, said so, when it names none), one stack for each
+    region when there are more, the target, the material, the ply, the angles and the most plies, then the solve's basis and that a
+    region made thinner is not checked for buckling."""
+    if read.walls is None and len(offer.walls) == 1:
+        where = f"the part's one wall ({_id_words(choice.walls)})"
+    elif read.walls is None:
+        where = f"every wall ({_id_words(choice.walls)}; the sentence names none)"
+    else:
+        where = _walls_words(choice.walls, sentence, offer)
+    groups = [_id_words([w for w in offer.walls if w in (r.get("walls") or [])]) for r in choice.regions]
+    each = ""
+    if len(groups) == 2:
+        each = f", one stack for {groups[0]} and one for {groups[1]}"
+    elif len(groups) > 2:
+        each = f", one stack each for {'; '.join(groups[:-1])}; and {groups[-1]}"
+    criterion = str(check.get("criterion") or "max_stress")
+    basis = SOLVE_BASIS.format(criterion=CRITERION_WORDS.get(criterion, criterion.replace("_", " ")))
+    return (f"Design the layup of {where} to a lowest strength ratio of {_written(read.target)}{each}: {choice.material_words}, plies of "
+            f"{choice.thickness_words} at {_angle_words(read.angles)}, at most {read.most} plies, symmetric and balanced; solved again "
+            f"until it settles, and the last solve checks it. {basis}{DESIGN_BASIS}")
+
+
+def design_request(read: DesignRead, choice: DesignChoice) -> dict[str, Any]:
+    """The design the page sends to `POST /v1/part-designs` (ADR-0173's `design`): the target, the material by id with the library's own
+    dataset, the ply in mm, the most plies, the angles or null when the sentence names none, and the regions by the ids of the setup the
+    plan leaves, or null when the sentence names no wall (the design then designs every region and says it was not stated)."""
+    return {"target_strength_ratio": float(read.target), "material": choice.material, "dataset": None,
+            "ply_thickness_mm": float(choice.thickness), "most_plies": read.most, "angles_degrees": read.angles,
+            "regions": None if read.walls is None else [str(r.get("id")) for r in choice.regions]}
+
+
 # ===================================================================================================== the change, a pure function
 
 def _next_id(items: list[dict[str, Any]], prefix: str, also: list[str]) -> str:
@@ -1223,15 +1540,17 @@ def _owners(planned: list[tuple], effects: list[dict[str, list[str]]]) -> dict[s
     return owners
 
 
-def not_ready_question(check: dict[str, Any]) -> str:
-    """The question asked back for a solve the setup is not ready for, in the check's own words: its first problems and how many more."""
+def not_ready_question(check: dict[str, Any], run: str = "solve") -> str:
+    """The question asked back for a solve (or a design, ADR-0174) the setup is not ready for, in the check's own words: its first
+    problems and how many more."""
     problems = [str(p.get("says", "")).rstrip(".") for p in check.get("problems") or [] if isinstance(p, dict)]
     problems = [p[0].lower() + p[1:] if p[:1].isupper() and p[1:2].islower() else p for p in problems]  # "The setup …", not "W1 …"
     listed = "; ".join(problems[:NOT_READY_LISTED])
     more = len(problems) - NOT_READY_LISTED
     if more > 0:
         listed += f"; and {more} more"
-    return f"The setup is not ready to solve: {listed}. What should be added before the solve?"
+    doing = "design its layup" if run == "design" else "solve"
+    return f"The setup is not ready to {doing}: {listed}. What should be added before the {run}?"
 
 
 def solve_line(check: dict[str, Any], changed: bool = True) -> str:
@@ -1265,7 +1584,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     root = root_of(sentence, offer)
     root_group = root[1] if root and root[0] == "named" else None
     planned: list[tuple[int, str, Typed | None, str, str | None]] = []  # (step, tool, its typed change, its quote, its question)
-    solved_at: int | None = None
+    solved_at: int | None = None  # the plan's one run: its solve, or the design in its place (ADR-0174)
+    run_tool: str | None = None
+    design: DesignRead | None = None
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -1282,11 +1603,18 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             refuse(quote_reason)
             continue
         quote = step["quote"].strip()
-        if tool == "solve":
+        if tool in RUNS:
             if solved_at is not None:
-                refuse("the plan solves the part once")
+                refuse("the plan solves the part once" if tool == run_tool == "solve" else "the plan designs the layup once" if tool == run_tool
+                       else "a design ends with its own solve, which checks it, so the plan holds no solve beside it")
                 continue
-            solved_at = index
+            solved_at, run_tool = index, tool
+            if tool == "design":
+                design = _design_read(args, sentence, offer, quote)
+                for reason in design.reasons:
+                    refuse(reason)
+                if design.reasons:
+                    continue
             planned.append((index, tool, None, quote, None))
             continue
         if tool == "answer":
@@ -1294,7 +1622,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             if reason:
                 refuse(reason)
             elif solved_at is None:
-                refuse("an answer reads the result of the solve, so it comes after the solve")
+                refuse("an answer reads the result of the solve, so it comes after the solve (or the design, which ends with one)")
             else:
                 planned.append((index, tool, None, quote, args["question"].strip()))
             continue
@@ -1343,11 +1671,21 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
 
     kept = []
     effect = iter(effects)
+    asked_back: str | None = None
     for _, tool, typed, quote, asked in planned:
         if tool == "solve":
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             changed = any(step["role"] == "Setup" for step in kept)
             kept.append(_step(0, "Solver", "solve", solve_line(check, changed), quote=quote))
+        elif tool == "design":  # asked back, once, in the server's words for what the sentence leaves out; else checked, then designed
+            asked_back = design_question(design) or (not_ready_question(check, "design") if check.get("state") != "ready" else None)
+            choice = _design_choice(design, setup, offer) if asked_back is None else None
+            asked_back = asked_back or choice.question
+            if asked_back is not None:
+                break  # the setup's steps read stay beside the question (ADR-0171 amendment 1); the design is asked again with its answer
+            kept.append(_step(0, "Solver", "check", LINES["check design"]))
+            kept.append(_step(0, "Solver", "design", design_line(design, choice, check, sentence, offer), quote=quote, regions=choice.walls))
+            kept[-1]["design"] = design_request(design, choice)
         elif tool == "answer":
             kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
         else:
@@ -1357,7 +1695,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
-    if solved_at is not None and check.get("state") != "ready":
+    if asked_back is not None:
+        out.question = asked_back
+    elif run_tool == "solve" and check.get("state") != "ready":
         # asked back in the check's words, with the steps read kept beside the question so the card lists them above it (ADR-0171
         # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
         out.question = not_ready_question(check)

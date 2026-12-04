@@ -215,7 +215,7 @@ test("a question back is answered in the next message and planned again; what is
   expect(asked.plans[1].ask).toBe("clamp the root, put 2 kPa on W2 on its side A and solve. the end at y = 0");
   const refused = page.getByTestId("plan-card").last();
   await expect(refused).toHaveAttribute("data-state", "refused");
-  await expect(refused.getByTestId("plan-reason")).toContainText("Layup design is not available for a part yet.");
+  await expect(refused.getByTestId("plan-reason")).toContainText("Repair is not available for a part yet.");
   await expect(refused.getByTestId("plan-usual")).toHaveCount(0); // the part's page has no other reading to fall back on
   await expect(refused.getByTestId("plan-edit")).toBeVisible();
 });

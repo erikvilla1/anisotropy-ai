@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 import datetime as dt
 
 from anisotropy_api import access, part_services
-from anisotropy_api.coupon_jobs import PART_SOLVE, Job
+from anisotropy_api.coupon_jobs import PART_DESIGN, PART_SOLVE, Job
 from anisotropy_api import part_planner as pp
 from anisotropy_api.assistant import PART_PLAN_SYSTEM, TemplateAssistant
 from anisotropy_api.live import LiveSolver
@@ -34,8 +34,8 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, token
 from conftest import TEST_URL, alembic_config, needs_test_database
-from part_check import empty, part_map, seen, stand_in
-from test_part_planner import PANEL_ASK, PANEL_PLAN, WING_ASK, WING_NAMES, WING_PLAN, plan, step
+from part_check import empty, page_setup, part_map, seen, stand_in
+from test_part_planner import DESIGN_ARGS, DESIGN_ASK, PANEL_ASK, PANEL_PLAN, WING_ASK, WING_NAMES, WING_PLAN, plan, step
 from test_planner import calls, has_keys, scripted
 from test_planner_kinds import FIXTURES, WRITE, close, fixed, run_of
 
@@ -61,10 +61,10 @@ def parts_api(empty_runs, monkeypatch, tmp_path):
         live.close()
 
 
-def solve_job(state: str = "done", email: str = EMAIL) -> str:
-    """A part's solve as the page would have started it (`POST /v1/part-solves`), registered with the API's jobs in the state given:
-    the plan's solve is reported with its id."""
-    job = Job(uuid.uuid4(), "browser", {"kind": PART_SOLVE}, None, dt.datetime.now(dt.timezone.utc), state=state, user_email=email,
+def solve_job(state: str = "done", email: str = EMAIL, kind: str = PART_SOLVE) -> str:
+    """A part's solve as the page would have started it (`POST /v1/part-solves`), or its layup design (`POST /v1/part-designs`),
+    registered with the API's jobs in the state given: the plan's solve or design is reported with its id."""
+    job = Job(uuid.uuid4(), "browser", {"kind": kind}, None, dt.datetime.now(dt.timezone.utc), state=state, user_email=email,
               snapshot={"stage": None, "done": [], "stages": [], "outputs": {}, "coupon": None, "attempt": None, "log_tail": [], "message": None})
     app.state.coupon_jobs.jobs[job.id] = job
     return str(job.id)
@@ -275,11 +275,64 @@ def test_a_solve_on_a_setup_not_ready_is_asked_back_with_the_steps_read_which_no
 
 @needs_test_database
 def test_a_service_not_available_is_answered_in_the_catalogs_words_after_one_call(parts_api, monkeypatch):
-    model = scripted(monkeypatch, plan(service="layup_design"))
-    body = asked(parts_api.client, "design the layup of every wall for the loads on it", "stiffened-skin-surfaces").json()
-    assert (body["state"], body["reason"], body["steps"]) == ("refused", part_services.unavailable_words("layup_design"), [])
+    model = scripted(monkeypatch, plan(service="repair"))
+    body = asked(parts_api.client, "repair the dent in the skin and tell me what it carries", "stiffened-skin-surfaces").json()
+    assert (body["state"], body["reason"], body["steps"]) == ("refused", part_services.unavailable_words("repair"), [])
     assert len(model.asked) == 1 and len(calls(parts_api.engine)) == 1, "the server's answer is settled: no second call"
     contract("part-plan-unavailable.json", body)
+
+
+def design_job(state: str = "done", email: str = EMAIL) -> str:
+    return solve_job(state, email, PART_DESIGN)
+
+
+@needs_test_database
+def test_a_design_on_the_wing_as_the_page_holds_it_is_checked_at_approval_and_reported_with_its_part_design_job(parts_api, monkeypatch):
+    held = page_setup("product-wing")
+    model = scripted(monkeypatch, plan(step("design", DESIGN_ASK, **DESIGN_ARGS), service="layup_design"))
+    client = parts_api.client
+    body = asked(client, DESIGN_ASK, setup=held).json()
+    kept = contract("part-plan-design.json", body)
+    has_keys(body, kept)
+    assert (body["state"], body["writer"], len(model.asked)) == ("proposed", "anthropic", 1), body["reason"]
+    assert [(s["n"], s["role"], s["tool"]) for s in body["steps"]] == [(1, "Solver", "check"), (2, "Solver", "design")]
+    design = body["steps"][1]
+    assert design["design"] == {"target_strength_ratio": 1.5, "material": "im7-8552", "dataset": None, "ply_thickness_mm": 0.18288,
+                                "most_plies": 32, "angles_degrees": None, "regions": ["R1"]}
+    assert design["regions"] == ["W1", "W2", "W3", "W4"] and design["change"] is None
+    assert "design" not in body["steps"][0], "only the design's step holds the key"
+    assert client.get(f"{PART_PLANS}/{body['id']}").json()["steps"] == body["steps"], "the design is kept with the plan"
+
+    done = contract("part-approve-design.json", approve(client, body, setup=held).json())
+    assert [s["state"] for s in done["plan"]["steps"]] == ["done", "planned"] and done["plan"]["state"] == "running"
+    assert done["setup"] == held and done["check"]["state"] == "ready", "a design changes no setup at its approval"
+    assert done["plan"]["steps"][1]["design"] == design["design"]
+    plan_id = body["id"]
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": solve_job()}).status_code == 404, "a solve is no design"
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done"}).status_code == 422, "the design names its job"
+    job = design_job("running")
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "running", "job": job}).status_code == 200
+    early = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": job})
+    assert early.status_code == 409 and early.json()["detail"] == "The design's job has not ended done: it is running."
+    other = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": design_job()})
+    assert other.status_code == 409 and other.json()["detail"] == f"The plan's design is job {job}; this report names another."
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": design_job(email="someone-else@example.com")}
+                       ).status_code == 404, "not theirs"
+    app.state.coupon_jobs.jobs[uuid.UUID(job)].state = "done"
+    finished = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": job})
+    assert finished.status_code == 200 and (finished.json()["state"], finished.json()["job"]) == ("done", job)
+
+
+@needs_test_database
+def test_a_design_whose_sentence_writes_no_most_plies_is_asked_back_once_in_the_servers_words(parts_api, monkeypatch):
+    ask = "design the skins and spars to a strength ratio of at least 1.5"
+    model = scripted(monkeypatch, plan(step("design", ask, walls=["W1", "W2", "W3", "W4"], target="1.5"), service="layup_design"))
+    body = asked(parts_api.client, ask, setup=page_setup("product-wing")).json()
+    contract("part-plan-design-question.json", body)
+    assert (body["state"], body["writer"], body["steps"], len(model.asked)) == ("question", "anthropic", [], 1)
+    assert body["question"] == ("The most plies is the thickest stack the design may choose, and it sets the mesh: at most how many plies may a "
+                                "region have?")
+    assert approve(parts_api.client, body, setup=page_setup("product-wing")).status_code == 409, "a question is never approved"
 
 
 @needs_test_database

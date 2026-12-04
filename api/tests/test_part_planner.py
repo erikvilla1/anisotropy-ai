@@ -179,21 +179,20 @@ def test_the_answers_schema_offers_only_the_parts_ids_and_asks_for_the_service()
 
 # ----------------------------------------------------------------------------------------------------------- the services
 
-def test_the_services_are_the_founders_build_order_and_only_the_static_check_is_available_now():
+def test_the_services_are_the_founders_build_order_and_the_static_check_and_the_layup_design_are_available_now():
     assert [s["id"] for s in part_services.catalog()] == ["static_check", "layup_design", "repair"]
-    assert [s.id for s in part_services.available_now()] == ["static_check"]
-    assert [(s.comes, s.available) for s in part_services.SERVICES] == [(None, True), ("slice 5", False), ("slice 6", False)]
-    assert part_services.unavailable_words("layup_design") == (
-        "Layup design is not available for a part yet. Available now: the static check, which gives the largest displacement, each "
-        "wall's lowest strength ratio and the supports' reactions under the loads stated on the part.")
-    assert part_services.unavailable_words("repair").startswith("Repair is not available for a part yet. Available now: the static check")
+    assert [s.id for s in part_services.available_now()] == ["static_check", "layup_design"]
+    assert [(s.comes, s.available) for s in part_services.SERVICES] == [(None, True), (None, True), ("slice 6", False)]
+    assert part_services.unavailable_words("repair") == (
+        "Repair is not available for a part yet. Available now: the static check, which gives the largest displacement, each wall's "
+        "lowest strength ratio and the supports' reactions under the loads stated on the part; the layup design, which gives the "
+        "lightest layup of each region that reaches a stated lowest strength ratio, checked by a last solve.")
 
 
 def test_a_sentence_asking_for_a_service_not_available_is_answered_in_the_catalogs_words_and_settled():
-    for service in ("layup_design", "repair"):
-        out = checked(plan(step("layup", "design the layup", walls=["all"]), service=service), "design the layup of every wall")
-        assert (out.ok, out.final, out.steps) == (False, True, [])
-        assert out.said == part_services.unavailable_words(service) and out.reasons == [out.said]
+    out = checked(plan(step("layup", "repair the panel", walls=["all"]), service="repair"), "repair the panel")
+    assert (out.ok, out.final, out.steps) == (False, True, [])
+    assert out.said == part_services.unavailable_words("repair") and out.reasons == [out.said]
     out = checked(plan(service="beam_check"), "check the beam")
     assert out.reasons == ["beam_check is not a service on offer; they are static_check, layup_design, repair"] and not out.final
 
@@ -351,16 +350,161 @@ def test_the_wings_ribs_take_their_own_length_unless_the_sentence_names_a_direct
     assert [r["walls"] for r in own.steps[0]["change"]["regions"]] == [["W1", "W2", "W3", "W4"], ["W5", "W6", "W7", "W8", "W9"]]
 
 
+# ----------------------------------------------------------------------------------------------------------- the layup design
+
+DESIGN_ASK = "design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies"
+DESIGN_ARGS = {"walls": ["W1", "W2", "W3", "W4"], "target": "1.5", "most_plies": "32"}
+DESIGN_BASIS = ("Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear "
+                "only: no buckling, large displacement or mesh study; a region made thinner is not checked for buckling")
+
+
+def wing_held(raw: dict, sentence: str):
+    """The plan on the example wing as the part page holds it set up (R1 the skins and spars, R2 the ribs, IM7/8552)."""
+    return checked(raw, sentence, "product-wing", page_setup("product-wing"))
+
+
+def test_a_design_of_the_wings_skins_and_spars_is_checked_then_designed_on_their_region_with_every_value_the_sentences():
+    out = wing_held(plan(step("design", DESIGN_ASK, **DESIGN_ARGS), service="layup_design"), DESIGN_ASK)
+    assert out.ok and out.question is None, out.reasons
+    check, design = out.steps
+    assert (check["role"], check["tool"], check["line"]) == ("Solver", "check", "Check the setup before the design")
+    assert (design["n"], design["role"], design["tool"], design["regions"], design["change"], design["quote"]) == (
+        2, "Solver", "design", ["W1", "W2", "W3", "W4"], None, DESIGN_ASK)
+    assert design["line"] == (
+        "Design the layup of W1 to W4 to a lowest strength ratio of 1.5: IM7 / 8552, the layup's material now, plies of 0.18288 mm (the "
+        "library's ply) at 0, ±45 and 90 (all four, as the sentence names no angle), at most 32 plies, symmetric and balanced; solved "
+        "again until it settles, and the last solve checks it. " + DESIGN_BASIS)
+    assert design["design"] == {"target_strength_ratio": 1.5, "material": "im7-8552", "dataset": None, "ply_thickness_mm": 0.18288,
+                                "most_plies": 32, "angles_degrees": None, "regions": ["R1"]}
+    assert "design" not in check, "only the design's step holds the key"
+
+
+def test_a_design_of_no_wall_named_designs_every_region_said_so_the_angles_named_and_an_answer_read_after_it():
+    ask = ("design the layup to a strength ratio of 2 with no more than 24 plies using only 0 and 45 degree plies, then tell me which "
+           "region got thicker")
+    raw = plan(step("design", "design the layup to a strength ratio of 2 with no more than 24 plies using only 0 and 45 degree plies",
+                    target="2", most_plies="24", angles=["0", "45"]),
+               step("answer", "tell me which region got thicker", question="Which region got thicker?"), service="layup_design")
+    out = wing_held(raw, ask)
+    assert out.ok and out.question is None, out.reasons
+    assert [(s["role"], s["tool"]) for s in out.steps] == [("Solver", "check"), ("Solver", "design"), ("Report", "answer")]
+    assert out.steps[1]["line"].startswith(
+        "Design the layup of every wall (W1 to W9; the sentence names none) to a lowest strength ratio of 2, one stack for W1 to W4 and one "
+        "for W5 to W9: IM7 / 8552, the layup's material now, plies of 0.18288 mm (the library's ply) at 0 and ±45, at most 24 plies,")
+    assert out.steps[1]["regions"] == [f"W{n}" for n in range(1, 10)]
+    assert out.steps[1]["design"]["regions"] is None and out.steps[1]["design"]["angles_degrees"] == [0.0, 45.0, -45.0]
+    every = wing_held(plan(step("design", "design every wall for a lowest strength ratio 2 and at most 24 plies", walls=["all"], target="2",
+                                most_plies="24")), "design every wall for a lowest strength ratio 2 and at most 24 plies")
+    assert every.steps[1]["design"]["regions"] == ["R1", "R2"], "every wall named is every region, by id"
+
+
+def test_a_material_and_a_ply_the_sentence_writes_are_the_designs_and_a_ply_in_inches_is_converted_by_the_table():
+    ask = DESIGN_ASK + " in T650/5320-1 with 0.005 in plies"
+    out = wing_held(plan(step("design", ask, **DESIGN_ARGS, material="t650-5320-1", value="0.005", unit="in")), ask)
+    assert out.ok and out.question is None, out.reasons
+    assert out.steps[1]["line"].startswith("Design the layup of W1 to W4 to a lowest strength ratio of 1.5: T650 / 5320-1, plies of "
+                                           "0.005 in (0.127 mm) at 0, ±45 and 90")
+    assert (out.steps[1]["design"]["material"], out.steps[1]["design"]["ply_thickness_mm"]) == ("t650-5320-1", 0.127)
+    held = page_setup("product-wing")
+    for region in held["regions"]:
+        region["plies"] = [{**p, "material": "as4-8552"} for p in region["plies"]]
+    asked = checked(plan(step("design", DESIGN_ASK, **DESIGN_ARGS)), DESIGN_ASK, "product-wing", held)
+    assert asked.question == ("The sentence gives no ply thickness, and the library states none for AS4 / 8552: what ply thickness should "
+                              "the design use?") and [s["tool"] for s in asked.steps] == []
+
+
+@pytest.mark.parametrize(("words", "named"), [("a safety factor of 1.5", "safety factor"), ("a factor of safety of 1.5", "safety factor"),
+                                               ("FoS 1.5", "safety factor"), ("SF 1.5", "safety factor"),
+                                               ("a margin of safety of 0.5", "margin of safety"),
+                                               ("a reserve factor of 1.5", "reserve factor"), ("an RF of 1.5", "reserve factor")])
+def test_a_safety_factor_a_margin_or_a_reserve_factor_is_never_taken_as_a_strength_ratio_and_is_asked_back(words, named):
+    ask = f"design the skins and spars for {words} with at most 32 plies"
+    number = "0.5" if "0.5" in words else "1.5"
+    out = wing_held(plan(step("design", ask, **{**DESIGN_ARGS, "target": number}), service="layup_design"), ask)
+    assert out.ok and out.steps == [] and not out.final
+    assert out.question == (f"A design reaches a lowest strength ratio, the factor on the stated loads at which the first ply fails, and a "
+                            f"{named} is not the same number: what lowest strength ratio should every designed region reach?")
+
+
+def test_a_design_with_no_target_no_most_plies_or_two_targets_is_asked_back_once_in_the_servers_words():
+    cases = [
+        ("make it as light as possible", {}, "A design reaches a lowest strength ratio, the factor on the stated loads at which the first ply "
+         "fails: what lowest strength ratio should every designed region reach, and at most how many plies may a region have?"),
+        ("design every wall for a lowest strength ratio 2", {"target": "2"},
+         "The most plies is the thickest stack the design may choose, and it sets the mesh: at most how many plies may a region have?"),
+        ("design the layup with at most 32 plies", {"most_plies": "32"}, "A design reaches a lowest strength ratio, the factor on the "
+         "stated loads at which the first ply fails: what lowest strength ratio should every designed region reach?"),
+        ("design the layup to a strength ratio of 1.5 or a strength ratio of 2 with at most 32 plies", {"target": "2", "most_plies": "32"},
+         "The sentence gives more than one strength ratio, and a design reaches one on every region it designs: is it 1.5 or 2?"),
+        ("design the layup to a strength ratio of 2 with at most 6 plies", {"target": "2", "most_plies": "6"},
+         "A symmetric, balanced stack at 0, ±45 and 90 (all four, as the sentence names no angle) has at least 8 plies, one of each angle "
+         "on each side of its middle, and the sentence allows at most 6: should a region have more plies, or fewer angles?"),
+        ("design the layup to a strength ratio of 2 with at most 2 plies of 0 and 90", {"target": "2", "most_plies": "2", "angles": ["0", "90"]},
+         "A symmetric, balanced stack at 0 and 90 has at least 4 plies, one of each angle on each side of its middle, and the sentence "
+         "allows at most 2: should a region have more plies, or fewer angles?"),
+        ("design the layup to a strength ratio of 2 with 40 plies", {"target": "2", "most_plies": "40"},
+         "The most plies is the thickest stack the design may choose, and it sets the mesh: at most how many plies may a region have?"),
+    ]
+    for ask, given, question in cases:
+        out = wing_held(plan(step("design", ask, walls=["all"], **given), service="layup_design"), ask)
+        assert (out.ok, out.steps, out.question) == (True, [], question), ask
+
+
+def test_a_wall_sharing_its_region_with_one_not_named_is_asked_back_naming_both_and_two_materials_ask_which():
+    ask = "design the skins to a strength ratio of at least 1.5 with at most 32 plies"
+    out = wing_held(plan(step("design", ask, walls=["W1", "W2"], target="1.5", most_plies="32")), ask)
+    assert out.question == ("W1 and W2 share a layup region with W3 and W4, which the sentence does not name, and a design gives each "
+                            "region one layup: should W1 to W4 be designed together?") and out.steps == []
+    ask = "Lay up the ribs with T650/5320-1 [0/90]2s and design every wall to a strength ratio of 2 with at most 24 plies"
+    raw = plan(step("layup", "Lay up the ribs with T650/5320-1 [0/90]2s", walls=["W5", "W6", "W7", "W8", "W9"], material="t650-5320-1",
+                    layup="[0/90]2s"),
+               step("design", "design every wall to a strength ratio of 2 with at most 24 plies", walls=["all"], target="2", most_plies="24"))
+    out = wing_held(raw, ask)
+    assert out.question == "The walls to design hold IM7 / 8552 and T650 / 5320-1 now: which material of the library should the design use?"
+    assert [s["tool"] for s in out.steps] == ["layup"], "the setup's steps read stay beside the question"
+
+
+def test_a_design_on_a_setup_not_ready_is_asked_back_and_one_set_up_in_the_same_sentence_is_designed():
+    ask = "design it to a strength ratio of 12 with at most 16 plies"
+    design = step("design", ask, target="12", most_plies="16")
+    out = checked(plan(design), ask)
+    assert out.question.startswith("The setup is not ready to design its layup: W1 is in no region, so it has no layup yet") and out.steps == []
+    assert out.question.endswith("What should be added before the design?")
+    whole = f"{PANEL_ASK.removesuffix(' and solve')} and {ask}"
+    out = checked(plan(*PANEL_PLAN["steps"][:3], design), whole)
+    assert out.ok and out.question is None, out.reasons
+    assert [s["tool"] for s in out.steps] == ["layup", "hold", "force", "check", "design"]
+    assert out.steps[-1]["line"].startswith("Design the layup of the part's one wall (W1) to a lowest strength ratio of 12: IM7 / 8552, the "
+                                            "layup's material now")
+    assert out.steps[-1]["design"] == {"target_strength_ratio": 12.0, "material": "im7-8552", "dataset": None, "ply_thickness_mm": 0.18288,
+                                       "most_plies": 16, "angles_degrees": None, "regions": None}
+
+
+def test_the_sentences_strength_ratios_and_ply_limits_are_read_only_where_the_words_tie_them():
+    assert pp.stated_ratios("a strength ratio of at least 1.5.") == [Decimal("1.5")]
+    assert pp.stated_ratios("lowest strength ratio 2, 40 plies") == [Decimal("2")]
+    assert pp.stated_ratios("2 strength ratio") == [Decimal("2")]
+    assert pp.stated_ratios("a safety factor of 1.5") == [] and pp.stated_ratios("a strength ratio") == []
+    assert pp.stated_ratios("the strength ratio over 300 mm of span") == [], "a number with a unit is no ratio"
+    assert pp.stated_most_plies("at most 32 plies") == [32] and pp.stated_most_plies("no more than 24 plies") == [24]
+    assert pp.stated_most_plies("up to 16 plies") == [16] and pp.stated_most_plies("a maximum of 20 plies") == [20]
+    assert pp.stated_most_plies("40 plies") == [] and pp.stated_most_plies("at least 8 plies") == []
+    assert [pp.safety_words(w) for w in ("SF 1.5", "a margin of safety of 0.2", "RF 2", "a ratio of 2")] == [
+        "safety factor", "margin of safety", "reserve factor", None]
+
+
 # ----------------------------------------------------------------------------------------------------------- every refusal
 
 REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
-     ["step 1: check is not a tool on offer here; the tools are layup, hold, force, pressure, criterion, free, unload, solve, answer"]),
+     ["step 1: check is not a tool on offer here; the tools are layup, hold, force, pressure, criterion, free, unload, solve, design, "
+      "answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),
     ("an answer before the solve", plan(step("answer", "tell me if it holds", question="Does it hold?"), step("solve", "solve")),
-     "tell me if it holds and solve", "skin-panel-surface", ["step 1: an answer reads the result of the solve, so it comes after the solve"]),
+     "tell me if it holds and solve", "skin-panel-surface",
+     ["step 1: an answer reads the result of the solve, so it comes after the solve (or the design, which ends with one)"]),
     ("a change after the solve", plan(step("solve", "solve"), PANEL_PLAN["steps"][1]), "solve, clamp the end at x = 0", "skin-panel-surface",
      ["step 2: a change after the solve would not be in it: the changes come before the solve"]),
     ("a wall the part does not have", with_args(plan(PANEL_PLAN["steps"][0]), 1, walls=["W7"]), "Lay up IM7/8552 [0/90]2s on all walls",
@@ -446,6 +590,45 @@ REFUSALS = [
      ["the sentence asks for a change the plan leaves out (“make the walls thicker”): ask for it rather than run without it"]),
     ("a question back that writes a number the sentence does not", plan(question="Which end: the end at x = 0 mm or the end at x = 200 mm?"),
      "clamp one end and solve", "skin-panel-surface", ["the question back writes 0, 200, which the sentence does not"]),
+    # the layup design (ADR-0174)
+    ("a design and a solve", plan(step("design", DESIGN_ASK, **DESIGN_ARGS), step("solve", "solve")), DESIGN_ASK + " and solve", "product-wing",
+     ["step 2: a design ends with its own solve, which checks it, so the plan holds no solve beside it"]),
+    ("two designs", plan(step("design", DESIGN_ASK, **DESIGN_ARGS), step("design", DESIGN_ASK, **DESIGN_ARGS)), DESIGN_ASK, "product-wing",
+     ["step 2: the plan designs the layup once"]),
+    ("a change after the design", plan(step("design", DESIGN_ASK, **DESIGN_ARGS), WING_PLAN["steps"][1]), DESIGN_ASK + ", clamp the root at y = 0",
+     "product-wing", ["step 2: a change after the solve would not be in it: the changes come before the solve"]),
+    ("a target the sentence states otherwise", plan(step("design", DESIGN_ASK, **{**DESIGN_ARGS, "target": "32"})), DESIGN_ASK, "product-wing",
+     ["step 1: the sentence's strength ratio is 1.5, not 32"]),
+    ("a target the sentence states and the step leaves out", plan(step("design", DESIGN_ASK, **{**DESIGN_ARGS, "target": None})), DESIGN_ASK,
+     "product-wing", ["step 1: the sentence states a strength ratio of 1.5, and the design step gives none"]),
+    ("a target past 100", plan(step("design", "design W1 to a strength ratio of 150 with at most 32 plies", walls=["W1"], target="150",
+                                    most_plies="32")),
+     "design W1 to a strength ratio of 150 with at most 32 plies", "skin-panel-surface",
+     ["step 1: a design reaches a lowest strength ratio from 1 to 100, and the sentence gives 150"]),
+    ("a target below 1", plan(step("design", "design W1 to a strength ratio of 0.8 with at most 32 plies", walls=["W1"], target="0.8",
+                                   most_plies="32")),
+     "design W1 to a strength ratio of 0.8 with at most 32 plies", "skin-panel-surface",
+     ["step 1: a design reaches a lowest strength ratio from 1 to 100, and the sentence gives 0.8"]),
+    ("most plies the sentence allows otherwise", plan(step("design", DESIGN_ASK, **{**DESIGN_ARGS, "most_plies": "1.5"})), DESIGN_ASK,
+     "product-wing", ["step 1: the sentence allows at most 32 plies, not 1.5"]),
+    ("most plies past 64", plan(step("design", "design W1 to a strength ratio of 2 with at most 80 plies", walls=["W1"], target="2",
+                                     most_plies="80")),
+     "design W1 to a strength ratio of 2 with at most 80 plies", "skin-panel-surface",
+     ["step 1: a design allows a region from 2 to 64 plies, and the sentence allows 80"]),
+    ("an angle the sentence does not write", plan(step("design", DESIGN_ASK, **{**DESIGN_ARGS, "angles": ["0", "90"]})), DESIGN_ASK,
+     "product-wing", ["step 1: the sentence does not write 0 degrees; a design's angles are only the ones the sentence names"]),
+    ("an angle a design does not take", plan(step("design", DESIGN_ASK + " with 30 degree plies", **{**DESIGN_ARGS, "angles": ["30"]})),
+     DESIGN_ASK + " with 30 degree plies", "product-wing",
+     ["step 1: 30 is not an angle a design takes; they are 0, 45 (as ±45) and 90"]),
+    ("a material with no strengths", plan(step("design", DESIGN_ASK + " in AS4 PW/8552S", **{**DESIGN_ARGS, "material": "as4-8552s-pw"})),
+     DESIGN_ASK + " in AS4 PW/8552S", "product-wing",
+     ["step 1: the library gives AS4 PW / 8552S no strengths, so no stack of it has a strength ratio"]),
+    ("a ply thicker than 2 mm", plan(step("design", DESIGN_ASK + " with 3 mm plies", **{**DESIGN_ARGS, "value": "3", "unit": "mm"})),
+     DESIGN_ASK + " with 3 mm plies", "product-wing", ["step 1: a design's ply is more than 0 and at most 2 mm thick"]),
+    ("a design whose words name a wall and whose step names none",
+     plan(step("design", "design the lower skin to a strength ratio of 1.5 with at most 32 plies", target="1.5", most_plies="32")),
+     "design the lower skin to a strength ratio of 1.5 with at most 32 plies", "product-wing",
+     ["step 1: the step's words name lower skin, and the design step names no wall, which would design every one"]),
 ]
 
 

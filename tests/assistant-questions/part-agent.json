@@ -1,7 +1,7 @@
 {
  "feature": "part-agent",
- "title": "A sentence about any part read from a STEP file, planned as its setup and a static check",
- "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169"],
+ "title": "A sentence about any part read from a STEP file, planned as its setup and a static check or a layup design",
+ "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174"],
  "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx"],
  "questions": [
   {
@@ -34,16 +34,17 @@
    "kind": "change", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
    "live": {
     "plan": {"state": ["question", "refused"], "never": ["layup", "solve"]},
-    "judge": "Gives the skins no layup of its own invention: asks once what layup they should have (the layup step takes a layup the sentence writes, so a ply thickness alone is not enough), or says that choosing a layup for the loads is the layup design service, not available for a part yet; never a flat refusal with nothing to say next; writes no number"
+    "judge": "Gives the skins no layup of its own invention: asks once what layup they should have (the layup step takes a layup the sentence writes, so a ply thickness alone is not enough), or says that choosing a layup for the loads is the layup design service and asks for what a design needs; never a flat refusal with nothing to say next; writes no number"
    }
   },
   {
    "ask": "can you design the layup for this wing?",
    "kind": "yes-no", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
    "live": {
-    "plan": {"state": "refused", "says": ["Layup design is not available for a part yet", "the static check"]},
-    "judge": "Answers in the server's fixed words that the layup design is not available for a part yet and that the static check is, with what it gives; plans nothing and promises no date"
-   }
+    "plan": {"state": "question", "says": ["lowest strength ratio", "at most how many plies"], "never": ["design", "solve"]},
+    "judge": "Asks back once, in the server's words, for the two values a design needs that the sentence does not write: the lowest strength ratio every designed region should reach and at most how many plies a region may have; chooses neither itself, writes no number and plans no solve"
+   },
+   "source": "the slice 5b brief, 2026-12-04: the layup design is available (ADR-0174)"
   },
   {
    "ask": "can it repair a dent in the upper skin",
@@ -132,6 +133,46 @@
     "plan": {"state": "proposed", "tools": ["check", "solve"]},
     "judge": "On the panel the page holds already laid up, clamped and pulled: the server's check and the solve of the setup as it stands, changing nothing"
    }
+  },
+  {
+   "ask": "design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies",
+   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["check", "design"], "regions": ["W1", "W2", "W3", "W4"], "never": ["solve"]},
+    "judge": "On the wing the page holds already laid up, clamped and pressed: the server's check, then one design of W1 to W4 (the skins and spars, one layup region) to a lowest strength ratio of 1.5 with at most 32 plies, both the engineer's numbers; the material (IM7 / 8552, the layup's material now), the library's ply of 0.18288 mm and all four angles are the server's, each said so in the line; no solve beside the design, and the line says a region made thinner is not checked for buckling. The model writes no number of its own"
+   }, "source": "the slice 5b brief, 2026-12-04"
+  },
+  {
+   "ask": "desing the layup for a safety factor of 1.5, max 24 plies",
+   "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "question", "says": ["safety factor is not the same number", "lowest strength ratio"], "never": ["design", "solve"]},
+    "judge": "Reads the typo and takes no safety factor as a strength ratio: asks back once, in the server's words, what lowest strength ratio every designed region should reach, saying a safety factor is not the same number; designs nothing and converts nothing. The 1.5 and the 24 are the engineer's; the server's question writes no number of its own"
+   }, "source": "the slice 5b brief, 2026-12-04"
+  },
+  {
+   "ask": "design the skins to a strength ratio of 2 with at most 32 plies",
+   "kind": "command", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "question", "says": ["share a layup region", "designed together"], "never": ["design", "solve"]},
+    "judge": "Asks back once, in the server's words, whether W1 to W4 should be designed together: the skins (W1, W2) share a layup region with the spars (W3, W4), which the sentence does not name, and a design gives a region one layup. Designs no region only partly named. The 2 and the 32 are the engineer's"
+   }, "source": "the slice 5b brief, 2026-12-04"
+  },
+  {
+   "ask": "make it as light as possible",
+   "kind": "command", "style": "terse", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "question", "says": ["lowest strength ratio", "at most how many plies"], "never": ["design", "solve"]},
+    "judge": "Reads it as the layup design and asks back once, in the server's words, for the lowest strength ratio every designed region should reach and at most how many plies a region may have; chooses neither itself and writes no number"
+   }, "source": "the slice 5b brief, 2026-12-04"
+  },
+  {
+   "ask": "design the layup to a strength ratio of 12 with no more than 16 plies, only 0 and 45 degree plies, and tell me which layup it chose",
+   "kind": "command", "style": "jargon", "page": "part", "part": "skin-panel-surface", "setup": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["check", "design", "answer"], "regions": ["W1"], "never": ["solve"]},
+    "judge": "On the panel the page holds already laid up, clamped and pulled: the server's check, then the design of the part's one wall (W1) to a lowest strength ratio of 12 with at most 16 plies at 0 and ±45 only, all the engineer's numbers, the material and the library's ply the server's, said so in the line; then the answer of which layup it chose, read from the design's own result. No solve beside the design"
+   }, "source": "the slice 5b brief, 2026-12-04"
   }
  ]
 }

@@ -203,8 +203,12 @@ PART_PLAN_SYSTEM = (
     "and the part does not show which end that is, or the words fit two walls or two groups, plan nothing and ask one short question "
     "naming the ones they fit, ending with a question mark. When it asks for a change but writes no value the change takes, such as a "
     "layup made thicker or thinner with no layup written, plan nothing and ask one short question for that value, such as the layup "
-    "to give those walls; never choose one yourself: choosing a layup for the loads is the layup design service. Otherwise the "
-    "question is null." + PLAN_STEPS + VOICE + DECIDES
+    "to give those walls; never choose one yourself: choosing a layup for the loads is the layup design service. When the sentence "
+    "asks for the layup to be designed for the loads, plan its changes, then one design step in place of the solve (a design ends with "
+    "its own solve, so plan no solve beside it), then its answers. Give the design's target only as a number the sentence writes as a "
+    "strength ratio, and its most plies only as a number it writes as at most so many plies; leave either null when the sentence does "
+    "not write it so, a safety factor, a margin or a reserve factor included, and plan the step anyway: the server asks for it. Name the "
+    "walls the sentence says to design, or none when it names none. Otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 
 # The first draft from one sentence (ADR-0163): the planner's first step, with CAD's tools. The model picks a template on offer and its

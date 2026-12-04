@@ -4113,7 +4113,7 @@ def report_part_plan_step(plan_id: uuid.UUID, n: int, report: PartStepReport, ac
 
     def edit(steps: list[dict[str, Any]], job_id: str | None) -> str:
         if job is not None and job_id is not None and job_id != job:
-            raise planner.StepRefused(f"The plan's solve is job {job_id}; this report names another.")
+            raise planner.StepRefused(f"The plan's {run} is job {job_id}; this report names another.")
         return planner.report_step(steps, n, report.state, report.note, part_planner.REPORTED)
 
     try:
