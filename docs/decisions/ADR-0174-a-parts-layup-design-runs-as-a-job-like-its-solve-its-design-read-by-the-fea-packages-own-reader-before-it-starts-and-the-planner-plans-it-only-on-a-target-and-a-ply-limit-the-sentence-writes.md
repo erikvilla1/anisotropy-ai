@@ -84,13 +84,15 @@ Options 2, 6, 9 and 11.
 ## Why (evidence)
 
 - `cd api && uv run pytest -q tests/test_part_designs_api.py tests/test_part_solves_api.py`: 29 passed (2026-12-04). The design's route runs its job through the queue; the job is given the allowlisted environment alone; the STEP file and the request beside it are removed once it ends done, refused, crashed, timed out, swept or stopped; a setup not ready and a design refused are 422 with no job; a solve's id is not a design's. The real-tools test drives the public skin panel with Gmsh and CalculiX and holds the real reader's refusals ("The design's regions name R9, which is not a region of the setup.").
-- `cd api && uv run pytest -q tests/test_part_planner.py tests/test_part_plans_api.py tests/test_part_plan_questions.py`: 143 and 18 passed (2026-12-04).
+- `cd api && uv run pytest -q tests/test_part_planner.py tests/test_part_plan_questions.py`: 143 passed; `tests/test_part_plans_api.py`: 18 passed (2026-12-04).
   - A safety factor, a factor of safety, FoS, SF, a margin of safety, a reserve factor and an RF are each asked back, never designed.
   - A missing target or ply limit, two targets, a ply limit below the thinnest stack, a shared region, two materials and a material with no ply in the library are each asked back.
   - Fourteen refusals of a design step carry the server's own reasons.
   - The plan's design step is reported only with the requester's own part-design job, and done only once that job is.
 - `cd fea && uv run pytest -q tests/test_part_design.py tests/test_part_job.py tests/test_part_setup.py`: 141 passed (2026-12-04).
 - A design's family of 64 plies at all four angles, 1050 stacks, was read in 0.64 s here (`read_design` and `candidate_stacks`, 2026-12-04).
+- A break on purpose: the planner made to take a number the sentence does not tie to the words strength ratio as the target. `tests/test_part_planner.py` then failed 7 tests, one for each of the seven safety-factor sentences, each designed instead of asked back. The rule was restored and the 143 tests passed again.
+- The whole API suite: 1764 passed, 3 skipped, and `test_cost_reader.py`'s second-password test deselected, since the local Postgres accepts any password. `npm test`: 829 tests, 828 pass, 1 skipped, 0 fail; `npm run typecheck` exits 0; `uvx ruff@0.17.5 check .`: all checks passed (2026-12-04).
 - The hosted solver's time and memory for a design are UNVERIFIED, as in ADR-0173.
 
 ## Consequences
