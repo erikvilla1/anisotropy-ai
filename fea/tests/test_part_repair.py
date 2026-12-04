@@ -91,7 +91,7 @@ def asked(**more) -> dict:
 
 
 def wing_request(**more) -> dict:
-    """The founder's example of the contract on the example wing's lower skin: a 25 mm hole, flush, 4 steps of 12.5 mm."""
+    """The contract's example repair on the example wing's lower skin: a 25 mm hole, flush, 4 steps of 12.5 mm."""
     return {"wall": "W2", "at": {"point_mm": [200.0, 250.0, -10.0]}, "damage_diameter_mm": 25.0, "kind": "flush", "cut_from": "side_a",
             "steps": 4, "step_length_mm": 12.5, "plies_per_step": 1, "cover": None, "patch": None, "adhesive": adhesive(), **more}
 
