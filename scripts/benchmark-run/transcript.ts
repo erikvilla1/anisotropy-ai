@@ -3,12 +3,14 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { MAX_MESSAGE } from "../../lib/studio-api";
 
 /** What the chat's message box takes (`maxLength` of every chat's textarea) and what the planner reads of one message
- * (`PlanRequest.ask` in api/src/anisotropy_api/schemas.py). A longer message is cut by the page or refused by the API, as a
- * customer's would be, so a statement is split into messages no longer than the box takes. */
-export const BOX_LIMIT = 2000;
-export const PLAN_LIMIT = 1000;
+ * (`PlanRequest.ask` in api/src/anisotropy_api/schemas.py): both `MAX_MESSAGE` since ADR-0144 amendment 4. A longer message is cut by
+ * the page or refused by the API, as a customer's would be, so a statement longer than that is split into messages; one that fits
+ * is sent whole, as a customer pastes it. */
+export const BOX_LIMIT = MAX_MESSAGE;
+export const PLAN_LIMIT = MAX_MESSAGE;
 
 /** A line alone between two messages of a statement. */
 export const SPLIT = /^\s*---\s*$/m;

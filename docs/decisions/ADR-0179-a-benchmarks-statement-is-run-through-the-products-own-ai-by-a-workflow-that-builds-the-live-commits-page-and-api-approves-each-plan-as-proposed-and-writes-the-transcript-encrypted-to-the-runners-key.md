@@ -1,6 +1,6 @@
 # ADR-0179: A benchmark's statement is run through the product's own AI by a workflow that builds the live commit's page and API, approves each plan as proposed, and writes the transcript encrypted to the runners' key
 
-- Status: Proposed
+- Status: Proposed; a message as long as the assistant takes, and a statement that fits sent whole, since amendment 1
 - Date: 2026-12-04
 - Decided by: Founder, 2026-12-02 ("our Ai in the software needs to be able to solve the benchmarks", on what a benchmark examines; benchmark documentation internal only) and 2026-12-04 ("Both", on a verdict run on the live site and repeat runs on GitHub, the cost accepted); the approval, the build and the encryption chosen by the benchmark runners' rules (rule 15, 2026-12-04) | Drafted by: Claude Code
 - Related: [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) (the Assistant check), [ADR-0138](ADR-0138-a-robot-asks-the-question-banks-on-the-live-site-in-a-browser-as-a-customer-grades-each-answer-by-fixed-checks-then-a-small-model-and-opens-an-issue-only-when-one-fails.md) (the site check's browser and `ask`), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (the day's cap of model calls), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (the plan and its approval), [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) (the part page); `.github/workflows/benchmark-run.yml`, `scripts/benchmark-run/run.ts`, `scripts/benchmark-run/transcript.ts`, `scripts/benchmark-run/transcript-recipient.pem`, `scripts/benchmark-run/README.md`, `tests/benchmark-statements/`, `tests/benchmark-run.test.ts`
@@ -59,3 +59,13 @@ Where the transcript goes:
 - A runner cannot read a run's transcript from the log, or a transcript misses a tool call the network log of the live site shows.
 - A run stops before the AI has finished for a reason of the conductor (a plan it cannot approve, a page it waits on forever) more than once in five runs.
 - Words of the transcript are found in the clear in a log or artifact.
+
+## Amendment 1, 2026-12-04 (a message as long as the assistant takes; a statement that fits is sent whole)
+
+**Context.** ADR-0144 amendment 4 lets one message to the assistant hold 6,000 characters (`MAX_MESSAGE`, in the API's schemas and every chat's box), so the box and the planner now take the same size. The run still refused a message over 2,000 characters and named any over 1,000, so a statement longer than 2,000 had to be split although the product reads it whole.
+
+**Options.** (1) Keep 2,000 and 1,000: rejected, the run would split what a customer now sends as one message, and test the product as it no longer is. (2) **Take the product's own limit (chosen):** `BOX_LIMIT` and `PLAN_LIMIT` in `scripts/benchmark-run/transcript.ts` are `MAX_MESSAGE` from `lib/studio-api.ts`, so the run follows the product whenever the limit moves. A statement that fits one message is sent whole, as a customer pastes it; only a longer one is split by `---`. Which statements in `tests/benchmark-statements/` drop their `---` lines is the benchmark runners' choice, each with its words unchanged.
+
+**Decision.** Option 2. Drafted for the benchmark runners, to follow ADR-0144 amendment 4.
+
+**Evidence.** `node_modules/.bin/tsx --test tests/benchmark-run.test.ts`: 9 tests pass, among them one holding both limits to `MAX_MESSAGE`; the statements in the repository are unchanged and still pass.
