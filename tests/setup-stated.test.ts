@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routeMessage, statesSetup, type ChatState } from "../lib/chat-route";
+import { ANSWERED_ONCE_SOLVED, askedOfResult, resultOnceSolved, routeMessage, statesSetup, type ChatState } from "../lib/chat-route";
 import { exampleForm } from "../lib/studio-form";
 
 // A message that states a setup is read as one before it is read as a question of results (ADR-0100 amendment 2): a problem stated whole,
@@ -40,4 +40,16 @@ test("a stated setup goes to the model that reads rows, never to a reading of re
   assert.equal(routeMessage(STATED[0], state({ readOnly: true })).route, "read-only");
   // another unit system named is the chat's own switch, never a proposal read in the coupon's system (ADR-0061)
   assert.notEqual(routeMessage("A 10 in by 1 in coupon of IM7/8552, [0/90]2s, pulled with 2000 lbf, in US units", state()).route, "model");
+});
+
+test("what a stated setup asks of the result is said as read once the coupon is solved, never dropped (criteria 1 and 5)", () => {
+  assert.deepEqual(STATED.map(askedOfResult), ["I need the largest stress in each ply", "Report the largest stress and where it is", "whats the stres in ply 2"]);
+  assert.equal(askedOfResult("A 250 mm by 25 mm coupon of IM7/8552, [0/90]2s, 0.125 mm plies, pulled with 12 kN."), null, "a setup alone asks nothing");
+  // the reader left the ask out: it is added, as written, with when it is answered
+  assert.deepEqual(resultOnceSolved([], askedOfResult(STATED[0])), [{ quote: "I need the largest stress in each ply", words: ANSWERED_ONCE_SOLVED }]);
+  // the reader kept it as a part it cannot set: the same line, said as answered once solved, and nothing added
+  const kept = [{ quote: "whats the stres in ply 2", words: "not something you can set here yet" }, { quote: "pull it", words: "not something you can set here yet" }];
+  assert.deepEqual(resultOnceSolved(kept, askedOfResult(STATED[2])), [{ quote: "whats the stres in ply 2", words: ANSWERED_ONCE_SOLVED }, kept[1]]);
+  assert.deepEqual(resultOnceSolved(kept, null), kept, "a message that asks nothing of the result keeps its lines");
+  assert.ok(ANSWERED_ONCE_SOLVED.includes("once the coupon is solved") && ANSWERED_ONCE_SOLVED.includes("run it"));
 });

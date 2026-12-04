@@ -8,6 +8,7 @@ import { asksWorking } from "./result-working";
 import { isConditionOrLoad, setupAsked, termAsked, type FeaTerm, type TermQuestion } from "./fea-terms";
 import { readIntent } from "./work-intent";
 import { applyMessage, isSwitchRequest, unitsNamed, type ChatStep } from "./studio-chat";
+import type { UnreadLine } from "./proposals";
 import { followsShape, unitsOf, type StudioForm } from "./studio-form";
 import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studio-plate";
 import { asksPlateEdit, canBecomePlate, namesOffAxis, readPlateEdit } from "./plate-edits";
@@ -167,6 +168,36 @@ const VALUE_WITH_UNIT = /\d(?:[\d,]*\d)?(?:\.\d+)?\s*(?:mm|cm|m|in(?:ch(?:es)?)?
 export function statesSetup(text: string, form: StudioForm, results: boolean): boolean {
   if (results && isQuestion(text)) return false;
   return (text.match(VALUE_WITH_UNIT) ?? []).length >= 3 || applyMessage(form, text).understood.length >= 3;
+}
+
+/** What the chat says beside the part of a stated setup that asks for a value of the result ("... pulled with 12 kN. I need the largest
+ * stress in each ply."): the setup's reader leaves that part unread, since it is no row, and the page reads it from the result once the
+ * coupon is solved (ADR-0100 amendment 2). */
+export const ANSWERED_ONCE_SOLVED = "read from the result once the coupon is solved: apply these, then run it";
+
+const endless = (piece: string): string => piece.replace(/[.!?\s]+$/, "");
+
+/** The part of a message that asks for a value of the result, as written: the last sentence that reads as one, cut to the fewest of its
+ * last clauses that still do ("whats the stres in ply 2" of "coupon 300mm long ..., pull it 1.5 mm, whats the stres in ply 2"). */
+export function askedOfResult(text: string): string | null {
+  const sentences = text.split(/(?<=[.!?])\s+/).map((piece) => piece.trim()).filter(Boolean);
+  const last = [...sentences].reverse().find((piece) => readResultQuestion(spelled(piece)) !== null);
+  if (!last) return null;
+  const clauses = last.split(/,\s*/);
+  for (let k = clauses.length - 1; k >= 0; k--) {
+    const tail = clauses.slice(k).join(", ");
+    if (readResultQuestion(spelled(tail)) !== null) return endless(tail);
+  }
+  return endless(last);
+}
+
+/** The proposal card's unread lines with the ask of the result said as read once the coupon is solved, never as something that cannot be
+ * set; the ask added, as written, when the reader left it out (criteria 1 and 5: what was asked is answered, and when). */
+export function resultOnceSolved(lines: UnreadLine[], asked: string | null): UnreadLine[] {
+  if (!asked) return lines;
+  let said = false;
+  const out = lines.map((line) => (readResultQuestion(spelled(line.quote)) !== null ? (said = true, { ...line, words: ANSWERED_ONCE_SOLVED }) : line));
+  return said ? out : [...out, { quote: asked, words: ANSWERED_ONCE_SOLVED }];
 }
 
 /** Who answers a message: the first reader, in a fixed order, that claims it. The order is the page's rule, not a ranking: a fixed word
