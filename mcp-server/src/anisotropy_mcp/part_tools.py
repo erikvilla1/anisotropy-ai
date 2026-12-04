@@ -240,18 +240,39 @@ def not_started(refused: ApiRefused) -> dict | None:
 def check_answer(found: dict) -> dict:
     return {**plain(found), "note": "ready: nothing stops a run of this setup. incomplete: say each problem where it is, as written, and ask "
                                     "for what only the engineer can give. refused: the setup is not one; say why, as written. The numbers "
-                                    "(thickness, stiffness, mass) are the analysis's, as written."}
+                                    "(thickness, stiffness, mass) are the analysis's, as written. A wall's area_mm2 and mass_g are of the "
+                                    "wall as drawn, net of its holes: never say the holes are not taken off."}
 
 
-def job_answer(found: dict, follow: str) -> dict:
+def asked_of(kind: str | None, arguments: dict[str, Any]) -> dict[str, Any]:
+    """What a run was started on, as its call asked it, so a poll can name the run: its kind and part, and the wall a repair is on, the
+    target and ply limit a design reaches for."""
+    asked: dict[str, Any] = {"kind": kind, "part_id": arguments.get("part_id")}
+    repair, design = arguments.get("repair"), arguments.get("design")
+    if isinstance(repair, dict):
+        asked.update({"wall": repair.get("wall"), "repair_kind": repair.get("kind"), "damage_diameter_mm": repair.get("damage_diameter_mm"),
+                      "steps": repair.get("steps")})
+    if isinstance(design, dict):
+        asked.update({key: design[key] for key in ("target_strength_ratio", "most_plies", "material") if key in design})
+    return asked
+
+
+def job_answer(found: dict, follow: str, run: dict[str, Any] | None = None) -> dict:
     state = found.get("state")
-    note = {"queued": f"Waiting for a solver: ask {follow} again in about half a minute.",
-            "running": f"Running, at the stage named: ask {follow} again in about half a minute.",
-            "done": "Done: its result's numbers are the analysis's; give them as written, with their units, and say what they are not "
-                    "(a strength ratio is the factor on the loads at which the first ply fails, not the part's strength).",
+    stages, done = found.get("stages") or [], found.get("stages_done") or []
+    left = [stage for stage in stages if stage not in done and stage != found.get("stage")]
+    note = {"queued": f"Waiting for a solver. Say which run this is (run) and that asking again in about half a minute follows it ({follow} "
+                      "is called only when the engineer asks); never promise to check later or to report back.",
+            "running": f"Still running. Say which run this is (run), the stage reached and the stages left, and that asking again in about "
+                       f"half a minute follows it ({follow} is called only when the engineer asks); never promise to check later or to "
+                       "report back.",
+            "done": "Done: its result's numbers are the analysis's; give them as written, with their units. With a strength ratio, say in "
+                    "one line what it is not: it is the factor on the stated loads at which the first ply fails, not the part's ultimate "
+                    "strength, and silent on buckling, fatigue and damage.",
             "failed": "It ended without a result: say the reason as written.",
             "stopped": "It stopped before it finished: say what to do, as written."}.get(state, "")
-    return {**plain(found), "note": note}
+    shown = {**plain(found), **({"stages_left": left} if state in ("queued", "running") else {})}
+    return {**({"run": run} if run else {}), **shown, "note": note}
 
 
 def sections_answer(question: str, found: dict) -> dict:
@@ -267,16 +288,19 @@ def registered(api: Api, parts: Parts, path: Path = LIST) -> list[Tool]:
     """The tools of the list, for `MCPServer(tools=...)`: each the SDK's own `Tool` of a typed wrapper, shown with the list's input."""
     listed = tool_list(path)
     kinds, follow = job_kinds(listed), followed_by(listed)
+    started: dict[str, dict[str, Any]] = {}  # what each run of this session was started on, by its job_id
     made = []
     for entry in listed["tools"]:
-        run = runner(entry, api, parts, kinds, follow)
+        run = runner(entry, api, parts, kinds, follow, started)
         tool = Tool.from_function(wrapper(entry, run), name=entry["name"], description=entry["words"],
                                   annotations=ANNOTATIONS[entry["kind"]], structured_output=False)
         made.append(tool.model_copy(update={"parameters": copy.deepcopy(entry["input"])}))
     return made
 
 
-def runner(entry: dict[str, Any], api: Api, parts: Parts, kinds: dict[str, str], follow: str) -> Callable[[dict[str, Any]], str]:
+def runner(entry: dict[str, Any], api: Api, parts: Parts, kinds: dict[str, str], follow: str,
+           started: dict[str, dict[str, Any]] | None = None) -> Callable[[dict[str, Any]], str]:
+    started = {} if started is None else started
     """What a call of the entry's tool does: make the body, ask the route, and hand the client what it answered, as its kind shapes it."""
     def run(arguments: dict[str, Any]) -> str:
         files: dict[str, bytes] = {}
@@ -296,9 +320,11 @@ def runner(entry: dict[str, Any], api: Api, parts: Parts, kinds: dict[str, str],
         if files:
             return said(read_answer(found, files, parts))
         if entry["kind"] == "starts_run":
+            if isinstance(found.get("job_id"), str):
+                started[found["job_id"]] = asked_of(kinds.get(entry["route"]), arguments)
             return said(started_answer(found, kinds.get(entry["route"]), follow))
         if entry["kind"] == "polls":
-            return said(job_answer(found, follow))
+            return said(job_answer(found, follow, started.get(str(arguments.get("job_id")))))
         if entry["kind"] == "checks":
             return said(check_answer(found))
         if entry["route"] == "/v1/workspace/theory-sections":

@@ -137,7 +137,8 @@
      "setup": "example"
     },
     "says": [
-     "\"mass_g\":36.33932290922081"
+     "\"mass_g\":36.33932290922081",
+     "net of its holes"
     ]
    }
   },
@@ -180,7 +181,7 @@
     },
     "says": [
      "\"state\":\"running\"",
-     "ask part_job again"
+     "asking again in about half a minute follows it"
     ]
    }
   },
@@ -265,7 +266,9 @@
     },
     "says": [
      "\"state\":\"running\"",
-     "\"stage\":\"mesh\""
+     "\"stage\":\"mesh\"",
+     "\"run\":{\"kind\":\"repair\",\"part_id\":\"p1\",\"wall\":\"W2\"",
+     "\"stages_left\":[\"solve\",\"site\",\"repair\"]"
     ]
    }
   },
