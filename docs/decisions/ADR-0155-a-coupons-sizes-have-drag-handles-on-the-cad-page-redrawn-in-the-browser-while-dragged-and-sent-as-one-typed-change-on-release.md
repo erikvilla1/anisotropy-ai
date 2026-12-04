@@ -1,8 +1,8 @@
 # ADR-0155: A coupon's sizes have drag handles on the CAD page, redrawn in the browser while dragged and sent as one typed change on release
 
-- Status: Proposed; the wing and the patch repair have handles too since amendment 1
+- Status: Proposed; the wing and the patch repair have handles too since amendment 1 (confirmed by the founder 2026-12-04)
 - Date: 2026-12-02
-- Decided by: Founder, 2026-12-01: "keep going", on slice 4 of the Claude Doc "CAD first, AI inside: the plan for wings, coupons and patch repairs", which reads: "Drag handles on the coupon. Length, width, tab length and the hole. The browser redraws while dragging, and the server works on release." The plan's principle: "drag or tell". The words, the guards and every choice below are the drafter's | Drafted by: Claude Code
+- Decided by: Founder, 2026-12-01: "keep going", on slice 4 of the Claude Doc "CAD first, AI inside: the plan for wings, coupons and patch repairs", which reads: "Drag handles on the coupon. Length, width, tab length and the hole. The browser redraws while dragging, and the server works on release." The plan's principle: "drag or tell". The words, the guards and every choice below are the drafter's; amendment 1 confirmed: founder, 2026-12-04 ("Accept all six", on a decision card that named ADR-0155 amendment 1, ADR-0156, ADR-0157, ADR-0163, ADR-0165 and ADR-0063 amendment 5) | Drafted by: Claude Code
 - Related: [ADR-0149](ADR-0149-the-cad-page-edits-the-project-fea-opens-shows-each-typed-shape-change-over-the-part-and-keeps-it-only-on-apply.md) (the CAD page: typed changes shown over the part, kept on Apply), [ADR-0148](ADR-0148-cad-reads-and-changes-a-coupons-or-a-plates-shape-through-its-size-rows-by-typed-shape-changes-that-the-fea-setup-check-judges.md) (the shape map and `set`), [ADR-0154](ADR-0154-the-coupon-goes-from-cad-to-fea-on-one-project-feas-geometry-tab-shows-the-sizes-cad-holds-and-edit-in-cad-goes-back-to-the-same-part.md) (Send to FEA waits while a change is shown), [ADR-0134](ADR-0134-the-fea-workspace-is-the-model-across-the-window-with-the-chat-full-height-on-the-right-and-a-results-card-under-the-model.md) (the canvas shell and its framing), [ADR-0001](ADR-0001-deterministic-engine.md), `lib/cad-drag.ts`, `components/studio/drag-handles.tsx`, `components/studio/sketch-canvas.tsx`, `components/workspace/cad-stage.tsx`
 - Area: website
 
@@ -57,7 +57,7 @@
 - A dragged size differs from the size beside the dot, or more than one change is sent for one drag.
 - A drag on a touch screen turns the view instead of moving the dot.
 
-## Amendment 1, 2026-12-02 (the wing and the patch repair get handles; while dragged, only the size dragged is drawn)
+## Amendment 1, 2026-12-02 (the wing and the patch repair get handles; while dragged, only the size dragged is drawn; confirmed by the founder 2026-12-04)
 
 **Context.** Slice 5 of the plan brings the wing (ADR-0156) and the patch repair (ADR-0157) through slices 1 to 4, and its words are "Ribs become a list of positions so each one can be dragged". A coupon's sizes move nothing else, so the coupon is redrawn whole from its rows while a dot moves. A wing's or a repair's do: a longer half span may move the ribs, and a larger cut moves every step, by the API's own rules.
 
