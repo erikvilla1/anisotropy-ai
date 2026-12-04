@@ -33,7 +33,7 @@ from anisotropy_engine.library import LibraryMaterial, library_material, list_da
 from . import __version__, enabled, forms, paths, tension_input
 from .dogbone import OutlineError, dogbone_outline
 from .standards import NONE as NO_STANDARD, PROFILES, STANDARD_WORDS, VARIANT_WORDS, profile_of_word
-from .spec import (MOST_ELEMENTS, MOST_ELEMENTS_STATED, AREA_REGIONS, EDGE_REGIONS, PLATE_KINDS, BENDING_KINDS, ABAQUS_NAME, DEFAULT_NAMES, DESIGNATION, IN_PLANE_KINDS, TEST_CODES, TOW_TEST, CouponSpec, SpecError, follows_shape, full_angles, element_count_text, load_spec, parse_spec,
+from .spec import (MOST_ELEMENTS, MOST_ELEMENTS_STATED, AREA_REGIONS, EDGE_REGIONS, PLATE_KINDS, PRESSURE_DISTRIBUTIONS, BENDING_KINDS, ABAQUS_NAME, DEFAULT_NAMES, DESIGNATION, IN_PLANE_KINDS, TEST_CODES, TOW_TEST, CouponSpec, SpecError, follows_shape, full_angles, element_count_text, load_spec, parse_spec,
                    to_si)
 from .mesher import hole_blocks
 from .spec import test_name as test_word
@@ -924,7 +924,8 @@ def values_of_spec(spec: CouponSpec) -> dict[str, Any]:
         values.update(control=spec.loading.control, value=abs(back(spec.loading.value, L if spec.loading.control == "displacement" else F)))
     if spec.kind in PLATE_KINDS:
         values.update(supports=[{"region": s.region, "dofs": list(s.dofs), "value": back(s.value, L if max(s.dofs) <= 3 else 1.0)} for s in spec.supports],
-                      loads=[({"region": ld.region, "pressure": back(ld.pressure, S)} if ld.pressure is not None
+                      loads=[({"region": ld.region, "pressure": back(ld.pressure, S), **({"distribution": ld.distribution} if ld.distribution != "uniform" else {})}
+                               if ld.pressure is not None
                               else {"region": ld.region, "dof": ld.dof, "total": back(ld.total, F)}) for ld in spec.loads],
                       regions=[{"name": r.name, "x0": back(r.x0, L), "x1": back(r.x1, L), "y0": back(r.y0, L), "y1": back(r.y1, L)} for r in spec.regions])
         if follows_shape(spec):
@@ -1461,7 +1462,7 @@ def plate_lists(form: FormInput, problems: list[str], tab_length: float | None, 
         region = str(ld.get("region", "")).strip()
         if region not in known:
             problems.append(f"Loads: entry {i} names region {region!r}, not one of {', '.join(known)}")
-        if keys == {"region", "pressure"}:
+        if keys in ({"region", "pressure"}, {"region", "pressure", "distribution"}):
             try:
                 pressure = real(ld["pressure"])
             except (TypeError, ValueError):
@@ -1469,7 +1470,11 @@ def plate_lists(form: FormInput, problems: list[str], tab_length: float | None, 
                 continue
             if pressure == 0.0:
                 problems.append(f"Loads: entry {i} ({region}) has a pressure of 0")
-            loads.append({"region": region, "pressure": pressure})
+            distribution = str(ld.get("distribution") or "uniform").strip().lower()
+            if distribution not in PRESSURE_DISTRIBUTIONS:  # how the pressure is spread over its region (ADR-0054 amendment 2)
+                problems.append(f"Loads: entry {i} ({region}) has a distribution {ld.get('distribution')!r}, not one of {', '.join(PRESSURE_DISTRIBUTIONS)}")
+                continue
+            loads.append({"region": region, "pressure": pressure, **({"distribution": distribution} if distribution != "uniform" else {})})
         elif keys == {"region", "dof", "total"}:
             dof = ld["dof"]
             try:
@@ -1483,7 +1488,7 @@ def plate_lists(form: FormInput, problems: list[str], tab_length: float | None, 
                 problems.append(f"Loads: entry {i} ({region}) has a total of 0")
             loads.append({"region": region, "dof": dof, "total": total})
         else:
-            problems.append(f"Loads: entry {i} needs region with dof and total (a force), or region with pressure")
+            problems.append(f"Loads: entry {i} needs region with dof and total (a force), or region with pressure (and a distribution, uniform or sine)")
     if raw.get("supports") and not loads and not any(s["value"] for s in supports):
         problems.append("Loads: a plate needs a load, or a support that moves")
     return supports, loads, regions
@@ -2038,7 +2043,8 @@ def spec_data(values: Values, designation: Designation, grips_kind: str, form_na
         if values.regions:
             data["regions"] = [dict(r) for r in values.regions]
         comments["supports"] = "what the plate holds, region by region, as stated in the studio (ADR-0054)"
-        comments["loads"] = "what the plate carries: a force along a dof spread over a region, or a pressure on an area, positive against the normal"
+        comments["loads"] = ("what the plate carries: a force along a dof spread over a region, or a pressure on an area, positive against the normal, "
+                             "uniform or (distribution = sine) a double half-sine over the area with the pressure at its middle")
         if values.followed:
             data["analysis"] = {"large_displacement": True}
             comments["analysis.large_displacement"] = ("the plate's shape is followed as the load rises (nonlinear geometry): CalculiX solves it in increments and the plies "

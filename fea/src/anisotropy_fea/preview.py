@@ -50,7 +50,8 @@ def preview_data(model: FEModel, quality: QualityField | None = None) -> dict[st
             if ld.pressure is not None:
                 nodes = np.unique(mesh.corners[model.element_sets[ld.region]]).tolist()
                 loads.append({"set": ld.region, "through": None, "control": "pressure", "dof": 3, "direction": ("-" if ld.pressure > 0 else "+") + "z",
-                              "value": from_si(ld.pressure, "stress", units), "unit": UNIT_LABEL[units]["stress"], "nodes": len(nodes)})
+                              "value": from_si(ld.pressure, "stress", units), "unit": UNIT_LABEL[units]["stress"], "nodes": len(nodes),
+                              **({"distribution": ld.distribution} if ld.distribution != "uniform" else {})})
             else:
                 count = int(sets[ld.region].size) if ld.region in sets else int(np.unique(mesh.corners[model.element_sets[ld.region]]).size)
                 value = from_si(ld.total, "force", units)

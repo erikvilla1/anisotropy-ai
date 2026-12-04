@@ -72,11 +72,11 @@ OFFERED = (*PLATE_TOOLS, "row", "run", "answer")  # what a model may name; `chec
 SERVER_TOOLS = ("check", "qa")
 REPORTED = ("run", "qa", "answer")  # the steps the page carries and reports (ADR-0144)
 DOFS = (1, 2, 3, 4, 5, 6)
-ARGS = ("region", "dofs", "dof", "sense", "value", "unit", "key", "question")
+ARGS = ("region", "dofs", "dof", "sense", "value", "unit", "distribution", "key", "question")
 # The arguments each change takes, in the order the page's fixtures write them.
 CHANGE_ARGS: dict[str, tuple[str, ...]] = {
     "hold": ("region", "dofs"), "move": ("region", "dof", "value", "unit"), "force": ("region", "sense", "dof", "value", "unit"),
-    "pressure": ("region", "value", "unit"), "free": ("region",), "unload": ("region",), "row": ("key", "value", "unit"),
+    "pressure": ("region", "value", "unit", "distribution"), "free": ("region",), "unload": ("region",), "row": ("key", "value", "unit"),
 }
 # The rows of size or shape: a change to one of them is the Geometry's; every other change is the Setup's.
 GEOMETRY_KEYS = frozenset({"length", "width", "thickness", "tab_length", "tab_thickness", "tab_bevel", "narrow_width", "narrow_length",
@@ -99,6 +99,9 @@ TELLS = re.compile(
 # A verdict the words state of the part as a whole: the word guard's (`verdict_guard.py`), with "passes" and "is fine" beside "holds".
 PASSES = re.compile(r"\b(?:it|the\s+(?:laminate|coupon|plate|part|design|specimen))\s+(?:passes|is\s+(?:fine|ok|okay|good))\b",
                     re.IGNORECASE)
+# A sentence that gives a pressure as a sine over its area ("p0 sin(pi x / a) sin(pi y / b)", "a sinusoidal pressure", "a double half-sine"):
+# a pressure is spread as a sine only when the sentence says so (ADR-0054 amendment 2), never because the model supposed it.
+SINE_WORDS = re.compile(r"\bsin(?:e|es|usoid|usoidal|usoidally)?\b", re.IGNORECASE)
 # What a model may write into a refusal's reason, which the engineer reads on the card: a short name or a unit, else nothing of its own.
 _PLAIN_WORD = re.compile(r"^[\w ./%°µ+\-]{1,32}$")
 
@@ -117,7 +120,9 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
                "value": "the force as the sentence writes it", "unit": "the unit written beside it, or null"}),
     "pressure": ("A pressure on an area, positive pressing down on the plate; it takes the place of the area's pressure.",
                  {"region": "the area, by name", "value": "the pressure as the sentence writes it, with a minus sign for suction",
-                  "unit": "the unit written beside it, or null"}),
+                  "unit": "the unit written beside it, or null",
+                  "distribution": "sine when the sentence gives the pressure as a sine over the area, its value at the area's middle "
+                                  "falling as a double half-sine to nothing on its sides; null for a uniform pressure"}),
     "free": ("Remove every hold and set move on a region.", {"region": "the region, by name"}),
     "unload": ("Remove every load on a region.", {"region": "the region, by name"}),
     "row": ("Set a row of the form, by its key: a size, the material, a ply's angle, the element size.",
@@ -213,6 +218,7 @@ def plan_schema(content: dict[str, Any]) -> dict[str, Any]:
             "sense": _nullable({"type": "string", "enum": ["tension", "compression"]}),
             "value": _nullable(text),
             "unit": _nullable(text),
+            "distribution": _nullable({"type": "string", "enum": list(setup_tools.DISTRIBUTIONS)}),
             "key": _nullable({"type": "string", "enum": keys}) if keys else {"type": "null"},
             "question": _nullable(text),
         },
@@ -614,6 +620,10 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> C
         if value_reasons or free:
             for reason in [*value_reasons, *([free] if free else [])]:
                 refuse(reason)
+            continue
+        if change.get("distribution") not in (None, "uniform") and not SINE_WORDS.search(sentence):
+            refuse(f"the sentence does not give the pressure as a {shown(change['distribution'], 'distribution')}; a pressure is spread "
+                   "that way only when the sentence says so")
             continue
         planned.append((index, tool, change, quote, None))
 

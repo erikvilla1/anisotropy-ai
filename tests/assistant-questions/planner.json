@@ -64,6 +64,8 @@
       "live": {"plan": {"state": "proposed", "tools": ["row", "row", "check", "run", "qa"], "rows": {"width": "25.4", "length": "254"}}}},
     {"ask": "fix Edge-Bottom, put 1 MPa on the face and solve", "kind": "change", "style": "jargon", "page": "plate", "route": "plan", "offline": "plate-edit",
       "answer": {"kind": "rows", "says": ["Edge-Bottom: held along x, y, z (pinned)"]}, "live": {"plan": {"state": "proposed", "tools": ["hold", "pressure", "check", "run", "qa"], "regions": ["Edge-Bottom", "Face"]}}},
+    {"ask": "simply support all four edges, put a sine pressure of 1 kPa on the face, highest in the middle, and run it", "kind": "change", "style": "plain", "page": "plate", "route": "plan", "offline": "plate-edit",
+      "answer": {"kind": "rows", "says": ["double half-sine"]}, "live": {"plan": {"state": "proposed", "has": ["hold", "pressure", "check", "run", "qa"], "regions": ["Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right", "Face"]}}},
     {"ask": "fix the end and run it", "kind": "change", "style": "loose", "page": "plate", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "question"}, "judge": "One short question naming the edges “the end” could be (the bottom or the top); nothing is held or run."}},
     {"ask": "hold the side and solve", "kind": "change", "style": "terse", "page": "plate", "route": "plan", "offline": "patterns",

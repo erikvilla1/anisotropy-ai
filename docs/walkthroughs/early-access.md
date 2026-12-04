@@ -34,7 +34,8 @@ The domain `anisotropy.dev` > Rules > Redirect Rules > Create rule > custom filt
  and not starts_with(http.request.uri.path, "/api/")
  and not starts_with(http.request.uri.path, "/cdn-cgi/")
  and http.request.uri.path ne "/login"
- and http.request.uri.path ne "/favicon.ico")
+ and http.request.uri.path ne "/favicon.ico"
+ and not any(http.request.headers.names[*] eq "cf-access-client-id"))
 ```
 
 Then: URL redirect, type Static, URL `https://anisotropy.dev/early-access`, status 302, do not preserve the query string.
@@ -51,13 +52,15 @@ Signed in, in an ordinary window: the site and the workspace work as before.
 
 A program that reaches the site with the service token (the check after a deploy, the site-check robot) carries no cookie at first, so this rule answers its page requests too. Both ask `GET /api/version` with the token first, which the rule leaves alone, and go on with the cookie Access answers with (ADR-0114 amendment 5, ADR-0138 amendment 5). If Access is ever set to give service tokens no cookie, both say so; the way out is then one more exception in the rule's expression, for a request that carries the `CF-Access-Client-Id` header. Access still checks the token, so the exception lets nobody in.
 
-On anisotropy.dev Access gives the token no cookie (2026-12-01, ADR-0114 amendment 6): the check then warns and still runs its coupon job, and the robot sets up no page. To let both read pages, add this line inside the rule's expression, before the closing bracket, and save:
+On anisotropy.dev Access gives the token no cookie (2026-12-01, ADR-0114 amendment 6), so the expression above ends with one more exception, for a request that carries the `CF-Access-Client-Id` header:
 
 ```
- and not any(lower(http.request.headers.names[*])[*] eq "cf-access-client-id")
+ and not any(http.request.headers.names[*] eq "cf-access-client-id")
 ```
 
-The rule then passes a request that carries the token's header on to Access, which checks the token as before; a visitor who sends the header without a valid token gets Access's sign-in instead of the early-access page. The line's syntax was written from memory of Cloudflare's rules language and is UNVERIFIED; the dashboard checks an expression when it is saved and refuses one it cannot read.
+The rule then passes a request that carries the token's header on to Access, which checks the token as before; a visitor who sends the header without a valid token gets Access's 401 instead of the early-access page. The founder saved this line on 2026-12-04 at 18:18 UTC. Checked from outside the same minute: a plain `GET /` still redirects to `/early-access`, and a `GET /` with a dummy `CF-Access-Client-Id` header gets 401 from Access. That the service token now reads pages is UNVERIFIED until the next run of the deploy check or the site-check robot with the real token.
+
+The test is on the header's name in the case the client sent it. Over HTTP/2 every name is lower case; over HTTP/1.1 it is as the client wrote it. Checked 2026-12-04 with a dummy value: `CF-Access-Client-Id` over HTTP/1.1 is still redirected to `/early-access`, while `cf-access-client-id` over HTTP/1.1 and either over HTTP/2 get Access's 401. The site-check robot's Chromium speaks HTTP/2, so it passes. Python's `urllib` speaks HTTP/1.1 and title-cases every name (`Cf-Access-Client-Id`), so the deploy check (`scripts/check-hosted.py`) sends the token's two names in lower case; with them a dummy token gets Access's 401 on anisotropy.dev, not the redirect. Any other program that sends the token over HTTP/1.1 must do the same. A test of the name in any case would also do, for example `and not any(lower(http.request.headers.names[*])[*] eq "cf-access-client-id")`; that form is UNVERIFIED, and the dashboard refuses an expression it cannot read.
 
 ## The sign-in screen
 

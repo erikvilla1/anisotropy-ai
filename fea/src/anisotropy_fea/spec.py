@@ -192,14 +192,21 @@ class Support(Record):
     value: float = 0.0
 
 
+PRESSURE_DISTRIBUTIONS = ("uniform", "sine")
+
+
 class Load(Record):
-    """What a plate carries (ADR-0054): a total force along one dof spread over a region as consistent nodal loads, or a uniform
-    pressure (stress units, positive against the plate's normal: pressing on its top face, toward -z) on an area region."""
+    """What a plate carries (ADR-0054): a total force along one dof spread over a region as consistent nodal loads, or a pressure
+    (stress units, positive against the plate's normal: pressing on its top face, toward -z) on an area region. A pressure is uniform,
+    or, with `distribution = "sine"` (ADR-0054 amendment 2), `pressure` sin(pi (x - x0)/(x1 - x0)) sin(pi (y - y0)/(y1 - y0)) over the
+    region's rectangle (`region_bounds`): `pressure` at its middle and nothing on its sides, each element carrying the distribution's
+    mean over it as its own uniform pressure."""
 
     region: str
     dof: int | None = None
     total: float | None = None
     pressure: float | None = None
+    distribution: Literal["uniform", "sine"] = "uniform"
 
 
 class Loading(Record):
@@ -434,6 +441,7 @@ def validate_spec(spec: CouponSpec) -> None:
             if force:
                 need(ld.dof is not None and ld.total is not None, f"loads[{i}]: a force needs both dof and total")
                 need(1 <= ld.dof <= 5 and ld.total != 0.0, f"loads[{i}]: dof must be 1 to 5 and total nonzero")
+                need(ld.distribution == "uniform", f"loads[{i}]: a distribution belongs to a pressure; a force is spread as consistent loads")
             else:
                 need(ld.pressure != 0.0, f"loads[{i}]: pressure must be nonzero")
                 need(ld.region in area_regions(spec), f"loads[{i}]: a pressure acts on an area region ({', '.join(area_regions(spec))}), not on {ld.region!r}")
@@ -761,6 +769,22 @@ def area_regions(spec: CouponSpec) -> tuple[str, ...]:
     """The regions of a plate that hold elements: the whole face, the tabs when there are tabs, and the spec's own boxes."""
     tabs = ("Tab-Bottom", "Tab-Top") if spec.geometry.tab_length else ()
     return (*AREA_REGIONS, *tabs, *(r.name for r in spec.regions))
+
+
+def region_bounds(spec: CouponSpec, region: str) -> tuple[float, float, float, float]:
+    """The rectangle (x0, x1, y0, y1) an area region covers, in the spec's own units: the whole plate for Face, the tabs' bands across the
+    plate's width, a drawn box as drawn. A varying pressure is laid over it (ADR-0054 amendment 2). x runs across the plate, y along it."""
+    g = spec.geometry
+    if region == "Face":
+        return 0.0, g.width, 0.0, g.length
+    if region == "Tab-Bottom" and g.tab_length:
+        return 0.0, g.width, 0.0, g.tab_length
+    if region == "Tab-Top" and g.tab_length:
+        return 0.0, g.width, g.length - g.tab_length, g.length
+    for r in spec.regions:
+        if r.name == region:
+            return r.x0, r.x1, r.y0, r.y1
+    raise SpecError(f"region {region!r} is not an area of this plate ({', '.join(area_regions(spec))})")
 
 
 def plate_regions(spec: CouponSpec) -> tuple[str, ...]:

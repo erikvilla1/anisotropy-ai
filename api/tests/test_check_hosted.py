@@ -28,8 +28,11 @@ PUBLIC = b"<!DOCTYPE html><html><body>early access</body></html>"
 class Site:
     """What the stand-in does, and what it was asked."""
 
-    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0, other=None):
+    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0, other=None, exception=False):
         self.rule, self.cookie, self.public, self.refusals = rule, cookie, public, list(refusals)
+        # the rule's exception for the token's header, matched on the name as sent, in lower case, as Cloudflare does over HTTP/1.1
+        self.exception = exception
+        self.names: set[str] = set()  # every header name as it came, in its case
         self.other = other  # a cookie of another name the site sets on every answer of the API, as a load balancer's
         self.cold = cold  # how many calls of the API are answered 503 with no cookie first: its container right after a rollout
         self.asked: list[tuple[str, str, bool]] = []  # method, path, whether Access's cookie came with it
@@ -58,10 +61,12 @@ def _handler(site: Site):
             session = "CF_Authorization" in (self.headers.get("Cookie") or "")
             token = self.headers.get("CF-Access-Client-Id") == "id" and self.headers.get("CF-Access-Client-Secret") == "secret"
             site.asked.append((method, self.path, session))
+            site.names.update(self.headers.keys())
             if self.path == "/early-access":  # Access's bypass: public
                 return self._answer(site.public, PUBLIC)
             api = self.path.startswith("/api/")
-            if site.rule and not session and not api:  # the redirect rule runs before Access and reads the cookie only
+            excepted = site.exception and "cf-access-client-id" in self.headers.keys()
+            if site.rule and not session and not api and not excepted:  # the redirect rule runs before Access and reads the cookie only
                 return self._answer(302, extra=[("Location", f"http://{self.headers['Host']}/early-access")])
             if not token and not session:
                 return self._answer(302, extra=[("Location", "https://team.cloudflareaccess.com/cdn-cgi/access/login/site")])
@@ -189,6 +194,17 @@ def test_no_cookie_from_access_is_a_warning_that_names_the_cookies_set_and_the_c
     assert ("GET", "/", True) not in site.asked, "the home page is not asked again with no cookie to send"
     assert "the API runs" in out and "One public coupon job ran through the queue" in out
     assert site.jobs == 1
+
+
+def test_the_token_s_header_names_go_in_lower_case_so_the_rule_s_exception_lets_its_page_requests_through(run):
+    # 2026-12-04: the rule's exception on anisotropy.dev, `not any(http.request.headers.names[*] eq "cf-access-client-id")`, matches a
+    # name as sent; over HTTP/1.1 urllib sent `Cf-Access-Client-Id` and was still sent to the early-access page.
+    code, out, site = run(Site(rule=True, cookie=False, exception=True))
+    assert code == 0, out
+    assert {"cf-access-client-id", "cf-access-client-secret"} <= site.names
+    assert not {"Cf-Access-Client-Id", "Cf-Access-Client-Secret", "CF-Access-Client-Id"} & site.names
+    assert "The home page answers" in out and "::warning::" not in out
+    assert "One public coupon job ran through the queue" in out
 
 
 def test_no_cookie_and_no_other_cookie_says_none(run):
