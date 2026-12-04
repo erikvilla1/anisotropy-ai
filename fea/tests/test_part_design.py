@@ -227,6 +227,16 @@ def test_what_a_design_may_leave_out_is_said_in_the_answer_it_gives():
     assert design.angles == (0, 90) and design.angles_stated and design.regions == ("R2",) and design.regions_stated
 
 
+def test_an_optional_key_given_as_null_is_not_stated_and_a_required_one_is_refused():
+    """The plan the page sends writes every key of the design, null where the sentence states none (ADR-0174): null is read as left
+    out, so the answer says the angles and the regions were not stated; a required key given as null is refused as one left out."""
+    design = read_design(wanted(dataset=None, angles_degrees=None, regions=None), {"regions": [{"id": "R1"}, {"id": "R2"}]})
+    assert (design.dataset, design.angles, design.angles_stated, design.regions, design.regions_stated) == (None, FAMILY, False, ("R1", "R2"), False)
+    for key in ("target_strength_ratio", "material", "ply_thickness_mm", "most_plies"):
+        with pytest.raises(PartDesignRefused):
+            read_design(wanted(**{key: None}), {"regions": [{"id": "R1"}]})
+
+
 # --- the design -------------------------------------------------------------------------------------------------------------------
 
 @needs_gmsh

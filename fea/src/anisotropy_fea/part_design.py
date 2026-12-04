@@ -116,9 +116,12 @@ def read_design(design, setup: dict) -> Design:
     - `ply_thickness_mm` (required, as a setup's ply states it, ADR-0168 option 4): more than 0 and at most 2 mm;
     - `most_plies` (required): the thickest stack a region may have, from 2 to `MOST_PLIES`; it sets the element size too;
     - `angles_degrees` (optional, `FAMILY` when not stated, and the answer says so): angles of 0, 45, -45 and 90, +45 and -45 together;
-    - `regions` (optional, every region of the setup when not stated): the ids of the regions to design; the others keep their layup."""
+    - `regions` (optional, every region of the setup when not stated): the ids of the regions to design; the others keep their layup.
+
+    An optional key given as null is not stated, as if it were left out: the plan a page sends writes every key (ADR-0174)."""
     if not isinstance(design, dict):
         raise PartDesignRefused("The request's design is not an object")
+    design = {key: value for key, value in design.items() if not (key in DESIGN_OPTIONAL and value is None)}
     for key in design:
         if key not in DESIGN_KEYS and key not in DESIGN_OPTIONAL:
             raise PartDesignRefused(f"The design has {_quoted(key)}, which it does not take: it takes {', '.join(DESIGN_KEYS + DESIGN_OPTIONAL)}")

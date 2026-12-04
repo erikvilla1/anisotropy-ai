@@ -190,6 +190,20 @@ def read_request(data: bytes) -> tuple[dict, dict]:
     """The part map and the setup of a request to check, `{"part_map": ..., "setup": ...}` as JSON in UTF-8 (the studio tool's
     `part-setup` reads it). Refused with `PartSetupRefused` unless it is that: JSON allows no NaN or infinity, and a key given twice
     in one object, or objects nested past what is read, are refused rather than read one way."""
+    top = _object(_read_json(data), "The request", ("part_map", "setup"))
+    return top["part_map"], top["setup"]
+
+
+def read_request_with_design(data: bytes) -> tuple[dict, dict, object]:
+    """A request to check that may also carry the layup design asked for, `{"part_map", "setup", "design"?}` (ADR-0174): the map, the
+    setup and the design as sent (None when there is none), read as `read_request` reads a request. The design itself is
+    `part_design.read_design`'s to judge."""
+    top = _object(_read_json(data), "The request", ("part_map", "setup"), ("design",))
+    return top["part_map"], top["setup"], top.get("design")
+
+
+def _read_json(data: bytes):
+    """A request's JSON, strictly: UTF-8, no NaN or infinity, no key twice in one object, nested at most `DEEPEST_NESTING` deep."""
     def constant(word: str):
         raise PartSetupRefused(f"The request holds {word}, which is not a finite number")
 
@@ -215,8 +229,7 @@ def read_request(data: bytes) -> tuple[dict, dict]:
         if isinstance(exc, PartSetupRefused):
             raise
         raise PartSetupRefused("The request is not JSON") from None
-    top = _object(request, "The request", ("part_map", "setup"))
-    return top["part_map"], top["setup"]
+    return request
 
 
 def check_part_setup(part_map: dict, setup: dict) -> dict:
