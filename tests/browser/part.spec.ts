@@ -268,9 +268,9 @@ test("the chooser and the FEA import both offer the one entry, Bring a part (STE
 // with Apply and Keep, its tables in the results panel. The design is a real one of the fea package on the library's public product wing
 // (tests/fixtures/part-page/part-design-*.json), provisional until slice 5b records the API's own answers under the same names.
 const part = (name: string) => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
-const DESIGN_RUNNING: Record<string, unknown>[] = part("part-design-running").polls;
-const DESIGN_DONE = part("part-design-done");
-const DESIGN_SHORT = part("part-design-short");
+const DESIGN_RUNNING: Record<string, unknown>[] = part("part-design-wing-running").polls;
+const DESIGN_DONE = part("part-design-wing-done");
+const DESIGN_SHORT = part("part-design-wing-short");
 const DESIGN_ASK = "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 8 kPa on the lower skin pushing on its outer side, design the lightest layup to a strength ratio of 1.5 with at most 16 plies and tell me which wall has the lowest strength ratio";
 const WING_MAP = WING.read.map as PartMap;
 /** The walls' colours as the model draws them, by wall: "W1 128,142,163; W2 …". */
@@ -280,7 +280,7 @@ const usedBy = (result: PartResult) => colours((id) => usedRgb(result.walls.find
 const REGIONS_BEFORE = ["R1 · W1 to W4IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm", "R2 · W5 to W9IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm"];
 
 /** The wing dropped, the design planned and approved: the page then starts the design and follows it. */
-async function designed(page: Page, polls: Record<string, unknown>[], plan = planner("part-plan-design"), approval = planner("part-approve-design")) {
+async function designed(page: Page, polls: Record<string, unknown>[], plan = planner("part-plan-design-wing"), approval = planner("part-approve-design-wing")) {
   const asked = await api(page, WING, [plan], approval, WING.polls, { polls });
   await drop(page, "example-wing.step");
   await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
@@ -293,8 +293,8 @@ async function designed(page: Page, polls: Record<string, unknown>[], plan = pla
 test("a layup designed: planned, approved, its rounds ticking in plain words, its answer short first; Apply gives the tree its layup and colours the walls by its verifying solve (ADR-0172 amendment 2)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));
-  const plan = planner("part-plan-design");
-  const approval = planner("part-approve-design");
+  const plan = planner("part-plan-design-wing");
+  const approval = planner("part-approve-design-wing");
   const asked = await api(page, WING, [plan], approval, WING.polls, { polls: [...DESIGN_RUNNING, DESIGN_DONE] });
   await drop(page, "example-wing.step");
   const model = page.getByTestId("part-model");
@@ -393,7 +393,7 @@ test("a layup designed: planned, approved, its rounds ticking in plain words, it
 });
 
 test("Keep the current layup changes nothing: the tree, the walls and the setup the next plan is made on stay as they were", async ({ page }) => {
-  const approval = planner("part-approve-design");
+  const approval = planner("part-approve-design-wing");
   const asked = await designed(page, [DESIGN_RUNNING[0], DESIGN_RUNNING[3], DESIGN_DONE]);
   const answer = page.getByTestId("part-design-answer");
   await expect(answer.getByTestId("part-design-keep")).toHaveText("Keep the current layup", { timeout: 20_000 });
@@ -414,10 +414,10 @@ test("Keep the current layup changes nothing: the tree, the walls and the setup 
 
 test("a design that falls short says which walls and why, and Apply, still offered, says its layup does not reach the target", async ({ page }) => {
   // the plan as the server would write it for an unreachable strength ratio of 4, the design's own
-  const plan = planner("part-plan-design");
+  const plan = planner("part-plan-design-wing");
   plan.steps[4].design.target_strength_ratio = 4;
   plan.steps[4].line = plan.steps[4].line.replace("strength ratio of 1.5", "strength ratio of 4");
-  const approval = planner("part-approve-design");
+  const approval = planner("part-approve-design-wing");
   approval.plan.steps[4] = { ...plan.steps[4] };
   const asked = await designed(page, [DESIGN_RUNNING[0], DESIGN_RUNNING[3], DESIGN_SHORT], plan, approval);
   const answer = page.getByTestId("part-design-answer");
@@ -440,7 +440,7 @@ test("a design that falls short says which walls and why, and Apply, still offer
 
 test("a design the API refuses at its start (422) says its sentence in the chat, reports its step skipped, and skips the answer after it", async ({ page }) => {
   const refusal = "This part is too large to design here: a design is meshed for the thickest stack it allows, 16 plies here: allow fewer plies";
-  const asked = await api(page, WING, [planner("part-plan-design")], planner("part-approve-design"), WING.polls, { refused: refusal });
+  const asked = await api(page, WING, [planner("part-plan-design-wing")], planner("part-approve-design-wing"), WING.polls, { refused: refusal });
   await drop(page, "example-wing.step");
   await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
   await say(page, DESIGN_ASK);

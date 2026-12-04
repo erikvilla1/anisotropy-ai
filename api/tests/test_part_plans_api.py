@@ -323,6 +323,40 @@ def test_a_design_on_the_wing_as_the_page_holds_it_is_checked_at_approval_and_re
     assert finished.status_code == 200 and (finished.json()["state"], finished.json()["job"]) == ("done", job)
 
 
+WING_DESIGN_ASK = ("Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 8 kPa on the lower skin pushing on its outer "
+                   "side, design the lightest layup to a strength ratio of 1.5 with at most 16 plies and tell me which wall has the lowest "
+                   "strength ratio")
+WING_DESIGN_PLAN = plan(
+    step("layup", "Put IM7/8552 [45/-45/0/90]s on every wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"),
+    step("hold", "clamp the root at y = 0", edges=["end-y-low"], holds="clamped"),
+    step("pressure", "put 8 kPa on the lower skin pushing on its outer side", walls=["W2"], value="8", unit="kPa", side="side_a"),
+    step("design", "design the lightest layup to a strength ratio of 1.5 with at most 16 plies", target="1.5", most_plies="16"),
+    step("answer", "tell me which wall has the lowest strength ratio", question="Which wall has the lowest strength ratio?"),
+    service="layup_design")
+
+
+@needs_test_database
+def test_the_wing_set_up_and_designed_in_one_sentence_is_the_pages_design_contract(parts_api, monkeypatch):
+    """The page's browser tests of a design (`tests/browser/part.spec.ts`) run on these two answers of the server, the plan and its
+    approval, beside the fea package's real design of the same wing at 8 kPa (`tests/fixtures/part-page/part-design-wing-*.json`)."""
+    scripted(monkeypatch, WING_DESIGN_PLAN)
+    client = parts_api.client
+    body = asked(client, WING_DESIGN_ASK).json()
+    assert body["state"] == "proposed", (body.get("reason"), body.get("question"))
+    kept = contract("part-plan-design-wing.json", body)
+    has_keys(body, kept)
+    assert [s["tool"] for s in body["steps"]] == ["layup", "hold", "pressure", "check", "design", "answer"]
+    design = body["steps"][4]
+    assert design["design"] == {"target_strength_ratio": 1.5, "material": "im7-8552", "dataset": None, "ply_thickness_mm": 0.18288,
+                                "most_plies": 16, "angles_degrees": None, "regions": None}, "every region, none named"
+    done = contract("part-approve-design-wing.json", approve(client, body).json())
+    assert [s["state"] for s in done["plan"]["steps"]] == ["done", "done", "done", "done", "planned", "planned"]
+    assert done["check"]["state"] == "ready"
+    wing = json.loads((FIXTURES.parent / "part-page" / "part-design-wing-done.json").read_text(encoding="utf-8"))["result"]
+    assert [r["id"] for r in wing["regions"]] == [r["id"] for r in done["setup"]["regions"]], "the page's design is of this setup"
+    assert (wing["target_strength_ratio"], wing["most_plies"]) == (1.5, 16)
+
+
 @needs_test_database
 def test_a_design_whose_sentence_writes_no_most_plies_is_asked_back_once_in_the_servers_words(parts_api, monkeypatch):
     ask = "design the skins and spars to a strength ratio of at least 1.5"

@@ -37,7 +37,7 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
 
 test("a part's solve is its run: the server's check before it and the answers after it keep the contract; a QA step or a run on a part does not", () => {
   for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json", "part-plan-not-ready.json",
-    "part-plan-design.json", "part-plan-design-question.json"]) {
+    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json"]) {
     assert.deepEqual(contractFaults(planSeen(fixture(name))), [], name);
   }
   assert.equal(planSeen(fixture("part-plan-proposed.json")).kind, "part");

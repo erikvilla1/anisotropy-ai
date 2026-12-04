@@ -124,15 +124,16 @@
 - **Where it is built.** `lib/part-design.ts` holds the words and rows, `lib/studio-api.ts` the routes and the reader, `lib/plan-kinds.ts` the design step. On the page: `components/workspace/part-context.tsx`, `part-chat.tsx`, `part-plan.tsx`, `part-stage.tsx` and `part-workspace.tsx`.
 
 **Evidence.**
-- `npx tsx --test tests/part-design.test.ts`: 9 pass (2026-12-04). They cover the job and the answer read, the stage words, both answers word for word, the ratio's digits, the two tables, the tree after Apply and the design step's views and reports.
-- `npm test`: 838 tests, 837 pass, 1 skipped, 0 fail. `npm run typecheck` exits 0.
+- `npx tsx --test tests/part-design.test.ts`: 10 pass (2026-12-04, after joining slice 5b). They cover the job and the answer read, the stage words, both answers word for word, the ratio's digits, the two tables, the tree after Apply and the design step's views and reports.
+- `npm test`: 839 tests, 838 pass, 1 skipped, 0 fail, after joining slice 5b. `npm run typecheck` exits 0.
 - `BROWSER_CHANNEL=chromium npx playwright test -c playwright.studio.config.ts tests/browser/part.spec.ts --trace off`: 10 passed, 9 pictures skipped, twice, and again with 3 workers fully parallel (2026-12-04). The four new scenarios are:
   - a design planned, approved, its rounds ticking, its answer and tables, then Apply changing the tree and the walls' colours and nothing else;
   - Keep, changing nothing;
   - a design that fell short;
   - a design refused at its start (422).
 - Broken on purpose and put back (2026-12-04): with the tree after Apply given the start's plies and thickness, `tests/part-design.test.ts` fails on "10 plies, 1.463 mm" where the design gives 1.829 mm.
-- The fixtures are provisional until slice 5b writes them from a running API under the same names: `tests/fixtures/planner/part-plan-design.json`, `part-approve-design.json` and `part-plan-design-question.json`, and `tests/fixtures/part-page/part-design-running.json`, `part-design-done.json` and `part-design-short.json`.
-- The two designs in them are real, made by `python -m anisotropy_fea.part_design` on the fea library's public product wing at 8 kPa, allowed 16 plies, in this container. At a target of 1.5 it was designed in 212 s and settled on its second solve. At an unreachable 4 it fell short in 256 s.
+- The plan and its approval the browser tests run on are the server's own answers: `tests/fixtures/planner/part-plan-design-wing.json` and `part-approve-design-wing.json`, written by `api/tests/test_part_plans_api.py` (`test_the_wing_set_up_and_designed_in_one_sentence_is_the_pages_design_contract`) for the sentence the tests type, which also checks that the page's design is of the setup that approval leaves (its regions, target and most plies).
+- The designs the page is shown are real, made by `python -m anisotropy_fea.part_design` on the fea library's public product wing at 8 kPa, allowed 16 plies, in this container (`tests/fixtures/part-page/part-design-wing-running.json`, `part-design-wing-done.json`, `part-design-wing-short.json`). At a target of 1.5 it was designed in 212 s and settled on its second solve. At an unreachable 4 it fell short in 256 s. They were run with the regions named, so their `regions_stated` is true where the server's plan leaves the regions to the design; the page does not read it.
+- The API's own answers of a design job, the public panel designed through the route by the real tools (`part-design-running.json`, `part-design-done.json`, ADR-0174), are read by the page's reader in `tests/part-design.test.ts`.
 - Pictures at 1440×900, looked at once and not kept, showed two defects, both fixed. The card's rows wrapped to four lines each. The regions table ran past the details beside the open tree.
-- UNVERIFIED: slice 5b's own answers; Firefox and WebKit.
+- UNVERIFIED: Firefox and WebKit.

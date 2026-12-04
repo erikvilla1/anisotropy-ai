@@ -17,9 +17,9 @@ import { bannedIn } from "../lib/studio-copy";
 const fixture = (path: string) => JSON.parse(readFileSync(`tests/fixtures/${path}.json`, "utf8"));
 const WING = fixture("part-page/product-wing");
 const MAP: PartMap = (readPartRead(WING.read) as { map: PartMap }).map;
-const RUNNING: PartDesignJob[] = fixture("part-page/part-design-running").polls.map(readPartDesignJob);
-const DONE = readPartDesignJob(fixture("part-page/part-design-done"));
-const SHORT = readPartDesignJob(fixture("part-page/part-design-short"));
+const RUNNING: PartDesignJob[] = fixture("part-page/part-design-wing-running").polls.map(readPartDesignJob);
+const DONE = readPartDesignJob(fixture("part-page/part-design-wing-done"));
+const SHORT = readPartDesignJob(fixture("part-page/part-design-wing-short"));
 const designOf = (job: PartDesignJob): PartDesign => { assert.ok(job.result, "the design is read"); return job.result; };
 
 test("a design's job is read as a solve's is, and its answer for the fields the page reads; one it cannot read is no result", () => {
@@ -35,7 +35,7 @@ test("a design's job is read as a solve's is, and its answer for the fields the 
   assert.equal(done.setup_check, "ready");
   assert.equal(done.part_result.walls.length, 9);
   assert.equal(designOf(SHORT).state, "fell short");
-  const raw = fixture("part-page/part-design-done");
+  const raw = fixture("part-page/part-design-wing-done");
   assert.equal(readPartDesignJob({ ...raw, result: { ...raw.result, part_result: null } }).result, null, "no verifying solve, no design");
   assert.equal(readPartDesignJob({ ...raw, result: { ...raw.result, state: "maybe" } }).result, null);
   assert.equal(readPartDesignJob({ ...raw, state: "running" }).result, null, "a result is read only once the design is done");
@@ -43,14 +43,26 @@ test("a design's job is read as a solve's is, and its answer for the fields the 
 });
 
 test("a plan's design step keeps its request as the server wrote it, to be sent back with the design as it is", () => {
-  const plan = readPlanOutput(fixture("planner/part-plan-design"));
+  const plan = readPlanOutput(fixture("planner/part-plan-design-wing"));
   const step = plan.steps.find((s) => s.tool === "design")!;
   assert.equal(step.role, "Solver");
-  assert.deepEqual(step.design, fixture("planner/part-plan-design").steps[4].design);
+  assert.deepEqual(step.design, fixture("planner/part-plan-design-wing").steps[4].design);
   assert.deepEqual(plan.steps.map((s) => s.tool), ["layup", "hold", "pressure", "check", "design", "answer"]);
   const asked = readPlanOutput(fixture("planner/part-plan-design-question"));
   assert.equal(asked.state, "question");
-  assert.match(asked.question ?? "", /what strength ratio should every region reach, and at most how many plies/);
+  assert.match(asked.question ?? "", /at most how many plies may a region have\?$/);
+});
+
+test("the API's own answers of a design job, of the public panel by the real tools, are read as the page reads the wing's", () => {
+  const running = readPartDesignJob(fixture("part-page/part-design-running"));
+  assert.equal(running.state, "running");
+  assert.equal(running.result, null);
+  assert.match(designWords(running), /^Solving, round \d of up to 4$/);
+  const done = readPartDesignJob(fixture("part-page/part-design-done"));
+  assert.equal(done.state, "done");
+  assert.ok(done.result, "the API's done answer carries its design");
+  assert.equal(done.result!.state, "designed");
+  assert.deepEqual(done.result!.regions.map((r) => r.chosen.stack), ["[45/-45/0/90/0]s"]);
 });
 
 test("the design's stages are said in plain words as its job names them: the check, the mesh, then each round's solve and sizing", () => {
@@ -139,7 +151,7 @@ test("the results panel holds each region's start, choice, mass, ratio and where
 
 test("Apply gives the tree the designed setup with the design's own thickness and mass for each region, and nothing computed", () => {
   const done = designOf(DONE);
-  const before = fixture("planner/part-approve-design").check.check;
+  const before = fixture("planner/part-approve-design-wing").check.check;
   const rows = setupRows(done.setup, designedCheck(done, before));
   assert.deepEqual(rows.regions.map((r) => [r.id, r.walls, r.layup, r.detail]), [
     ["R1", "W1 to W4", "IM7 / 8552 [45/−45/0/90/0]s", "10 plies, 1.829 mm"],
@@ -151,7 +163,7 @@ test("Apply gives the tree the designed setup with the design's own thickness an
 });
 
 test("a design step ticks with the design's stages, ends with its line, is reported with its job, and its answers read the verifying solve", () => {
-  const plan = readPlanOutput(fixture("planner/part-approve-design").plan);
+  const plan = readPlanOutput(fixture("planner/part-approve-design-wing").plan);
   const at = (design: PartDesignJob | null, answers = {}, designProblem: string | null = null) =>
     kindViews(plan, { approved: true, check: null, answers, design, designProblem, map: MAP });
   assert.equal(kindViews(plan, { approved: true, check: null, answers: {} })[4].state, "planned", "a design not followed stays as the server left it");
