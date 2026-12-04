@@ -34,8 +34,8 @@ from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, previe
 
 from . import setup_tools
 from .assistant import REPAIR_PLAN_SYSTEM, WING_PLAN_SYSTEM
-from .planner import (MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, no_step_reason, said_back,
-                      plan_with, stray_numbers)
+from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
+                      no_step_reason, said_back, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, _plain, _squash, numbers_written
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
@@ -66,10 +66,11 @@ def _schema(tools: list[str], properties: dict[str, Any]) -> dict[str, Any]:
             "required": ["steps", "question", "unread"], "additionalProperties": False}
 
 
-def _opened(raw: dict[str, Any], sentence: str, places: str = "") -> tuple[Checked, list | None]:
+def _opened(raw: dict[str, Any], sentence: str, places: str = "", shown: Shown = NONE_SHOWN) -> tuple[Checked, list | None]:
     """The words not read, and a question asked back, which stands alone with no step, or no step at all; the steps to check otherwise
     (None when the answer is settled here), as a coupon's plan is read. `places` is the words of the places on offer (a part's ends,
-    ADR-0171 amendment 2): a question may write a number they write, to say which place it asks of, beside the sentence's own."""
+    ADR-0171 amendment 2): a question may write a number they write, to say which place it asks of, beside the sentence's own. `shown`
+    is the numbers the view showed the model: a question may write one by the word the view names it by (ADR-0139 amendment 1)."""
     out = Checked()
     steps = raw.get("steps")
     steps = steps if isinstance(steps, list) else []
@@ -78,10 +79,10 @@ def _opened(raw: dict[str, Any], sentence: str, places: str = "") -> tuple[Check
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
         allowed = f"{sentence} {places}" if places else sentence
-        reason = asked_back_reason(question, allowed)  # as a coupon's: a question, deciding nothing (ADR-0144, step 4)
+        reason = asked_back_reason(question, allowed, shown)  # as a coupon's: a question, deciding nothing (ADR-0144, step 4)
         if reason:
             out.reasons.append(reason)
-            out.said = said_back(question, allowed)
+            out.said = said_back(question, allowed, shown)
         else:
             out.question = question.strip()
         return out, None
@@ -247,7 +248,7 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
     sentence; every part one the wing has; every number the sentence's; the changes first, then the hand calculation and the check, each
     once, then the answers; at most `MAX_STEPS` steps; and every change previewed by the engine on the wing as the changes before it
     leave it, every one or none. The steps kept carry the engine's own sentence as their line and its `PlyChange` as their change."""
-    out, steps = _opened(raw, sentence)
+    out, steps = _opened(raw, sentence, shown=shown_numbers(wing_view(sentence, wing)))
     if steps is None:
         return out
     parts = wing_parts(wing)
@@ -584,7 +585,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     right after a sweep that names a load and with no value of its own (the pick is the sweep's); then the solve and the bond, each once;
     then the answers; at most `MAX_STEPS` steps. Then everything previewed by the engine in order, every one or none: each change, the
     sweep worked by hand, its pick (a sweep with none refuses the plan with its own answer), and what a solve or a bond still needs."""
-    out, steps = _opened(raw, sentence)
+    out, steps = _opened(raw, sentence, shown=shown_numbers(repair_view(sentence, repair)))
     if steps is None:
         return out
     planned: list[tuple[int, str, Any, str, str | None]] = []  # (step, tool, its change, its sweep or its cut faces, its quote, its question)
