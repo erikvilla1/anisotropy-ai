@@ -90,6 +90,15 @@ export function positive(text: string | undefined): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** The Ply thickness row's thicknesses (ADR-0046 amendment 10): one number for every ply, or one per ply row when they differ, split as the
+ * form's reading splits them (a semicolon, a slash, or a comma followed by a space). Null when any part is not a positive number. */
+export function plyThicknesses(text: string | undefined): number[] | null {
+  const parts = (text ?? "").trim().split(/\s*[;/]\s*|,\s+/).filter(Boolean);
+  if (!parts.length) return null;
+  const values = parts.map((part) => positive(part));
+  return values.every((value) => value !== null) ? (values as number[]) : null;
+}
+
 function nonNegative(text: string | undefined): number | null {
   const value = (text ?? "").trim();
   if (!NUMBER.test(value)) return null;
@@ -135,11 +144,14 @@ export function sketchOf(form: StudioForm, lists?: PlateLists | null): Sketch | 
   const profile = standardOf(form);
   const listed = pliesOf(form).filter((text) => NUMBER.test(text)).length;
   const plies = form.symmetric === "yes" ? 2 * listed : listed;
-  const plyThickness = positive(form.ply_thickness) ?? libraryThickness(form);
-  const toScale = plies > 0 && plyThickness !== null && plyThickness > 0;
+  const typed = plyThicknesses(form.ply_thickness);
+  const each = typed && typed.length === listed && listed > 1 ? typed : null; // one per ply row: the plies differ (ADR-0046 amendment 10)
+  const plyThickness = each ? null : (typed && typed.length === 1 ? typed[0] : null) ?? libraryThickness(form);
+  const stack = each ? each.reduce((sum, t) => sum + t, 0) * (form.symmetric === "yes" ? 2 : 1) : null;
+  const toScale = plies > 0 && (stack !== null || (plyThickness !== null && plyThickness > 0));
   const isotropic = isIsotropic(form);
   const solid = isotropic ? positive(form.thickness) : null; // a plastic is drawn at its typed thickness
-  const thickness = solid ?? (toScale && !isotropic ? plies * (plyThickness as number) : 0.02 * Math.max(width, length));
+  const thickness = solid ?? (toScale && !isotropic ? stack ?? plies * (plyThickness as number) : 0.02 * Math.max(width, length));
   const narrowWidth = form.test === DOGBONE_TEST ? positive(form.narrow_width) : null;
   const narrowLength = positive(form.narrow_length), radius = positive(form.radius), outerRadius = positive(form.outer_radius);
   const outline = narrowWidth !== null && narrowLength !== null && radius !== null

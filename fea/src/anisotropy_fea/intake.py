@@ -258,8 +258,9 @@ BLOCKS: tuple[tuple[str, tuple[Field, ...]], ...] = (
         for i in range(1, PLIES + 1)) + (
         Field("symmetric", "Symmetric", "list", "yes: the plies listed are the lower half and are mirrored, so 0, 45, -45, 90 becomes 8 plies; "
               "no: the plies listed are the whole stack; required for plies", words=YES_NO),
-        Field("ply_thickness", "Ply thickness (mm)", "number", "the cured thickness of one ply, e.g. 0.127; leave blank only when the library "
-              "material gives one (its Ply thickness column on the sheet Library materials)", above=0),
+        Field("ply_thickness", "Ply thickness (mm)", "number", "the cured thickness of one ply, e.g. 0.127; or, when the plies differ, one per ply "
+              "row from the bottom, separated by commas, e.g. 0.1, 0.1, 0.4; leave blank only when the library material gives one (its Ply "
+              "thickness column on the sheet Library materials)", above=0),
     )),
     ("Material: pick one from our library, or give your own constants", (
         Field("library", "Library material", "list", LIBRARY_HELP),
@@ -896,7 +897,9 @@ def values_of_spec(spec: CouponSpec) -> dict[str, Any]:
                       own_name=spec.names.material if spec.names is not None else None)
     else:
         values.update(angles=[int(a) if float(a).is_integer() else a for a in spec.layup.angles], symmetric="yes" if spec.layup.symmetric else "no",
-                      ply_thickness=None if spec.layup.ply_thickness == "library" else back(spec.layup.ply_thickness, L))
+                      ply_thickness=None if spec.layup.ply_thickness == "library"
+                      else [back(t, L) for t in spec.layup.ply_thickness] if isinstance(spec.layup.ply_thickness, list)
+                      else back(spec.layup.ply_thickness, L))
     if isotropic:
         pass
     elif mat.library is not None:
@@ -985,7 +988,7 @@ class Values:
     hole: dict[str, float | int]
     angles: list[float]
     symmetric: bool
-    ply_thickness: float | None
+    ply_thickness: float | list[float] | None  # one for every ply, or one per listed ply when they differ (ADR-0046 amendment 10)
     library: str | None
     own: dict[str, Any] | None  # name, E1, E2, G12, nu12, strengths (dict or None), source
     G13: float
@@ -1029,6 +1032,37 @@ class Values:
         if self.isotropic is not None:
             return ()
         return tuple(float(a) for a in (self.angles + self.angles[::-1] if self.symmetric else self.angles))
+
+
+# A row of thicknesses, one per ply row (ADR-0046 amendment 10): split at a semicolon, a slash or a comma followed by a space, so "0,127" stays one number
+# written with a decimal comma, as a lone number on the row always has been read
+THICKNESS_SPLIT = re.compile(r"\s*[;/]\s*|,\s+")
+
+
+def ply_thicknesses(raw: Any, label: str, plies: int, problems: list[str]) -> float | list[float] | None:
+    """The Ply thickness row: one number for every ply, or one per ply row when the plies differ, bottom first (ADR-0046 amendment 10). A list whose
+    numbers are all equal is that one number. Each must be a finite number above zero, and a list must have one per ply row given."""
+    if raw is None:
+        return None
+    text = forms.text_of(raw).strip() if isinstance(raw, str) else None
+    parts = [p for p in THICKNESS_SPLIT.split(text) if p] if text is not None else [raw]
+    values: list[float] = []
+    for part in parts:
+        try:
+            value = float(str(part).replace(",", ".")) if isinstance(part, str) else float(part)
+        except (TypeError, ValueError, OverflowError):
+            problems.append(f"{label}: a number in mm is needed for each ply, not {forms.text_of(part)!r}")
+            return None
+        if not math.isfinite(value) or not value > 0:
+            problems.append(f"{label}: a ply's thickness is a finite number greater than 0, not {forms.text_of(part)!r}")
+            return None
+        values.append(value)
+    if len(values) == 1:
+        return values[0]
+    if plies and len(values) != plies:
+        problems.append(f"{label}: {len(values)} thicknesses for {plies} ply rows; give one per ply row, bottom first, or one for every ply")
+        return None
+    return values[0] if all(v == values[0] for v in values) else values
 
 
 def check_form(form: FormInput) -> Values:
@@ -1270,10 +1304,12 @@ def check_form(form: FormInput) -> Values:
     if isotropic is None and not forms.text_of(cells.get("symmetric")):
         problems.append(f"{L('symmetric')}: required; one of {', '.join(YES_NO)}")
     symmetric = word("symmetric") == "yes"
-    ply_thickness = number("ply_thickness")
+    ply_thickness = ply_thicknesses(cells.get("ply_thickness"), L("ply_thickness"), len(angles), problems)
     if kind == "unnotched_tension" and isotropic is None and angles and forms.text_of(cells.get("symmetric")):
         every_ply = angles + angles[::-1] if symmetric else angles  # bottom first, as the spec expands it
-        if not enabled.is_layup_enabled(every_ply, offer_all):  # one workflow first: a layup that only stretches (ADR-0089 amendment 4)
+        each = ply_thickness if isinstance(ply_thickness, list) else None  # plies that differ in thickness mirror theirs too (ADR-0046 amendment 10)
+        every_thickness = None if each is None else each + each[::-1] if symmetric else each
+        if not enabled.is_layup_enabled(every_ply, offer_all, every_thickness):  # one workflow first: a layup that only stretches (ADR-0089 amendment 4)
             problems.append(f"{L('symmetric')}: {enabled.UNSYMMETRIC}")
 
     library = forms.text_of(cells.get("library")) or None
