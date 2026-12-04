@@ -476,7 +476,7 @@
 .part-design-rows div { grid-template-columns: 104px minmax(0, 1fr); }
 .part-design-details { display: contents; }
 .part-design-details .studio-table-scroll > .studio-table { width: 100%; }
-.part-design-details .studio-table td, .part-design-details .studio-table tbody th { overflow-wrap: anywhere; }
+.part-design-details .studio-table tbody th { white-space: nowrap; }
 .part-design-answer .part-design-regions { font-size: 12.5px; }
 .part-design-choice svg { vertical-align: -2px; color: var(--accent); }
 .part-wall-readout { width: min(320px, calc(100% - 16px)); }
