@@ -77,6 +77,14 @@ QUANTITIES: dict[str, Quantity] = {q.name: q for q in (
     _q("tau_yz", "ply transverse shear stress on a face normal to y", "stress", "ply", ("ply", "transverse_shear_xy"), 1, MODEL),
 )}
 HOOP = "tangential"  # the stress along a hole's edge, from the laminate stress (or a ply's stress in the model's axes) turned to the edge
+# The laminate's stress named by the load's direction (ADR-0180 amendment 1): along the pull and across it, read as the model's own x or y
+# by the axis the plate is pulled along, so a question in an engineer's words ("the stress along the load") needs no axis.
+BY_LOAD = {"laminate_sigma_load": ("laminate_sigma_x", "laminate_sigma_y"), "laminate_sigma_across_load": ("laminate_sigma_y", "laminate_sigma_x")}
+
+
+def by_load(fields: dict[str, Any], quantity: str) -> str:
+    """The quantity's own name: one named by the load's direction is the model's x or y component along or across the pull."""
+    return BY_LOAD[quantity][load_axis(fields)] if quantity in BY_LOAD else quantity
 
 
 # ------------------------------------------------------------------------------------------------ the mesh and a point on it
@@ -383,7 +391,9 @@ def find_hole(grid: Grid, spec: Any) -> Hole:
         d, e, f = np.linalg.lstsq(a, -(xy ** 2).sum(axis=1), rcond=None)[0]
         centre = (-d / 2, -e / 2)
         radius = float(np.sqrt(centre[0] ** 2 + centre[1] ** 2 - f))
-        return Hole((float(centre[0]), float(centre[1])), radius, tuple(int(n) for n in nodes), spec)
+        cx, cy = float(centre[0]), float(centre[1])
+        return Hole((cx, cy), radius, tuple(int(n) for n in nodes),
+                    f"the {round(2 * radius, 6):g} {grid.length_unit} hole at ({round(cx, 6):g}, {round(cy, 6):g})")
     centre = tuple(float(v) for v in spec["centre"])
     radius = float(spec["diameter"]) / 2
     dist = np.hypot(grid.nodes[:, 0] - centre[0], grid.nodes[:, 1] - centre[1])
@@ -511,7 +521,7 @@ def _hole_reader(grid: Grid, quantity: str, height: Through | None) -> tuple[Cal
     q = QUANTITIES.get(quantity)
     if q is None or q.source == "nodal":
         raise PlaceError(f"{quantity!r} is not a stress or force read on a hole's edge; ask for the tangential stress, or by name: "
-                         + ", ".join(k for k, v in QUANTITIES.items() if v.source != "nodal"))
+                         + ", ".join([*(k for k, v in QUANTITIES.items() if v.source != "nodal"), *BY_LOAD]))
     values = _lookup(fields, q)
     if q.source == "ply":
         if height is None or len(height.picks) != 1:
@@ -611,6 +621,7 @@ def _value_at(fields: dict[str, Any], place: dict[str, Any], quantity: str) -> l
     P a point (see `_point`), T a height (see `through`), H a hole (see `find_hole`), Z "load", "x" or "y"."""
     grid = Grid(fields)
     height = through(grid, place.get("through"))
+    quantity = by_load(fields, quantity)
     if "point" in place:
         q = _quantity(quantity)
         point, words = _point(grid, place["point"])
@@ -673,8 +684,8 @@ def _value_at(fields: dict[str, Any], place: dict[str, Any], quantity: str) -> l
 def _quantity(name: str) -> Quantity:
     q = QUANTITIES.get(name)
     if q is None:
-        raise PlaceError(f"{name!r} is not a quantity a place is read for; these are: {', '.join(QUANTITIES)}, and on a hole's edge, "
-                         f"{HOOP}")
+        raise PlaceError(f"{name!r} is not a quantity a place is read for; these are: {', '.join([*QUANTITIES, *BY_LOAD])}, and on a hole's "
+                         f"edge, {HOOP}")
     return q
 
 

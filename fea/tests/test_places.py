@@ -11,6 +11,7 @@ factor is within 3 % of the closed form's (the coupon's own answer at the edge i
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -194,3 +195,90 @@ def test_the_edge_and_the_line_out_from_a_hole_agree_with_each_other_and_with_th
     line = value_at(fields, {"from_hole": {"angle_deg": 90}, "radii": [1, 2, 5]}, "laminate_sigma_y")
     assert line[0]["value"] == pytest.approx(edge[2]["value"], rel=0.005)  # across the pull, sigma_y is the tangential stress (each column turned at its own angle)
     assert line[0]["value"] > line[1]["value"] > line[2]["value"] > 0
+
+
+@needs_gmsh
+def test_the_stress_along_and_across_the_load_is_the_models_own_component_by_the_axis_it_is_pulled_along(hole_result):
+    """ADR-0180 amendment 1: the coupon is pulled along y, so the stress along the load is σy and across it σx, at the same elements."""
+    fields, _ = hole_result
+    place = {"from_hole": {"angle_deg": 90}, "radii": [1, 1.5, 3]}
+    assert value_at(fields, place, "laminate_sigma_load") == value_at(fields, place, "laminate_sigma_y")
+    assert value_at(fields, place, "laminate_sigma_across_load") == value_at(fields, place, "laminate_sigma_x")
+    with pytest.raises(PlaceError, match="laminate_sigma_load"):
+        value_at(fields, place, "sigma_load")
+
+
+PAGE_FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "places" / "open-hole-answers.json"
+
+
+def _pinned(today, pinned, where="") -> list[str]:
+    """Where today's answer differs from the pinned one: numbers within a millionth, everything else exactly."""
+    if isinstance(today, dict) and isinstance(pinned, dict):
+        return [d for k in sorted(set(today) | set(pinned)) for d in _pinned(today.get(k), pinned.get(k), f"{where}.{k}")]
+    if isinstance(today, list) and isinstance(pinned, list) and len(today) == len(pinned):
+        return [d for i, (a, b) in enumerate(zip(today, pinned, strict=True)) for d in _pinned(a, b, f"{where}[{i}]")]
+    if isinstance(today, float) and isinstance(pinned, (int, float)):
+        return [] if today == pytest.approx(pinned, rel=1e-6, abs=1e-9) else [f"{where}: {today!r}, pinned {pinned!r}"]
+    return [] if today == pinned else [f"{where}: {today!r}, pinned {pinned!r}"]
+
+
+@needs_gmsh
+def test_the_pages_fixture_is_what_the_reader_answers_today_on_the_public_open_hole_coupon(hole_result):
+    """tests/fixtures/places/open-hole-answers.json is what the chat's place answers are tested with (tests/place-answer.test.ts): the
+    reader's own answers, as the API returns them, on the public orthotropic open-hole coupon. Rewrite it with
+    ANISOTROPY_WRITE_FIXTURES=1 uv run --extra mesh pytest tests/test_places.py -k fixture  after a change to what the reader writes."""
+    fields, _ = hole_result
+    asked = {
+        "concentration": ({"concentration": {}}, "tangential"),
+        "line": ({"from_hole": {"angle_deg": 90, "zero": "load"}, "radii": [1, 1.5, 2, 3]}, "laminate_sigma_load"),
+        "edge": ({"hole_edge": {"zero": "load"}, "angles_deg": [0, 45, 90]}, "tangential"),
+        "point": ({"point": [10, 125]}, "U"),
+        "refused": ({"point": [10, 125], "through": {"ply": 99}}, "S11"),
+    }
+    made = {name: {"job_id": "job-public-open-hole", "quantity": quantity, **answer(fields, place, quantity)} for name, (place, quantity) in asked.items()}
+    made = {name: {"answers": [], "refused": None, **body} for name, body in made.items()}
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        PAGE_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
+        PAGE_FIXTURE.write_text(json.dumps({"about": "The places reader's answers (ADR-0180), as POST /v1/coupon-jobs/{job_id}/at returns them, "
+                                                     "on the public orthotropic open-hole coupon of fea/tests/test_places.py; written by its fixture "
+                                                     "test", **made}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    pinned = json.loads(PAGE_FIXTURE.read_text(encoding="utf-8"))
+    assert _pinned(made, {k: v for k, v in pinned.items() if k != "about"}) == []
+
+
+HOLE_PAGE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "studio-open-hole" / "fields.json.gz"
+
+
+@needs_gmsh
+def test_the_open_hole_page_the_question_banks_ask_on_is_the_products_own_result(tmp_path):
+    """tests/fixtures/studio-open-hole/fields.json.gz is the result the question banks ask a value at a place of (page "hole-results",
+    tests/assistant-questions/harness.ts): a public IM7/8552 [0/90]s open-hole coupon, 150 by 36 mm with a 6 mm hole, as the tension
+    screen sends it and the product solves it, kept small. Rewrite it with  ANISOTROPY_WRITE_FIXTURES=1 uv run --extra mesh pytest
+    tests/test_places.py -k page_the_question  after a change to the coupon's mesh or to what the fields hold."""
+    import gzip
+
+    from anisotropy_fea.abaqus_reader import read_deck
+    from anisotropy_fea.femodel import build_model
+    from anisotropy_fea.fields import field_data
+    from anisotropy_fea.intake import FORM_VERSION, check_form, designation_for, read_values, spec_from_values
+    from anisotropy_fea.kernel import solve_deck
+    from anisotropy_fea.tension_input import complete_tension
+    from anisotropy_fea.units import deck_units_of
+    from anisotropy_fea.write_abaqus import write_abaqus
+
+    completed, _ = complete_tension({"input": "tension", "test": "open-hole tension", "library": "im7-8552", "angles": [0, 90], "symmetric": "yes",
+                                     "length": 150.0, "width": 36.0, "tab_length": 25.0, "hole_diameter": 6.0, "element_size": 6.0})
+    (tmp_path / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **completed}), encoding="utf-8")
+    checked = check_form(read_values(tmp_path / "values.json"))
+    spec = spec_from_values(checked, designation_for(checked, tmp_path / "none"), "values.json")
+    (tmp_path / "deck.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "deck.inp", deck_units_of(spec.units))
+    fields = field_data(deck, solve_deck(deck), spec.units)
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        HOLE_PAGE.parent.mkdir(parents=True, exist_ok=True)
+        HOLE_PAGE.write_bytes(gzip.compress(json.dumps(fields, separators=(",", ":")).encode("utf-8"), mtime=0))
+    pinned = json.loads(gzip.decompress(HOLE_PAGE.read_bytes()))
+    assert pinned["mesh"]["element_count"] == fields["mesh"]["element_count"] and pinned["mesh"]["angles"] == [0.0, 90.0, 90.0, 0.0]
+    assert "Hole" in pinned["mesh"]["node_sets"]
+    today, then = (one(f, {"concentration": {}}, "tangential")["value"] for f in (fields, pinned))
+    assert today == pytest.approx(then, rel=1e-6)

@@ -1,0 +1,400 @@
+{
+ "about": "The places reader's answers (ADR-0180), as POST /v1/coupon-jobs/{job_id}/at returns them, on the public orthotropic open-hole coupon of fea/tests/test_places.py; written by its fixture test",
+ "concentration": {
+  "answers": [
+   {
+    "quantity": "Kt",
+    "words": "stress concentration factor: the largest tangential stress on the hole's edge over the far-field stress",
+    "value": 4.121357822051962,
+    "unit": "",
+    "place": "the edge of the 5 mm hole at (50, 150)",
+    "elements": [
+     {
+      "element": "Coupon-1.5278",
+      "centroid": [
+       47.4458,
+       149.872913
+      ]
+     },
+     {
+      "element": "Coupon-1.5276",
+      "centroid": [
+       47.319615,
+       149.863347
+      ]
+     },
+     {
+      "element": "Coupon-1.5274",
+      "centroid": [
+       47.181386,
+       149.852868
+      ]
+     }
+    ],
+    "method": "the laminate's tangential stress (the mean through the thickness) extrapolated to the edge from 3 centroids out along the radius, at each of 64 elements on the edge; the largest, 1236.86 MPa, is -92.85 degrees from the load direction (y); the far-field stress is the force the plate carries, 30010.9 N, over its gross section, 100 mm across the pull times 1 mm thick (the plies' thicknesses): 300.109 MPa",
+    "frame": "x and y are the model's own coordinates in mm: x from 0 to 100, y from 0 to 300; ply angles count from y"
+   }
+  ],
+  "refused": null,
+  "job_id": "job-public-open-hole",
+  "quantity": "tangential"
+ },
+ "line": {
+  "answers": [
+   {
+    "quantity": "laminate_sigma_y",
+    "words": "the laminate stress along y (the mean through the thickness)",
+    "value": 1234.342065904099,
+    "unit": "MPa",
+    "place": "1 hole radii from the centre of the 5 mm hole at (50, 150), 90 degrees from the load direction (y)",
+    "elements": [
+     {
+      "element": "Coupon-1.5279",
+      "centroid": [
+       52.5542,
+       150.127087
+      ]
+     },
+     {
+      "element": "Coupon-1.5281",
+      "centroid": [
+       52.680385,
+       150.136653
+      ]
+     },
+     {
+      "element": "Coupon-1.5283",
+      "centroid": [
+       52.818614,
+       150.147132
+      ]
+     },
+     {
+      "element": "Coupon-1.5277",
+      "centroid": [
+       52.5542,
+       149.872913
+      ]
+     },
+     {
+      "element": "Coupon-1.5275",
+      "centroid": [
+       52.680385,
+       149.863347
+      ]
+     },
+     {
+      "element": "Coupon-1.5273",
+      "centroid": [
+       52.818614,
+       149.852868
+      ]
+     }
+    ],
+    "method": "the laminate stress along y (the mean through the thickness), extrapolated to the edge (radius 2.5 mm) from 3 element centroids out along the radius (a quadratic), on the two columns of elements either side, at 87.15 and 92.85 degrees, taken in proportion to the angle",
+    "axes": "the model's axes (x, y)",
+    "frame": "x and y are the model's own coordinates in mm: x from 0 to 100, y from 0 to 300; ply angles count from y"
+   },
+   {
+    "quantity": "laminate_sigma_y",
+    "words": "laminate stress along y (the mean through the thickness)",
+    "value": 440.7181055,
+    "unit": "MPa",
+    "place": "1.5 hole radii from the centre of the 5 mm hole at (50, 150), 90 degrees from the load direction (y), (53.75, 150)",
+    "elements": [
+     {
+      "element": "Coupon-1.5263",
+      "centroid": [
+       53.734716,
+       149.78342
+      ],
+      "centroid_from_point": 0.217119
+     },
+     {
+      "element": "Coupon-1.5293",
+      "centroid": [
+       53.734716,
+       150.21658
+      ],
+      "centroid_from_point": 0.217119
+     }
+    ],
+    "method": "the mean of 2 elements that share the point (each listed)",
+    "axes": "the model's axes (x, y)",
+    "values": [
+     440.718106,
+     440.718105
+    ],
+    "frame": "x and y are the model's own coordinates in mm: x from 0 to 100, y from 0 to 300; ply angles count from y"
+   },
+   {
+    "quantity": "laminate_sigma_y",
+    "words": "laminate stress along y (the mean through the thickness)",
+    "value": 342.603176,
+    "unit": "MPa",
+    "place": "2 hole radii from the centre of the 5 mm hole at (50, 150), 90 degrees from the load direction (y), (55, 150)",
+    "elements": [
+     {
+      "element": "Coupon-1.5232",
+      "centroid": [
+       55.978261,
+       149.6875
+      ],
+      "centroid_from_point": 1.026962
+     },
+     {
+      "element": "Coupon-1.5326",
+      "centroid": [
+       55.978261,
+       150.3125
+      ],
+      "centroid_from_point": 1.026962
+     }
+    ],
+    "method": "the mean of 2 elements that share the point (each listed)",
+    "axes": "the model's axes (x, y)",
+    "values": [
+     342.603176,
+     342.603176
+    ],
+    "frame": "x and y are the model's own coordinates in mm: x from 0 to 100, y from 0 to 300; ply angles count from y"
+   },
+   {
+    "quantity": "laminate_sigma_y",
+    "words": "laminate stress along y (the mean through the thickness)",
+    "value": 320.49167,
+    "unit": "MPa",
+    "place": "3 hole radii from the centre of the 5 mm hole at (50, 150), 90 degrees from the load direction (y), (57.5, 150)",
+    "elements": [
+     {
+      "element": "Coupon-1.5233",
+      "centroid": [
+       57.934783,
+       149.6875
+      ],
+      "centroid_from_point": 0.535436
+     },
+     {
+      "element": "Coupon-1.5327",
+      "centroid": [
+       57.934783,
+       150.3125
+      ],
+      "centroid_from_point": 0.535436
+     }
+    ],
+    "method": "the mean of 2 elements that share the point (each listed)",
+    "axes": "the model's axes (x, y)",
+    "values": [
+     320.49167,
+     320.49167
+    ],
+    "frame": "x and y are the model's own coordinates in mm: x from 0 to 100, y from 0 to 300; ply angles count from y"
+   }
+  ],
+  "refused": null,
+  "job_id": "job-public-open-hole",
+  "quantity": "laminate_sigma_load"
+ },
+ "edge": {
+  "answers": [
+   {
+    "quantity": "tangential",
+    "words": "the laminate's tangential stress (the mean through the thickness)",
+    "value": -172.9711772603734,
+    "unit": "MPa",
+    "place": "the edge of the 5 mm hole at (50, 150), 0 degrees from the load direction (y)",
+    "elements": [
+     {
+      "element": "Coupon-1.5653",
+      "centroid": [
+       49.872913,
+       152.5542
+      ]
+     },
+     {
+      "element": "Coupon-1.5669",
+      "centroid": [
+       49.863348,
+       152.680385
+      ]
+     },
+     {
+      "element": "Coupon-1.5735",
+      "centroid": [
+       49.852868,
+       152.818614
+      ]
+     },
+     {
+      "element": "Coupon-1.5654",
+      "centroid": [
+       50.127086,
+       152.5542
+      ]
+     },
+     {
+      "element": "Coupon-1.5670",
+      "centroid": [
+       50.136652,
+       152.680385
+      ]
+     },
+     {
+      "element": "Coupon-1.5736",
+      "centroid": [
+       50.147132,
+       152.818614
+      ]
+     }
+    ],
+    "method": "the laminate's tangential stress (the mean through the thickness), extrapolated to the edge (radius 2.5 mm) from 3 element centroids out along the radius (a quadratic), on the two columns of elements either side, at -2.848 and 2.848 degrees, taken in proportion to the angle",
+    "axes": "the model's axes (x, y)",
+    "frame": "x and y are the model's own coordinates in mm: x from 0 to 100, y from 0 to 300; ply angles count from y"
+   },
+   {
+    "quantity": "tangential",
+    "words": "the laminate's tangential stress (the mean through the thickness)",
+    "value": 138.0993044822123,
+    "unit": "MPa",
+    "place": "the edge of the 5 mm hole at (50, 150), 45 degrees from the load direction (y)",
+    "elements": [
+     {
+      "element": "Coupon-1.5544",
+      "centroid": [
+       51.749219,
+       151.925837
+      ]
+     },
+     {
+      "element": "Coupon-1.5558",
+      "centroid": [
+       51.900813,
+       152.084441
+      ]
+     },
+     {
+      "element": "Coupon-1.5620",
+      "centroid": [
+       52.066876,
+       152.258183
+      ]
+     },
+     {
+      "element": "Coupon-1.5532",
+      "centroid": [
+       51.925837,
+       151.749219
+      ]
+     },
+     {
+      "element": "Coupon-1.5542",
+      "centroid": [
+       52.084441,
+       151.900813
+      ]
+     },
+     {
+      "element": "Coupon-1.5554",
+      "centroid": [
+       52.258183,
+       152.066876
+      ]
+     }
+    ],
+    "method": "the laminate's tangential stress (the mean through the thickness), extrapolated to the edge (radius 2.5 mm) from 3 element centroids out along the radius (a quadratic), on the two columns of elements either side, at 42.25 and 47.75 degrees, taken in proportion to the angle",
+    "axes": "the model's axes (x, y)",
+    "frame": "x and y are the model's own coordinates in mm: x from 0 to 100, y from 0 to 300; ply angles count from y"
+   },
+   {
+    "quantity": "tangential",
+    "words": "the laminate's tangential stress (the mean through the thickness)",
+    "value": 1236.8550817921134,
+    "unit": "MPa",
+    "place": "the edge of the 5 mm hole at (50, 150), 90 degrees from the load direction (y)",
+    "elements": [
+     {
+      "element": "Coupon-1.5279",
+      "centroid": [
+       52.5542,
+       150.127087
+      ]
+     },
+     {
+      "element": "Coupon-1.5281",
+      "centroid": [
+       52.680385,
+       150.136653
+      ]
+     },
+     {
+      "element": "Coupon-1.5283",
+      "centroid": [
+       52.818614,
+       150.147132
+      ]
+     },
+     {
+      "element": "Coupon-1.5277",
+      "centroid": [
+       52.5542,
+       149.872913
+      ]
+     },
+     {
+      "element": "Coupon-1.5275",
+      "centroid": [
+       52.680385,
+       149.863347
+      ]
+     },
+     {
+      "element": "Coupon-1.5273",
+      "centroid": [
+       52.818614,
+       149.852868
+      ]
+     }
+    ],
+    "method": "the laminate's tangential stress (the mean through the thickness), extrapolated to the edge (radius 2.5 mm) from 3 element centroids out along the radius (a quadratic), on the two columns of elements either side, at 87.15 and 92.85 degrees, taken in proportion to the angle",
+    "axes": "the model's axes (x, y)",
+    "frame": "x and y are the model's own coordinates in mm: x from 0 to 100, y from 0 to 300; ply angles count from y"
+   }
+  ],
+  "refused": null,
+  "job_id": "job-public-open-hole",
+  "quantity": "tangential"
+ },
+ "point": {
+  "answers": [
+   {
+    "quantity": "U",
+    "words": "displacement magnitude",
+    "value": 0.3804996164632992,
+    "unit": "mm",
+    "place": "(10, 125) mm",
+    "elements": [
+     {
+      "element": "Coupon-1.3850",
+      "centroid": [
+       10.76087,
+       124.21875
+      ],
+      "centroid_from_point": 1.090538
+     }
+    ],
+    "method": "interpolated at the point from the element's corner nodes with its shape functions",
+    "frame": "x and y are the model's own coordinates in mm: x from 0 to 100, y from 0 to 300; ply angles count from y"
+   }
+  ],
+  "refused": null,
+  "job_id": "job-public-open-hole",
+  "quantity": "U"
+ },
+ "refused": {
+  "answers": [],
+  "refused": "the laminate has 1 plies, counted from 1 at the bottom; there is no ply 99",
+  "job_id": "job-public-open-hole",
+  "quantity": "S11"
+ }
+}

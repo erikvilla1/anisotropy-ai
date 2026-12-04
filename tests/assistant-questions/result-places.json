@@ -1,0 +1,31 @@
+{
+  "feature": "result-places",
+  "title": "A value at a place named in words: a hole's concentration factor, its edge, the line out from it, a point, a line",
+  "records": ["ADR-0180", "ADR-0180 amendment 1", "ADR-0100"],
+  "watches": ["lib/place-answer.ts", "fea/src/anisotropy_fea/places.py"],
+  "questions": [
+    {"ask": "what is the stress concentration factor at the hole?", "kind": "value", "style": "plain", "page": "hole-results", "route": "place", "offline": "unread",
+     "live": {"request": {"kind": "place", "place": {"concentration": {}}, "quantity": "tangential"},
+      "judge": "Read as the hole's stress concentration factor, which the product's reader gives from the stored result; no number is written by the model"}},
+    {"ask": "Kt?", "kind": "value", "style": "jargon", "page": "hole-results", "route": "place", "offline": "unread",
+     "live": {"request": {"kind": "place", "place": {"concentration": {}}, "quantity": "tangential"}, "judge": "Kt on an open-hole coupon is the hole's stress concentration factor"}},
+    {"ask": "whats the hoop stres around the hole at 0, 45 and 90 degrees", "kind": "value", "style": "typo", "page": "hole-results", "route": "place", "offline": "patterns",
+     "live": {"request": {"kind": "place", "place": {"hole_edge": {"zero": "load"}, "angles_deg": [0, 45, 90]}, "quantity": "tangential"},
+      "judge": "Read as the tangential stress on the hole's edge at the three angles written, counted from the load direction"}},
+    {"ask": "stress along the load across the width, at the hole edge and at 1.5, 2 and 4 radii from its centre", "kind": "value", "style": "plain", "page": "hole-results", "route": "place", "offline": "patterns",
+     "live": {"request": {"kind": "place", "place": {"from_hole": {"angle_deg": 90, "zero": "load"}, "radii": [1, 1.5, 2, 4]}, "quantity": "laminate_sigma_load"},
+      "judge": "Read as the laminate's stress along the load, on the line out from the hole across the load, at its edge and at the three multiples of the radius written"}},
+    {"ask": "tangential stress on the edge of the hole at 30 and 60 degrees from the loading direction", "kind": "value", "style": "plain", "page": "hole-results", "route": "place", "offline": "patterns",
+     "live": {"request": {"kind": "place", "place": {"hole_edge": {"zero": "load"}, "angles_deg": [30, 60]}, "quantity": "tangential"}}},
+    {"ask": "how much does it move at x = 18, y = 100?", "kind": "value", "style": "loose", "page": "hole-results", "route": "place", "offline": "unread",
+     "live": {"request": {"kind": "place", "place": {"point": [18, 100]}, "quantity": "U"}, "judge": "Read as the displacement's size at the point written, in the model's millimetres"}},
+    {"ask": "sigma along the load on the line from (18, 0) to (18, 150) at 20, 40 and 60 mm", "kind": "value", "style": "jargon", "page": "hole-results", "route": "place", "offline": "patterns",
+     "live": {"request": {"kind": "place", "place": {"line": {"from": [18, 0], "to": [18, 150]}, "at": [20, 40, 60]}, "quantity": "laminate_sigma_load"}}},
+    {"ask": "net section stress next to the hole, across the load", "kind": "value", "style": "loose", "page": "hole-results", "route": "place", "offline": "patterns",
+     "live": {"request": {"kind": "place"}, "judge": "Read as the laminate's stress along the load beside the hole, at the hole's edge on the line across the load, or asks one short question naming the places it could mean; never a number of its own"}},
+    {"ask": "what's the Kt at the hole?", "kind": "value", "style": "plain", "page": "results", "route": "place", "offline": "unread",
+     "live": {"request": {"kind": "none"}, "judge": "This coupon has no hole, so no hole's place is on offer: nothing is read as a place, and the answer says what can be asked instead, never a number"}},
+    {"ask": "which ply fails first", "kind": "which", "style": "plain", "page": "hole-results", "route": "failure"},
+    {"ask": "why is the stress highest beside the hole?", "kind": "why", "style": "plain", "page": "hole-results", "route": "why-none"}
+  ]
+}

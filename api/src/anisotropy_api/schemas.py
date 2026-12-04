@@ -1134,6 +1134,7 @@ class ResultQuestionRequest(Contract):
     plies: Annotated[list[OfferedPly], Field(min_length=1, max_length=200)]
     gauge: bool
     picked: bool
+    hole: bool = False  # the model has one hole, so a value may be asked on its edge, out from it, or its concentration (ADR-0180 amendment 1)
 
     @model_validator(mode="after")
     def _in_order(self) -> Self:
@@ -1148,15 +1149,19 @@ class ResultRequest(Contract):
     """What a message asks of the results, as the guard kept it: names from the offer and whole numbers, no value of a result. `values`
     reads the quantities at an element (its number, or the clicked one when `here`); `extreme` finds where they are largest, smallest or
     largest in magnitude over a region. Empty `plies` is every ply. `failure` (ADR-0100 amendment 1) asks which ply fails first or whether
-    the coupon fails: it names nothing, and the page answers with the first-ply failure the package wrote."""
+    the coupon fails: it names nothing, and the page answers with the first-ply failure the package wrote. `place` (ADR-0180 amendment 1)
+    asks for a value at a place named in words: `place` and `quantity` are the fea package's own (`anisotropy_fea.places`), which the page
+    sends to `POST /v1/coupon-jobs/{job_id}/at`."""
 
-    kind: Literal["values", "extreme", "failure"]
+    kind: Literal["values", "extreme", "failure", "place"]
     quantities: list[ResultQuantity]
     plies: list[int]
     element: int | None
     here: bool
     sense: Literal["largest", "smallest", "magnitude"] | None
     region: Literal["default", "gauge", "whole"]
+    place: dict[str, Any] | None = None
+    quantity: str | None = None
 
 
 class ResultQuestionResponse(Contract):

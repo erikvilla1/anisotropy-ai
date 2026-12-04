@@ -1,5 +1,6 @@
 import type { Fields, ResultOffer, ResultRequest } from "./studio-api";
 import { DEFAULT_CHOICE, PROBE_COLUMNS, probeTable, valuesFor } from "./studio-fields";
+import { hasHole } from "./place-answer";
 
 /** Which end of a quantity an extreme question asks for (ADR-0100): the largest value with its sign (the most tensile), the smallest (the
  * most compressive), or the largest magnitude. */
@@ -216,13 +217,13 @@ export function elementWhere(answer: Pick<ElementFacts, "where" | "plate">, sets
  * their angles, whether there is a gauge section, whether an element is clicked. No value of the results is in it. */
 export function resultOffer(fields: Fields, message: string, picked: number | null): ResultOffer {
   return { message, quantities: [...PROBE_COLUMNS], plies: fields.mesh.angles.map((angle, i) => ({ ply: i + 1, angle })), gauge: gaugeSection(fields) !== null,
-    picked: picked !== null && picked >= 0 && picked < fields.mesh.element_labels.length };
+    picked: picked !== null && picked >= 0 && picked < fields.mesh.element_labels.length, hole: hasHole(fields) };
 }
 
 /** A model's reading, as the API's guard kept it, as the typed question the page runs; null when it names nothing the probe table holds.
  * The page judges the place again when it answers: an element or a ply the model does not hold is refused there. */
 export function questionFrom(request: ResultRequest): ResultQuestion | null {
-  if (request.kind === "failure") return null; // the package's own answer, not a value of the probe table (lib/result-failure.ts)
+  if (request.kind === "failure" || request.kind === "place") return null; // the package's own answer, not a value of the probe table (lib/result-failure.ts)
   const columns = PROBE_COLUMNS.filter((c) => request.quantities.includes(c));
   if (!columns.length) return null;
   const plies = request.plies.length ? request.plies : null;

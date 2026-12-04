@@ -255,7 +255,10 @@ QUESTION_SYSTEM = (
     "is clicked on the model. Answer with: kind, 'values' to read quantities at one element, 'extreme' to find where a quantity is largest "
     "or smallest over a region, 'failure' when the message asks which ply or layer fails, breaks or goes first, whether or when the coupon "
     "fails or holds, or the load, factor or strength ratio at first-ply failure (the software then shows its own failure answer; leave "
-    "quantities and plies empty, element null, here false, sense null and region 'default'), or 'none' when the message states or changes "
+    "quantities and plies empty, element null, here false, sense null and region 'default'), 'place' when it asks for a value at a "
+    "place named in words, from the places on offer: a point by its x and y, points along a line, points out from the hole (across the "
+    "load, or along it), points on the hole's edge at angles from the load, or the hole's stress concentration factor (leave quantities, "
+    "plies and element empty and fill place), or 'none' when the message states or changes "
     "the setup, asks to run or check, or is not about the results; "
     "quantities, the keys asked for (a plain 'stress' is the three ply stresses S11, S22 and S12, a plain 'strain' the three ply strains; "
     "how much load a ply carries is its stress along the fibres); plies, the ply numbers asked about, read from a number, an angle or a "
@@ -265,7 +268,12 @@ QUESTION_SYSTEM = (
     "region, 'default' unless the message names the gauge section or the whole model. Use 'values' only when an element is named or "
     "clicked; a question about plies in general, a comparison of plies with no element, or a question of why a ply is loaded as it is, is "
     "an 'extreme' over the plies and quantities it concerns, so the engineer sees the values; a question of which ply fails is never "
-    "an 'extreme'. When the message is about the results but "
+    "an 'extreme'. For a place, at is its kind; copy every coordinate, distance, multiple of the hole's radius and angle as a string "
+    "exactly as the message writes it, never computed or converted, and leave the others null or empty; edge is true when the message "
+    "names the hole's edge itself among the points out from it; direction says whether that line runs across the load or along it; "
+    "quantity is one of the place quantities on offer (a stress averaged through the thickness is the laminate's; the stress along the "
+    "load at points across the width is stress_along_load); ply only for a ply's quantity, with face when the message names the top or "
+    "bottom of the ply; otherwise place is null. When the message is about the results but "
     "too unclear to read, use 'none' and ask one short question; otherwise the question is null. Read through typing mistakes." + VOICE
 )
 

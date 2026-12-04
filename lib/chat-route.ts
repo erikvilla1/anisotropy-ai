@@ -3,6 +3,7 @@ import { asksFailure, namesCriterion } from "./result-failure";
 import { summaryAsked, type SummaryQuantity } from "./result-summary";
 import { asksElement, readFollowUp, readResultQuestion, type ResultQuestion } from "./result-question";
 import { asksWhy } from "./result-why";
+import { asksPlace } from "./place-answer";
 import { asksSuggestion } from "./result-suggestion";
 import { asksWorking } from "./result-working";
 import { isConditionOrLoad, setupAsked, termAsked, type FeaTerm, type TermQuestion } from "./fea-terms";
@@ -47,7 +48,7 @@ const CHECK = /^\s*(?:check|chek|chekc|cehck|chcek|chck|chk|check\s+setup|check\
 
 /** Every route a message can take, in the order `routeMessage` tries them. A new route is a new way of answering, and the question banks
  * must ask at least one question that takes it (`tests/assistant-questions.test.ts`). */
-export const ROUTES = ["start-over", "model-file", "term", "about", "followed", "plan", "working", "why", "why-none", "suggest", "summary", "value", "failure", "element", "follow-up", "read-only",
+export const ROUTES = ["start-over", "model-file", "term", "about", "followed", "plan", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
   "ready", "plate-edit", "setup-fixed", "run", "check", "full-form", "section", "name", "general", "model", "unread", "patterns"] as const;
 export type RouteName = (typeof ROUTES)[number];
 /** What the coupon chat opens when asked for by name (ADR-0124): another section, or the wing's page under FEA (ADR-0118 amendment 1). */
@@ -66,6 +67,9 @@ export type ChatRoute =
   | { route: "why" } // a question of why, answered in words from the results and the theory pages (ADR-0102)
   | { route: "why-none" } // a question of why with no result (or no API) to answer from
   | { route: "suggest" } // a change to try asked for: one change the API previewed from the setup and its result (ADR-0152)
+  // a value at a place named in words (a hole's edge, out from it, its concentration factor, a point, a line): a model reads the place and
+  // the API's reader answers it from the run's stored result (ADR-0180 amendment 1)
+  | { route: "place" }
   | { route: "summary"; quantity: SummaryQuantity } // the reaction, the largest displacement, the modulus of the whole result (ADR-0099 amendment 4)
   | { route: "value"; question: ResultQuestion } // a value of the results, read by the page's patterns (ADR-0099)
   | { route: "failure" } // which ply fails first, whether it fails, at what load (ADR-0099 amendment 1)
@@ -206,6 +210,11 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   if (!s.readOnly && s.api && asksSuggestion(text) && !Object.entries(applyMessage(s.form, text).rows).some(([key, value]) => s.form[key] !== value)) {
     return { route: "suggest" };
   }
+  // a value at a place named in words, a hole's above all ("the stress concentration factor", "the hoop stress at 45 degrees", "the stress
+  // 2 radii out from the hole", "the displacement at x = 10, y = 20"): a model reads the place and the API's reader answers it from the
+  // stored result (ADR-0180 amendment 1), before the page's patterns read it as an element's value or an extreme. With no model the
+  // patterns read it as before; an imported model or a past run goes through its own reading, which asks the model too
+  if (s.results && s.api && s.modelReads && !s.readOnly && asksPlace(text) && !edits()) return { route: "place" };
   // the reaction, the largest displacement or the modulus of the result, as the result card prints it (ADR-0099 amendment 4)
   const quantity = s.results ? summaryAsked(text) : null;
   if (quantity) return { route: "summary", quantity };

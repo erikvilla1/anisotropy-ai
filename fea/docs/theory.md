@@ -1023,13 +1023,13 @@ A result as the solve stored it (`fields.field_data`) is read at a place named i
 
 ### 18.1 A point in an element
 
-A point $`\mathbf{x}`$ is held by the four-node element whose corners $`\mathbf{x}_i`$ map its natural coordinates $`(\xi, \eta)`$ onto it,
+A point $`\mathbf{x}`$ lies in the four-node element whose corners $`\mathbf{x}_i`$ map its natural coordinates $`(\xi, \eta)`$ onto it,
 
 ```math
 \mathbf{x} = \sum_{i=1}^{4} N_i(\xi, \eta)\,\mathbf{x}_i , \qquad N_i = \tfrac14 (1 + \xi_i \xi)(1 + \eta_i \eta) ,
 ```
 
-solved for $`(\xi, \eta)`$ by Newton's method from the element's middle; the element holds the point when $`|\xi|, |\eta| \le 1`$ to within $`10^{-7}`$, so a point on a side or a corner is held by every element that shares it. This is computed by `shape` and `Grid.place`. A nodal quantity, a displacement, is interpolated with the same $`N_i`$. An element quantity is stored at the element's centroid, so it is taken as the element's own; at a point several elements hold, it is their mean, each listed. A point no element holds is answered from the element whose centroid is nearest, with that distance. This is computed by `value_at_point`.
+solved for $`(\xi, \eta)`$ by Newton's method from the element's middle; the point lies in the element when $`|\xi|, |\eta| \le 1`$ to within $`10^{-7}`$, so a point on a side or a corner lies in every element that shares it. This is computed by `shape` and `Grid.place`. A nodal quantity, a displacement, is interpolated with the same $`N_i`$. An element quantity is stored at the element's centroid, so it is taken as the element's own; at a point several elements share, it is their mean, each listed. A point in no element is answered from the element whose centroid is nearest, with that distance. This is computed by `value_at_point`.
 
 ### 18.2 A height through the laminate
 
@@ -1039,7 +1039,7 @@ The plies' faces lie at heights $`z_0 = -h/2`$ and $`z_k = z_{k-1} + t_k`$ from 
 \sigma(z) = (1 - s)\,\sigma_\text{bottom} + s\,\sigma_\text{top} , \qquad s = \frac{z - z_{k-1}}{t_k} ;
 ```
 
-a membrane ply holds one value through its thickness. This is computed by `ply_edges` and `through`.
+a membrane ply has one value through its thickness. This is computed by `ply_edges` and `through`.
 
 ### 18.3 A hole's edge
 

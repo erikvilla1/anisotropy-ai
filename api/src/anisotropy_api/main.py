@@ -4364,8 +4364,10 @@ def read_result_question(asked: ResultQuestionRequest, actor: Actor, request: Re
     calls: list[ModelCall] = []
 
     def compute() -> ResultQuestionResponse:
-        view = model_view(asked.message, list(asked.quantities), [p.model_dump(mode="json") for p in asked.plies], asked.gauge, asked.picked)
-        reading = _billed(calls, assistant.read_question(view, question_schema([q["key"] for q in view["quantities"]], [r["key"] for r in view["regions"]])))
+        view = model_view(asked.message, list(asked.quantities), [p.model_dump(mode="json") for p in asked.plies], asked.gauge, asked.picked,
+                          asked.hole)
+        reading = _billed(calls, assistant.read_question(view, question_schema([q["key"] for q in view["quantities"]], [r["key"] for r in view["regions"]],
+                                                                               asked.hole)))
         if reading.raw is None:
             return ResultQuestionResponse(run_id=None, writer=reading.writer, model=None, request=None, question=None, dropped=[], reason=reading.reason)
         kept = question_guard(reading.raw, asked.message, view)
