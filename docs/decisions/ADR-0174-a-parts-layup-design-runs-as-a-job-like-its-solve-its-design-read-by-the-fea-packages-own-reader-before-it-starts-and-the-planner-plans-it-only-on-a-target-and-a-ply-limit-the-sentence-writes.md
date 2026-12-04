@@ -57,16 +57,48 @@ Options 2, 6, 9 and 11.
   - It is the page's to carry and report, as the solve: `/v1/part-plans/{id}/steps/{n}` takes the requester's own part-design job and is done only once that job is.
 - The API changes no setup: the page applies the design's `setup` (slice 5c).
 
+## As built (2026-12-04)
+
+- **The fea side.** `fea/tools/studio_tool.py` `part-setup` reads `{part_map, setup, design?}` (`part_setup.read_request_with_design`) and, with a design, answers `design: {state: "read", target_strength_ratio, material, dataset, named, ply_thickness_mm, most_plies, angles_degrees, angles_stated, regions, regions_stated, stacks}` or `{state: "refused", problem}`. `part_design.read_design` reads `dataset`, `angles_degrees` or `regions` given as null as left out; a required key given as null is still refused.
+- **The job.** `api/src/anisotropy_api/coupon_jobs.py`: `PART_DESIGN`, `part_design_command()`, `CouponJobs.start_part_design`; `forget_inputs`, `forget_ended`, the environment and the input fetch take both kinds of a part's job (`PART_KINDS`). `api/src/anisotropy_api/main.py`: `POST`/`GET /v1/part-designs`, the solve's route helpers shared (`_read_part_job`, `_checked_for_a_part_job`, `_start_part_job`, `_part_job_output`). The schemas are `PartDesignRequest`, `PartDesignReceipt` (`design_sha256` beside the solve's receipt) and `PartDesignOutput`.
+  - A design refused: 422 `{state: "design refused", problem, check}`. A checker that reads no design (an fea package older than this record): 503 "The design could not be read here", and no job.
+  - The run record of a design: `{state: "done", design: "designed" | "fell short", walls, regions, solves, settled, elements, seconds, job_id}`.
+- **The planner.** `api/src/anisotropy_api/part_planner.py`: `design` in `TOOLS`, `RUNS = ("solve", "design")`, `REPORTED` with both. `_design_read` holds the values to the sentence; `design_question`, `_design_choice` and `not_ready_question(check, "design")` ask back; `design_line` and `design_request` make the step. `part_services.py`: the layup design is available. `assistant.py`: `PART_PLAN_SYSTEM` holds the design's rules.
+  - The check's line before a design is "Check the setup before the design".
+  - The step's `regions` are the walls designed. Its `design.regions` is null when the sentence names no wall, so the design's answer says the regions were not stated; otherwise it holds the region ids of the setup the plan leaves.
+  - `angles_degrees` is null when the sentence names no angle, and "45" is the pair +45 and -45.
+  - `PlanStep` holds `design` on the design's step alone; its serializer leaves the key out of every other step.
+- **Differences from the decision.**
+  - A design step whose words name a wall but that names none is refused, so it never designs every region by mistake.
+  - A ply limit below the thinnest stack of the angles allowed (two plies for each angle, ±45 counted as two) is asked back. `part_design.candidate_stacks` finds no stack there: at 0, ±45 and 90 it refuses 2, 4 and 6 plies and finds one stack at 8.
+  - The question for the most plies ends with its question: "The most plies is the thickest stack the design may choose, and it sets the mesh: at most how many plies may a region have?"
+  - "SF" and "FoS" are read as a safety factor, "RF" as a reserve factor.
+  - The step-report route answers a design reported with another of the requester's design jobs "The plan's design is job …; this report names another."
+- **Fixtures for the page (slice 5c).**
+  - `tests/fixtures/planner/part-plan-design.json`: the check and the design of W1 to W4 on the wing the page holds set up.
+  - `tests/fixtures/planner/part-approve-design.json`: the design planned and the plan running after the approval.
+  - `tests/fixtures/planner/part-plan-design-question.json`: the most plies asked back.
+  - `tests/fixtures/part-page/part-design-running.json` and `part-design-done.json`: a real design of the fea library's public skin panel, clamped at x = 0 and pulled with 2 kN at x = 200, designed to a strength ratio of 12 with at most 16 plies. It chose [45/-45/0/90/0]s and verified it at 12.98 in its last solve, in about 10 s here.
+  - `tests/fixtures/planner/part-plan-unavailable.json` is now the repair's, since the layup design is available.
+
 ## Why (evidence)
 
-No evidence yet.
+- `cd api && uv run pytest -q tests/test_part_designs_api.py tests/test_part_solves_api.py`: 29 passed (2026-12-04). The design's route runs its job through the queue; the job is given the allowlisted environment alone; the STEP file and the request beside it are removed once it ends done, refused, crashed, timed out, swept or stopped; a setup not ready and a design refused are 422 with no job; a solve's id is not a design's. The real-tools test drives the public skin panel with Gmsh and CalculiX and holds the real reader's refusals ("The design's regions name R9, which is not a region of the setup.").
+- `cd api && uv run pytest -q tests/test_part_planner.py tests/test_part_plans_api.py tests/test_part_plan_questions.py`: 143 and 18 passed (2026-12-04).
+  - A safety factor, a factor of safety, FoS, SF, a margin of safety, a reserve factor and an RF are each asked back, never designed.
+  - A missing target or ply limit, two targets, a ply limit below the thinnest stack, a shared region, two materials and a material with no ply in the library are each asked back.
+  - Fourteen refusals of a design step carry the server's own reasons.
+  - The plan's design step is reported only with the requester's own part-design job, and done only once that job is.
+- `cd fea && uv run pytest -q tests/test_part_design.py tests/test_part_job.py tests/test_part_setup.py`: 141 passed (2026-12-04).
+- A design's family of 64 plies at all four angles, 1050 stacks, was read in 0.64 s here (`read_design` and `candidate_stacks`, 2026-12-04).
+- The hosted solver's time and memory for a design are UNVERIFIED, as in ADR-0173.
 
 ## Consequences
 
 - A design costs one of the day's jobs and a solver for up to ten minutes; the hosted solver's time and memory for a design are UNVERIFIED (ADR-0173).
 - The page sends the step's `design` and the setup the approval answered, unchanged; the design's region ids are those of that setup, which the approval makes again on the plan's `base` as the plan did.
 - An engineer who writes a safety factor is asked once more; the plan never decides what it means.
-- The setup check's process now loads the design reader when a design is sent; a design's family of 64 plies took 0.7 s here.
+- The setup check's process now loads the design reader when a design is sent; a design's family of 64 plies took 0.64 s here.
 
 ## How we will know it was wrong
 
