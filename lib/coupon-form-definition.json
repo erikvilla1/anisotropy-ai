@@ -1,5 +1,5 @@
 {
- "form_version": "0.9",
+ "form_version": "0.10",
  "fea_version": "0.1.0",
  "units": "mm-MPa",
  "row_units": {
@@ -860,6 +860,54 @@
     {
      "key": "ply_16",
      "label": "Ply 16",
+     "kind": "angle",
+     "help": "",
+     "required": false,
+     "default": null,
+     "words": [],
+     "at_least": null,
+     "above": null,
+     "unit": null
+    },
+    {
+     "key": "ply_17",
+     "label": "Ply 17",
+     "kind": "angle",
+     "help": "",
+     "required": false,
+     "default": null,
+     "words": [],
+     "at_least": null,
+     "above": null,
+     "unit": null
+    },
+    {
+     "key": "ply_18",
+     "label": "Ply 18",
+     "kind": "angle",
+     "help": "",
+     "required": false,
+     "default": null,
+     "words": [],
+     "at_least": null,
+     "above": null,
+     "unit": null
+    },
+    {
+     "key": "ply_19",
+     "label": "Ply 19",
+     "kind": "angle",
+     "help": "",
+     "required": false,
+     "default": null,
+     "words": [],
+     "at_least": null,
+     "above": null,
+     "unit": null
+    },
+    {
+     "key": "ply_20",
+     "label": "Ply 20",
      "kind": "angle",
      "help": "",
      "required": false,

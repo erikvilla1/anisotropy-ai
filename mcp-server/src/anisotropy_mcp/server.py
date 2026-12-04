@@ -230,6 +230,12 @@ def form_definition(path: Path = FORM) -> dict:
         raise ToolError(f"The coupon form's definition could not be read at {path}: {exc}. This server runs from a checkout of the repository.") from exc
 
 
+def ply_rows(definition: dict) -> int:
+    """How many ply rows the form holds (ply_1, ply_2, ...): the most angles a setup lists."""
+    return sum(1 for section in definition["sections"] for field in section["fields"]
+               if field["key"].startswith("ply_") and field["key"][4:].isdigit())
+
+
 def plies_as_rows(form: dict[str, Any]) -> dict[str, Any]:
     """A setup's form with an `angles` list, the plies as describe_coupon_form and check_setup name them, written as the workspace keeps
     them: one ply_1, ply_2, ... row each, the angle as text. A form with ply rows already, or no list, is kept as it came."""
@@ -238,15 +244,16 @@ def plies_as_rows(form: dict[str, Any]) -> dict[str, Any]:
         return form
     if any(key.startswith("ply_") and key != "ply_thickness" for key in form):
         raise ToolError("setup's form gives the plies twice: as an angles list and as ply_1, ply_2, ... rows. Give them once, as the rows.")
-    if not 1 <= len(angles) <= 16 or not all(isinstance(angle, (int, float)) and not isinstance(angle, bool) for angle in angles):
-        raise ToolError("setup's angles is the plies' fibre angles in degrees, bottom ply first: one to sixteen numbers.")
+    most = ply_rows(form_definition())
+    if not 1 <= len(angles) <= most or not all(isinstance(angle, (int, float)) and not isinstance(angle, bool) for angle in angles):
+        raise ToolError(f"setup's angles is the plies' fibre angles in degrees, bottom ply first: one to {most} numbers.")
     rows = {key: value for key, value in form.items() if key != "angles"}
     rows.update({f"ply_{i}": str(int(angle)) if float(angle).is_integer() else str(angle) for i, angle in enumerate(angles, start=1)})
     return rows
 
 
 def form_rows(definition: dict) -> list[dict]:
-    """The form's rows as a setup names them: each section's rows with their help, the sixteen ply rows as one `angles` list."""
+    """The form's rows as a setup names them: each section's rows with their help, the ply rows as one `angles` list."""
     sections = []
     for section in definition["sections"]:
         rows = []
@@ -255,7 +262,7 @@ def form_rows(definition: dict) -> list[dict]:
                 if field["key"] == "ply_1":
                     rows.append({"key": "angles", "kind": "list of angles in degrees", "required": True,
                                  "help": "the fibre angle of each ply, bottom ply first, counted from the coupon's length axis, the direction it is "
-                                         "pulled: 0 = fibres along the pull. With symmetric = yes, list the lower half only. At most 16 entries."})
+                                         f"pulled: 0 = fibres along the pull. With symmetric = yes, list the lower half only. At most {ply_rows(definition)} entries."})
                 continue
             row = {"key": field["key"], "label": field["label"], "kind": field["kind"], "required": bool(field.get("required")), "help": field.get("help") or ""}
             if field.get("default") is not None:

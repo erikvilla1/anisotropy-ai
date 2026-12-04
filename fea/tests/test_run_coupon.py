@@ -485,7 +485,7 @@ def test_a_twin_past_its_machines_memory_is_not_started_and_the_result_stands(to
     assert outcome.result == (f"{tool.NOT_RUN}: this model needs about 0.2 GB of memory for it, more than the 0.1 GB its machine has left "
                               "for it, so it was not started")
     assert not {"record", "prepomax_results", "calculix_console"} & set(outcome.outputs)
-    assert tool.too_large_why(float("inf"), 0.0) == "its memory has not been measured on more than 32 plies, so it was not started"
+    assert tool.too_large_why(float("inf"), 0.0) == "its memory has not been measured on more than 40 plies, so it was not started"
 
 
 def test_a_plate_followed_by_calculix_still_stops_when_calculix_fails(tool, tmp_path, monkeypatch):
