@@ -79,12 +79,14 @@ def plate_closed_forms():
 
 @pytest.fixture(scope="module")
 def parts(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
-    """The strip, the plate, the tee and a solid plate, drawn once, each with its map."""
+    """The strip, the plate, the strip drawn as two surfaces in one plane, the tee and a solid plate, drawn once, each with its map."""
     if gmsh_available() is None:
         pytest.skip("Gmsh is not available")
     drawn = Drawn(tmp_path_factory.mktemp("parts"))
     files = {"strip": drawn.write(lambda occ: occ.addRectangle(0, 0, 0, LENGTH, WIDTH), "strip.step"),
              "plate": drawn.write(lambda occ: occ.addRectangle(0, 0, 0, SIDE, SIDE), "plate.step"),
+             "split strip": drawn.write(lambda occ: (occ.addRectangle(0, 0, 0, LENGTH / 2, WIDTH),
+                                                     occ.addRectangle(LENGTH / 2, 0, 0, LENGTH / 2, WIDTH)), "split-strip.step"),
              "tee": drawn.write(stiffened_skin_surfaces, "tee.step"),
              "solid": drawn.write(plate_two_holes, "solid.step")}
     return {name: (path, read_part_map(path)) for name, path in files.items()}
@@ -155,6 +157,29 @@ def test_a_strip_clamped_at_one_end_and_bent_by_a_force_at_the_other_deflects_as
     assert answer["mesh"] == {"elements": 160, "nodes": answer["mesh"]["nodes"], "element_size_mm": 5.0, "element": "S8R",
                               "element_size_from": "the request"}
     assert answer["solver"]["name"] == "CalculiX" and answer["solver"]["version"]
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_strip_drawn_as_two_surfaces_in_one_plane_is_solved_as_two_walls_and_bends_as_the_one_piece_strip(parts):
+    """A wall cut into zones, or a flange beside a box's cover, is two surfaces in one plane that share an edge. The kernel measures a
+    point's distance to a face on its untrimmed surface, where every face of the plane is at none, so each piece of the cut mesh must
+    be on the face whose trimmed outline holds it: the root half's elements are the root wall's, the tip half's the tip wall's, and the
+    strip bends as the strip drawn in one piece does."""
+    path, mapped = part(parts, "split strip")
+    root, tip = sorted(mapped["walls"], key=lambda wall: wall["centre_mm"][0])
+    held = next(edge["id"] for edge in root["edges"] if edge["centre_mm"][0] == pytest.approx(0.0))
+    end = next(edge["id"] for edge in tip["edges"] if edge["centre_mm"][0] == pytest.approx(LENGTH))
+    force = 1.0
+    solved = solve(path, mapped, setup([root["id"], tip["id"]], CROSS_PLY, clamped((root["id"], held)),
+                                       pulled((0, 0, force), (tip["id"], end))), element_size_mm=5.0)
+    balanced(solved.answer)
+    centres = solved.model.mesh.nodes[solved.model.mesh.elements[:, :4]].mean(axis=1)[:, 0] * 1e3
+    assert set(solved.model.wall_of[centres < LENGTH / 2]) == {root["id"]}
+    assert set(solved.model.wall_of[centres > LENGTH / 2]) == {tip["id"]}
+    _, _, d = abd_compliance(engine_laminate(CROSS_PLY))
+    beam = force * (LENGTH * 1e-3) ** 3 * d[0, 0] / (3 * WIDTH * 1e-3)
+    assert solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))][2] / beam == pytest.approx(1.0, abs=0.005)
 
 
 @needs_gmsh

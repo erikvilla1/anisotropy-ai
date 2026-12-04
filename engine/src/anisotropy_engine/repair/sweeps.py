@@ -144,6 +144,9 @@ def sweep_repair(data: dict, sweep: RepairSweep) -> dict:
     rows, files = [], []
     if sweep.quantity == "steps":
         steps, per = _steps(data)
+        if isinstance(data["steps"].get("length"), (list, tuple)):
+            raise RepairError("The steps have lengths of their own, one for each ledge, so the same plies cannot be regrouped into other "
+                              "steps without new lengths: set one length for every step first")
         total = steps * per
         unit, name = "", "the number of steps"
         for plies in sorted((n for n in range(1, total + 1) if total % n == 0), reverse=True):  # fewest steps first
@@ -155,6 +158,9 @@ def sweep_repair(data: dict, sweep: RepairSweep) -> dict:
         unit = system[kind][1]
         stated = data.get(table)
         current = stated.get(key) if isinstance(stated, dict) else None
+        if sweep.quantity == "step_length" and isinstance(current, (list, tuple)):
+            raise RepairError("The steps have lengths of their own, one for each ledge, so there is no one step length to sweep: "
+                              "set one length for every step first")
         if isinstance(current, bool) or not isinstance(current, (int, float)):
             raise RepairError(f"The repair states no value for {name}, so it cannot be swept"
                               + (": a flush patch fills its cut." if sweep.quantity == "patch_overlap" else ": it has no cover plies." if sweep.quantity == "cover_overlap" else "."))

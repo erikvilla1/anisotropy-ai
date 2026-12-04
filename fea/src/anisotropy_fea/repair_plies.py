@@ -74,7 +74,11 @@ def longest_element(repair: Repair) -> float:
     (G > X^2 b / 2 E), so the band, and with it the element, has an upper bound; the smallest bound of the four cracks of
     every material is the answer."""
     smallest = None
-    for material in (repair.parent_material, repair.patch_material):
+    materials = [repair.parent_material]
+    for other in (repair.patch_material, repair.material("cover")):  # the patch's and the cover's when they are their own
+        if all(other is not seen for seen in materials):
+            materials.append(other)
+    for material in materials:
         lamina = material.lamina
         if lamina.strengths is None:
             raise BondRunError(f"The plies of {material.name!r} have no strengths")
@@ -156,7 +160,7 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
     kind, ply = [], np.empty(count, dtype=int)
     for element in range(count):
         part = mesh.regions[mesh.region[element]]
-        material = repair.parent_material if part.kind == "parent" else repair.patch_material
+        material = repair.material(part.kind)
         try:
             compliance[element] = ply_compliance(material.lamina, material.through)
         except RepairError as error:  # pragma: no cover - ply_needs has asked for the constants already
