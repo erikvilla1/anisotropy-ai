@@ -21,11 +21,14 @@ import type { PartMap, PartResult, PartSetup, PartSolve, PartWall } from "./stud
  * steps, the cover or the patch, the adhesive. The page reads none of it: it sends it back with the repair as the server wrote it. */
 export type PartRepairAsk = Record<string, unknown>;
 
-/** Where the repair is: the point the sentence wrote (or the wall's lowest strength ratio's place), the nearest point of the wall's
- * mid-surface, how far the two are apart, and the wall's nearest edge, how far, and the walls it meets. */
+/** The line nearest the repair's site (ADR-0175): the wall's own edge, a hole's edge (each by the map's id) or the joint with another
+ * wall (no id), the walls it meets and their names, and its nearest point. */
+export type PartRepairLine = { is: "edge" | "hole" | "joint"; edge: string | null; meets: string[]; names: string[]; at_mm: number[] | null };
+/** Where the repair is: the point the sentence wrote (or the wall's lowest strength ratio's place, and that ratio), the nearest point of
+ * the wall's mid-surface, how far the two are apart and how far they may be, and the nearest line of the wall, how far. */
 export type PartRepairSite = {
-  asked_mm: number[] | null; lowest_strength_ratio: boolean; at_mm: number[]; off_by_mm: number | null;
-  edge_mm: number | null; edge: { edge: string; meets: string[] } | null;
+  asked_mm: number[] | null; lowest_strength_ratio: boolean; strength_ratio: number | null; at_mm: number[]; off_by_mm: number | null;
+  within_mm: number | null; edge_mm: number | null; edge: PartRepairLine | null;
 };
 /** The load at the repair: the largest in-plane running load in size among the wall's points within the repair's reach, signed (tension
  * positive), its direction from the wall's 0 degree direction, the load across it, the resultants there in the element's axes, where,
@@ -205,13 +208,14 @@ export function repairCardRows(result: PartRepair, map: PartMap | null): { id: s
 export function siteRows(result: PartRepair, map: PartMap | null): { id: string; name: string; value: string }[] {
   const s = result.site, l = result.load;
   const wall = map?.walls.find((w) => w.id === result.wall.id);
-  const meets = s.edge?.meets ?? [];
-  const meeting = meets.length ? `, where it meets ${meets.map((id) => wallName(map?.walls.find((w) => w.id === id), id)).join(" and ")}` : "";
+  const others = (s.edge?.meets ?? []).map((id) => wallName(map?.walls.find((w) => w.id === id), id)).join(" and ");
+  const line = !s.edge ? "" : s.edge.is === "joint" ? `The joint with ${others}`
+    : `${s.edge.is === "hole" ? "A hole's edge" : "Its edge"}${s.edge.edge ? ` ${s.edge.edge}` : ""}${others ? `, where it meets ${others}` : ""}`;
   const rows = [
     { id: "wall", name: "Wall", value: wallName(wall, result.wall.id) },
     { id: "asked", name: "Asked at", value: s.lowest_strength_ratio ? "Where the wall's strength ratio is lowest" : point(s.asked_mm) },
     { id: "site", name: "Site on the wall", value: `${point(s.at_mm)}${s.off_by_mm !== null && !s.lowest_strength_ratio ? `, ${n(s.off_by_mm)} mm from the point given` : ""}` },
-    { id: "edge", name: "Nearest edge", value: s.edge && s.edge_mm !== null ? `${s.edge.edge}, ${n(s.edge_mm)} mm away${meeting}` : "–" },
+    { id: "edge", name: "Nearest edge or joint", value: line && s.edge_mm !== null ? `${line}, ${n(s.edge_mm)} mm away` : "–" },
     { id: "reach", name: "Repair's reach", value: l.reach_mm === null ? "–" : `${n(l.reach_mm)} mm from the site${l.points !== null ? `, ${l.points.toLocaleString("en-US")} points of the wall within it` : ""}` },
     { id: "load", name: "Load at the repair", value: `${n(Math.abs(l.running_N_per_mm))} N/mm, ${l.sense}` },
     { id: "direction", name: "Its direction", value: `${degrees(l.direction_degrees)} from the wall's 0° direction` },

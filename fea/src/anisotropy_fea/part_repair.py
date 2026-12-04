@@ -641,7 +641,8 @@ def repair_part(step_path: Path | str, part_map: dict, setup: dict, repair: dict
     tell("repair", None)
     size = _round(abs(running))
     title = f"{wall.get('name') or wall['id']} repair, cut from a part's wall"
-    source = (f"Cut from wall {wall['id']}{_named(wall)} of a part solved in CalculiX as it is set up: the wall's own layup in region "
+    # the repair page shows the file's source to the engineer (`components/workspace/repair-report.tsx`): no solver's name in it
+    source = (f"Cut from wall {wall['id']}{_named(wall)} of a part solved as it is set up: the wall's own layup in region "
               f"{asked.region}, turned into the axes of its largest principal in-plane running load within {_shown(asked.reach_mm)} mm of the "
               f"site, {_shown(running)} N/mm at {_shown(direction)} degrees from the wall's 0 degree direction ({sense}); the load stated is "
               "its size. The adhesive's values are the request's.")

@@ -474,6 +474,8 @@ def test_a_pulled_strips_repair_takes_the_bars_running_load_along_its_length_and
     assert answer["says"] == (f"The adhesive stays elastic at wall W1's load at the repair: {load['running_N_per_mm']:.4g} N/mm of tension "
                               f"there, and its elastic limit load is {answer['hand']['elastic_limit_load_N_per_mm']:.4g} N/mm.")
     assert answer["repair_file"]["applied"]["load"] == pytest.approx(load["running_N_per_mm"], rel=1e-5)
+    assert answer["repair_file"]["source"].startswith("Cut from wall W1") and "calculix" not in answer["repair_file"]["source"].lower(), (
+        "the repair page shows the source to the engineer, who is never told the solver's name")
     assert answer["repair"]["stack_in_load_axes_degrees"] == list(stack_in_load_axes(QUASI, load["direction_degrees"], "side_a"))
     stated, stated_load = repair_from_dict(answer["repair_file"])  # the file the answer holds, read back: the hand calculation's own report
     assert answer["hand"]["report"] == repair_report(stated, "mm-MPa", stated_load)

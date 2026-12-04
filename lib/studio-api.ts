@@ -1595,12 +1595,16 @@ export function readPartRepair(d: unknown): PartRepair | null {
   const site = d.site as Read & { at_mm: number[] }, load = d.load as Read & { running_N_per_mm: number; direction_degrees: number };
   const repair = d.repair as Read & { kind: "flush" | "external"; width_mm: number; steps: number; step_length_mm: number; damage_diameter_mm: number };
   const hand = d.hand as Read & { largest_shear_MPa: number };
-  const edge = isObject(site.edge) && isText(site.edge.edge) ? { edge: site.edge.edge, meets: texts(site.edge.meets) } : null;
+  const line = isObject(site.edge) ? site.edge : null;
+  const edge = line && (line.is === "edge" || line.is === "hole" || line.is === "joint")
+    ? { is: line.is as "edge" | "hole" | "joint", edge: isText(line.edge) ? line.edge : null, meets: texts(line.meets), names: texts(line.names), at_mm: vector3(line.at_mm) ? line.at_mm : null }
+    : null;
   return {
     state: d.state, says: isText(d.says) ? d.says : null, elastic: d.elastic,
     wall: { id: d.wall.id, name: isText(d.wall.name) ? d.wall.name : null, region: isText(d.wall.region) ? d.wall.region : null },
-    site: { asked_mm: vector3(site.asked_mm) ? site.asked_mm : null, lowest_strength_ratio: site.lowest_strength_ratio === true, at_mm: site.at_mm,
-      off_by_mm: numberOrNull(site.off_by_mm), edge_mm: numberOrNull(site.edge_mm), edge },
+    site: { asked_mm: vector3(site.asked_mm) ? site.asked_mm : null, lowest_strength_ratio: site.lowest_strength_ratio === true,
+      strength_ratio: numberOrNull(site.strength_ratio), at_mm: site.at_mm, off_by_mm: numberOrNull(site.off_by_mm), within_mm: numberOrNull(site.within_mm),
+      edge_mm: numberOrNull(site.edge_mm), edge },
     load: { running_N_per_mm: load.running_N_per_mm, sense: load.sense === "compression" || (load.sense !== "tension" && load.running_N_per_mm < 0) ? "compression" : "tension",
       direction_degrees: load.direction_degrees, at_mm: vector3(load.at_mm) ? load.at_mm : null, across_N_per_mm: numberOrNull(load.across_N_per_mm),
       N_N_per_mm: vector3(load.N_N_per_mm) ? load.N_N_per_mm : null, M_N: vector3(load.M_N) ? load.M_N : null,
