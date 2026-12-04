@@ -260,7 +260,7 @@ def _engine_repair(file: dict):
     try:
         return repair_from_dict(file)
     except RepairError as error:
-        raise PartRepairRefused(f"The engine cannot make this repair: {str(error).rstrip('.')}") from None
+        raise PartRepairRefused(f"This repair cannot be made: {str(error).rstrip('.')}") from None
 
 
 def _table(value, what: str, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> dict:
@@ -651,7 +651,7 @@ def repair_part(step_path: Path | str, part_map: dict, setup: dict, repair: dict
     try:
         report = repair_report(engine_repair, UNITS, load_si)
     except RepairError as error:
-        raise PartRepairRefused(f"The engine cannot work this repair by hand: {str(error).rstrip('.')}") from None
+        raise PartRepairRefused(f"This repair cannot be worked by hand: {str(error).rstrip('.')}") from None
     answer = report["lap"]["answer"]
     limit = float(answer["elastic_limit_load"])
     peak = answer["peak_shear"]

@@ -986,8 +986,8 @@ REFUSALS = [
     ("a solve that leaves out a change asked for", plan(step("solve", "solve"), unread=[{"quote": "make the walls thicker", "reason": "no_value"}]),
      "make the walls thicker and solve", "skin-panel-surface",
      ["the sentence asks for a change the plan leaves out (“make the walls thicker”): ask for it rather than run without it"]),
-    ("a question back that writes a number the sentence does not", plan(question="Which end: the end at x = 0 mm or the end at x = 200 mm?"),
-     "clamp one end and solve", "skin-panel-surface", ["the question back writes 0, 200, which the sentence does not"]),
+    ("a question back that writes a number the sentence does not", plan(question="Which end: the end at x = 0 mm or the end at x = 175 mm?"),
+     "clamp one end and solve", "skin-panel-surface", ["the question back writes 175, which the sentence does not"]),
     # the layup design (ADR-0174)
     ("a design and a solve", plan(step("design", DESIGN_ASK, **DESIGN_ARGS), step("solve", "solve")), DESIGN_ASK + " and solve", "product-wing",
      ["step 2: a design ends with its own solve, which checks it, so the plan holds no solve beside it"]),
@@ -1238,3 +1238,13 @@ def test_a_map_with_no_wall_or_too_many_is_not_planned():
     many["walls"] = [dict(many["walls"][0], id=f"W{n}") for n in range(1, pp.MOST_WALLS + 2)]
     with pytest.raises(pp.PartPlanRefused, match=f"at most {pp.MOST_WALLS}"):
         pp.read_offer(many, empty())
+
+
+def test_a_question_back_may_name_the_ends_on_offer_by_where_the_file_puts_them():
+    """ADR-0171 amendment 2: the ends' coordinates are the file's, read by the server and offered; a question that asks which end is meant
+    names them. On the live site "200 N down on the other end" was asked back with the far end's coordinate and refused for it."""
+    ends = [g.words for g in offer("skin-panel-surface").groups.values() if g.end is not None and g.end[0] == 0]
+    assert len(ends) == 2
+    question = f"Which end should be clamped: {ends[0]} or {ends[1]}?"
+    out = checked(plan(question=question), "clamp one end and solve")
+    assert out.ok and out.question == question and out.steps == []
