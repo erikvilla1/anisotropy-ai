@@ -158,10 +158,15 @@ def library() -> dict[str, str]:
     return {str(entry["Id"]): str(entry.get("Name") or entry["Id"]) for entry in setup_tools.form_definition().get("library", [])}
 
 
+# What a row takes beyond one value of its kind, said to the model with the row: plies that differ in thickness (ADR-0046 amendment 10)
+ROW_TAKES = {"ply_thickness": "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas"}
+
+
 def offered_rows(content: dict[str, Any]) -> list[dict[str, Any]]:
     """The rows a `row` change may set: those the form shows for the model's test, less the test and the units (set on the page), and
     less every row that names a person, a source, a note or the team's own names (R-11). Each with its label in the model's units, its
-    kind, its choices and its value as written. The library material's choices are the library's ids, as the proposals offer them."""
+    kind, its choices, what it takes beyond one value (`ROW_TAKES`) and its value as written. The library material's choices are the
+    library's ids, as the proposals offer them."""
     form = setup_tools.form_of(content)
     units = setup_tools.units_of(form)
     rows = []
@@ -175,6 +180,8 @@ def offered_rows(content: dict[str, Any]) -> list[dict[str, Any]]:
             row["choices"] = list(f["words"])
         elif key == "library":
             row["choices"] = list(library())
+        if key in ROW_TAKES:
+            row["takes"] = ROW_TAKES[key]
         row["value"] = (form.get(key) or "").strip() or None
         rows.append(row)
     return rows
@@ -189,6 +196,25 @@ def plan_view(ask: str, content: dict[str, Any], refused: dict[str, Any] | None 
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
+
+
+_LABEL_UNIT = re.compile(r"\(([^()\s]+)\)\s*$")
+
+
+def rows_shown(rows: list[dict[str, Any]]) -> Shown:
+    """A form's own numbers as its rows show them to a model (ADR-0139 amendment 1): each row's number with the one unit its label names
+    ("Width (mm)" at 25 is 25 mm; "Value (mm or N)" names no one unit), and how many ply rows the form holds (16 plies), the most a
+    layup may have on it."""
+    out: set[tuple[Decimal, str]] = set()
+    for row in rows:
+        unit = _LABEL_UNIT.search(str(row.get("label") or ""))
+        value = _decimal(str(row.get("value") or "")) if row.get("kind") == "number" else None
+        if unit is not None and value is not None:
+            out.add((abs(value), _naming(unit.group(1).lower())))
+    plies = sum(1 for row in rows if row.get("kind") == "angle")
+    if plies:
+        out.add((Decimal(plies), "ply"))
+    return frozenset(out)
 
 
 def _nullable(schema: dict[str, Any]) -> dict[str, Any]:
@@ -262,10 +288,72 @@ def _numbers(text: str) -> set[Decimal]:
     return {abs(n) for n in numbers_written(text)}
 
 
-def stray_numbers(text: str, sentence: str) -> list[str]:
-    """The numbers the text writes that the sentence does not, as written (a sign may come from the words: a push is a negative force)."""
+Shown = frozenset[tuple[Decimal, str]]  # numbers the product showed a model, each with the word that names it (`shown_numbers`)
+NONE_SHOWN: Shown = frozenset()
+
+
+def stray_numbers(text: str, sentence: str, shown: Shown = NONE_SHOWN) -> list[str]:
+    """The numbers the text writes that the sentence does not, as written (a sign may come from the words: a push is a negative force).
+    With `shown`, a number the product showed the model is no stray where the text names it by the word the product named it by ("the
+    hole of 16 mm" when the part was shown with a 16 mm hole): never by another word ("16 kN"), and never bare (ADR-0139 amendment 1)."""
     written = _numbers(sentence)
-    return [setup_tools._written(abs(n)) for n in numbers_written(text) if abs(n) not in written]
+    return [setup_tools._written(n) for n, word in named_numbers(text) if n not in written and (word is None or (n, word) not in shown)]
+
+
+# what names a number: the word right after it, or, in a list or a size, the word after the list's last number (ADR-0139 amendment 1)
+_WORD_AFTER = re.compile(r"\s*-?\s*([a-zµμ°%]+|\")")
+_LISTED = re.compile(r"\s*(?:,\s*(?:and|or)?|x|×|by|and|or|to)\s*")
+_KEY_UNIT = re.compile(r"_(mm|cm|m|in|n|kn|lbf|pa|kpa|mpa|gpa|psi)$")
+_PLURAL = {"plies": "ply", "layers": "layer"}
+
+
+def _naming(word: str) -> str:
+    """A word that names a number, as the guard compares it: a unit's own name ("kn" is kN, "\"" is in), else the noun in the singular."""
+    named = unit_named(word)
+    if named is not None:
+        return named
+    return _PLURAL.get(word, word[:-1] if len(word) > 3 and word.endswith("s") else word)
+
+
+def named_numbers(text: str) -> list[tuple[Decimal, str | None]]:
+    """Each number the text writes, without its sign, with the word that names it: the unit or noun right after it ("16 mm", "16
+    plies"), or in a list or a size the word after its last number ("10 and 16 mm", "200 x 80 mm"); None when no word follows."""
+    t = _plain(text)
+    found = [(match, _decimal(match.group())) for match in _NUMBER.finditer(t)]
+    out: list[tuple[Decimal, str | None]] = []
+    later: str | None = None
+    for index in range(len(found) - 1, -1, -1):
+        match, value = found[index]
+        if value is None:
+            continue
+        following = found[index + 1][0] if index + 1 < len(found) else None
+        if following is not None and _LISTED.fullmatch(t, match.end(), following.start()):
+            word = later
+        else:
+            after = _WORD_AFTER.match(t, match.end())
+            word = _naming(after.group(1)) if after else None
+        out.append((abs(value), word))
+        later = word
+    return out[::-1]
+
+
+def shown_numbers(view: Any, key: str = "") -> Shown:
+    """The numbers a view showed a model, each with the word that names it (ADR-0139 amendment 1): in text as `named_numbers` reads them,
+    and under a key with the key's unit (`thickness_mm`: 2.0 mm) or the key as their noun (`plies`: 16 plies). The sentence and a refused
+    plan are left out: their numbers are the engineer's and the model's own. A number with no word is left out too."""
+    if isinstance(view, dict):
+        return frozenset().union(*(shown_numbers(value, str(name)) for name, value in view.items() if name not in ("sentence", "refused")))
+    if isinstance(view, (list, tuple)):
+        return frozenset().union(*(shown_numbers(value, key) for value in view))
+    if isinstance(view, str):
+        return frozenset((n, word) for n, word in named_numbers(view) if word is not None)
+    if isinstance(view, bool) or not isinstance(view, (int, float, Decimal)) or not key:
+        return NONE_SHOWN
+    value = _decimal(str(view))
+    if value is None:
+        return NONE_SHOWN
+    unit = _KEY_UNIT.search(key.lower())
+    return frozenset({(abs(value), _naming(unit.group(1) if unit else key.lower()))})
 
 
 def _unit_word(word: str, angle: bool) -> str | None:
@@ -440,21 +528,22 @@ def no_step_reason(unread: list[dict[str, str]]) -> str:
     return "no step on offer does what the sentence asks" if unread else "the plan has no step and asks no question"
 
 
-def said_back(question: str, sentence: str) -> str | None:
+def said_back(question: str, sentence: str, shown: Shown = NONE_SHOWN) -> str | None:
     """Words written back as a question that are none, kept when they keep every other rule of a question asked back (no number the
     sentence does not write, nothing decided, short): a refused plan's answer gives them, the engineer's own case in the model's words."""
     words = question.strip()
-    if asked_back_reason(words, sentence) != NOT_A_QUESTION or asked_back_reason(f"{words}?", sentence) is not None:
+    if asked_back_reason(words, sentence, shown) != NOT_A_QUESTION or asked_back_reason(f"{words}?", sentence, shown) is not None:
         return None
     return words
 
 
-def asked_back_reason(question: str, sentence: str) -> str | None:
-    """Why a question asked back cannot stand: too long, a number the sentence does not write, not a question, or words that decide (a
-    verdict, or a design called safe) in what should only ask which region or row is meant (ADR-0139)."""
+def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -> str | None:
+    """Why a question asked back cannot stand: too long, a number neither the sentence writes nor the product showed the model by the
+    same word (`shown`, ADR-0139 amendment 1), not a question, or words that decide (a verdict, or a design called safe) in what should
+    only ask which region or row is meant (ADR-0139)."""
     if len(question.strip()) > MAX_QUESTION:
         return f"the question back is longer than {MAX_QUESTION} characters"
-    stray = stray_numbers(question, sentence)
+    stray = stray_numbers(question, sentence, shown)
     if stray:
         return f"the question back writes {', '.join(stray)}, which the sentence does not"
     if not question.strip().endswith("?"):
@@ -544,10 +633,12 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> C
 
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
-        reason = asked_back_reason(question, sentence)
+        view = plan_view(sentence, content)  # the setup's own numbers, by their words (ADR-0139 amendment 1)
+        given = shown_numbers(view) | rows_shown(view["rows"])
+        reason = asked_back_reason(question, sentence, given)
         if reason:
             out.reasons.append(reason)
-            out.said = said_back(question, sentence)
+            out.said = said_back(question, sentence, given)
         else:
             out.question = question.strip()
         return out

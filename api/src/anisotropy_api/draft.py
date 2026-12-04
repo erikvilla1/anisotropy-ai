@@ -35,7 +35,8 @@ from anisotropy_engine.wing.shape_changes import WingShapeChange, change_wing_sh
 
 from . import repair_shape_tools, setup_tools, shape_tools, wing_shape_tools
 from .assistant import DRAFT_SYSTEM
-from .planner import Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, plan_with, said_back
+from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, plan_with, said_back,
+                      shown_numbers)
 from .planner_kinds import _count, _first_error, _number, _step
 from .proposals import COUPON_UNITS, UNREAD_REASONS, _plain, unit_named
 from .schemas import RepairShapeChange, ShapeChange
@@ -493,10 +494,11 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
     out.unread = _unread(raw.get("unread"), sentence, quoted | {_plain(s) for s in spans})
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
-        reason = asked_back_reason(question, sentence)
+        given = shown_numbers(draft_view(sentence, offered, every))  # the templates' own numbers, by their words (ADR-0139 amendment 1)
+        reason = asked_back_reason(question, sentence, given)
         if reason:
             out.reasons.append(reason)
-            out.said = said_back(question, sentence)
+            out.said = said_back(question, sentence, given)
         else:
             out.question = question.strip()
         return out

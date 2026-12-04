@@ -44,7 +44,7 @@ export const TENSION_HINTS: Record<string, string> = {
   own_F2c: "Strength across the fibres in compression, as a positive number.",
   own_F6: "In-plane shear strength.",
   own_source: "Where these numbers come from: a datasheet and its date, or a test report.",
-  ply_thickness: "The cured thickness of one ply, e.g. 0.127.",
+  ply_thickness: "The cured thickness of one ply, e.g. 0.127; or, when the plies differ, one per ply row, bottom first, e.g. 0.1, 0.1, 0.4.",
   G13: "Out-of-plane shear modulus, fibre-thickness plane. Optional: G12 is used if blank.",
   G23: "Out-of-plane shear modulus across the fibres. Optional.",
   control: "Displacement or force at the top grip.",
