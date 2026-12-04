@@ -24,7 +24,7 @@
      "live": {"proposals": {"test": "three-point bending", "span": "50"}}},
     {"ask": "3-point bending, push it down with 100 N", "kind": "change", "style": "plain", "page": "setup", "route": "model",
      "answer": {"kind": "rows", "rows": {"test": "three-point bending", "control": "force", "value": "100"}},
-     "live": {"proposals": {"test": "three-point bending", "control": "force", "value": "100"}}},
+     "live": {"proposals": {"test": "three-point bending", "force": "100"}}},
     {"ask": "can I run a three-point bending test?", "kind": "yes-no", "style": "plain", "page": "setup", "route": "about",
      "answer": {"kind": "about", "heading": "Yes, under no standard", "says": ["Pick Three-point bending under Test", "Boundary conditions", "D7264"]}},
     {"ask": "is 3PB offered?", "kind": "yes-no", "style": "jargon", "page": "setup", "route": "about",
