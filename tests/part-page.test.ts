@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  layupWords, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, setupRows, solvedLine, solveWords, usedRgb, vectorShown,
+  coarseMesh, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, setupRows, solvedLine, solveWords, usedRgb, vectorShown,
   wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -61,7 +61,7 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   const words = resultWords(result, map);
   assert.equal(words.displacement, "18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
   assert.equal(words.lowest?.id, "W2");
-  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", lowest: true });
+  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", lowest: true, coarse: false });
   assert.equal(words.walls.length, 9);
   const ratios = words.walls.map((w) => result.walls.find((r) => r.id === w.id)!.lowest_strength_ratio!);
   assert.deepEqual(ratios, [...ratios].sort((a, b) => a - b), "lowest first");
@@ -93,6 +93,38 @@ test("the card's verdict holds above 1 and fails below it, with the wall and its
   assert.equal(`${holds.lead} ${holds.text}${holds.value}${holds.after}`, "Holds. Lowest strength ratio 9.44, on W1 (Skin panel): no ply fails under the loads stated.");
   const fails = partVerdict({ ...result, walls: [{ ...result.walls[0], lowest_strength_ratio: 0.5 }] }, map);
   assert.equal(fails.tone, "past");
+});
+
+test("a mesh too coarse beside a small feature is said plainly: not Holds, not Yes, its walls' ratios can read high (ADR-0169 amendment 3)", () => {
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL); // solved before the check, as a result kept from then is: read as it was
+  assert.equal(coarseMesh(before), null);
+  assert.equal(resultWords(before, map).mesh, null);
+  const check = JSON.parse(readFileSync("tests/fixtures/part-page/skin-panel-mesh-check.json", "utf8")).check;
+  assert.equal(check.name, MESH_CHECK);
+  const result: PartResult = { ...before, checks: [...before.checks, check] };
+  const words = resultWords(result, map);
+  assert.deepEqual(words.mesh?.walls, ["W1"]);
+  assert.match(words.mesh?.line ?? "", /^The mesh is too coarse at 2 small features to trust the stress beside them: hole H1 of W1 \(10 mm across\) has 12 elements round it, where reading the stress beside it takes 64; /);
+  assert.match(words.mesh?.line ?? "", /can read high, on the unsafe side; a finer mesh there is needed to read it\.$/);
+  assert.equal(words.walls[0].coarse, true);
+  assert.equal(words.balance.passed, true, "the balance is its own line, untouched");
+  const verdict = partVerdict(result, map);
+  assert.equal(verdict.tone, "none");
+  assert.equal(`${verdict.lead} ${verdict.text}${verdict.value}${verdict.after}`,
+    "Not known yet. Lowest strength ratio 9.44, on W1 (Skin panel), but the mesh is too coarse beside a small feature to trust the stress there: the strength ratio of W1 can read high.");
+  assert.equal(partVerdict({ ...result, walls: [{ ...result.walls[0], lowest_strength_ratio: 0.5 }] }, map).tone, "past", "below 1 a ply fails all the same");
+  const holds = partPlanAnswer("Does it hold?", result, map);
+  assert.equal(holds.heading, "Not known from this mesh: the lowest strength ratio is 9.44, on W1 (Skin panel), but the strength ratio of W1 can read high.");
+  assert.equal(holds.more[0], words.mesh?.line);
+  const lowest = partPlanAnswer("Which wall has the lowest strength ratio?", result, map);
+  assert.equal(lowest.heading, "W1 (Skin panel) has the lowest strength ratio, 9.44.");
+  assert.equal(lowest.more[0], words.mesh?.line, "said first, before the ratio");
+  assert.match(solvedLine(result), /; the mesh is too coarse beside a small feature, so the strength ratio of W1 can read high$/);
+  const passed: PartResult = { ...before, checks: [...before.checks, { ...check, passed: true, features: [], walls: [] }] };
+  assert.equal(resultWords(passed, map).mesh, null);
+  assert.equal(partVerdict(passed, map).lead, "Holds.");
+  for (const line of [words.mesh?.line ?? "", verdict.after, holds.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
 });
 
 test("the setup is listed read-only: each region's walls and layup, each support, each load, the criterion as checked", () => {

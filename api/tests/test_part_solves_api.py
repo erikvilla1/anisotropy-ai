@@ -474,7 +474,7 @@ def test_a_surface_part_is_mapped_set_up_and_solved_as_a_job_by_the_real_tools(t
     assert status["state"] == "done", (status["problem"], status["message"])
     result = status["result"]
     assert result["schema"] == "anisotropy.part-result.v1" and result["state"] == "solved" and result["mesh"]["elements"] == 48
-    assert [check["passed"] for check in result["checks"]] == [True, True, True], result["checks"]
+    assert [check["passed"] for check in result["checks"]] == [True, True, True, True], result["checks"]
     assert result["supports"][0]["force_N"] == pytest.approx([-1000, 0, 0], abs=1e-3)
     assert status["stages_done"] == ["check", "mesh", "solve", "read"] and status["message"].startswith("Solved: the lowest strength ratio is ")
     job = app.state.coupon_jobs.get(uuid.UUID(status["job_id"]))

@@ -1,0 +1,27 @@
+{
+ "about": "The mesh check (ADR-0169 amendment 3) the fea package answers for the skin panel solved as skin-panel-surface.json solves it (the same setup, its default 2.8 mm, the same strength ratios), for the part page's tests; that fixture was written before the check, as a result kept from then is. Written by solving fea/tests/part_library.py's skin_panel_surface with fea's part_solve.solve.",
+ "check": {
+  "name": "mesh at small features",
+  "passed": false,
+  "features": [
+   {
+    "wall": "W1",
+    "feature": "hole H1",
+    "elements": 12,
+    "needed": 64,
+    "beside_lowest": false
+   },
+   {
+    "wall": "W1",
+    "feature": "hole H2",
+    "elements": 18,
+    "needed": 64,
+    "beside_lowest": true
+   }
+  ],
+  "walls": [
+   "W1"
+  ],
+  "says": "the mesh is too coarse at 2 small features to trust the stress beside them: hole H1 of W1 (10 mm across) has 12 elements round it, where reading the stress beside it takes 64; hole H2 of W1 (16 mm across) has 18 elements round it, where reading the stress beside it takes 64, and W1's lowest strength ratio lies beside it. A mesh this coarse misreads the stress beside such a feature, mostly low, so the strength ratio of W1 can read high, on the unsafe side; a finer mesh there is needed to read it"
+ }
+}

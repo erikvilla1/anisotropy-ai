@@ -25,7 +25,7 @@ import traceback
 from pathlib import Path
 
 from .calculix import CalculixError
-from .part_solve import PartSolveRefused, solve
+from .part_solve import MESH_CHECK, PartSolveRefused, solve
 from .wing_shape import ShapeError
 
 STAGES = ("check", "mesh", "solve", "read")  # what `part_solve.solve` tells as it goes (`on_stage`)
@@ -61,14 +61,19 @@ def read_request(path: Path) -> tuple[Path, dict, dict, object]:
 
 def headline(answer: dict) -> str:
     """The part-result in one line, for the outcome and the run record: the lowest strength ratio and its wall, and the largest
-    displacement."""
+    displacement; and, when the mesh is too coarse beside a small feature, the walls whose ratio can read high (ADR-0169
+    amendment 3)."""
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     if not rated:
         return f"Solved: {displaced}; no ply is stressed"
     lowest = min(rated, key=lambda wall: wall["lowest_strength_ratio"])
+    coarse = next((check for check in answer.get("checks") or [] if check.get("name") == MESH_CHECK and not check.get("passed")), None)
+    walls = coarse.get("walls") or [] if coarse else []
     return (f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} ({lowest['criterion']}) on wall {lowest['id']}, "
-            f"ply {lowest['ply']}; {displaced}")
+            f"ply {lowest['ply']}; {displaced}"
+            + (f"; the mesh is too coarse beside a small feature, so the strength ratio of wall{'s' if len(walls) > 1 else ''} "
+               f"{', '.join(walls)} can read high" if coarse else ""))
 
 
 def _write(path: Path, payload: dict) -> None:

@@ -1479,8 +1479,12 @@ export type PartResult = {
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
-  checks: { name: string; passed: boolean; says: string }[];
+  checks: PartResultCheck[];
 };
+/** A check on a part's answer: its name, whether it passed and what it says. The mesh check (`mesh at small features`, ADR-0169
+ * amendment 3) also lists each small feature the mesh is too coarse beside and the walls whose strength ratio that leaves untrusted. */
+export type PartResultCheck = { name: string; passed: boolean; says: string; walls?: string[];
+  features?: { wall: string; feature: string; elements: number; needed: number; beside_lowest: boolean | null }[] };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
 /** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read), its result once done, why it was
  * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
