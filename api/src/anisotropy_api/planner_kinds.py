@@ -66,9 +66,10 @@ def _schema(tools: list[str], properties: dict[str, Any]) -> dict[str, Any]:
             "required": ["steps", "question", "unread"], "additionalProperties": False}
 
 
-def _opened(raw: dict[str, Any], sentence: str) -> tuple[Checked, list | None]:
+def _opened(raw: dict[str, Any], sentence: str, places: str = "") -> tuple[Checked, list | None]:
     """The words not read, and a question asked back, which stands alone with no step, or no step at all; the steps to check otherwise
-    (None when the answer is settled here), as a coupon's plan is read."""
+    (None when the answer is settled here), as a coupon's plan is read. `places` is the words of the places on offer (a part's ends,
+    ADR-0171 amendment 2): a question may write a number they write, to say which place it asks of, beside the sentence's own."""
     out = Checked()
     steps = raw.get("steps")
     steps = steps if isinstance(steps, list) else []
@@ -76,10 +77,11 @@ def _opened(raw: dict[str, Any], sentence: str) -> tuple[Checked, list | None]:
     out.unread = _unread(raw.get("unread"), sentence, quoted)
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
-        reason = asked_back_reason(question, sentence)  # as a coupon's: a question, deciding nothing (ADR-0144, step 4)
+        allowed = f"{sentence} {places}" if places else sentence
+        reason = asked_back_reason(question, allowed)  # as a coupon's: a question, deciding nothing (ADR-0144, step 4)
         if reason:
             out.reasons.append(reason)
-            out.said = said_back(question, sentence)
+            out.said = said_back(question, allowed)
         else:
             out.question = question.strip()
         return out, None

@@ -96,6 +96,14 @@ ANSWERS: dict[str, dict | None] = {
     f"repair a 25 mm hole at the lower skin's weakest place with a flush repair of 4 steps 12.5 mm long, {ADHESIVE}":
         plan(step("repair", f"repair a 25 mm hole at the lower skin's weakest place with a flush repair of 4 steps 12.5 mm long, {ADHESIVE}",
                   walls=["W2"], quantities=[{"what": "at", "text": "the lower skin's weakest place"}]), service="repair"),
+    "IM7/8552 [45/-45/0/90]s on every wall, clamp the end at x = 0, 200 N in -z on the other end, solve":
+        plan(step("layup", "IM7/8552 [45/-45/0/90]s on every wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "200 N in -z on the other end", edges=["end-x-high"], value="200", unit="N", direction="-z"),
+             step("solve", "solve")),
+    # a question back names the end by where the file puts it (ADR-0171 amendment 2): 200 here is the sentence's too, mm the file's
+    "clamp the end at x = 0 and put 200 N down on the end at x = 200":
+        plan(question="Which way is down for the 200 N on the end at x = 200 mm: -y or -z?", service=None),
 }
 
 

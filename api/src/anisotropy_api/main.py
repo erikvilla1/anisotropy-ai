@@ -1159,7 +1159,8 @@ PART_REPAIR_UNREAD = "The repair's result could not be read right now. Try again
 PART_REPAIR_NOT_STARTED = "The repair could not be started right now. Try again in a minute."
 PART_REPAIR_TOO_LARGE = (f"A repair on a part takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup and "
                          f"the repair of at most {PART_SETUP_LIMIT_BYTES} bytes")
-REPAIR_REFUSED = "repair refused"  # a 422's state when the setup is ready and the repair is not one the fea package's reader reads
+PART_REPAIR_REFUSED = "repair refused"  # (its own name: REPAIR_REFUSED below is a tool's exit code, and once shadowed this state)
+# a 422's state when the setup is ready and the repair is not one the fea package's reader reads
 REPAIR_NOT_READ = "The repair could not be read here"  # a 503: the setup's check answered with no reading of the repair
 
 
@@ -1444,7 +1445,7 @@ def start_part_repair(actor: Actor, request: Request, response: Response,
     if read["state"] == "refused":
         words = str(read.get("problem") or "The repair was not read").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
         run_id = _record(request, actor, receipt, error=words)
-        raise HTTPException(status_code=422, detail={"state": REPAIR_REFUSED, "problem": words, "check": check}, headers=_run_header(run_id))
+        raise HTTPException(status_code=422, detail={"state": PART_REPAIR_REFUSED, "problem": words, "check": check}, headers=_run_header(run_id))
     inputs = {"kind": PART_REPAIR, **receipt.model_dump(), "walls": len(check.get("walls") or []), "regions": len(check.get("regions") or [])}
     return _start_part_job(request, response, lambda jobs: jobs.start_part_repair(actor, inputs, step, problem.part_map, problem.setup,
                                                                                   problem.repair, problem.element_size_mm,
