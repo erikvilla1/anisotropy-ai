@@ -71,6 +71,9 @@ class ShellSection(Record):
     # section's *Orientation (its a axis plus its rotation about axis 3), 0 when the section names none (ADR-0065). `fibre_angles` adds it.
     rotation_deg: float
     section_integration: str | None = None
+    # *Transverse Shear Stiffness under the section: K11, K22, K12 in the section's local axes (1, 2), a force per length. None when the deck
+    # states none: the shell then computes it from the plies (`transverse_shear_stiffness`, ADR-0053 amendment 3), as Abaqus does.
+    transverse_shear: tuple[float, float, float] | None = None
     line: int
 
 
@@ -588,7 +591,8 @@ def to_si(deck: Deck, units: str, any_system: bool = False) -> Deck:
 
     def scale_section(section: ShellSection) -> ShellSection:
         layers = tuple(layer.model_copy(update={"thickness": layer.thickness * length}) for layer in section.layers)
-        return section.model_copy(update={"layers": layers})
+        shear = None if section.transverse_shear is None else tuple(k * force / length for k in section.transverse_shear)
+        return section.model_copy(update={"layers": layers, "transverse_shear": shear})
 
     def scale_material(material: Material) -> Material:
         update: dict = {}

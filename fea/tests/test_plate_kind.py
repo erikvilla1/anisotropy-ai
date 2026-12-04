@@ -541,8 +541,8 @@ def test_a_strip_pulled_in_its_plane_under_a_stray_load_across_it_is_still_marke
 
 
 @pytest.mark.parametrize("across, mains", [
-    (0.11, (1.6084, 1.4553, 1.2744, 1.0934)),
-    (0.3, (1.6020, 1.4504, 1.2705, 1.0900)),
+    (0.11, (1.6084, 1.4552, 1.2742, 1.0932)),
+    (0.3, (1.6020, 1.4502, 1.2701, 1.0896)),
 ])
 def test_a_strip_pulled_under_a_stray_load_across_it_is_said_to_depend_on_the_mesh_on_every_mesh(tmp_path, across, mains):
     """Fifth review, S1: the pulled strip with 0.11 N or 0.3 N across its top edge besides its 10 kN pull. Its first failure is at a
@@ -564,10 +564,10 @@ def test_a_strip_pulled_under_a_stray_load_across_it_is_said_to_depend_on_the_me
 
 SETTLES = {  # plates loaded only out of their plane, each on three meshes, with main's Tsai-Hill factors by main's code
     "a pressure on a plate clamped along two opposite edges": ({**SQUARE, "supports": TWO_ENDS, "loads": [{"region": "Face", "pressure": 0.03}]},
-                                                               (12.5, 6.25, 3.125), (2.4479, 2.0560, 1.9134)),
+                                                               (12.5, 6.25, 3.125), (2.4512, 2.0735, 1.9317)),
     "a pressure on a plate clamped along one edge": ({**SQUARE, "supports": [{"region": "Edge-Left", "dofs": CLAMPED}], "loads": [{"region": "Face", "pressure": 0.003}]},
-                                                     (12.5, 6.25, 3.125), (1.4383, 1.3355, 1.2802)),
-    "a moment": ({"loads": [{"region": "Edge-Top", "dof": 4, "total": 100}]}, (4.2, 2.1, 1.05), (49.1583, 47.4301, 45.9662)),
+                                                     (12.5, 6.25, 3.125), (1.4409, 1.3387, 1.2822)),
+    "a moment": ({"loads": [{"region": "Edge-Top", "dof": 4, "total": 100}]}, (4.2, 2.1, 1.05), (49.6327, 47.9540, 46.5804)),
 }
 
 
@@ -591,12 +591,12 @@ def test_a_plate_loaded_only_out_of_its_plane_settles_and_is_never_said_to_have_
 
 def test_an_unsymmetric_layup_pulled_in_its_plane_is_said_to_depend_on_the_mesh_as_it_bends(tmp_path):
     """Fifth review, S1: a [0/90/0/90] strip, a layup that bends as it stretches, clamped at one end and pulled by 10 kN in its plane. Its
-    first failure is at a clamped corner, main's numbers by main's code: 0.5692, 0.5678, 0.5648 and 0.5594 on 4.2, 2.1, 1.05 and 0.525
+    first failure is at a clamped corner, main's numbers by main's code: 0.5692, 0.5678, 0.5647 and 0.5591 on 4.2, 2.1, 1.05 and 0.525
     mm elements. The steps are small, but each halving takes about twice what the one before took, as a stress without a single value
     does, where a value that settles takes less each time: the force along its plane is there however the layup bends, and the answer
     says the number depends on the mesh, the same rule as for a symmetric layup."""
     whole = []
-    for size, main in zip((4.2, 2.1, 1.05, 0.525), (0.5692, 0.5678, 0.5648, 0.5594)):
+    for size, main in zip((4.2, 2.1, 1.05, 0.525), (0.5692, 0.5678, 0.5647, 0.5591)):
         data = solved_plate(tmp_path, angles=[0, 90, 0, 90], symmetric="no", element_size=size)
         s = answered_whole(data)
         first = s["fpf"][s["earliest"]]
@@ -673,7 +673,7 @@ def test_the_plate_clamped_along_two_opposite_edges_under_pressure_reads_the_ele
     s = answered_whole(solved_plate(tmp_path, **LEAVES_ITS_PLANE["a pressure on a plate clamped along two opposite edges"]))
     first = s["fpf"]["tsai_hill"]
     assert s["verdict"]["earliest"] == "tsai_hill" and s["verdict"]["factor"] == first["factor"]
-    assert first["index"] == pytest.approx(0.4085, abs=5e-5)  # 16 elements a side; 0.3256, 0.4085, 0.4864, 0.5226, 0.5416, 0.5511 on 8 to 200
+    assert first["index"] == pytest.approx(0.4080, abs=5e-5)  # 16 elements a side; 0.3252, 0.4080, 0.4823, 0.5177, 0.5354, 0.5441 on 8 to 200
     x, y = first["xy"]
     assert min(y, 200 - y) == pytest.approx(6.25) and min(x, 200 - x) == pytest.approx(18.75)  # the row on a clamped edge, the second element in
 
@@ -779,20 +779,20 @@ def on_an_edge(xy, size, length=200.0, width=200.0):
 def test_a_plates_first_failure_at_a_held_edge_is_marked_and_said_so(tmp_path):
     """The second review's 200 mm square [45/0/-45/90]s plate clamped all round under 0.03 MPa. On 12.5 mm elements its first failure is in
     an element on a clamped edge, away from the corners: main called it "at the edge of a gripped tab". The stress there is finite but the
-    element reads it half an element in, so the Tsai-Hill factor falls as the mesh is refined: 3.8691, 3.2575, 2.9826 and 2.8449 on 12.5,
+    element reads it half an element in, so the Tsai-Hill factor falls as the mesh is refined: 3.8646, 3.2520, 2.9768 and 2.8394 on 12.5,
     6.25, 3.125 and 1.5625 mm, each step about half the one before. It is marked `touches_held`, its place is "at a held edge", never a
     grip's, and its sentence says the stress there changes as the mesh is refined. Each ply peak is marked where its element touches the
     clamped edge. No edge meets a free one, so nothing is said to have no single value."""
     data = solved_plate(tmp_path, **CLAMPED_ALL_ROUND, element_size=12.5)
     s = answered_whole(data)
     first = s["fpf"][s["earliest"]]
-    assert s["verdict"]["factor"] == pytest.approx(3.8691, abs=1e-4)
+    assert s["verdict"]["factor"] == pytest.approx(3.8646, abs=1e-4)
     assert first["touches_held"] is True and first["touches_grip"] is False and first["place"] == "at a held edge"
     assert on_an_edge(first["xy"], 12.5) and min(math.dist(first["xy"], corner) for corner in ([0, 0], [200, 0], [0, 200], [200, 200])) > 50
     assert all(entry["touches_held"] == on_an_edge(entry["xy"], 12.5) and not entry["at_held_corner"] for entry in marked(s))
     words = said_as_marked(data)
     assert words.count(HELD_EDGE_SENTENCE) == len(s["fpf"]) and "at a held edge" in words and "no single value" not in words, words
-    # on 25 mm elements the first failure is at the plate's middle (5.2905), which touches no held node: no mark, and nothing said
+    # on 25 mm elements the first failure is at the plate's middle (5.2878), which touches no held node: no mark, and nothing said
     coarse = solved_plate(tmp_path, **CLAMPED_ALL_ROUND, element_size=25)
     c = answered_whole(coarse)
     assert c["fpf"][c["earliest"]]["touches_held"] is False and c["fpf"][c["earliest"]]["place"] == "in the coupon"

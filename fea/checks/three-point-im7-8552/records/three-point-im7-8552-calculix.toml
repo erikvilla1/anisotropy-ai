@@ -3,7 +3,7 @@ units = "mm-MPa"
 spec = "../three-point-im7-8552.toml"
 deck_kernel = "../decks/three-point-im7-8552-abaqus.inp"
 deck_reference = "../decks/three-point-im7-8552-ccx.inp"
-deck_kernel_sha256 = "04f30df9f949e91685eb21ffa7d1b0f775bfc976a15f2fb8bc2bd6bc962c6eb1"
+deck_kernel_sha256 = "904292b44111cc9e490a04fa352330be052e9659ac7a80f47770dd8e1b2fee6a"
 deck_reference_sha256 = "55f72408197fa4580fde82e05a6afa97babd3ec622bc3b5a9ce1c5bc1c0ee735"
 
 [solver]
@@ -15,11 +15,11 @@ run_date = "2026-11-07"
 machine = "Windows 11, PrePoMax 2.6.0 (CalculiX 2.22)"
 source = "dat"
 conventions = "../../calculix-conventions.toml"
-notes = "First bending comparison (ADR-0053): the kernel's MITC4 flat shell against S8R. Reactions along z, the quarter-span deflection and both faces of every ply at the quarter-span element; the element beside the nose line is left out, as the reading note says (its 0-degree fibre stress differs by 7.8 percent). Since 2026-11-08 (ADR-0065, the 0-degree plies along the span) the face shear strain of the plies along and across the span (component 3 of plies 2, 4, 5 and 7) is written nan, not judged: the face twist, 3 % of the largest strain, which the two formulations resolve 14 % apart (8.9e-5 against 7.8e-5 at 2:bottom), while the same component in the 45-degree plies, their largest, agrees within 0.5 % and every stress agrees."
+notes = "First bending comparison (ADR-0053): the kernel's MITC4 flat shell against S8R. Reactions along z, the quarter-span deflection and both faces of every ply at the quarter-span element; the element beside the nose line is left out, as the reading note says (its 0-degree fibre stress differs by 7.8 percent). Since 2026-11-08 (ADR-0065, the 0-degree plies along the span) the face shear strain of the plies along and across the span (component 3 of plies 2, 4, 5 and 7) is written nan, not judged: the face twist, 3 % of the largest strain, which the two formulations resolve 14 % apart (8.9e-5 against 7.8e-5 at 2:bottom), while the same component in the 45-degree plies, their largest, agrees within 0.5 % and every stress agrees. Since 2026-12-04 (ADR-0053 amendment 3, the shell's transverse shear stiffness from the plies' equilibrium) 40 more values are written nan, not judged: the 38 where this S8R result is itself more than the record's allowance from a layered 3D solid of the coupon (CalculiX C3D20, the plies modelled one by one, fea/tools/three_point_layered_solid.py; the 45-degree and 90-degree plies' stresses and strains at the quarter-span element), and the 0-degree plies' face in-plane shear stress (2:bottom and 7:top), which joins its strain. The reading note gives every number."
 
 [known_differences]
-kernel = "four-node MITC4 flat shell (ADR-0053), full 2 by 2 integration, first-order shear deformation with the correction factor 5/6, curvature and transverse shear at the element centroid, ply stresses on both faces of every ply from the laminate law"
-reference = "S8R expanded to a C3D20R brick, reduced integration, three-dimensional constitutive law with E3, nu13, nu23, transverse shear, drilling rotation removed; each ply's face values extrapolated linearly from its two integration levels"
+kernel = "four-node MITC4 flat shell (ADR-0053), full 2 by 2 integration, first-order shear deformation with the transverse shear stiffness from the plies' equilibrium (ADR-0053 amendment 3; the correction factor 5/6 until 2026-12-04), curvature and transverse shear at the element centroid, ply stresses on both faces of every ply from the laminate law"
+reference = "S8R expanded to a C3D20R brick, reduced integration, three-dimensional constitutive law with E3, nu13, nu23, transverse shear, drilling rotation removed, one brick through the thickness, so its transverse shear is not the plies' equilibrium; each ply's face values extrapolated linearly from its two integration levels"
 
 [expected]
 tolerance = 0.03
@@ -34,37 +34,37 @@ floor = 0.02
 "Coupon-1.67" = [-0.6781452]
 
 [expected.ply_stress_local."Coupon-1.51"]
-"1:bottom" = [69.63723066565059, 3.93928254962551, -12.544796964132479]
-"1:top" = [52.227921834349424, 2.9544599503744795, -9.408598035867515]
-"2:bottom" = [205.8197468414789, -2.95803239314946, 0.41557896425126667]
-"2:top" = [137.2132031585214, -1.9720216068505432, 0.2770526357487552]
-"3:bottom" = [25.355047717608574, 2.3339399855314342, 6.272399580158029]
-"3:top" = [12.67752103239142, 1.1669692644685656, 3.1361989198419655]
-"4:bottom" = [-38.51976959623549, 3.137801343918419, -0.13852634721428966]
+"1:bottom" = [nan, nan, -12.544796964132479]
+"1:top" = [nan, nan, -9.408598035867515]
+"2:bottom" = [205.8197468414789, nan, nan]
+"2:top" = [137.2132031585214, nan, 0.2770526357487552]
+"3:bottom" = [25.355047717608574, nan, 6.272399580158029]
+"3:top" = [nan, 1.1669692644685656, 3.1361989198419655]
+"4:bottom" = [nan, 3.137801343918419, -0.13852634721428966]
 "4:top" = [7.39948856531456e-07, 2.6586437958659753e-09, 7.139576554466423e-09]
 "5:bottom" = [-7.399488665800477e-07, -2.6586422067251005e-09, -7.139576588812196e-09]
-"5:top" = [38.519769596235506, -3.1378013439184196, 0.13852634721428964]
-"6:bottom" = [-12.67752103239144, -1.1669692644685665, -3.1361989198419686]
-"6:top" = [-25.355047717608578, -2.333939985531436, -6.272399580158035]
-"7:bottom" = [-137.21320315852137, 1.9720216068505432, -0.2770526357487551]
-"7:top" = [-205.81974684147883, 2.95803239314946, -0.41557896425126667]
-"8:bottom" = [-52.227921834349466, -2.9544599503744937, 9.408598035867522]
-"8:top" = [-69.63723066565066, -3.939282549625517, 12.544796964132498]
+"5:top" = [nan, -3.1378013439184196, 0.13852634721428964]
+"6:bottom" = [nan, -1.1669692644685665, -3.1361989198419686]
+"6:top" = [-25.355047717608578, nan, -6.272399580158035]
+"7:bottom" = [-137.21320315852137, nan, -0.2770526357487551]
+"7:top" = [-205.81974684147883, nan, nan]
+"8:bottom" = [nan, nan, 9.408598035867522]
+"8:top" = [nan, nan, 12.544796964132498]
 
 [expected.ply_strain_local."Coupon-1.51"]
-"1:bottom" = [0.0004219260426710742, 0.0003037404956471468, -0.0026756898238834204]
-"1:top" = [0.0003164445123289258, 0.0002278053493528533, -0.00200676727611658]
-"2:bottom" = [0.0012755086902514604, -0.0007312587519332389, nan]
-"2:top" = [0.0008503390347485416, -0.000487505773066762, nan]
-"3:bottom" = [0.0001518702725328829, 0.0002109630499359764, 0.0013378450080340587]
-"3:top" = [7.593511021711698e-05, 0.00010548149231402345, 0.0006689224169659412]
-"4:bottom" = [-0.0002437529129040017, 0.0004251695735063191, nan]
+"1:bottom" = [nan, nan, -0.0026756898238834204]
+"1:top" = [nan, nan, -0.00200676727611658]
+"2:bottom" = [0.0012755086902514604, nan, nan]
+"2:top" = [0.0008503390347485416, nan, nan]
+"3:bottom" = [0.0001518702725328829, nan, 0.0013378450080340587]
+"3:top" = [nan, nan, 0.0006689224169659412]
+"4:bottom" = [nan, 0.0004251695735063191, nan]
 "4:top" = [-4.245693992822131e-13, -2.75776397357147e-12, -9.509941244442985e-13]
 "5:bottom" = [4.2456933617006937e-13, 2.7577640694023085e-12, 9.509941196527565e-13]
-"5:top" = [0.00024375291290400187, -0.00042516957350631913, nan]
-"6:bottom" = [-7.593511021711722e-05, -0.00010548149231402375, -0.0006689224169659422]
-"6:top" = [-0.0001518702725328831, -0.00021096304993597662, -0.0013378450080340591]
-"7:bottom" = [-0.0008503390347485412, 0.00048750577306676203, nan]
-"7:top" = [-0.0012755086902514602, 0.0007312587519332389, nan]
-"8:bottom" = [-0.0003164445123289261, -0.00022780534935285354, 0.0020067672761165823]
-"8:top" = [-0.00042192604267107467, -0.00030374049564714707, 0.0026756898238834226]
+"5:top" = [nan, -0.00042516957350631913, nan]
+"6:bottom" = [nan, nan, -0.0006689224169659422]
+"6:top" = [-0.0001518702725328831, nan, -0.0013378450080340591]
+"7:bottom" = [-0.0008503390347485412, nan, nan]
+"7:top" = [-0.0012755086902514602, nan, nan]
+"8:bottom" = [nan, nan, 0.0020067672761165823]
+"8:top" = [nan, nan, 0.0026756898238834226]
