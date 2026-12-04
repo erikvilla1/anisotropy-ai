@@ -28,7 +28,7 @@ test("each statement in the repository is a customer's messages that the chat's 
   }
 });
 
-test("a statement with a STEP file starts on the part page with the file; one without starts on the FEA start", () => {
+test("a statement with a STEP file starts on the part page with the file; one without starts in the start box, as a customer does", () => {
   const b01 = readStatement(join(STATEMENTS, "B01-lekhnitskii-open-hole"));
   assert.equal(b01.page, "/workspace/part");
   assert.equal(b01.step?.name, "plate-240x1440-hole6.step");
@@ -36,7 +36,7 @@ test("a statement with a STEP file starts on the part page with the file; one wi
   assert.equal(b01.messages.length, 3);
   assert.match(b01.messages[0], /^I have a flat composite plate, 240 mm wide/);
   const b03 = readStatement(join(STATEMENTS, "B03-pagano-cross-ply-plate"));
-  assert.equal(b03.page, "/workspace/fea");
+  assert.equal(b03.page, "/workspace");
   assert.equal(b03.step, null);
 });
 
@@ -109,7 +109,7 @@ test("a STEP file dropped is a turn of its own, with what the page read of it", 
 });
 
 test("a message typed in the workspace's start box is a turn of its own, with what the box said under it", () => {
-  assert.equal(readStatement(folder({ "statement.md": "a", "run.json": "{\"page\": \"/workspace\"}" })).page, "/workspace");
+  assert.equal(readStatement(folder({ "statement.md": "a" })).page, "/workspace");
   const asked = { who: "assistant" as const, text: "One question first\nHow thick is the plate?", folded: "", plan: null };
   const md = markdown({ statement: "B00-example", commit: "abc1234", started: "", ended: "", stop: "a question back: answer it in the next run's replies",
     turns: [{ n: 1, kind: "start", sent: "A square plate under a sine load", seconds: 9, timedOut: false, page: "/workspace", outside: "",

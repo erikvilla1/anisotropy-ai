@@ -18,7 +18,7 @@ export type Statement = {
   id: string;
   /** the messages in the order a customer sends them: the statement's parts, then the runner's answers */
   messages: string[];
-  /** where the customer starts: the part page when a STEP file comes with the statement, the FEA start otherwise */
+  /** where the customer starts: the part page when a STEP file comes with the statement, the workspace's start box otherwise */
   page: string;
   /** the STEP file the customer drops on the part page */
   step: { name: string; bytes: Buffer } | null;
@@ -27,9 +27,9 @@ export type Statement = {
 };
 
 /** A statement's folder (tests/benchmark-statements/<id>/): `statement.md`, its messages split by a line `---`; at most one STEP
- * file; and `run.json` when the customer starts on another page (`{"page": "/workspace/fea"}`, or `/workspace`, the start box). The
- * runner's answers to questions back follow the statement's messages. A message longer than the box takes is refused here, before
- * anything is started. */
+ * file; and `run.json` when the customer starts on another page than the start box (`{"page": "/workspace/fea"}`). The runner's
+ * answers to questions back follow the statement's messages. A message longer than the box takes is refused here, before anything is
+ * started. */
 export function readStatement(folder: string, replies: readonly string[] = []): Statement {
   const text = readFileSync(join(folder, "statement.md"), "utf-8").replace(/\r\n/g, "\n");
   const parts = text.split(SPLIT).map((part) => part.trim()).filter(Boolean);
@@ -41,7 +41,8 @@ export function readStatement(folder: string, replies: readonly string[] = []): 
   if (settings.page !== undefined && (typeof settings.page !== "string" || !settings.page.startsWith("/workspace"))) {
     throw new Error(`${folder}/run.json: page is a path of the workspace, such as /workspace/fea`);
   }
-  const page = typeof settings.page === "string" ? settings.page : step ? "/workspace/part" : "/workspace/fea";
+  // where a customer starts on the site: the part page (the start box's "Bring a part" link) with a STEP file, else the start box
+  const page = typeof settings.page === "string" ? settings.page : step ? "/workspace/part" : "/workspace";
   const messages = [...parts, ...replies.map((reply) => reply.trim()).filter(Boolean)];
   messages.forEach((message, i) => {
     if ([...message].length > BOX_LIMIT) {
