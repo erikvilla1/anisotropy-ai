@@ -211,7 +211,8 @@ def test_a_point_force_between_nodes_bends_a_strip_as_a_cantilever_loaded_there_
     assert (tip["id"], tip["name"], tip["wall"], tip["off_mm"]) == ("P1", "tip", "W1", 0.0)
     assert tip["at_mm"] == pytest.approx([LENGTH, WIDTH / 2, 0.0], abs=1e-9)
     assert tip["displacement_mm"][2] / (beam * 1e3) == pytest.approx(1.0, abs=0.005)
-    assert tip["displacement_mm"] == pytest.approx(solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))] * 1e3, rel=1e-5, abs=1e-12)
+    # the answer gives millimetres to six decimals, so a component near zero (the tip's x and y here) reads 0.0 or one in the sixth
+    assert tip["displacement_mm"] == pytest.approx(solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))] * 1e3, rel=1e-5, abs=1e-6)
     assert near_tip["name"] is None and near_tip["off_mm"] == 0.0
     x = (LENGTH - 1.25) * 1e-3  # inside an element, beyond the load, where the cantilever's deflection is F a^2 (3x - a) d11 / (6 b)
     between = force * (a * 1e-3) ** 2 * (3 * x - a * 1e-3) * d[0, 0] / (6 * WIDTH * 1e-3)
