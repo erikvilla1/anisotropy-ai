@@ -849,6 +849,7 @@ test("a sweep names the smallest repair whose adhesive stays elastic at the load
   const swept = await ask(page, "sweep the step length from 3 to 25 mm for the smallest repair that stays elastic at 230 N/mm");
   await expect(swept).toHaveAttribute("data-kind", "sweep");
   await expect(swept.getByTestId("repair-sweep-heading")).toHaveText("Step length 4 mm: still elastic at 230 N/mm");
+  await expect(swept.getByTestId("repair-sweep-heading")).toHaveText(/^Step length 4\u00a0mm: still elastic at 230\u00a0N\/mm$/); // each number on one line with its unit
   expect(sweeps[0].repair).toEqual(ANSWER.repair);
   expect(sweeps[0].sweep).toEqual({ quantity: "step_length", start: 3, end: 25, unit: "mm", load: 230, load_unit: "N/mm" });
   expect(sweeps[0].cut_faces).toBe("open");
