@@ -129,8 +129,8 @@ test("a bondline the check refuses is shown but cannot be applied; the other kin
   const bondline = page.getByTestId("cad-size-bondline");
   await bondline.fill("0.2 mm");
   await bondline.press("Enter");
+  await expect(page.getByTestId("cad-change")).toHaveAttribute("data-state", "refused"); // the answer shown, so the change was asked
   expect(asked.previews.at(-1)).toEqual([{ action: "set", size: "bondline", value: 0.2, unit: "mm" }]);
-  await expect(page.getByTestId("cad-change")).toHaveAttribute("data-state", "refused");
   await expect(page.getByTestId("cad-change-judged")).toHaveText(/^The repair cannot be made yet: The bondline \(0\.2 mm\) must be thinner than the plies of one step/);
   await expect(page.getByTestId("cad-apply")).toBeDisabled();
   await expect(page.getByTestId("cad-repair-kind")).toBeDisabled(); // the kind waits for the change shown
@@ -147,8 +147,8 @@ test("a bondline the check refuses is shown but cannot be applied; the other kin
   await page.getByTestId("cad-repair-kind").selectOption("external");
   await expect(page.getByTestId("cad-size-patch_overlap")).toBeVisible();
   await page.getByTestId("cad-outline-toggle").click();
-  expect(asked.previews.at(-1)).toEqual([{ action: "feature", feature: "strip", on: true }]);
   await expect(page.getByTestId("cad-change-lines")).toHaveText("Patch outline: round → strip across the panel's width");
+  expect(asked.previews.at(-1)).toEqual([{ action: "feature", feature: "strip", on: true }]);
   await expect(page.getByTestId("cad-apply")).toBeEnabled();
 });
 
