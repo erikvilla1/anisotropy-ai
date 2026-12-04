@@ -136,6 +136,16 @@ def kept(message: Any) -> dict[str, Any]:
             "usage": message.usage.model_dump(mode="json")}
 
 
+def batch_error(result: Any) -> str:
+    """Why the API did not answer a request of a batch, as it said it (" (invalid_request_error: Schema is too complex ...)"), or nothing
+    when it gave no reason (an expired or cancelled request). On 2026-12-04 a whole batch came back errored and the log did not say why."""
+    error = getattr(getattr(result, "error", None), "error", None)
+    if error is None:
+        return ""
+    kind, message = getattr(error, "type", None), getattr(error, "message", None)
+    return f" ({': '.join(str(part) for part in (kind, message) if part)})" if kind or message else ""
+
+
 def _attributes(value: Any) -> Any:
     if isinstance(value, dict):
         return SimpleNamespace(**{key: _attributes(item) for key, item in value.items()})
@@ -187,13 +197,17 @@ def _send(client: Any, missing: dict[str, dict[str, Any]], store: Store, spend: 
                     client.messages.batches.cancel(created.id)
                     raise RuntimeError(f"batch {created.id} did not end in {wait / 3600:.0f} h; it was cancelled")
                 time.sleep(poll)
+            unanswered: dict[str, int] = {}
             for result in client.messages.batches.results(created.id):
                 if result.result.type == "succeeded":
                     message = result.result.message
                     spend.add(missing[result.custom_id]["model"], message.usage.model_dump(mode="json"), batch=True)
                     store.put(result.custom_id, kept(message))
                 else:
-                    log(f"A request of the batch came back {result.result.type}; it is asked again next run.")
+                    why = f"{result.result.type}{batch_error(result.result)}"
+                    unanswered[why] = unanswered.get(why, 0) + 1
+            for why, count in unanswered.items():
+                log(f"{'A request' if count == 1 else f'{count} requests'} of the batch came back {why}; asked again next run.")
             return
 
     def one(key: str, params: dict[str, Any]) -> None:
