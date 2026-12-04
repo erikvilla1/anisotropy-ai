@@ -34,8 +34,8 @@ JOB_KINDS = ("solve", "design", "repair")  # a run's kind, as `part_job` takes i
 REFERENCES = "part"  # the subject `POST /v1/workspace/theory-sections` searches for a part: its theory and the reference pages
 SECTIONS = 3  # how many sections a question gets, as the wing's and the repair's references do
 
-ABOUT = ("The part agent's tools, each defined once in api/src/anisotropy_api/part_tools.py. `input` is what a model gives; `body` makes "
-         "the route's JSON body from it, key by key: from (an argument as given), file (the file at an argument's path, read on the "
+ABOUT = ("The part agent's tools, each defined once. `input` is what a model gives; `body` makes the route's JSON body "
+         "from it, key by key: from (an argument as given), file (the file at an argument's path, read on the "
          "caller's machine and sent as base64), held (what the caller keeps under the part_id read_part answered: the part's map, or its "
          "file sent as base64), value (a fixed value). A {name} in a route is the argument of that name.")
 
