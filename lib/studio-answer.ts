@@ -58,6 +58,9 @@ export type Answer = {
   followed: boolean;
   /** What the verdict is said of: "plate" for a plate's result (`coupon.kind`), "coupon" for any other. */
   noun: "coupon" | "plate";
+  /** An open-hole coupon whose laminate's peak beside the hole is past what its mesh is measured for (ADR-0030 amendment 12): the peak and
+   * the largest measured; null otherwise. Where no ply fails, whether the coupon holds is not known from this mesh. */
+  holePeak: { peak: number; measured_to: number } | null;
 };
 
 function rowOf(criterion: string, f: FirstPlyFailure, earliest: string): AnswerRow | null {
@@ -89,12 +92,24 @@ export function answerOf(fields: Fields): Answer | null {
     everyLoad: Boolean(first?.every_load),
     appliedNow: first?.every_load && !s.followed ? null : { applied: s.applied.value, reaction: s.reaction.value },
     followed: Boolean(s.followed), noun: fields.coupon?.kind === "plate" ? "plate" : "coupon",
+    holePeak: s.hole_peak?.beyond ? { peak: s.hole_peak.peak, measured_to: s.hole_peak.measured_to } : null,
   };
 }
 
+/** The verdict a coupon's answer leads with: "Not known yet" where no ply fails at the applied loading but the mesh round its hole is not
+ * measured for its laminate's peak there (ADR-0030 amendment 12), since the factor can then read high; a ply that fails still fails. */
+export type Verdict = "Holds" | "Fails" | "Not known yet";
+export const verdictOf = (fails: boolean, notKnown: boolean): Verdict => (fails ? "Fails" : notKnown ? "Not known yet" : "Holds");
+/** Why a coupon's answer is not known yet, in one sentence: its laminate's peak beside the hole is past the largest its hole mesh is
+ * measured for. The numbers are the package's, printed by `print`. */
+export const holePeakWords = (peak: { peak: number; measured_to: number }, print: (value: number) => string): string =>
+  `Beside the hole this laminate's stress peaks at ${print(peak.peak)} times the far stress, past the ${print(peak.measured_to)} the mesh round the hole is measured for: a peak this sharp is read low, so R can read high.`;
+
 /** The first-ply stat of the chat's Results card: the answer the page and the list of past analyses lead with (ADR-0085), read where the
  * package read it, and the earlier failure outside it in one short line. Null for a result without the package's answer. */
-export type AnswerStat = { fails: boolean; verdict: "Holds" | "Fails"; factor: string; facts: string; outside: string | null;
+export type AnswerStat = { fails: boolean; verdict: Verdict; factor: string; facts: string; outside: string | null;
+  /** Why the verdict is not known yet (`holePeakWords`), null otherwise. */
+  notKnown: string | null;
   /** The answer's sentence at a plate's held edge or region (`Answer.held`), null otherwise. */
   held: string | null;
   /** The number beside the verdict: "R = 1.033", or with nonlinear geometry "failure index 0.2143", since R is no multiple of the load then. */
@@ -109,7 +124,8 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
   const e = a.earliest, o = a.outside;
   const at = o ? outsideWhere(o, a.basisWords) : null;
   return {
-    fails: e.fails, verdict: e.fails ? "Fails" : "Holds", factor: print(e.factor),
+    fails: e.fails, verdict: verdictOf(e.fails, a.holePeak !== null), factor: print(e.factor),
+    notKnown: !e.fails && a.holePeak ? holePeakWords(a.holePeak, print) : null,
     facts: `${e.name}, ply ${e.ply} · ${e.angle}°, ${a.basisWords}${a.followed ? ", nonlinear geometry" : ""}`,
     measure: a.followed ? `failure index ${print(e.index)}` : `R = ${print(e.factor)}`, followed: a.followed, held: a.held,
     outside: o && at ? `${at.where} ${a.followed && o.index !== null ? `failure index ${print(o.index)}` : `R = ${print(o.factor)}`}${at.singular ? ", reported apart: stress there grows with a finer mesh." : ", reported apart."}` : null,

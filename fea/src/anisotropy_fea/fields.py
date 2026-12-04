@@ -388,6 +388,25 @@ def held_in_grips(deck: Deck, solution: Solution) -> np.ndarray:
     return flags
 
 
+# The largest peak beside a hole, over the far stress, the open-hole coupon's default hole mesh is measured for: the Lekhnitskii regression's
+# own case (tests/test_lekhnitskii_hole.py, axis 1 along the pull, 4.21933, to four places up), read 1.9 % under at the product's 2 mm. Not a tuned number:
+# the default rows (64 nodes and 12 rings, ADR-0030 amendment 10) were set at Kirsch's 3, and past the largest peak measured the answer
+# is not known from this mesh (ADR-0030 amendment 12). A [0/90]2s laminate, 5.46, read about 7 % under there.
+HOLE_PEAK_MEASURED = 4.2194
+
+
+def hole_peak(plies, along: int = 1) -> float:
+    """Lekhnitskii's peak stress beside a circular hole in an infinite plate of this laminate pulled along axis `along` of the plies' frame
+    (0 x, 1 y; a coupon is pulled along y), over the far stress: 1 + sqrt(2 (sqrt(Ep/Eq) - nu_pq) + Ep/Gpq) with the laminate's in-plane
+    moduli from its compliance under force per width, p along the pull and q across it. 3 for a laminate stiff alike every way in its plane;
+    an unbalanced laminate's coupling enters through its compliance, the formula being the orthotropic one."""
+    thickness = sum(float(ply.thickness_m) for ply in plies)
+    a = np.column_stack([midplane_response(plies, Loads(**{name: 1.0}))[0] for name in ("Nx", "Ny", "Nxy")]) * thickness
+    p, q = along, 1 - along
+    pull, across, shear, poisson = 1.0 / a[p, p], 1.0 / a[q, q], 1.0 / a[2, 2], -a[p, q] / a[p, p]
+    return 1.0 + math.sqrt(2.0 * (math.sqrt(pull / across) - poisson) + pull / shear)
+
+
 def classical_laminate_check(solution: Solution, applied: dict[str, Any], reaction_si: float, angles: np.ndarray, units: str,
                              deck: Deck | None = None) -> dict[str, Any] | None:
     """Classical laminate theory for a gripped coupon pulled or pushed along its length (ADR-0066): the reaction over the width as N_y with
@@ -516,6 +535,8 @@ def run_answer(summary: dict[str, Any]) -> dict[str, Any] | None:
               "ply": int(first["ply"]), "angle": float(first["angle"]), "face": first["face"]}
     if summary.get("followed"):  # a plate whose shape was followed (ADR-0142): the factor is one over the failure index, no multiple of the load
         answer["followed"] = True
+    if not answer["fails"] and (summary.get("hole_peak") or {}).get("beyond"):  # no ply fails as read, but the peak beside the hole is past
+        answer["not_known"] = True  # what its mesh is measured for, so the factor can read high (ADR-0030 amendment 12)
     return answer
 
 
@@ -739,6 +760,10 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         for entry in table.values():
             entry.update(answer_of(entry["factor"], summary["applied"], summary["reaction"]["value"], lab["force"], every_load))
     summary["verdict"] = verdict_of(summary["fpf"], summary["fpf_gauge"])
+    if method is not None and method.hole_diameter and not method.isotropic and applied.get("dof") == 2 and len(mesh.sections) == 1:
+        # an open-hole coupon: its laminate's peak beside the hole, and whether the default hole mesh is measured for one so sharp
+        peak = hole_peak(mesh.sections[0].plies)
+        summary["hole_peak"] = {"peak": round(peak, 4), "measured_to": HOLE_PEAK_MEASURED, "beyond": bool(peak > HOLE_PEAK_MEASURED)}
     inside = reading["elements"] if reading else []
     summary["ply_extremes"] = ply_extremes(stress_12, mises, np.asarray(inside if inside else range(ne), dtype=int), angles, shell,
                                            lambda e: element_name(mesh.element_keys[e]), lambda e: length(centroids[e]).tolist(), stress)

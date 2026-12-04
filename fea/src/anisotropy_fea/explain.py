@@ -96,6 +96,10 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
         facts[f"max_{name}_element"] = m["label"].rsplit(".", 1)[-1]
         facts[f"max_{name}_face"] = m.get("face")
     # the answer is given on the verdict's basis (ADR-0085): the gauge section when the coupon has one, the whole model otherwise
+    peak = summary.get("hole_peak")
+    if peak:  # an open-hole coupon's laminate peak beside the hole, against the largest its hole mesh is measured for (ADR-0030 amendment 12)
+        facts.update({"hole_peak": printed(float(peak["peak"])), "hole_peak_measured": printed(float(peak["measured_to"])),
+                      "hole_peak_beyond": bool(peak["beyond"])})
     verdict = summary.get("verdict")
     gauge = bool(verdict and verdict["basis"] == "gauge")
     table = summary.get("fpf_gauge", {}) if gauge else summary["fpf"]
@@ -218,6 +222,7 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
     ordered = sorted(facts["criteria"], key=lambda c: facts[f"{c}_factor"])
     L = facts["length_unit"]
     loads = "every applied load" if facts.get("every_load") else "the applied loading"
+    holds = "reads as holding" if facts.get("hole_peak_beyond") else "holds"
     for criterion in ordered:
         name = CRITERION.get(criterion, criterion)
         factor, ply, angle = facts[f"{criterion}_factor"], facts[f"{criterion}_ply"], facts[f"{criterion}_angle"]
@@ -245,20 +250,25 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
                 text = (f"By the {name} criterion the laminate fails at the applied loading, in {facts['basis']}: {who}, at {where}, by {mode}, has a "
                         f"failure index of {index}.")
             else:
-                text = (f"By the {name} criterion the laminate holds at the applied loading, in {facts['basis']}: the failure index is {index}, largest "
+                text = (f"By the {name} criterion the laminate {holds} at the applied loading, in {facts['basis']}: the failure index is {index}, largest "
                         f"in {who}, at {where}, by {mode}.")
         elif facts[f"{criterion}_fails"]:
             text = (f"By the {name} criterion the laminate fails at the applied loading, in {facts['basis']}: {who} fails first, at {where}, by {mode}, "
                     f"at {number(factor)} of {loads} ({at}failure index {number(facts[f'{criterion}_index'])}); the stresses shown are those of a "
                     "linear model past that point.")
         else:
-            text = (f"By the {name} criterion the laminate holds at the applied loading, in {facts['basis']}: the first ply to fail would be {who}, at "
+            text = (f"By the {name} criterion the laminate {holds} at the applied loading, in {facts['basis']}: the first ply to fail would be {who}, at "
                     f"{where}, by {mode}, at {number(factor)} times {loads} ({at}failure index {number(facts[f'{criterion}_index'])}).")
         if facts[f"{criterion}_touches_grip"]:
             text += " That element touches a gripped tab, where the stress is not expected to settle as the mesh is refined: read it as first damage at the grip."
         if facts.get(f"{criterion}_touches_held"):
             text += " " + held_sentence(bool(facts.get(f"{criterion}_at_held_corner")), "That element")
         out.append(text)
+    if facts.get("hole_peak_beyond"):
+        out.append(f"Beside the hole this laminate's stress peaks at {number(facts['hole_peak'])} times the far stress, past the "
+                   f"{number(facts['hole_peak_measured'])} the mesh round the hole is measured for: a peak this sharp is read low there, so the "
+                   "factor can read high and whether the laminate holds is not known from this mesh; where a ply fails at the applied loading "
+                   "it fails all the same.")
     if len(ordered) > 1:
         out.append(f"The earliest of the criteria is {CRITERION.get(ordered[0], ordered[0])}.")
     if "outside_criterion" in facts:

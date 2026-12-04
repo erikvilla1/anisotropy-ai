@@ -195,6 +195,16 @@ computed by `answer_of`. The answer is read over the gauge section when the coup
 
 <!-- code: gauge_reading, held_nodes, loaded_in_plane, held_runs, held_region_corners, elements_at_held_corners, answer_of, verdict_of, ply_extremes -->
 
+An open-hole coupon's answer is read beside its hole, where the mesh round the hole sets how closely the peak is resolved. Its default rows (ADR-0030 amendment 10) were measured on laminates whose stress beside the hole peaks at most 4.219 times the far stress, the Lekhnitskii regression's own case, which reads 1.9 % under on the product's 2 mm elements. A sharper peak is read lower still: a [0/90]2s laminate of IM7/8552, whose peak is 5.458, reads 6.95 % under on the tool's coupon at 2 mm. The peak of an infinite plate of the coupon's laminate pulled along $`p`$, with $`q`$ across it, is Lekhnitskii's (Yeh, NASA CR-179435),
+
+```math
+K_t = 1 + \sqrt{2\left(\sqrt{E_p/E_q} - \nu_{pq}\right) + E_p/G_{pq}} ,
+```
+
+with the laminate's moduli from its in-plane compliance under force per width times its thickness, computed by `hole_peak`. It is 3 for a laminate stiff alike every way in its plane. Where it is past 4.219 and no ply fails at the applied loading, the answer is not known from this mesh: the factor can read high (ADR-0030 amendment 12). A ply that fails still fails, the peak being read low.
+
+<!-- code: hole_peak -->
+
 The working behind the answer (ADR-0103) is this chain written out for the first ply to fail by maximum stress and by Tsai-Hill, on the answer's basis: the ply's strain in its fibre axes, its stress as $`\boldsymbol{\sigma} = \mathbf{Q}\,\boldsymbol{\varepsilon}`$ with the engine's reduced stiffness, the criterion's ratio, and the loading at first-ply failure. Each step holds its formula, the formula with the values in place and the result; values are put in to six significant figures and results are written to four, so a step repeated by hand meets its result. It is no second calculation of the answer. A chain is written only when the stiffness times the stored strain gives the stored stress and the engine's criterion, called again on that stress, gives the stored factor, each to a relative $`10^{-9}`$; this is checked by `working_of`. A stress that is zero to roundoff is written as zero and sets no limit.
 
 <!-- code: working_of -->
