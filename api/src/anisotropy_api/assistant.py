@@ -193,7 +193,9 @@ PART_PLAN_SYSTEM = (
     "position and side A; the words of the sentence that name walls, with the walls they name; the groups of edges a support or a force "
     "may go on, by id, with where they are; the directions 0 degrees may point; the materials of the library; the setup as it stands; "
     "and the tools (each with what it does and the arguments it takes). Name the service the sentence asks for, or null when it asks "
-    "for none in particular; when it asks for a service that is not available, name that service and plan nothing. Plan only what the "
+    "for none in particular; when it asks for a service that is not available, name that service and plan nothing. When it asks "
+    "nothing of the part, its setup or a service, such as the weather, plan nothing, ask no question, and list its words under unread "
+    "as not_offered. Plan only what the "
     "sentence asks, in its order: the changes first, then one solve when it asks for a result, then one answer for each question it "
     "asks about the result. Name a wall, an edge group, a direction or a material only by an id on offer, and a wall the sentence "
     "names by its words only by the id those words name. Copy each value exactly as the sentence writes it, digit for digit: a force, a "
@@ -208,8 +210,15 @@ PART_PLAN_SYSTEM = (
     "its own solve, so plan no solve beside it), then its answers. Give the design's target only as a number the sentence writes as a "
     "strength ratio, and its most plies only as a number it writes as at most so many plies; leave either an empty string when the "
     "sentence does not write it so, a safety factor, a margin or a reserve factor included, and plan the step anyway: the server asks for "
-    "it. The target, the most plies and the angles are never null: an empty string or an empty list in every step that takes none. Name the "
-    "walls the sentence says to design, or none when it names none. Otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
+    "it. Name the walls the sentence says to design, or none when it names none. When the sentence asks for damage in a wall to be "
+    "repaired, plan its changes, then one repair step in place of the solve (a repair begins with its own solve of the part, so plan no "
+    "solve or design beside it), then its answers. Name the one wall the damage is in, by the id the sentence's words name; copy into "
+    "quantities each value of the repair the sentence writes, by what it is, exactly as written with its unit, and leave out any it does "
+    "not write, planning the step anyway: the server asks for it. Give the repair's side only as the sentence says it, and null "
+    "otherwise. Whether the repair is strong enough, its margin, its safety factor or its reserve factor is no value of it: copy no "
+    "number for it, and plan no answer for it, nor for how the wall's load stands to the adhesive's elastic limit load: the repair's "
+    "own line gives both side by side. The target, the most plies, the angles and the quantities are never null: an empty string or an empty list in "
+    "every step that takes none. Otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 
 # The first draft from one sentence (ADR-0163): the planner's first step, with CAD's tools. The model picks a template on offer and its

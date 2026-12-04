@@ -37,12 +37,12 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
 
 test("a part's solve is its run: the server's check before it and the answers after it keep the contract; a QA step or a run on a part does not", () => {
   for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json", "part-plan-not-ready.json",
-    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json"]) {
+    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json", "part-plan-repair-wing.json", "part-plan-repair-question.json"]) {
     assert.deepEqual(contractFaults(planSeen(fixture(name))), [], name);
   }
   assert.equal(planSeen(fixture("part-plan-proposed.json")).kind, "part");
   const step = (tool: string, role = "Setup") => ({ tool, role, state: "planned" });
-  const part = (...tools: string[]) => ({ kind: "part", state: "proposed", steps: tools.map((t) => step(t, t === "answer" ? "Report" : ["check", "solve", "design"].includes(t) ? "Solver" : "Setup")) });
+  const part = (...tools: string[]) => ({ kind: "part", state: "proposed", steps: tools.map((t) => step(t, t === "answer" ? "Report" : ["check", "solve", "design", "repair"].includes(t) ? "Solver" : "Setup")) });
   assert.deepEqual(contractFaults(part("layup", "hold", "force", "check", "solve", "answer")), []);
   assert.deepEqual(contractFaults(part("layup", "check")), ["a check or a QA step with no run"], "a check with no solve still has no run");
   assert.deepEqual(contractFaults(part("layup", "solve")), ["the solve does not follow the setup check"]);
@@ -55,6 +55,17 @@ test("a part's solve is its run: the server's check before it and the answers af
   assert.deepEqual(contractFaults(part("layup", "design")), ["the design does not follow the setup check"]);
   assert.deepEqual(contractFaults(part("check", "design", "check", "solve")), ["2 runs; a plan runs once"]);
   assert.deepEqual(contractFaults(part("check", "design", "hold")), ["the change hold comes after the run"]);
+  // a repair on a wall stands in the solve's place too: it starts with its own solve (slice 6, ADR-0172 amendment 3); approved, the server
+  // has made the setup and checked it, and the repair is the page's to start
+  assert.deepEqual(contractFaults(part("layup", "hold", "pressure", "check", "repair")), []);
+  assert.deepEqual(contractFaults(part("layup", "check", "repair", "answer")), []);
+  assert.deepEqual(contractFaults(part("layup", "repair")), ["the repair does not follow the setup check"]);
+  assert.deepEqual(contractFaults(part("check", "repair", "check", "solve")), ["2 runs; a plan runs once"]);
+  assert.deepEqual(contractFaults(part("check", "repair", "layup")), ["the change layup comes after the run"]);
+  const approvedRepair = planSeen(fixture("part-approve-repair-wing.json").plan as Record<string, unknown>);
+  assert.deepEqual(approvedRepair.steps.map((s) => [s.tool, s.role, s.state]), [["layup", "Setup", "done"], ["hold", "Setup", "done"],
+    ["pressure", "Setup", "done"], ["check", "Solver", "done"], ["repair", "Solver", "planned"]]);
+
   // elsewhere a solve is no run: a coupon's check still wants its run
   assert.deepEqual(contractFaults({ ...part("check", "solve"), kind: "coupon" }), ["a check or a QA step with no run"]);
   // a part's question on a setup not ready keeps the steps read, in a proposed plan's order (ADR-0171 amendment 1); no other question does
@@ -177,11 +188,17 @@ test("the real-model run shows a part's plan as its card does and holds it to th
   const dropped = fixture("part-plan-not-ready.json");
   dropped.steps = (dropped.steps as { tool: string }[]).filter((s) => s.tool !== "layup");
   assert.ok(liveFaults(typo, [{ reader: "part-plans", response: dropped }], kept).includes("no layup step"), "a question that drops a step read misses what the bank expects");
+  // the repair is available (ADR-0176): asked with no value, the server asks back for every one; the catalog's words for a service not
+  // available yet are no longer this question's answer
   const repair = onPart("can it repair a dent in the upper skin");
   const refused: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-unavailable.json") }];
   const no = modelAnswer(repair, refused);
   assert.equal(no.heading, "No plan for that");
-  assert.deepEqual(liveFaults(repair, refused, no), []);
+  assert.ok(liveFaults(repair, refused, no).includes("the plan is refused, expected question"));
+  const asks: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-repair-question.json") }];
+  const askedBack = modelAnswer(repair, asks);
+  assert.equal(askedBack.heading, "One question first");
+  assert.deepEqual(liveFaults(repair, asks, askedBack), []);
   // a layup design (ADR-0174): the server's check, then the design on the walls of the region it designs, the line its own
   const design = onPart("design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies");
   const designed: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-design.json") }];
@@ -189,7 +206,7 @@ test("the real-model run shows a part's plan as its card does and holds it to th
   assert.deepEqual([plan.heading, plan.lines.map((line) => line.slice(0, 30))], ["Plan · 2 steps", ["Solver: Check the setup before", "Solver: Design the layup of W1"]]);
   assert.deepEqual(liveFaults(design, designed, plan), []);
   // the same answers to other questions fail as they should
-  assert.ok(liveFaults(repair, proposed, said).includes("the plan is proposed, expected refused"));
+  assert.ok(liveFaults(repair, proposed, said).includes("the plan is proposed, expected question"));
   assert.ok(liveFaults(onPart("can you design the layup for this wing?"), designed, plan).includes("the plan is proposed, expected question"));
   assert.ok(liveFaults(root, refused, no).includes("the plan is refused, expected question"));
   // no model: the part's page has no other reading, so it says no plan could be made, and the bank's plan is missed

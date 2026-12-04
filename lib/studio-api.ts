@@ -5,6 +5,7 @@
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
+import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
 import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
 import { readQARecord, type QARecord } from "./qa";
@@ -1247,7 +1248,9 @@ export type PlanChange = { action?: string } & Record<string, unknown>;
 export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; quote: string | null; regions: string[]; change: PlanChange | null;
   question: string | null; state: StepState; note: string | null;
   /** a part's design step's request (ADR-0173), held as the server wrote it and sent back with the design as it is */
-  design?: PartDesignAsk | null };
+  design?: PartDesignAsk | null;
+  /** a part's repair step's request (slice 6, ADR-0172 amendment 3), held as the server wrote it and sent back with the repair as it is */
+  repair?: PartRepairAsk | null };
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
@@ -1277,7 +1280,7 @@ export type PlanRun = { n: number; tool: string; answer: unknown };
 export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknown; job: JobStatus | null; check: Checklist | null; runs: PlanRun[] };
 
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "design"]);
+const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "design", "repair"]);
 
 function readPlanStep(value: unknown): PlanStep | null {
   if (!isObject(value) || !wholeNumber(value.n) || !isText(value.tool) || !isText(value.line)) return null;
@@ -1287,7 +1290,7 @@ function readPlanStep(value: unknown): PlanStep | null {
   return { n: value.n, role, tool: value.tool, line: value.line, quote: isText(value.quote) ? value.quote : null,
     regions: Array.isArray(value.regions) ? value.regions.filter(isText) : [], change, question: isText(value.question) ? value.question : null,
     state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null,
-    ...(isObject(value.design) ? { design: value.design } : {}) };
+    ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}) };
 }
 
 /** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair or a part
@@ -1574,6 +1577,56 @@ export function readPartDesignJob(payload: unknown): PartDesignJob {
   return readPartJob(payload, "the part's design", readPartDesign);
 }
 
+const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isText) : []);
+const numbersOr = (v: unknown): number[] | null => (numbers(v) ? v : null);
+
+/** A part's repair (`anisotropy.part-repair.v1`, slice 6) checked for the fields the page reads, or null when it cannot be read: whether
+ * the adhesive stays elastic; the wall; the site found on it; the load at the repair with its sense and direction; the repair as cut; its
+ * repair file (the engine's table, with its parent); the hand calculation with the engine's report; and the part solved as it is set up. */
+export function readPartRepair(d: unknown): PartRepair | null {
+  if (!isObject(d) || !isText(d.state) || !(typeof d.elastic === "boolean" || d.elastic === null) || !isObject(d.wall) || !isText(d.wall.id)
+    || !isObject(d.site) || !vector3(d.site.at_mm) || !isObject(d.load) || !finite(d.load.running_N_per_mm) || !finite(d.load.direction_degrees)
+    || !isObject(d.repair) || (d.repair.kind !== "flush" && d.repair.kind !== "external") || !finite(d.repair.width_mm) || !wholeNumber(d.repair.steps)
+    || !finite(d.repair.step_length_mm) || !finite(d.repair.damage_diameter_mm) || !isObject(d.repair_file) || !isObject(d.repair_file.parent)
+    || !isObject(d.hand) || !finite(d.hand.largest_shear_MPa) || !isObject(d.hand.report) || !isObject(d.hand.report.lap)) return null;
+  const part = partResult(d.part_result);
+  if (!part) return null;
+  type Read = Record<string, unknown>;
+  const site = d.site as Read & { at_mm: number[] }, load = d.load as Read & { running_N_per_mm: number; direction_degrees: number };
+  const repair = d.repair as Read & { kind: "flush" | "external"; width_mm: number; steps: number; step_length_mm: number; damage_diameter_mm: number };
+  const hand = d.hand as Read & { largest_shear_MPa: number };
+  const line = isObject(site.edge) ? site.edge : null;
+  const edge = line && (line.is === "edge" || line.is === "hole" || line.is === "joint")
+    ? { is: line.is as "edge" | "hole" | "joint", edge: isText(line.edge) ? line.edge : null, meets: texts(line.meets), names: texts(line.names), at_mm: vector3(line.at_mm) ? line.at_mm : null }
+    : null;
+  return {
+    state: d.state, says: isText(d.says) ? d.says : null, elastic: d.elastic,
+    wall: { id: d.wall.id, name: isText(d.wall.name) ? d.wall.name : null, region: isText(d.wall.region) ? d.wall.region : null },
+    site: { asked_mm: vector3(site.asked_mm) ? site.asked_mm : null, lowest_strength_ratio: site.lowest_strength_ratio === true,
+      strength_ratio: numberOrNull(site.strength_ratio), at_mm: site.at_mm, off_by_mm: numberOrNull(site.off_by_mm), within_mm: numberOrNull(site.within_mm),
+      edge_mm: numberOrNull(site.edge_mm), edge },
+    load: { running_N_per_mm: load.running_N_per_mm, sense: load.sense === "compression" || (load.sense !== "tension" && load.running_N_per_mm < 0) ? "compression" : "tension",
+      direction_degrees: load.direction_degrees, at_mm: vector3(load.at_mm) ? load.at_mm : null, across_N_per_mm: numberOrNull(load.across_N_per_mm),
+      N_N_per_mm: vector3(load.N_N_per_mm) ? load.N_N_per_mm : null, M_N: vector3(load.M_N) ? load.M_N : null,
+      points: wholeNumber(load.points) ? load.points : null, reach_mm: numberOrNull(load.reach_mm) },
+    repair: { kind: repair.kind, cut_from: repair.cut_from === "side_b" ? "side_b" : "side_a", damage_diameter_mm: repair.damage_diameter_mm, steps: repair.steps,
+      step_length_mm: repair.step_length_mm, plies_per_step: wholeNumber(repair.plies_per_step) ? repair.plies_per_step : 1, width_mm: repair.width_mm,
+      wall_stack_degrees: numbersOr(repair.wall_stack_degrees) ?? [], stack_in_load_axes_degrees: numbersOr(repair.stack_in_load_axes_degrees) ?? [],
+      patch_in_load_axes_degrees: numbersOr(repair.patch_in_load_axes_degrees) ?? [], cover_in_load_axes_degrees: numbersOr(repair.cover_in_load_axes_degrees) ?? [] },
+    repair_file: d.repair_file as RepairDescription,
+    hand: { largest_shear_MPa: hand.largest_shear_MPa, at: isText(hand.at) ? hand.at : null, elastic_limit_load_N_per_mm: numberOrNull(hand.elastic_limit_load_N_per_mm),
+      report: hand.report as unknown as PartRepair["hand"]["report"] },
+    basis: isText(d.basis) ? d.basis : null, not_the_strength: isText(d.not_the_strength) ? d.not_the_strength : null,
+    setup: isObject(d.setup) && Array.isArray(d.setup.regions) ? d.setup as unknown as PartSetup : null, setup_check: isText(d.setup_check) ? d.setup_check : null,
+    part_result: part, seconds: numberOrNull(d.seconds),
+  };
+}
+
+/** A part's repair as `/v1/part-repairs` answers it, checked as a solve's job is; the repair is read when it is done. */
+export function readPartRepairJob(payload: unknown): PartRepairJob {
+  return readPartJob(payload, "the part's repair", readPartRepair);
+}
+
 /** A part read from its STEP file (ADR-0167): the map and its drawing, or the refusal's sentence. The file's name is not sent. */
 export async function readPartFile(apiBase: string, file: Blob, signal?: AbortSignal): Promise<PartRead> {
   if (file.size > MAX_STEP_BYTES) throw new StudioError(`This file is larger than ${MAX_STEP_BYTES / 1e6} MB, the largest CAD file read.`);
@@ -1651,6 +1704,29 @@ export async function startPartDesign(apiBase: string, file: Blob, partMap: Part
 export async function readPartDesignState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartDesignJob> {
   return readPartDesignJob(await call(`${base(apiBase)}/v1/part-designs/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the design",
     "This design is no longer kept. Start it again."));
+}
+
+/** A part's repair (slice 6, ADR-0172 amendment 3) on the file, its map and the setup the approval left, as the plan's repair step asks
+ * (`repair`, sent as the server wrote it): the part solved, the load found at the repair, the repair worked by hand; the job as it then
+ * stands. A setup not ready, or a repair the fea package's reader refuses, is refused (422) with its sentence. */
+export async function startPartRepair(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, repair: PartRepairAsk,
+  signal?: AbortSignal): Promise<PartRepairJob> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup, repair });
+  const response = await send(`${base(apiBase)}/v1/part-repairs`, { method: "POST", headers, body, signal });
+  const text = await response.text();
+  if (response.status === 422) {
+    let detail: unknown = null;
+    try { detail = (JSON.parse(text) as { detail?: unknown }).detail; } catch { /* read below as any refusal */ }
+    const said = isObject(detail) ? [detail.problem, detail.reason].find(isText) : isText(detail) ? detail : undefined;
+    if (said !== undefined) throw new StudioError(customerText(said) ?? "The repair cannot be worked on this setup.", 422);
+  }
+  return readPartRepairJob(answered(response, text, "starting the repair"));
+}
+
+/** A part's repair as it stands now. */
+export async function readPartRepairState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartRepairJob> {
+  return readPartRepairJob(await call(`${base(apiBase)}/v1/part-repairs/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the repair",
+    "This repair is no longer kept. Start it again."));
 }
 
 /** A part's solve as it stands now. */

@@ -16,7 +16,7 @@ from anisotropy_api import part_planner as pp
 from anisotropy_api.main import app
 
 from part_check import PAGES, checker, empty, page_setup, part_map
-from test_part_planner import plan, step
+from test_part_planner import REPAIR_VALUES, plan, step
 from test_planner import scripted
 
 BANK = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions" / "part-agent.json"
@@ -26,6 +26,9 @@ WING_LAYUP = step("layup", "Put IM7/8552 [45/-45/0/90]s on every wall", walls=["
 ROOT = step("hold", "clamp the root at y = 0", edges=["end-y-low"], holds="clamped")
 LOWER_SKIN = dict(walls=["W2"], value="0.5", unit="kPa", side="side_a")
 PANEL_LAYUP = step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s")
+HOLE = "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm"
+ADHESIVE = "bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa"
+FLUSH = f"{HOLE} with a flush repair of 4 steps 12.5 mm long"
 
 # What a good model answers for each question of the bank (none where the server answers before any model is asked).
 ANSWERS: dict[str, dict | None] = {
@@ -39,7 +42,7 @@ ANSWERS: dict[str, dict | None] = {
     "make the skins a bit thicker": plan(question="What layup should the skins have?",
                                          unread=[{"quote": "make the skins a bit thicker", "reason": "no_value"}]),
     "can you design the layup for this wing?": plan(step("design", "design the layup for this wing", walls=["all"]), service="layup_design"),
-    "can it repair a dent in the upper skin": plan(service="repair"),
+    "can it repair a dent in the upper skin": plan(step("repair", "can it repair a dent in the upper skin", walls=["W1"]), service="repair"),
     "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin on its outer side, solve and tell "
     "me which wall has the lowest strength ratio": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin on its outer side",
                                                                                **LOWER_SKIN),
@@ -76,6 +79,21 @@ ANSWERS: dict[str, dict | None] = {
         plan(step("design", "design the layup to a strength ratio of 12 with no more than 16 plies, only 0 and 45 degree plies", target="12",
                   most_plies="16", angles=["0", "45"]),
              step("answer", "tell me which layup it chose", question="Which layup did it choose?"), service="layup_design"),
+    # the repair (ADR-0176): a good model copies each value the sentence writes, by what it is, and plans an answer for no verdict
+    f"Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and {FLUSH}, "
+    f"{ADHESIVE}": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin pushing on its outer side", **LOWER_SKIN),
+                        step("repair", f"{FLUSH}, {ADHESIVE}", walls=["W2"], quantities=REPAIR_VALUES), service="repair"),
+    FLUSH: plan(step("repair", FLUSH, walls=["W2"], quantities=[v for v in REPAIR_VALUES if v["what"] in ("damage", "at", "steps", "step_length")]),
+                service="repair"),
+    f"{HOLE} with 4 steps 12.5 mm long, {ADHESIVE}; is the repair strong enough, and what is its margin?":
+        plan(step("repair", f"{HOLE} with 4 steps 12.5 mm long, {ADHESIVE}", walls=["W2"], quantities=REPAIR_VALUES),
+             step("answer", "is the repair strong enough", question="Is the repair strong enough?"), service="repair"),
+    f"{FLUSH.replace('lower skin', 'lower skin from the inside')}, {ADHESIVE}":
+        plan(step("repair", f"{FLUSH.replace('lower skin', 'lower skin from the inside')}, {ADHESIVE}", walls=["W2"], side="side_b",
+                  quantities=REPAIR_VALUES), service="repair"),
+    f"repair a 25 mm hole at the lower skin's weakest place with a flush repair of 4 steps 12.5 mm long, {ADHESIVE}":
+        plan(step("repair", f"repair a 25 mm hole at the lower skin's weakest place with a flush repair of 4 steps 12.5 mm long, {ADHESIVE}",
+                  walls=["W2"], quantities=[{"what": "at", "text": "the lower skin's weakest place"}]), service="repair"),
 }
 
 

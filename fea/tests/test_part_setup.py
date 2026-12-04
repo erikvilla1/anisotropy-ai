@@ -12,6 +12,7 @@ with a reason when Gmsh is not installed (`uv sync --extra mesh`).
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import math
 import subprocess
@@ -452,4 +453,47 @@ def test_the_tool_reads_a_design_asked_for_on_the_setup_by_the_designs_own_reade
         assert answer["state"] == "ready" and answer["design"]["state"] == "refused" and answer["design"]["problem"].startswith(said), answer
     request.write_text(json.dumps({"part_map": maps["stiffened-skin-surfaces"], "setup": skin_and_stiffener(), "solve": True}), encoding="utf-8")
     subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)], capture_output=True, timeout=180)
-    assert json.loads((out / "part-setup.json").read_text(encoding="utf-8"))["problem"] == 'The request has "solve", which it does not take: it takes part_map, setup, design'
+    assert json.loads((out / "part-setup.json").read_text(encoding="utf-8"))["problem"] == 'The request has "solve", which it does not take: it takes part_map, setup, design, repair'
+
+
+REPAIR = {"wall": "W1", "at": {"lowest_strength_ratio": True}, "damage_diameter_mm": 10.0, "kind": "flush", "cut_from": "side_a", "steps": 2,
+          "step_length_mm": 10.0, "plies_per_step": 1, "cover": None, "patch": None,
+          "adhesive": {"shear_modulus_MPa": 1000.0, "thickness_mm": 0.1, "shear_strength_MPa": 30.0}}
+REPAIRS_HERE = importlib.util.find_spec("anisotropy_fea.part_repair") is not None
+
+
+def repair_checked(maps: dict, tmp_path: Path, setup: dict, **asked) -> tuple[subprocess.CompletedProcess, dict]:
+    request = tmp_path / "request.json"
+    out = tmp_path / "out"
+    request.write_text(json.dumps({"part_map": maps["stiffened-skin-surfaces"], "setup": setup, **asked}), encoding="utf-8")
+    done = subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=180)
+    return done, json.loads((out / "part-setup.json").read_text(encoding="utf-8"))
+
+
+def test_a_repair_is_read_only_beside_a_ready_setup_and_never_with_a_design(maps, tmp_path):
+    """A request may carry a repair on one wall (ADR-0176) in place of a design, never both: a plan holds one run. The repair's reader
+    reads the setup's regions, so a setup the check does not find ready is answered with its check alone."""
+    _, both = repair_checked(maps, tmp_path, skin_and_stiffener(), repair=REPAIR, design={"target_strength_ratio": 1.5})
+    assert both == {"state": "refused", "problem": "The request asks for a layup design and a repair together, and one is checked at a time"}
+    unloaded = {**skin_and_stiffener(), "loads": []}
+    done, answer = repair_checked(maps, tmp_path, unloaded, repair=REPAIR)
+    assert answer["state"] == "incomplete" and "repair" not in answer and done.stdout.startswith("incomplete: 1 problem\n"), done.stdout
+
+
+@pytest.mark.skipif(REPAIRS_HERE, reason="the fea package here works a repair on a part (ADR-0175)")
+def test_a_repair_asked_where_the_fea_package_has_none_is_unavailable(maps, tmp_path):
+    done, answer = repair_checked(maps, tmp_path, skin_and_stiffener(), repair=REPAIR)
+    assert answer["state"] == "ready" and answer["repair"] == {"state": "unavailable", "problem": "The fea package here works no repair on a part"}
+    assert done.stdout.startswith("ready: 0 problems; the repair unavailable"), done.stdout
+
+
+@pytest.mark.skipif(not REPAIRS_HERE, reason="anisotropy_fea.part_repair is not in this fea package yet (ADR-0175 brings it)")
+def test_the_tool_reads_a_repair_asked_for_on_a_ready_setup_by_the_repairs_own_reader(maps, tmp_path):
+    done, answer = repair_checked(maps, tmp_path, skin_and_stiffener(), repair=REPAIR)
+    assert done.stdout.startswith("ready: 0 problems; the repair read"), done.stdout + done.stderr
+    assert answer["repair"]["state"] == "read" and answer["repair"]["wall"] == "W1" and answer["repair"]["region"] == "R1"
+    assert answer["repair"]["kind"] == "flush" and answer["repair"]["cut_from"] == "side_a" and answer["repair"]["steps"] == 2
+    _, refused = repair_checked(maps, tmp_path, skin_and_stiffener(), repair={**REPAIR, "wall": "W9"})
+    assert refused["state"] == "ready" and refused["repair"]["state"] == "refused" and refused["repair"]["problem"]
+    assert str(tmp_path) not in json.dumps(refused)
