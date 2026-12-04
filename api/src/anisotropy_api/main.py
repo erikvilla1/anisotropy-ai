@@ -85,7 +85,7 @@ from .schemas import (
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, part_planner, repair_shape_tools
+from . import draft, part_planner, part_tools, repair_shape_tools
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -118,6 +118,7 @@ PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, 
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
 PART_DESIGNS = "/v1/part-designs"  # a part's layup design, a job like its solve (ADR-0174)
 PART_REPAIRS = "/v1/part-repairs"  # a repair on a wall of a part, a job like its solve (ADR-0176)
+PART_TOOLS = "/v1/part-tools"  # the part agent's tools, the one list the MCP server registers (ADR-0177)
 SETUP_NOT_CHECKED = "The setup could not be checked here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 SETUP_BUSY = "The setup check is busy, or a file or a setup of yours is being read already. Try again in a moment."
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
@@ -1458,6 +1459,15 @@ def part_repair(job_id: uuid.UUID, request: Request) -> PartRepairOutput:
     if job.folder is None and job.state == "stopped":
         jobs.forget_inputs(job)
     return _part_repair_output(jobs, job)
+
+
+@app.get(PART_TOOLS)
+def part_tool_list() -> dict[str, Any]:
+    """The part agent's tools, each with its words, its input, the route it calls and how that route's body is made from the input
+    (ADR-0177): the list the MCP server registers, one MCP tool per entry, from `lib/part-tool-list.json`, which holds the same. The same
+    for everyone: it holds no secret and nothing of the requester's, and like every route here it sits behind the sign-in on the hosted
+    tier (ADR-0056). Not a run: nothing is computed or recorded."""
+    return part_tools.tool_list()
 
 
 @app.post("/v1/tow-tests", response_model=TowTestResponse)

@@ -21,9 +21,10 @@ TIMEOUT_S = 150.0  # the API gives its own setup check two minutes before it ans
 class ApiRefused(Exception):
     """The API did not give an answer: it refused the request, or it could not be reached. The message is for the engineer."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, detail: Any = None) -> None:
         super().__init__(message)
         self.status = status
+        self.detail = detail  # the API's `detail` as it came, for a tool that reads more of it than the sentence (a part's check)
 
 
 def api_url(environ: dict[str, str] | None = None) -> str:
@@ -41,17 +42,24 @@ def api_url(environ: dict[str, str] | None = None) -> str:
 
 
 def detail_of(response: httpx.Response) -> str:
-    """What the API said of a refusal: its `detail`, a sentence or the list of rows a 422 names."""
-    try:
-        detail = response.json().get("detail")
-    except (ValueError, AttributeError):
-        detail = None
+    """What the API said of a refusal: its `detail`, a sentence, the list of rows a 422 names, or the sentence of a part's run that did
+    not start (`{"state", "problem", "check"}`, ADR-0170)."""
+    detail = detail_in(response)
     if isinstance(detail, str) and detail:
         return detail
+    if isinstance(detail, dict) and isinstance(detail.get("problem"), str) and detail["problem"]:
+        return detail["problem"]
     if isinstance(detail, list) and detail:
         return "; ".join(f"{'.'.join(str(part) for part in item.get('loc', ()) if part != 'body')}: {item.get('msg', '')}".strip(": ")
                          if isinstance(item, dict) else str(item) for item in detail)
     return f"the API answered {response.status_code} with no reason"
+
+
+def detail_in(response: httpx.Response) -> Any:
+    try:
+        return response.json().get("detail")
+    except (ValueError, AttributeError):
+        return None
 
 
 class Api:
@@ -87,7 +95,7 @@ class Api:
             raise ApiRefused(f"The API at {self.base_url} answered with a redirect ({response.status_code}), as a site behind a sign-in "
                              f"does. This server reaches an API that needs no sign-in: the one on this machine.", response.status_code)
         if response.status_code >= 400:
-            raise ApiRefused(detail_of(response), response.status_code)
+            raise ApiRefused(detail_of(response), response.status_code, detail_in(response))
         try:
             return response.json()
         except ValueError as exc:

@@ -2,6 +2,7 @@
 so a tool is tried on a real result without a solver. Nothing here reaches a network."""
 
 import asyncio
+import base64
 import importlib.util
 import json
 import sys
@@ -24,6 +25,15 @@ REPAIR = REPO / "tests" / "fixtures" / "repair"  # the engine's and the solver's
 REPAIR_SWEEP = {"quantity": "step_length", "start": 3, "end": 25, "unit": "mm", "load": 230, "load_unit": "N/mm"}  # the sweep the fixture holds
 SUGGESTION = REPO / "tests" / "fixtures" / "suggestion"  # the API's answers for one suggestion after a result (ADR-0152), held by api/tests/test_suggestions.py
 SECTIONS = [{"id": "engine:5-failure", "document": "Laminate theory", "title": "5. Failure", "text": "Tsai-Hill combines the stresses of a ply."}]
+PART_PAGE = REPO / "tests" / "fixtures" / "part-page"  # the API's own answers on the fea test library's public parts (ADR-0172)
+PLANNER = REPO / "tests" / "fixtures" / "planner"  # the plans' approvals, with the setup each left and the API's check of it
+# The parts the stand-in reads (ADR-0177): the fea test library's public skin panel and the product's own example wing
+# (fea/tests/part_library.py), never a customer's part. A test writes one as a file with its name in it, and the stand-in answers that
+# file with the part's map as the API read the real one; the real file is read by `test_part_tools.py`'s test with the real API.
+STEP_FILES = {name: f"ISO-10303-21;\n/* the stand-in's {name} */\nEND-ISO-10303-21;\n".encode("ascii")
+              for name in ("skin-panel-surface", "product-wing")}
+PANEL_DESIGN = {"target_strength_ratio": 12, "most_plies": 16, "material": "im7-8552", "ply_thickness_mm": 0.18288, "angles_degrees": None,
+                "regions": None, "dataset": None}  # the panel's design the part page's fixtures hold (api/tests/test_part_designs_api.py)
 
 
 @cache
@@ -59,6 +69,38 @@ def fixture(name: str, folder: Path = STUDIO) -> dict:
 
 
 @cache
+def parts() -> dict[str, dict]:
+    """What the stand-in answers for each part (ADR-0177), every answer the API's own: the map as `POST /v1/part-maps` read the real file,
+    the setup the part page holds on it and the API's check of that setup, and each run's polls from its start to its end. For the
+    panel, `fixtures/part-answers.json` adds the API's answers to a setup with no load, to a refused design and to an unknown job,
+    written by `test_part_tools.py` from a running API."""
+    panel, wing = fixture("skin-panel-surface.json", PART_PAGE), fixture("product-wing.json", PART_PAGE)
+    repaired = fixture("part-approve-repair-wing.json", PLANNER)
+    recorded = fixture("part-answers.json", FIXTURES)
+    return {
+        "skin-panel-surface": {"read": panel["read"], "setup": panel["setup"], "check": recorded["check_ready"], "solve": panel["polls"],
+                               "design": [fixture("part-design-running.json", PART_PAGE), fixture("part-design-done.json", PART_PAGE)],
+                               "design_asked": PANEL_DESIGN, "recorded": recorded},
+        "product-wing": {"read": wing["read"], "setup": repaired["setup"],
+                         "check": {"run_id": None, "state": repaired["check"]["state"], "problem": None, "check": repaired["check"]["check"],
+                                   "seconds": None},
+                         "repair": fixture("part-repair-wing-running.json", PART_PAGE)["polls"],
+                         "repair_asked": next(step["repair"] for step in repaired["plan"]["steps"] if step.get("repair"))},
+    }
+
+
+def part_of(body: dict) -> tuple[str, dict] | None:
+    """The part a request is about, by the file or the map it sends."""
+    if "file_base64" in body:
+        sent = base64.b64decode(body["file_base64"])
+        found = next((name for name, file in STEP_FILES.items() if file == sent), None)
+        if found is None or ("part_map" in body and body["part_map"] != parts()[found]["read"]["map"]):
+            return None
+        return found, parts()[found]
+    return next(((name, part) for name, part in parts().items() if part["read"]["map"] == body.get("part_map")), None)
+
+
+@cache
 def example_wing() -> str:
     """Anisotropy's example wing file, as the wing tools send it for `example`."""
     return (REPO / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
@@ -74,6 +116,7 @@ class FakeApi:
         self.sections = SECTIONS
         self.refuse: tuple[int, object] | None = None
         self.no_solver = False  # the repair's slice cannot be solved
+        self.jobs: dict[str, list[dict]] = {}  # a part's run by its id: the polls left, the last one kept
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
@@ -129,6 +172,13 @@ class FakeApi:
                 if sent == plain_changes(asked, "preview_shape_change"):
                     return httpx.Response(200, json=answer)
             return httpx.Response(422, json={"detail": "not in this stand-in"})
+        if path.startswith("/v1/part-"):
+            return self.part(request.method, path, body)
+        if path == "/v1/workspace/theory-sections" and body.get("about") == "part":
+            # a part's question (ADR-0177): the API's own search of the part's pages where its theory has them (slice 7a), else the sections held
+            if hasattr(theory(), "part_sections"):
+                return httpx.Response(200, json={"run_id": None, "sections": sections_of(body["question"], body.get("limit", 3), theory().part_sections())})
+            return httpx.Response(200, json={"run_id": None, "sections": self.sections})
         if path == "/v1/workspace/theory-sections":
             if body.get("about") == "wing":  # the wing's questions: the API's own search of the wing's pages
                 return httpx.Response(200, json={"run_id": None, "sections": wing_sections(body["question"], body.get("limit", 2))})
@@ -199,6 +249,54 @@ class FakeApi:
             kind = "plate" if form.get("test") == "plate" else "forced" if form.get("control") == "force" else "example"
             return httpx.Response(200, json=held[kind]["answer"])
         return httpx.Response(404, json={"detail": "Not Found"})
+
+    def part(self, method: str, path: str, body: dict | None) -> httpx.Response:
+        """The part routes (ADR-0167 to ADR-0176), answered as the API answered them for the public panel and wing."""
+        not_held = httpx.Response(422, json={"detail": "not in this stand-in"})
+        if method == "GET":
+            kind, _, job_id = path.removeprefix("/v1/part-").partition("/")
+            polls = self.jobs.get(f"{kind}:{job_id}")
+            if polls is None:
+                return httpx.Response(404, json={"detail": parts()["skin-panel-surface"]["recorded"]["no_such_job"]["detail"]})
+            return httpx.Response(200, json=polls.pop(0) if len(polls) > 1 else polls[0])
+        if path == "/v1/part-maps":
+            found = part_of(body)
+            return httpx.Response(200, json=found[1]["read"] if found else parts()["skin-panel-surface"]["recorded"]["read_not_step"])
+        found = part_of(body)
+        if found is None:
+            return not_held
+        name, part = found
+        if path == "/v1/part-setups":
+            if body["setup"] == part["setup"]:
+                return httpx.Response(200, json=part["check"])
+            if name == "skin-panel-surface" and body["setup"] == {**part["setup"], "loads": []}:
+                return httpx.Response(200, json=part["recorded"]["check_bare"])
+            return not_held
+        if name == "skin-panel-surface" and body["setup"] == {**part["setup"], "loads": []}:
+            return httpx.Response(422, json=part["recorded"]["solve_bare"])
+        if body["setup"] != part["setup"]:
+            return not_held
+        runs = {"/v1/part-solves": ("solves", "solve", None), "/v1/part-designs": ("designs", "design", "design"),
+                "/v1/part-repairs": ("repairs", "repair", "repair")}
+        kind, held, asked = runs[path]
+        if asked is not None and stated(body.get(asked)) != stated(part.get(f"{held}_asked")):
+            if name == "skin-panel-surface" and asked == "design" and stated(body["design"]) == stated({**PANEL_DESIGN, "most_plies": 99}):
+                return httpx.Response(422, json=part["recorded"]["design_refused"])
+            return not_held
+        if held not in part:
+            return not_held
+        polls = [dict(poll) for poll in part[held]]
+        self.jobs[f"{kind}:{polls[0]['job_id']}"] = polls[1:] or polls
+        return httpx.Response(202, json=polls[0])
+
+
+def stated(asked: dict | None) -> dict | None:
+    """A design or a repair as the fea package's readers take it: a key given as null is a key not stated."""
+    return {key: value for key, value in asked.items() if value is not None} if isinstance(asked, dict) else asked
+
+
+def sections_of(question: str, limit: int, among: list) -> list[dict]:
+    return [{"id": s.id, "document": s.document, "title": s.title, "text": s.shown} for s, _ in theory().find(question, among=among, limit=limit)]
 
 
 @pytest.fixture
