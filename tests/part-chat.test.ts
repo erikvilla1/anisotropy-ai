@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { couponHandoff, PART_REFERENCE_HINT, partReferenceAnswer, readPartAsk } from "../lib/part-chat";
-import { readPlanOutput } from "../lib/studio-api";
+import { MAX_MESSAGE, readPlanOutput } from "../lib/studio-api";
 import { readReferences } from "../lib/studio-api";
 import { bannedIn } from "../lib/studio-copy";
 
@@ -73,6 +73,10 @@ test("a part opened as the open-hole coupon carries the coupon's sizes and every
   const prompt = "An open-hole tension coupon 300 mm long and 60 mm wide, with a 10 mm diameter hole at its centre, pulled along its length, with no tabs and no test standard.\n\n"
     + "Pull the panel along its length to 50 MPa and give me the stress concentration factor at the hole";
   assert.deepEqual(carried, { setUp: prompt, prompt }, "shown once in the coupon's chat, as the message its assistant reads");
+  const many = couponHandoff(step, ["the first message, " + "x".repeat(3000), "the second, " + "y".repeat(3000), "the last: what is Kt?"])!;
+  assert.ok(many.prompt.length <= MAX_MESSAGE && many.prompt.startsWith("An open-hole tension coupon"), "one message's length at most");
+  assert.ok(!many.prompt.includes("the first message") && many.prompt.includes("the second") && many.prompt.endsWith("the last: what is Kt?"),
+    "the earliest message left out whole, never the last one's end");
   assert.equal(couponHandoff({ change: null }, ["anything"]), null);
   assert.equal(couponHandoff({ change: { action: "layup" } }, ["anything"]), null);
 });
