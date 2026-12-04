@@ -270,10 +270,8 @@
    "ask": "Why would a thin skin fail across its fibres before it fails along them?",
    "kind": "why",
    "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "skin-panel-surface",
-   "route": "plan",
+   "page": "start",
+   "route": "general",
    "mcp": {
     "tool": "search_part_references",
     "args": {
