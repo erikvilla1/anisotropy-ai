@@ -17,7 +17,8 @@ value is in the repository, and the runner compares the transcript with the priv
 - `run.json` (optional): `{"page": "/workspace/fea"}` to start on another page of the workspace. Without a STEP file the run starts on
   `/workspace/fea`.
 
-A statement may be public. A reference value, a mark or a comparison never goes in this repository.
+Only the statement and its STEP file live here, and they are public. Their source, reference values, pass marks, examiner notes,
+results, comparisons and anything from a licensed run never go in this repository or in a workflow's log or artifact.
 
 ## What the run does
 
