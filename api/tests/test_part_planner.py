@@ -148,7 +148,7 @@ def test_a_name_too_short_or_shaped_like_an_id_names_nothing():
 def test_the_view_holds_the_part_its_walls_the_directions_the_materials_and_the_setup_by_ids_and_numbers():
     view = pp.part_view(WING_ASK, offer("product-wing"))
     assert view["sentence"] == WING_ASK and view["services"] == part_services.catalog()
-    assert [tool["name"] for tool in view["tools"]] == list(pp.TOOLS) and "check" not in pp.TOOLS, "the check is the server's"
+    assert [tool["name"] for tool in view["tools"]] == [t for t in pp.TOOLS if t != "coupon"] and "check" not in pp.TOOLS, "the check is the server's"
     assert view["part"]["is"] == "wing" and view["part"]["root"] == "the sentence puts it at the end at y = 0 mm, an end of the span (end-y-low)"
     assert view["walls"][0] == {"id": "W1", "role": "skin", "shape": "curved one way", "drawn": "at its mid-surface", "thickness_mm": None,
                                 "size_mm": [2000.0, 422.7], "centre_mm": [212.1, 1000.0, 21.9], "runs_along": "+y", "side_a": "the outer side"}
@@ -176,7 +176,7 @@ def test_the_answers_schema_offers_only_the_parts_ids_and_asks_for_the_service()
     assert args["required"] == list(pp.ARGS)
     assert args["properties"]["walls"]["anyOf"][0]["items"]["enum"] == [f"W{n}" for n in range(1, 10)] + ["all"]
     assert args["properties"]["edges"]["anyOf"][0]["items"]["enum"] == list(wing.groups)
-    assert schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == list(pp.TOOLS)
+    assert schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == [t for t in pp.TOOLS if t != "coupon"], "a wing is no panel"
     assert args["properties"]["quantities"] == {"type": "array", "items": {
         "type": "object", "properties": {"what": {"type": "string", "enum": list(pp.REPAIR_QUANTITIES)}, "text": {"type": "string"}},
         "required": ["what", "text"], "additionalProperties": False}}, "a repair's values: one plain array, every key required"
@@ -218,7 +218,7 @@ def test_the_repair_adds_no_union_and_no_optional_parameter_to_the_answers_schem
         assert optional == 0 and optional <= 24
 
 
-@pytest.mark.parametrize("name", ["product-wing", "skin-panel-surface"])
+@pytest.mark.parametrize("name", ["product-wing", "skin-panel-surface", "open-hole-panel-surface"])
 def test_the_answers_schema_stays_within_what_the_api_compiles_so_no_request_is_refused_for_it(name):
     """Every request to the planner carries this schema, and the API refuses all of them past 16 parameters of a union type or 24
     optional ones: the first Assistant check of the layup design (PR #344) had 17 and every request came back errored. The design's
@@ -1248,3 +1248,84 @@ def test_a_question_back_may_name_the_ends_on_offer_by_where_the_file_puts_them(
     question = f"Which end should be clamped: {ends[0]} or {ends[1]}?"
     out = checked(plan(question=question), "clamp one end and solve")
     assert out.ok and out.question == question and out.steps == []
+
+
+# ----------------------------------------------------------------------------------------------------------- the open-hole coupon
+
+COUPON_ASK = "Pull the panel along its length to 50 MPa and give me the stress concentration factor at the hole"
+COUPON_PLAN = plan(step("coupon", "Pull the panel along its length"), service=None,
+                   unread=[{"quote": "give me the stress concentration factor at the hole", "reason": "not_offered"}])
+
+
+def test_a_flat_panel_with_one_round_hole_at_its_middle_is_offered_as_the_open_hole_coupon_with_its_sizes():
+    """ADR-0171 amendment 4: the part map alone says it, and the model is shown the panel's sizes, never a name."""
+    panel = offer("open-hole-panel-surface").panel
+    assert panel == pp.Panel("W1", (((1.0, 0.0, 0.0), 300.0), ((0.0, 1.0, 0.0), 60.0)), 10.0)
+    assert "coupon" in pp.part_schema(offer("open-hole-panel-surface"))["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
+    assert "coupon" not in pp.part_schema(offer("skin-panel-surface"))["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
+    assert pp.part_view(COUPON_ASK, offer("open-hole-panel-surface"))["part"]["open_hole_coupon"] == (
+        "this panel, 300 x 60 mm with one 10 mm hole at its middle, can be worked as an open-hole tension coupon pulled along one of its sides")
+    for name in ("skin-panel-surface", "plate-two-holes", "product-wing", "t-joint", "stiffened-skin-surfaces"):  # two holes, a solid, no hole
+        assert offer(name).panel is None and "open_hole_coupon" not in pp.part_view("pull it", offer(name))["part"], name
+
+
+def _moved_hole(m: dict) -> None:
+    m["walls"][0]["holes"][0]["centre_mm"][0] += 20.0
+
+
+def _second_hole(m: dict) -> None:
+    m["walls"][0]["holes"].append({**m["walls"][0]["holes"][0], "id": "H2", "centre_mm": [60.0, 30.0, 0.0]})
+
+
+def _notched(m: dict) -> None:
+    m["walls"][0]["area_mm2"] -= 50.0  # an outline that is not the rectangle less the hole
+
+
+def _curved(m: dict) -> None:
+    m["walls"][0]["shape"] = {"is": "curved one way"}
+
+
+def _square_hole(m: dict) -> None:
+    m["walls"][0]["holes"][0]["is"] = "other"
+
+
+@pytest.mark.parametrize("change", [_moved_hole, _second_hole, _notched, _curved, _square_hole])
+def test_a_panel_whose_hole_is_off_its_middle_or_whose_outline_is_not_a_rectangle_is_not_the_coupon(change):
+    changed = part_map("open-hole-panel-surface")
+    change(changed)
+    assert pp.open_hole_panel(changed) is None
+
+
+def test_the_coupon_step_opens_the_panel_pulled_along_its_length_and_leaves_the_rest_of_the_words_to_the_coupons_assistant():
+    out = checked(COUPON_PLAN, COUPON_ASK, "open-hole-panel-surface")
+    assert out.ok and out.question is None and out.unread == [], out.reasons
+    (only,) = out.steps
+    assert (only["n"], only["role"], only["tool"], only["quote"], only["regions"]) == (1, "Setup", "coupon", "Pull the panel along its length", ["W1"])
+    assert only["line"] == ("Open the panel as an open-hole tension coupon on the FEA page: 300 mm long along the pull, 60 mm wide, with its 10 mm "
+                            "hole at the centre. The coupon's assistant reads the rest of your message there")
+    assert only["change"] == {"action": "coupon", "test": "open-hole tension", "length_mm": 300.0, "width_mm": 60.0, "hole_diameter_mm": 10.0,
+                              "says": "An open-hole tension coupon 300 mm long and 60 mm wide, with a 10 mm diameter hole at its centre, pulled "
+                                      "along its length, with no tabs and no test standard"}
+    assert pp.changes_of(out.steps) == [], "the part's setup is not changed: the coupon is worked on the FEA page"
+
+
+def test_a_pull_along_the_panels_shorter_side_makes_that_side_the_coupons_length():
+    ask = "Pull it along y and read the stress round the hole"
+    out = checked(plan(step("coupon", "Pull it along y", direction="+y"), service=None), ask, "open-hole-panel-surface")
+    assert out.ok and "60 mm long along the pull, 300 mm wide" in out.steps[0]["line"]
+
+
+@pytest.mark.parametrize(("raw", "sentence", "name", "reason"), [
+    (plan(step("coupon", "Pull it along z", direction="+z"), service=None), "Pull it along z, stress at the hole", "open-hole-panel-surface",
+     "step 1: the pull along z is not along a side of the panel"),
+    (plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["all"], material="im7-8552", layup="[0/90]2s"), step("coupon", "pull it"),
+          service=None), "Lay up IM7/8552 [0/90]2s and pull it", "open-hole-panel-surface", "the coupon step is the plan's only step"),
+    (plan(step("coupon", "pull it"), service=None), "pull it and read the stress at the holes", "skin-panel-surface",
+     "step 1: coupon is not a tool on offer here; the tools are layup, hold, force, pressure, criterion, free, unload, solve, design, repair, "
+     "answer"),
+    (plan(step("coupon", "pull it hard"), service=None), "pull it and read the stress at the hole", "open-hole-panel-surface",
+     "step 1: "),
+])
+def test_a_coupon_step_on_another_part_beside_other_steps_or_off_the_panels_sides_is_refused_with_its_reason(raw, sentence, name, reason):
+    out = checked(raw, sentence, name)
+    assert not out.ok and out.steps == [] and out.reasons[0].startswith(reason), out.reasons

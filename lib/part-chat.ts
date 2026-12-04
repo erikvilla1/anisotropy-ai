@@ -58,3 +58,14 @@ export function partReferenceAnswer(sections: ReferenceSection[] | null): PartRe
   return { heading: given.heading ?? first.title, lead: given.more[0] ?? null, from: given.note, details: sectionProse(first.text).slice(1),
     also: rest.map((s) => `See also: ${s.document}, ${s.title}`), hint: null };
 }
+
+/** What the part's chat carries to the coupon's chat when a plan opens the part as the open-hole coupon (ADR-0171 amendment 4, ADR-0172
+ * amendment 6): the coupon in the server's words (the sizes the part map gives), then the engineer's own messages on this part, in their
+ * order, so nothing they said stays behind. It is also what set the coupon up, so the coupon's chat shows it once, as the message its assistant reads.
+ * Null when the step carries no coupon. */
+export function couponHandoff(step: { change: Record<string, unknown> | null }, said: string[]): { setUp: string; prompt: string } | null {
+  const says = step.change?.action === "coupon" && typeof step.change.says === "string" ? step.change.says.trim() : "";
+  if (!says) return null;
+  const prompt = [`${says.replace(/[.\s]+$/, "")}.`, ...said.map((s) => s.trim()).filter(Boolean)].join("\n\n");
+  return { setUp: prompt, prompt };
+}
