@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { approvePartPlan, askPartPlan, noPlanner, partReferences, readPartPlan, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
+import { MAX_MESSAGE, approvePartPlan, askPartPlan, noPlanner, partReferences, readPartPlan, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
@@ -212,7 +212,7 @@ export function PartChat() {
         </div>
         <div className="chat-foot">
           <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-            <textarea ref={composer} aria-label="Message the part assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+            <textarea ref={composer} aria-label="Message the part assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
               placeholder={map ? "e.g. “IM7/8552 [45/-45/0/90]s on every wall, clamp one end, 2 kN on the other, solve”" : "Bring a part first"}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             <div className="composer-footer">

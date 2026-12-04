@@ -11,7 +11,7 @@ import {
 import { blankOwn, TemperatureFields } from "@/components/workspace/panels/laminate-fields";
 import { conditionOf, conditionsNamed } from "@/lib/conditions";
 import { laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded, unreadLines } from "@/lib/proposals";
-import { assistantInfo, DAILY_LIMIT_REASON, proposeRows, StudioError, type AssistantInfo, type ProposalAnswer, type UnreadPart } from "@/lib/studio-api";
+import { MAX_MESSAGE, assistantInfo, DAILY_LIMIT_REASON, proposeRows, StudioError, type AssistantInfo, type ProposalAnswer, type UnreadPart } from "@/lib/studio-api";
 import { OTHERS_LINES, PRIVATE_TITLES, privateAsked } from "@/lib/chat-private";
 import { ProposalCard, UnreadList, type ProposalLine } from "./proposal-card";
 import { showPanel } from "@/components/workspace/panels/step-panel";
@@ -481,7 +481,7 @@ export function LaminateChat({ onBack, onSwitch }: {
         {solving ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing">Solving the stack…</p></div></div> : null}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea aria-label="Message the laminate assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea aria-label="Message the laminate assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="State the problem or change one thing, e.g. “[0/90]2s, 0.125 mm plies” or “Nx = 100 N/mm, everything else zero”"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="composer-footer">

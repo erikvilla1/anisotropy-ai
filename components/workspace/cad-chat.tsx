@@ -11,6 +11,7 @@ import { applyMessage } from "@/lib/studio-chat";
 import { blankForm, PLATE_TEST } from "@/lib/studio-form";
 import { besidesFea, saysMore } from "@/lib/work-intent";
 import { REPAIR_CAD_HREF, WING_CAD_HREF, workspace } from "@/lib/workspaces";
+import { MAX_MESSAGE } from "@/lib/studio-api";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useCad } from "./cad-context";
@@ -180,7 +181,7 @@ export function CadChat() {
         ))}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder={blank ? "Say what part to start, e.g. “a coupon”" : "Change the part, e.g. “make it 20 % longer”"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="composer-footer">

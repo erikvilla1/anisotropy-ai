@@ -308,6 +308,18 @@ At every element's centroid the membrane strain, the curvature and the transvers
 
 <!-- code: element_states -->
 
+### 8.5 A pressure that varies over the plate
+
+A plate's pressure may vary over its region as a double half-sine (ADR-0054 amendment 2): over the region's rectangle $`x_0 \le x \le x_1`$, $`y_0 \le y \le y_1`$,
+
+```math
+p(x, y) = p_0 \sin\frac{\pi (x - x_0)}{x_1 - x_0} \sin\frac{\pi (y - y_0)}{y_1 - y_0} ,
+```
+
+$`p_0`$ at the middle and nothing on its sides. Each element carries the mean of $`p`$ over its own area, by the same bilinear map and three by three Gauss points, $`\bar p_e = \sum_g w_g \det\mathbf{J}_g\, p(x_g, y_g) / \sum_g w_g \det\mathbf{J}_g`$, computed by `element_means` and `pressure_definition`; the deck writes one `*Dload` line per element, and each element's pressure then becomes nodal forces as in Section 8.2. So the total force is the integral of the sine within the Gauss rule's error, $`4 p_0 (x_1 - x_0)(y_1 - y_0)/\pi^2`$ over a whole plate, and on a structured mesh it is the deck the cross-ply Navier case writes (`plate-ss-cross-ply-sinusoidal-navier`, its element averages in closed form): the plate stated with the sine reproduces that case's deflection to $`10^{-8}`$ (`tests/test_varying_pressure.py`). Between elements the load is a staircase of element means, which converges to the sine as the mesh is refined.
+
+<!-- code: element_means, pressure_definition -->
+
 ## 9. The quantities of a test standard (`test_quantities.py`)
 
 A coupon that names a test standard, or states a strain measurement, gets the numbers the standard reduces a test to (ADR-0072), each from the solved model by the standard's own formula. The cross-section the standards divide by disregards a hole, computed by `gross_area`, and through the hole of an open-hole coupon it is the net section, computed by `net_area`:
