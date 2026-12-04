@@ -577,7 +577,7 @@ test("a repair on a wall: planned, approved, its stages ticking, its answer shor
   await answer.getByTestId("part-repair-open").click();
   await expect(page).toHaveURL(/\/workspace\/repair$/);
   expect(await kept(page)).toEqual(REPAIR_DONE.result.repair_file);
-  await expect(page.getByTestId("project-name")).toHaveValue("Repair of the lower skin (W2)");
+  await expect(page.getByTestId("project-name")).toHaveValue(REPAIR_DONE.result.repair_file.title);
   // the repair page works the repair as it was cut, at the wall's load as its stated load
   await expect.poll(() => asked.analyzed.length).toBeGreaterThan(0);
   expect(asked.analyzed[0]).toEqual({ repair: REPAIR_DONE.result.repair_file });
@@ -631,7 +631,7 @@ test("Open in the repair page first says it replaces a different repair kept the
   await answer.getByTestId("part-repair-open").click();
   await answer.getByTestId("part-repair-replace-open").click();
   await expect(page).toHaveURL(/\/workspace\/repair$/);
-  await expect(page.getByTestId("project-name")).toHaveValue("Repair of the lower skin (W2)");
+  await expect(page.getByTestId("project-name")).toHaveValue(REPAIR_DONE.result.repair_file.title);
   expect(await kept(page)).toEqual(REPAIR_DONE.result.repair_file);
   await expect.poll(() => asked.analyzed.length).toBeGreaterThan(0);
   expect(asked.analyzed.at(-1)).toEqual({ repair: REPAIR_DONE.result.repair_file });
