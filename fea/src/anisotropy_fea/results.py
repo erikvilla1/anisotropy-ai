@@ -62,6 +62,22 @@ class ShellSolution:
         """Summed reaction over the nodes named; for a coupled region name the reference node."""
         return self.reaction[[self.mesh.node(key) for key in keys]].sum(axis=0)
 
+    def shear_share(self) -> float | None:
+        """The energy the shell stores in transverse shear over the energy it stores in bending, each summed over the elements at their
+        centroids: (gamma . Q) A over (kappa . M) A (ADR-0053 amendment 4). Under a load shaped as the plate's first bending mode it is
+        the shear's deflection over the bending's, (pi / L)^2 D / H a direction; it grows as (h / L)^2 and as the plies' in-plane
+        stiffness over their transverse shear stiffness, which is where a first-order shell leaves elasticity. None when the shell
+        barely bends: bending and shear below a hundredth of the energy, the rest stretching (a plate pulled in its plane)."""
+        xy = self.mesh.xy[self.mesh.connectivity]
+        x, y = xy[..., 0], xy[..., 1]
+        area = 0.5 * np.abs((x * np.roll(y, -1, axis=1) - np.roll(x, -1, axis=1) * y).sum(axis=1))
+        stretching = float((self.strain * self.section_force).sum(axis=1) @ area)
+        bending = float((self.curvature * self.moment).sum(axis=1) @ area)
+        shear = float((self.shear_strain * self.shear_force).sum(axis=1) @ area)
+        if bending <= 0.0 or bending + shear < 0.01 * (stretching + bending + shear):
+            return None
+        return shear / bending
+
     def strain_of(self, key: ElementKey) -> np.ndarray:
         return self.strain[self.mesh.element(key)]
 

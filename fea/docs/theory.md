@@ -343,6 +343,18 @@ quadratic through each ply and continuous across the interfaces. It is zero on t
 
 <!-- code: shear_through_thickness, transverse_shear_stresses -->
 
+### 8.7 How thick a laminate is for a shell
+
+The shell is first-order: each ply's in-plane strain is linear through the thickness and the shear strain through it constant. Elasticity departs from that as the shear through the thickness takes a larger part in the plate's deformation, which grows with the thickness over the span and with the plies' stiffness along the fibre over their transverse shear stiffness. How large that part is in a solved result is read from its own energy, the shear's over the bending's, summed over the elements at their centroids with each element's area $`A_e`$:
+
+```math
+\Phi = \frac{\sum_e (\gamma_{xz} Q_x + \gamma_{yz} Q_y)_e\, A_e}{\sum_e (\kappa_x M_x + \kappa_y M_y + \kappa_{xy} M_{xy})_e\, A_e} ,
+```
+
+computed by `ShellSolution.shear_share`, and none where bending and shear together store under a hundredth of the energy, the rest stretching. Under a load shaped as a simply supported plate's first mode it is the shear's deflection over the bending's: for a square plate of one material $`\Phi = \pi^2 (h/a)^2 / (3 (1 - \nu) k)`$, 5.6 $`(h/a)^2`$ with $`\nu = 0.3`$ and $`k = 5/6`$; for a square [0/90/90/0] plate with $`E_1/E_2 = 25`$, $`G_{12} = G_{13} = 0.5\,E_2`$ and $`G_{23} = 0.2\,E_2`$ about 78 $`(h/a)^2`$ on a thin plate. Above $`\Phi = 0.05`$ the laminate is said to be thick for a shell (ADR-0053 amendment 4): on that cross-ply plate the top face's $`\sigma_x`$ is below Pagano's elasticity solution by about $`0.2\,\Phi`$ at every span from four thicknesses to a hundred, so 0.05 is about a percent.
+
+<!-- code: ShellSolution.shear_share -->
+
 ## 9. The quantities of a test standard (`test_quantities.py`)
 
 A coupon that names a test standard, or states a strain measurement, gets the numbers the standard reduces a test to (ADR-0072), each from the solved model by the standard's own formula. The cross-section the standards divide by disregards a hole, computed by `gross_area`, and through the hole of an open-hole coupon it is the net section, computed by `net_area`:

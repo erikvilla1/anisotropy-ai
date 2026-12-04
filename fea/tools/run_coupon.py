@@ -474,14 +474,15 @@ def mesh_study(name: str, out: Path, spec: Path, progress: Progress) -> Path | N
     return study
 
 
-def write_qa(path: Path, checklist, record: Path | None, study: Path | None, not_run: str | None = None) -> Path | None:
+def write_qa(path: Path, checklist, record: Path | None, study: Path | None, not_run: str | None = None, fields: Path | None = None) -> Path | None:
     """The run's quality checks and its verdict (ADR-0137), from the setup checklist, the CalculiX record and the mesh study the run
-    made, or why the second solver's check was not run (ADR-0064 amendment 4); returns the file, or None when it could not be written.
-    A reading beside the result, never a reason to stop the run."""
+    made, or why the second solver's check was not run (ADR-0064 amendment 4), and a shell's thickness from its fields (ADR-0053
+    amendment 4); returns the file, or None when it could not be written. A reading beside the result, never a reason to stop the run."""
     try:
         data = json.loads(study.read_text(encoding="utf-8")) if study is not None else None
+        summary = json.loads(fields.read_text(encoding="utf-8")).get("summary", {}) if fields is not None and fields.is_file() else {}
         written = qa_record(run_checks(None if checklist is None else checklist.as_dict(), record, data if isinstance(data, dict) else None,
-                                       not_run))
+                                       not_run, summary.get("shell_thickness")))
         path.write_text(json.dumps(written, indent=1, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
         print(f"written    {rel(path)} (the quality checks: {written['verdict']})")
         return path
@@ -644,7 +645,7 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         study = mesh_study(name, out, spec, progress)
         if study is not None:
             answer.append(("convergence", "our engine: the mesh convergence study", study))
-        qa = write_qa(out / "qa.json", checklist, record, study, not_run)  # the checks describe the linear answer, as the study does (ADR-0137)
+        qa = write_qa(out / "qa.json", checklist, record, study, not_run, fields=out / "kernel" / f"{name}-fields.json")  # the linear answer's checks, as the study's (ADR-0137)
         if qa is not None:
             answer.append(("qa", "the run's quality checks and its verdict", qa))
             progress.made(qa=qa)
