@@ -12,6 +12,9 @@ import type { PartMap, PartResult } from "../../lib/studio-api";
 type Recorded = { read: { map: unknown; drawing: { walls: { id: string }[] } }; setup: unknown; polls: Record<string, unknown>[] };
 const recorded = (name: string): Recorded => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
 const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
+// the sections the API finds for a question of rules or theory (ADR-0127 amendment 1), by question: written by
+// scripts/make-part-page-fixtures.py --references from a running API
+const REFERENCES: Record<string, unknown> = JSON.parse(readFileSync("tests/fixtures/part-page/part-references.json", "utf8")).answers;
 const WING = recorded("product-wing");
 const PANEL = recorded("skin-panel-surface");
 // any bytes do: the API is played, and the page sends the file back as it was dropped
@@ -19,7 +22,7 @@ const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nEN
 
 type Asked = { maps: Record<string, unknown>[]; plans: Record<string, unknown>[]; approvals: Record<string, unknown>[];
   solves: Record<string, unknown>[]; designs: Record<string, unknown>[]; repairs: Record<string, unknown>[]; analyzed: Record<string, unknown>[];
-  steps: { n: number; body: Record<string, unknown> }[] };
+  steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[] };
 /** A layup's design as the API answers it (ADR-0173), or a repair on a wall (slice 6): polled from its start to its end, or refused at its
  * start (422) with a sentence. */
 type Designing = { polls: Record<string, unknown>[] } | { refused: string };
@@ -29,7 +32,7 @@ type Repairing = Designing & { analyze?: Record<string, unknown> };
  * polled to its end, and the repair page's hand calculation of a repair opened there. */
 async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing,
   repair?: Repairing): Promise<Asked> {
-  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [] };
+  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [] };
   let polled = 0, designPolled = 0, repairPolled = 0;
   const job = String(polls[0].job_id);
   const designs = design && "polls" in design ? design.polls : null;
@@ -68,6 +71,11 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
     }
     if (repairs && path === `/v1/part-repairs/${repairJob}`) { repairPolled = Math.min(repairPolled + 1, repairs.length - 1); return json(repairs[repairPolled]); }
     if (path === "/v1/repairs/analyze" && repair?.analyze) { asked.analyzed.push(request.postDataJSON()); return json(repair.analyze); }
+    if (path === "/v1/workspace/theory-sections" && request.method() === "POST") {
+      const body = request.postDataJSON() as { question: string };
+      asked.searched.push(body);
+      return json(REFERENCES[body.question] ?? { run_id: null, sections: [] });
+    }
     return json({ detail: "not in this scenario" }, 404);
   });
   return asked;
@@ -244,6 +252,48 @@ test("a question back is answered in the next message and planned again; what is
   await expect(refused.getByTestId("plan-reason")).toContainText("Repair is not available for a part yet.");
   await expect(refused.getByTestId("plan-usual")).toHaveCount(0); // the part's page has no other reading to fall back on
   await expect(refused.getByTestId("plan-edit")).toBeVisible();
+});
+
+test("a question of rules or theory is answered from our pages, a section that names a tool left out; a sentence of a change is still planned (ADR-0127 amendment 1)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const asked = await api(page, WING, [planner("part-plan-proposed")], planner("part-approve"));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+
+  // asked of the pages, never planned: the section's title as the heading, its first paragraph, the rest under Details
+  await say(page, "is the joint between the spar and the skin modelled");
+  const joint = page.getByTestId("part-chat-answer").last();
+  await expect(joint).toHaveAttribute("data-kind", "reference");
+  await expect(joint.getByTestId("part-chat-heading")).toHaveText("Joints between walls");
+  await expect(joint).toContainText("That is a rigid joint: the walls are joined as if they were one piece of material along the line");
+  const details = joint.locator("details");
+  await expect(details.locator("summary")).toHaveText("From our pages: Thin-walled parts, Joints between walls");
+  await expect(details).not.toHaveAttribute("open", "");
+  await details.locator("summary").click();
+  await expect(details).toContainText("The joint's own strength is not checked.");
+  await expect(details).toContainText("See also: Design rules for laminates, Spar caps and webs");
+  expect(asked.searched).toEqual([{ question: "is the joint between the spar and the skin modelled", about: "part", limit: 3 }]);
+  expect(asked.plans).toHaveLength(0);
+
+  // the finite element page's own section, found first, names a tool of ours: the next one is shown
+  await say(page, "how are the support reactions worked out from the element forces");
+  const reactions = page.getByTestId("part-chat-answer").last();
+  await expect(reactions.getByTestId("part-chat-heading")).toHaveText("Supports and loads on a part");
+  await expect(reactions).not.toContainText(/CalculiX/i);
+
+  // what the pages do not cover is said so, with what can be asked
+  await say(page, "why is the sky blue?");
+  const none = page.getByTestId("part-chat-answer").last();
+  await expect(none.getByTestId("part-chat-heading")).toHaveText("Our pages do not cover that yet");
+  await expect(none).toContainText("Ask what the check models or leaves out");
+
+  // a sentence of a change and a run still goes to the planner, with the map and the setup the page holds
+  await say(page, "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check");
+  await expect(page.getByTestId("plan-card").last()).toHaveAttribute("data-state", "proposed");
+  expect(asked.plans).toHaveLength(1);
+  expect(asked.searched).toHaveLength(3);
+  expect(errors).toEqual([]);
 });
 
 test("a solve on a setup not ready is asked back with what was read listed above the question, and nothing is approved (ADR-0172 amendment 1)", async ({ page }) => {

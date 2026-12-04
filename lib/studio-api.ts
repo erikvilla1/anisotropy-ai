@@ -1008,24 +1008,35 @@ export function readRepairSweep(payload: unknown): RepairSweepAnswer {
 /** A section of our pages as the search hands it: its id, the page, its title and its text. */
 export type ReferenceSection = { id: string; document: string; title: string; text: string };
 
-/** The sections of the wing's theory and the reference pages a question's words find, best first (ADR-0127): words cut from our own
- * pages and ranked, no model and no number. */
-export async function wingReferences(apiBaseUrl: string, question: string, signal?: AbortSignal): Promise<ReferenceSection[]> {
-  const body = JSON.stringify({ question: question.slice(0, 2000), about: "wing", limit: 2 });
+/** The sections of our pages a question's words find among those of one subject, best first: words cut from our own pages and ranked,
+ * no model and no number. */
+async function references(apiBaseUrl: string, question: string, about: "wing" | "repair" | "part", limit: number, signal?: AbortSignal): Promise<ReferenceSection[]> {
+  const body = JSON.stringify({ question: question.slice(0, 2000), about, limit });
   const payload = await call(`${base(apiBaseUrl)}/v1/workspace/theory-sections`, { method: "POST", headers, body, signal }, "the reference pages");
+  return readReferences(payload);
+}
+
+/** The sections as `/v1/workspace/theory-sections` answers them, each checked. */
+export function readReferences(payload: unknown): ReferenceSection[] {
   if (!isObject(payload) || !Array.isArray(payload.sections)) throw unreadable("the reference pages: not a list of sections");
   return payload.sections.filter((s): s is ReferenceSection => isObject(s) && typeof s.id === "string" && typeof s.title === "string" && typeof s.text === "string"
     && typeof s.document === "string");
 }
 
-/** The sections of the repair's theory and the page "Bonded repairs" a question's words find, best first (ADR-0136): words cut from
- * our own pages and ranked, no model and no number. */
+/** The sections of the wing's theory and the reference pages a question's words find, best first (ADR-0127). */
+export async function wingReferences(apiBaseUrl: string, question: string, signal?: AbortSignal): Promise<ReferenceSection[]> {
+  return references(apiBaseUrl, question, "wing", 2, signal);
+}
+
+/** The sections of the repair's theory and the page "Bonded repairs" a question's words find, best first (ADR-0136). */
 export async function repairReferences(apiBaseUrl: string, question: string, signal?: AbortSignal): Promise<ReferenceSection[]> {
-  const body = JSON.stringify({ question: question.slice(0, 2000), about: "repair", limit: 3 });
-  const payload = await call(`${base(apiBaseUrl)}/v1/workspace/theory-sections`, { method: "POST", headers, body, signal }, "the reference pages");
-  if (!isObject(payload) || !Array.isArray(payload.sections)) throw unreadable("the reference pages: not a list of sections");
-  return payload.sections.filter((s): s is ReferenceSection => isObject(s) && typeof s.id === "string" && typeof s.title === "string" && typeof s.text === "string"
-    && typeof s.document === "string");
+  return references(apiBaseUrl, question, "repair", 3, signal);
+}
+
+/** The sections of a part's theory, the page "Thin-walled parts" and the wing's and the repair's reference pages a question's words
+ * find, best first (ADR-0127 amendment 1): three, since a section that names a tool of ours is not shown and the next one is. */
+export async function partReferences(apiBaseUrl: string, question: string, signal?: AbortSignal): Promise<ReferenceSection[]> {
+  return references(apiBaseUrl, question, "part", 3, signal);
 }
 
 /** The check's answer as the page reads it: a state it knows, its stage, and once done a report with its lowest margins and cases. */

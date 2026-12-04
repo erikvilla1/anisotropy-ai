@@ -1,0 +1,64 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PART_REFERENCE_HINT, partReferenceAnswer, readPartAsk } from "../lib/part-chat";
+import { readReferences } from "../lib/studio-api";
+import { bannedIn } from "../lib/studio-copy";
+
+// The part's chat (ADR-0172, ADR-0127 amendment 1): which messages it answers from our reference pages and which it plans, and what it
+// shows from the sections the API found. The sections are the API's own answers (tests/fixtures/part-page/part-references.json, written by
+// scripts/make-part-page-fixtures.py --references from a running API).
+const ANSWERS: Record<string, unknown> = JSON.parse(readFileSync("tests/fixtures/part-page/part-references.json", "utf8")).answers;
+const found = (question: string) => readReferences(ANSWERS[question]);
+
+test("a question of rules or theory is answered from our pages; a change, a run or an answer from the result is planned", () => {
+  for (const asked of ["what does a strength ratio of 1.5 mean", "why are plus and minus 45 plies on the outside", "is the joint between the spar and the skin modelled",
+    "does the check include buckling", "will the upper skin buckle in compression?", "whats a shell model", "explain the strength ratio",
+    "should I clamp the root or pin it?", "how are the support reactions worked out from the element forces", "what is the difference between clamped and pinned",
+    "are the rib and the skin glued together in the model or just touching", "should my loads be limit or ultimate",
+    "is the strength ratio the same thing as a margin of safety"]) {
+    assert.deepEqual(readPartAsk(asked), { route: "part-reference" }, asked);
+  }
+  for (const asked of ["Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0 and run the static check", "clamp the root and solve",
+    "can you design the layup for this wing?", "can it repair a dent in the upper skin", "use Tsai-Hill", "what's the weather tomorrow",
+    "which wall has the lowest strength ratio?", "what is the largest displacement?", "does it hold?", "is it safe?",
+    "solve it and tell me why W2 has the lowest ratio", "design the layup to a strength ratio of 1.5, the skins included",
+    "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with 4 steps 12.5 mm long; is the repair strong enough, and what is its margin?"]) {
+    assert.deepEqual(readPartAsk(asked), { route: "plan" }, asked);
+  }
+  // a message that answers the plan's question back is planned again with it, whatever it says
+  assert.deepEqual(readPartAsk("why does it matter which end is the root?", true), { route: "plan" });
+});
+
+test("the answer opens with the first section fit to show and its first paragraph; the rest and the others found are under Details", () => {
+  const ratio = partReferenceAnswer(found("what does a strength ratio of 1.5 mean"));
+  assert.equal(ratio.heading, "The first-ply strength ratio of a part");
+  assert.match(ratio.lead!, /^The check gives each wall its lowest strength ratio: the factor on all the loads together/);
+  assert.equal(ratio.from, "From our pages: Thin-walled parts, The first-ply strength ratio of a part");
+  assert.match(ratio.details.at(-1)!, /^Sources: /); // where it comes from, last
+  assert.deepEqual(ratio.also, ["See also: Allowables and design values, Design values and the margin of safety",
+    "See also: Allowables and design values, Mean, B-basis and A-basis"]);
+  assert.equal(ratio.hint, null);
+  assert.ok(![ratio.heading, ratio.lead].join(" ").includes("1.5"), "no number of the question's is said back as the page's");
+
+  assert.equal(partReferenceAnswer(found("is the joint between the spar and the skin modelled")).heading, "Joints between walls");
+  assert.equal(partReferenceAnswer(found("why are plus and minus 45 plies on the outside")).heading, "±45° plies on the outside");
+  assert.equal(partReferenceAnswer(found("does the check include buckling")).heading, "When a static check is not enough");
+});
+
+test("a section that names a tool of ours is left out and the next one shown; a question the pages do not cover says so and what to ask", () => {
+  const sections = found("how are the support reactions worked out from the element forces");
+  assert.match(sections[0].title, /CalculiX/); // the finite element page's own section, found first
+  const reactions = partReferenceAnswer(sections);
+  assert.equal(reactions.heading, "Supports and loads on a part");
+  assert.deepEqual(reactions.also, []); // the third names the tool too
+  const none = partReferenceAnswer(found("why is the sky blue?"));
+  assert.deepEqual(none, { heading: "Our pages do not cover that yet", lead: null, from: null, details: [], also: [], hint: PART_REFERENCE_HINT });
+  assert.equal(partReferenceAnswer(null).heading, "Looking in our reference pages…");
+  for (const question of Object.keys(ANSWERS)) {
+    const shown = partReferenceAnswer(found(question));
+    const words = [shown.heading, shown.lead ?? "", shown.from ?? "", ...shown.details, ...shown.also, shown.hint ?? ""].join("\n");
+    assert.deepEqual(bannedIn(words), [], question);
+    assert.ok(!words.includes("<!--") && !words.includes("$"), question); // no other words line, no equation
+  }
+});
