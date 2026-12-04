@@ -232,7 +232,7 @@ test("a solve on a setup not ready is asked back with what was read listed above
   await expect(read).toHaveCount(3);
   await expect(read.nth(0)).toHaveText(/^Lay up all 9 walls \(W1 to W9\) with IM7 \/ 8552 \[45\/-45\/0\/90\]s/);
   await expect(read.nth(1)).toHaveText("Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4");
-  await expect(read.nth(2)).toContainText("Checked by the maximum stress criterion, first ply to fail. Static and linear only: no buckling, large displacement or mesh study");
+  await expect(read.nth(2)).toContainText("Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or mesh study");
   await expect(card).not.toContainText(/\b[RSL]\d+\b/);
   await expect(card.getByTestId("plan-question")).toHaveText(/^The setup is not ready to solve: the setup loads the part nowhere/);
   await expect(card.getByTestId("plan-approve")).toHaveCount(0); // answered in the next message, never approved

@@ -165,7 +165,7 @@ test("the real-model run shows a part's plan as its card does and holds it to th
   assert.equal(kept.heading, "One question first");
   assert.deepEqual(kept.lines.map((line) => line.slice(0, 22)), ["Read: Lay up all 9 wal", "Read: Clamp the end at", "Read: Solve the part: ",
     "The setup is not ready"]);
-  assert.match(kept.lines[2], /Checked by the maximum stress criterion, first ply to fail\. Static and linear only: no buckling, large displacement or mesh study$/);
+  assert.match(kept.lines[2], /Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength\. Static and linear only: no buckling, large displacement or mesh study$/);
   assert.ok(kept.lines.every((line) => !/\b[RSL]\d+\b/.test(line)), "no setup id in what the engineer reads");
   assert.deepEqual(liveFaults(typo, notReady, kept), []);
   const dropped = fixture("part-plan-not-ready.json");

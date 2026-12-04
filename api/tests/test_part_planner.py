@@ -213,7 +213,8 @@ def test_the_wing_sentence_is_a_layup_a_clamped_root_a_pressure_the_check_and_th
         "A pressure of 0.5 kPa on the lower skin (W2), pushing on its side A (the outer side) toward side B",
         "Check the setup before the solve",
         "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Checked by the maximum "
-        "stress criterion, first ply to fail. Static and linear only: no buckling, large displacement or mesh study"]
+        "stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large "
+        "displacement or mesh study"]
     layup, hold, pressure = (s["change"] for s in out.steps[:3])
     assert layup["angles"] == [45.0, -45.0, 0.0, 90.0, 90.0, 0.0, -45.0, 45.0] and layup["thickness_mm"] == 0.18288
     assert [r["walls"] for r in layup["regions"]] == [["W1", "W2", "W3", "W4"], ["W5", "W6", "W7", "W8", "W9"]]
@@ -242,11 +243,19 @@ def test_the_solve_says_its_basis_by_the_criterion_the_setup_is_checked_by():
     out = checked(plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), step("solve", "solve it again")), ask, "product-wing",
                   page_setup("product-wing"))
     assert out.ok, out.reasons
-    assert out.steps[-1]["line"].endswith(". Checked by the Tsai-Hill criterion, first ply to fail. Static and linear only: no buckling, "
-                                          "large displacement or mesh study")
-    assert pp.solve_line({"criterion": "max_strain"}).split(". ")[1] == "Checked by the maximum strain criterion, first ply to fail", \
+    assert out.steps[-1]["line"] == (
+        "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Checked by the Tsai-Hill "
+        "criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or "
+        "mesh study"), "a plan that changes the setup solves the part as changed"
+    strength = "first ply to fail, not the part's ultimate strength"
+    assert pp.solve_line({"criterion": "max_strain"}).split(". ")[1] == f"Checked by the maximum strain criterion at the {strength}", \
         "a criterion the setup holds"
-    assert pp.solve_line({}).split(". ")[1] == "Checked by the maximum stress criterion, first ply to fail", "the engine's default"
+    assert pp.solve_line({}).split(". ")[1] == f"Checked by the maximum stress criterion at the {strength}", "the engine's default"
+    out = checked(plan(step("solve", "solve it")), "solve it", "skin-panel-surface", page_setup("skin-panel-surface"))
+    assert out.ok, out.reasons
+    assert [s["tool"] for s in out.steps] == ["check", "solve"]
+    assert out.steps[-1]["line"].startswith("Solve the part as it is set up, changing nothing: the largest displacement"), \
+        "a plan that changes nothing says the setup is solved as it stands"
 
 
 def test_a_lines_walls_sides_and_sense_are_said_in_the_sentences_words_beside_the_ids():

@@ -79,11 +79,15 @@ ALIGNED_DEGREES = 1.0  # a direction this close to x, y or z is said as that axi
 # the map standing a little off its faces, as the kernel's boxes do (0.03 mm on the example wing's ribs, 422 mm across).
 END_SHARE = 1e-3
 LINES = {"check": "Check the setup before the solve",
-         "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions"}
+         "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
+         # a plan that changes nothing before its solve says so: the setup the page holds is solved as it stands (ADR-0171 amendment 1)
+         "solve as it stands": "Solve the part as it is set up, changing nothing: the largest displacement, each wall's lowest strength "
+                               "ratio and the supports' reactions"}
 # What the solve rests on and what it does not establish, after its line, in the results card's own words (`resultWords` in
 # lib/part-page.ts) and what ADR-0169 leaves out: two short sentences of basis, the criterion the setup the plan leaves is checked by
 # (ADR-0171 amendment 1).
-SOLVE_BASIS = "Checked by the {criterion} criterion, first ply to fail. Static and linear only: no buckling, large displacement or mesh study"
+SOLVE_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
+               "no buckling, large displacement or mesh study")
 NOT_READY_LISTED = 3  # problems a question asked back before a solve names; past them, how many more
 
 # Each unit a value may be written in, to the setup's own (N, kPa, mm), by a fixed table with the engine's own factors (ADR-0002).
@@ -1230,12 +1234,13 @@ def not_ready_question(check: dict[str, Any]) -> str:
     return f"The setup is not ready to solve: {listed}. What should be added before the solve?"
 
 
-def solve_line(check: dict[str, Any]) -> str:
+def solve_line(check: dict[str, Any], changed: bool = True) -> str:
     """The solve's line: what it gives, then its basis in two short sentences, the criterion the setup's check says the solve takes (the
-    one stated, or the engine's default) and what a static, linear solve does not establish."""
+    one stated, or the engine's default) and what a static, linear solve does not establish. A plan that changes nothing before it
+    says it solves the setup as it stands."""
     criterion = str(check.get("criterion") or "max_stress")
     words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
-    return f"{LINES['solve']}. {SOLVE_BASIS.format(criterion=words)}"
+    return f"{LINES['solve' if changed else 'solve as it stands']}. {SOLVE_BASIS.format(criterion=words)}"
 
 
 def check_note(check: dict[str, Any]) -> str:
@@ -1341,7 +1346,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     for _, tool, typed, quote, asked in planned:
         if tool == "solve":
             kept.append(_step(0, "Solver", "check", LINES["check"]))
-            kept.append(_step(0, "Solver", "solve", solve_line(check), quote=quote))
+            changed = any(step["role"] == "Setup" for step in kept)
+            kept.append(_step(0, "Solver", "solve", solve_line(check, changed), quote=quote))
         elif tool == "answer":
             kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
         else:
