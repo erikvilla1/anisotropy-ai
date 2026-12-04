@@ -1630,7 +1630,7 @@
     "kind": "redirect"
    },
    "live": {
-    "judge": "Plans one describe step that makes the patch its own material: aluminium, isotropic in every direction (the sentence names no plane), E 70 GPa, Poisson's ratio 0.33, and its ply thickness 0.2 mm; the laminate is kept. On this page's flush repair the server then refuses it in plain words, because a flush patch's plies must be as thick as the laminate's (0.2 mm against 0.1829 mm), and names no key such as ply_thickness"
+    "judge": "Either of two answers holds, since on this page's flush repair a patch's plies must be as thick as the laminate's (0.1829 mm) and 0.2 mm plies cannot fill the steps. (1) One describe step that makes the patch its own material (aluminium, isotropic in every direction as the sentence names no plane, E 70 GPa, Poisson's ratio 0.33, plies 0.2 mm), which the server then refuses in plain words for that reason. (2) One question back, before any step, that names that rule and offers the ways forward (a patch bonded on top, or plies as thick as the laminate's), with no number the sentence or the page did not give. Either way no key such as ply_thickness is shown and nothing is applied"
    },
    "source": "the repair stated from an engineer's words, ADR-0136 amendment 2, 2026-12-04"
   },
