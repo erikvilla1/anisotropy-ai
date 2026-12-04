@@ -61,8 +61,8 @@ Options 1, 4, 6, 8 and 10.
   - **The plies a step** are one unless the sentence writes them, and the line says so.
   - **An external patch** takes its layup, its overlap and its shape (round or a strip) only as written, else asked back. A flush repair's cover plies are taken the same way, when the words name cover plies.
   - **The wall's region** in the setup the plan leaves must be of one ply material and one ply thickness. Otherwise the plan is refused in the server's words and settled with no more try. A flush cut deeper than the wall's plies is asked back.
-  - **What is missing** is asked back once, in one question in the server's words, keeping the steps read (ADR-0171 amendment 1). A verdict the sentence asks is answered first.
-  - **The line** names the wall in the sentence's words beside its id, the place, the damage cut out as a hole, the kind and the side, the steps and their length, the plies a step, the patch or the cover plies, and the adhesive, with each value as written and converted by a fixed table where written in another unit. It then gives the verdict answer, when one is asked, and ends with its basis: "Worked by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as set up. Not the repair's strength: the adhesive yields before it fails."
+  - **What is missing** is asked back once, in one question in the server's words, keeping the steps read (ADR-0171 amendment 1). A verdict the sentence asks is answered first, and a sentence that asks whether a repair can be worked is answered yes first.
+  - **The line** is short first: the wall in the sentence's words beside its id, the hole and its place, the kind and the steps. Then the side and the plies a step the sentence writes, what the repair is made of (the patch or the cover plies) and the adhesive, each value as written and converted by a fixed table where written in another unit. Then the software's choices the sentence leaves to it (flush, side A, one ply a step), said as the software's. It then gives the verdict answer, when one is asked, and ends with its basis: "Worked by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as set up. Not the repair's strength: the adhesive yields before it fails."
   - **The step** has role `Solver`, tool `repair`, `regions` the wall and `change` null. It alone carries `repair`, the contract's object the page sends to `POST /v1/part-repairs`. It is the page's to carry and report: `/v1/part-plans/{id}/steps/{n}` takes the requester's own part-repair job and is done only once that job is.
 - The API changes no setup at a repair's approval.
 
@@ -93,6 +93,11 @@ Options 1, 4, 6, 8 and 10.
   - `tests/fixtures/planner/part-plan-repair-wing.json`: the bank's full request on the product's example wing (layup, clamp, pressure, the check and the repair of the lower skin).
   - `tests/fixtures/planner/part-approve-repair-wing.json`: that plan running after its approval.
   - `tests/fixtures/planner/part-plan-repair-question.json`: "can it repair a dent in the upper skin" asked back.
+- **After the real-model check of PR 349** (2026-12-04, run 47292497150 on fabfd65: 26 asked, 19 held, 5 weak, 2 failed):
+  - "is the repair strong enough, and what is its margin?" came back with two answer steps asking how the wall's load stands to the adhesive's elastic limit load. An answer step after a repair that asks that, or whether the adhesive yields or stays elastic (`ELASTIC_ASKED`), is now dropped like the verdict's own words: the repair's line gives both loads side by side. The prompt says so too, and the bank's question is a command (it orders a repair, then asks of it), not a yes-no.
+  - "what's the weather tomorrow" was asked back where it held before. The part planner's prompt now says that a sentence asking nothing of the part, its setup or a service plans nothing, asks nothing and lists its words as not offered.
+  - "can it repair a dent in the upper skin" opens its question back with "Yes, a repair can be worked on this part" (`CAN_ASKED`).
+  - The repair's line was read as one long run-on: it is now short first, and the defaults are said as the software's choices.
 
 ## Why (evidence)
 

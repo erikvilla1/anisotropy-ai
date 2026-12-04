@@ -221,6 +221,15 @@ VERDICT_ASKED = re.compile(r"\bstrong\s+enough\b|\bhow\s+strong\b|\bmargins?\b|\
                            r"\breserve[\s-]*factors?\b|\b(?:fos|sf|rf)\b|\bsafe\b|\bhold\s+up\b|\bhold\s+the\s+load\b|"
                            r"\b(?:will|would|does|can|is)\s+(?:it|the\s+repair|the\s+patch)\s+(?:hold|survive|work|pass|fail)\w*")
 
+# The same verdict asked in other words, as an answer step after a repair: how the wall's load stands to the adhesive's elastic limit load,
+# which the repair's own line gives side by side (the real-model check of PR 349: "how far is the skin's load at the repair below the
+# adhesive's elastic limit load?"). No answer step of it is kept either.
+ELASTIC_ASKED = re.compile(r"\belastic(?:\s+limit|\s+range)?\b|\byield\w*\b")
+# Whether a repair can be worked, asked as a yes-no ("can it repair a dent in the upper skin"): the question back opens with the yes.
+CAN_ASKED = re.compile(r"^\s*(?:can|could)\s+(?:it|you|we|this|the\s+(?:agent|software|part))\b|\bis\s+it\s+possible\b|"
+                       r"\bare\s+you\s+able\b|\bis\s+there\s+a\s+way\b")
+CAN_ANSWER = "Yes, a repair can be worked on this part: the damage is cut out as a hole and repaired in steps."
+
 TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "layup": ("Give walls one layup: plies of one material of the library, listed from side A to side B as the sentence writes the "
               "layup; it takes the place of the layup those walls had.",
@@ -1635,6 +1644,7 @@ class RepairRead:
     adhesive: dict[str, Decimal] = field(default_factory=dict)
     adhesive_words: dict[str, str] = field(default_factory=dict)
     verdict: bool = False
+    can: bool = False
     asks: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
 
@@ -1802,6 +1812,7 @@ def _repair_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str, 
     given, out.reasons = _quantities(args.get("quantities"), sentence)
     _repair_wall(args, text, offer, out)
     out.verdict = VERDICT_ASKED.search(_plain(sentence)) is not None
+    out.can = CAN_ASKED.search(_plain(sentence)) is not None
     flush, external = FLUSH.search(text) is not None, EXTERNAL.search(text) is not None
     if flush and external:
         out.asks.append("kind")
@@ -1896,7 +1907,7 @@ def repair_question(read: RepairRead, offer: Offer) -> str | None:
     the sentence asks for answered first. None when nothing is asked."""
     if not read.asks:
         return None
-    head = f"{VERDICT_ANSWER} " if read.verdict else ""
+    head = (f"{CAN_ANSWER} " if read.can else "") + (f"{VERDICT_ANSWER} " if read.verdict else "")
     asks = list(dict.fromkeys(read.asks))
     if asks == ["wall"] and read.fits:
         return f"{head}A repair is worked on one wall, and the sentence's words fit {_id_words(read.fits)}: which one is the damage in?"
@@ -1958,30 +1969,38 @@ def _repair_choice(read: RepairRead, setup: dict[str, Any], offer: Offer, senten
 
 
 def repair_line(read: RepairRead, choice: RepairChoice, sentence: str, offer: Offer) -> str:
-    """A repair's line, in plain words: the wall in the sentence's words beside its id, the place, the damage cut out as a hole, the kind
-    and the side (each said so when the sentence names none), the steps and their length, the plies a step (said so when the sentence
-    gives none), the patch or the cover plies, the adhesive; then, when the sentence asks for a verdict, what the check gives in its
-    place; then its basis."""
+    """A repair's line, in plain words, short first: the wall in the sentence's words beside its id, the hole and its place, the kind
+    and the steps; then the side and the plies a step the sentence writes, what the repair is made of and the adhesive; then the server's
+    choices the sentence leaves to it (flush, side A, one ply a step), said as the software's; then, when the sentence asks for a verdict,
+    what the check gives in its place; then its basis (the real-model check of PR 349 read the one long line as hard to scan)."""
     wall = _walls_words([read.wall], sentence, offer)
-    unstated = [w for w, stated in (("kind", read.kind_stated), ("side", read.side_stated)) if not stated]
-    said = f", as the sentence names no {' or '.join(unstated)}" if unstated else ""
+    external = read.kind == "external"
+    kind = "an external patch" if external else "a flush repair"
+    count = f"{read.steps} {'step' if read.steps == 1 else 'steps'} of {read.step_length_words}"
+    lead = f"Repair {wall}: a {read.damage_words} hole at {read.at_words}, {kind} in {count}."
+    side = f"{'on' if external else 'cut from'} {read.side_words}"
     plies = f"{read.plies_per_step} {'ply' if read.plies_per_step == 1 else 'plies'} a step"
-    plies += "" if read.plies_stated else " (the sentence gives none)"
-    steps = f"{read.steps} {'step' if read.steps == 1 else 'steps'} of {read.step_length_words}, {plies}"
-    if read.kind == "external":
-        how = (f"an external patch of the wall's own {choice.material_words} plies, {read.patch_words} from the wall up, "
-               f"{'round' if read.shape == 'round' else 'a strip across the wall'}, bonded on {read.side_words}{said}, overlapping "
-               f"{read.patch_overlap_words} past the hole, {steps}")
+    chosen = [w for w, stated in (("flush", read.kind_stated), (side, read.side_stated), (plies, read.plies_stated)) if not stated]
+    if external:
+        shape = "round" if read.shape == "round" else "a strip across the wall"
+        made = [f"the patch of the wall's own {choice.material_words} plies, {read.patch_words} from the wall up", shape]
+        made += [side] if read.side_stated else []
+        made += [f"overlapping {read.patch_overlap_words} past the hole"] + ([plies] if read.plies_stated else [])
     else:
         cover = (f", with cover plies {read.cover_words} of the wall's own {choice.material_words} overlapping "
                  f"{read.cover_overlap_words} past the widest cut") if read.cover_angles is not None else ""
-        how = f"a flush repair cut from {read.side_words}{said}, {steps}, filled with the wall's own {choice.material_words} plies{cover}"
+        made = [side] if read.side_stated else []
+        made += [plies] if read.plies_stated else []
+        made += [f"filled with the wall's own {choice.material_words} plies{cover}"]
     glue = read.adhesive_words
     adhesive = (f"bonded with an adhesive of shear modulus {glue['shear_modulus']}, {glue['adhesive_thickness']} thick, with a shear "
                 f"strength of {glue['shear_strength']}")
+    details = ", ".join(made)
+    details = f"{details[0].upper()}{details[1:]}; {adhesive}."
+    choices = (f" The software's {'choice' if len(chosen) == 1 else 'choices'}, as the sentence gives "
+               f"{'none' if len(chosen) == 1 else 'neither' if len(chosen) == 2 else 'none of them'}: {_listed(chosen)}.") if chosen else ""
     verdict = f" {VERDICT_ANSWER}" if read.verdict else ""
-    return (f"Repair {wall} at {read.at_words}, the damage cut out as a {read.damage_words} hole: {how}; {adhesive}.{verdict} "
-            f"{REPAIR_BASIS}")
+    return f"{lead} {details}{choices}{verdict} {REPAIR_BASIS}"
 
 
 def repair_request(read: RepairRead) -> dict[str, Any]:
@@ -2258,8 +2277,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             continue
         if tool == "answer":
             question = args.get("question")
-            if run_tool == "repair" and isinstance(question, str) and VERDICT_ASKED.search(_plain(question)):
-                continue  # a verdict asked of the repair: its line answers it in the server's words (ADR-0176), and no step asks it
+            if run_tool == "repair" and isinstance(question, str) and (VERDICT_ASKED.search(_plain(question))
+                                                                       or ELASTIC_ASKED.search(_plain(question))):
+                continue  # a verdict asked of the repair, in its words or in others: its line answers it (ADR-0176), and no step asks it
             reason = _question_reason(question, sentence)
             if reason:
                 refuse(reason)

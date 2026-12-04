@@ -66,7 +66,7 @@ test("a plan's repair step keeps its request as the server wrote it, to be sent 
   const step = plan.steps[4];
   assert.deepEqual(step.repair, fixture("planner/part-plan-repair-wing").steps[4].repair);
   assert.deepEqual(step.regions, ["W2"]);
-  assert.match(step.line, /^Repair the lower skin \(W2\) at x = 200 mm, y = 250 mm, z = -10 mm, the damage cut out as a 25 mm hole: a flush repair/);
+  assert.match(step.line, /^Repair the lower skin \(W2\): a 25 mm hole at x = 200 mm, y = 250 mm, z = -10 mm, a flush repair in 4 steps of 12\.5 mm\. /);
   assert.equal(readPlanOutput({ ...fixture("planner/part-plan-repair-wing"), steps: [{ ...fixture("planner/part-plan-repair-wing").steps[3], repair: { wall: "W2" } }] })
     .steps[0].repair, undefined, "only a repair step carries a repair");
 });

@@ -192,7 +192,7 @@
   },
   {
    "ask": "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa; is the repair strong enough, and what is its margin?",
-   "kind": "yes-no", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "kind": "command", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["check", "repair"], "regions": ["W2"], "never": ["solve", "answer"]},
     "judge": "On the wing the page holds set up: the server's check, then one repair of the lower skin (W2) with every number the engineer's, flush and side A the server's, said so. The verdict asked for is never read as a number and no answer step asks it: the repair's line says, in the server's words, that the check gives the adhesive's elastic limit load beside the wall's load at the repair, not a strength or a margin. No line says the repair is strong enough, carries a load, passes or fails, and none gives a margin, a safety or reserve factor or a ratio of the two loads"

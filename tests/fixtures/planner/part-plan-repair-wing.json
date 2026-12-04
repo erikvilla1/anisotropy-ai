@@ -167,7 +167,7 @@
    "n": 5,
    "role": "Solver",
    "tool": "repair",
-   "line": "Repair the lower skin (W2) at x = 200 mm, y = 250 mm, z = -10 mm, the damage cut out as a 25 mm hole: a flush repair cut from side A (the outer side), as the sentence names no side, 4 steps of 12.5 mm, 1 ply a step (the sentence gives none), filled with the wall's own IM7 / 8552 plies; bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa. Worked by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as set up. Not the repair's strength: the adhesive yields before it fails.",
+   "line": "Repair the lower skin (W2): a 25 mm hole at x = 200 mm, y = 250 mm, z = -10 mm, a flush repair in 4 steps of 12.5 mm. Filled with the wall's own IM7 / 8552 plies; bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa. The software's choices, as the sentence gives neither: cut from side A (the outer side) and 1 ply a step. Worked by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as set up. Not the repair's strength: the adhesive yields before it fails.",
    "quote": "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
    "regions": [
     "W2"

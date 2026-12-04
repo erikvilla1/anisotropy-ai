@@ -610,9 +610,9 @@ def test_the_wing_set_up_and_repaired_in_one_sentence_is_its_changes_the_check_a
     assert check["line"] == "Check the setup before the repair" and "repair" not in check
     assert (repair["regions"], repair["change"], repair["quote"]) == (["W2"], None, REPAIR_ASK)
     assert repair["line"] == (
-        "Repair the lower skin (W2) at x = 200 mm, y = 250 mm, z = -10 mm, the damage cut out as a 25 mm hole: a flush repair cut from side "
-        "A (the outer side), as the sentence names no side, 4 steps of 12.5 mm, 1 ply a step (the sentence gives none), filled with the "
-        "wall's own IM7 / 8552 plies; " + ADHESIVE_WORDS + ". " + REPAIR_BASIS)
+        "Repair the lower skin (W2): a 25 mm hole at x = 200 mm, y = 250 mm, z = -10 mm, a flush repair in 4 steps of 12.5 mm. Filled with "
+        "the wall's own IM7 / 8552 plies; " + ADHESIVE_WORDS + ". The software's choices, as the sentence gives neither: cut from side A "
+        "(the outer side) and 1 ply a step. " + REPAIR_BASIS), "short first, then the details, then what the software chose"
     assert repair["repair"] == REPAIRED
     assert [s for s in out.steps if "repair" in s] == [repair], "only the repair's step holds the key"
     assert not NEVER_SAID.search(said_of_the_repair(repair["line"]).lower())
@@ -622,7 +622,7 @@ def test_the_servers_reading_fills_a_value_the_step_leaves_out_and_the_pressures
     raw = plan(*WING_PLAN["steps"][:3], step("repair", "repair a 25 mm hole in the lower skin", walls=["W2"]), service="repair")
     out = checked(raw, WING_REPAIR_ASK, "product-wing")
     assert out.ok and out.steps[-1]["repair"] == REPAIRED, "the step's words are the repair's own; the rest of the sentence is read too"
-    assert out.steps[-1]["repair"]["cut_from"] == "side_a" and "as the sentence names no side" in out.steps[-1]["line"]
+    assert out.steps[-1]["repair"]["cut_from"] == "side_a" and "as the sentence gives neither: cut from side A" in out.steps[-1]["line"]
     assert pp.repair_text(WING_REPAIR_ASK, REPAIR_ASK, [s["quote"] for s in WING_PLAN["steps"][:3]]).startswith(", , , and repair a 25 mm")
 
 
@@ -638,7 +638,8 @@ def test_the_side_is_the_sentences_by_its_letter_or_by_the_outer_or_inner_side_t
     out = repaired(sentence, side=side)
     assert out.ok and out.question is None, out.reasons
     assert out.steps[1]["repair"]["cut_from"] == side
-    assert f"a flush repair cut from {said}, 4 steps" in out.steps[1]["line"], "stated: no word that it is the server's"
+    assert f"a flush repair in 4 steps of 12.5 mm. Cut from {said}, filled with the wall's own" in out.steps[1]["line"]
+    assert "The software's choice, as the sentence gives none: 1 ply a step." in out.steps[1]["line"], "stated: no word that it is the software's"
     refused = repaired(sentence, side="side_a" if side == "side_b" else "side_b")
     assert refused.reasons == [f"step 1: the sentence makes the repair from {said.split(' (')[0]}, and the step gives "
                                f"{'side A' if side == 'side_b' else 'side B'}"]
@@ -664,7 +665,7 @@ def test_the_wall_is_the_one_the_sentence_names_and_none_named_is_asked_back():
     assert repaired(REPAIR_ASK, walls=None).reasons == ["step 1: the sentence names the lower skin, and the repair step names no wall"]
     assert repaired(REPAIR_ASK, walls=["W1", "W2"]).reasons == ["step 1: a repair is worked on one wall: the step names more than one"]
     by_id = REPAIR_ASK.replace("the lower skin", "W2")
-    assert repaired(by_id).ok and repaired(by_id).steps[1]["line"].startswith("Repair W2 at x = 200 mm"), "no name: its id"
+    assert repaired(by_id).ok and repaired(by_id).steps[1]["line"].startswith("Repair W2: a 25 mm hole at x = 200 mm"), "no name: its id"
     nowhere = REPAIR_ASK.replace(" in the lower skin", "")
     asked = repaired(nowhere, walls=None)
     assert asked.question == ("A repair is worked only from values the sentence writes, and it does not give the wall the damage is in: "
@@ -699,11 +700,34 @@ def test_everything_the_sentence_leaves_out_is_asked_back_once_in_the_servers_wo
     dent = "can it repair a dent in the upper skin"
     asked = wing_held(plan(step("repair", dent, walls=["W1"]), service="repair"), dent)
     assert asked.question == (
+        "Yes, a repair can be worked on this part: the damage is cut out as a hole and repaired in steps. "
         "A repair is worked only from values the sentence writes, and it does not give the damage's diameter with its unit, where the "
         "damage is (a point x, y and z with its unit, or the wall's weakest place), how many steps it has, each step's length with its "
         "unit and the adhesive's shear modulus, thickness and shear strength: what are they?")
     one = repaired(REPAIR_ASK.replace(", 0.1 mm thick", ""))
     assert one.question == "A repair is worked only from values the sentence writes, and it does not give the adhesive's thickness: what is it?"
+
+
+def test_the_verdict_asked_again_in_other_words_leaves_no_answer_step_and_a_can_question_opens_with_the_yes():
+    """The real-model check of PR 349: "is the repair strong enough, and what is its margin?" came back as two answer steps asking how
+    the wall's load stands to the adhesive's elastic limit load, which the repair's own line gives side by side; and "can it repair a
+    dent" was asked back with no plain yes first."""
+    asked = REPAIR_ASK + "; is the repair strong enough, and what is its margin?"
+    reworded = ["How does the skin's largest in-plane load at the repair compare with the adhesive's elastic limit load?",
+                "How far is the skin's load at the repair below the adhesive's elastic limit load?", "Does the adhesive yield?",
+                "Is the adhesive still elastic there?"]
+    raw = plan(step("repair", REPAIR_ASK, walls=["W2"]),
+               *(step("answer", "is the repair strong enough, and what is its margin?", question=q) for q in reworded), service="repair")
+    out = wing_held(raw, asked)
+    assert out.ok and [s["tool"] for s in out.steps] == ["check", "repair"], out.reasons
+    assert VERDICT in out.steps[1]["line"]
+    kept = wing_held(plan(step("repair", REPAIR_ASK, walls=["W2"]), step("answer", "which way the load at the repair points",
+                                                                         question="Which way does the load at the repair point?")),
+                     REPAIR_ASK + " and tell me which way the load at the repair points")
+    assert [s["tool"] for s in kept.steps] == ["check", "repair", "answer"], "an answer that asks no verdict is kept"
+    for words in ("could you repair a 25 mm hole in the lower skin?", "is it possible to repair the lower skin?"):
+        assert repaired(words).question.startswith("Yes, a repair can be worked on this part"), words
+    assert not repaired(REPAIR_ASK.split(", bonded")[0]).question.startswith("Yes"), "only a sentence that asks whether it can"
 
 
 def test_a_number_no_word_ties_to_what_it_is_is_not_taken_and_is_asked_back():
@@ -741,7 +765,8 @@ def test_a_verdict_is_answered_in_the_servers_words_never_read_as_a_number_and_n
                step("answer", "what is its margin?", question="What is its margin?"), service="repair")
     out = wing_held(raw, asked)
     assert out.ok and [s["tool"] for s in out.steps] == ["check", "repair"], "no answer step asks for a verdict"
-    assert out.steps[1]["line"].endswith(f"{ADHESIVE_WORDS}. {VERDICT} {REPAIR_BASIS}")
+    assert out.steps[1]["line"].endswith(f"{ADHESIVE_WORDS}. The software's choices, as the sentence gives neither: cut from side A (the "
+                                         f"outer side) and 1 ply a step. {VERDICT} {REPAIR_BASIS}")
     assert out.steps[1]["repair"] == REPAIRED, "no number is read from the verdict's words"
     kept = wing_held(plan(step("repair", REPAIR_ASK, walls=["W2"]), step("answer", "where is the load at the repair largest",
                                                                          question="Where is the load at the repair largest?")),
@@ -757,8 +782,8 @@ def test_the_weakest_place_is_the_walls_lowest_strength_ratio_in_the_solve():
     weakest = ("repair a 25 mm hole at the lower skin's weakest place with a flush repair of 4 steps 12.5 mm long, " + ADHESIVE_WORDS)
     out = repaired(weakest, values=[{"what": "at", "text": "the lower skin's weakest place"}])
     assert out.ok and out.steps[1]["repair"]["at"] == {"lowest_strength_ratio": True}
-    assert out.steps[1]["line"].startswith("Repair the lower skin (W2) at its weakest place, where its strength ratio is lowest in the solve, "
-                                           "the damage cut out as a 25 mm hole")
+    assert out.steps[1]["line"].startswith("Repair the lower skin (W2): a 25 mm hole at its weakest place, where its strength ratio is lowest "
+                                           "in the solve, a flush repair in 4 steps of 12.5 mm.")
     lowest = weakest.replace("at the lower skin's weakest place", "in the lower skin where its strength ratio is lowest")
     assert repaired(lowest).steps[1]["repair"]["at"] == {"lowest_strength_ratio": True}
     both = REPAIR_ASK.replace("z = -10 mm", "z = -10 mm, its weakest place,")
@@ -776,8 +801,8 @@ def test_a_point_in_inches_and_an_adhesive_in_ksi_are_converted_by_the_fixed_tab
     assert repair["step_length_mm"] == 12.7 and repair["adhesive"]["thickness_mm"] == pytest.approx(0.1016, rel=1e-12)
     assert repair["adhesive"]["shear_modulus_MPa"] == pytest.approx(999.7398, rel=1e-6)
     assert repair["adhesive"]["shear_strength_MPa"] == pytest.approx(29.99219, rel=1e-6)
-    assert out.steps[1]["line"].startswith("Repair the lower skin (W2) at x = 8 in, y = 10 in, z = -0.4 in (203.2, 254, -10.16 mm), the "
-                                           "damage cut out as a 1 in (25.4 mm) hole")
+    assert out.steps[1]["line"].startswith("Repair the lower skin (W2): a 1 in (25.4 mm) hole at x = 8 in, y = 10 in, z = -0.4 in (203.2, "
+                                           "254, -10.16 mm), a flush repair in 4 steps of 0.5 in (12.7 mm).")
     assert "4 steps of 0.5 in (12.7 mm)" in out.steps[1]["line"] and "shear modulus 145 ksi (999.74 MPa)" in out.steps[1]["line"]
 
 
@@ -788,7 +813,8 @@ def test_a_point_in_inches_and_an_adhesive_in_ksi_are_converted_by_the_fixed_tab
 def test_the_kind_is_the_sentences_and_flush_said_so_when_it_names_none(words, kind, stated):
     out = repaired(REPAIR_ASK.replace("with a flush repair of", words))
     assert out.ok and out.steps[1]["repair"]["kind"] == kind
-    assert ("as the sentence names no kind or side" in out.steps[1]["line"]) is not stated
+    assert ("as the sentence gives none of them: flush, cut from side A (the outer side) and 1 ply a step." in out.steps[1]["line"]) is not stated
+    assert ("as the sentence gives neither: cut from side A (the outer side) and 1 ply a step." in out.steps[1]["line"]) is stated
 
 
 def test_an_external_patch_takes_its_layup_its_overlap_and_its_shape_as_written_else_asks_for_them():
@@ -799,8 +825,9 @@ def test_an_external_patch_takes_its_layup_its_overlap_and_its_shape_as_written_
     assert out.steps[1]["repair"]["kind"] == "external" and out.steps[1]["repair"]["cover"] is None
     assert out.steps[1]["repair"]["patch"] == {"angles_degrees": [0.0, 45.0, -45.0, 90.0], "overlap_mm": 20.0, "shape": "round"}
     assert out.steps[1]["repair"]["damage_diameter_mm"] == 25.0, "the hole the overlap is past is not the damage's diameter again"
-    assert ("an external patch of the wall's own IM7 / 8552 plies, [0/45/-45/90] from the wall up, round, bonded on side A (the outer "
-            "side), as the sentence names no side, overlapping 20 mm past the hole, 4 steps of 12.5 mm") in out.steps[1]["line"]
+    assert ", an external patch in 4 steps of 12.5 mm. The patch of the wall's own IM7 / 8552 plies, [0/45/-45/90] from the wall up, round, " \
+           "overlapping 20 mm past the hole; bonded with" in out.steps[1]["line"]
+    assert "The software's choices, as the sentence gives neither: on side A (the outer side) and 1 ply a step." in out.steps[1]["line"]
     doubler = sentence.replace("an external patch", "a doubler").replace(", round,", ", as a strip,")
     assert repaired(doubler).steps[1]["repair"]["patch"]["shape"] == "strip"
     bare = sentence.replace(" [0/45/-45/90] overlapping 20 mm past the hole, round,", "")
@@ -817,7 +844,7 @@ def test_a_flush_repairs_cover_plies_are_taken_only_as_written():
     out = repaired(sentence)
     assert out.ok, out.reasons
     assert out.steps[1]["repair"]["cover"] == {"angles_degrees": [45.0], "overlap_mm": 12.5}
-    assert "filled with the wall's own IM7 / 8552 plies, with cover plies [45] of the wall's own IM7 / 8552 overlapping 12.5 mm" in (
+    assert "Filled with the wall's own IM7 / 8552 plies, with cover plies [45] of the wall's own IM7 / 8552 overlapping 12.5 mm" in (
         out.steps[1]["line"])
     bare = REPAIR_ASK.replace("12.5 mm long,", "12.5 mm long with cover plies,")
     assert repaired(bare).question.endswith("does not give the cover plies' layup and overlap past the widest cut: what are they?")
@@ -826,7 +853,8 @@ def test_a_flush_repairs_cover_plies_are_taken_only_as_written():
 def test_plies_a_step_are_the_sentences_and_a_flush_cut_past_the_walls_plies_is_asked_back():
     two = repaired(REPAIR_ASK.replace("12.5 mm long", "12.5 mm long, two plies a step"))
     assert two.ok and two.steps[1]["repair"]["plies_per_step"] == 2 and "2 plies a step;" not in two.steps[1]["line"]
-    assert "4 steps of 12.5 mm, 2 plies a step, filled" in two.steps[1]["line"], "stated: no word that it is the server's"
+    assert "4 steps of 12.5 mm. 2 plies a step, filled with the wall's own" in two.steps[1]["line"], "stated: no word that it is the software's"
+    assert "The software's choice, as the sentence gives none: cut from side A (the outer side)." in two.steps[1]["line"]
     deep = repaired(REPAIR_ASK.replace("4 steps 12.5 mm long", "6 steps 12.5 mm long, 2 plies per step"))
     assert deep.question == "A flush repair of 6 steps of 2 plies cuts 12 plies, and W2 has 8: how many steps should it have?"
 
