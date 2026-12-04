@@ -292,8 +292,10 @@ test("a change is worked once the typing settles, a value that is not a number i
   // the shape is CAD's (ADR-0156); every other value of the wing is typed here
   const weight = page.getByLabel("Gross weight");
   // the page's clock held while the two values are typed: on a busy runner the gap between two fills passed the time the typing takes
-  // to settle (WING_SETTLE_MS, 350 ms), and 28 was sent first (2026-12-02); then the clock runs past it once
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10));
+  // to settle (WING_SETTLE_MS, 350 ms), and 28 was sent first (2026-12-02); then the clock runs past it once. It is held a second
+  // ahead of the page's own time, as the page's clock runs on while the test asks it the time: WebKit on a runner took more than
+  // 10 ms over that, and a clock cannot be held in its past (main, 2026-12-04). Nothing is typed yet, so the second jumped fires no change.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
   await weight.fill("28");
   await weight.fill("2800");
   expect(sent.length).toBe(before); // nothing sent while the typing has not settled

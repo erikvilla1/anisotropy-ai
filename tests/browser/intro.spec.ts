@@ -328,17 +328,27 @@ test("each time the clip starts again the hero's words are typed in again, stand
 /** When a press last reached the page, in ms since the document started. */
 const pressedAt = (page: Page) => page.evaluate(() => (window as unknown as { __pressed: number }).__pressed);
 
+const COVER_MS = 360; // the fade to black (components/page-transition.tsx)
+const COVER_GRACE_MS = 200; // how long past it the page waits to hear the fade's end before it asks for the next page anyway
+
 /** What the frames say of a page that a link is leaving (ADR-0070 amendment 13): it stands clear, then fades to black without
- * ever getting lighter, over about 360 ms and many frames, and is black when the next page takes its place. */
-function expectFadeToBlack(before: Frame[]) {
+ * ever getting lighter, over about 360 ms and many frames, and is black when the next page takes its place, `left` ms after the
+ * press at `pressed`. Black, or left no sooner than the page's own wait past the fade's end: on a busy runner the fade can be drawn
+ * so late that its end is not heard within that wait, and the page then asks for the next one as it should (left at 0.934 and at
+ * 0.987 of black, 2026-12-04); still near black, as a fade made slower than that wait would leave the page far from it. */
+function expectFadeToBlack(before: Frame[], left: number, pressed: number) {
   const from = before.findIndex((frame) => frame.phase !== "is-idle");
   expect(from, "a fade to black before the page is left").toBeGreaterThanOrEqual(0);
   expect(before.slice(0, from).every((frame) => frame.opacity === 0)).toBe(true);
   const fade = before.slice(from);
   expect(fade.every((frame) => frame.phase === "is-cover")).toBe(true);
   expect(fade.every((frame, index) => index === 0 || frame.opacity >= fade[index - 1].opacity)).toBe(true);
-  expect(fade[fade.length - 1].opacity).toBeGreaterThanOrEqual(0.99);
-  expect(fade[fade.length - 1].at - fade[0].at).toBeGreaterThanOrEqual(300);
+  const last = fade[fade.length - 1];
+  if (last.opacity < 0.99) {
+    expect(last.opacity, "near black: a frame or two of the fade short, not a fade too slow for its wait").toBeGreaterThanOrEqual(0.9);
+    expect(left - pressed, `left at ${last.opacity} of black, so only after the page's wait past the fade`).toBeGreaterThanOrEqual(COVER_MS + COVER_GRACE_MS);
+  }
+  expect(last.at - fade[0].at).toBeGreaterThanOrEqual(300);
   expect(fade.length).toBeGreaterThanOrEqual(5); // a fade, not a cut
 }
 
@@ -346,11 +356,11 @@ function expectFadeToBlack(before: Frame[]) {
  * (expectFadeToBlack); by Back or Forward, which cannot be held, nothing fades while the page being left is still there. The
  * page that comes in has its address, its heading and the black together in its first frame, at most one frame into the
  * lift; the black only ever lifts from there, and the veil is out of the way within about a second (the lift is 850 ms).
- * Returns when the page's first frame was read and when the veil was first out of the way. */
-function expectLanding(seen: Frame[], path: string, title: string, by: "link" | "traversal") {
+ * By a link, `pressed` is when it was pressed. Returns when the page's first frame was read and when the veil was first out of the way. */
+function expectLanding(seen: Frame[], path: string, title: string, by: "link" | "traversal", pressed = 0) {
   const first = seen.findIndex((frame) => frame.path === path);
   expect(first, `a frame of ${path}`).toBeGreaterThanOrEqual(0);
-  if (by === "link") expectFadeToBlack(seen.slice(0, first));
+  if (by === "link") expectFadeToBlack(seen.slice(0, first), seen[first].at, pressed);
   else expect(seen.slice(0, first).every((frame) => frame.phase === "is-idle" && frame.opacity === 0)).toBe(true);
   expect(seen[first]).toMatchObject({ phase: "is-lift", shown: true, colour: "rgb(1, 1, 1)" });
   expect(seen[first].opacity).toBeGreaterThanOrEqual(0.9);
@@ -390,8 +400,8 @@ test("a link fades its page to black, then goes, and the page that comes in fade
     await page.locator(`.site-header a[href='${path}']`).first().click();
     await expect(page).toHaveURL(new RegExp(`${path}/?$`));
     await expect(veil).toHaveClass(/is-idle/);
-    const landing = expectLanding(await frames(page), path, title, "link");
     const pressed = await pressedAt(page);
+    const landing = expectLanding(await frames(page), path, title, "link", pressed);
     waits.push({ toPage: landing.at - pressed, toClear: landing.clear - pressed });
     // No load-in moves on these pages: nothing of theirs is tagged for them.
     await expect(page.locator(".intro-overlay, [data-intro-run]")).toHaveCount(0);
@@ -427,7 +437,7 @@ test("the home page reached by a link comes out of black with its words typed in
   const seen = await frames(page);
   // As on its first load: the copies are ready in the page's first frame, under the black, and play as it lifts.
   const first = seen.findIndex((frame) => frame.path === "/");
-  expectFadeToBlack(seen.slice(0, first)); // About fades to black before the home page takes its place (amendment 13)
+  expectFadeToBlack(seen.slice(0, first), seen[first].at, await pressedAt(page)); // About fades to black before the home page takes its place (amendment 13)
   expect(seen[first]).toMatchObject({ phase: "is-lift", shown: true, copies: 1, hiddenCopies: 1, riders: 3, running: 2, ownHeadline: STATEMENT });
   expect(seen[first].opacity).toBeGreaterThanOrEqual(0.9);
   const gone = seen.findIndex((frame, index) => index > first && frame.copies === 0);
