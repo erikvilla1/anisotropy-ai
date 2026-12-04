@@ -20,6 +20,12 @@ from anisotropy_engine.wing.changes import PlyChange
 from anisotropy_engine.wing.shape_changes import MAX_SHAPE_CHANGES as MAX_WING_SHAPE_CHANGES, WingShapeChange
 
 
+# The most characters of what an engineer types to the model in one message: a sentence for the planner (ADR-0144 amendment 4), a message
+# read into rows, a question of a result or of the FEA section. A problem stated whole, with its geometry, materials and load, runs to a few
+# thousand; the model's answer is capped by each call's own output limit and the calls by the day's caps per person (ADR-0139).
+MAX_MESSAGE = 6000
+
+
 class Contract(BaseModel):
     """Reject unknown fields, non-finite numbers, and string/bool-to-number coercion."""
 
@@ -952,7 +958,7 @@ class ProposalRequest(Contract):
     and the place clicked (ADR-0101)."""
 
     product: Literal["coupon", "laminate"]
-    message: Annotated[str, Field(min_length=1, max_length=2000)]
+    message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     rows: Annotated[list[OfferedRow], Field(min_length=1, max_length=200)]
     conditions: Annotated[list[OfferedCondition], Field(max_length=20)] = []
     form: Annotated[dict[str, Annotated[str, Field(max_length=400)]], Field(max_length=400)] = {}
@@ -1052,7 +1058,7 @@ class ResultQuestionRequest(Contract):
     table, the plies from the bottom face with their angles, whether the model has a gauge section, and whether an element is clicked.
     The model sees these and never a result, a file, a name or a note (R-11)."""
 
-    message: Annotated[str, Field(min_length=1, max_length=2000)]
+    message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=12)]
     plies: Annotated[list[OfferedPly], Field(min_length=1, max_length=200)]
     gauge: bool
@@ -1105,7 +1111,7 @@ class ResultAnswerRequest(Contract):
     numbers our engine computed for it (a job's `explanation.json`, or a live solve's). The model sees the sheet without a name, a note,
     a date or a record name (R-11), beside the theory sections the question finds."""
 
-    question: Annotated[str, Field(min_length=1, max_length=2000)]
+    question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     facts: Annotated[dict[str, FactValue], Field(min_length=1, max_length=400)]
 
     @model_validator(mode="after")
@@ -1135,7 +1141,7 @@ class GeneralQuestionRequest(Contract):
     """A question asked in the FEA section before anything is set up (ADR-0124): the question, and the kinds of work the page offers to
     set up, which the model may name. No result, no rows and no name go with it."""
 
-    question: Annotated[str, Field(min_length=1, max_length=2000)]
+    question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     kinds: Annotated[list[Literal["coupon", "wing"]], Field(max_length=4)] = []
 
 
@@ -1178,8 +1184,9 @@ class TheorySectionsRequest(Contract):
     limit: Annotated[int, Field(ge=1, le=5)] = 3
     # what the question is about: a coupon's result searches the theory pages as before; a wing searches the wing's theory and the three
     # reference pages of design rules, test methods and allowables (ADR-0127, ADR-0128); a repair searches the repair's theory and the page
-    # "Bonded repairs" (ADR-0136)
-    about: Literal["coupon", "wing", "repair"] = "coupon"
+    # "Bonded repairs" (ADR-0136); a part read from a STEP file its own theory, the page "Thin-walled parts" and the reference pages of the
+    # wing and the repair (ADR-0127 amendment 1)
+    about: Literal["coupon", "wing", "repair", "part"] = "coupon"
 
 
 class TheorySection(Contract):
@@ -1322,6 +1329,7 @@ class SetupChange(Contract):
     sense: Literal["tension", "compression"] | None = None
     value: int | float | Annotated[str, Field(max_length=40)] | None = None
     unit: Annotated[str, Field(max_length=20)] | None = None
+    distribution: Literal["uniform", "sine"] | None = None
     key: Annotated[str, Field(max_length=40)] | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -1666,6 +1674,28 @@ class PartDesignOutput(PartSolveOutput):
     `problem`, the design's or the solve's own sentence, or `stopped` with what to do."""
 
 
+class PartRepairRequest(PartSolveRequest):
+    """A repair on a wall of a part started as a job (ADR-0176): a part's solve's request and `repair`, the repair ADR-0175 reads (`wall`,
+    `at`, `damage_diameter_mm`, `kind`, `cut_from`, `steps`, `step_length_mm`, `plies_per_step`, `cover`, `patch`, `adhesive`), judged by
+    the fea package's own reader (`part_repair.read_repair`) before any job starts, never here."""
+
+    repair: dict[str, Any]
+
+
+class PartRepairReceipt(PartSolveReceipt):
+    """What a repair on a wall of a part keeps of its request (ADR-0176), as a part's solve keeps its own, and the SHA-256 of the repair
+    as sent: never the file, the map, the setup or the repair."""
+
+    repair_sha256: str
+
+
+class PartRepairOutput(PartSolveOutput):
+    """A repair on a wall of a part as it stands (ADR-0176), in a part's solve's fields: `queued`, `running` with its stage (check, mesh,
+    solve, site, repair), `done` with `result`, the repair (`anisotropy.part-repair.v1`, ADR-0175: the wall's load at the repair, the
+    repair cut from the wall's own layup along it, and its hand working: the adhesive's elastic limit load beside that load, never the
+    repair's strength), `failed` with `problem`, the repair's or the solve's own sentence, or `stopped` with what to do."""
+
+
 class ImportedShapeResponse(Contract):
     """A flat panel read from a STEP file, as the fea package answered it, and what it would change (ADR-0147). `state` is `read` or
     `refused`; a refusal's `problem` says what the file holds, and `check` carries the plate's own check's words when it is the sizes
@@ -1754,7 +1784,7 @@ ShapeChangesOutput.model_rebuild()
 class PlanRequest(Contract):
     """An engineer's sentence for the planner (ADR-0144): one call to the model reads it into a plan of typed tool steps."""
 
-    ask: Annotated[str, Field(min_length=1, max_length=1000)]
+    ask: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
 
     @model_validator(mode="after")
     def words(self) -> Self:
@@ -1773,14 +1803,16 @@ class PlanStep(Contract):
     the words it carries to FEA (`fea`). A part's steps (ADR-0171) are its setup's changes (`layup`, `hold`, `force`, `pressure`,
     `criterion`, `free`, `unload`), each with the change `part_planner.change_part_setup` makes and the walls it draws, the server's
     `check` of the setup, the `solve` and the answers; or, in place of the solve, the `design` of the layup (ADR-0174), whose step alone
-    carries `design`, the design ADR-0173 reads, as the page sends it to `POST /v1/part-designs`. No other step has the key."""
+    carries `design`, the design ADR-0173 reads, as the page sends it to `POST /v1/part-designs`, or a `repair` on one wall (ADR-0176),
+    whose step alone carries `repair`, the repair ADR-0175 reads, as the page sends it to `POST /v1/part-repairs`. No other step has either
+    key."""
 
     n: int
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design"]
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair"]
     line: str
     quote: str | None
     regions: list[str]
@@ -1789,13 +1821,16 @@ class PlanStep(Contract):
     state: Literal["planned", "running", "done", "failed", "skipped"]
     note: str | None
     design: dict[str, Any] | None = None
+    repair: dict[str, Any] | None = None
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
-        """Every step but a part's design is written as before, with no `design` key, so no other kind's contract changes."""
+        """Every step but a part's design or repair is written as before, with no `design` or `repair` key, so no other kind's contract
+        changes."""
         out = handler(self)
-        if out.get("design") is None:
-            out.pop("design", None)
+        for key in ("design", "repair"):
+            if out.get(key) is None:
+                out.pop(key, None)
         return out
 
 
@@ -1978,8 +2013,9 @@ class PartApproveOutput(Contract):
 
 class PartStepReport(StepReport):
     """A step of a part's plan reported as the page carries it (ADR-0171): the solve, with the part-solve job the page started for it
-    (`POST /v1/part-solves`) and how it ended, and the answers. Only the solve names a job, by its id: a UUID as JSON writes one, a
-    string (`strict=False` for this field alone, as the route's body is read as Python, where a strict UUID is no string)."""
+    (`POST /v1/part-solves`) and how it ended, or in its place the design or the repair with its own job (ADR-0174, ADR-0176), and the
+    answers. Only the run names a job, by its id: a UUID as JSON writes one, a string (`strict=False` for this field alone, as the route's
+    body is read as Python, where a strict UUID is no string)."""
 
     job: Annotated[uuid.UUID, Field(strict=False)] | None = None
 

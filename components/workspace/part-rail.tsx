@@ -53,6 +53,11 @@ export function PartRail() {
             {rows.loads.map((l) => <div key={l.id} data-load={l.id}><dt>{l.id} · {l.is}</dt><dd>{l.on}</dd></div>)}
           </dl>
         ) : empty("No load yet: ask the assistant, e.g. “0.5 kPa on the lower skin”.")}
+        {rows.probes.length ? (
+          <dl className="ws-tree-values part-tree-rows" aria-label="Points read" data-testid="part-tree-probes">
+            {rows.probes.map((p) => <div key={p.id} data-probe={p.id}><dt>{p.id} · Point read</dt><dd>{p.on}</dd></div>)}
+          </dl>
+        ) : null}
       </StepPanel>
       <StepPanel id="part-criterion" title="Criterion" step={5}>
         <p className="studio-hint" data-testid="part-tree-criterion">{rows.criterion}</p>

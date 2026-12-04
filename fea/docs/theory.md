@@ -308,6 +308,18 @@ At every element's centroid the membrane strain, the curvature and the transvers
 
 <!-- code: element_states -->
 
+### 8.5 A pressure that varies over the plate
+
+A plate's pressure may vary over its region as a double half-sine (ADR-0054 amendment 2): over the region's rectangle $`x_0 \le x \le x_1`$, $`y_0 \le y \le y_1`$,
+
+```math
+p(x, y) = p_0 \sin\frac{\pi (x - x_0)}{x_1 - x_0} \sin\frac{\pi (y - y_0)}{y_1 - y_0} ,
+```
+
+$`p_0`$ at the middle and nothing on its sides. Each element carries the mean of $`p`$ over its own area, by the same bilinear map and three by three Gauss points, $`\bar p_e = \sum_g w_g \det\mathbf{J}_g\, p(x_g, y_g) / \sum_g w_g \det\mathbf{J}_g`$, computed by `element_means` and `pressure_definition`; the deck writes one `*Dload` line per element, and each element's pressure then becomes nodal forces as in Section 8.2. So the total force is the integral of the sine within the Gauss rule's error, $`4 p_0 (x_1 - x_0)(y_1 - y_0)/\pi^2`$ over a whole plate, and on a structured mesh it is the deck the cross-ply Navier case writes (`plate-ss-cross-ply-sinusoidal-navier`, its element averages in closed form): the plate stated with the sine reproduces that case's deflection to $`10^{-8}`$ (`tests/test_varying_pressure.py`). Between elements the load is a staircase of element means, which converges to the sine as the mesh is refined.
+
+<!-- code: element_means, pressure_definition -->
+
 ## 9. The quantities of a test standard (`test_quantities.py`)
 
 A coupon that names a test standard, or states a strain measurement, gets the numbers the standard reduces a test to (ADR-0072), each from the solved model by the standard's own formula. The cross-section the standards divide by disregards a hole, computed by `gross_area`, and through the hole of an open-hole coupon it is the net section, computed by `net_area`:
@@ -857,6 +869,16 @@ A pressure $`p`$ on side A pushes toward side B, along $`-\mathbf{n}`$, and one 
 
 <!-- code: applied_forces, consistent_pressure -->
 
+A point force $`\mathbf{F}`$ at a point $`\mathbf{p}`$ of a wall goes on the element of that wall whose mid-surface comes nearest the point. Its place $`(\xi, \eta)`$ in the element is found by Gauss-Newton steps on the element's map, kept within $`[-1, 1]^2`$,
+
+```math
+\mathbf{x}(\xi, \eta) = \sum_{a=1}^{8} N_a(\xi, \eta)\, \mathbf{X}_a , \qquad \begin{pmatrix} \Delta\xi \\ \Delta\eta \end{pmatrix} = \arg\min \left\lVert \mathbf{J} \begin{pmatrix} \Delta\xi \\ \Delta\eta \end{pmatrix} - \big(\mathbf{p} - \mathbf{x}(\xi, \eta)\big) \right\rVert , \qquad \mathbf{J} = \left[ \frac{\partial \mathbf{x}}{\partial \xi} \;\; \frac{\partial \mathbf{x}}{\partial \eta} \right] ,
+```
+
+and each of its eight nodes gets $`\mathbf{f}_a = N_a(\xi, \eta)\,\mathbf{F}`$. Since $`\sum_a N_a = 1`$ and $`\sum_a N_a \mathbf{X}_a = \mathbf{x}(\xi, \eta)`$, the forces add up to $`\mathbf{F}`$ and their moment about any point is $`\mathbf{x} \times \mathbf{F}`$, the force's at its place. The point must lie within half the wall's laminate thickness and a tenth of the element size of $`\mathbf{x}(\xi, \eta)`$, or the solve is refused before it runs: a point on the laminate's face is half its thickness off the mid-surface, and a curved wall's straight-edged element stands up to $`h^2 / 8R`$ off the surface drawn, under $`h/10`$ where $`R \ge 1.25\,h`$. A probe, a point where the displacement is read, is placed the same way, and its displacement is $`\mathbf{u} = \sum_a N_a(\xi, \eta)\, \mathbf{u}_a`$ from its element's nodes. The places are computed by `place_on_wall` and `probe_places`.
+
+<!-- code: place_on_wall, probe_places -->
+
 ### 15.5 The stress on a ply's faces, and its strength ratio
 
 CalculiX prints each layer's stress at two levels, $`\zeta = \mp 1/\sqrt{3}`$ of the layer's half-thickness from its middle, under each of four in-plane points, in global axes (no COORD and no local axes, which stop CalculiX 2.21 on 14 layers or more, ADR-0030 amendment 9). The stress varies linearly through a layer, so the two levels give each face exactly:
@@ -935,6 +957,76 @@ The part is meshed once, at an element size that suits the thickest stack allowe
 
 One material and one ply thickness per design, and one layup per region: no ply drops within a region, nor a taper between regions. One stacking per count of each angle, by the rule of Section 16.2, not every order of the plies. The strength ratio alone: no buckling, stiffness, displacement or frequency is a target, and a region thinner than its start may buckle where it did not. The fully stressed loop settles on a layup each of whose regions is sized to the loads it carries, which in a part whose regions share their loads is not proven the lightest. The mesh is not refined, and the element size and where it came from are stated.
 
+## 17. A repair on any wall of a part (`part_repair.py`)
+
+A part solved as in Section 15 is given a repair here: the engine's stepped patch repair (engine Section 17), flush in a stepped cut or an external patch bonded on top over a hole, cut from one wall's own layup and worked by hand at the load that wall has where the repair goes (ADR-0175). The part is solved once, as it is set up and without the repair, on the mesh a layup design solves its first round on (Section 16.5): at most 30,000 elements of 8 plies, fewer of thicker laminates, with CalculiX stopped at 600 s. Everything below is read from that one solve.
+
+### 17.1 The site
+
+A site written as a point in the part's own frame is taken to the nearest point of the wall's meshed mid-surface. An element's sides are straight, its middle nodes halfway along them, so each element is taken as the two triangles of its corners; the nearest point of a triangle is the point's projection on the triangle's plane when that lies inside it, and otherwise the nearest point of its three sides. The nearest point over all of the wall's triangles is computed by `closest_on_triangles` and `site_on_wall`. A point farther from the mid-surface than the larger of 5 mm and one element is refused, with that distance and the nearest point, so a point read off either face of the wall, half a laminate away, is taken, and a point on another wall is not mistaken for this one. The tolerance is computed by `point_tolerance_mm`.
+
+A site asked for at the wall's lowest strength ratio is the point of a ply face where the solve's ratio is lowest (Section 15.5), taken back to the mid-surface along its element's normal $`\mathbf{n}`$ out of side A by its height $`h`$ above it,
+
+```math
+\mathbf{x}_\text{site} = \mathbf{x}_\text{face} - h\,\mathbf{n} ,
+```
+
+and the ratio is stated with the site. It is computed by `lowest_ratio_site`.
+
+<!-- code: closest_on_triangles, site_on_wall, point_tolerance_mm, lowest_ratio_site -->
+
+### 17.2 How far the repair reaches
+
+The repair's reach $`R`$ from its middle is the engine's: the edge of its cover plies, or its widest cut where it has none. A flush repair of $`n`$ steps of length $`L`$ over damage of diameter $`d`$ is cut to $`d/2 + (n - 1) L`$ at its top face, and an external patch's longest plies reach $`d/2 + o + (n - 1) L`$ past its middle, $`o`$ the patch's overlap; a cover's overlap adds to either. The repair file's panel is a square of side $`P`$, the smallest whole 10 mm at or above twice the repair's width, $`4R`$, computed by `panel_side_mm`. A strip patch is a band across that panel's whole width, so it reaches to the band's corners,
+
+```math
+R_\text{strip} = \sqrt{R^2 + (P/2)^2} ,
+```
+
+computed by `repair_reach_mm`. The request is read, and refused in words, before anything is meshed: the wall must lie in a region of one library material and one ply thickness, the engine's repair having one parent laminate; the repair is given to the engine cut along the wall's 0 degree direction, so every check of the engine's that does not depend on the load's direction refuses it there in the engine's words; and a repair wider than the wall at its narrowest is refused. It is checked by `read_repair`.
+
+<!-- code: panel_side_mm, repair_reach_mm, read_repair -->
+
+### 17.3 Whether it lies on its wall
+
+The repair must lie on its wall: the nearest of the wall's edges, of its holes' edges and of the lines where another wall joins it must be at least $`R`$ from the site. The edges and holes are measured on the file's own curves, each curve's point nearest the site found by the CAD kernel that read the part (OpenCASCADE, through Gmsh), with the walls each edge meets as the part map has them; this is computed by `nearest_map_edge`. A joint inside the wall is found on the mesh: the part is meshed conforming along every seam (Section 15.1), so a node of the wall that another wall's elements also hold lies on a joint, and a side of the wall's elements whose three nodes another wall holds is a piece of the joint's line. Each side, corner to middle to corner, is two straight pieces, and a node another wall touches off any such side is a point of a joint. The wall's boundary is found the same way, the sides only one of its elements has, when the map gives the wall neither an edge nor a hole. The nearest is computed by `nearest_line`. Every distance is a straight line from the site, which across a curved wall is never longer than the way along it, so a repair is refused, never let through, by the curvature. A repair that does not lie on its wall is refused in words naming the nearest line, the wall it meets, its distance and the reach: a repair across a joint is not one this check makes, the engine's repair being one flat laminate.
+
+<!-- code: nearest_map_edge, nearest_line -->
+
+### 17.4 The load at the repair
+
+A wall's resultants (Section 16.1) are $`\mathbf{N} = [N_x, N_y, N_{xy}]`$ at each in-plane point of its elements, in the element's own axes: $`x`$ along its 0 degree direction $`\mathbf{e}_0`$ and $`y = \mathbf{n} \times \mathbf{e}_0`$. Their principal in-plane running loads and the first one's direction from $`x`$, positive about $`\mathbf{n}`$, are
+
+```math
+N_{1,2} = \frac{N_x + N_y}{2} \pm \sqrt{\Big(\frac{N_x - N_y}{2}\Big)^2 + N_{xy}^2} , \qquad \theta_1 = \tfrac{1}{2} \operatorname{atan2}(2 N_{xy},\, N_x - N_y) ,
+```
+
+$`N_2`$ lying square to it. A point's load is the one of larger size, signed, tension positive, at $`\theta_1`$ or $`\theta_1 + 90°`$ taken to $`(-90°, 90°]`$; the other is the load across it. They are computed by `principal_loads`; the engine's transformation to that direction, $`\mathbf{T}_\sigma(\theta)\,\mathbf{N}`$, gives $`[N_1, N_2, 0]`$. The load at the repair is the largest in size of the loads at the wall's points within $`R`$ of the site, with its direction, the load across it, the resultants $`\mathbf{N}`$ and $`\mathbf{M}`$ at its point and how many points lay within the reach. It is computed by `load_at_site`. The largest within the reach is taken, and neither the load at the site's one point nor its mean over the reach, so that a load rising toward an edge, a hole or a joint under the repair is not averaged away; and along the principal direction, not the wall's 0 degree direction, so that the engine's lap, which takes one running load along its $`x`$, is given the largest running load there is.
+
+<!-- code: principal_loads, load_at_site -->
+
+### 17.5 The wall's stack in the load's axes
+
+The setup lists a region's plies from side A to side B, each at an angle $`\alpha`$ from the region's 0 degree direction about the normal out of side A (Sections 15.2 and 15.3). The engine's repair lists its laminate from the lowest ply up and cuts its top plies, or bonds its patch on top, its angles taken from $`x`$, the load's direction, positive about its upward normal (engine Section 17, ADR-0004). Cut from side A, the upward normal is side A's: the list is the setup's reversed, and a ply at $`\alpha`$ lies at $`\alpha - \theta`$ from the load. Cut from side B, the upward normal is side A's turned over, so seen from it every angle turns the other way: the list is the setup's own order, and a ply lies at $`\theta - \alpha`$. With $`s = +1`$ cut from side A and $`-1`$ from side B,
+
+```math
+\alpha' = \operatorname{wrap}\big(s\,(\alpha - \theta)\big) , \qquad \operatorname{wrap}(a) = a - 180°\,\Big\lceil \frac{a - 90°}{180°} \Big\rceil ,
+```
+
+wrap taking an angle to $`(-90°, 90°]`$, as a ply's direction is the same turned half a turn. A cover's or an external patch's angles, written in the wall's own axes, turn the same way and keep their order. The angles and the stack are computed by `turned` and `stack_in_load_axes`. Under the same resultants written in each laminate's own axes, the turned stack gives every ply face of the wall the engine's laminate theory's stress in its fibre axes, its shear of the other sign cut from side B, whose fibre axes are turned over with it (`test_part_repair.py`).
+
+<!-- code: turned, stack_in_load_axes -->
+
+### 17.6 The repair worked by hand
+
+The repair file is the engine's, the repair page's own, in millimetres and megapascals: the wall's library material and dataset at the setup's ply thickness, its stack in the load's axes, the damage, the steps, the cover or the patch turned the same way, the adhesive as written, the square panel and, as its stated load, the size of the load at the repair in N/mm, with a title and source that say it was cut from the part's wall and name no file. It is computed by `repair_file`. The engine reads it back, checking it as it checks any repair file, and works it by hand at that load: its elastic stepped lap (engine Section 16) gives the adhesive's largest shear stress and where it lies, and the elastic limit load, the running load at which that shear reaches the adhesive's shear strength. The adhesive stays elastic at the wall's load when that load's size is below its elastic limit load. The lap is linear, so a compressive load gives the shear of a tensile load of the same size with its sign changed: it is worked at its size and said to be compressive, and the wall's buckling at the repair is not checked. The whole, from the solve to the answer, is computed by `repair_part`. The repair's strength is not given: the adhesive yields before it fails.
+
+<!-- code: repair_file, repair_part -->
+
+### 17.7 What it leaves out
+
+The part is not solved again with the repair in it, so the repair's own stiffness neither draws load to the site nor sheds it. The load across the principal direction, the wall's bending at the repair and its shear across the thickness are not in the repair's laminate; the wall is taken flat at the repair; the lap is worked by hand and is elastic. A repair across a joint, on a wall whose region has more than one ply material or thickness, or with a patch of another material, is refused. The engine's repair is then the repair page's: its slice, sweeps and followed bond (Sections 11 to 13) are run there, not here.
+
 ## Checks
 
 Each check below is a test in `fea/tests/`, in the file named after it; the tests run on every change to our code, and their output is not printed here.
@@ -961,6 +1053,9 @@ Each check below is a test in `fea/tests/`, in the file named after it; the test
 - A part's surfaces solved in CalculiX (Section 15), each against a closed form the engine computes: a [0/90/0/90]s strip clamped at one end and bent by a force at the other deflects as $`F L^3 d_{11} / (3b)`$ within 0.5 % (0.03 % on 5 mm elements), and at mid-span every ply face's strength ratio is the engine's first-ply failure of the moment there to 0.5 % (3e-7), the lowest, at the clamp, just below the free strip's; an unsymmetric, unbalanced [45/0/-30/90] strip pulled has every ply face's stress in its fibre axes within 1 % of laminate theory (0.53 %) away from the clamp and the free edges, and twists at the engine's $`\kappa_{xy}`$ within 1 % (0.05 %), with side A up and turned over; a [0/90] strip pulled bends toward its 0 degree ply's side by the engine's coupling, $`w = -b_{11} N_x L^2 / 2`$, within 1 % (0.004 %), and the other way when side A is turned over in the map; a [0/90/0/90]s plate pinned on its four edges deflects under a pressure on either side as Navier's series within 1 % (0.29 % on 10 mm elements), away from the side pushed; a stiffener's web standing on a skin shares every node of the seam with it and carries a load into the skin's clamp. Every answer balances its supports' forces and moments against its loads' to 1e-6 of the forces and moments added up. A part drawn as solids, a 0 degree direction within 10 degrees of a wall's normal, an edge the map does not have, a map of another file, a part its supports leave free and a criterion the setup cannot feed are refused in plain words (`test_part_solve.py`). The CalculiX runs are skipped where CalculiX is not installed.
 
 - A part's layup designed for its loads (Section 16): a strip clamped at one end and bent by a force at its tip has resultants $`M_x = -F(L - x)/b`$, and pulled $`N_x = F/b`$, within 0.5 % at every point between a tenth and nine tenths of its length; laminate theory on a point's resultants gives the solved layup the solve's own ratio there to 1e-5; a stack's vectorised ratio is the engine's `first_ply_failure` of each row's loads to 1e-9, with its ply and face, for maximum stress and Tsai-Hill, symmetric, unsymmetric and two-material stacks; a region's choice, most stacks tried at a few points only, is the one found by giving every stack of the family every point, for targets met and not; every stack of the family is symmetric, balanced and within the engine's design rules; the bent strip is designed to the count of plies a hand sizing with the engine gives at its root moment, the lightest that reaches the target while none of two fewer does, and settles on its second solve; held to too few plies it falls short and says why; the loop stops after its last sizing and at its time, and the last solve verifies what it solved; the designed setup is ready by the setup's check and solves to the answer's own part-result; the element size suits the thickest stack allowed; the job's command writes its stages, and its refusals are plain sentences (`test_part_design.py`). The CalculiX runs are skipped where CalculiX is not installed.
+
+- A repair on any wall of a part (Section 17): an unsymmetric, unbalanced [0/30/-60/90/45] wall stretched and bent in its own axes, its stack turned into its principal load's axes (20.6 degrees off its 0 degree direction) and cut from side A or side B, gives every ply face the engine's laminate theory's stress in its fibre axes and the engine's first-ply failure to 1e-9, while the other side's turn or the other order misses by 15 % or more; a turned ply lies along the same fibre in space; the engine's flush repair cuts the plies of the side cut from and an external patch comes back turned as the wall; the principal loads are the eigenvalues of the running load and the engine's transformation turns the load onto them; the engine's lap gives the same elastic limit load for a load of either sign; the site is the nearest point of the wall's mesh, and a joint is found where another wall shares the wall's nodes; a strip 300 by 60 mm clamped at one end and pulled at the other, its fibres 30 degrees off its length, gives the repair at its middle the bar's running load $`F/b`$ within 1 % (0.13 % on 5 mm elements) at -30 degrees from its 0 degree direction within half a degree, and the engine's elastic limit load of the repair a hand cuts within 0.5 %; pushed, the load is compressive and said so, and the file states its size; a repair across the web of the library's stiffened skin, past a hole's edge or a free edge of its skin panel, or at the clamp of the strip, where the strip is weakest, is refused naming the line, and a point 9 mm off the panel with its distance; a cross-ply plate pinned on its four edges under a pressure is repaired where the solve's ratio is lowest; the job's command writes its stages; a request that is not a repair, or a wall of two materials or thicknesses, is refused in plain words; and on the product's example wing at 30 mm elements the example repair on the lower skin fits, in tension along its span, and beside the front spar is refused naming it (`test_part_repair.py`). The CalculiX runs are skipped where CalculiX is not installed.
+
 ## Not modeled yet
 
 - An `*Orientation` out of the plate's plane, rotated about axis 1 or 2, or with `b` not the normal crossed with `a` (in-plane right-handed frames are read since ADR-0065)
@@ -970,4 +1065,5 @@ Each check below is a test in `fea/tests/`, in the file named after it; the test
 - Abaqus-style failure indices (MSTRS, TSAIH, TSAIW) as numbers to compare against; progressive failure
 - A followed solve of our own: a plate followed as its shape changes is CalculiX's answer alone (Section 14); a ply's stresses and first failure under it; the tension coupon with the shape followed (Section 14.2); a load past which a plate snaps
 - Eigenvalue buckling of joined shells (CalculiX's `*BUCKLE` misses a wing web's buckle; the wing's panels are flat Ritz plates on the model's mean loads, Section 10.4); a web panel's buckling under its own bending stress; buckling of a curved panel; the load after buckling
+- For a repair on a part's wall (Section 17): the part solved again with the repair in it; the load across the principal direction, the wall's bending and its curvature in the repair's laminate; a repair across a joint; a patch of another material; the wall's buckling at a compressive repair
 - For a repair's slice (Section 11): a panel free to bend under a one-sided patch (a large-deflection solution); a yielding adhesive (the followed bond of Section 12 softens in two straight lines, with no plateau); damage in the plies while the bond is followed, and a bond on the cut faces; the laminate beside a hole narrower than the panel and the load that flows around a round repair (the panel in three dimensions); a slice free to shear in the laminate's plane (generalized plane strain); thermal mismatch from the cure

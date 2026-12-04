@@ -147,9 +147,14 @@ def applied_loading(deck: Deck, solution: Solution) -> dict[str, Any]:
                     "nodes": sorted(nose), "direction": "along z, down onto the coupon" if values[0] < 0 else "along z, up"}
         forces = applied_forces(deck, solution)
         if any(step.dloads for step in deck.steps):
-            pressure = next(load.value for step in deck.steps for load in step.dloads)
+            # one pressure, or one per element where it varies over the plate (ADR-0054 amendment 2): then the largest is the value read
+            pressures = [load.value for step in deck.steps for load in step.dloads]
+            pressure = max(pressures, key=abs)
+            varies = len(set(pressures)) > 1
+            where = "on the plate, varying from element to element, largest here," if varies else "on the whole plate,"
             return {"control": "pressure", "value": pressure, "dof": 3, "set": "the supports", "nodes": [i for i in range(mesh.node_count) if solution.reaction[i, 2] != 0.0],
-                    "direction": "on the whole plate, against its normal" if pressure > 0 else "on the whole plate, along its normal", "total_force": float(forces[2])}
+                    "direction": f"{where} against its normal" if pressure > 0 else f"{where} along its normal", "total_force": float(forces[2]),
+                    **({"varies": True} if varies else {})}
         if forces[2] != 0.0:
             return {"control": "force", "value": float(forces[2]), "dof": 3, "set": "the supports",
                     "nodes": [i for i in range(mesh.node_count) if solution.reaction[i, 2] != 0.0], "direction": "along z"}

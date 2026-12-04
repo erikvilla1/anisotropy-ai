@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from anisotropy_api.assistant import ANSWER_SYSTEM, ClaudeAssistant, TemplateAssistant, model_view_of_facts
 from anisotropy_api.main import app
 from anisotropy_api.result_answers import MAX_ANSWER, SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
+from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 from anisotropy_api.theory import Section, find
 
@@ -176,7 +177,7 @@ def test_a_question_no_page_holds_a_word_of_is_answered_from_the_sheet_alone(mon
 
 @pytest.mark.parametrize("change, where", [
     ({"question": ""}, "question"),
-    ({"question": "x" * 2001}, "question"),
+    ({"question": "x" * (MAX_MESSAGE + 1)}, "question"),
     ({"facts": {}}, "facts"),
     ({"facts": {"nested": {"a": 1}}}, "facts"),
     ({"facts": {"notes": "x" * 50_000}}, "longer than"),
@@ -221,6 +222,17 @@ def test_a_question_is_handed_the_sections_it_finds_with_their_text_and_no_code_
     one = client.post("/v1/workspace/theory-sections", json={"question": ASKED["question"], "limit": 1}).json()
     assert [s["id"] for s in one["sections"]] == [PAGES[0].id]
     assert client.post("/v1/workspace/theory-sections", json={"question": "zzz qqq?"}).json()["sections"] == []
+
+
+def test_a_parts_question_searches_the_parts_shelf_and_a_coupons_does_not():
+    # ADR-0127 amendment 1: `about="part"` is the part's chat's search (and the MCP server's part tool's): the part's theory, the page
+    # "Thin-walled parts" and the wing's and the repair's reference pages; a coupon's question never finds the page
+    asked = "is the joint between the spar and the skin modelled"
+    part = client.post("/v1/workspace/theory-sections", json={"question": asked, "about": "part", "limit": 3}).json()["sections"]
+    assert part[0]["id"] == "parts:joints-between-walls" and part[0]["document"] == "Thin-walled parts" and "<!-- also" not in part[0]["text"]
+    assert part[1]["id"] == "rules:spar-caps-and-webs"  # a reference page of the wing's, searched with it
+    coupon = client.post("/v1/workspace/theory-sections", json={"question": asked}).json()["sections"]
+    assert not any(s["id"].startswith(("parts:", "rules:", "fea:15-", "fea:16-", "fea:17-")) for s in coupon)
 
 
 @pytest.mark.parametrize("change, where", [({"question": ""}, "question"), ({"question": "x" * 2001}, "question"), ({"limit": 0}, "limit"),

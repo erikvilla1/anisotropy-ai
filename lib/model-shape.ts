@@ -13,6 +13,8 @@ export const STEP_FILE = "step" as const;
 export type ShapePart = {
   name: string; kind: string; layup: string | null; plies: number | null; ply_thickness: number | null; thickness: number;
   material: string | null; volume: number; in_model: boolean;
+  /** Each listed ply's thickness, bottom first, when the plies differ (ADR-0046 amendment 10); `ply_thickness` is then null. */
+  ply_thicknesses?: number[];
 };
 export type ShapeParts = { title: string; units: { length: string; volume: string; step: string }; parts: ShapePart[] };
 
@@ -38,10 +40,13 @@ export function readShapeParts(raw: string | null | undefined): ShapeParts | nul
   for (const part of payload.parts) {
     if (!isObject(part) || !text(part.name) || !size(part.thickness)) return null;
     const plies = typeof part.plies === "number" && Number.isInteger(part.plies) && part.plies > 0 ? part.plies : null;
+    const each = Array.isArray(part.ply_thicknesses) && part.ply_thicknesses.length > 1 && part.ply_thicknesses.every(size)
+      ? (part.ply_thicknesses as number[]) : null;
     parts.push({
       name: part.name, kind: text(part.kind) ? part.kind : "", layup: text(part.layup) ? part.layup : null, plies,
       ply_thickness: size(part.ply_thickness) ? part.ply_thickness : null, thickness: part.thickness,
       material: text(part.material) ? part.material : null, volume: size(part.volume) ? part.volume : 0, in_model: part.in_model !== false,
+      ...(each ? { ply_thicknesses: each } : {}),
     });
   }
   return { title: text(payload.title) ? payload.title : "", units: { length, volume: text(volume) ? volume : `${length}³`, step }, parts };
@@ -72,7 +77,9 @@ export function shapePartLines(table: ShapeParts): string[] {
     const thick = `${shown(part.thickness)} thick`;
     if (!part.in_model) return `${part.name}: ${thick}, ${material}. Drawn as stated. The analysis grips this length and does not include the tab's material.`;
     if (part.plies === null || part.layup === null) return `${part.name}: one material, ${thick}, ${material}.`;
-    const plies = `${part.plies} ${part.plies === 1 ? "ply" : "plies"}${part.ply_thickness === null ? "" : ` of ${shown(part.ply_thickness)}`}`;
+    const of = part.ply_thickness !== null ? ` of ${shown(part.ply_thickness)}`
+      : part.ply_thicknesses ? ` of ${part.ply_thicknesses.map((t) => formatNumber(t, { zeros: false })).join("/")} ${unit} from the bottom` : "";
+    const plies = `${part.plies} ${part.plies === 1 ? "ply" : "plies"}${of}`;
     return `${part.name}: ${part.layup}, ${plies}, ${thick}, ${material}.`;
   });
 }

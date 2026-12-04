@@ -1,0 +1,124 @@
+{
+ "about": "What POST /v1/workspace/theory-sections answers the part's chat for a question of rules or theory (about \"part\", limit 3), by question. Written by scripts/make-part-page-fixtures.py --references from a running API; write it again when the pages change.",
+ "answers": {
+  "what does a strength ratio of 1.5 mean": {
+   "run_id": null,
+   "sections": [
+    {
+     "id": "parts:the-first-ply-strength-ratio-of-a-part",
+     "document": "Thin-walled parts",
+     "title": "The first-ply strength ratio of a part",
+     "text": "The check gives each wall its lowest strength ratio: the factor on all the loads together at which the first ply of that wall reaches its strength by the criterion chosen, maximum stress or Tsai-Hill. The model is linear, so every stress grows in step with the loads, and the ratio is a factor on the loads as stated. A ratio of one means the loads as stated just bring the first ply to its strength. A ratio of two means twice those loads would. Below one, a ply fails under the loads as stated. The failure index is one over the ratio.\n\nThe ratio is not the part's strength. The first ply to fail usually cracks in its matrix, often a ply at 90° or 45° to the load, and the part goes on carrying more. Nor is it a verdict. It rests on the strengths in the material record, which may be mean values or basis values, at the environment they were tested in; on the loads, limit or ultimate; and on a model that leaves out buckling, fatigue, impact, the joints' own strength and the stress between plies. The margin of safety in the usual sense is the ratio less one, when the ratio is taken on ultimate loads with design values for the strengths.\n\nThe ratio is read on each ply's faces at points a little inside each element. Beside a clamped edge, a sharp corner, a joint or a load on a short length, it depends on the mesh, and the wall's lowest ratio may sit there for that reason alone.\n\nSources: Laminate theory, failure, the strength ratio of a ply by each criterion. Finite element theory, Section 15, the stress on a ply's faces and its strength ratio. Allowables and design values, mean, B-basis and A-basis, and design values and the margin of safety. FAA AC 20-107B, paragraph 7.a(2) (p. 8), margins shown with design values that include the environment."
+    },
+    {
+     "id": "allowables:design-values-and-the-margin-of-safety",
+     "document": "Allowables and design values",
+     "title": "Design values and the margin of safety",
+     "text": "A design value is an allowable adjusted to the real structure: for holes, joints, damage or the environment it will meet. A margin of safety compares the structure's strength with the load it must carry at that factor.\n\nThe wing works its margins this way. For each ply, flight case and station it finds the strength ratio, the factor by which the limit load could grow before the ply fails by the chosen criterion with the material's strengths. A margin is that ratio over the factor of safety, less one, at the ultimate factor and at the proof factor when the wing file gives one. A margin of zero means the ply just carries ultimate load; a positive margin is spare strength, a negative one a failure. The lowest margin over every ply, case and station is the wing's verdict, and the page names the strengths' basis beside it.\n\nSources: FAA AC 20-107B, Appendix 2, definition 12 (p. A2-2), design values; Laminate theory, the wing's margins."
+    },
+    {
+     "id": "allowables:mean-b-basis-and-a-basis",
+     "document": "Allowables and design values",
+     "title": "Mean, B-basis and A-basis",
+     "text": "The mean strength is the average of the specimens tested. Half of a material's production would be weaker, so a mean is a description of the material, not a value to design with.\n\nAn allowable is set on a probability basis instead. A B-basis value is a strength that at least 90 % of the material's production is expected to exceed, said with 95 % confidence; an A-basis value, 99 % with 95 % confidence, so it is lower. Both are worked out as the mean less a number of standard deviations. The number depends on how many specimens and batches were tested and on the shape of the scatter: few specimens give a larger factor, so a small program is penalized, not trusted more.\n\nSources: FAA AC 20-107B, Appendix 2, definition 1 (p. A2-1); NCAMP statistical report NCP-RP-2009-028 Rev B, section 1.3 (p. 12), the basis value as the mean less k times the standard deviation."
+    }
+   ]
+  },
+  "why are plus and minus 45 plies on the outside": {
+   "run_id": null,
+   "sections": [
+    {
+     "id": "rules:45-plies-on-the-outside",
+     "document": "Design rules for laminates",
+     "title": "±45° plies on the outside",
+     "text": "Many designers put a ±45° pair on each face of a skin. The outer plies set most of the laminate's bending stiffness, and ±45° plies there raise the twist stiffness D66 that resists buckling under shear and compression. They also shield the 0° plies, which carry the main load, from impact and surface damage, and an outer ±45° ply splits along its fibres without cutting the load path.\n\nThe price is a larger bending-twist coupling, D16 and D26, which keeping the + and − plies close together reduces. The wing does not check this rule yet.\n\nSources: MIL-HDBK-17-3F, Volume 3 (2002), public release: at least one ±45° pair at each surface, section 12.3.1 lesson A-24 (p. 12-13); 90° and ±45° plies towards the outside where buckling is critical, lesson A-14 (p. 12-12); shield the main load plies from the surface, section 5.6.5.2.2 recommendation 6 (p. 5-70)."
+    },
+    {
+     "id": "rules:balance",
+     "document": "Design rules for laminates",
+     "title": "Balance",
+     "text": "A balanced laminate has a −θ ply for every +θ ply, of the same material and thickness. Pulled or pushed in its plane, it does not shear: the terms of its in-plane stiffness that couple stretching to shear, A16 and A26, are zero. An unbalanced skin shears and twists under the bending load of a wing, which may be used on purpose (aeroelastic tailoring) but is otherwise a load the design did not ask for.\n\nPlies at 0° and 90° need no partner. The pair need not sit next to each other for balance; placing them near each other also keeps the bending-twist coupling small.\n\nSources: Laminate theory, stiffness of a laminate and design rules of a stack; MIL-HDBK-17-3F, Volume 3 (2002), public release: balanced and symmetric where possible, any imbalance near the middle, section 5.6.5.2.1 strong recommendation 4 (p. 5-70), and section 12.3.1 lesson A-17 (p. 12-12); a +θ and −θ pair as close as possible, section 5.6.5.2.2 recommendation 5 (p. 5-70)."
+    },
+    {
+     "id": "tests:in-plane-shear-astm-d3518-d3518m-astm-d5379-d5379m",
+     "document": "Test methods behind a strength",
+     "title": "In-plane shear (ASTM D3518/D3518M; ASTM D5379/D5379M)",
+     "text": "The common shear test pulls a ±45° laminate. Each ply then carries shear in its own axes equal to half the stress in the strip, and the shear strain is the strain along the strip minus the strain across it. The response is far from straight: the shear stress keeps rising slowly to large strains. The method therefore stops the strength at 5 % shear strain if the strip has not failed before. A second value, at 0.2 % offset from the straight start of the curve, marks where the response leaves the straight line; it is much lower, and some designers use it where a ply must not yield.\n\nThe V-notched beam, ASTM D5379/D5379M, shears a notched bar directly between its notches and gives the same properties by another route.\n\nIn the wing, F6 judges the shear in every ply, most of all in the ±45° plies of the webs and in the skins under torsion. The wing uses the strength at 5 % strain; the record keeps the 0.2 % offset value beside it (ADR-0126).\n\nSources: ASTM D3518/D3518M and ASTM D5379/D5379M (numbers only); NCAMP statistical report NCP-RP-2009-028 Rev B, Table 1-2 (p. 11) names the two shear strengths."
+    }
+   ]
+  },
+  "is the joint between the spar and the skin modelled": {
+   "run_id": null,
+   "sections": [
+    {
+     "id": "parts:joints-between-walls",
+     "document": "Thin-walled parts",
+     "title": "Joints between walls",
+     "text": "Where two walls meet, the model cuts their surfaces along the line they meet and meshes both so they share their points along it. The two walls then move together there, in every direction and every turn. That is a rigid joint: the walls are joined as if they were one piece of material along the line, meeting at their middle surfaces.\n\nA rigid joint leaves out what a real joint adds. There is no adhesive layer, no fastener and no hole for one, no radius at the corner and no filler in it. A bolted or riveted joint slips and bends a little, and so sheds load to the stiffer path; the model shares the load as a perfectly stiff joint would. Near the line the walls overlap or miss a little of each other's thickness, since they meet at their middles.\n\nThe joint's own strength is not checked. The bond line's shear and peel, a flange bending away, a stiffener pulling off its skin and a delamination at a tee are each worked by a method of their own. A strength ratio read beside a sharp corner of the model can grow as the mesh is made finer, so it says more about the walls a little away from the line than on it.\n\nSources: Finite element theory, Section 15, the mesh cut where the surfaces meet. Test methods behind a strength, bearing strength, for a fastened joint. Bonded repairs, peel stress, for a bond's peel. The behaviour of real joints is stated from general knowledge of the field: UNVERIFIED."
+    },
+    {
+     "id": "rules:spar-caps-and-webs",
+     "document": "Design rules for laminates",
+     "title": "Spar caps and webs",
+     "text": "A wing box carries its bending as spanwise tension in one skin and compression in the other, and its shear and torsion as shear flow round the box. Each part is laid up for the load it carries.\n\nThe spar caps, the strips of skin over the webs, are where the box is deepest and its walls stiffest, so most of the bending passes through them. They are rich in 0° plies, whose fibres run along the span. Adding 0° plies to the caps near the root, where the bending is largest, is the usual way to raise the lowest margin of a skin in bending, and every place where those plies end is a ply drop.\n\nThe webs carry the vertical shear. Shear in a wall is tension along one diagonal and compression along the other, so ±45° plies, whose fibres lie on those diagonals, carry it best. A thin web buckles in shear before it fails, so its thickness is usually set by buckling, not strength.\n\nThe skin between the caps carries the torsion's shear flow and must not buckle under the bending's compression. ±45° plies stiffen it in shear and twist, and a core between two faces raises its bending stiffness, so its buckling load, at little weight.\n\nSources: Laminate theory, the wing as a thin-walled box and spar caps and layups that change along the span."
+    },
+    {
+     "id": "repairs:the-hand-calculation-and-the-solved-slice",
+     "document": "Bonded repairs",
+     "title": "The hand calculation and the solved slice",
+     "text": "The page gives two answers for one repair. The hand calculation treats the bond as a row of steps. On each step the patch's plies and the laminate's plies are two bars that only stretch, each straining alike through its thickness, and the adhesive between them only shears. That is solved exactly, step by step, in a fraction of a second. It gives the shear stress along the whole bondline, its largest value and where, and the force the patch has taken up at the end of each step.\n\nThe solved slice is a cut through the repair's middle, with every ply and every layer of adhesive modelled in its thickness. There the plies can also shear through their thickness and the patch can bend, which two bars cannot. That spreads the handing over of load, and in both example repairs the slice's largest shear stress is lower than the hand calculation's. The slice also brings what the hand calculation has none of: the peel stress, and each ply's own stresses.\n\nWhere the two agree, as on the force in the patch at each step, each is a check on the other. Where they differ, the slice holds more of the physics, and the hand calculation is the one that is worked again at every change. Both are elastic, and neither gives the repair's strength.\n\nSources: Laminate theory, stepped lap bond. Finite element theory, the repair's slice against the hand calculation."
+    }
+   ]
+  },
+  "does the check include buckling": {
+   "run_id": null,
+   "sections": [
+    {
+     "id": "parts:when-a-static-check-is-not-enough",
+     "document": "Thin-walled parts",
+     "title": "When a static check is not enough",
+     "text": "The part's check is linear and static. The loads come on slowly and once, the shape barely changes under them, and every stress grows in step with the loads. A strength ratio from it says nothing of what that leaves out: buckling, large displacement, fatigue, impact, heat and moisture, vibration and crash.\n\nSources: each part below names its own. Finite element theory, Section 15, what it leaves out."
+    },
+    {
+     "id": "parts:when-a-static-check-is-not-enough-buckling",
+     "document": "Thin-walled parts",
+     "title": "When a static check is not enough: Buckling",
+     "text": "A thin wall in compression or in shear can bow out sideways at a load far below the one that breaks its plies, and a linear static check does not find it: a wall can show a strength ratio well above one and still buckle. A skin in compression, a web in shear and a long thin flange are the walls to check for it.\n\nThin curved shells are sensitive to small departures from their drawn shape and buckle below what the classical formulas predict, which is why their design uses knockdown factors. ±45° plies on the outside raise a wall's resistance to buckling in shear and compression.\n\nSources: Laminate theory, plate buckling, for a flat plate. MIL-HDBK-17-3F, Volume 3 (2002), public release: 90° and ±45° plies towards the outside where buckling is critical, section 12.3.1 lesson A-14 (p. 12-12). NASA SP-8007, Buckling of thin-walled circular cylinders (public), on knockdown factors for imperfect shells: UNVERIFIED (not read here)."
+    },
+    {
+     "id": "allowables:environment-hot-wet-and-cold",
+     "document": "Allowables and design values",
+     "title": "Environment: hot, wet and cold",
+     "text": "A polymer matrix softens when hot and when it has absorbed water, and it is more brittle when cold. Strengths carried by the matrix fall most, compression and shear above all; strengths carried by the fibres change less. Qualification programs therefore test each property at room temperature and dry, cold and dry, hot and dry, and hot after soaking in moisture.\n\nAirworthiness guidance asks that the design values hold at the worst temperature and moisture the part will see in service, and that a margin of safety be positive with design values that include the effects of environment and repeated load.\n\nThe wing's strengths today are room temperature, dry only. Its margins say nothing about a hot and wet day; that check is not built (ADR-0126).\n\nSources: FAA AC 20-107B, paragraph 6.d (p. 6), environmental design criteria, and paragraph 7.a(2) (p. 8), margins with design values that include environment; NCAMP statistical report NCP-RP-2009-028 Rev B, Table 1-3 (p. 11), the four test environments."
+    }
+   ]
+  },
+  "how are the support reactions worked out from the element forces": {
+   "run_id": null,
+   "sections": [
+    {
+     "id": "fea:15-a-part-s-surfaces-solved-in-calculix-15-6-the-supports-reactions",
+     "document": "Finite element theory",
+     "title": "15. A part's surfaces solved in CalculiX: 15.6 The supports' reactions",
+     "text": "CalculiX expands each S8R shell into a twenty-node brick through the laminate's thickness along each node's normal (the mean of the elements' normals at the node; elements whose normals differ by 20 degrees or more get their own, a knot), holds a clamped node's turning through the brick's nodes above and below it, and prints no reaction moment for a composite shell's node. The forces each element puts on the brick nodes at a support are therefore worked out from its printed stresses, by the brick's own reduced integration, two by two points in the plane and two through each layer:\n\n```math\n\\mathbf{f}_a = \\sum_\\text{points} w\\,\\det\\mathbf{J}\\;\\boldsymbol{\\sigma}\\,\\nabla N_a ,\n```\n\nwith $`N_a`$ the brick's shape functions and $`w`$ the point's weight. A held node's reaction is the sum of $`\\mathbf{f}_a`$ over its brick nodes less the loads put straight onto it, which never pass through the elements; its share of the support's moment adds $`\\sum (\\mathbf{X}_a - \\mathbf{x}) \\times \\mathbf{f}_a`$ about the node. Each support states its force and its moment about the length-weighted middle of its edges. On a flat edge, and on a pinned one, these forces agree with CalculiX's printed reactions to a part in a million or better. On a clamped curved edge they do not: CalculiX's printed reactions there miss the loads (a clamped tube 40 mm across, its free end pushed sideways: by 3 %, 1.6 % and 0.9 % of the load on 10, 5 and 2.5 mm elements), while these forces balance them to a part in a hundred million, so these are stated and the difference is reported as a check. The node normals, the brick forces and the reactions with their checks are computed by `node_normals`, `expanded_node_forces` and `support_reactions`."
+    },
+    {
+     "id": "parts:supports-and-loads-on-a-part",
+     "document": "Thin-walled parts",
+     "title": "Supports and loads on a part",
+     "text": "A support holds an edge. A clamped edge holds every movement and every turn. A pinned edge holds every movement and lets the edge turn freely. A real fixture is neither: a root bolted to a frame turns and gives a little. A clamp is stiffer than any real fixture, so it gives a smaller deflection and larger stresses at the edge it holds than the part will see; a pin errs the other way. The stress right at the corner of a clamped edge grows as the mesh is made finer. A ply's strength ratio is read a little inside the edge, at the element's own points, so beside a clamp it moves with the mesh too.\n\nA force on an edge is spread evenly along the edges it is put on. A force at one point of a shell would put an unbounded stress under it, so a load is always spread over a length or an area. A pressure pushes on the side of a wall it names, side A or side B as the part map names them, toward the other side; a suction is a negative pressure.\n\nThe part must be held so it cannot move or turn as a whole, or no answer exists, and the solve says so. The supports' reactions are given with the answer and must balance the loads. Loads are taken as stated, with no factor added: whether they are limit loads, the largest expected in service, or ultimate loads, limit loads times the factor of safety the rules set, is for the engineer to say.\n\nSources: Finite element theory, Section 15, supports and loads, and the supports' reactions. Limit and ultimate loads and the factor of safety of the airworthiness rules for transport aeroplanes are 14 CFR 25.301 and 14 CFR 25.303: UNVERIFIED (not read here)."
+    },
+    {
+     "id": "fea:15-a-part-s-surfaces-solved-in-calculix-15-4-supports-and-loads",
+     "document": "Finite element theory",
+     "title": "15. A part's surfaces solved in CalculiX: 15.4 Supports and loads",
+     "text": "A clamped edge holds its nodes' three translations and three rotations, a pinned edge the three translations. An edge force $`\\mathbf{F}`$ is spread evenly over the listed edges' total length $`L`$: an element edge of length $`\\ell`$ between its corner nodes $`a`$, $`b`$ and its middle node $`m`$ gets the consistent forces of a uniform line load,\n\n```math\n\\mathbf{f}_a = \\mathbf{f}_b = \\tfrac{1}{6}\\,\\frac{\\ell}{L}\\,\\mathbf{F} , \\qquad \\mathbf{f}_m = \\tfrac{4}{6}\\,\\frac{\\ell}{L}\\,\\mathbf{F} .\n```\n\nA pressure $`p`$ on side A pushes toward side B, along $`-\\mathbf{n}`$, and one on side B along $`+\\mathbf{n}`$. Its nodal forces are the integral of each shape function times the pressure over the element's mid-surface, by three by three Gauss points, $`\\mathbf{f}_a = \\int N_a\\, (\\mp p)\\, \\mathbf{n}\\, dA`$. Every load goes to CalculiX as these nodal forces (`*CLOAD`), so the load it solves is the load the answer states and the reactions balance it (Section 15.6). CalculiX's own shell pressure (`*DLOAD` P) did not: on the product's example wing, whose lower skin carries 0.5 kPa, 422.75 N over its mid-surface, it put on 422.40 N, and the supports balanced the stated load only to 1.3e-5 of the forces added up (ADR-0169). The nodal forces of every load, a pressure's among them, are computed by `applied_forces` and `consistent_pressure`."
+    }
+   ]
+  },
+  "why is the sky blue?": {
+   "run_id": null,
+   "sections": []
+  }
+ }
+}

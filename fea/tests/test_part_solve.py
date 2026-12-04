@@ -79,12 +79,14 @@ def plate_closed_forms():
 
 @pytest.fixture(scope="module")
 def parts(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
-    """The strip, the plate, the tee and a solid plate, drawn once, each with its map."""
+    """The strip, the plate, the strip drawn as two surfaces in one plane, the tee and a solid plate, drawn once, each with its map."""
     if gmsh_available() is None:
         pytest.skip("Gmsh is not available")
     drawn = Drawn(tmp_path_factory.mktemp("parts"))
     files = {"strip": drawn.write(lambda occ: occ.addRectangle(0, 0, 0, LENGTH, WIDTH), "strip.step"),
              "plate": drawn.write(lambda occ: occ.addRectangle(0, 0, 0, SIDE, SIDE), "plate.step"),
+             "split strip": drawn.write(lambda occ: (occ.addRectangle(0, 0, 0, LENGTH / 2, WIDTH),
+                                                     occ.addRectangle(LENGTH / 2, 0, 0, LENGTH / 2, WIDTH)), "split-strip.step"),
              "tee": drawn.write(stiffened_skin_surfaces, "tee.step"),
              "solid": drawn.write(plate_two_holes, "solid.step")}
     return {name: (path, read_part_map(path)) for name, path in files.items()}
@@ -155,6 +157,66 @@ def test_a_strip_clamped_at_one_end_and_bent_by_a_force_at_the_other_deflects_as
     assert answer["mesh"] == {"elements": 160, "nodes": answer["mesh"]["nodes"], "element_size_mm": 5.0, "element": "S8R",
                               "element_size_from": "the request"}
     assert answer["solver"]["name"] == "CalculiX" and answer["solver"]["version"]
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_strip_drawn_as_two_surfaces_in_one_plane_is_solved_as_two_walls_and_bends_as_the_one_piece_strip(parts):
+    """A wall cut into zones, or a flange beside a box's cover, is two surfaces in one plane that share an edge. The kernel measures a
+    point's distance to a face on its untrimmed surface, where every face of the plane is at none, so each piece of the cut mesh must
+    be on the face whose trimmed outline holds it: the root half's elements are the root wall's, the tip half's the tip wall's, and the
+    strip bends as the strip drawn in one piece does."""
+    path, mapped = part(parts, "split strip")
+    root, tip = sorted(mapped["walls"], key=lambda wall: wall["centre_mm"][0])
+    held = next(edge["id"] for edge in root["edges"] if edge["centre_mm"][0] == pytest.approx(0.0))
+    end = next(edge["id"] for edge in tip["edges"] if edge["centre_mm"][0] == pytest.approx(LENGTH))
+    force = 1.0
+    solved = solve(path, mapped, setup([root["id"], tip["id"]], CROSS_PLY, clamped((root["id"], held)),
+                                       pulled((0, 0, force), (tip["id"], end))), element_size_mm=5.0)
+    balanced(solved.answer)
+    centres = solved.model.mesh.nodes[solved.model.mesh.elements[:, :4]].mean(axis=1)[:, 0] * 1e3
+    assert set(solved.model.wall_of[centres < LENGTH / 2]) == {root["id"]}
+    assert set(solved.model.wall_of[centres > LENGTH / 2]) == {tip["id"]}
+    _, _, d = abd_compliance(engine_laminate(CROSS_PLY))
+    beam = force * (LENGTH * 1e-3) ** 3 * d[0, 0] / (3 * WIDTH * 1e-3)
+    assert solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))][2] / beam == pytest.approx(1.0, abs=0.005)
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_point_force_between_nodes_bends_a_strip_as_a_cantilever_loaded_there_and_probes_read_its_displacement(parts):
+    """A point force goes on the element that holds its point, each node getting its shape function there times the force (ADR-0169
+    amendment 2): the forces add up to the force and their moment is the force's at its point, and the strip, clamped at x = 0 and
+    pushed at x = a off its centre line, bends as a cantilever loaded at a, its tip deflecting F a^2 (3L - a) d11 / (6 b). A probe reads
+    the displacement at its point from its element's nodes the same way: at a node, the node's own; inside an element, the cantilever's."""
+    path, mapped = part(parts, "strip")
+    force, a = 1.0, 0.62 * LENGTH  # 124 mm and 7 mm across: no node at 5 mm elements
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")),
+                   [{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [a, 7.0, 0.0], "force_N": [0.0, 0.0, force]}],
+                   probes=[{"id": "P1", "name": "tip", "wall": "W1", "at_mm": [LENGTH, WIDTH / 2, 0.0]},
+                           {"id": "P2", "wall": "W1", "at_mm": [LENGTH - 1.25, WIDTH / 2 + 1.0, 0.0]}])
+    solved = solve(path, mapped, stated, element_size_mm=5.0)
+    answer = solved.answer
+    balanced(answer)
+    nodal, nodes = solved.applied.nodal, solved.model.mesh.nodes
+    assert np.count_nonzero(np.abs(nodal).sum(axis=1)) == 8  # one element's eight nodes
+    assert nodal.sum(axis=0) == pytest.approx([0.0, 0.0, force], abs=1e-12)
+    point = np.array([a, 7.0, 0.0]) * 1e-3
+    assert np.cross(nodes, nodal).sum(axis=0) == pytest.approx(np.cross(point, [0.0, 0.0, force]), abs=1e-12)
+    assert answer["loads"] == [{"id": "L1", "force_N": [0.0, 0.0, force], "at_mm": pytest.approx([a, 7.0, 0.0], abs=1e-9), "off_mm": 0.0}]
+
+    _, _, d = abd_compliance(engine_laminate(CROSS_PLY))
+    beam = force * (a * 1e-3) ** 2 * (3 * LENGTH * 1e-3 - a * 1e-3) * d[0, 0] / (6 * WIDTH * 1e-3)
+    tip, near_tip = answer["probes"]
+    assert (tip["id"], tip["name"], tip["wall"], tip["off_mm"]) == ("P1", "tip", "W1", 0.0)
+    assert tip["at_mm"] == pytest.approx([LENGTH, WIDTH / 2, 0.0], abs=1e-9)
+    assert tip["displacement_mm"][2] / (beam * 1e3) == pytest.approx(1.0, abs=0.005)
+    # the answer gives millimetres to six decimals, so a component near zero (the tip's x and y here) reads 0.0 or one in the sixth
+    assert tip["displacement_mm"] == pytest.approx(solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))] * 1e3, rel=1e-5, abs=1e-6)
+    assert near_tip["name"] is None and near_tip["off_mm"] == 0.0
+    x = (LENGTH - 1.25) * 1e-3  # inside an element, beyond the load, where the cantilever's deflection is F a^2 (3x - a) d11 / (6 b)
+    between = force * (a * 1e-3) ** 2 * (3 * x - a * 1e-3) * d[0, 0] / (6 * WIDTH * 1e-3)
+    assert near_tip["displacement_mm"][2] / (between * 1e3) == pytest.approx(1.0, abs=0.005)
 
 
 @needs_gmsh
@@ -348,6 +410,22 @@ def refusal(parts, name: str, stated: dict, size: float = 10.0) -> str:
     said = str(caught.value)
     assert str(path.parent) not in said and "gmsh" not in said.lower() and "opencascade" not in said.lower()
     return said
+
+
+@needs_gmsh
+@pytest.mark.parametrize(("loads", "probes", "said"), [
+    ([{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [LENGTH + 30, 10, 0], "force_N": [0, 0, 1]}], [],
+     "Load L1's point (230, 10, 0) mm is not on wall W1: it lies 30 mm from the wall's mesh, and a point of a wall lies within 1.73 mm "
+     "of its mid-surface here (half its laminate's thickness and a tenth of an element): state a point of the wall"),
+    (None, [{"id": "P1", "wall": "W1", "at_mm": [100, WIDTH + 2.5, 0]}],
+     "Probe P1's point (100, 22.5, 0) mm is not on wall W1: it lies 2.5 mm from the wall's mesh, and a point of a wall lies within "
+     "1.73 mm of its mid-surface"),
+])
+def test_a_point_force_or_a_probe_outside_its_walls_outline_is_refused_before_the_solve_runs(parts, loads, probes, said):
+    """The setup's check finds a point on its flat wall's plane (ADR-0168 amendment 1); whether it lies inside the outline is the
+    solve's, on the mesh, before CalculiX runs."""
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), loads or pulled((0, 0, 1), ("W1", "E2")), probes=probes)
+    assert refusal(parts, "strip", stated).startswith(said)
 
 
 @needs_gmsh

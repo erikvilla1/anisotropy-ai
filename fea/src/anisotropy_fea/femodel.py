@@ -14,15 +14,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
 from . import __version__ as package_version
 from .units import deck_units_of
 from .mesher import Mesh2D, gmsh_open_hole_plate, structured_dogbone, structured_rectangle
-from .spec import (BENDING_KINDS, DEFAULT_NAMES, PLATE_KINDS, CouponSpec, MaterialDefinition, SpecError, coupon_card, edge_regions, fibre_angle,
-                   fibre_angles, full_angles, is_isotropic, mesh_counts, node_lines, outline_of, row_coordinates, spec_material,
-                   spec_ply_thickness)
+from .spec import (BENDING_KINDS, DEFAULT_NAMES, PLATE_KINDS, CouponSpec, Load, MaterialDefinition, SpecError, coupon_card, edge_regions,
+                   fibre_angle, fibre_angles, full_angles, is_isotropic, mesh_counts, node_lines, outline_of, region_bounds, row_coordinates,
+                   spec_material, spec_ply_thicknesses)
 
 STEP_NAME = "Step-1"
 CARD_IN_HEADING = ("Coupon", "Test", "Standard", "Specimen", "Tabs", "Strain measurement", "Size from", "Team's model", "Test data")  # the rest of the card is in the heading already
@@ -80,6 +81,15 @@ class LoadDefinition:
 class PressureDefinition:
     elset: str  # an element set name
     value: float  # Pa, positive against the plate's normal: pressing on its top face (ADR-0053; the deck writers state it in each solver's own sign)
+    # a pressure that varies over its region (ADR-0054 amendment 2): its distribution's name, value is its peak, and each element of the region
+    # (mesh index) with its own uniform pressure, the distribution's mean over the element; the writers give every element its own line
+    distribution: str = "uniform"
+    elements: tuple[int, ...] = ()
+    values: tuple[float, ...] = ()
+
+    @property
+    def varies(self) -> bool:
+        return bool(self.elements)
 
 
 @dataclass(frozen=True)
@@ -198,16 +208,17 @@ def plate_sets(mesh: Mesh2D, spec: CouponSpec) -> Mesh2D:
 
 
 def laminate_section(spec: CouponSpec) -> tuple[MaterialDefinition, SectionDefinition]:
-    """The model's material and its one section from the spec, with no mesh: the plies in order, each with the spec's ply thickness.
+    """The model's material and its one section from the spec, with no mesh: the plies in order, each with its own thickness (ADR-0046 amendment 10).
     The model takes them from here, and so does the shape a CAD program opens (`coupon_shape`, ADR-0146), which needs no mesh."""
     if not spec.si:
         raise SpecError("the section is built from a spec in SI (load_spec)")
     material = spec_material(spec)
-    thickness = spec_ply_thickness(spec)
+    thicknesses = spec_ply_thicknesses(spec)
     angles = full_angles(spec)
     fibres = fibre_angles(spec)
     names = spec.names.model_dump() if spec.names is not None else DEFAULT_NAMES
-    plies = tuple(PlyDefinition(thickness, angle, material.name, f"Ply-{k}", fibre) for k, (angle, fibre) in enumerate(zip(angles, fibres), start=1))
+    plies = tuple(PlyDefinition(thickness, angle, material.name, f"Ply-{k}", fibre)
+                  for k, (thickness, angle, fibre) in enumerate(zip(thicknesses, angles, fibres), start=1))
     symmetric = spec.layup is not None and spec.layup.symmetric
     listed = plies[: len(spec.layup.angles)] if symmetric else plies
     return material, SectionDefinition(elset=names["section_set"], layup=names["layup"], plies=plies, symmetric=symmetric, listed=listed,
@@ -219,7 +230,8 @@ def build_model(spec: CouponSpec, mesh: Mesh2D | None = None) -> FEModel:
         raise SpecError("build_model needs the spec in SI (load_spec)")
     mesh = mesh if mesh is not None else mesh_for_spec(spec)
     material, section = laminate_section(spec)
-    thickness, angles, fibres = spec_ply_thickness(spec), full_angles(spec), fibre_angles(spec)  # as the section holds them, for the notes below
+    thicknesses, angles, fibres = spec_ply_thicknesses(spec), full_angles(spec), fibre_angles(spec)  # as the section holds them, for the notes below
+    thickness = thicknesses[0]
     names = spec.names.model_dump() if spec.names is not None else DEFAULT_NAMES
     orientation_angles = tuple(sorted(set(angles)))
     orientation_fibres = tuple(fibre_angle(angle) for angle in orientation_angles)
@@ -242,7 +254,7 @@ def build_model(spec: CouponSpec, mesh: Mesh2D | None = None) -> FEModel:
             boundaries += [BoundaryDefinition(support.region, dof, dof, support.value) for dof in sorted(support.dofs)]
         for load in spec.loads:
             if load.pressure is not None:
-                pressures.append(PressureDefinition(load.region, load.pressure))
+                pressures.append(pressure_definition(spec, mesh, load))
             elif load.region in edges:
                 loads += consistent_edge_loads(mesh, load.region, load.dof, load.total, instance=names["instance"])
             else:
@@ -291,7 +303,8 @@ def build_model(spec: CouponSpec, mesh: Mesh2D | None = None) -> FEModel:
         f"mesh {mesh.mesher}, {mesh.element_count} elements of order {mesh.order}, {mesh.node_count} nodes",
         (f"no layup: one isotropic material, {thickness:g} m thick, in a homogeneous shell section whose axis 1 is the length axis" if is_isotropic(spec) else
          f"layup bottom-first {angles}" + (" (listed as the symmetric half)" if spec.layup.symmetric else "")
-         + f" from the length axis (fibres from x: {fibres}), ply thickness {thickness:g} m"),
+         + f" from the length axis (fibres from x: {fibres}), "
+         + (f"ply thickness {thickness:g} m" if len(set(thicknesses)) == 1 else f"ply thicknesses {[float(f'{t:g}') for t in thicknesses]} m")),
         f"material {material.name}: {material.source}; rights class {material.rights}",
         *[f"  {line}" for line in material.citation_lines],
         (f"isotropic: E {material.E1:g}, nu {material.nu12:g}, G = E / (2 (1 + nu)) = {material.G12:g} (SI)" if material.isotropic else
@@ -314,10 +327,51 @@ def build_model(spec: CouponSpec, mesh: Mesh2D | None = None) -> FEModel:
                    pressures=tuple(pressures))
 
 
+GAUSS_3 = ((-0.7745966692414834, 5.0 / 9.0), (0.0, 8.0 / 9.0), (0.7745966692414834, 5.0 / 9.0))  # three-point Gauss rule on [-1, 1]
+
+
+def element_means(mesh: Mesh2D, elements: np.ndarray, value_at: Callable[[np.ndarray, np.ndarray], np.ndarray]) -> np.ndarray:
+    """The mean of `value_at(x, y)` over each element listed (SI), on the bilinear map of its four corners with 3 x 3 Gauss points: the
+    uniform pressure that puts the same total force on the element as the varying one (ADR-0054 amendment 2)."""
+    corners = mesh.xy[np.asarray(mesh.corners)[elements]]  # (ne, 4, 2)
+    total = np.zeros(len(elements))
+    area = np.zeros(len(elements))
+    for xi, wx in GAUSS_3:
+        for eta, wy in GAUSS_3:
+            N = 0.25 * np.array([(1 - xi) * (1 - eta), (1 + xi) * (1 - eta), (1 + xi) * (1 + eta), (1 - xi) * (1 + eta)])
+            dxi = 0.25 * np.array([-(1 - eta), 1 - eta, 1 + eta, -(1 + eta)])
+            deta = 0.25 * np.array([-(1 - xi), -(1 + xi), 1 + xi, 1 - xi])
+            xy = np.einsum("i,eij->ej", N, corners)
+            jx, jy = np.einsum("i,eij->ej", dxi, corners), np.einsum("i,eij->ej", deta, corners)
+            det = jx[:, 0] * jy[:, 1] - jx[:, 1] * jy[:, 0]
+            total += wx * wy * det * value_at(xy[:, 0], xy[:, 1])
+            area += wx * wy * det
+    return total / area
+
+
+def pressure_definition(spec: CouponSpec, mesh: Mesh2D, load: Load) -> PressureDefinition:
+    """A spec's pressure on its region: one value for a uniform pressure; for a varying one (ADR-0054 amendment 2), each element of the
+    region with the distribution's mean over it (`element_means`), which it carries as its own uniform pressure, so the total force is
+    right on every mesh. "sine" is p sin(pi (x - x0)/(x1 - x0)) sin(pi (y - y0)/(y1 - y0)) over the region's rectangle: p at its middle,
+    nothing on its sides."""
+    if load.distribution == "uniform":
+        return PressureDefinition(load.region, load.pressure)
+    if load.distribution != "sine":
+        raise SpecError(f"a pressure's distribution is uniform or sine, not {load.distribution!r}")
+    elements = np.arange(mesh.element_count) if load.region == "Face" else np.asarray(mesh.element_sets[load.region], dtype=int)
+    x0, x1, y0, y1 = region_bounds(spec, load.region)
+
+    def sine(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return load.pressure * np.sin(np.pi * (x - x0) / (x1 - x0)) * np.sin(np.pi * (y - y0) / (y1 - y0))
+    values = element_means(mesh, elements, sine)
+    return PressureDefinition(load.region, load.pressure, "sine", tuple(int(e) for e in elements), tuple(float(v) for v in values))
+
+
 def plate_words(spec: CouponSpec) -> str:
     """A plate's supports and loads in one line, SI, for a deck's heading."""
     held = "; ".join(f"{s.region} dofs {','.join(str(d) for d in s.dofs)}" + (f" = {s.value:g}" if s.value else "") for s in spec.supports)
-    loads = "; ".join(f"{ld.region} " + (f"pressure {ld.pressure:g} Pa" if ld.pressure is not None else f"dof {ld.dof} total {ld.total:g} N") for ld in spec.loads)
+    loads = "; ".join(f"{ld.region} " + (f"pressure {ld.pressure:g} Pa" + (" at the middle of a double half-sine over the region" if ld.distribution == "sine" else "")
+                                         if ld.pressure is not None else f"dof {ld.dof} total {ld.total:g} N") for ld in spec.loads)
     return f"plate: supports {held}" + (f"; loads {loads}" if loads else "")
 
 

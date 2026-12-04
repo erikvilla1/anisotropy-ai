@@ -8,7 +8,11 @@ import { formDefinition, type StudioForm } from "./studio-form";
 
 export type PlateSupport = { region: string; dofs: number[]; value: string };
 type PlateForce = { region: string; kind: "force"; dof: number; total: string };
-type PlatePressure = { region: string; kind: "pressure"; pressure: string };
+/** How a pressure is spread over its area (ADR-0054 amendment 2): uniform, or a double half-sine with the value at the area's middle. A
+ * uniform pressure carries no `distribution`, so the lists of every plate made before keep their shape. */
+export type PressureDistribution = "uniform" | "sine";
+export const DISTRIBUTIONS: PressureDistribution[] = ["uniform", "sine"];
+type PlatePressure = { region: string; kind: "pressure"; pressure: string; distribution?: PressureDistribution };
 export type PlateLoad = PlateForce | PlatePressure;
 export type PlateRegion = { name: string; x0: string; x1: string; y0: string; y1: string };
 export type PlateLists = { supports: PlateSupport[]; loads: PlateLoad[]; regions: PlateRegion[] };
@@ -37,10 +41,19 @@ const parse = (text: string): number | string => (NUMBER.test(text.trim()) ? Num
 /** The lists as the API takes them: numbers parsed, blank values left out so the check names the row. */
 export function plateValues(lists: PlateLists): Record<string, unknown[]> {
   const supports = lists.supports.map((s) => ({ region: s.region, dofs: s.dofs, ...(s.value.trim() ? { value: parse(s.value) } : {}) }));
-  const loads = lists.loads.map((l) => l.kind === "pressure" ? { region: l.region, pressure: parse(l.pressure) } : { region: l.region, dof: l.dof, total: parse(l.total) });
+  const loads = lists.loads.map((l) => l.kind === "pressure" ? { region: l.region, pressure: parse(l.pressure), ...spread(l) } : { region: l.region, dof: l.dof, total: parse(l.total) });
   const regions = lists.regions.map((r) => ({ name: r.name.trim(), x0: parse(r.x0), x1: parse(r.x1), y0: parse(r.y0), y1: parse(r.y1) }));
   return { supports, loads, regions };
 }
+
+/** A pressure's distribution as the values and the lists write it: nothing for a uniform one. */
+export function spread(load: { distribution?: unknown }): { distribution?: PressureDistribution } {
+  const d = typeof load.distribution === "string" ? load.distribution.trim() : "";
+  return d && d !== "uniform" && (DISTRIBUTIONS as string[]).includes(d) ? { distribution: d as PressureDistribution } : {};
+}
+
+/** The words of a sine pressure after its value, as the setup check and the API's setup tools write them. */
+export const SINE_WORDS = " at its middle, falling as a double half-sine to nothing on its sides";
 
 /** The lists read back from a coupon's values (`GET /v1/coupons/{name}/values`), as text rows. */
 export function plateFromValues(values: Record<string, unknown>): PlateLists {
@@ -48,7 +61,7 @@ export function plateFromValues(values: Record<string, unknown>): PlateLists {
   const supports = Array.isArray(values.supports) ? (values.supports as Record<string, unknown>[]).map((s) => ({
     region: text(s.region), dofs: Array.isArray(s.dofs) ? (s.dofs as number[]).map(Number) : [], value: s.value ? text(s.value) : "" })) : [];
   const loads = Array.isArray(values.loads) ? (values.loads as Record<string, unknown>[]).map((l): PlateLoad => "pressure" in l
-    ? { region: text(l.region), kind: "pressure", pressure: text(l.pressure) }
+    ? { region: text(l.region), kind: "pressure", pressure: text(l.pressure), ...spread(l) }
     : { region: text(l.region), kind: "force", dof: Number(l.dof ?? 3), total: text(l.total) }) : [];
   const regions = Array.isArray(values.regions) ? (values.regions as Record<string, unknown>[]).map((r) => ({
     name: text(r.name), x0: text(r.x0), x1: text(r.x1), y0: text(r.y0), y1: text(r.y1) })) : [];
@@ -100,7 +113,8 @@ export function plateWords(lists: PlateLists): string[] {
   const dof = (d: number) => DOF_WORDS[d] ?? `dof ${d}`;
   return [
     ...lists.supports.map((s) => `${s.region} holds ${s.dofs.map(dof).join(", ")}${s.value.trim() ? ` at ${s.value.trim()}` : ""}`),
-    ...lists.loads.map((l) => l.kind === "pressure" ? `${l.region} under a pressure of ${l.pressure.trim() || "?"} MPa` : `${l.region} loaded by ${l.total.trim() || "?"} N along ${dof(l.dof)}`),
+    ...lists.loads.map((l) => l.kind === "pressure" ? `${l.region} under a pressure of ${l.pressure.trim() || "?"} MPa${l.distribution === "sine" ? SINE_WORDS : ""}`
+      : `${l.region} loaded by ${l.total.trim() || "?"} N along ${dof(l.dof)}`),
     ...lists.regions.map((r) => `box ${r.name.trim() || "?"}: x ${r.x0}..${r.x1}, y ${r.y0}..${r.y1} mm`),
   ];
 }

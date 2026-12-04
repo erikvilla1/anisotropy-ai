@@ -1,6 +1,6 @@
 """The part agent's services (ADR-0171): what the agent can do for a part read from a STEP file, each with an id, a name, what it answers
 in plain words, what it needs, and whether it is available now. The order is the founder's build order of 2026-12-03: the static check
-first, then the layup design, then the repair.
+first, then the layup design, then the repair (each available now: the repair since ADR-0176).
 
 The model names the service a sentence asks for, or none (the `service` of its answer, `part_planner.part_schema`). It never writes what
 a service is or whether it is available: a sentence that asks for a service not available yet is answered here, in fixed words that say
@@ -55,11 +55,13 @@ SERVICES: tuple[Service, ...] = (
     Service(
         id="repair",
         name="Repair",
-        answers="How damage in a wall of the part can be repaired, and what the repaired wall carries.",
-        gives="a repair of a damaged wall",
-        needs=("the static check's setup", "where the damage is and how large"),
-        available=False,
-        comes="slice 6",
+        answers="How a stepped repair of damage in one wall of the part works by hand at the wall's own load there: the wall's largest "
+                "in-plane load at the repair from one static solve of the part as set up, and the load at which the repair's adhesive "
+                "leaves its elastic range, beside it. Not the repair's strength: the adhesive yields before it fails.",
+        gives="the wall's largest in-plane load at a repair and the adhesive's elastic limit load there, worked by hand",
+        needs=("the static check's setup", "the wall the damage is in, where it is and its diameter",
+               "the repair's steps and each step's length", "the adhesive's shear modulus, thickness and shear strength"),
+        available=True,
     ),
 )
 BY_ID = {service.id: service for service in SERVICES}

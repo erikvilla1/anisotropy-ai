@@ -49,12 +49,13 @@ from .proposals import model_view_of_form, source_guard
 from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
 from .result_questions import model_view, question_guard, question_schema
-from .theory import find as find_theory, repair_sections, wing_sections
+from .meaning import model as meaning_model
+from .theory import find as find_theory, part_sections, repair_sections, wing_sections
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
 from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
-                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
+                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
                       fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan,
@@ -70,7 +71,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -85,7 +86,7 @@ from .schemas import (
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, part_planner, repair_shape_tools
+from . import draft, part_planner, part_tools, repair_shape_tools
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -117,6 +118,8 @@ PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a p
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
 PART_DESIGNS = "/v1/part-designs"  # a part's layup design, a job like its solve (ADR-0174)
+PART_REPAIRS = "/v1/part-repairs"  # a repair on a wall of a part, a job like its solve (ADR-0176)
+PART_TOOLS = "/v1/part-tools"  # the part agent's tools, the one list the MCP server registers (ADR-0177)
 SETUP_NOT_CHECKED = "The setup could not be checked here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 SETUP_BUSY = "The setup check is busy, or a file or a setup of yours is being read already. Try again in a moment."
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
@@ -137,19 +140,21 @@ def job_recorder(app: FastAPI):
     run (ADR-0141 amendment 1). A part's solve is recorded at its own (ADR-0170) with its row's receipt as the inputs and, done, in place
     of the outcome, its state, the counts of walls, regions and elements and the seconds, never the file, its name or what it solved;
     refused or stopped, the sentence that says why, as every rejected run keeps only its error. A part's layup design alike, at its own
-    (ADR-0174), done with what it came to (designed or fell short), its solves and whether its layups settled."""
+    (ADR-0174), done with what it came to (designed or fell short), its solves and whether its layups settled; and a repair on a wall of a
+    part (ADR-0176), done with whether the adhesive stays elastic at the wall's load there, never a load."""
     def record(job: Job, state: str, outcome: dict) -> uuid.UUID | None:
         engine = getattr(app.state, "records", None)
         if engine is None:
             return None
         try:
-            if is_part_solve(job) or is_part_design(job):
-                design = is_part_design(job)
-                return record_run(engine, actor=job.actor, endpoint=PART_DESIGNS if design else PART_SOLVES, inputs=job.inputs,
+            if is_part_solve(job) or is_part_design(job) or is_part_repair(job):
+                endpoint, answer, what = (PART_DESIGNS, _part_design_record, "design") if is_part_design(job) else (
+                    (PART_REPAIRS, _part_repair_record, "repair") if is_part_repair(job) else (PART_SOLVES, _part_solve_record, "solve"))
+                return record_run(engine, actor=job.actor, endpoint=endpoint, inputs=job.inputs,
                                   engine_version=version("anisotropy-engine"), api_version=version("anisotropy-api"),
                                   git_commit=getattr(app.state, "git_commit", None),
-                                  response=(_part_design_record if design else _part_solve_record)(job, outcome) if state == "done" else None,
-                                  error=None if state == "done" else outcome.get("message") or f"the {'design' if design else 'solve'} ended without a reason",
+                                  response=answer(job, outcome) if state == "done" else None,
+                                  error=None if state == "done" else outcome.get("message") or f"the {what} ended without a reason",
                                   user_email=job.user_email)
             return record_run(engine, actor=job.actor, endpoint=WING_CHECKS if is_wing(job) else REPAIR_PLIES_RUNS if is_repair_plies(job) else COUPON_JOBS, inputs=job.inputs, engine_version=version("anisotropy-engine"),
                               api_version=version("anisotropy-api"), git_commit=getattr(app.state, "git_commit", None),
@@ -178,12 +183,23 @@ def _part_design_record(job: Job, outcome: dict) -> dict:
             "seconds": outcome.get("seconds"), "job_id": str(job.id)}
 
 
+def _part_repair_record(job: Job, outcome: dict) -> dict:
+    """What a done repair on a wall of a part's run record answers (ADR-0176): whether the adhesive stays elastic at the wall's load at the
+    repair (the tool's summary), the counts of walls and regions its setup's check found, the elements of its mesh and the seconds; never
+    a load, a place or a value of the repair asked for."""
+    summary = outcome.get("summary") if isinstance(outcome.get("summary"), dict) else {}
+    elastic = summary.get("elastic")
+    return {"state": "done", "elastic": elastic if isinstance(elastic, bool) else None, "walls": job.inputs.get("walls"),
+            "regions": job.inputs.get("regions"), "elements": summary.get("elements"), "seconds": outcome.get("seconds"), "job_id": str(job.id)}
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Read the configuration once and refuse to serve without the run records database (ADR-0026)."""
     settings = load_settings()
     app.state.settings = settings
     app.state.git_commit = git_commit()
+    meaning_model()  # the reference search's model (ADR-0178), read once: said once when it is off, and a stop when it is required
     app.state.records = connect(settings.database_url) if settings.run_records else None
     if app.state.records is not None:
         check_ready(app.state.records)
@@ -209,8 +225,8 @@ async def lifespan(app: FastAPI):
             print(f"marked {len(orphans)} job(s) of a stopped process as stopped", flush=True)
     app.state.coupon_jobs = CouponJobs(runner_command(), job_recorder(app), studio=studio_command(), store=store, table=app.state.records,
                                        per_day=settings.jobs_per_user_per_day if role != "solver" else None, role=role, wing=wing_check_command(), plies=repair_plies_command(),
-                                       part=part_job_command(), design=part_design_command())
-    app.state.coupon_jobs.forget_ended(orphans)  # a part's solve's or design's file goes with its job, though no run ended it (ADR-0170)
+                                       part=part_job_command(), design=part_design_command(), repair=part_repair_command())
+    app.state.coupon_jobs.forget_ended(orphans)  # a part's solve's, design's or repair's file goes with its job, though no run ended it (ADR-0170)
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
@@ -1136,6 +1152,16 @@ PART_DESIGN_TOO_LARGE = (f"A part's layup design takes a STEP file of at most {S
                          f"at most {PART_SETUP_LIMIT_BYTES} bytes")
 DESIGN_REFUSED = "design refused"  # a 422's state when the setup is ready and the design is not one the fea package's reader reads
 DESIGN_NOT_READ = "The design could not be read here"  # a 503: the setup's check answered with no reading of the design
+# A repair on a wall of a part (ADR-0176), in the design's words where it is answered as the design is
+PART_REPAIR_KEY = "part_repair"  # the key the repair's tool lists its answer under (anisotropy_fea.part_repair.OUTPUT_KEY)
+PART_REPAIR_STOPPED = "The repair stopped before it finished. Try again in a minute; if it keeps stopping, contact us."
+PART_REPAIR_UNREAD = "The repair's result could not be read right now. Try again in a minute."
+PART_REPAIR_NOT_STARTED = "The repair could not be started right now. Try again in a minute."
+PART_REPAIR_TOO_LARGE = (f"A repair on a part takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup and "
+                         f"the repair of at most {PART_SETUP_LIMIT_BYTES} bytes")
+PART_REPAIR_REFUSED = "repair refused"  # (its own name: REPAIR_REFUSED below is a tool's exit code, and once shadowed this state)
+# a 422's state when the setup is ready and the repair is not one the fea package's reader reads
+REPAIR_NOT_READ = "The repair could not be read here"  # a 503: the setup's check answered with no reading of the repair
 
 
 async def _read_part_job(request: Request, model: type[PartSolveRequest], too_large_words: str) -> PartSolveRequest:
@@ -1169,6 +1195,10 @@ async def _read_part_design(request: Request) -> PartDesignRequest:
     return await _read_part_job(request, PartDesignRequest, PART_DESIGN_TOO_LARGE)
 
 
+async def _read_part_repair(request: Request) -> PartRepairRequest:
+    return await _read_part_job(request, PartRepairRequest, PART_REPAIR_TOO_LARGE)
+
+
 def _part_job_of(request: Request, jobs: CouponJobs, job_id: uuid.UUID, kind: Callable[[Job], bool]) -> Job:
     """A part's job of that kind by its id when it is the requester's; 404 in the same words as for none, any other job included
     (ADR-0104)."""
@@ -1184,6 +1214,10 @@ def _part_solve_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> Jo
 
 def _part_design_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> Job:
     return _part_job_of(request, jobs, job_id, is_part_design)
+
+
+def _part_repair_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> Job:
+    return _part_job_of(request, jobs, job_id, is_part_repair)
 
 
 def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unread: str, output: type[PartSolveOutput]) -> PartSolveOutput:
@@ -1218,6 +1252,10 @@ def _part_solve_output(jobs: CouponJobs, job: Job) -> PartSolveOutput:
 
 def _part_design_output(jobs: CouponJobs, job: Job) -> PartDesignOutput:
     return _part_job_output(jobs, job, key=PART_DESIGN_KEY, stopped=PART_DESIGN_STOPPED, unread=PART_DESIGN_UNREAD, output=PartDesignOutput)
+
+
+def _part_repair_output(jobs: CouponJobs, job: Job) -> PartRepairOutput:
+    return _part_job_output(jobs, job, key=PART_REPAIR_KEY, stopped=PART_REPAIR_STOPPED, unread=PART_REPAIR_UNREAD, output=PartRepairOutput)
 
 
 def _checked_for_a_part_job(request: Request, actor: str, receipt: BaseModel, data: bytes, *, doing: str, done: str) -> dict[str, Any]:
@@ -1272,17 +1310,18 @@ def _start_part_job(request: Request, response: Response, start: Callable[[Coupo
     return output(jobs, job)
 
 
-def _part_data(problem: PartSolveRequest, too_large: str, design: dict[str, Any] | None = None) -> tuple[bytes, bytes]:
+def _part_data(problem: PartSolveRequest, too_large: str, beside: dict[str, Any] | None = None) -> tuple[bytes, bytes]:
     """The map and the setup as the checker reads them (JSON with no number that is not finite, which the check would refuse in any
-    case), and the same with the design beside them when there is one: what is digested, and what is checked."""
+    case), and the same with what is asked beside them when there is one (`{"design": ...}` or `{"repair": ...}`): what is digested,
+    and what is checked."""
     try:
         data = json.dumps({"part_map": problem.part_map, "setup": problem.setup}, ensure_ascii=False, allow_nan=False,
                           separators=(",", ":")).encode("utf-8")
-        asked = data if design is None else json.dumps({"part_map": problem.part_map, "setup": problem.setup, "design": design},
+        asked = data if beside is None else json.dumps({"part_map": problem.part_map, "setup": problem.setup, **beside},
                                                        ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail="The part map or the setup holds a number that is not finite" if design is None else
-                            "The part map, the setup or the design holds a number that is not finite") from exc
+        raise HTTPException(status_code=422, detail="The part map or the setup holds a number that is not finite" if beside is None else
+                            f"The part map, the setup or the {next(iter(beside))} holds a number that is not finite") from exc
     if len(asked) > PART_SETUP_LIMIT_BYTES:
         raise HTTPException(status_code=413, detail=too_large)
     return data, asked
@@ -1342,7 +1381,7 @@ def start_part_design(actor: Actor, request: Request, response: Response,
     solve's own sentence, `stopped` what to do. The ceiling on elements and the 600 s budget are the design's own; the job is the queue's,
     with a solve's limits. Its receipt is a run record at this address: the file's size and SHA-256, the map and setup's digest, the
     design's digest, the element size, the counts of walls and regions, and what the design came to."""
-    data, asked = _part_data(problem, PART_DESIGN_TOO_LARGE, problem.design)
+    data, asked = _part_data(problem, PART_DESIGN_TOO_LARGE, {"design": problem.design})
     step = problem.file_bytes()
     design_data = json.dumps(problem.design, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     receipt = PartDesignReceipt(bytes=len(step), sha256=hashlib.sha256(step).hexdigest(), setup_sha256=hashlib.sha256(data).hexdigest(),
@@ -1372,6 +1411,66 @@ def part_design(job_id: uuid.UUID, request: Request) -> PartDesignOutput:
     if job.folder is None and job.state == "stopped":
         jobs.forget_inputs(job)
     return _part_design_output(jobs, job)
+
+
+# ----------------------------------------------------------------------------- a repair on a wall of a part, as a job (ADR-0176)
+
+@app.post(PART_REPAIRS, status_code=202, response_model=PartRepairOutput)
+def start_part_repair(actor: Actor, request: Request, response: Response,
+                      problem: Annotated[PartRepairRequest, Depends(_read_part_repair)]) -> PartRepairOutput:
+    """A repair on one wall of a part (ADR-0175) started as a job (ADR-0176), as `/v1/part-designs` starts a design. The body is a
+    solve's and `repair`: `wall`, `at` (a point in mm, or the wall's lowest strength ratio), `damage_diameter_mm`, `kind`, `cut_from`,
+    `steps`, `step_length_mm`, `plies_per_step`, `cover`, `patch` and `adhesive`, as ADR-0175 reads it. The map, the setup and the
+    repair are checked first in one process of the fea package's own: a setup that is not `ready` is answered 422 as a solve's is, and a
+    repair the package's own reader refuses (`part_repair.read_repair`: a wall the map or the setup does not have, a region of more than
+    one ply material or thickness, a value outside what the engine's repair takes) 422 with `{state: "repair refused", problem: the
+    reader's sentence, check}`; no job starts. A ready one runs in the background with the solve's environment, its file and request
+    beside the job's row and removed as the run ends. Poll the Location: `done` holds the repair (`anisotropy.part-repair.v1`: the
+    wall's largest in-plane load at the repair from a static, linear solve of the part as set up, the repair cut from the wall's own
+    layup along it, and its hand working, the adhesive's elastic limit load beside that load; never the repair's strength), `failed`
+    the repair's or the solve's own sentence (a repair past the wall's edge among them), `stopped` what to do. The ceiling on elements
+    and the 600 s budget are the solve's; the job is the queue's, with a solve's limits. Its receipt is a run record at this address:
+    the file's size and SHA-256, the map and setup's digest, the repair's digest, the element size, the counts of walls and regions,
+    and whether the adhesive stays elastic at the wall's load there."""
+    data, asked = _part_data(problem, PART_REPAIR_TOO_LARGE, {"repair": problem.repair})
+    step = problem.file_bytes()
+    repair_data = json.dumps(problem.repair, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    receipt = PartRepairReceipt(bytes=len(step), sha256=hashlib.sha256(step).hexdigest(), setup_sha256=hashlib.sha256(data).hexdigest(),
+                                element_size_mm=problem.element_size_mm, repair_sha256=hashlib.sha256(repair_data).hexdigest())
+    head = _checked_for_a_part_job(request, actor, receipt, asked, doing="work the repair", done="repaired")
+    check, read = head["check"], head.get("repair")
+    if not isinstance(read, dict) or read.get("state") not in ("read", "refused"):  # a tool that does not read a repair: a deploy's fault
+        print(f"a part's repair was not read by the setup's check: it answered {str(read)[:200]}", flush=True)
+        raise HTTPException(status_code=503, detail=REPAIR_NOT_READ)
+    if read["state"] == "refused":
+        words = str(read.get("problem") or "The repair was not read").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
+        run_id = _record(request, actor, receipt, error=words)
+        raise HTTPException(status_code=422, detail={"state": PART_REPAIR_REFUSED, "problem": words, "check": check}, headers=_run_header(run_id))
+    inputs = {"kind": PART_REPAIR, **receipt.model_dump(), "walls": len(check.get("walls") or []), "regions": len(check.get("regions") or [])}
+    return _start_part_job(request, response, lambda jobs: jobs.start_part_repair(actor, inputs, step, problem.part_map, problem.setup,
+                                                                                  problem.repair, problem.element_size_mm,
+                                                                                  user_email=_email(request)),
+                           address=PART_REPAIRS, not_started=PART_REPAIR_NOT_STARTED, output=_part_repair_output)
+
+
+@app.get(PART_REPAIRS + "/{job_id}", response_model=PartRepairOutput)
+def part_repair(job_id: uuid.UUID, request: Request) -> PartRepairOutput:
+    """A repair on a wall of a part as it stands: its state and stage (check, mesh, solve, site, repair), and once done the repair or
+    once refused why (ADR-0176). Its file is removed as a solve's is, and a stopped repair read back from its row is asked once more."""
+    jobs = _coupon_jobs(request)
+    job = _part_repair_job(request, jobs, job_id)
+    if job.folder is None and job.state == "stopped":
+        jobs.forget_inputs(job)
+    return _part_repair_output(jobs, job)
+
+
+@app.get(PART_TOOLS)
+def part_tool_list() -> dict[str, Any]:
+    """The part agent's tools, each with its words, its input, the route it calls and how that route's body is made from the input
+    (ADR-0177): the list the MCP server registers, one MCP tool per entry, from `lib/part-tool-list.json`, which holds the same. The same
+    for everyone: it holds no secret and nothing of the requester's, and like every route here it sits behind the sign-in on the hosted
+    tier (ADR-0056). Not a run: nothing is computed or recorded."""
+    return part_tools.tool_list()
 
 
 @app.post("/v1/tow-tests", response_model=TowTestResponse)
@@ -4091,22 +4190,22 @@ def approve_a_part_plan(plan_id: uuid.UUID, actor: Actor, request: Request, resp
 def report_part_plan_step(plan_id: uuid.UUID, n: int, report: PartStepReport, actor: Actor, request: Request) -> PlanOutput:
     """A step the page carries on a part's plan reported as it goes: the solve, with the part-solve job the page started for it and how
     it ended (as a wing's check is reported with its job's end), or in its place the layup design, with its part-design job (ADR-0174),
-    and the answers. The first report of the solve or the design that names a job writes it on the plan. A failed step stops the plan and
-    skips the steps after it; once every step is done or skipped the plan is `done`. 422 for a report of the solve or the design that
-    names no job (unless it is skipped) and for a job named on another step; 404 for a job that is not the requester's part solve (or
-    part design, for the design); 409 for a plan not yet approved, a step of the server's, a step that ended otherwise, a job other than
-    the plan's, and a solve or design reported done whose job has not ended done."""
+    or a repair on one wall, with its part-repair job (ADR-0176), and the answers. The first report of the run that names a job writes it
+    on the plan. A failed step stops the plan and skips the steps after it; once every step is done or skipped the plan is `done`. 422
+    for a report of the run that names no job (unless it is skipped) and for a job named on another step; 404 for a job that is not the
+    requester's part solve (or part design, for the design, or part repair, for the repair); 409 for a plan not yet approved, a step of
+    the server's, a step that ended otherwise, a job other than the plan's, and a run reported done whose job has not ended done."""
     engine, plan = _requesters_part_plan(request, actor, plan_id)
     if plan.state not in ("approved", "running", "done", "stopped"):
         raise HTTPException(status_code=409, detail="This plan is not approved, so it has no step to report.")
     step = next((s for s in plan.steps if s["n"] == n), None)
-    run = step["tool"] if step is not None and step["tool"] in ("solve", "design") else None
+    run = step["tool"] if step is not None and step["tool"] in part_planner.RUNS else None
     if report.job is not None and run is None:
-        raise HTTPException(status_code=422, detail=f"Only the solve or the design names its job; step {n} is neither.")
+        raise HTTPException(status_code=422, detail=f"Only the solve, the design or the repair names its job; step {n} is none of them.")
     if run is not None and report.job is None and report.state != "skipped":
         raise HTTPException(status_code=422, detail=f"A report of the {run} names the part-{run} job it was carried by.")
-    if report.job is not None:  # the requester's own part solve or design (404 otherwise, as its own route answers), done only once it is
-        carried = (_part_design_job if run == "design" else _part_solve_job)(request, _coupon_jobs(request), report.job)
+    if report.job is not None:  # the requester's own part solve, design or repair (404 otherwise, as its own route answers), done only once it is
+        carried = {"design": _part_design_job, "repair": _part_repair_job}.get(run, _part_solve_job)(request, _coupon_jobs(request), report.job)
         if report.state == "done" and carried.state != "done":
             raise HTTPException(status_code=409, detail=f"The {run}'s job has not ended done: it is {carried.state}.")
     job = None if report.job is None else str(report.job)
@@ -4322,12 +4421,14 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
 def find_theory_sections(asked: TheorySectionsRequest, actor: Actor, request: Request, response: Response) -> TheorySectionsResponse:
     """The sections of our theory pages a question's words find, with their text (ADR-0107): what `result-answers` hands the API's own
     model, handed to a reader whose own model writes, such as an MCP client; a wing's question (`about="wing"`) searches the wing's theory
-    and the reference pages instead (ADR-0128), and a repair's (`about="repair"`) the repair's theory and the page "Bonded repairs"
-    (ADR-0136). No result is sent here, no model is called and nothing is computed: the sections are the
+    and the reference pages instead (ADR-0128), a repair's (`about="repair"`) the repair's theory and the page "Bonded repairs"
+    (ADR-0136), and a part's (`about="part"`) the part's theory, the page "Thin-walled parts" and the reference pages of the wing and the
+    repair (ADR-0127 amendment 1). No result is sent here, no model is called and nothing is computed: the sections are the
     documents' text, cut and ranked (`theory.py`). Recorded with its actor (ADR-0026) as the question and
     the ids of the sections found, never their text, so the questions that find nothing can be read back."""
-    # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136)
-    among = wing_sections() if asked.about == "wing" else repair_sections() if asked.about == "repair" else None
+    # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136);
+    # a part's: its theory, its page and both (ADR-0127 amendment 1)
+    among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections}.get(asked.about, lambda: None)()
     found = [section for section, _ in find_theory(asked.question, among=among, limit=asked.limit)]
     run_id = _record(request, actor, asked, response={"sections": [section.id for section in found]})
     if run_id is not None:

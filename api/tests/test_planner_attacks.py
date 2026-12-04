@@ -488,6 +488,19 @@ def test_a_coupons_load_or_travel_written_with_its_unit_is_planned_and_one_witho
     assert not [q for _, q in BANKED if str(q.get("gap", "")).startswith("plan:")]
 
 
+def test_plies_that_differ_in_thickness_are_planned_one_per_ply_row():
+    """The Ply thickness row tells the model it takes one thickness per ply row when the plies differ (ADR-0046 amendment 10), and a plan
+    that copies the sentence's thicknesses there is kept, each number with the unit written beside it."""
+    offered = {r["key"]: r for r in planner.offered_rows(PLATE)}
+    assert "one per ply row, bottom first" in offered["ply_thickness"]["takes"]
+    said = "Every ply is 0.1 mm thick except the middle (fourth) ply, a 90 degree ply 0.4 mm thick."
+    each = plan(step("row", said, key="ply_thickness", value="0.1, 0.1, 0.1, 0.4, 0.1, 0.1, 0.1", unit="mm"))
+    kept = planner.check_plan(each, said, PLATE)
+    assert kept.ok, kept.reasons
+    made = planner.check_plan(plan(step("row", said, key="ply_thickness", value="0.1, 0.2, 0.4", unit="mm")), said, PLATE)
+    assert not made.ok and any("0.2 is not a number the sentence writes" in r for r in made.reasons)
+
+
 # ------------------------------------------------------------------------------------------- the fixture and what "untouched" means
 
 @pytest.fixture

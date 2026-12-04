@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { approvePartPlan, askPartPlan, noPlanner, readPartPlan, StudioError, type Plan } from "@/lib/studio-api";
+import { MAX_MESSAGE, approvePartPlan, askPartPlan, noPlanner, partReferences, readPartPlan, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
+import { partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
+import { EXAMPLE_PART } from "@/lib/part-page";
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
 
@@ -12,6 +14,8 @@ type Entry =
   | { id: number; role: "user"; text: string }
   /** a sentence planned by the API (ADR-0171), its card and where it stands */
   | { id: number; role: "plan"; flow: KindFlow }
+  /** a question of rules or theory, answered from the sections of our pages its words find, once the API answers (ADR-0127 amendment 1) */
+  | { id: number; role: "reference"; sections: ReferenceSection[] | null }
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string };
 
@@ -20,10 +24,11 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
 
 /** The part's chat (ADR-0172), on the right of the model: what the file was read as and what it does not say, then each sentence
  * planned by the API with the part's map and the setup the page holds (ADR-0171), shown on the plan's card and approved once. The
- * approval takes the setup the plan leaves, and the page solves it with the file it holds. It computes nothing: every number it shows
- * is the result's. */
+ * approval takes the setup the plan leaves, and the page solves it with the file it holds. A question of rules or theory is answered
+ * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
+ * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, setup, adopt, startSolve, startDesign } = usePart();
+  const { apiBaseUrl, map, file, setup, adopt, startSolve, startDesign, startRepair } = usePart();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [planning, setPlanning] = useState(false);
@@ -49,7 +54,18 @@ export function PartChat() {
     setInput("");
     const asking = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;
+    if (readPartAsk(message, !!asking).route === "part-reference") { answerFromPages(message); return; }
     void planFor(message, asking ? `${asking.replace(/[.\s]+$/, "")}. ${message}` : message);
+  }
+
+  /** A question of rules or theory: the sections of our pages its words find (ADR-0127 amendment 1), no model and no number. */
+  function answerFromPages(message: string) {
+    const id = nextId() + 1;
+    next.current = id;
+    const found = (sections: ReferenceSection[]) =>
+      setEntries((list) => list.map((e) => (e.id === id && e.role === "reference" ? { ...e, sections } : e)));
+    setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "reference", sections: apiBaseUrl ? null : [] }]);
+    if (apiBaseUrl) partReferences(apiBaseUrl, message).then(found).catch(() => found([]));
   }
 
   /** A sentence planned by the API on the part the page holds (ADR-0171): a part is not a kept project, so its map and setup go with it. */
@@ -80,8 +96,8 @@ export function PartChat() {
   }
 
   /** The plan approved with the map and the setup the page holds: the server makes the changes and checks the setup they leave; the
-   * page takes that setup and, when the plan solves or designs the layup and its check passed, starts the solve or the design with the
-   * file it holds (ADR-0172 amendment 2). A part or a setup changed since the plan (409) changes nothing. */
+   * page takes that setup and, when the plan solves, designs the layup or repairs a wall and its check passed, starts the solve, the
+   * design or the repair with the file it holds (ADR-0172 amendments 2 and 3). A part or a setup changed since the plan (409) changes nothing. */
   async function approve(id: number) {
     const entry = live.current.entries.find((e) => e.id === id);
     const part = live.current.map;
@@ -116,6 +132,19 @@ export function PartChat() {
         updateFlow(id, (f) => ({ ...f, design: job }));
       } catch (error) {
         updateFlow(id, (f) => ({ ...f, designProblem: error instanceof StudioError ? error.message : "The design could not be started. Try again." }));
+      }
+      return;
+    }
+    // a repair on one of the part's walls, in place of a solve (ADR-0172 amendment 3): the repair step's request goes as the server wrote it
+    const repairStep = approved.plan.steps.find((s) => s.tool === "repair");
+    if (repairStep) {
+      if (repairStep.state !== "planned") return;
+      try {
+        if (!repairStep.repair) throw new StudioError("The plan does not say what to repair. Plan it again.");
+        const job = await startRepair(approved.setup, repairStep.repair);
+        updateFlow(id, (f) => ({ ...f, repair: job }));
+      } catch (error) {
+        updateFlow(id, (f) => ({ ...f, repairProblem: error instanceof StudioError ? error.message : "The repair could not be started. Try again." }));
       }
       return;
     }
@@ -155,6 +184,10 @@ export function PartChat() {
                   </>
                 ) : null}
                 <p className="chat-note">Say what to do in one message: the layup, the supports, the loads, then solve.</p>
+                {file?.name === EXAMPLE_PART.name && !asked ? (
+                  <button type="button" className="studio-text-button" data-testid="part-example-request"
+                    onClick={() => { setInput(EXAMPLE_PART.request); composer.current?.focus(); }}>Write an example request for me</button>
+                ) : null}
               </div>
             </div>
           ) : <p className="studio-muted" data-testid="part-chat-empty">Bring a part as a STEP file, then tell me what to do with it.</p>}
@@ -167,7 +200,8 @@ export function PartChat() {
                   {e.role === "plan" ? (
                     <PartPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
                       onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} />
-                  ) : <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>}
+                  ) : e.role === "reference" ? <FromPages sections={e.sections} />
+                    : <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>}
                 </div>
               </div>
             ))}
@@ -178,7 +212,7 @@ export function PartChat() {
         </div>
         <div className="chat-foot">
           <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-            <textarea ref={composer} aria-label="Message the part assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+            <textarea ref={composer} aria-label="Message the part assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
               placeholder={map ? "e.g. “IM7/8552 [45/-45/0/90]s on every wall, clamp one end, 2 kN on the other, solve”" : "Bring a part first"}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             <div className="composer-footer">
@@ -191,3 +225,24 @@ export function PartChat() {
     </div>
   );
 }
+
+/** A question answered from our pages, as the wing's chat shows one: the section's title as the heading and its first paragraph, then
+ * the rest of it, where it is from and the others found under Details; what can be asked when the pages do not cover it. */
+function FromPages({ sections }: { sections: ReferenceSection[] | null }) {
+  const answer = partReferenceAnswer(sections);
+  return (
+    <div data-testid="part-reference">
+      <h4 data-testid="part-chat-heading">{answer.heading}</h4>
+      {answer.lead ? <p>{answer.lead}</p> : null}
+      {answer.hint ? <p className="chat-note">{answer.hint}</p> : null}
+      {answer.from ? (
+        <details className="chat-details">
+          <summary>{answer.from}</summary>
+          {answer.details.map((p) => <p key={p.slice(0, 40)}>{p}</p>)}
+          {answer.also.map((line) => <p key={line} className="chat-note">{line}</p>)}
+        </details>
+      ) : null}
+    </div>
+  );
+}
+

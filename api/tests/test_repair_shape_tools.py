@@ -208,6 +208,29 @@ def test_a_shape_that_waits_on_a_material_or_the_adhesive_is_incomplete_and_stil
     assert tools.judged(both).state == "fail" and tools.judged(both).waiting_on == judged.waiting_on
 
 
+def test_steps_of_their_own_lengths_and_a_cover_of_its_own_material_are_read_and_judged():
+    """ADR-0131 amendment 3: the ledges listed from the widest step inward, and cover plies of a material of their own."""
+    own = copy.deepcopy(FLUSH)
+    own["steps"]["length"] = [15.0, 11.0, 13.0]
+    own["cover"].update(name="Typed sheet", E1=70000.0, E2=70000.0, G12=27000.0, nu12=0.3, ply_thickness=0.1)
+    reading = tools.repair_shape_map(own)
+    step = by_key(reading["sizes"])["step_length"]
+    assert step["value"] is None and step["values"] == [15.0, 11.0, 13.0] and step["rule"].startswith("one length above 0 for each ledge")
+    assert reading["judged"]["state"] == "pass" and [s["radius"] for s in reading["steps"]] == [51.5, 36.5, 25.5, 12.5]
+    assert not any("different lengths" in line for line in reading["cannot_state"])
+    assert any(line.startswith("Steps of different lengths are stated as a list of step lengths") for line in reading["notes"])
+    for change in ({"action": "scale", "size": "step_length", "factor": 1.2}, {"action": "add", "size": "step_length", "value": 2}):
+        assert changed(own, change).refused == [{"change": 1, "reason": tools.OWN_LENGTHS}]  # changes are counted from 1
+    assert changed(own, {"action": "add_steps", "count": 1}).refused[0]["reason"].startswith("The steps have lengths of their own")
+    one = changed(own, {"action": "set", "size": "step_length", "value": 12})
+    assert one.ok and one.repair["steps"]["length"] == 12 and one.done == ["Step length (mm): 15, 11, 13 → 12"]
+    untyped = copy.deepcopy(own)
+    for key in ("E1", "E2", "G12", "nu12"):
+        del untyped["cover"][key]
+    judged = tools.judged(untyped)  # the cover's constants wait to be typed; its ply thickness, a size, is kept
+    assert judged.state == "incomplete" and judged.waiting_on[0]["item"] == "The cover plies' material" and judged.report is not None
+
+
 # ------------------------------------------------------------------------------------------- the routes
 
 def test_the_shape_is_read_from_the_page_s_object_or_a_repair_file_s_text_alike():

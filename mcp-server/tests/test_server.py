@@ -20,7 +20,9 @@ VALUES = {"filled_by": "A. Engineer", "date": "2026-11-17", "test": "unnotched t
           "angles": [45, 0, -45, 90], "symmetric": "yes", "library": "im7-8552", "G13": 4688.43, "G23": 3000.0, "control": "displacement", "value": 1.0}
 FIELDS = fixture("fields.json")
 EXPLANATION = fixture("explanation.json")
-TOOLS = ["list_materials", "material_values", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
+# the part agent's tools, registered from the shared list first (ADR-0177, `tests/test_part_tools.py`), then the server's own
+PART_TOOLS = ["read_part", "check_part_setup", "solve_part", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
+TOOLS = [*PART_TOOLS, "list_materials", "material_values", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
          "solve_coupon", "result_values", "result_extreme", "explain_result",
          "read_wing", "wing_results", "wing_rules", "wing_strengths", "search_wing_references", "preview_wing_change",
          "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "search_repair_references", "show_working",
@@ -48,7 +50,10 @@ def test_the_server_offers_its_tools_each_described_and_tells_the_clients_model_
                  "solve_coupon solves a preview", "is no failure of the coupon", "only from its facts and theory sections", "start no full run",
                  "ask back only for what has no such default", "never by the rows' keys", "show the working of the one that fails first",
                  "pass it as step and show that step alone", "then give the tool's basis_line as it is written", "Say each symbol's meaning in words",
-                 "a formula from show_working keeps the numbers as it wrote them"):
+                 "a formula from show_working keeps the numbers as it wrote them",
+                 "unit_checked false means the sizes were read in the unit the file states", "Ready, with one thing to confirm:",
+                 "net of its holes", "never promise to check later or to report back",
+                 "Whenever you give a part's strength ratio, say in one line what it is not"):
         assert rule in INSTRUCTIONS
     assert not re.search(r"calculix|prepomax|abaqus|\bkernel\b", INSTRUCTIONS + "".join(tool.description for tool in tools), re.I)  # ADR-0091
     assert server.instructions == INSTRUCTIONS

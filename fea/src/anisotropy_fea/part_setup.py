@@ -8,8 +8,9 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   (with an optional dataset), an angle and a thickness; `zero_degrees` is a direction in the part's axes whose projection on a wall is
   the wall's 0 degree fibre direction, and a positive angle turns from it about the normal out of side A. A wall is in one region;
 - `supports` on edges, `clamped` (every translation and rotation held) or `pinned` (the translations held);
-- `loads`: an `edge force`, a total force spread evenly per unit length over edges, or a `pressure` on walls, pushing from the side
-  `pushes_on` names toward the other;
+- `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, or a
+  `pressure` on walls, pushing from the side `pushes_on` names toward the other;
+- `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1);
 - `criterion`, the failure criterion of the strength ratios: optional, and the engine's own default, maximum stress, without one.
 
 An edge is named by its wall and its own id, {"wall": "W3", "edge": "E2"}, because an edge's id is unique only within its wall. Sizes are
@@ -24,7 +25,8 @@ their edges' ids and lengths, its bodies). A setup that is one but is not right 
 problem found, each with where it is (an id, or `supports`, `loads`, `criterion`) and what it says: a wall in no region, named by its id
 and its name; an id the map does not hold; a material the library does not hold, or one that cannot be a ply (a sandwich core); an
 angle or a thickness out of range; a solid wall drawn at a thickness its layup does not have; a flat wall the region's 0 degree
-direction stands on; no support, no load, a load that is zero; a criterion the engine cannot work for these plies. Nothing is defaulted
+direction stands on; no support, no load, a load that is zero; a point force or a probe off its flat wall's plane by more than half the
+wall's layup thickness; a criterion the engine cannot work for these plies. Nothing is defaulted
 but the criterion, as the contract of the slices says, and the answer says when it was (`criterion_stated`). With no problem the setup
 is `ready`, for the solve (slice 3).
 
@@ -41,7 +43,8 @@ walls meet the material is counted as a shell model counts it), the part's the w
 a wall has no layup yet, the mass is not known (null) and the answer says why.
 
 What this cannot check, the solve does: whether `zero_degrees` stands on a curved wall somewhere (the map gives a curved wall no
-normal), and whether the file read again gives the map's faces and curves.
+normal), whether a point force's or a probe's point lies inside its wall's outline and on a curved wall at all (the map gives no
+outline), and whether the file read again gives the map's faces and curves.
 """
 
 from __future__ import annotations
@@ -67,7 +70,8 @@ MAP_SCHEMA = "anisotropy.part-map.v1"  # the map this reads (`part_map.SCHEMA`);
 DEFAULT_CRITERION = "max_stress"
 CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
 HOLDS = ("clamped", "pinned")
-EDGE_FORCE, PRESSURE = "edge force", "pressure"
+EDGE_FORCE, POINT_FORCE, PRESSURE = "edge force", "point force", "pressure"
+LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE)
 SIDES = ("side_a", "side_b")
 # A ply's angle, from -90 to 90 degrees: a fibre at 135 degrees is the fibre at -45, and is asked for so.
 ANGLE_DEGREES = 90.0
@@ -78,6 +82,7 @@ THICKNESS_SHARE = 0.01
 SIZE_TOLERANCE_MM = 1e-6
 # A 0 degree direction within this angle of a wall's normal gives the wall no fibre direction: its projection is too short to turn.
 STANDING_DEGREES = 10.0
+POINT_ROUNDING_MM = 1e-3  # a point typed to a micrometre, as a drawing gives one, may lie this far off a wall's plane and be on it
 UNIT_LENGTH = 1e-3  # the setup's unit vectors may be off by this much from 1, the map's being rounded to 9 decimals
 LARGEST_FORCE_N = 1e9  # about the weight of a hundred thousand tonnes: past it a force is a typing error
 LARGEST_PRESSURE_KPA = 1e7  # 10 GPa, past the strength of any ply
@@ -86,6 +91,7 @@ DEEPEST_NESTING = 32  # a request's lists and objects nest at most this deep: a 
 MOST_PLIES = 500  # a region's plies: 0.1 mm plies 50 mm thick
 MOST_SUPPORTS = 200
 MOST_LOADS = 200
+MOST_PROBES = 200
 MOST_LISTED = 4000  # walls of a region, edges or walls of one support or load: no map holds more walls (`part_map.MOST_FACES`)
 MOST_WALLS = 4000
 MOST_EDGES = 4000  # edges of one wall in the map
@@ -103,6 +109,7 @@ M2_PER_MM2 = MILLIMETRE**2
 _REGION_ID = re.compile(r"R[1-9][0-9]{0,5}")
 _SUPPORT_ID = re.compile(r"S[1-9][0-9]{0,5}")
 _LOAD_ID = re.compile(r"L[1-9][0-9]{0,5}")
+_PROBE_ID = re.compile(r"P[1-9][0-9]{0,5}")
 _WALL_ID = re.compile(r"W[1-9][0-9]{0,5}")
 _EDGE_ID = re.compile(r"E[1-9][0-9]{0,5}")
 _BODY_ID = re.compile(r"B[1-9][0-9]{0,5}")
@@ -120,6 +127,7 @@ class _Wall:
     drawn_as: str  # "solid" or "mid-surface"
     area_mm2: float
     normal: tuple[float, float, float] | None  # out of side A, for a flat wall; None for a curved one
+    centre_mm: tuple[float, float, float] | None  # a point of a flat wall's plane, where the map gives one
     thickness_mm: float | None  # a solid wall's one thickness; None for one that tapers, and for a surface
     thickness_range_mm: tuple[float, float] | None  # a solid wall's thinnest and thickest; None for a surface
     edges: dict[str, float]  # each edge's id and length along side A, in mm
@@ -162,10 +170,19 @@ class _Load:
     id: str
     kind: str
     edges: list[tuple[str, str]]  # an edge force's
-    walls: list[str]  # a pressure's
+    walls: list[str]  # a pressure's, or a point force's one wall
     force_N: tuple[float, float, float] | None
     pressure_kPa: float | None
     pushes_on: str | None
+    at_mm: tuple[float, float, float] | None = None  # a point force's point
+
+
+@dataclass
+class _Probe:
+    id: str
+    name: str | None
+    wall: str
+    at_mm: tuple[float, float, float]
 
 
 @dataclass
@@ -174,6 +191,7 @@ class _Setup:
     supports: list[_Support]
     loads: list[_Load]
     criterion: str | None  # the engine's name
+    probes: list[_Probe]
 
 
 @dataclass
@@ -200,6 +218,17 @@ def read_request_with_design(data: bytes) -> tuple[dict, dict, object]:
     `part_design.read_design`'s to judge."""
     top = _object(_read_json(data), "The request", ("part_map", "setup"), ("design",))
     return top["part_map"], top["setup"], top.get("design")
+
+
+def read_request_with_run(data: bytes) -> tuple[dict, dict, object, object]:
+    """A request to check that may also carry the run asked for on the setup, `{"part_map", "setup", "design"? or "repair"?}`: a layup
+    design (ADR-0174) or a repair on one wall (ADR-0176), never both, since a plan holds one run. The map, the setup, the design and the
+    repair as sent (None for one not sent), read as `read_request` reads a request; each is its own reader's to judge
+    (`part_design.read_design`, `part_repair.read_repair`)."""
+    top = _object(_read_json(data), "The request", ("part_map", "setup"), ("design", "repair"))
+    if "design" in top and "repair" in top:
+        raise PartSetupRefused("The request asks for a layup design and a repair together, and one is checked at a time")
+    return top["part_map"], top["setup"], top.get("design"), top.get("repair")
 
 
 def _read_json(data: bytes):
@@ -236,7 +265,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     """The check of a setup against a part map (see the module): `anisotropy.part-setup-check.v1`, with
 
     - `state`: `ready` when nothing stops the solve, `incomplete` otherwise;
-    - `problems`: what stops it, each {`where`, `says`}: `where` is the id of the region, wall, support or load it is about, or
+    - `problems`: what stops it, each {`where`, `says`}: `where` is the id of the region, wall, support, load or probe it is about, or
       `supports`, `loads`, `criterion` or `walls` for the setup as a whole; `says` is a plain sentence;
     - `notes`: what the solve leaves out without being stopped by it (a block, faces no wall explains), in the same form;
     - `criterion`: the engine's name of the failure criterion (`max_stress`, `max_strain`, `tsai_hill`, `tsai_wu`), and
@@ -278,7 +307,9 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         if wall.id not in region_of:
             problem(wall.id, f"{_named(wall)} is in no region, so it has no layup yet: put it in a region")
     _supports(stated.supports, walls, problem)
-    _loads(stated.loads, walls, problem)
+    thickness_of = {wall: layups[region].answer["thickness_mm"] for wall, region in region_of.items() if layups.get(region) is not None}
+    _loads(stated.loads, walls, thickness_of, problem)
+    _probes(stated.probes, walls, thickness_of, problem)
     _criterion(criterion, stated.regions, layups, problem)
     for body in bodies:
         if body.kind == "block":
@@ -467,17 +498,21 @@ def _supports(supports: list[_Support], walls: dict[str, _Wall], problem) -> Non
                 held_by[pair] = support.id
 
 
-def _loads(loads: list[_Load], walls: dict[str, _Wall], problem) -> None:
+def _loads(loads: list[_Load], walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
     if not loads:
         problem("loads", "The setup loads the part nowhere: state at least one load")
     for load in loads:
-        if load.kind == EDGE_FORCE:
+        if load.kind in (EDGE_FORCE, POINT_FORCE):
             force = load.force_N
             assert force is not None
             if math.hypot(*force) == 0:
                 problem(load.id, f"{load.id}'s force is zero: state it in newtons along x, y and z")
             elif max(abs(v) for v in force) > LARGEST_FORCE_N:
                 problem(load.id, f"{load.id}'s force is past {LARGEST_FORCE_N:g} N along an axis, the most a part is loaded with here")
+        if load.kind == POINT_FORCE:
+            assert load.at_mm is not None
+            _on_wall(load.id, f"{load.id}'s point", load.walls[0], load.at_mm, walls, thickness_of, problem)
+        elif load.kind == EDGE_FORCE:
             if not load.edges:
                 problem(load.id, f"{load.id} acts on no edge: list the edges it is spread over")
             found = _edges(load.id, load.edges, walls, problem)
@@ -500,6 +535,29 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], problem) -> None:
                 elif wall_id not in walls:
                     problem(load.id, f"{load.id} pushes on {wall_id}, which is not a wall of the part map")
                 seen.add(wall_id)
+
+
+def _probes(probes: list[_Probe], walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
+    for probe in probes:
+        _on_wall(probe.id, f"{probe.id}'s point", probe.wall, probe.at_mm, walls, thickness_of, problem)
+
+
+def _on_wall(owner: str, what: str, wall_id: str, at_mm: tuple[float, float, float], walls: dict[str, _Wall], thickness_of: dict[str, float],
+             problem) -> None:
+    """A point stated on a wall (a point force's, a probe's): the wall must be the map's, and a point of a flat wall drawn at its
+    mid-surface must lie on its plane, within half the wall's layup thickness, the most a point on the laminate's face is off it. Whether
+    it lies inside the wall's outline, and on a curved wall at all, the solve judges on the mesh."""
+    if wall_id not in walls:
+        problem(owner, f"{owner} is on {wall_id}, which is not a wall of the part map")
+        return
+    wall = walls[wall_id]
+    if wall.drawn_as != "mid-surface" or wall.normal is None or wall.centre_mm is None:
+        return
+    off = abs(sum((a - c) * n for a, c, n in zip(at_mm, wall.centre_mm, wall.normal, strict=True)))
+    allowed = thickness_of.get(wall_id, 0.0) / 2 + SIZE_TOLERANCE_MM + POINT_ROUNDING_MM
+    if off > allowed:
+        problem(owner, f"{what} ({', '.join(f'{v:.6g}' for v in at_mm)}) mm lies {off:.4g} mm off the plane of {_named(wall)}: a point of "
+                       f"a wall lies on its mid-surface, or within half its layup's thickness ({allowed - SIZE_TOLERANCE_MM - POINT_ROUNDING_MM:.4g} mm) of it")
 
 
 def _edges(owner: str, pairs: list[tuple[str, str]], walls: dict[str, _Wall], problem) -> list[tuple[str, str]]:
@@ -635,6 +693,8 @@ def _read_map(part_map) -> tuple[dict[str, _Wall], list[_Body]]:
             normal = _vector(normal, f"{what}'s normal")
             if abs(math.hypot(*normal) - 1) > UNIT_LENGTH:
                 raise PartSetupRefused(f"{what}'s normal is not a unit vector")
+        centre = entry.get("centre_mm")
+        centre = None if centre is None else _vector(centre, f"{what}'s centre_mm")
         thickness, spread = _drawn_thickness(entry, drawn_as, what)
         edges: dict[str, float] = {}
         for k, edge in enumerate(_list(entry.get("edges"), f"{what}'s edges", MOST_EDGES), start=1):
@@ -648,7 +708,7 @@ def _read_map(part_map) -> tuple[dict[str, _Wall], list[_Body]]:
                 raise PartSetupRefused(f"{what}'s edge {edge_id}'s length_mm is below zero")
             edges[edge_id] = length
         walls[ident] = _Wall(id=ident, name=_name(entry.get("name"), f"{what}'s name"), drawn_as=drawn_as, area_mm2=area,
-                             normal=normal, thickness_mm=thickness, thickness_range_mm=spread, edges=edges)
+                             normal=normal, centre_mm=centre, thickness_mm=thickness, thickness_range_mm=spread, edges=edges)
     bodies: list[_Body] = []
     for n, entry in enumerate(_list(part_map.get("bodies"), "The part map's bodies", MOST_BODIES), start=1):
         what = f"The part map's body {n}"
@@ -694,13 +754,14 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
-    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion",))
+    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
     supports = [_read_support(entry, n) for n, entry in enumerate(_list(top["supports"], "The setup's supports", MOST_SUPPORTS), start=1)]
     loads = [_read_load(entry, n) for n, entry in enumerate(_list(top["loads"], "The setup's loads", MOST_LOADS), start=1)]
-    for kind, items in (("regions", regions), ("supports", supports), ("loads", loads)):
+    probes = [_read_probe(entry, n) for n, entry in enumerate(_list(top.get("probes", []), "The setup's probes", MOST_PROBES), start=1)]
+    for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes)):
         ids = [item.id for item in items]
         twice = sorted({ident for ident in ids if ids.count(ident) > 1})
         if twice:
@@ -712,7 +773,7 @@ def _read_setup(setup) -> _Setup:
         if not isinstance(word, str) or word not in known:
             raise PartSetupRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
         criterion = known[word]
-    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion)
+    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes)
 
 
 def _read_region(entry, n: int) -> _Region:
@@ -742,8 +803,13 @@ def _read_support(entry, n: int) -> _Support:
 
 def _read_load(entry, n: int) -> _Load:
     ident = _first_id(entry, f"The setup's load {n}", _LOAD_ID, "L1")
-    if not isinstance(entry.get("is"), str) or entry["is"] not in (EDGE_FORCE, PRESSURE):
-        raise PartSetupRefused(f"{ident} is an {EDGE_FORCE} or a {PRESSURE}")
+    if not isinstance(entry.get("is"), str) or entry["is"] not in LOAD_KINDS:
+        raise PartSetupRefused(f"{ident} is an {EDGE_FORCE}, a {POINT_FORCE} or a {PRESSURE}")
+    if entry["is"] == POINT_FORCE:
+        load = _object(entry, ident, ("id", "is", "wall", "at_mm", "force_N"))
+        return _Load(id=ident, kind=POINT_FORCE, edges=[], walls=[_id(load["wall"], _WALL_ID, f"{ident}'s wall", "W1")],
+                     force_N=_vector(load["force_N"], f"{ident}'s force_N"), pressure_kPa=None, pushes_on=None,
+                     at_mm=_vector(load["at_mm"], f"{ident}'s at_mm"))
     if entry["is"] == EDGE_FORCE:
         load = _object(entry, ident, ("id", "is", "on", "force_N"))
         return _Load(id=ident, kind=EDGE_FORCE, edges=_pairs(load["on"], ident), walls=[], force_N=_vector(load["force_N"], f"{ident}'s force_N"),
@@ -754,6 +820,14 @@ def _read_load(entry, n: int) -> _Load:
     walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]
     return _Load(id=ident, kind=PRESSURE, edges=[], walls=walls, force_N=None, pressure_kPa=_number(load["pressure_kPa"], f"{ident}'s pressure_kPa"),
                  pushes_on=load["pushes_on"])
+
+
+def _read_probe(entry, n: int) -> _Probe:
+    """A point of a wall where the solve reads the displacement: {"id": "P1", "wall": "W2", "at_mm": [x, y, z], "name"?}."""
+    ident = _first_id(entry, f"The setup's probe {n}", _PROBE_ID, "P1")
+    probe = _object(entry, ident, ("id", "wall", "at_mm"), ("name",))
+    return _Probe(id=ident, name=_name(probe.get("name"), f"{ident}'s name"), wall=_id(probe["wall"], _WALL_ID, f"{ident}'s wall", "W1"),
+                  at_mm=_vector(probe["at_mm"], f"{ident}'s at_mm"))
 
 
 def _pairs(value, owner: str) -> list[tuple[str, str]]:

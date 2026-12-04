@@ -2,7 +2,7 @@
 
 A small program that lets an MCP client, such as Claude Desktop or Claude Code, use Anisotropy as tools (ADR-0107). The client starts it on your own machine and talks to it over stdin and stdout. Each tool asks the Anisotropy API running on the same machine, so the engine and the fea package compute every number. No port is opened and nothing is written to disk.
 
-What you can ask for through it: the library's materials, a check of a coupon setup, a solve of the coupon by our kernel (a preview: no mesh study, no CalculiX cross-check, no document), the stress or strain at an element and a ply, where a quantity is largest, the facts and theory sections behind a "why", and the working behind the first ply to fail. It starts no full run and changes nothing.
+What you can ask for through it: the library's materials, a check of a coupon setup, a solve of the coupon by our kernel (a preview: no mesh study, no CalculiX cross-check, no document), the stress or strain at an element and a ply, where a quantity is largest, the facts and theory sections behind a "why", and the working behind the first ply to fail. For a coupon it starts no full run. A part read from a STEP file on your machine can be checked, solved, designed or repaired: each run is a job of minutes on the API, which the client follows with `part_job` (ADR-0177). Nothing of yours is changed.
 
 ## 1. Start the API
 
@@ -77,6 +77,22 @@ The hosted site sits behind a sign-in, which this server does not carry: it reac
 
 The server keeps the last 8 solves of a session in memory and forgets them when the client closes it.
 
+### A part's tools, from the API's list
+
+The part agent's tools are not written here: the server registers one tool per entry of `lib/part-tool-list.json`, with the entry's name, words and input schema. That file is the API's own list (`api/src/anisotropy_api/part_tools.py`, also served at `GET /v1/part-tools`), written by `uv run --project api python scripts/export-part-tools.py` from the repository root; a test fails when the two differ. A tool added to the list is a tool here with no code. They are listed before the tools above.
+
+| Tool | What it does | Asks the API |
+| --- | --- | --- |
+| `read_part` | Reads a STEP file (`.step` or `.stp`, at most 5 MB) by its full path on this machine into a part map, and holds the file and the map under a `part_id` (`p1`, `p2`, ...). The path and the file are never said back | `POST /v1/part-maps` |
+| `check_part_setup` | Checks a setup stated on the part's map: ready, or each problem where it is, with each region's thickness, stiffness and mass | `POST /v1/part-setups` |
+| `solve_part` | Starts the part's static check as a job (not read-only); a setup that is not ready starts nothing and says its problems | `POST /v1/part-solves` |
+| `design_part_layup` | Starts a layup design for a strength ratio and a ply limit as a job (not read-only) | `POST /v1/part-designs` |
+| `repair_part_wall` | Starts a repair on one wall as a job (not read-only) | `POST /v1/part-repairs` |
+| `part_job` | Follows a run by its kind (`solve`, `design`, `repair`) and `job_id`: its stage while it runs, its result when done | `GET /v1/part-solves/{id}`, `/v1/part-designs/{id}`, `/v1/part-repairs/{id}` |
+| `search_part_references` | The sections of the part's theory and reference pages a question finds, with their text | `POST /v1/workspace/theory-sections` with `about` `part` (refused by the API until slice 7a joins) |
+
+The server keeps the last 4 parts read in a session in memory, with their files, and forgets them when the client closes it.
+
 ## Tests
 
 ```
@@ -84,3 +100,11 @@ uv run pytest
 ```
 
 The tests call the tools through an in-process MCP client against a stand-in for the API that answers with the result files the browser tests use (`tests/fixtures/studio/`).
+
+The part tools' tests (`tests/test_part_tools.py`) run against a stand-in that answers as the API answered the fea test library's public panel and wing. With an API running, they also run on it:
+
+```
+ANISOTROPY_MCP_TEST_API=http://127.0.0.1:8000 uv run pytest -q tests/test_part_tools.py
+```
+
+That run reads, checks and solves the public panel through the server (the fea environment with its mesher must be installed: `uv sync --extra mesh` in `fea/`), and with `ANISOTROPY_WRITE_MCP_FIXTURES=1` writes the stand-in's `tests/fixtures/part-answers.json` again.

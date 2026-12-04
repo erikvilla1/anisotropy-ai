@@ -164,6 +164,37 @@ test("an answer step is given from the result, its numbers the result's, with wh
   assert.match(other.more[0], /^Ask which wall has the lowest strength ratio/);
 });
 
+test("a force at a point and the points read are listed with their walls and points, shown in the results and answered from them", () => {
+  const map = mapOf(PANEL);
+  const setup: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [],
+    loads: [{ id: "L1", is: "point force", wall: "W1", at_mm: [200, 80, 0], force_N: [0, 0, 50] }],
+    probes: [{ id: "P1", wall: "W1", at_mm: [200, 0, 0] }, { id: "P2", wall: "W1", at_mm: [100, 0, 0] }] };
+  const rows = setupRows(setup, null);
+  assert.deepEqual(rows.loads, [{ id: "L1", is: "Point force (0, 0, 50) N", on: "W1 at (200, 80, 0) mm" }]);
+  assert.deepEqual(rows.probes, [{ id: "P1", on: "W1 at (200, 0, 0) mm" }, { id: "P2", on: "W1 at (100, 0, 0) mm" }]);
+  assert.deepEqual(setupRows({ ...setup, probes: undefined }, null).probes, [], "a setup that reads no point");
+  const plan = readPlanOutput({ ...planner("part-approve-answered").plan, steps: [
+    { n: 1, role: "Setup", tool: "point_force", line: "A force", change: { action: "point force", wall: "W1", at_mm: [200, 80, 0], force_N: [0, 0, 50] } },
+  ] });
+  assert.deepEqual([...planTouches(plan).walls], ["W1"], "a point force lights its wall");
+
+  const result: PartResult = { ...resultOf(PANEL), probes: [
+    { id: "P1", name: "tip", wall: "W1", at_mm: [200, 0, 0], off_mm: 0, displacement_mm: [0.000012, -0.0004, 1.2345] },
+    { id: "P2", name: null, wall: "W1", at_mm: [100, 0, 0], off_mm: 0, displacement_mm: [0, 0, 0.4321] }] };
+  const words = resultWords(result, map);
+  assert.deepEqual(words.probes, [{ id: "P1", where: "tip, W1 (Skin panel) at (200, 0, 0) mm", moved: "(0.000, 0.000, 1.235) mm" },
+    { id: "P2", where: "W1 (Skin panel) at (100, 0, 0) mm", moved: "(0.0000, 0.0000, 0.4321) mm" }]);
+  const both = partPlanAnswer("how far do the points move?", result, map);
+  assert.equal(both.heading, "How far each point read moves, along x, y and z:");
+  assert.deepEqual(both.more, ["P1, tip, W1 (Skin panel) at (200, 0, 0) mm: (0.000, 0.000, 1.235) mm along x, y and z.",
+    "P2, W1 (Skin panel) at (100, 0, 0) mm: (0.0000, 0.0000, 0.4321) mm along x, y and z.",
+    "The largest displacement is 0.0483 mm, on W1 (Skin panel) at (200, 40, 0) mm."]);
+  const one = partPlanAnswer("what is the tip deflection", { ...result, probes: result.probes!.slice(0, 1) }, map);
+  assert.equal(one.heading, "P1, tip, W1 (Skin panel) at (200, 0, 0) mm: (0.000, 0.000, 1.235) mm along x, y and z.");
+  assert.deepEqual(one.more, ["The largest displacement is 0.0483 mm, on W1 (Skin panel) at (200, 40, 0) mm."]);
+  for (const line of [...both.more, one.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
+});
+
 test("a vector is shown to the place of its largest component's fourth figure, so a solver's residue reads 0", () => {
   assert.equal(vectorShown([1.499, 1.271e-6, -422.7]), "1.5, 0.0, −422.7");
   assert.equal(vectorShown([-422700, 1914, -1499]), "−422,700, 1,900, −1,500");

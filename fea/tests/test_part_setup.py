@@ -12,6 +12,7 @@ with a reason when Gmsh is not installed (`uv sync --extra mesh`).
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import math
 import subprocess
@@ -223,11 +224,31 @@ DELETE = object()
     ("criterion", "tsai-wu", "criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet"),
     ("criterion", "max-strain", "criterion", "Maximum strain needs each ply's strain limits, which the library does not state"),
     ("regions.1.plies", [ply(0, material="as4-8552s-pw")] * 4, "R2", "R2: the library states no strengths for as4-8552s-pw (NCAMP"),
+    ("loads.0", {"id": "L1", "is": "point force", "wall": "W1", "at_mm": [100, 50, 3], "force_N": [0, 0, 10]}, "L1",
+     "L1's point (100, 50, 3) mm lies 3 mm off the plane of W1 (Skin): a point of a wall lies on its mid-surface, or within half its "
+     "layup's thickness (0.7315 mm) of it"),
+    ("loads.0", {"id": "L1", "is": "point force", "wall": "W9", "at_mm": [100, 50, 0], "force_N": [0, 0, 10]}, "L1",
+     "L1 is on W9, which is not a wall of the part map"),
+    ("loads.0", {"id": "L1", "is": "point force", "wall": "W1", "at_mm": [100, 50, 0], "force_N": [0, 0, 0]}, "L1",
+     "L1's force is zero: state it in newtons along x, y and z"),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [100, 50, -2]}], "P1", "P1's point (100, 50, -2) mm lies 2 mm off the plane of W1 (Skin)"),
+    ("probes", [{"id": "P1", "wall": "W8", "at_mm": [100, 50, 0]}], "P1", "P1 is on W8, which is not a wall of the part map"),
 ])
 def test_each_problem_makes_the_setup_incomplete_and_says_where_it_is(maps, path, value, where, words):
     answer = checked(maps, "stiffened-skin-surfaces", edit(skin_and_stiffener(), path, value))
     assert answer["state"] == "incomplete"
     assert any(at == where and says.startswith(words) for at, says in said(answer)), said(answer)
+
+
+def test_a_point_force_and_probes_stated_on_their_walls_are_ready_within_half_a_layups_thickness_of_the_mid_surface(maps):
+    """A point force and the points where the displacement is read (ADR-0168 amendment 1) are each stated on one wall: on its plane, or
+    off it by at most half the wall's layup thickness, as a point on the laminate's face is; inside the outline is the solve's to judge."""
+    setup = skin_and_stiffener()
+    setup["loads"].append({"id": "L3", "is": "point force", "wall": "W2", "at_mm": [150, 50, 30], "force_N": [0, 0, 250]})
+    setup["probes"] = [{"id": "P1", "name": "skin's free corner", "wall": "W1", "at_mm": [200, 0, 0.73]},
+                       {"id": "P2", "wall": "W2", "at_mm": [200, 50.7, 15]}]
+    answer = checked(maps, "stiffened-skin-surfaces", setup)
+    assert answer["state"] == "ready", said(answer)
 
 
 def test_an_edge_held_by_two_supports_is_a_problem(maps):
@@ -325,7 +346,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
 
 @pytest.mark.parametrize(("path", "value", "words"), [
     ("schema", "anisotropy.part-setup.v2", "This is not a part setup this check reads: its schema is not anisotropy.part-setup.v1"),
-    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion'),
+    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes'),
     ("loads", DELETE, "The setup has no loads"),
     ("regions", {"R1": {}}, "The setup's regions are not a list"),
     ("regions", [{}] * 501, "The setup's regions are 501, and at most 500 are read"),
@@ -345,10 +366,20 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
     ("supports.0.on", ["W1"], 'S1\'s edge 1 is not an edge: an edge is named by its wall and its own id, as {"wall": "W1", "edge": "E1"}'),
     ("supports.0.on.0", {"wall": "W1", "edge": "H1"}, "S1's edge 1's edge is not an id of the form E1"),
     ("supports.0.holds", "fixed", "S1 holds its edges clamped or pinned"),
-    ("loads.0.is", "moment", "L1 is an edge force or a pressure"),
+    ("loads.0.is", "moment", "L1 is an edge force, a point force or a pressure"),
     ("loads.0.pressure_kPa", 3.0, 'L1 has "pressure_kPa", which it does not take: it takes id, is, on, force_N'),
     ("loads.1.pushes_on", "top", "L2 pushes_on side_a or side_b"),
     ("criterion", "von-mises", "The setup's criterion is one of max-stress, max-strain, tsai-hill, tsai-wu"),
+    ("loads.0", {"id": "L1", "is": "point force", "on": [{"wall": "W1", "edge": "E2"}], "at_mm": [0, 0, 0], "force_N": [1, 0, 0]},
+     'L1 has "on", which it does not take: it takes id, is, wall, at_mm, force_N'),
+    ("loads.0", {"id": "L1", "is": "point force", "wall": "W1", "at_mm": [0, 0], "force_N": [1, 0, 0]},
+     "L1's at_mm is not three numbers, along x, y and z"),
+    ("probes", {"P1": {}}, "The setup's probes are not a list"),
+    ("probes", [{"id": "Q1", "wall": "W1", "at_mm": [0, 0, 0]}], "The setup's probe 1's id is not an id of the form P1"),
+    ("probes", [{"id": "P1", "wall": "W1"}], "P1 has no at_mm"),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0], "read": "u"}], 'P1 has "read", which it does not take: it takes id, wall, at_mm, name'),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0]}, {"id": "P1", "wall": "W2", "at_mm": [0, 50, 5]}],
+     "The setup's probes use the id P1 twice: each has its own"),
 ])
 def test_a_setup_that_is_not_one_is_refused_in_a_plain_sentence(maps, path, value, words):
     with pytest.raises(PartSetupRefused) as refused:
@@ -452,4 +483,47 @@ def test_the_tool_reads_a_design_asked_for_on_the_setup_by_the_designs_own_reade
         assert answer["state"] == "ready" and answer["design"]["state"] == "refused" and answer["design"]["problem"].startswith(said), answer
     request.write_text(json.dumps({"part_map": maps["stiffened-skin-surfaces"], "setup": skin_and_stiffener(), "solve": True}), encoding="utf-8")
     subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)], capture_output=True, timeout=180)
-    assert json.loads((out / "part-setup.json").read_text(encoding="utf-8"))["problem"] == 'The request has "solve", which it does not take: it takes part_map, setup, design'
+    assert json.loads((out / "part-setup.json").read_text(encoding="utf-8"))["problem"] == 'The request has "solve", which it does not take: it takes part_map, setup, design, repair'
+
+
+REPAIR = {"wall": "W1", "at": {"lowest_strength_ratio": True}, "damage_diameter_mm": 10.0, "kind": "flush", "cut_from": "side_a", "steps": 2,
+          "step_length_mm": 10.0, "plies_per_step": 1, "cover": None, "patch": None,
+          "adhesive": {"shear_modulus_MPa": 1000.0, "thickness_mm": 0.1, "shear_strength_MPa": 30.0}}
+REPAIRS_HERE = importlib.util.find_spec("anisotropy_fea.part_repair") is not None
+
+
+def repair_checked(maps: dict, tmp_path: Path, setup: dict, **asked) -> tuple[subprocess.CompletedProcess, dict]:
+    request = tmp_path / "request.json"
+    out = tmp_path / "out"
+    request.write_text(json.dumps({"part_map": maps["stiffened-skin-surfaces"], "setup": setup, **asked}), encoding="utf-8")
+    done = subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=180)
+    return done, json.loads((out / "part-setup.json").read_text(encoding="utf-8"))
+
+
+def test_a_repair_is_read_only_beside_a_ready_setup_and_never_with_a_design(maps, tmp_path):
+    """A request may carry a repair on one wall (ADR-0176) in place of a design, never both: a plan holds one run. The repair's reader
+    reads the setup's regions, so a setup the check does not find ready is answered with its check alone."""
+    _, both = repair_checked(maps, tmp_path, skin_and_stiffener(), repair=REPAIR, design={"target_strength_ratio": 1.5})
+    assert both == {"state": "refused", "problem": "The request asks for a layup design and a repair together, and one is checked at a time"}
+    unloaded = {**skin_and_stiffener(), "loads": []}
+    done, answer = repair_checked(maps, tmp_path, unloaded, repair=REPAIR)
+    assert answer["state"] == "incomplete" and "repair" not in answer and done.stdout.startswith("incomplete: 1 problem\n"), done.stdout
+
+
+@pytest.mark.skipif(REPAIRS_HERE, reason="the fea package here works a repair on a part (ADR-0175)")
+def test_a_repair_asked_where_the_fea_package_has_none_is_unavailable(maps, tmp_path):
+    done, answer = repair_checked(maps, tmp_path, skin_and_stiffener(), repair=REPAIR)
+    assert answer["state"] == "ready" and answer["repair"] == {"state": "unavailable", "problem": "The fea package here works no repair on a part"}
+    assert done.stdout.startswith("ready: 0 problems; the repair unavailable"), done.stdout
+
+
+@pytest.mark.skipif(not REPAIRS_HERE, reason="anisotropy_fea.part_repair is not in this fea package yet (ADR-0175 brings it)")
+def test_the_tool_reads_a_repair_asked_for_on_a_ready_setup_by_the_repairs_own_reader(maps, tmp_path):
+    done, answer = repair_checked(maps, tmp_path, skin_and_stiffener(), repair=REPAIR)
+    assert done.stdout.startswith("ready: 0 problems; the repair read"), done.stdout + done.stderr
+    assert answer["repair"]["state"] == "read" and answer["repair"]["wall"] == "W1" and answer["repair"]["region"] == "R1"
+    assert answer["repair"]["kind"] == "flush" and answer["repair"]["cut_from"] == "side_a" and answer["repair"]["steps"] == 2
+    _, refused = repair_checked(maps, tmp_path, skin_and_stiffener(), repair={**REPAIR, "wall": "W9"})
+    assert refused["state"] == "ready" and refused["repair"]["state"] == "refused" and refused["repair"]["problem"]
+    assert str(tmp_path) not in json.dumps(refused)

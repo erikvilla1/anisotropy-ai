@@ -1,0 +1,60 @@
+/**
+ * The part's chat (ADR-0172): which messages it answers from our reference pages and which it plans with the API. A sentence that asks
+ * for a change, a solve, a design, a repair or an answer from the result is planned, as every message was (ADR-0171); a question of why
+ * or how, of what a thing is or means, or of what the check models, includes or leaves out is answered from the sections of the part's
+ * theory, the page "Thin-walled parts" and the wing's and the repair's reference pages that its words find (ADR-0127 amendment 1), shown
+ * as the wing's and the repair's chats show theirs. Nothing here computes or answers a number. Pure, so `tests/part-chat.test.ts` and the
+ * question banks (`tests/assistant-questions/harness.ts`) hold the page's own choice.
+ */
+import { clauses } from "./ask-words";
+import { shownSections, withSection } from "./plan-kinds";
+import { sectionProse } from "./studio-copy";
+import type { ReferenceSection } from "./studio-api";
+
+/** The part chat's own route: a message answered from our pages. Every other message is planned (`plan`, the coupon chat's name for it). */
+export const PART_ROUTES = ["part-reference"] as const;
+export type PartAsk = { route: "plan" } | { route: "part-reference" };
+
+/** The verbs that ask for something to be done to the part, at the start of a sentence or of a part of one: a change of its setup, the
+ * solve, a design, a repair, or an answer from the result ("tell me which wall has the lowest strength ratio"). */
+const DOING = String.raw`put|lay(?:\s+up)?|layup|use|give|make|set|change|add|remove|take|apply|clamp|pin|hold|fix|encastre|free|release|load|push|pull|press|unload|`
+  + String.raw`solve|re-?solve|run|re-?run|check|design|size|optimi[sz]e|repair|patch|tell|show|let|find|report|try`;
+const ASKS_DONE = new RegExp(String.raw`^(?:please\s+)?(?:${DOING})\b`, "i");
+/** A question of why or how, of what a thing is or means, or of a difference: "why are plus and minus 45 plies on the outside", "what
+ * does a strength ratio of 1.5 mean", "what is a shell model". "What is the lowest strength ratio?", with its article, asks for this
+ * part's value from its result, and is planned. */
+const EXPLAINS = /\bwhy\b|\bhow come\b|\bhow (?:does|do|is|are|should|can|would)\b|\bwhat does (?:a |an |the )?[\w\s'.,%-]+ mean\b|^(?:what's|whats|what is|what are)\s+(?:a |an )|\bdifference between\b|^(?:explain|define|describe)\b/i;
+/** What the check models, assumes, includes or leaves out, and the rules: "is the joint between the spar and the skin modelled", "are the
+ * rib and the skin glued together in the model", "does the check include buckling", "should I clamp the root or pin it", "is the strength
+ * ratio the same thing as a margin of safety". */
+const MODELS = new RegExp([
+  /\bmodell?(?:ed|ing)\b|\bin the model\b|\bthe same (?:thing )?as\b|\binclud(?:e|es|ed|ing)\b|\baccount(?:s|ed)? for\b|\btakes? into account\b|\bconsider(?:s|ed)?\b|\bassum(?:e|es|ed|ptions?)\b/.source,
+  /\bleaves? out\b|\bleft out\b|\brules? of thumb\b|\bdesign rules?\b|\bguidelines?\b|\bgood practice\b|\bshould (?:i|we|my)\b/.source,
+  /\bbuckl\w*|\bfatigue\b|\bimpact\b|\bshell (?:model|elements?)\b|\bmid-?surface\b|\binterlaminar\b|\bdelaminat\w*/.source,
+].join("|"), "i");
+
+/** How the part's chat answers a message: from our pages, or planned by the API. `asking` is true when the plan before asked a question
+ * back, which this message answers: it is planned again with the sentence it answers, whatever it says. */
+export function readPartAsk(message: string, asking = false): PartAsk {
+  const text = message.toLowerCase().replace(/[’‘]/g, "'").trim();
+  if (asking || !text) return { route: "plan" };
+  if (clauses(text, DOING).some((part) => ASKS_DONE.test(part))) return { route: "plan" }; // a change, a run or an answer asked for
+  return EXPLAINS.test(text) || MODELS.test(text) ? { route: "part-reference" } : { route: "plan" };
+}
+
+/** What the chat shows for a question answered from our pages: the first section fit to show as the heading with its first paragraph, as
+ * every chat does (`withSection`); the rest of it, the page and the section it is from, and the others found, under Details. */
+export type PartReferenceAnswer = { heading: string; lead: string | null; from: string | null; details: string[]; also: string[]; hint: string | null };
+
+/** What can be asked when the pages do not cover a question. */
+export const PART_REFERENCE_HINT = "Ask what the check models or leaves out, for example “is the joint between the spar and the skin modelled?” or “does the check include buckling?”.";
+
+/** The answer from the sections found, best first; `null` while they are being found. */
+export function partReferenceAnswer(sections: ReferenceSection[] | null): PartReferenceAnswer {
+  if (sections === null) return { heading: "Looking in our reference pages…", lead: null, from: null, details: [], also: [], hint: null };
+  const given = withSection({ state: "done", heading: null, more: [], note: null }, "reference", sections);
+  const [first, ...rest] = shownSections(sections);
+  if (given.state === "failed" || !first) return { heading: given.heading ?? "Our pages do not cover that yet", lead: null, from: null, details: [], also: [], hint: PART_REFERENCE_HINT };
+  return { heading: given.heading ?? first.title, lead: given.more[0] ?? null, from: given.note, details: sectionProse(first.text).slice(1),
+    also: rest.map((s) => `See also: ${s.document}, ${s.title}`), hint: null };
+}

@@ -33,7 +33,7 @@ from anisotropy_engine.library import LibraryMaterial, library_material, list_da
 from . import __version__, enabled, forms, paths, tension_input
 from .dogbone import OutlineError, dogbone_outline
 from .standards import NONE as NO_STANDARD, PROFILES, STANDARD_WORDS, VARIANT_WORDS, profile_of_word
-from .spec import (MOST_ELEMENTS, MOST_ELEMENTS_STATED, AREA_REGIONS, EDGE_REGIONS, PLATE_KINDS, BENDING_KINDS, ABAQUS_NAME, DEFAULT_NAMES, DESIGNATION, IN_PLANE_KINDS, TEST_CODES, TOW_TEST, CouponSpec, SpecError, follows_shape, full_angles, element_count_text, load_spec, parse_spec,
+from .spec import (MOST_ELEMENTS, MOST_ELEMENTS_STATED, AREA_REGIONS, EDGE_REGIONS, PLATE_KINDS, PRESSURE_DISTRIBUTIONS, BENDING_KINDS, ABAQUS_NAME, DEFAULT_NAMES, DESIGNATION, IN_PLANE_KINDS, TEST_CODES, TOW_TEST, CouponSpec, SpecError, follows_shape, full_angles, element_count_text, load_spec, parse_spec,
                    to_si)
 from .mesher import hole_blocks
 from .spec import test_name as test_word
@@ -255,8 +255,9 @@ BLOCKS: tuple[tuple[str, tuple[Field, ...]], ...] = (
         for i in range(1, PLIES + 1)) + (
         Field("symmetric", "Symmetric", "list", "yes: the plies listed are the lower half and are mirrored, so 0, 45, -45, 90 becomes 8 plies; "
               "no: the plies listed are the whole stack; required for plies", words=YES_NO),
-        Field("ply_thickness", "Ply thickness (mm)", "number", "the cured thickness of one ply, e.g. 0.127; leave blank only when the library "
-              "material gives one (its Ply thickness column on the sheet Library materials)", above=0),
+        Field("ply_thickness", "Ply thickness (mm)", "number", "the cured thickness of one ply, e.g. 0.127; or, when the plies differ, one per ply "
+              "row from the bottom, separated by commas, e.g. 0.1, 0.1, 0.4; leave blank only when the library material gives one (its Ply "
+              "thickness column on the sheet Library materials)", above=0),
     )),
     ("Material: pick one from our library, or give your own constants", (
         Field("library", "Library material", "list", LIBRARY_HELP),
@@ -893,7 +894,9 @@ def values_of_spec(spec: CouponSpec) -> dict[str, Any]:
                       own_name=spec.names.material if spec.names is not None else None)
     else:
         values.update(angles=[int(a) if float(a).is_integer() else a for a in spec.layup.angles], symmetric="yes" if spec.layup.symmetric else "no",
-                      ply_thickness=None if spec.layup.ply_thickness == "library" else back(spec.layup.ply_thickness, L))
+                      ply_thickness=None if spec.layup.ply_thickness == "library"
+                      else [back(t, L) for t in spec.layup.ply_thickness] if isinstance(spec.layup.ply_thickness, list)
+                      else back(spec.layup.ply_thickness, L))
     if isotropic:
         pass
     elif mat.library is not None:
@@ -921,7 +924,8 @@ def values_of_spec(spec: CouponSpec) -> dict[str, Any]:
         values.update(control=spec.loading.control, value=abs(back(spec.loading.value, L if spec.loading.control == "displacement" else F)))
     if spec.kind in PLATE_KINDS:
         values.update(supports=[{"region": s.region, "dofs": list(s.dofs), "value": back(s.value, L if max(s.dofs) <= 3 else 1.0)} for s in spec.supports],
-                      loads=[({"region": ld.region, "pressure": back(ld.pressure, S)} if ld.pressure is not None
+                      loads=[({"region": ld.region, "pressure": back(ld.pressure, S), **({"distribution": ld.distribution} if ld.distribution != "uniform" else {})}
+                               if ld.pressure is not None
                               else {"region": ld.region, "dof": ld.dof, "total": back(ld.total, F)}) for ld in spec.loads],
                       regions=[{"name": r.name, "x0": back(r.x0, L), "x1": back(r.x1, L), "y0": back(r.y0, L), "y1": back(r.y1, L)} for r in spec.regions])
         if follows_shape(spec):
@@ -981,7 +985,7 @@ class Values:
     hole: dict[str, float | int]
     angles: list[float]
     symmetric: bool
-    ply_thickness: float | None
+    ply_thickness: float | list[float] | None  # one for every ply, or one per listed ply when they differ (ADR-0046 amendment 10)
     library: str | None
     own: dict[str, Any] | None  # name, E1, E2, G12, nu12, strengths (dict or None), source
     G13: float
@@ -1025,6 +1029,37 @@ class Values:
         if self.isotropic is not None:
             return ()
         return tuple(float(a) for a in (self.angles + self.angles[::-1] if self.symmetric else self.angles))
+
+
+# A row of thicknesses, one per ply row (ADR-0046 amendment 10): split at a semicolon, a slash or a comma followed by a space, so "0,127" stays one number
+# written with a decimal comma, as a lone number on the row always has been read
+THICKNESS_SPLIT = re.compile(r"\s*[;/]\s*|,\s+")
+
+
+def ply_thicknesses(raw: Any, label: str, plies: int, problems: list[str]) -> float | list[float] | None:
+    """The Ply thickness row: one number for every ply, or one per ply row when the plies differ, bottom first (ADR-0046 amendment 10). A list whose
+    numbers are all equal is that one number. Each must be a finite number above zero, and a list must have one per ply row given."""
+    if raw is None:
+        return None
+    text = forms.text_of(raw).strip() if isinstance(raw, str) else None
+    parts = [p for p in THICKNESS_SPLIT.split(text) if p] if text is not None else [raw]
+    values: list[float] = []
+    for part in parts:
+        try:
+            value = float(str(part).replace(",", ".")) if isinstance(part, str) else float(part)
+        except (TypeError, ValueError, OverflowError):
+            problems.append(f"{label}: a number in mm is needed for each ply, not {forms.text_of(part)!r}")
+            return None
+        if not math.isfinite(value) or not value > 0:
+            problems.append(f"{label}: a ply's thickness is a finite number greater than 0, not {forms.text_of(part)!r}")
+            return None
+        values.append(value)
+    if len(values) == 1:
+        return values[0]
+    if plies and len(values) != plies:
+        problems.append(f"{label}: {len(values)} thicknesses for {plies} ply rows; give one per ply row, bottom first, or one for every ply")
+        return None
+    return values[0] if all(v == values[0] for v in values) else values
 
 
 def check_form(form: FormInput) -> Values:
@@ -1266,10 +1301,12 @@ def check_form(form: FormInput) -> Values:
     if isotropic is None and not forms.text_of(cells.get("symmetric")):
         problems.append(f"{L('symmetric')}: required; one of {', '.join(YES_NO)}")
     symmetric = word("symmetric") == "yes"
-    ply_thickness = number("ply_thickness")
+    ply_thickness = ply_thicknesses(cells.get("ply_thickness"), L("ply_thickness"), len(angles), problems)
     if kind == "unnotched_tension" and isotropic is None and angles and forms.text_of(cells.get("symmetric")):
         every_ply = angles + angles[::-1] if symmetric else angles  # bottom first, as the spec expands it
-        if not enabled.is_layup_enabled(every_ply, offer_all):  # one workflow first: a layup that only stretches (ADR-0089 amendment 4)
+        each = ply_thickness if isinstance(ply_thickness, list) else None  # plies that differ in thickness mirror theirs too (ADR-0046 amendment 10)
+        every_thickness = None if each is None else each + each[::-1] if symmetric else each
+        if not enabled.is_layup_enabled(every_ply, offer_all, every_thickness):  # one workflow first: a layup that only stretches (ADR-0089 amendment 4)
             problems.append(f"{L('symmetric')}: {enabled.UNSYMMETRIC}")
 
     library = forms.text_of(cells.get("library")) or None
@@ -1425,7 +1462,7 @@ def plate_lists(form: FormInput, problems: list[str], tab_length: float | None, 
         region = str(ld.get("region", "")).strip()
         if region not in known:
             problems.append(f"Loads: entry {i} names region {region!r}, not one of {', '.join(known)}")
-        if keys == {"region", "pressure"}:
+        if keys in ({"region", "pressure"}, {"region", "pressure", "distribution"}):
             try:
                 pressure = real(ld["pressure"])
             except (TypeError, ValueError):
@@ -1433,7 +1470,11 @@ def plate_lists(form: FormInput, problems: list[str], tab_length: float | None, 
                 continue
             if pressure == 0.0:
                 problems.append(f"Loads: entry {i} ({region}) has a pressure of 0")
-            loads.append({"region": region, "pressure": pressure})
+            distribution = str(ld.get("distribution") or "uniform").strip().lower()
+            if distribution not in PRESSURE_DISTRIBUTIONS:  # how the pressure is spread over its region (ADR-0054 amendment 2)
+                problems.append(f"Loads: entry {i} ({region}) has a distribution {ld.get('distribution')!r}, not one of {', '.join(PRESSURE_DISTRIBUTIONS)}")
+                continue
+            loads.append({"region": region, "pressure": pressure, **({"distribution": distribution} if distribution != "uniform" else {})})
         elif keys == {"region", "dof", "total"}:
             dof = ld["dof"]
             try:
@@ -1447,7 +1488,7 @@ def plate_lists(form: FormInput, problems: list[str], tab_length: float | None, 
                 problems.append(f"Loads: entry {i} ({region}) has a total of 0")
             loads.append({"region": region, "dof": dof, "total": total})
         else:
-            problems.append(f"Loads: entry {i} needs region with dof and total (a force), or region with pressure")
+            problems.append(f"Loads: entry {i} needs region with dof and total (a force), or region with pressure (and a distribution, uniform or sine)")
     if raw.get("supports") and not loads and not any(s["value"] for s in supports):
         problems.append("Loads: a plate needs a load, or a support that moves")
     return supports, loads, regions
@@ -1466,15 +1507,22 @@ class Designation:
         return f"{self.material_code}-{self.test_code}-{self.layup_code}"
 
 
+def kept(value: float) -> float:
+    """A typed number as the coupon's spec keeps it (`toml_value`: nine significant figures)."""
+    return float(f"{value:.9g}")
+
+
 def material_meaning(values: Values) -> tuple:
-    """What a material code stands for: a library record (and its primary dataset), or one set of own constants, in SI."""
+    """What a material code stands for: a library record (and its primary dataset), or one set of own constants, in SI. Typed numbers are
+    taken as the spec keeps them, so constants typed to more than nine figures are the same material when typed again, as
+    `spec_material_meaning` reads them back from the spec."""
     if values.isotropic is not None:  # an isotropic material is its E and nu (ADR-0075)
         iso = values.isotropic
-        return ("isotropic", round(value_to_si(iso["E"], "stress", values.units), 3), round(iso["nu"], 6))
+        return ("isotropic", round(value_to_si(kept(iso["E"]), "stress", values.units), 3), round(kept(iso["nu"]), 6))
     if values.library:
         return ("library", values.library, library_material(values.library).dataset_id)
     own = values.own
-    return ("own", *(round(value_to_si(own[k], "stress", values.units), 3) for k in ("E1", "E2", "G12")), round(own["nu12"], 6))
+    return ("own", *(round(value_to_si(kept(own[k]), "stress", values.units), 3) for k in ("E1", "E2", "G12")), round(kept(own["nu12"]), 6))
 
 
 def spec_material_meaning(spec) -> tuple:
@@ -1995,7 +2043,8 @@ def spec_data(values: Values, designation: Designation, grips_kind: str, form_na
         if values.regions:
             data["regions"] = [dict(r) for r in values.regions]
         comments["supports"] = "what the plate holds, region by region, as stated in the studio (ADR-0054)"
-        comments["loads"] = "what the plate carries: a force along a dof spread over a region, or a pressure on an area, positive against the normal"
+        comments["loads"] = ("what the plate carries: a force along a dof spread over a region, or a pressure on an area, positive against the normal, "
+                             "uniform or (distribution = sine) a double half-sine over the area with the pressure at its middle")
         if values.followed:
             data["analysis"] = {"large_displacement": True}
             comments["analysis.large_displacement"] = ("the plate's shape is followed as the load rises (nonlinear geometry): CalculiX solves it in increments and the plies "

@@ -4,8 +4,11 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
-import { partVerdict, resultWords, roleTones, usedRgb, wallWords } from "@/lib/part-page";
+import { EXAMPLE_PART, partVerdict, resultWords, roleTones, usedRgb, wallWords } from "@/lib/part-page";
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
+import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
+import { NOT_THE_STRENGTH } from "@/lib/repair";
+import { LapTable } from "./repair-details";
 import { shown } from "@/lib/wing";
 import type { PartDesign, PartMap, PartResult } from "@/lib/studio-api";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
@@ -30,6 +33,27 @@ export function PartFilePicker({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** The example part brought as a file is: fetched from the site's own files and handed to the same reader (ADR-0172 amendment 4). */
+export function PartExampleButton() {
+  const { open, reading } = usePart();
+  const [failed, setFailed] = useState(false);
+  const bring = async () => {
+    setFailed(false);
+    try {
+      const answer = await fetch(EXAMPLE_PART.path);
+      if (!answer.ok) throw new Error(String(answer.status));
+      await open(new File([await answer.blob()], EXAMPLE_PART.name));
+    } catch { setFailed(true); }
+  };
+  return (
+    <>
+      <button type="button" className="studio-text-button" disabled={reading} onClick={() => void bring()} data-testid="part-example">
+        Or try an example: {EXAMPLE_PART.says}</button>
+      {failed ? <p className="studio-alert" role="alert" data-testid="part-example-problem">The example could not be fetched. Try again.</p> : null}
+    </>
+  );
+}
+
 /** The model's area before a part is read: where to drop the file, and what happens to it. */
 function DropZone() {
   const { open, reading, problem } = usePart();
@@ -48,6 +72,7 @@ function DropZone() {
         <>
           <p>Drop a STEP file of the part here.</p>
           <PartFilePicker />
+          <PartExampleButton />
           <p className="studio-hint">Each wall is read with what it is: a skin, a spar, a rib, a flange. The file is not stored.</p>
         </>
       )}
@@ -86,13 +111,16 @@ function Legend({ map, result }: { map: PartMap; result: PartResult | null }) {
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, shownResult } = usePart();
+  const { map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
   const slots = useCanvasSlots();
   const [pointed, setPointed] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   const [picked, setPicked] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   // the result the walls are coloured by: the solve's, or the verifying solve of a design applied (ADR-0172 amendment 2)
   const result = shownResult;
   const designed = design?.state === "done" ? design.result : null;
+  // a repair worked on a wall (ADR-0172 amendment 3): its site ringed on the part, its answer in the card, its tables in the details
+  const repaired = repair?.state === "done" ? repair.result : null;
+  const ring = useMemo(() => (repaired ? { wall: repaired.wall.id, at: repaired.site.at_mm, diameter: repaired.repair.width_mm } : null), [repaired]);
   const stale = solve?.state === "done" ? result !== null && solvedSetup !== JSON.stringify(setup)
     : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
   const colours = useMemo(() => {
@@ -121,11 +149,12 @@ export function PartStage() {
   return (
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
-        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null}
+        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring}
           onPoint={(id, at) => setPointed(id && at ? { id, at } : null)} onPick={(id, at) => setPicked(id && at ? { id, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="project">
-        {designed ? <CardVerdictLine verdict={designVerdict(designed, map)} stale={false} />
+        {repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} stale={false} />
+          : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} stale={false} />
           : result ? <CardVerdictLine verdict={partVerdict(result, map)} stale={stale} />
           : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
             <span>{capital(map.kind.says)}.</span></p>}
@@ -133,15 +162,23 @@ export function PartStage() {
       <Slot name="view">
         <div className="cv-model-words part-card-views" data-testid="part-card-views">
           <Legend map={map} result={result} />
+          {repaired ? (
+            <p className="cv-legend-note part-ring-note" data-testid="part-ring-note"><span className="part-ring-swatch" aria-hidden="true" />
+              The repair, {shown(repaired.repair.width_mm)} mm across, on {repaired.wall.id}{repaired.wall.name ? ` (${repaired.wall.name})` : ""}</p>
+          ) : null}
           <p className="cv-legend-note wing-model-hint">Drag to turn the part, scroll to zoom. Point at a wall for what it is.</p>
         </div>
       </Slot>
       <Slot name="answer">
-        {designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
+        {repaired ? <RepairCard repair={repaired} map={map} />
+          : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
           : words ? (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer">
             <dl className="part-answer-rows">
               <div data-testid="part-answer-displacement"><dt>Largest displacement</dt><dd>{words.displacement}</dd></div>
+              {words.probes.map((p) => (
+                <div key={p.id} data-testid="part-answer-probe" data-probe={p.id}><dt>{p.id} moves</dt><dd>{p.moved}, {p.where}</dd></div>
+              ))}
               {words.lowest ? (
                 <div data-testid="part-answer-lowest"><dt>Lowest strength ratio</dt>
                   <dd>{words.walls[0].ratio} on {words.walls[0].name ? `${words.walls[0].id} (${words.walls[0].name})` : words.walls[0].id}: {words.walls[0].ply.toLowerCase()}, {words.walls[0].mode}</dd></div>
@@ -160,8 +197,9 @@ export function PartStage() {
           </section>
         )}
       </Slot>
+      {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}
       {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
-      {words && result && !designed ? (
+      {words && result && !designed && !repaired ? (
         <Slot name="details">
           <section className="studio-panel" data-testid="part-details">
             <p className="cv-eyebrow">Part · static, linear</p>
@@ -286,6 +324,59 @@ function DesignDetails({ design, map }: { design: PartDesign; map: PartMap }) {
         </div>
         <p className="studio-muted">Each round solves the part with the plies shown and reads each region&apos;s lowest strength ratio, from the solve and by
           laminate theory on the loads its walls carried, then chooses the lightest stack that reaches the target on those loads.{stopped ? ` ${stopped}` : ""}</p>
+      </section>
+    </div>
+  );
+}
+
+/** A repair worked on a wall, in the results card's answer column (ADR-0172 amendment 3): the load at the repair with its sense and
+ * direction, the adhesive's elastic limit load by hand, the repair and the site; the tables under Details. */
+function RepairCard({ repair, map }: { repair: PartRepair; map: PartMap }) {
+  const slots = useCanvasSlots();
+  return (
+    <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-shows="repair">
+      <dl className="part-answer-rows part-repair-rows">
+        {repairCardRows(repair, map).map((r) => (
+          <div key={r.id} data-testid="part-repair-card-row" data-row={r.id}><dt>{r.name}</dt><dd>{r.value}</dd></div>
+        ))}
+      </dl>
+      <p className="cv-answer-note" data-testid="part-repair-card-note">{NOT_THE_STRENGTH}</p>
+      <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
+    </section>
+  );
+}
+
+/** A repair's tables in the details over the model (ADR-0172 amendment 3), as a solve's sit there: the site and its load; the repair as
+ * cut and worked; and the lap by hand, the repair page's own table of it. */
+function RepairDetails({ repair, map }: { repair: PartRepair; map: PartMap }) {
+  const said = partRepairAnswer(repair, map);
+  const table = (rows: { id: string; name: string; value: string }[], id: string) => (
+    <div className="studio-table-scroll">
+      <table className="studio-table studio-table-compact part-repair-table" data-testid={id}>
+        <tbody>{rows.map((r) => <tr key={r.id} data-row={r.id}><th scope="row" className="studio-text-cell">{r.name}</th><td>{r.value}</td></tr>)}</tbody>
+      </table>
+    </div>
+  );
+  return (
+    <div className="part-design-details part-repair-details">
+      <section className="studio-panel" data-testid="part-repair-details">
+        <p className="cv-eyebrow">Repair · by hand, elastic</p>
+        <h2>{said.heading}</h2>
+        <p className="studio-muted">{said.loads}</p>
+        <p className="studio-muted" data-testid="part-repair-panel-basis">{said.basis} {said.notTheStrength}</p>
+      </section>
+      <section className="studio-panel">
+        <h3>The site and its load</h3>
+        {table(siteRows(repair, map), "part-repair-site-table")}
+        <p className="studio-muted">The running loads and moments are in the wall&apos;s element axes there: x along its 0° direction. The part was solved as it is set up.</p>
+      </section>
+      <section className="studio-panel">
+        <h3>The repair, turned to the load</h3>
+        {table(repairRows(repair, map), "part-repair-table")}
+      </section>
+      <section className="studio-panel">
+        <h3>The lap, by hand</h3>
+        <LapTable report={repair.hand.report} />
       </section>
     </div>
   );

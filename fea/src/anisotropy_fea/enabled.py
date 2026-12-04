@@ -96,9 +96,11 @@ def is_material_kind_enabled(word: str | None, every: bool) -> bool:
     return every or not word or word.strip().lower() in MATERIAL_KINDS
 
 
-def is_layup_enabled(angles: list[float] | tuple[float, ...], every: bool) -> bool:
-    """Whether a layup, every ply bottom first, is offered: one that reads the same from both faces, or any with the switch on."""
-    return every or not SYMMETRIC_ONLY or list(angles) == list(reversed(angles))
+def is_layup_enabled(angles: list[float] | tuple[float, ...], every: bool, thicknesses: list[float] | tuple[float, ...] | None = None) -> bool:
+    """Whether a layup, every ply bottom first, is offered: one that reads the same from both faces, or any with the switch on. Plies
+    that differ in thickness (ADR-0046 amendment 10) read the same only when their thicknesses do too."""
+    plies = list(zip(angles, thicknesses)) if thicknesses is not None else list(angles)
+    return every or not SYMMETRIC_ONLY or plies == plies[::-1]
 
 
 def offered_words(key: str, words: tuple[str, ...] | list[str], every: bool) -> tuple[str, ...]:

@@ -172,6 +172,8 @@ Durable outputs (ADR-0050 amendment 2): with `ANISOTROPY_R2_BUCKET`, `ANISOTROPY
 
 Per-user limits (ADR-0056, stage 5): with `ANISOTROPY_JOBS_PER_USER_PER_DAY` set to a whole number, a person (the signed-in email, or the actor when there is none) may have one coupon job running at a time and start at most that many a day, UTC, counted in the `jobs` table; a request past either is refused with 429 and the reason, which the studio's chat shows. It needs run records on, and is refused at startup otherwise. Unset, there is no per-user limit; the one-job-at-a-time 409 stays.
 
+The reference search's embedding model (ADR-0178): `python3 scripts/fetch-embedding-model.py` fetches the files pinned in `api/embedding-model.json` by revision and checksum into `ANISOTROPY_EMBEDDING_DIR` (default `~/.cache/anisotropy/embedding`); `--check` only checks them. Without them the wing's and the part's searches rank by words alone and the API says so once; with `ANISOTROPY_EMBEDDING_REQUIRED=1` (the image, CI's api job) the API does not start. `cd api && uv run python tests/reference_questions.py` prints how every scored question file `api/tests/fixtures/*-reference-questions.json` ranks by words and by both.
+
 Open <http://127.0.0.1:8000/docs>. This is FastAPI's interactive API explorer. Expand `POST /v1/laminates/response`, select **Try it out**, paste `examples/zero-degree-tension.json`, and select **Execute**. The page displays the HTTP status and response JSON. Stop the server with Ctrl+C.
 
 Or, from a second PowerShell terminal at the repository root:

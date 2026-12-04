@@ -41,6 +41,7 @@ import { repairCadAnswer, REPAIR_CAD_ROUTES, routeRepairCadAsk, type RepairCadAs
 import type { WingDescription, WingReport } from "../../lib/wing";
 import { draftFaults, planFaults, planHeading, planSeen, type DraftWant, type PlanSeen, type PlanWant } from "./plan-faults";
 import { routeWorkspace, WORKSPACE_ROUTES, type WorkspaceAsk } from "../../lib/draft";
+import { PART_ROUTES, readPartAsk, type PartAsk } from "../../lib/part-chat";
 import { asksSuggestion, NO_RESULT_YET, readSuggestion, suggestionLines, suggestionOnApply, type Suggestion } from "../../lib/result-suggestion";
 import { refusalLines } from "../../lib/plan-kinds";
 
@@ -66,12 +67,13 @@ export const PAGES = ["blank", "setup", "ready", "results", "imported", "past", 
  * `lib/cad-wing-chat.ts`, ADR-0156), then the repair's CAD assistant (pages "cad-repair", the flush example, and "cad-repair-external",
  * the example bonded on top; `routeRepairCadAsk` in `lib/cad-repair-chat.ts`, ADR-0157), then the workspace's start box (page "workspace",
  * `routeWorkspace` in `lib/draft.ts`: a part and more drafted first with a model reading, ADR-0163). Page "part", a part read from a STEP
- * file, has no reading of its own and plans every message with the API, a model reading or not (ADR-0171, ADR-0172): its questions name
- * the planner's route, `plan`, the part they are asked on (`part`) and the setup the page holds (`setup`), and each is sent to
- * `POST /v1/part-plans` as the page sends it (ADR-0121 amendment 12). The site check does not ask them: it has no STEP file to drop on the
- * page (`NOT_OFFERED` in `scripts/site-check/plan.ts`). */
+ * file, plans every message with the API, a model reading or not (ADR-0171, ADR-0172), but a question of rules or theory, which its
+ * chat answers from our reference pages (`part-reference`, `readPartAsk` in `lib/part-chat.ts`, ADR-0127 amendment 1): its questions name
+ * the route, the part they are asked on (`part`) and the setup the page holds (`setup`); a planned one is sent to `POST /v1/part-plans`
+ * as the page sends it (ADR-0121 amendment 12), and the sections a question of the pages must find are pinned by `sections`. The site
+ * check does not ask them: it has no STEP file to drop on the page (`NOT_OFFERED` in `scripts/site-check/plan.ts`). */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
-  ...WORKSPACE_ROUTES] as const;
+  ...WORKSPACE_ROUTES, ...PART_ROUTES] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
@@ -170,8 +172,10 @@ export type Question = {
      * ("solved", the default for a tool that reads a result), the wing named ("wing": Anisotropy's example wing, ADR-0128) or the
      * repair named ("repair": Anisotropy's example of a flush stepped repair, ADR-0136; "repair-external": its example of a patch bonded on
      * top, ADR-0151), or a setup handed over as the workspace keeps it ("shape": the coupon the shape tools' stand-in holds, ADR-0148;
-     * "plate": the plate held at its bottom edge and pulled at its top that the suggestion's stand-in holds, ADR-0152). */
-    context?: "setup" | "solved" | "wing" | "repair" | "repair-external" | "shape" | "plate";
+     * "plate": the plate held at its bottom edge and pulled at its top that the suggestion's stand-in holds, ADR-0152), or the question's
+     * part handed over as its STEP file's path with the setup the page holds ("part", ADR-0177), and with a run of the kind its `part_job`
+     * asks about already started ("part-job"). */
+    context?: "setup" | "solved" | "wing" | "repair" | "repair-external" | "shape" | "plate" | "part" | "part-job";
     /** Another call that answers the question rightly, another tool or the same with other arguments, and the words its answer holds: the
      * real-model check counts it as asked too ("add two steps" is a repair's shape change and the repair's own change of steps, ADR-0136
      * and ADR-0151; "take the ribs out and put them back every 0.4 m" is the rib spacing set, ADR-0121 amendment 10). */
@@ -501,9 +505,9 @@ export function workspaceAnswer(routed: WorkspaceAsk): Said {
 
 /** A talk: the earlier messages, then the question, each routed and answered on the same scene; the chat's own memory of the last
  * question and the element last spoken of is kept as the component keeps it (`thread` and `about` in coupon-chat.tsx). */
-export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk } {
+export function talk(question: Question, modelReads: boolean): { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk } {
   const s = scene(question, modelReads);
-  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk } | null = null;
+  let last: { route: AnyRoute; said: Said; routed: ChatRoute | StartRoute | WingAsk | RepairAsk | CadAsk | WingCadAsk | RepairCadAsk | WorkspaceAsk | PartAsk } | null = null;
   let shown = question.asking === "change"; // a change shown over the part, which "apply" and "ignore" answer (cad-chat.tsx)
   let asked: RepairAsk | undefined; // what the repair's chat read the message before as: a fragment leans on it (repair-chat.tsx)
   let worked: WingSaid | null = null; // the wing's last answer with a working, which "show me the working" shows again (wing-chat.tsx, ADR-0160)
@@ -549,8 +553,14 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       last = { route: routed.route, said: answer, routed };
       continue;
     }
-    if (question.page === "part") { // the part's chat has no reading of its own: every message is planned by the API (part-chat.tsx, ADR-0172)
-      // and nothing changes until the plan is approved, so the page's own answer is the card's heading, as on a coupon's page
+    if (question.page === "part") { // the part's chat plans a message with the API (part-chat.tsx, ADR-0172) and nothing changes until the
+      // plan is approved, so the page's own answer is the card's heading, as on a coupon's page; a question of rules or theory is answered
+      // from our pages, whose sections the API finds (ADR-0127 amendment 1), so here its heading only says where it is answered from
+      if (readPartAsk(text, question.asking === "plan").route === "part-reference") {
+        const routed: PartAsk = { route: "part-reference" };
+        last = { route: routed.route, said: said("reference", "Answered from our reference pages", []), routed };
+        continue;
+      }
       const routed: ChatRoute = { route: "plan", reply: question.asking === "plan" };
       last = { route: routed.route, said: said("plan", routed.reply ? "Planning again with your answer" : "A plan to approve", [], { reply: routed.reply }), routed };
       continue;
@@ -619,9 +629,10 @@ function expected(e: Expected, answer: Said): string[] {
 function rules(question: Question, answer: Said): string[] {
   const out: string[] = [];
   const text = [answer.heading, ...answer.lines].join("\n");
-  // a question is never a row of the setup: "what is ASTM D3039?" or "how did you get 16740 N?" changes nothing (criterion 1, ADR-0100)
+  // a question is never a row of the setup: "what is ASTM D3039?" or "how did you get 16740 N?" changes nothing (criterion 1, ADR-0100); a
+  // point read ("how far does this point move?") adds a place to read the answer at and changes no model (ADR-0171 amendment 3)
   const changes = answer.kind === "rows" || answer.kind === "preview" || (answer.kind === "proposal" && Object.keys((answer.data.proposals ?? {}) as object).length > 0)
-    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer"].includes(s.tool)));
+    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer", "probe"].includes(s.tool)));
   if (changes && question.kind !== "change" && question.kind !== "command") out.push(`a question changed the setup: ${answer.lines.join(", ")}`);
   // every answer, whatever was asked (criterion 8 and ADR-0091): short, and in the product's own words
   const banned = bannedIn(text);
@@ -632,8 +643,9 @@ function rules(question: Question, answer: Said): string[] {
 
 /** A request the page sends a model's reader in the API, as the page builds it (coupon-chat.tsx): the reading of a question of the results,
  * the setup's proposals, or the answer in words to a question of why; a plan on a kept project (`plans`), a first draft (`drafts`), or a
- * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171). */
-export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans"; body: Record<string, unknown> };
+ * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171), or on the repair the page holds
+ * (`repair-plans`, repair-chat.tsx: `{ask, repair}`, ADR-0144 build step 5). */
+export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans" | "repair-plans"; body: Record<string, unknown> };
 
 /** What the page sends a model for a question, with a model reading as on the hosted site, in the order it sends them: a question of the
  * results is read first, and the setup's proposals are asked only when that reading kept nothing (`readWithModel`). None when the page
@@ -657,6 +669,11 @@ export function modelRequests(question: Question): ModelRequest[] {
     if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question) } }];
     return [{ reader: "plans", body: { ask, content: { form: s.form, plate: s.state.plate ?? emptyPlate() } } }];
   }
+  // a repair is not a kept project either: its description as the page holds it goes with the sentence (askRepairPlan, repair-chat.tsx)
+  if (route === "repair-plan") {
+    const held = REPAIR_HELD[question.page];
+    return held ? [{ reader: "repair-plans", body: { ask: question.ask, repair: held.repair } }] : [];
+  }
   if (route !== "model") return [];
   const out: ModelRequest[] = [];
   if (s.fields && modelAsksResults(question.ask, s.form, true)) out.push({ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) });
@@ -676,7 +693,8 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
   const text = question.ask;
   let parts: ProposalAnswer["unread"] = [];
   for (const r of readings) {
-    if (r.reader === "plans") { // as planFor and the plan card show it (ADR-0144): the plan's steps, its question back, or why there is none
+    // as planFor and the plan card show it (ADR-0144): the plan's steps, its question back, or why there is none; the repair's chat the same
+    if (r.reader === "plans" || r.reader === "repair-plans") {
       if (!r.response) return said("failed", "No plan right now", ["The plan could not be made. Try again."]);
       const plan = planSeen(r.response);
       if (plan.state === "unavailable") break; // no model: the page reads the sentence as before
@@ -810,6 +828,10 @@ export function liveFaults(question: Question, readings: Reading[], answer: Said
   if (readings.some((r) => r.reader === "plans")) { // the contract every plan keeps, and the plan the bank expects (`plan-faults.ts`)
     const got = readings.find((r) => r.reader === "plans")?.response;
     out.push(...planFaults(live.plan, got ? planSeen(got) : null, scene(question, true).form));
+  }
+  if (readings.some((r) => r.reader === "repair-plans")) { // the same on a repair, whose runs keep their own order (`contractFaults`)
+    const got = readings.find((r) => r.reader === "repair-plans")?.response;
+    out.push(...planFaults(live.plan, got ? planSeen(got) : null));
   }
   if (readings.some((r) => r.reader === "part-plans")) { // the same on a part, whose solve is its run (`contractFaults`)
     const got = readings.find((r) => r.reader === "part-plans")?.response;

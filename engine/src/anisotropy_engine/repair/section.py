@@ -109,9 +109,10 @@ def regions(repair: Repair) -> tuple[Region, ...]:
             number += 1
             z0 = h - step * g + eta + k * t
             out.append(Region("patch", f"Patch ply {number} ({_angle_name(angle)})", 0.0, radius(step) - eta, z0, z0 + t, angle, number, step))
+    tc = repair.cover_ply_thickness_m  # the patch's ply thickness unless the cover plies are of a material of their own
     for k, angle in enumerate(repair.cover_angles):
-        z0 = h + eta + k * t
-        out.append(Region("cover", f"Cover ply {k + 1} ({_angle_name(angle)})", 0.0, repair.cover_radius_m, z0, z0 + t, angle, k + 1))
+        z0 = h + eta + k * tc
+        out.append(Region("cover", f"Cover ply {k + 1} ({_angle_name(angle)})", 0.0, repair.cover_radius_m, z0, z0 + tc, angle, k + 1))
     return tuple(out)
 
 
@@ -180,7 +181,7 @@ def bond_lengths(repair: Repair) -> dict[str, float]:
     if repair.external:
         return {"top_face": repair.patch_radius_m - repair.damage_diameter_m / 2}
     return {
-        "ledges": (n - 1) * repair.step_length_m,
+        "ledges": math.fsum(repair.ledge_lengths_m),
         "cut_faces": n * repair.group_thickness_m - (n - 1 if repair.through else n) * eta,  # each face less the bondline at its foot
         "floor": 0.0 if repair.through else repair.cut_radius_m(n),
         "cover": repair.cover_overlap_m if repair.cover_angles else 0.0,

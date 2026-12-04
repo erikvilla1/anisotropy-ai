@@ -81,9 +81,17 @@ jobs:
         options: --health-cmd "pg_isready -U anisotropy -d anisotropy_test" --health-interval 5s --health-retries 10
     env:
       TEST_DATABASE_URL: postgresql+psycopg://anisotropy:ci-only@127.0.0.1:5432/anisotropy_test
+      # The reference search's embedding model must be there (ADR-0178): a test that needs it fails here, where a laptop skips it.
+      ANISOTROPY_EMBEDDING_REQUIRED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/anisotropy/embedding
+          key: embedding-${{ hashFiles('api/embedding-model.json') }}
+      - name: The embedding model by its pinned revision and checksums, from the cache when it holds them (ADR-0178)
+        run: python3 ../scripts/fetch-embedding-model.py
       - run: uv sync --locked
       - run: uv run pytest tests ../engine/tests
 
