@@ -10,8 +10,9 @@ value is in the repository, and the runner compares the transcript with the priv
 `tests/benchmark-statements/<id>/`:
 
 - `statement.md`: the problem as the customer writes it. A line `---` alone splits it into messages, sent in order. The chat's box
-  takes 2,000 characters and the planner reads 1,000 of one message (`PlanRequest.ask`), so a part longer than 1,000 is split where a
-  customer would send the next message; the run refuses one over 2,000 before it starts, and its summary names any over 1,000.
+  and the planner (`PlanRequest.ask`) both take 6,000 characters of one message (`MAX_MESSAGE`, ADR-0144 amendment 4), so a statement
+  that fits is one message, as a customer pastes it, and only a longer one is split where a customer would send the next message;
+  the run refuses a message over 6,000 before it starts.
 - At most one STEP file (`.step` or `.stp`) of plain geometry: the run starts on the part page and drops it there, then waits for the
   walls to be read before it writes.
 - `run.json` (optional): `{"page": "/workspace/fea"}` to start on another page of the workspace. Without a STEP file the run starts on
