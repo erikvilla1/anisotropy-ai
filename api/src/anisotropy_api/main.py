@@ -49,7 +49,7 @@ from .proposals import model_view_of_form, source_guard
 from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
 from .result_questions import model_view, question_guard, question_schema
-from .theory import find as find_theory, repair_sections, wing_sections
+from .theory import find as find_theory, part_sections, repair_sections, wing_sections
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
@@ -85,7 +85,7 @@ from .schemas import (
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, part_planner, repair_shape_tools
+from . import draft, part_planner, part_tools, repair_shape_tools
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -118,6 +118,7 @@ PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, 
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
 PART_DESIGNS = "/v1/part-designs"  # a part's layup design, a job like its solve (ADR-0174)
 PART_REPAIRS = "/v1/part-repairs"  # a repair on a wall of a part, a job like its solve (ADR-0176)
+PART_TOOLS = "/v1/part-tools"  # the part agent's tools, the one list the MCP server registers (ADR-0177)
 SETUP_NOT_CHECKED = "The setup could not be checked here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 SETUP_BUSY = "The setup check is busy, or a file or a setup of yours is being read already. Try again in a moment."
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
@@ -1458,6 +1459,15 @@ def part_repair(job_id: uuid.UUID, request: Request) -> PartRepairOutput:
     if job.folder is None and job.state == "stopped":
         jobs.forget_inputs(job)
     return _part_repair_output(jobs, job)
+
+
+@app.get(PART_TOOLS)
+def part_tool_list() -> dict[str, Any]:
+    """The part agent's tools, each with its words, its input, the route it calls and how that route's body is made from the input
+    (ADR-0177): the list the MCP server registers, one MCP tool per entry, from `lib/part-tool-list.json`, which holds the same. The same
+    for everyone: it holds no secret and nothing of the requester's, and like every route here it sits behind the sign-in on the hosted
+    tier (ADR-0056). Not a run: nothing is computed or recorded."""
+    return part_tools.tool_list()
 
 
 @app.post("/v1/tow-tests", response_model=TowTestResponse)
@@ -4408,12 +4418,14 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
 def find_theory_sections(asked: TheorySectionsRequest, actor: Actor, request: Request, response: Response) -> TheorySectionsResponse:
     """The sections of our theory pages a question's words find, with their text (ADR-0107): what `result-answers` hands the API's own
     model, handed to a reader whose own model writes, such as an MCP client; a wing's question (`about="wing"`) searches the wing's theory
-    and the reference pages instead (ADR-0128), and a repair's (`about="repair"`) the repair's theory and the page "Bonded repairs"
-    (ADR-0136). No result is sent here, no model is called and nothing is computed: the sections are the
+    and the reference pages instead (ADR-0128), a repair's (`about="repair"`) the repair's theory and the page "Bonded repairs"
+    (ADR-0136), and a part's (`about="part"`) the part's theory, the page "Thin-walled parts" and the reference pages of the wing and the
+    repair (ADR-0127 amendment 1). No result is sent here, no model is called and nothing is computed: the sections are the
     documents' text, cut and ranked (`theory.py`). Recorded with its actor (ADR-0026) as the question and
     the ids of the sections found, never their text, so the questions that find nothing can be read back."""
-    # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136)
-    among = wing_sections() if asked.about == "wing" else repair_sections() if asked.about == "repair" else None
+    # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136);
+    # a part's: its theory, its page and both (ADR-0127 amendment 1)
+    among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections}.get(asked.about, lambda: None)()
     found = [section for section, _ in find_theory(asked.question, among=among, limit=asked.limit)]
     run_id = _record(request, actor, asked, response={"sections": [section.id for section in found]})
     if run_id is not None:

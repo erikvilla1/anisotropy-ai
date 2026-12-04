@@ -27,8 +27,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "mcp-server" / "tests"), str(ROOT / "api" / "src")]
 
 from assistant_live_common import AT_ONCE, OverBudget, Spend, Store, key_of, reply, resolve  # noqa: E402
-from anisotropy_api.theory import find  # noqa: E402  (the standard library only: no API package is installed here)
-from conftest import FakeApi  # noqa: E402
+from anisotropy_api import theory  # noqa: E402  (the standard library only: no API package is installed here)
+from anisotropy_api.theory import find  # noqa: E402
+from conftest import PANEL_DESIGN, STEP_FILES, FakeApi, parts  # noqa: E402
 from same_request import plain_args, same_rows  # noqa: E402
 from test_server import VALUES  # noqa: E402
 
@@ -36,7 +37,7 @@ from anisotropy_mcp.api import Api  # noqa: E402
 from anisotropy_mcp.server import INSTRUCTIONS, build  # noqa: E402
 
 ON_A_RESULT = {"result_values", "result_extreme", "explain_result", "show_working"}
-TURNS = 6
+TURNS = 10  # a part's read, check, start and the stand-in's polls (a repair's five) take up to nine, and one more to answer
 # The coupon of VALUES, as an engineer would state it to their assistant.
 SETUP = ("I am setting up an unnotched tension coupon, sized from an example: 250 by 25 mm with 56 mm tabs, IM7/8552 from the library, "
          "layup [45/0/-45/90]s, symmetric, loaded by a 1 mm displacement, G13 4688.43 MPa and G23 3000 MPa. Filled by A. Engineer on 2026-11-17.")
@@ -57,6 +58,39 @@ PLATE_SETUP = json.loads((ROOT / "tests" / "fixtures" / "suggestion" / "answers.
 PLATE = ("I am working on a plate in Anisotropy's workspace: IM7/8552 from the library, [45/0/-45/90]s, 250 by 25 mm. Its setup, as the "
          f"workspace keeps it, is {json.dumps(PLATE_SETUP)}: give the tools this as the setup.")
 OPENINGS = {"setup": SETUP, "wing": WING, "repair": REPAIR, "repair-external": REPAIR_EXTERNAL, "shape": SHAPE, "plate": PLATE}
+# A part a part tool's question is about (ADR-0177): the stand-in's STEP file of the question's part, written for the conversation, by its
+# path, and the setup the page holds, handed over as the workspace keeps it. "part-job" also has a run of the kind asked started.
+STARTS = {"solve": ("solve_part", "Solve it."), "design": ("design_part_layup", "Design its layup in IM7/8552 for a strength ratio of 12 "
+                                                                                  "with at most 16 plies of 0.18288 mm."),
+          "repair": ("repair_part_wall", "Repair the 25 mm hole in the lower skin with the repair the workspace keeps.")}
+
+
+def part_opening(question: dict[str, Any], path: Path) -> str:
+    setup = parts()[question["part"]]["setup"] if question.get("setup") else None
+    said = f"I am working on a part in Anisotropy's workspace. Its STEP file is {path}: give the part tools this path."
+    return said + (f" Its setup, as the workspace keeps it, is {json.dumps(setup)}: give the part tools this as the setup." if setup else "")
+
+
+async def part_started(session: Any, question: dict[str, Any], path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The conversation of a part whose run of the kind asked was started before the question: read, then started, each a call with what
+    it returned, and the assistant's line that it has started."""
+    kind = question["mcp"]["args"]["kind"]
+    part = parts()[question["part"]]
+    tool, words = STARTS[kind]
+    given = {"setup": part["setup"], **({"design": PANEL_DESIGN} if kind == "design" else {}), **({"repair": part["repair_asked"]} if kind == "repair" else {})}
+    read = await session.call_tool("read_part", {"step_path": str(path)})
+    started = await session.call_tool(tool, {"part_id": json.loads(read.content[0].text)["part_id"], **given})
+    job = json.loads(started.content[0].text)
+    calls = [("read_part", {"step_path": str(path)}, read), (tool, {"part_id": "p1", **given}, started)]
+    held = [{"name": name, "input": sent, "returned": shown(answer.content[0].text)} for name, sent, answer in calls]
+    # the repair asked is handed over as the workspace keeps it, as the setup is, so the client never states a value of its own
+    asked = f" The repair, as the workspace keeps it, is {json.dumps(part['repair_asked'])}." if kind == "repair" else ""
+    messages = [{"role": "user", "content": f"{part_opening(question, path)}{asked} {words}"}]
+    for n, (name, sent, answer) in enumerate(calls, start=1):
+        messages += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"toolu_context_{n}", "name": name, "input": sent}]},
+                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"toolu_context_{n}", "content": answer.content[0].text}]}]
+    messages.append({"role": "assistant", "content": f"The {kind} has started; its job_id is {job['job_id']}."})
+    return held, messages
 
 
 def block(content: dict[str, Any]) -> dict[str, Any] | None:
@@ -82,7 +116,9 @@ class TheoryApi(FakeApi):
         asked = json.loads(request.content)
         if asked.get("about") == "repair":  # the repair's pages are searched as the API searches them, by the stand-in (ADR-0136)
             return super().__call__(request)
-        found = [section for section, _ in find(asked["question"], limit=asked.get("limit", 3))]
+        # a part's question (ADR-0177): the part's pages where the theory has them (slice 7a), else every page a coupon's question searches
+        among = theory.part_sections() if asked.get("about") == "part" and hasattr(theory, "part_sections") else None
+        found = [section for section, _ in find(asked["question"], among=among, limit=asked.get("limit", 3))]
         return httpx.Response(200, json={"run_id": None, "sections": [{"id": s.id, "document": s.document, "title": s.title, "text": s.shown}
                                                                       for s in found]})
 
@@ -141,6 +177,12 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
     asked = question["mcp"]
     context = asked.get("context") or ("solved" if asked["tool"] in ON_A_RESULT else None)
     server = build(Api("http://127.0.0.1:8000", transport=httpx.MockTransport(TheoryApi())))
+    # a part's STEP file (ADR-0177), the stand-in's, beside the stored answers: a path that stays the same from run to run, as the
+    # requests that name it must for a stored answer to be found again
+    path = store.folder.parent / "parts" / f"{question.get('part') or 'part'}.step"
+    if question.get("part"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(STEP_FILES[question["part"]])
     async with Client(server) as session:
         tools = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in (await session.list_tools()).tools]
         defaults = {t["name"]: {key: p["default"] for key, p in t["input_schema"].get("properties", {}).items() if "default" in p} for t in tools}
@@ -148,7 +190,11 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
         held: list[dict[str, Any]] = []
         # what the engineer said before the question, which the judge reads as the engineer's own: a coupon described or solved, or the
         # wing, the repair or the setup the conversation opens with
-        before = SETUP + " Solve it." if context == "solved" else OPENINGS.get(context or "")
+        opening = part_opening(question, path) if context == "part" else OPENINGS.get(context or "")
+        before = SETUP + " Solve it." if context == "solved" else opening
+        if context == "part-job":
+            held, messages = await part_started(session, question, path)
+            before = messages[0]["content"]
         if context == "solved":
             solved = await session.call_tool("solve_coupon", {"values": VALUES})
             held.append({"name": "solve_coupon", "input": {"values": VALUES}, "returned": shown(solved.content[0].text)})
@@ -156,11 +202,11 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
                          {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_context_1", "name": "solve_coupon", "input": {"values": VALUES}}]},
                          {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_context_1", "content": solved.content[0].text}]},
                          {"role": "assistant", "content": "It is solved; its result is r1."}]
-        opening = OPENINGS.get(context or "")
         messages.append({"role": "user", "content": f"{opening}\n\n{question['ask']}" if opening else question["ask"]})
         calls: list[dict[str, Any]] = []
         final = ""
-        for _ in range(TURNS):
+        ran_out = False
+        for turn in range(TURNS):
             params = {"model": model, "max_tokens": 4000, "system": INSTRUCTIONS, "tools": tools, "messages": messages, "output_config": {"effort": "low"}}
             key = key_of(params)
             await asyncio.to_thread(resolve, client, {key: params}, store, spend, batch=False, log=print)
@@ -173,6 +219,7 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
             uses = [b for b in answer["content"] if b["type"] == "tool_use"]
             if message.stop_reason != "tool_use" or not uses:
                 break
+            ran_out = turn == TURNS - 1  # its last turn asked for a tool: it never answered
             results = []
             for use in uses:
                 result = await session.call_tool(use["name"], use["input"])
@@ -181,6 +228,9 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
                 results.append({"type": "tool_result", "tool_use_id": use["id"], "content": text, **({"is_error": True} if result.is_error else {})})
             messages.append({"role": "user", "content": results})
     also = "".join(f" or {a['tool']} with {json.dumps(a['args'])}" for a in asked.get("also", []))
+    if ran_out:
+        return {"id": question["id"], "tools": calls, "held": held, "before": before, "final": final,
+                "faults": [f"ran out of its turns before answering ({TURNS}); called {called(calls)}"]}
     faults = [] if called_as_asked(calls, asked, defaults, final) else [f"did not call {asked['tool']} with {json.dumps(asked['args'])}{also}; called {called(calls)}"]
     return {"id": question["id"], "tools": calls, "held": held, "before": before, "final": final, "faults": faults}
 

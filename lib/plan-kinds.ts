@@ -201,10 +201,16 @@ function given(said: WingSaid | RepairSaid, extra: string[] = []): PlanAnswer {
   return { state: "done", heading: said.heading, more: [...said.lines, ...extra].filter(Boolean), note: null };
 }
 
+/** The sections of our pages fit to show, in the order found, as the chats show them (ADR-0091): one that names a tool of ours is left
+ * out, and one with no paragraph of plain prose. */
+export function shownSections(sections: ReferenceSection[]): ReferenceSection[] {
+  return sections.filter((s) => !bannedIn(`${s.title}\n${s.text}`).length && sectionProse(s.text).length);
+}
+
 /** An answer of why, with the sections of our pages its question's words find, as the chats show one (ADR-0127, ADR-0136): a question
  * of why opens with the first section fit to show, its title and first paragraph; any other answer names the section as its reason. */
 export function withSection(answer: PlanAnswer, kind: string, sections: ReferenceSection[]): PlanAnswer {
-  const first = sections.find((s) => !bannedIn(`${s.title}\n${s.text}`).length && sectionProse(s.text).length);
+  const first = shownSections(sections)[0];
   if (kind === "reference") {
     if (!first) return { state: "failed", heading: "Our pages do not cover that yet", more: [], note: null };
     return { state: "done", heading: first.title, more: [sectionProse(first.text)[0], ...answer.more], note: `From our pages: ${first.document}, ${first.title}` };

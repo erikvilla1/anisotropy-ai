@@ -582,7 +582,7 @@ REPAIR_VALUES = [{"what": "damage", "text": "25 mm"}, {"what": "at", "text": "x 
 ADHESIVE_WORDS = "bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa"
 REPAIR_BASIS = ("Worked by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as "
                 "set up. Not the repair's strength: the adhesive yields before it fails.")
-VERDICT = "The check gives the adhesive's elastic limit load beside the wall's load at the repair, not a strength or a margin."
+VERDICT = "It cannot say whether the repair is strong enough: the check gives the adhesive's elastic limit load beside the wall's load at the repair, not a strength or a margin."
 REPAIRED = {"wall": "W2", "at": {"point_mm": [200.0, 250.0, -10.0]}, "damage_diameter_mm": 25.0, "kind": "flush", "cut_from": "side_a",
             "steps": 4, "step_length_mm": 12.5, "plies_per_step": 1, "cover": None, "patch": None,
             "adhesive": {"shear_modulus_MPa": 1000.0, "thickness_mm": 0.1, "shear_strength_MPa": 30.0}}
@@ -700,7 +700,7 @@ def test_everything_the_sentence_leaves_out_is_asked_back_once_in_the_servers_wo
     dent = "can it repair a dent in the upper skin"
     asked = wing_held(plan(step("repair", dent, walls=["W1"]), service="repair"), dent)
     assert asked.question == (
-        "Yes, a repair can be worked on this part: the damage is cut out as a hole and repaired in steps. "
+        "Yes, a repair can be worked on the upper skin (W1): the damage is cut out as a hole and repaired in steps. "
         "A repair is worked only from values the sentence writes, and it does not give the damage's diameter with its unit, where the "
         "damage is (a point x, y and z with its unit, or the wall's weakest place), how many steps it has, each step's length with its "
         "unit and the adhesive's shear modulus, thickness and shear strength: what are they?")
@@ -726,7 +726,7 @@ def test_the_verdict_asked_again_in_other_words_leaves_no_answer_step_and_a_can_
                      REPAIR_ASK + " and tell me which way the load at the repair points")
     assert [s["tool"] for s in kept.steps] == ["check", "repair", "answer"], "an answer that asks no verdict is kept"
     for words in ("could you repair a 25 mm hole in the lower skin?", "is it possible to repair the lower skin?"):
-        assert repaired(words).question.startswith("Yes, a repair can be worked on this part"), words
+        assert repaired(words).question.startswith("Yes, a repair can be worked on the lower skin (W2): "), words
     assert not repaired(REPAIR_ASK.split(", bonded")[0]).question.startswith("Yes"), "only a sentence that asks whether it can"
 
 

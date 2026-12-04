@@ -446,7 +446,7 @@ def test_a_repair_asked_with_no_value_is_asked_back_once_in_the_servers_words(pa
     contract("part-plan-repair-question.json", body)
     assert (body["state"], body["writer"], body["steps"], len(model.asked)) == ("question", "anthropic", [], 1)
     assert body["question"] == (
-        "Yes, a repair can be worked on this part: the damage is cut out as a hole and repaired in steps. "
+        "Yes, a repair can be worked on the upper skin (W1): the damage is cut out as a hole and repaired in steps. "
         "A repair is worked only from values the sentence writes, and it does not give the damage's diameter with its unit, where the "
         "damage is (a point x, y and z with its unit, or the wall's weakest place), how many steps it has, each step's length with its "
         "unit and the adhesive's shear modulus, thickness and shear strength: what are they?"), "a yes-no is answered yes first"

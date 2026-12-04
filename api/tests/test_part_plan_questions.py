@@ -3,7 +3,8 @@ scripted to answer each question as a good one would. The real-model run asks th
 `part-plans` reader, ADR-0121 amendment 12); here each question's plan, as the model below writes it, goes through
 `part_planner.make_part_plan` on the part the question names and the setup it says the page holds, with the setup's own check, and must
 come out as the bank's `live.plan` says: its state, its steps' tools in order, the tools it holds and never holds, the walls its steps
-draw and the words of its question or its reason. Nothing here calls a model."""
+draw and the words of its question or its reason. A question of rules or theory (route `part-reference`, ADR-0127 amendment 1) is answered
+from our pages and never planned: its sections are pinned by `test_theory.py` and `test_assistant_questions.py`. Nothing here calls a model."""
 
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from test_planner import scripted
 
 BANK = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions" / "part-agent.json"
 QUESTIONS = json.loads(BANK.read_text(encoding="utf-8"))["questions"]
+PLANNED = [q for q in QUESTIONS if q["route"] == "plan"]
 
 WING_LAYUP = step("layup", "Put IM7/8552 [45/-45/0/90]s on every wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s")
 ROOT = step("hold", "clamp the root at y = 0", edges=["end-y-low"], holds="clamped")
@@ -98,8 +100,11 @@ ANSWERS: dict[str, dict | None] = {
 
 
 def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_fixtures():
-    assert [q["ask"] for q in QUESTIONS] == list(ANSWERS)
-    assert all(q["page"] == "part" and q["route"] == "plan" and (q["live"]["plan"] and q["live"]["judge"]) for q in QUESTIONS)
+    assert [q["ask"] for q in PLANNED] == list(ANSWERS)
+    assert all(q["page"] == "part" and (q["live"]["plan"] and q["live"]["judge"]) for q in PLANNED)
+    for q in QUESTIONS:  # every other question is answered from our pages, with the sections it finds, and goes to no planner
+        if q["route"] != "plan":
+            assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
     assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface"}
     for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
         if "setup" in q:
@@ -107,7 +112,7 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
             assert page["read"]["map"] == part_map(q["part"]), q["ask"]
 
 
-@pytest.mark.parametrize("question", QUESTIONS, ids=[q["ask"][:60] for q in QUESTIONS])
+@pytest.mark.parametrize("question", PLANNED, ids=[q["ask"][:60] for q in PLANNED])
 def test_each_question_is_planned_as_its_bank_says(question, monkeypatch):
     answer = ANSWERS[question["ask"]]
     monkeypatch.setattr(app.state, "assistant", None, raising=False)  # the app has not started here: `scripted` sets it

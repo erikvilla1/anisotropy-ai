@@ -135,7 +135,8 @@ REPAIR_ASKS = {"damage": "the damage's diameter with its unit",
                "shear_modulus": "shear modulus", "adhesive_thickness": "thickness", "shear_strength": "shear strength"}
 ADHESIVE = ("shear_modulus", "adhesive_thickness", "shear_strength")
 # The answer to a verdict the sentence asks of a repair, and the repair's basis: the engine gives no strength for a repair (ADR-0136).
-VERDICT_ANSWER = ("The check gives the adhesive's elastic limit load beside the wall's load at the repair, not a strength or a margin.")
+VERDICT_ANSWER = ("It cannot say whether the repair is strong enough: the check gives the adhesive's elastic limit load beside the wall's "
+                  "load at the repair, not a strength or a margin.")
 REPAIR_BASIS = ("Worked by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as set "
                 "up. Not the repair's strength: the adhesive yields before it fails.")
 
@@ -228,7 +229,7 @@ ELASTIC_ASKED = re.compile(r"\belastic(?:\s+limit|\s+range)?\b|\byield\w*\b")
 # Whether a repair can be worked, asked as a yes-no ("can it repair a dent in the upper skin"): the question back opens with the yes.
 CAN_ASKED = re.compile(r"^\s*(?:can|could)\s+(?:it|you|we|this|the\s+(?:agent|software|part))\b|\bis\s+it\s+possible\b|"
                        r"\bare\s+you\s+able\b|\bis\s+there\s+a\s+way\b")
-CAN_ANSWER = "Yes, a repair can be worked on this part: the damage is cut out as a hole and repaired in steps."
+CAN_ANSWER = "Yes, a repair can be worked on {where}: the damage is cut out as a hole and repaired in steps."
 
 TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "layup": ("Give walls one layup: plies of one material of the library, listed from side A to side B as the sentence writes the "
@@ -1901,13 +1902,14 @@ def _ask_words(ask: str, read: RepairRead, offer: Offer) -> str:
     return REPAIR_ASKS[ask]
 
 
-def repair_question(read: RepairRead, offer: Offer) -> str | None:
+def repair_question(read: RepairRead, offer: Offer, sentence: str = "") -> str | None:
     """The question asked back for what a repair needs and the sentence does not give, once, in the server's words (ADR-0176): every
     value missing in one question, a wall a name fits more than once by the walls it fits, a side by the faces the wall has; a verdict
     the sentence asks for answered first. None when nothing is asked."""
     if not read.asks:
         return None
-    head = (f"{CAN_ANSWER} " if read.can else "") + (f"{VERDICT_ANSWER} " if read.verdict else "")
+    where = _walls_words([read.wall], sentence, offer) if read.wall else "this part"
+    head = (f"{CAN_ANSWER.format(where=where)} " if read.can else "") + (f"{VERDICT_ANSWER} " if read.verdict else "")
     asks = list(dict.fromkeys(read.asks))
     if asks == ["wall"] and read.fits:
         return f"{head}A repair is worked on one wall, and the sentence's words fit {_id_words(read.fits)}: which one is the damage in?"
@@ -2350,7 +2352,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "design", design_line(design, choice, check, sentence, offer), quote=quote, regions=choice.walls))
             kept[-1]["design"] = design_request(design, choice)
         elif tool == "repair":  # asked back, once, in the server's words for what the sentence leaves out; else checked, then repaired
-            asked_back = repair_question(repair, offer) or (not_ready_question(check, "repair") if check.get("state") != "ready" else None)
+            asked_back = repair_question(repair, offer, sentence) or (not_ready_question(check, "repair") if check.get("state") != "ready" else None)
             mended = _repair_choice(repair, setup, offer, sentence) if asked_back is None else None
             if mended is not None and mended.refused is not None:  # settled in the server's words: no more try would change the wall
                 out.reasons.append(mended.refused)
