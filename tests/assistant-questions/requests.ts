@@ -4,6 +4,6 @@ import { banks, modelRequests } from "./harness";
 
 const out = banks().filter((bank) => !bank.waiting).flatMap((bank) => bank.questions.map((question, index) => ({
   id: `${bank.feature}#${index + 1}`, feature: bank.feature, ask: question.ask, page: question.page, route: question.route, live: question.live ?? null, mcp: question.mcp ?? null,
-  gap: question.gap ?? null, requests: modelRequests(question),
+  part: question.part ?? null, setup: question.setup ?? null, gap: question.gap ?? null, requests: modelRequests(question),
 }))).filter((q) => q.requests.length || q.mcp);
 process.stdout.write(JSON.stringify(out, null, 1) + "\n");
