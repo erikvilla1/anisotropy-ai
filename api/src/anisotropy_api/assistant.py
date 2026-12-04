@@ -206,8 +206,9 @@ PART_PLAN_SYSTEM = (
     "to give those walls; never choose one yourself: choosing a layup for the loads is the layup design service. When the sentence "
     "asks for the layup to be designed for the loads, plan its changes, then one design step in place of the solve (a design ends with "
     "its own solve, so plan no solve beside it), then its answers. Give the design's target only as a number the sentence writes as a "
-    "strength ratio, and its most plies only as a number it writes as at most so many plies; leave either null when the sentence does "
-    "not write it so, a safety factor, a margin or a reserve factor included, and plan the step anyway: the server asks for it. Name the "
+    "strength ratio, and its most plies only as a number it writes as at most so many plies; leave either an empty string when the "
+    "sentence does not write it so, a safety factor, a margin or a reserve factor included, and plan the step anyway: the server asks for "
+    "it. The target, the most plies and the angles are never null: an empty string or an empty list in every step that takes none. Name the "
     "walls the sentence says to design, or none when it names none. Otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 

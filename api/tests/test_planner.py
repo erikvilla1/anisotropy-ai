@@ -27,6 +27,7 @@ from anisotropy_api.settings import (ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAI
                                      RECORDING_VARIABLE, AccessSettings, load_settings)
 
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, service_token, token
+from schema_limits import assert_within_limits
 from conftest import TEST_URL, needs_test_database
 from memory_store import MemoryStore
 from test_model_costs import answer
@@ -90,6 +91,12 @@ def test_the_model_sees_the_sentence_the_setup_the_rows_and_the_tools_and_no_nam
     assert "check" not in [tool["name"] for tool in view["tools"]] and "qa" not in [tool["name"] for tool in view["tools"]]
     coupon = planner.plan_view("set the width to 20 mm and run it", COUPON)
     assert [tool["name"] for tool in coupon["tools"]] == ["row", "run", "answer"]  # a coupon is held and loaded by its test's grips
+
+
+def test_the_schemas_stay_within_what_the_api_compiles_so_no_request_is_refused_for_them():
+    """At most 16 parameters of a union type and 24 optional ones over a schema, or the API refuses every request (`schema_limits`)."""
+    for content in (PLATE, COUPON):
+        assert_within_limits(planner.plan_schema(content))
 
 
 def test_the_schema_names_only_the_tools_regions_and_rows_on_offer():

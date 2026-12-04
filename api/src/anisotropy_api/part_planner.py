@@ -65,6 +65,8 @@ RUNS = ("solve", "design")  # a plan's one run: the static check's solve, or in 
 REPORTED = (*RUNS, "answer")  # the page carries the run (`POST /v1/part-solves` or `/v1/part-designs`) and the answers, and reports them
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
         "target", "most_plies", "angles")
+EMPTY_ARGS = {"target": "", "most_plies": "", "angles": []}  # never null in the schema (`part_schema`): empty where a step takes none
+MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
@@ -172,13 +174,13 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
                "settles. It ends with its own solve, so it stands in place of the solve. The software checks the setup first, and asks "
                "the engineer for any value the sentence does not write.",
                {"walls": "the walls whose layup is designed, by id, or [\"all\"]; null when the sentence names none",
-                "target": "the lowest strength ratio exactly as the sentence writes it, or null when it writes none (a safety factor, "
-                          "margin or reserve factor is no strength ratio: leave it null)",
-                "most_plies": "the most plies a region may have exactly as the sentence writes it, or null",
+                "target": "the lowest strength ratio exactly as the sentence writes it, or an empty string when it writes none (a safety "
+                          "factor, margin or reserve factor is no strength ratio: leave it empty)",
+                "most_plies": "the most plies a region may have exactly as the sentence writes it, or an empty string",
                 "material": "the material, by id, when the sentence names one; null for the layup's material now",
                 "value": "the ply thickness as the sentence writes it, or null for the library's ply",
                 "unit": "the unit written beside the ply thickness, or null",
-                "angles": "the ply angles the sentence allows, of 0, 45 (meaning +45 and -45) and 90, or null when it names none"}),
+                "angles": "the ply angles the sentence allows, of 0, 45 (meaning +45 and -45) and 90, or an empty list when it names none"}),
     "answer": ("Answer a question about the result of the solve, from the result's own values, after it.",
                {"question": "the engineer's question about the result, in one short sentence"}),
 }
@@ -714,7 +716,9 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
 
 def part_schema(offer: Offer) -> dict[str, Any]:
     """The model's answer (structured outputs): the service, then steps of the part's tools with every argument (null where a tool takes
-    none), a question asked back and the words not read."""
+    none, or empty for `EMPTY_ARGS`), a question asked back and the words not read. The API compiles the schema into a grammar and takes
+    at most `MOST_UNIONS` parameters whose type is a union (here, every nullable one) and at most 24 optional ones, summed over the
+    schema; past either it refuses every request, so the design's arguments are never null: an empty string or list stands for none."""
     text = {"type": "string"}
     schema = _schema(list(TOOLS), {
         "walls": _nullable({"type": "array", "items": {"type": "string", "enum": [*offer.walls, "all"]}}),
@@ -726,8 +730,8 @@ def part_schema(offer: Offer) -> dict[str, Any]:
         "side": _nullable({"type": "string", "enum": list(SIDES)}),
         "zero_degrees": _nullable({"type": "string", "enum": list(offer.directions)}),
         "criterion": _nullable({"type": "string", "enum": list(CRITERIA)}),
-        "question": _nullable(text), "target": _nullable(text), "most_plies": _nullable(text),
-        "angles": _nullable({"type": "array", "items": {"type": "string", "enum": list(DESIGN_ANGLES)}})})
+        "question": _nullable(text), "target": text, "most_plies": text,  # never null: the API takes at most 16 arguments of two types
+        "angles": {"type": "array", "items": {"type": "string", "enum": list(DESIGN_ANGLES)}}})
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -772,6 +776,11 @@ def _number_words(value: Decimal) -> str:
     """A number the server converted, as a line shows it: plain digits when short, else six significant figures."""
     text = _written(value)
     return text if len(text.replace("-", "").replace(".", "")) <= 6 else f"{float(value):.6g}"
+
+
+def _blank(value: Any) -> bool:
+    """Whether an argument is none: null, or the empty string the schema has in its place for `EMPTY_ARGS`."""
+    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _measure(value: Any, unit: Any, sentence: str, table: dict[str, Decimal], what: str) -> tuple[Decimal | None, Decimal | None, str, list[str]]:
@@ -1173,7 +1182,7 @@ def _design_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str =
     if out.walls is None and not reasons and named:
         out.reasons.append(f"the step's words name {named[0]}, and the design step names no wall, which would design every one")
     stated = stated_ratios(sentence)
-    if args.get("target") is None:
+    if _blank(args.get("target")):
         if stated:
             out.reasons.append(f"the sentence states a strength ratio of {_written(stated[0])}, and the design step gives none")
         else:
@@ -1196,7 +1205,7 @@ def _design_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str =
             out.asks.append("target")
     out.safety = safety_words(sentence) if "target" in out.asks and not out.targets else None
     said = stated_most_plies(sentence)
-    if args.get("most_plies") is None:
+    if _blank(args.get("most_plies")):
         if said:
             out.reasons.append(f"the sentence allows at most {said[0]} plies, and the design step gives no most plies")
         else:
