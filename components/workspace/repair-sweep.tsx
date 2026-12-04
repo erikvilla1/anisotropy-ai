@@ -1,6 +1,7 @@
 "use client";
 
 import { sweepHeading, sweepTable, type RepairSweepAnswer } from "@/lib/repair-chat";
+import { keepUnits } from "@/lib/number-format";
 
 /** What the engineer may do with what the repair's chat worked: whether it is applied or not, the repair it was worked on changed since,
  * the page's repair is the one it gives, and the taps. */
@@ -33,13 +34,13 @@ export function Sweep({ sweep, worked }: { sweep: RepairSweepAnswer; worked?: Wo
   const rest = sweep.words.filter((line) => !sweep.answer.includes(line));
   return (
     <div data-testid="repair-sweep">
-      <h4 data-testid="repair-sweep-heading">{sweepHeading(sweep)}</h4>
-      {sweep.answer.map((line) => <p key={line} data-testid="repair-sweep-words">{line}</p>)}
-      {sweep.check ? <p data-testid="repair-sweep-check" data-holds={sweep.check.close ? "close" : sweep.check.holds === null ? "unchecked" : String(sweep.check.holds)}>{sweep.check.words.join(" ")}</p> : null}
-      {sweep.cautions.map((line) => <p key={line} className="chat-note" data-testid="repair-sweep-caution">{line}</p>)}
+      <h4 data-testid="repair-sweep-heading">{keepUnits(sweepHeading(sweep))}</h4>
+      {sweep.answer.map((line) => <p key={line} data-testid="repair-sweep-words">{keepUnits(line)}</p>)}
+      {sweep.check ? <p data-testid="repair-sweep-check" data-holds={sweep.check.close ? "close" : sweep.check.holds === null ? "unchecked" : String(sweep.check.holds)}>{keepUnits(sweep.check.words.join(" "))}</p> : null}
+      {sweep.cautions.map((line) => <p key={line} className="chat-note" data-testid="repair-sweep-caution">{keepUnits(line)}</p>)}
       <details className="chat-details" open={sweep.answer.length === 0 ? true : undefined}>
         <summary>Details: the {table.rows.length} values</summary>
-        {rest.map((line) => <p key={line} className="chat-note" data-testid="repair-sweep-rest">{line}</p>)}
+        {rest.map((line) => <p key={line} className="chat-note" data-testid="repair-sweep-rest">{keepUnits(line)}</p>)}
         <div className="studio-table-scroll">
           <table className="studio-table studio-table-num studio-table-compact" data-testid="repair-sweep-table">
             <thead><tr>{table.head.map((h, i) => <th key={h} scope="col" className={i ? "studio-num-head" : undefined}>{h}</th>)}</tr></thead>

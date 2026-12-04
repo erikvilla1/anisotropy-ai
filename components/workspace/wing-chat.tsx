@@ -309,7 +309,7 @@ function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
   if (said.kind === "suggestion") return <Suggested entry={entry} stale={stale} onApply={onApply} onDismiss={onDismiss} />;
   if (said.kind === "preview") {
     if (entry.problem) return <><h4>Not previewed</h4><p className="chat-problem" role="alert">{entry.problem}</p></>;
-    if (!preview) return <><h4>{said.heading}</h4><p>{said.lines[0]}</p><p className="chat-typing">Working the wing as it is and as changed…</p></>;
+    if (!preview) return <><h4>{said.heading}</h4><p>{keepUnits(said.lines[0])}</p><p className="chat-typing">Working the wing as it is and as changed…</p></>;
     return <Preview preview={preview} outcome={entry.outcome} stale={stale} onApply={onApply} onDismiss={onDismiss} />;
   }
   // a section is shown only in the product's own words (ADR-0091): one that names a tool of ours is left out, and its equations and tables
@@ -349,7 +349,7 @@ function Suggested({ entry, stale, onApply, onDismiss }: { entry: Extract<Entry,
     <div className="chat-suggestion" data-testid="wing-suggestion" data-state={entry.suggestion.state}>
       <h4 data-testid="wing-chat-heading">{keepUnits(lines.heading)}</h4>
       {lines.line ? <p><strong data-testid="wing-suggestion-margins">{keepUnits(lines.line)}</strong></p> : null}
-      {lines.basis ? <p className="chat-note" data-testid="wing-suggestion-basis">{lines.basis}</p> : null}
+      {lines.basis ? <p className="chat-note" data-testid="wing-suggestion-basis">{keepUnits(lines.basis)}</p> : null}
       {lines.why ? <p>{keepUnits(lines.why)}</p> : null}
       {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} onApply={onApply} onDismiss={onDismiss} /> : null}
       {lines.details.length ? (
@@ -377,7 +377,7 @@ function Preview({ preview, outcome, stale, onApply, onDismiss }: { preview: Win
         </table>
       </div>
       {warnings.length ? (
-        <ul className="chat-issues chat-warnings" data-testid="wing-preview-warnings">{warnings.map((w) => <li key={w}><CircleAlert size={14} /> <span>{w}</span></li>)}</ul>
+        <ul className="chat-issues chat-warnings" data-testid="wing-preview-warnings">{warnings.map((w) => <li key={w}><CircleAlert size={14} /> <span>{keepUnits(w)}</span></li>)}</ul>
       ) : <p className="chat-note">The changed part meets every design rule.</p>}
       {outcome ? null : stale ? <p className="chat-note">The wing changed after this preview: ask again to preview the change on it.</p> : (
         <div className="chat-actions">
