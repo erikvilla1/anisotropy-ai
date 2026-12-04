@@ -185,6 +185,7 @@ REPAIR_PLAN_SYSTEM = (
 # The same for any part read from a STEP file (ADR-0171): the model sees the part's walls by id and role, never a name; the edge groups
 # the server worked out from the map; the services the part agent offers; and the part's tools. The server converts every unit, reads the
 # layup, makes the changes on a copy of the setup and checks it; a service not available yet is answered in the server's words.
+# A change with no value is asked back once, never refused flat or chosen (ADR-0171 amendment 1: "make the skins a bit thicker").
 PART_PLAN_SYSTEM = (
     "You read an engineer's sentence about a composite part read from a CAD file and plan it as steps, each one of the tools on offer, "
     "so the engineer can approve the plan before anything changes or runs. You are given the sentence; the services the part agent "
@@ -200,7 +201,10 @@ PART_PLAN_SYSTEM = (
     "convert, compute, round, complete or guess a number. Give a support's kind, a direction, a criterion or 0 degrees only as the "
     "sentence says it; leave zero_degrees null when the sentence names no direction for it. When the sentence says the root or the tip "
     "and the part does not show which end that is, or the words fit two walls or two groups, plan nothing and ask one short question "
-    "naming the ones they fit, ending with a question mark; otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
+    "naming the ones they fit, ending with a question mark. When it asks for a change but writes no value the change takes, such as a "
+    "layup made thicker or thinner with no layup written, plan nothing and ask one short question for that value, such as the layup "
+    "to give those walls; never choose one yourself: choosing a layup for the loads is the layup design service. Otherwise the "
+    "question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 
 # The first draft from one sentence (ADR-0163): the planner's first step, with CAD's tools. The model picks a template on offer and its

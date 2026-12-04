@@ -9,7 +9,7 @@
    "n": 1,
    "role": "Setup",
    "tool": "layup",
-   "line": "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the length (x) (R1)",
+   "line": "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the length (x)",
    "quote": "Lay up IM7/8552 [0/90]2s on all walls",
    "regions": [
     "W1"
@@ -39,7 +39,14 @@
        0.0
       ]
      }
-    ]
+    ],
+    "effect": {
+     "made": [
+      "R1"
+     ],
+     "emptied": [],
+     "changed": []
+    }
    },
    "question": null,
    "state": "planned",
@@ -49,7 +56,7 @@
    "n": 2,
    "role": "Setup",
    "tool": "hold",
-   "line": "Clamp the end at x = 0 mm: 1 edge of W1 (S1)",
+   "line": "Clamp the end at x = 0 mm: 1 edge of W1",
    "quote": "clamp the end at x = 0",
    "regions": [
     "W1"
@@ -62,7 +69,14 @@
       "edge": "E4"
      }
     ],
-    "holds": "clamped"
+    "holds": "clamped",
+    "effect": {
+     "made": [
+      "S1"
+     ],
+     "emptied": [],
+     "changed": []
+    }
    },
    "question": null,
    "state": "planned",
@@ -72,7 +86,7 @@
    "n": 3,
    "role": "Setup",
    "tool": "force",
-   "line": "A force of 2 kN (2000 N) along +x on the end at x = 200 mm: 1 edge of W1, spread evenly along it (L1)",
+   "line": "A force of 2 kN (2000 N) along +x on the end at x = 200 mm: 1 edge of W1, spread evenly along it",
    "quote": "pull the end at x = 200 with 2 kN",
    "regions": [
     "W1"
@@ -89,7 +103,14 @@
      2000.0,
      0.0,
      0.0
-    ]
+    ],
+    "effect": {
+     "made": [
+      "L1"
+     ],
+     "emptied": [],
+     "changed": []
+    }
    },
    "question": null,
    "state": "planned",
@@ -111,7 +132,7 @@
    "n": 5,
    "role": "Solver",
    "tool": "solve",
-   "line": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
+   "line": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Maximum stress criterion, first ply to fail; static and linear, with no buckling, large displacement or mesh study",
    "quote": "solve",
    "regions": [],
    "change": null,
@@ -133,9 +154,9 @@
   }
  ],
  "done": [
-  "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the length (x) (R1)",
-  "Clamp the end at x = 0 mm: 1 edge of W1 (S1)",
-  "A force of 2 kN (2000 N) along +x on the end at x = 200 mm: 1 edge of W1, spread evenly along it (L1)"
+  "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the length (x)",
+  "Clamp the end at x = 0 mm: 1 edge of W1",
+  "A force of 2 kN (2000 N) along +x on the end at x = 200 mm: 1 edge of W1, spread evenly along it"
  ],
  "base": "edf3b330fae2db1c91c32177126b9a2a5fc8e3a050f5ebd9493ade3bf98815cc",
  "question": null,

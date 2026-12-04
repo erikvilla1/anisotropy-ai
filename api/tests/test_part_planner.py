@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from decimal import Decimal
 
 import pytest
@@ -17,7 +18,7 @@ from anisotropy_api import part_planner as pp
 from anisotropy_api import part_services
 from anisotropy_api.planner import MAX_STEPS
 
-from part_check import checker, empty, part_map
+from part_check import checker, empty, page_setup, part_map
 
 WING_ASK = ("Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer "
             "side and run the static check")
@@ -206,17 +207,22 @@ def test_the_wing_sentence_is_a_layup_a_clamped_root_a_pressure_the_check_and_th
                                                                    (4, "Solver", "check"), (5, "Solver", "solve")]
     assert [s["line"] for s in out.steps] == [
         "Lay up W1 to W9 with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the span (y); "
-        "W5 to W9 stand across it, so each takes its own length (R1, R2)",
-        "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4 (S1)",
-        "A pressure of 0.5 kPa on W2, pushing on its side A toward side B (L1)",
+        "W5 to W9 stand across it, so each takes its own length",
+        "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4",
+        "A pressure of 0.5 kPa on W2, pushing on its side A toward side B",
         "Check the setup before the solve",
-        "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions"]
+        "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Maximum stress criterion, "
+        "first ply to fail; static and linear, with no buckling, large displacement or mesh study"]
     layup, hold, pressure = (s["change"] for s in out.steps[:3])
     assert layup["angles"] == [45.0, -45.0, 0.0, 90.0, 90.0, 0.0, -45.0, 45.0] and layup["thickness_mm"] == 0.18288
     assert [r["walls"] for r in layup["regions"]] == [["W1", "W2", "W3", "W4"], ["W5", "W6", "W7", "W8", "W9"]]
     assert layup["regions"][0]["zero_degrees"] == [0.0, 1.0, 0.0] and layup["regions"][1]["zero_degrees"][0] > 0.9999, "a rib's own length"
-    assert hold == {"action": "hold", "on": [{"wall": f"W{n}", "edge": "E4"} for n in range(1, 5)], "holds": "clamped"}, "one edge per seam"
-    assert pressure == {"action": "pressure", "on": ["W2"], "pressure_kPa": 0.5, "pushes_on": "side_a"}
+    assert hold == {"action": "hold", "on": [{"wall": f"W{n}", "edge": "E4"} for n in range(1, 5)], "holds": "clamped",
+                    "effect": {"made": ["S1"], "emptied": [], "changed": []}}, "one edge per seam"
+    assert pressure == {"action": "pressure", "on": ["W2"], "pressure_kPa": 0.5, "pushes_on": "side_a",
+                        "effect": {"made": ["L1"], "emptied": [], "changed": []}}
+    assert layup["effect"] == {"made": ["R1", "R2"], "emptied": [], "changed": []}, "the setup's ids stay in the step's change"
+    assert "effect" not in pp.changes_of(out.steps)[0], "the approval makes the ids again"
     assert out.steps[0]["regions"] == [f"W{n}" for n in range(1, 10)] and out.steps[2]["regions"] == ["W2"]
     setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
     assert checker(pp.nameless(part_map("product-wing")), setup)["state"] == "ready"
@@ -225,8 +231,20 @@ def test_the_wing_sentence_is_a_layup_a_clamped_root_a_pressure_the_check_and_th
 def test_a_panel_pulled_at_one_end_and_clamped_at_the_other_is_ready_and_a_force_is_converted_by_the_table():
     out = checked(PANEL_PLAN, PANEL_ASK)
     assert out.ok and out.question is None, out.reasons
-    assert out.steps[2]["line"] == "A force of 2 kN (2000 N) along +x on the end at x = 200 mm: 1 edge of W1, spread evenly along it (L1)"
-    assert out.steps[2]["change"] == {"action": "force", "on": [{"wall": "W1", "edge": "E2"}], "force_N": [2000.0, 0.0, 0.0]}
+    assert out.steps[2]["line"] == "A force of 2 kN (2000 N) along +x on the end at x = 200 mm: 1 edge of W1, spread evenly along it"
+    assert out.steps[2]["change"] == {"action": "force", "on": [{"wall": "W1", "edge": "E2"}], "force_N": [2000.0, 0.0, 0.0],
+                                      "effect": {"made": ["L1"], "emptied": [], "changed": []}}
+
+
+def test_the_solve_says_its_basis_in_one_line_by_the_criterion_the_setup_is_checked_by():
+    ask = "use Tsai-Hill and solve it again"
+    out = checked(plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), step("solve", "solve it again")), ask, "product-wing",
+                  page_setup("product-wing"))
+    assert out.ok, out.reasons
+    assert out.steps[-1]["line"].endswith(". Tsai-Hill criterion, first ply to fail; static and linear, with no buckling, large displacement "
+                                          "or mesh study")
+    assert pp.solve_line({"criterion": "max_strain"}).split(". ")[1].startswith("Maximum strain criterion"), "a criterion the setup holds"
+    assert pp.solve_line({}).split(". ")[1].startswith("Maximum stress criterion"), "the engine's default"
 
 
 def test_an_incomplete_setup_is_kept_for_a_plan_that_only_adds_to_it():
@@ -240,7 +258,8 @@ def test_an_incomplete_setup_is_kept_for_a_plan_that_only_adds_to_it():
 def test_a_solve_on_a_setup_not_ready_is_asked_back_in_the_checks_words():
     ask = "Lay up IM7/8552 [0/90]2s on all walls and solve"
     out = checked(plan(PANEL_PLAN["steps"][0], step("solve", "solve")), ask)
-    assert out.steps == [] and out.reasons == []
+    assert out.ok and [s["tool"] for s in out.steps] == ["layup", "check", "solve"], "the steps read stay beside the question"
+    assert out.steps[0]["line"].startswith("Lay up W1 with IM7 / 8552 [0/90]2s") and all(s["state"] == "planned" for s in out.steps)
     assert out.question == ("The setup is not ready to solve: the setup holds the part nowhere: state at least one support on an edge; the "
                             "setup loads the part nowhere: state at least one load. What should be added before the solve?")
     many = {"problems": [{"where": f"W{n}", "says": f"W{n} is in no region, so it has no layup yet."} for n in range(1, 6)]}
@@ -259,11 +278,22 @@ def test_answers_come_after_the_solve_and_ask_the_engineers_question():
     assert out.steps[-1]["question"] == "Which wall has the lowest strength ratio?"
 
 
+def test_a_change_on_a_setup_that_holds_one_says_it_replaces_it_in_plain_words_and_keeps_the_ids_in_its_change():
+    ask = "lay up the upper skin with IM7/8552 [0/90]2s"
+    held = page_setup("product-wing")
+    out = checked(plan(step("layup", ask, walls=["W1"], material="im7-8552", layup="[0/90]2s")), ask, "product-wing", held)
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"] == ("Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees "
+                                    "along the span (y); it replaces the layup there before")
+    assert out.steps[0]["change"]["effect"] == {"made": ["R3"], "emptied": [], "changed": ["R1"]}
+    assert not re.search(r"\b[RSL]\d+\b", out.steps[0]["line"]), "no setup id in the line the engineer reads"
+
+
 def test_a_layup_with_its_ply_thickness_in_inches_and_a_named_zero_degrees():
     ask = "Lay up IM7/8552 [0/90]2s with 0.005 in plies on all walls, 0 degrees along y"
     out = checked(plan(step("layup", ask, walls=["all"], material="im7-8552", layup="[0/90]2s", value="0.005", unit="in", zero_degrees="y")), ask)
     assert out.ok, out.reasons
-    assert out.steps[0]["line"] == "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.005 in (0.127 mm) from side A, 0 degrees along y (R1)"
+    assert out.steps[0]["line"] == "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.005 in (0.127 mm) from side A, 0 degrees along y"
     assert out.steps[0]["change"]["thickness_mm"] == pytest.approx(0.127) and out.steps[0]["change"]["regions"][0]["zero_degrees"] == [0.0, 1.0, 0.0]
 
 
@@ -273,7 +303,7 @@ def test_the_wings_ribs_take_their_own_length_unless_the_sentence_names_a_direct
     out = checked(raw, ask, "product-wing")
     assert out.ok, out.reasons
     assert out.steps[0]["line"] == ("Lay up W1 and W2 with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, "
-                                    "0 degrees along the chord (x) (R1)")
+                                    "0 degrees along the chord (x)")
     every = "Put IM7/8552 [45/-45/0/90]s on every wall with 0 degrees along the chord"
     across = checked(with_args(plan(step("layup", every)), 1, walls=["all"], material="im7-8552", layup="[45/-45/0/90]s", zero_degrees="axis-2"),
                      every, "product-wing")
@@ -458,7 +488,9 @@ def test_the_change_is_made_on_a_copy_and_each_says_what_it_made_emptied_and_too
         ("S1", [{"wall": "W1", "edge": "E1"}], "clamped"), ("S3", [{"wall": "W1", "edge": "E2"}, {"wall": "W2", "edge": "E1"}], "pinned")]
     assert [(load["id"], load["on"]) for load in new["loads"]] == [("L2", ["W1"]), ("L3", [{"wall": "W1", "edge": "E3"}]), ("L4", ["W2"])]
     assert new["criterion"] == "tsai_hill"
-    assert pp._effect_words(effects[0]) == " (R4); R3 goes; R1 keeps the rest"
+    assert [pp._replaced_words(c["action"], e) for c, e in zip(changes, effects, strict=True)] == [
+        "; it replaces the layup there before", "; it replaces the support there before", "; it replaces the force there before",
+        "; it replaces the pressure there before", ""], "the ids stay out of the line the engineer reads"
 
 
 def test_a_force_along_another_axis_on_the_same_edges_is_kept_beside_the_new_one():

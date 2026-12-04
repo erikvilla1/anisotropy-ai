@@ -20,11 +20,14 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
   `THICKNESS_UNITS`); a layup the sentence writes, read by a fixed reader (`read_layup`); a support's kind, a direction, a criterion and
   0 degrees only as the sentence names them; every change made by `change_part_setup` on a copy of the setup and the result checked by
   the setup's own check (`check_part_setup`, through `LiveSolver`); a problem on what the plan made refuses it, a solve on a setup that
-  is not `ready` is asked back in the server's words with the check's problems, and an answer states no verdict. A sentence that asks
+  is not `ready` is asked back in the server's words with the check's problems, the steps read kept beside the question (amendment 1),
+  and an answer states no verdict. A sentence that asks
   for a service not available yet is answered in the catalog's words, with no more try.
 - `root_of`: when the sentence says the root or the tip of a wing whose map leaves open which end that is, the plan asks, naming both
   ends in the server's words, and the model is not called.
 - `change_part_setup`: the plan's changes made in order on a copy of a setup, a pure function, for the plan and for its approval.
+- A step's line is the engineer's to read, in plain words: the setup's ids a change makes or takes the place of (R1, S1, L1) are kept in
+  its change (`effect`), never in its line, which says only that it replaces what was there before (ADR-0171 amendment 1).
 """
 
 from __future__ import annotations
@@ -59,7 +62,8 @@ MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_set
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
 HOLDS = ("clamped", "pinned")
 CRITERIA = ("max_stress", "tsai_hill")  # the criteria the setup's check works for a ply's strengths; the others need what a setup lacks
-CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill"}
+CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "max_strain": "maximum strain", "tsai_wu": "Tsai-Wu",
+                   "hashin": "Hashin"}  # a setup may hold a criterion the planner does not set (the page's `criterionWords`)
 DIRECTIONS = ("+x", "-x", "+y", "-y", "+z", "-z")
 SIDES = ("side_a", "side_b")
 AXES = "xyz"
@@ -74,6 +78,10 @@ ALIGNED_DEGREES = 1.0  # a direction this close to x, y or z is said as that axi
 END_SHARE = 1e-3
 LINES = {"check": "Check the setup before the solve",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions"}
+# What the solve rests on and what it does not establish, after its line, in the results card's own words (`resultWords` in
+# lib/part-page.ts) and what ADR-0169 leaves out: one line of basis, the criterion the setup the plan leaves is checked by (ADR-0171
+# amendment 1).
+SOLVE_BASIS = "{criterion} criterion, first ply to fail; static and linear, with no buckling, large displacement or mesh study"
 NOT_READY_LISTED = 3  # problems a question asked back before a solve names; past them, how many more
 
 # Each unit a value may be written in, to the setup's own (N, kPa, mm), by a fixed table with the engine's own factors (ADR-0002).
@@ -1132,16 +1140,15 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     return new, effects
 
 
-def _effect_words(effect: dict[str, list[str]]) -> str:
-    """What a change did to the setup's ids, after its line: what it made, what goes, and what keeps the rest of its own."""
-    words = f" ({', '.join(effect['made'])})" if effect["made"] else ""
-    if effect["emptied"]:
-        gone = effect["emptied"]
-        words += f"; {_id_words(gone)} {'goes' if len(gone) == 1 else 'go'}"
-    if effect["changed"]:
-        kept = effect["changed"]
-        words += f"; {_id_words(kept)} {'keeps' if len(kept) == 1 else 'keep'} the rest"
-    return words
+REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "pressure": "the pressure"}
+
+
+def _replaced_words(tool: str, effect: dict[str, list[str]]) -> str:
+    """What a change takes the place of, after its line, in plain words: the setup's ids (R1, S1, L1) stay in the step's change
+    (`effect`), out of the line the engineer reads (ADR-0171 amendment 1). A step that frees or unloads says what goes in its own line."""
+    if tool not in REPLACED or not (effect["emptied"] or effect["changed"]):
+        return ""
+    return f"; it replaces {REPLACED[tool]} there before"
 
 
 # ===================================================================================================== the checks before a plan is kept
@@ -1170,6 +1177,14 @@ def not_ready_question(check: dict[str, Any]) -> str:
     if more > 0:
         listed += f"; and {more} more"
     return f"The setup is not ready to solve: {listed}. What should be added before the solve?"
+
+
+def solve_line(check: dict[str, Any]) -> str:
+    """The solve's line: what it gives, then one line of basis, the criterion the setup's check says the solve takes (the one stated, or
+    the engine's default) and what a static, linear solve does not establish."""
+    criterion = str(check.get("criterion") or "max_stress")
+    words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
+    return f"{LINES['solve']}. {SOLVE_BASIS.format(criterion=words[:1].upper() + words[1:])}"
 
 
 def check_note(check: dict[str, Any]) -> str:
@@ -1269,23 +1284,26 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             out.reasons.append(f"step {owners[where]}: {problem.get('says')}")
     if out.reasons:
         return out
-    if solved_at is not None and check.get("state") != "ready":
-        out.question = not_ready_question(check)
-        return out
 
     kept = []
     effect = iter(effects)
     for _, tool, typed, quote, asked in planned:
         if tool == "solve":
             kept.append(_step(0, "Solver", "check", LINES["check"]))
-            kept.append(_step(0, "Solver", "solve", LINES["solve"], quote=quote))
+            kept.append(_step(0, "Solver", "solve", solve_line(check), quote=quote))
         elif tool == "answer":
             kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
         else:
-            kept.append(_step(0, "Setup", tool, typed.line + _effect_words(next(effect)), quote=quote, regions=typed.walls, change=typed.change))
+            made = next(effect)
+            kept.append(_step(0, "Setup", tool, typed.line + _replaced_words(tool, made), quote=quote, regions=typed.walls,
+                              change={**typed.change, "effect": made}))
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
+    if solved_at is not None and check.get("state") != "ready":
+        # asked back in the check's words, with the steps read kept beside the question so the card lists them above it (ADR-0171
+        # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
+        out.question = not_ready_question(check)
     return out
 
 
@@ -1306,4 +1324,7 @@ def part_digest(part_map: dict[str, Any], setup: dict[str, Any]) -> str:
 
 
 def changes_of(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [copy.deepcopy(step["change"]) for step in steps if step["tool"] in CHANGES and step.get("change") is not None]
+    """The changes a plan's steps make, as `change_part_setup` takes them: each step's change without the ids it made when the plan was
+    worked out (`effect`), which the approval makes again on the same setup."""
+    return [{key: copy.deepcopy(value) for key, value in step["change"].items() if key != "effect"}
+            for step in steps if step["tool"] in CHANGES and step.get("change") is not None]

@@ -696,8 +696,11 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
       const unread = plan.state === "proposed" || plan.state === "refused"
         ? unreadLines((plan.unread ?? []) as ProposalAnswer["unread"]).map((u) => `“${u.quote}”: ${u.words}`) : [];
       const reasons = refusalLines(plan.reason ?? null); // a refused plan's reasons a line each, as PartPlanCard gives them
+      // a question the server asked on a setup not ready lists the steps read above it, the check aside, as PlanFrame does (ADR-0172
+      // amendment 1)
+      const read = plan.state === "question" ? plan.steps.filter((s) => s.tool !== "check").map((s) => `Read: ${s.line ?? s.tool}`) : [];
       const lines = plan.state === "proposed" ? plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`)
-        : plan.state === "question" ? [customerText(plan.question) ?? "Which region do you mean?"]
+        : plan.state === "question" ? [...read, customerText(plan.question) ?? "Which region do you mean?"]
         : reasons.length ? reasons : [plan.state === "capped" ? "Today's plans are used. Messages are read the usual way until midnight UTC."
           : "It could not be done with the steps on offer."];
       return said("plan", planHeading(plan), [...lines, ...unread], { plan });

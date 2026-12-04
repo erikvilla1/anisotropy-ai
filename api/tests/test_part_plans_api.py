@@ -256,6 +256,24 @@ def test_the_root_is_asked_back_in_the_servers_words_with_no_model_and_not_count
 
 
 @needs_test_database
+def test_a_solve_on_a_setup_not_ready_is_asked_back_with_the_steps_read_which_nothing_approves(parts_api, monkeypatch):
+    ask = "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0 and run the static check"
+    model = scripted(monkeypatch, plan(*WING_PLAN["steps"][:2], WING_PLAN["steps"][3]))
+    client = parts_api.client
+    body = asked(client, ask).json()
+    assert (body["state"], body["writer"], len(model.asked)) == ("question", "anthropic", 1)
+    assert body["question"] == ("The setup is not ready to solve: the setup loads the part nowhere: state at least one load. What should be "
+                                "added before the solve?")
+    assert [(s["tool"], s["state"]) for s in body["steps"]] == [("layup", "planned"), ("hold", "planned"), ("check", "planned"),
+                                                                 ("solve", "planned")], "the steps read stay beside the question"
+    assert body["requests_left"] == 29, "a question the model's plan led to is counted"
+    contract("part-plan-not-ready.json", body)
+    assert approve(client, body).status_code == 409, "a question is never approved"
+    assert client.post(f"{PART_PLANS}/{body['id']}/steps/4", json={"state": "done", "job": solve_job()}).status_code == 409
+    assert client.get(f"{PART_PLANS}/{body['id']}").json()["state"] == "question"
+
+
+@needs_test_database
 def test_a_service_not_available_is_answered_in_the_catalogs_words_after_one_call(parts_api, monkeypatch):
     model = scripted(monkeypatch, plan(service="layup_design"))
     body = asked(parts_api.client, "design the layup of every wall for the loads on it", "stiffened-skin-surfaces").json()
