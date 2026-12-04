@@ -1323,6 +1323,7 @@ class SetupChange(Contract):
     sense: Literal["tension", "compression"] | None = None
     value: int | float | Annotated[str, Field(max_length=40)] | None = None
     unit: Annotated[str, Field(max_length=20)] | None = None
+    distribution: Literal["uniform", "sine"] | None = None
     key: Annotated[str, Field(max_length=40)] | None = None
 
     def as_dict(self) -> dict[str, Any]:
