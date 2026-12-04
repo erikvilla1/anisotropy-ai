@@ -33,6 +33,7 @@ the run records' `git_commit` comes from.
 | uv 0.13.0 | `ghcr.io/astral-sh/uv` | the environments, from the three lockfiles |
 | Python 3.12 | `uv python install` | one managed interpreter for the three environments |
 | Tectonic 0.17.0 | its GitHub release, the static build | the PDF; the same release CI installs |
+| The reference search's embedding model | `scripts/fetch-embedding-model.py` at build, by the revision and SHA-256 checksums in `api/embedding-model.json`, into `/opt/anisotropy/embedding` | the wing's and the part's reference searches rank by meaning as well as words (ADR-0178); `ANISOTROPY_EMBEDDING_REQUIRED=1` in the image, so the API does not start without it, and a running container downloads nothing |
 | `engine/.venv`, `api/.venv`, `fea/.venv` | `uv sync --locked` | the packages; fea with `--extra mesh` (Gmsh) and its dev group (matplotlib draws the figures) |
 | Tectonic's cache | `docker/warm-tectonic.py` at build | every TeX package and font the coupon document uses: the script takes the public IM7/8552 coupon through `run_coupon.py` to its PDF once and removes the run, and builds the document of a model sent from Abaqus once from a public comparison (`docs/models/upload.py`, `tests/fixtures/abaqus/differs.json`), so a running container downloads nothing |
 
