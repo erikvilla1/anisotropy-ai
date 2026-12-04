@@ -13,17 +13,19 @@ import { readWingAsk, wingAnswer, type WingSaid } from "./wing-chat";
 import { kindOf, type RepairBond, type RepairSolve } from "./repair";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
+import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
 import { answerWords, FE_STOPPED, feProgress, feWords, type WingAnswer, type WingDescription, type WingFeCheck, type WingReport } from "./wing";
 
 export type PlannedKind = "wing" | "repair" | "part";
 /** The steps the page reports, by kind: on a wing its check as the job ends, and each answer; on a repair each answer; on a part its
- * solve or its layup's design, the page's own run, as it starts with its job and as it ends (ADR-0171, ADR-0172, amendment 2), and each
- * answer. */
+ * solve, its layup's design or a repair on one of its walls, the page's own run, as it starts with its job and as it ends (ADR-0171,
+ * ADR-0172, amendments 2 and 3), and each answer. */
 export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
-  wing: new Set(["check", "answer"]), repair: new Set(["answer"]), part: new Set(["solve", "design", "answer"]),
+  wing: new Set(["check", "answer"]), repair: new Set(["answer"]), part: new Set(["solve", "design", "repair", "answer"]),
 };
-/** A part's own runs, the page's to start and follow: its solve, or its layup's design (ADR-0173), which a plan holds in place of one. */
-export const PART_RUNS: ReadonlySet<string> = new Set(["solve", "design"]);
+/** A part's own runs, the page's to start and follow: its solve, its layup's design (ADR-0173) or a repair on one of its walls (slice 6),
+ * which a plan holds in place of a solve. */
+export const PART_RUNS: ReadonlySet<string> = new Set(["solve", "design", "repair"]);
 const ENDED = new Set<StepState>(["done", "failed", "skipped"]);
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -43,7 +45,10 @@ export type KindProgress = {
   /** a part's layup design as last read, once the page started it, and the words of one it could not start (ADR-0172 amendment 2) */
   design?: PartDesignJob | null;
   designProblem?: string | null;
-  /** the part's map, for a design's words: its regions' walls by what they are */
+  /** a repair on a part's wall as last read, once the page started it, and the words of one it could not start (ADR-0172 amendment 3) */
+  repair?: PartRepairJob | null;
+  repairProblem?: string | null;
+  /** the part's map, for a design's and a repair's words: its walls by what they are */
   map?: PartMap | null;
   /** each answer the page gives, by its step's number */
   answers: Record<number, PlanAnswer>;
@@ -71,6 +76,9 @@ export type KindFlow = {
   design?: PartDesignJob | null;
   designProblem?: string | null;
   choice?: "applied" | "kept" | null;
+  /** a repair on a part's wall the page started for the plan, as last read, or the words of one it could not start (ADR-0172 amendment 3) */
+  repair?: PartRepairJob | null;
+  repairProblem?: string | null;
 };
 
 export const newKindFlow = (plan: Plan): KindFlow => ({ plan, stage: "proposed", problem: null, since: null, runs: [], check: null, left: null, answers: {},
@@ -99,6 +107,15 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
       else if (job.state === "done" && job.result) { state = "done"; note = designedLine(job.result, p.map ?? null); }
       else if (job.state === "done") { state = "failed"; note = "The design ended, but its answer could not be read. Approve the plan again to design it again."; }
       else { state = "failed"; note = designRefusedWords(job); }
+    } else if (p.approved && !ENDED.has(step.state) && step.tool === "repair" && p.repair !== undefined) {
+      const job = p.repair;
+      if (stopped) { state = "skipped"; note = null; }
+      else if (p.repairProblem) { state = "failed"; note = p.repairProblem; }
+      else if (!job) { state = "planned"; note = null; }
+      else if (job.state === "queued" || job.state === "running") { state = "running"; note = repairWords(job); }
+      else if (job.state === "done" && job.result) { state = "done"; note = repairedLine(job.result, p.map ?? null); }
+      else if (job.state === "done") { state = "failed"; note = "The repair ended, but its answer could not be read. Approve the plan again to work it again."; }
+      else { state = "failed"; note = repairRefusedWords(job); }
     } else if (p.approved && !ENDED.has(step.state) && step.tool === "check") {
       const c = p.check;
       if (!c || c.state === "queued" || c.state === "running") { state = "running"; note = c ? feProgress(c) : null; }

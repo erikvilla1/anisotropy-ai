@@ -37,12 +37,12 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
 
 test("a part's solve is its run: the server's check before it and the answers after it keep the contract; a QA step or a run on a part does not", () => {
   for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json", "part-plan-not-ready.json",
-    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json"]) {
+    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json", "part-plan-repair-wing.json"]) {
     assert.deepEqual(contractFaults(planSeen(fixture(name))), [], name);
   }
   assert.equal(planSeen(fixture("part-plan-proposed.json")).kind, "part");
   const step = (tool: string, role = "Setup") => ({ tool, role, state: "planned" });
-  const part = (...tools: string[]) => ({ kind: "part", state: "proposed", steps: tools.map((t) => step(t, t === "answer" ? "Report" : ["check", "solve", "design"].includes(t) ? "Solver" : "Setup")) });
+  const part = (...tools: string[]) => ({ kind: "part", state: "proposed", steps: tools.map((t) => step(t, t === "answer" ? "Report" : ["check", "solve", "design", "repair"].includes(t) ? "Solver" : "Setup")) });
   assert.deepEqual(contractFaults(part("layup", "hold", "force", "check", "solve", "answer")), []);
   assert.deepEqual(contractFaults(part("layup", "check")), ["a check or a QA step with no run"], "a check with no solve still has no run");
   assert.deepEqual(contractFaults(part("layup", "solve")), ["the solve does not follow the setup check"]);
@@ -55,6 +55,17 @@ test("a part's solve is its run: the server's check before it and the answers af
   assert.deepEqual(contractFaults(part("layup", "design")), ["the design does not follow the setup check"]);
   assert.deepEqual(contractFaults(part("check", "design", "check", "solve")), ["2 runs; a plan runs once"]);
   assert.deepEqual(contractFaults(part("check", "design", "hold")), ["the change hold comes after the run"]);
+  // a repair on a wall stands in the solve's place too: it starts with its own solve (slice 6, ADR-0172 amendment 3); approved, the server
+  // has made the setup and checked it, and the repair is the page's to start
+  assert.deepEqual(contractFaults(part("layup", "hold", "pressure", "check", "repair")), []);
+  assert.deepEqual(contractFaults(part("layup", "check", "repair", "answer")), []);
+  assert.deepEqual(contractFaults(part("layup", "repair")), ["the repair does not follow the setup check"]);
+  assert.deepEqual(contractFaults(part("check", "repair", "check", "solve")), ["2 runs; a plan runs once"]);
+  assert.deepEqual(contractFaults(part("check", "repair", "layup")), ["the change layup comes after the run"]);
+  const approvedRepair = planSeen(fixture("part-approve-repair-wing.json").plan as Record<string, unknown>);
+  assert.deepEqual(approvedRepair.steps.map((s) => [s.tool, s.role, s.state]), [["layup", "Setup", "done"], ["hold", "Setup", "done"],
+    ["pressure", "Setup", "done"], ["check", "Solver", "done"], ["repair", "Solver", "planned"]]);
+
   // elsewhere a solve is no run: a coupon's check still wants its run
   assert.deepEqual(contractFaults({ ...part("check", "solve"), kind: "coupon" }), ["a check or a QA step with no run"]);
   // a part's question on a setup not ready keeps the steps read, in a proposed plan's order (ADR-0171 amendment 1); no other question does

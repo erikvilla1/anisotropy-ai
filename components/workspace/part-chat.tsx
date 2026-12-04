@@ -23,7 +23,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * approval takes the setup the plan leaves, and the page solves it with the file it holds. It computes nothing: every number it shows
  * is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, setup, adopt, startSolve, startDesign } = usePart();
+  const { apiBaseUrl, map, setup, adopt, startSolve, startDesign, startRepair } = usePart();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [planning, setPlanning] = useState(false);
@@ -80,8 +80,8 @@ export function PartChat() {
   }
 
   /** The plan approved with the map and the setup the page holds: the server makes the changes and checks the setup they leave; the
-   * page takes that setup and, when the plan solves or designs the layup and its check passed, starts the solve or the design with the
-   * file it holds (ADR-0172 amendment 2). A part or a setup changed since the plan (409) changes nothing. */
+   * page takes that setup and, when the plan solves, designs the layup or repairs a wall and its check passed, starts the solve, the
+   * design or the repair with the file it holds (ADR-0172 amendments 2 and 3). A part or a setup changed since the plan (409) changes nothing. */
   async function approve(id: number) {
     const entry = live.current.entries.find((e) => e.id === id);
     const part = live.current.map;
@@ -116,6 +116,19 @@ export function PartChat() {
         updateFlow(id, (f) => ({ ...f, design: job }));
       } catch (error) {
         updateFlow(id, (f) => ({ ...f, designProblem: error instanceof StudioError ? error.message : "The design could not be started. Try again." }));
+      }
+      return;
+    }
+    // a repair on one of the part's walls, in place of a solve (ADR-0172 amendment 3): the repair step's request goes as the server wrote it
+    const repairStep = approved.plan.steps.find((s) => s.tool === "repair");
+    if (repairStep) {
+      if (repairStep.state !== "planned") return;
+      try {
+        if (!repairStep.repair) throw new StudioError("The plan does not say what to repair. Plan it again.");
+        const job = await startRepair(approved.setup, repairStep.repair);
+        updateFlow(id, (f) => ({ ...f, repair: job }));
+      } catch (error) {
+        updateFlow(id, (f) => ({ ...f, repairProblem: error instanceof StudioError ? error.message : "The repair could not be started. Try again." }));
       }
       return;
     }

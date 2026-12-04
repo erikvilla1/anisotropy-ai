@@ -18,17 +18,24 @@ const PANEL = recorded("skin-panel-surface");
 const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
 
 type Asked = { maps: Record<string, unknown>[]; plans: Record<string, unknown>[]; approvals: Record<string, unknown>[];
-  solves: Record<string, unknown>[]; designs: Record<string, unknown>[]; steps: { n: number; body: Record<string, unknown> }[] };
-/** A layup's design as the API answers it (ADR-0173): polled from its start to its end, or refused at its start (422) with a sentence. */
+  solves: Record<string, unknown>[]; designs: Record<string, unknown>[]; repairs: Record<string, unknown>[]; analyzed: Record<string, unknown>[];
+  steps: { n: number; body: Record<string, unknown> }[] };
+/** A layup's design as the API answers it (ADR-0173), or a repair on a wall (slice 6): polled from its start to its end, or refused at its
+ * start (422) with a sentence. */
 type Designing = { polls: Record<string, unknown>[] } | { refused: string };
+type Repairing = Designing & { analyze?: Record<string, unknown> };
 
-/** The API as the page meets it: the part read, each plan in turn, its approval, the solve (or the design) started and polled to its end. */
-async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing): Promise<Asked> {
-  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], steps: [] };
-  let polled = 0, designPolled = 0;
+/** The API as the page meets it: the part read, each plan in turn, its approval, the solve (or the design, or the repair) started and
+ * polled to its end, and the repair page's hand calculation of a repair opened there. */
+async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing,
+  repair?: Repairing): Promise<Asked> {
+  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [] };
+  let polled = 0, designPolled = 0, repairPolled = 0;
   const job = String(polls[0].job_id);
   const designs = design && "polls" in design ? design.polls : null;
   const designJob = designs ? String(designs[0].job_id) : null;
+  const repairs = repair && "polls" in repair ? repair.polls : null;
+  const repairJob = repairs ? String(repairs[0].job_id) : null;
   await page.route(/\/v1\/.*/, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -54,6 +61,13 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       return json(designs![0], 202, { Location: `/v1/part-designs/${designJob}` });
     }
     if (designs && path === `/v1/part-designs/${designJob}`) { designPolled = Math.min(designPolled + 1, designs.length - 1); return json(designs[designPolled]); }
+    if (path === "/v1/part-repairs" && request.method() === "POST" && repair) {
+      asked.repairs.push(request.postDataJSON());
+      if ("refused" in repair) return json({ detail: { state: "refused", problem: repair.refused, check: null } }, 422);
+      return json(repairs![0], 202, { Location: `/v1/part-repairs/${repairJob}` });
+    }
+    if (repairs && path === `/v1/part-repairs/${repairJob}`) { repairPolled = Math.min(repairPolled + 1, repairs.length - 1); return json(repairs[repairPolled]); }
+    if (path === "/v1/repairs/analyze" && repair?.analyze) { asked.analyzed.push(request.postDataJSON()); return json(repair.analyze); }
     return json({ detail: "not in this scenario" }, 404);
   });
   return asked;
@@ -456,6 +470,192 @@ test("a design the API refuses at its start (422) says its sentence in the chat,
   await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveText(REGIONS_BEFORE); // the approval's setup, no more
 });
 
+// A repair on a wall (slice 6, ADR-0172 amendment 3): the plan's repair step, the repair's job polled as a solve's is, its answer in the
+// chat short first, its site ringed on the part, its tables in the results panel, and Open in the repair page. The part's solve and the
+// load at the site are real ones of the fea package on the library's public product wing at 0.5 kPa and 8 kPa, the repair file the
+// engine reads and its hand report the engine's (tests/fixtures/part-page/part-repair-wing-*.json); all provisional until the join of
+// slice 6 records the API's own answers under the same names.
+const REPAIR_RUNNING: Record<string, unknown>[] = part("part-repair-wing-running").polls;
+const REPAIR_DONE = part("part-repair-wing-done");
+const REPAIR_PAST = part("part-repair-wing-past");
+const REPAIR_ANALYZE = part("part-repair-wing-analyze");
+const REPAIR_ASK = "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa";
+const REPAIR_KEY = "anisotropy.repair.v1"; // the repair page's own (ADR-0135)
+const REPAIR_LINE = "The adhesive stays elastic at the lower skin's load at the repair. The load there is 26.28 N/mm; the adhesive's elastic limit load is 228.8 N/mm, by hand.";
+const kept = (page: Page) => page.evaluate((key) => localStorage.getItem(key), REPAIR_KEY).then((text) => (text ? JSON.parse(text) : null));
+
+/** The wing dropped, the repair planned and approved: the page then starts the repair and follows it. */
+async function repaired(page: Page, repair: Repairing, plan = planner("part-plan-repair-wing"), approval = planner("part-approve-repair-wing")) {
+  const asked = await api(page, WING, [plan], approval, WING.polls, undefined, repair);
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, REPAIR_ASK);
+  await expect(page.getByTestId("plan-approve")).toHaveText("Approve and repair");
+  await page.getByTestId("plan-approve").click();
+  return asked;
+}
+
+test("a repair on a wall: planned, approved, its stages ticking, its answer short first and its site ringed; Open in the repair page carries it there at the wall's load (ADR-0172 amendment 3)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const plan = planner("part-plan-repair-wing");
+  const approval = planner("part-approve-repair-wing");
+  const asked = await api(page, WING, [plan], approval, WING.polls, undefined, { polls: [...REPAIR_RUNNING, REPAIR_DONE], analyze: REPAIR_ANALYZE });
+  await drop(page, "example-wing.step");
+  const model = page.getByTestId("part-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  await say(page, REPAIR_ASK);
+
+  // the repair step's line as the server wrote it, after the setup and the server's check
+  const card = page.getByTestId("plan-card");
+  await expect(page.getByTestId("plan-heading")).toHaveText("Plan · 5 steps");
+  const step = card.locator("li[data-step='5']");
+  await expect(step).toHaveAttribute("data-tool", "repair");
+  await expect(step).toHaveAttribute("data-role", "Solver");
+  await expect(step.locator(".plan-line")).toHaveText(plan.steps[4].line);
+  await expect(card.locator("li[data-step='4'] .plan-line")).toHaveText("Check the setup before the repair");
+  await expect(page.getByTestId("plan-approve")).toHaveText("Approve and repair");
+  await page.getByTestId("plan-approve").click();
+
+  // the repair started with the file, the map, the setup the approval left and the step's request as the server wrote it
+  await expect.poll(() => asked.repairs.length).toBe(1);
+  expect(asked.repairs[0]).toEqual({ file_base64: FILE.toString("base64"), part_map: WING.read.map, setup: approval.setup, repair: plan.steps[4].repair });
+  expect([asked.solves.length, asked.designs.length]).toEqual([0, 0]);
+  // its stages tick in plain words, on its step and under the part's name
+  await expect(step).toHaveAttribute("data-state", "running");
+  const note = step.getByTestId("plan-step-note");
+  await expect(note).toHaveText("Solving the part", { timeout: 20_000 });
+  await expect(page.getByTestId("project-status")).toHaveText(/^(Solving the part|Finding the load at the repair)…$/);
+  await expect(note).toHaveText("Finding the load at the repair", { timeout: 10_000 });
+  await expect(note).toHaveText("Working the repair by hand", { timeout: 10_000 });
+  await expect(step).toHaveAttribute("data-state", "done", { timeout: 20_000 });
+  await expect(page.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps");
+  // reported with its job as it started and as it ended
+  const job = String(REPAIR_RUNNING[0].job_id);
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 done ${job}`]);
+  expect(asked.steps[1].body.note).toBe(REPAIR_LINE);
+
+  // the answer, short and plain first: elastic or not at the wall's load, the two loads, the repair, the direction, then the basis
+  const answer = page.getByTestId("part-repair-answer");
+  await expect(answer).toHaveAttribute("data-elastic", "true");
+  await expect(answer.getByTestId("part-repair-heading")).toHaveText("The adhesive stays elastic at the lower skin's load at the repair");
+  await expect(answer.getByTestId("part-repair-loads")).toHaveText("The load there is 26.28 N/mm; the adhesive's elastic limit load is 228.8 N/mm, by hand.");
+  await expect(answer.getByTestId("part-repair-line")).toHaveText("A flush repair: 4 steps of 12.5 mm, 100 mm across, cut from side A (the outer side).");
+  await expect(answer.getByTestId("part-repair-direction")).toHaveText("The load is tension, at −0.3° from the lower skin's 0° direction (along y); the repair's plies are turned to it.");
+  await expect(answer.getByTestId("part-repair-basis")).toHaveText("The part is not solved again with the repair in it. The load across the repair and the wall's bending there are not in the repair's slice, and the wall is taken flat at the repair. By hand, elastic. Not the repair's strength: the adhesive yields before it fails.");
+  await expect(step.getByTestId("plan-step-note")).toHaveCount(0); // said once, as the answer under the steps
+  await expect(page.getByTestId("project-status")).toHaveText("Repair worked by hand. Open it in the repair page to solve its slice, or tell the assistant what to change.");
+
+  // the site ringed on the lower skin, the repair's width across, and its key under the walls'
+  await expect(model).toHaveAttribute("data-ring", `W2 ${REPAIR_DONE.result.site.at_mm.join(",")} 100`);
+  await expect(page.getByTestId("part-ring-note")).toHaveText("The repair, 100 mm across, on W2 (Lower skin)");
+  // the results panel: the verdict, the loads, the repair and the site; the tables under Details
+  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive stays elastic at 26.28 N/mm. By hand, it reaches its elastic limit at 228.8 N/mm.");
+  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "holds");
+  await expect(page.getByTestId("part-repair-card-row")).toHaveText(["Load at the repair26.28 N/mm, tension, −0.3° from the 0° direction",
+    "Elastic limit load228.8 N/mm, by hand", "RepairFlush, 4 × 12.5 mm, 100 mm across", "SiteW2 (Lower skin), 3.191 mm from the point given"]);
+  await expect(page.getByTestId("part-repair-card-note")).toHaveText("Not the repair's strength: the adhesive yields before it fails.");
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("part-repair-site-table").locator("tbody tr")).toHaveText([
+    "WallW2 (Lower skin)", "Asked at(200, 250, −10) mm", "Site on the wall(200.9, 248.2, −12.51) mm, 3.191 mm from the point given",
+    "Nearest edgeE1, 197.6 mm away, where it meets W1 (Upper skin)", "Repair's reach50 mm from the site, 465 points of the wall within it",
+    "Load at the repair26.28 N/mm, tension", "Its direction−0.3° from the wall's 0° direction", "Load across it0.164 N/mm",
+    "Nx, Ny, Nxy there(26.28, 0.1647, −0.1372) N/mm", "Mx, My, Mxy there(−0.08532, −0.2863, −0.1297) N·mm/mm", "Where it is largest(164, 214.9, −13.96) mm",
+  ]);
+  await expect(page.getByTestId("part-repair-table").locator("tbody tr")).toHaveText([
+    "KindFlush, in a stepped cut, from side A (the outer side)", "Damage25 mm across", "Steps4 of 12.5 mm, 1 ply each", "Across100 mm",
+    "Wall's layup, from side A[45/−45/0/90]s", "In the load's axes, lowest first[45.3/−44.7/0.3/−89.7]s", "Patch plies, deepest first[−89.7/0.3/−44.7/45.3]",
+    "Largest bondline shear3.445 MPa, at the inner end of the ledge of step 2", "Elastic limit load228.8 N/mm",
+  ]);
+  await page.getByTestId("details-close").click();
+  // nothing of the engine's names or the solver's checks is shown, and nothing of the repair's gives a strength or a margin
+  for (const word of ["CalculiX", "max_stress", "repair_report", "repair_from_dict"]) await expect(page.locator("body")).not.toContainText(word);
+  for (const id of ["part-repair-answer", "part-card-answer", "part-repair-details", "card-verdict"]) {
+    for (const word of ["margin", "strong enough", "carries", "passes", "safety factor"]) await expect(page.getByTestId(id)).not.toContainText(word);
+  }
+
+  // Open in the repair page: nothing kept there, so the repair file is written where the repair page keeps its one repair, and it opens
+  expect(await kept(page)).toBeNull();
+  await answer.getByTestId("part-repair-open").click();
+  await expect(page).toHaveURL(/\/workspace\/repair$/);
+  expect(await kept(page)).toEqual(REPAIR_DONE.result.repair_file);
+  await expect(page.getByTestId("project-name")).toHaveValue("Repair of the lower skin (W2)");
+  // the repair page works the repair as it was cut, at the wall's load as its stated load
+  await expect.poll(() => asked.analyzed.length).toBeGreaterThan(0);
+  expect(asked.analyzed[0]).toEqual({ repair: REPAIR_DONE.result.repair_file });
+  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is elastic at 26.28 N/mm. By hand, the adhesive reaches its elastic limit at 228.8 N/mm.");
+  await expect(page.getByTestId("repair-headline")).toHaveText("Largest bondline shear 3.445 MPa under 26.28 N/mm");
+  expect(errors).toEqual([]);
+});
+
+test("a repair past its elastic limit at the wall's load says so plainly, with the two loads and no ratio of them", async ({ page }) => {
+  // the same plan with 8 kPa for its pressure, as the server would write it, and the setup its approval leaves
+  const eight = <T,>(o: T): T => JSON.parse(JSON.stringify(o).replaceAll("0.5 kPa", "8 kPa").replaceAll('"pressure_kPa":0.5', '"pressure_kPa":8'));
+  const plan = eight(planner("part-plan-repair-wing"));
+  const approval = eight(planner("part-approve-repair-wing"));
+  expect(approval.setup).toEqual(REPAIR_PAST.result.setup);
+  const asked = await repaired(page, { polls: [REPAIR_RUNNING[0], REPAIR_RUNNING[4], REPAIR_PAST] }, plan, approval);
+  const answer = page.getByTestId("part-repair-answer");
+  await expect(answer).toHaveAttribute("data-elastic", "false", { timeout: 20_000 });
+  await expect(answer.getByTestId("part-repair-heading")).toHaveText("The adhesive is past its elastic limit at the lower skin's load at the repair");
+  await expect(answer.getByTestId("part-repair-loads")).toHaveText("The load there is 420.5 N/mm; the adhesive's elastic limit load is 228.8 N/mm, by hand.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is past its elastic limit at 420.5 N/mm. By hand, it reaches its elastic limit at 228.8 N/mm.");
+  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "past");
+  const job = String(REPAIR_RUNNING[0].job_id);
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 done ${job}`]);
+  expect(asked.steps[1].body.note).toBe("The adhesive is past its elastic limit at the lower skin's load at the repair. The load there is 420.5 N/mm; the adhesive's elastic limit load is 228.8 N/mm, by hand.");
+  expect(asked.repairs[0].setup).toEqual(REPAIR_PAST.result.setup);
+  for (const word of ["1.838", "1.84", "0.5442", "0.544", "fails under", "margin"]) await expect(page.getByTestId("part-repair-answer")).not.toContainText(word);
+});
+
+test("Open in the repair page first says it replaces a different repair kept there, and Keep that repair changes nothing there", async ({ page }) => {
+  const other = { ...REPAIR_DONE.result.repair_file, title: "Skin repair, bay 3", steps: { count: 3, length: 15, plies: 1 } };
+  await page.addInitScript(([key, text]) => {
+    if (sessionStorage.getItem("seeded")) return; // once: the repair page writes its own after
+    localStorage.setItem(key, text);
+    sessionStorage.setItem("seeded", "yes");
+  }, [REPAIR_KEY, JSON.stringify(other)]);
+  const asked = await repaired(page, { polls: [REPAIR_RUNNING[0], REPAIR_RUNNING[4], REPAIR_DONE], analyze: REPAIR_ANALYZE });
+  const answer = page.getByTestId("part-repair-answer");
+  await expect(answer.getByTestId("part-repair-open")).toBeVisible({ timeout: 20_000 });
+  await answer.getByTestId("part-repair-open").click();
+  const replace = answer.getByTestId("part-repair-replace");
+  await expect(replace.locator("p")).toHaveText("The repair page keeps “Skin repair, bay 3”. Opening this repair there replaces it.");
+  await expect(answer.getByTestId("part-repair-open")).toHaveCount(0);
+  // Keep that repair: the repair page's own stays, and the page stays here
+  await replace.getByTestId("part-repair-replace-keep").click();
+  await expect(answer.getByTestId("part-repair-kept")).toHaveText("The repair page keeps its own repair: nothing was changed there.");
+  await expect(answer.getByTestId("part-repair-replace")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/workspace\/part$/);
+  expect(await kept(page)).toEqual(other);
+  // asked again, Replace it and open: this repair is the repair page's, worked there at its stated load
+  await answer.getByTestId("part-repair-open").click();
+  await answer.getByTestId("part-repair-replace-open").click();
+  await expect(page).toHaveURL(/\/workspace\/repair$/);
+  await expect(page.getByTestId("project-name")).toHaveValue("Repair of the lower skin (W2)");
+  expect(await kept(page)).toEqual(REPAIR_DONE.result.repair_file);
+  await expect.poll(() => asked.analyzed.length).toBeGreaterThan(0);
+  expect(asked.analyzed.at(-1)).toEqual({ repair: REPAIR_DONE.result.repair_file });
+  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is elastic at 26.28 N/mm. By hand, the adhesive reaches its elastic limit at 228.8 N/mm.");
+});
+
+test("a repair the API refuses at its start (422) says its sentence in the chat as a refused solve does, reports its step skipped, and rings nothing", async ({ page }) => {
+  // a refusal of the contract's kind (the repair must lie on the wall), in words of the shape the fea package writes
+  const refusal = "The repair does not fit on the lower skin there: the site is 40 mm from its edge E1, where it meets W1 (Upper skin), and the repair reaches 50 mm.";
+  const asked = await repaired(page, { refused: refusal });
+  await expect(page.getByTestId("part-repair-refused")).toHaveText(refusal);
+  await expect(page.getByTestId("part-repair-refused")).toHaveAttribute("data-state", "failed");
+  const card = page.getByTestId("plan-card");
+  await expect(card.locator("li[data-step='5']")).toHaveAttribute("data-state", "failed");
+  await expect(card.locator("li[data-step='5']").getByTestId("plan-step-note")).toHaveCount(0); // said once, as the answer
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual(["5 skipped -"]);
+  expect([asked.repairs.length, asked.solves.length]).toEqual([1, 0]);
+  await expect(page.getByTestId("part-repair-answer")).toHaveCount(0);
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-ring", "");
+  await expect(page.getByTestId("part-ring-note")).toHaveCount(0);
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "roles");
+});
+
 /** Pictures of the part's page beside the wing's at the same window sizes, for a review: taken only when PART_SHOTS names the folder they
  * go to. Each page is shown as an engineer leaves it: the part solved, the wing worked on its example. */
 const SHOTS = process.env.PART_SHOTS;
@@ -536,6 +736,24 @@ for (const size of SIZES) {
       await page.getByTestId("details-toggle").click();
       await settle(page);
       await page.screenshot({ path: `${SHOTS}/part-designed-details-${at}.png` });
+    });
+
+    test(`the part's repair, its answer and its ring, then the repair page it opens, at ${at}`, async ({ page }) => {
+      test.skip(phone, "the repair is planned in the chat, which a phone opens as a sheet: pictured on the wide sizes");
+      await repaired(page, { polls: [REPAIR_RUNNING[0], REPAIR_DONE], analyze: REPAIR_ANALYZE });
+      await expect(page.getByTestId("part-repair-answer")).toBeVisible({ timeout: 20_000 });
+      await page.getByTestId("part-repair-answer").scrollIntoViewIfNeeded();
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/part-repaired-${at}.png` });
+      await page.getByTestId("details-toggle").click();
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/part-repaired-details-${at}.png` });
+      await page.getByTestId("details-close").click();
+      await page.getByTestId("part-repair-open").click();
+      await expect(page).toHaveURL(/\/workspace\/repair$/);
+      await expect(page.getByTestId("card-verdict")).toBeVisible();
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/part-repair-opened-${at}.png` });
     });
 
     test(`the wing's page, worked, at ${at}`, async ({ page }) => {

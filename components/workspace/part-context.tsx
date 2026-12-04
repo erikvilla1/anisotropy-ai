@@ -3,11 +3,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isStepName, NOT_A_STEP_NAME } from "@/lib/step-file";
 import {
-  EMPTY_PART_SETUP, readPartDesignState, readPartFile, readPartSolveJob, startPartDesign, startPartSolve, StudioError,
+  EMPTY_PART_SETUP, readPartDesignState, readPartFile, readPartRepairState, readPartSolveJob, startPartDesign, startPartRepair, startPartSolve, StudioError,
   type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartMap, type PartResult, type PartSetup, type PartSolve, type Plan,
 } from "@/lib/studio-api";
 import { planTouches } from "@/lib/part-page";
 import { designedCheck } from "@/lib/part-design";
+import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
 
 /** How often a solve under way is read again. */
 const POLL_MS = 2000;
@@ -38,6 +39,9 @@ export type PartState = {
   /** the design whose layup was applied (its verifying solve colours the walls), or whose layup was not taken, the current one kept */
   applied: string | null;
   kept: string | null;
+  /** a repair on one of the part's walls as last read (ADR-0172 amendment 3): the part solved as it is set up, the load found at the
+   * repair and the repair worked by hand; a solve, a design or a repair started replaces the one before */
+  repair: PartRepairJob | null;
   /** the result the walls are coloured by: the solve's once done, or the verifying solve of a design applied */
   shownResult: PartResult | null;
   open(file: File): Promise<void>;
@@ -49,6 +53,9 @@ export type PartState = {
   /** the layup designed on the file, the map and the setup given, as the plan's design step asks (`design`, sent as the server wrote
    * it), then read again until it ends; the job as it starts, or the words of a refusal */
   startDesign(setup: PartSetup, design: PartDesignAsk): Promise<PartDesignJob>;
+  /** the repair worked on the file, the map and the setup given, as the plan's repair step asks (`repair`, sent as the server wrote it),
+   * then read again until it ends; the job as it starts, or the words of a refusal */
+  startRepair(setup: PartSetup, repair: PartRepairAsk): Promise<PartRepairJob>;
   /** the design's layup made the part's: the setup becomes the designed one, the tree's regions with it, and the walls are coloured by
    * its verifying solve. Nothing else changes */
   applyDesign(job: PartDesignJob): void;
@@ -80,6 +87,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [designedOn, setDesignedOn] = useState<string | null>(null);
   const [applied, setApplied] = useState<string | null>(null);
   const [kept, setKept] = useState<string | null>(null);
+  const [repair, setRepair] = useState<PartRepairJob | null>(null);
   const live = useRef({ file, read });
   live.current = { file, read };
   const polling = useRef<number | null>(null);
@@ -93,7 +101,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSolve(null); setSolvedSetup(null);
-    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null);
     setReading(true);
     try {
       const found = await readPartFile(apiBaseUrl, next);
@@ -113,7 +121,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     setTouched(planTouches(plan));
   }, []);
 
-  /** A job of the part's (a solve or a design) read again every POLL_MS until it ends; one followed at a time, the latest started. */
+  /** A job of the part's (a solve, a design or a repair) read again every POLL_MS until it ends; one followed at a time, the latest started. */
   const follow = useCallback(<J extends { job_id: string; state: string; message: string | null }>(started: J, n: number,
     readAgain: (job: string) => Promise<J>, set: (job: J) => void) => {
     if (polling.current !== null) window.clearTimeout(polling.current);
@@ -141,7 +149,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (n !== opened.current) return started;
     setSolve(started);
     setSolvedSetup(JSON.stringify(now));
-    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null);
     follow(started, n, (job) => readPartSolveJob(apiBaseUrl, job), setSolve);
     return started;
   }, [apiBaseUrl, follow]);
@@ -155,8 +163,21 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     setDesign(started);
     setDesignedOn(JSON.stringify(now));
     setApplied(null); setKept(null);
-    setSolve(null); setSolvedSetup(null);
+    setSolve(null); setSolvedSetup(null); setRepair(null);
     follow(started, n, (job) => readPartDesignState(apiBaseUrl, job), setDesign);
+    return started;
+  }, [apiBaseUrl, follow]);
+
+  const startRepair = useCallback(async (now: PartSetup, asked: PartRepairAsk): Promise<PartRepairJob> => {
+    const { file: held, read: part } = live.current;
+    if (!held || !part) throw new StudioError("Bring the part's STEP file first.");
+    const n = opened.current;
+    const started = await startPartRepair(apiBaseUrl, held, part.map, now, asked);
+    if (n !== opened.current) return started;
+    setRepair(started);
+    setSolve(null); setSolvedSetup(null);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null);
+    follow(started, n, (job) => readPartRepairState(apiBaseUrl, job), setRepair);
     return started;
   }, [apiBaseUrl, follow]);
 
@@ -174,8 +195,8 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
 
   const value = useMemo<PartState>(() => ({
     apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, problem, setup, check, touched, solve, solvedSetup,
-    design, designedOn, applied, kept, shownResult, open, adopt, startSolve, startDesign, applyDesign, keepDesign,
-  }), [apiBaseUrl, file, reading, read, problem, setup, check, touched, solve, solvedSetup, design, designedOn, applied, kept, shownResult, open, adopt,
-    startSolve, startDesign, applyDesign, keepDesign]);
+    design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
+  }), [apiBaseUrl, file, reading, read, problem, setup, check, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
+    startSolve, startDesign, startRepair, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

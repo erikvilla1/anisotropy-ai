@@ -2,6 +2,7 @@
 
 import { solveWords } from "@/lib/part-page";
 import { designWords } from "@/lib/part-design";
+import { repairWords } from "@/lib/part-repair";
 import { workspace } from "@/lib/workspaces";
 import { CanvasShell, type Stage } from "./canvas-shell";
 import { PartChat } from "./part-chat";
@@ -21,11 +22,12 @@ export function PartWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function PartColumns() {
-  const { map, file, setup, solve, design } = usePart();
+  const { map, file, setup, solve, design, repair } = usePart();
   const set = setup.regions.length > 0 && setup.supports.length > 0 && setup.loads.length > 0;
-  // a layup's design is the part's run as a solve is (ADR-0172 amendment 2): solved once it is done, its answer in the results
-  const solved = solve?.state === "done" || design?.state === "done";
-  const running = [solve?.state, design?.state].some((s) => s === "queued" || s === "running");
+  // a layup's design, or a repair on a wall, is the part's run as a solve is (ADR-0172 amendments 2 and 3): solved once it is done, its
+  // answer in the results
+  const solved = solve?.state === "done" || design?.state === "done" || repair?.state === "done";
+  const running = [solve?.state, design?.state, repair?.state].some((s) => s === "queued" || s === "running");
   const stages: Stage[] = map ? [
     { label: "Read", state: "done" },
     { label: "Set up", state: set ? "done" : "now" },
@@ -49,10 +51,13 @@ function PartColumns() {
 
 /** What the part is at, under its name in the card. */
 function PartStatus() {
-  const { map, reading, solve, design, applied, kept } = usePart();
+  const { map, reading, solve, design, applied, kept, repair } = usePart();
   const designed = design?.state === "done" ? design.result : null;
   const [state, words] = reading ? ["working", "Reading the part…"]
     : !map ? ["waiting", "Drop a STEP file of the part on the model's area."]
+    : repair && (repair.state === "queued" || repair.state === "running") ? ["working", `${repairWords(repair)}…`]
+    : repair?.state === "done" && repair.result ? ["current", "Repair worked by hand. Open it in the repair page to solve its slice, or tell the assistant what to change."]
+    : repair ? ["stale", repairWords(repair)]
     : design && (design.state === "queued" || design.state === "running") ? ["working", `${designWords(design)}…`]
     : designed && applied === design?.job_id ? ["current", "Designed layup applied. Tell the assistant what to change, and approve to solve again."]
     : designed && kept === design?.job_id ? ["current", "The current layup is kept. Tell the assistant what to change, and approve to solve again."]
