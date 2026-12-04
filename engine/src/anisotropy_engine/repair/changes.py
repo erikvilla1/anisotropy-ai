@@ -11,6 +11,13 @@ angles of the plies removed unless the file lists the patch's own plies. A patch
 top, and a flush patch with its own layup) needs the angles of a new step's plies, and a change without them is refused: no
 angle is guessed (ADR-0003). A new step of a patch bonded on top is its shortest, on top; of a flush patch with its own layup,
 its deepest.
+
+"Use titanium plies of 0.5 mm for the patch, E 110 GPa, Poisson's ratio 0.31" is one `describe` change (ADR-0136 amendment 2):
+values of the repair file stated as the engineer states them (`Stated`), each a path of the file and a number in its unit, a
+count, a list or a choice. A table whose material is stated is a new one: the material it held goes, its layup and its overlap
+stay unless stated. A ply isotropic in its plane is stated by E and its Poisson's ratio, its shear modulus E / 2 (1 + nu) worked
+here; isotropic in every direction, its constants through the thickness follow too. Units stated are the file's from then on, every
+value kept converted. Nothing is filled in that is not stated: the reader (`repair_from_dict`) refuses what is missing.
 """
 
 from __future__ import annotations
@@ -19,10 +26,11 @@ import copy
 import math
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from ..units import UNIT_SYSTEMS, to_si
-from .description import RepairError
+from .description import PATCH_SHAPES, REPAIR_KINDS, RepairError
+from .repair_file import ENERGIES, STRENGTHS, THROUGH
 
 # What a change may set: the table and key of the repair file, the kind of quantity (units.py) and its name in a sentence.
 QUANTITIES: dict[str, tuple[str, str, str, str]] = {
@@ -34,6 +42,75 @@ QUANTITIES: dict[str, tuple[str, str, str, str]] = {
     "patch_overlap": ("patch", "overlap", "length", "the patch's overlap past the hole's edge"),
 }
 Quantity = Literal["step_length", "bondline", "load", "damage", "cover_overlap", "patch_overlap"]
+
+# What a description may state (ADR-0136 amendment 2): each path of the repair file, and what its value is: a number of a kind of
+# units.py (in the unit written, or the file's), a ratio, a count, an angle of a layup (a path stated once per ply), a choice or words.
+MATERIAL_TABLES = ("parent", "patch", "cover")
+TABLE_WORDS = {"parent": "the laminate", "patch": "the patch", "cover": "the cover plies"}
+MATERIAL_STATED: dict[str, str] = {
+    "library": "library", "name": "words", "isotropic": "choice", "E": "modulus", "nu": "ratio", "E1": "modulus", "E2": "modulus",
+    "G12": "modulus", "nu12": "ratio", "ply_thickness": "length", "E3": "modulus", "G13": "modulus", "G23": "modulus", "nu13": "ratio",
+    "nu23": "ratio",
+}
+PLACED_STATED: dict[str, str] = {"layup": "angle", "plies": "count"}
+STATED_PATHS: dict[str, str] = {
+    "units": "choice", "kind": "choice",
+    **{f"{table}.{key}": kind for table in MATERIAL_TABLES for key, kind in (MATERIAL_STATED | PLACED_STATED).items()},
+    "damage.diameter": "length", "steps.count": "count", "steps.plies": "count", "steps.length": "length",
+    "cover.overlap": "length", "patch.overlap": "length", "patch.shape": "choice",
+    "adhesive.shear_modulus": "stress", "adhesive.thickness": "length", "adhesive.shear_strength": "stress", "adhesive.poisson": "ratio",
+    "adhesive.peel_strength": "stress", "panel.length": "length", "panel.width": "length", "applied.load": "N",
+}
+StatedPath = Literal[tuple(STATED_PATHS)]  # type: ignore[valid-type]
+REPEATED = ("steps.length", *(f"{table}.layup" for table in MATERIAL_TABLES))  # a list: a value stated once for each of its items
+CHOICES = {"units": tuple(UNIT_SYSTEMS), "kind": REPAIR_KINDS, "patch.shape": PATCH_SHAPES,
+           **{f"{table}.isotropic": ("in its plane", "in every direction") for table in MATERIAL_TABLES}}
+# The kind of every number a repair file may hold, so a change of units converts what it keeps (None: a ratio or a count).
+MATERIAL_KINDS = {**{key: "modulus" for key in ("E1", "E2", "G12", "E3", "G13", "G23")}, "ply_thickness": "length",
+                  **{key: "stress" for key in STRENGTHS}, **{key: "N" for key in ENERGIES}}
+FILE_KINDS: dict[str, dict[str, str]] = {
+    **{table: dict(MATERIAL_KINDS) for table in MATERIAL_TABLES},
+    "damage": {"diameter": "length"}, "steps": {"length": "length"},
+    "adhesive": {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "peel_strength": "stress", "peel_energy": "N",
+                 "shear_energy": "N"},
+    "panel": {"length": "length", "width": "length"}, "applied": {"load": "N"},
+}
+FILE_KINDS["cover"] |= {"overlap": "length"}
+FILE_KINDS["patch"] |= {"overlap": "length"}
+MATERIAL_KEYS = {"library", "dataset", "name", "E1", "E2", "G12", "nu12", "ply_thickness", *THROUGH, *STRENGTHS, *ENERGIES}
+
+
+class Stated(BaseModel):
+    """One value of a repair as the engineer states it: the path of the repair file it is, and a number (`value`, in `unit` as
+    written or the file's own when none) or words (`text`: a choice, a library material's id or a typed material's name)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    path: StatedPath
+    value: float | None = None
+    text: str | None = Field(default=None, max_length=80)
+    unit: str | None = Field(default=None, max_length=20)
+
+    @model_validator(mode="after")
+    def _checked(self) -> "Stated":
+        kind = STATED_PATHS[self.path]
+        if kind in ("choice", "library", "words"):
+            if not (self.text or "").strip() or self.value is not None or self.unit is not None:
+                raise ValueError(f"{self.path} is stated in words, with no number and no unit")
+            if kind == "choice" and self.text not in CHOICES[self.path]:
+                raise ValueError(f"{self.path} is one of {', '.join(CHOICES[self.path])}, not {self.text!r}")
+            return self
+        if self.value is None or self.text is not None:
+            raise ValueError(f"{self.path} is stated as a number")
+        if kind in ("ratio", "count", "angle") and self.unit is not None:
+            raise ValueError(f"{self.path} takes no unit")
+        if kind == "count" and (self.value != int(self.value) or self.value < 1):
+            raise ValueError(f"{self.path} is a whole number of 1 or more, not {self.value:g}")
+        if kind == "angle" and not -90 <= self.value <= 180:
+            raise ValueError(f"{self.value:g}° is not a ply angle: give one from -90° to 180°")
+        return self
+
+
 COUNT_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten", 11: "eleven", 12: "twelve"}
 
 
@@ -45,15 +122,36 @@ class RepairChange(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
-    action: Literal["set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps"]
+    action: Literal["set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "describe"]
     quantity: Quantity | None = None
     value: float | None = None
     unit: str | None = Field(default=None, max_length=20)
     count: int | None = Field(default=None, ge=1, le=40, strict=True)
     angles: tuple[float, ...] | None = Field(default=None, max_length=40)
+    stated: tuple[Stated, ...] | None = Field(default=None, max_length=160)
+
+    @model_serializer(mode="wrap")
+    def _dumped(self, handler: SerializerFunctionWrapHandler) -> dict:
+        """A change as before descriptions were added: `stated` only on a description."""
+        dumped = handler(self)
+        if self.stated is None:
+            dumped.pop("stated", None)
+        return dumped
 
     @model_validator(mode="after")
     def _checked(self) -> "RepairChange":
+        if (self.action == "describe") != (self.stated is not None):
+            raise ValueError("A description states its values, and only a description does")
+        if self.action == "describe":
+            if not self.stated:
+                raise ValueError("A description states at least one value")
+            if any(value is not None for value in (self.quantity, self.value, self.unit, self.count, self.angles)):
+                raise ValueError("A description states its values, and takes no quantity, value, unit, count or angles of its own")
+            once = [entry.path for entry in self.stated if entry.path not in REPEATED]
+            twice = sorted({path for path in once if once.count(path) > 1})
+            if twice:
+                raise ValueError(f"A description states {', '.join(twice)} once")
+            return self
         if self.action == "set":
             if self.quantity is None or self.value is None:
                 raise ValueError("A value is set by its quantity and its value")
@@ -138,6 +236,8 @@ def change_repair(data: dict, change: RepairChange) -> dict:
     """The repair file a change gives, as a new table. Whether the repair it states can be built is the reader's to say
     (`repair_from_dict`); what is refused here is a change that cannot be written."""
     system = _system(data)
+    if change.action == "describe":
+        return describe_repair(data, change.stated)
     changed = copy.deepcopy(data)
     external = data.get("kind", "flush") == "external"
     if change.action == "set":
@@ -196,6 +296,220 @@ def change_repair(data: dict, change: RepairChange) -> dict:
     return changed
 
 
+def in_units(data: dict, units: str) -> dict:
+    """The repair file in another unit system: every number it keeps converted, so it states the same repair."""
+    old, new = _system(data), UNIT_SYSTEMS[units]
+    changed = copy.deepcopy(data)
+    changed["units"] = units
+    for table, kinds in FILE_KINDS.items():
+        stated = changed.get(table)
+        if not isinstance(stated, dict):
+            continue
+        for key, kind in kinds.items():
+            if key not in stated:
+                continue
+            convert = lambda v, kind=kind: v if isinstance(v, bool) or not isinstance(v, (int, float)) else tidy(v * old[kind][0] / new[kind][0])  # noqa: E731
+            stated[key] = [convert(v) for v in stated[key]] if isinstance(stated[key], list) else convert(stated[key])
+    return changed
+
+
+def _isotropic_in_plane(table: dict) -> bool:
+    """Whether a typed material is isotropic in its plane: E1 = E2 and G12 = E1 / 2 (1 + nu12), so a ply's angle changes nothing."""
+    try:
+        e1, e2, g12, nu = (float(table[key]) for key in ("E1", "E2", "G12", "nu12"))
+    except (KeyError, TypeError, ValueError):
+        return False
+    return "library" not in table and math.isclose(e1, e2, rel_tol=1e-9) and math.isclose(g12, e1 / (2 * (1 + nu)), rel_tol=1e-6)
+
+
+def _stated_material(table: str, given: dict[str, Stated], kept: dict, data: dict) -> dict:
+    """A material table as stated: the library's material, or one typed in full or isotropic by E and its Poisson's ratio; the
+    table's layup and overlap kept unless stated. Nothing is filled in: the reader refuses a typed material missing a constant."""
+    where = TABLE_WORDS[table]
+    number = lambda key: in_file_units(data, given[key].value, given[key].unit, MATERIAL_STATED[key]) if MATERIAL_STATED[key] != "ratio" else given[key].value  # noqa: E731,E501
+    typed = [key for key in given if key not in ("library", "ply_thickness")]
+    if not ({"library", "E", "nu"} & set(given)) and (set(given) <= {"ply_thickness"} or ("library" not in kept and "E1" in kept)):
+        if "isotropic" in given:
+            raise RepairError(f"{where[0].upper()}{where[1:]}: an isotropic material is stated by E and its Poisson's ratio")
+        new = dict(kept)  # a ply's thickness, or a constant of a material typed already: the rest of the material stays
+        for key in given:
+            new[key] = given[key].text.strip() if key == "name" else number(key)
+        return new
+    new = {key: value for key, value in kept.items() if key not in MATERIAL_KEYS}
+    if "library" in given:
+        if typed:
+            raise RepairError(f"{where[0].upper()}{where[1:]}: a material is the library's or typed in full, never half of each; "
+                              f"the description gives a library material and {', '.join(typed)}")
+        new["library"] = given["library"].text.strip()
+        if "ply_thickness" in given:
+            new["ply_thickness"] = number("ply_thickness")
+        return new
+    if "E" in given or "nu" in given:
+        orthotropic = [key for key in ("E1", "E2", "G12", "nu12") if key in given]
+        if orthotropic:
+            raise RepairError(f"{where[0].upper()}{where[1:]}: a ply is isotropic in its plane by E and its Poisson's ratio, or typed by E1, E2, "
+                              f"G12 and nu12; the description gives E or nu and {', '.join(orthotropic)}")
+        if "E" not in given or "nu" not in given:
+            raise RepairError(f"{where[0].upper()}{where[1:]}: a ply isotropic in its plane needs E and its Poisson's ratio, from which its "
+                              "shear modulus is worked; the description gives " + ("E alone" if "E" in given else "its Poisson's ratio alone"))
+        modulus, nu = number("E"), given["nu"].value
+        if not -1 < nu < 0.5:
+            raise RepairError(f"{where[0].upper()}{where[1:]}: an isotropic material's Poisson's ratio is between -1 and 0.5, got {nu:g}")
+        new |= {"E1": modulus, "E2": modulus, "G12": tidy(modulus / (2 * (1 + nu))), "nu12": nu}
+        if given.get("isotropic") is not None and given["isotropic"].text == "in every direction":
+            new |= {"E3": modulus, "G13": new["G12"], "G23": new["G12"], "nu13": nu, "nu23": nu}
+    elif "isotropic" in given:
+        raise RepairError(f"{where[0].upper()}{where[1:]}: an isotropic material is stated by E and its Poisson's ratio")
+    for key in ("E1", "E2", "G12", "nu12", "E3", "G13", "G23", "nu13", "nu23"):
+        if key in given:
+            new[key] = number(key)
+    if "ply_thickness" in given:
+        new["ply_thickness"] = number("ply_thickness")
+    new["name"] = given["name"].text.strip() if "name" in given else f"The {table if table != 'parent' else 'laminate'} ply as described"
+    return new
+
+
+def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
+    """The repair file a description gives (ADR-0136 amendment 2), as a new table: its units first (every value kept converted), its
+    kind, each material table stated (a new material; the layup and overlap kept unless stated), the layups and plies, the steps, the
+    sizes and the adhesive (a new one when its shear modulus is stated, else the values stated set in it). Whether the repair it states
+    can be built is the reader's to say."""
+    _system(data)
+    by: dict[str, list[Stated]] = {}
+    for entry in stated:
+        by.setdefault(entry.path, []).append(entry)
+    one = {path: entries[0] for path, entries in by.items()}
+    changed = in_units(data, one["units"].text) if "units" in one else copy.deepcopy(data)
+    number = lambda path: in_file_units(changed, one[path].value, one[path].unit, STATED_PATHS[path])  # noqa: E731
+    if "kind" in one:
+        changed["kind"] = one["kind"].text
+        if one["kind"].text == "external":
+            if "cover" in changed and not any(path.startswith("cover.") for path in one):
+                changed.pop("cover")
+        elif isinstance(changed.get("patch"), dict):
+            for key in ("overlap", "shape"):
+                changed["patch"].pop(key, None)
+    for table in MATERIAL_TABLES:
+        given = {path.split(".", 1)[1]: entry for path, entry in one.items() if path.startswith(f"{table}.") and path.split(".", 1)[1] in MATERIAL_STATED}
+        kept = changed.get(table) if isinstance(changed.get(table), dict) else {}
+        if given:
+            changed[table] = _stated_material(table, given, kept, changed)
+        if f"{table}.layup" in by and f"{table}.plies" in one:
+            raise RepairError(f"{TABLE_WORDS[table][0].upper()}{TABLE_WORDS[table][1:]}: a layup is stated by its angles or, for a ply "
+                              "isotropic in its plane, by its number of plies, not both")
+        if f"{table}.layup" in by:
+            changed.setdefault(table, {})["layup"] = [entry.value for entry in by[f"{table}.layup"]]
+        if f"{table}.plies" in one:
+            material = changed.get(table) if isinstance(changed.get(table), dict) else {}
+            if not _isotropic_in_plane(material):
+                raise RepairError(f"{TABLE_WORDS[table][0].upper()}{TABLE_WORDS[table][1:]}: only a ply isotropic in its plane is stated by a "
+                                  "number of plies, its angle changing nothing; the angles of any other ply are stated, never guessed")
+            changed[table]["layup"] = [0.0] * int(one[f"{table}.plies"].value)
+    if any(path.startswith("steps.") for path in one):
+        steps = changed.get("steps") if isinstance(changed.get("steps"), dict) else {}
+        changed["steps"] = steps
+        if "steps.count" in one:
+            steps["count"] = int(one["steps.count"].value)
+            if isinstance(steps.get("length"), list) and "steps.length" not in by:
+                raise RepairError("The steps have lengths of their own, one for each ledge, and a new number of steps leaves the list a ledge "
+                                  "short or over: state the new lengths with it")
+        if "steps.plies" in one:
+            per = int(one["steps.plies"].value)
+            if per == 1:
+                steps.pop("plies", None)
+            else:
+                steps["plies"] = per
+        if "steps.length" in by:
+            lengths = [in_file_units(changed, entry.value, entry.unit, "length") for entry in by["steps.length"]]
+            steps["length"] = lengths[0] if len(lengths) == 1 else lengths
+    for path in ("damage.diameter", "cover.overlap", "patch.overlap", "panel.length", "panel.width", "applied.load"):
+        if path in one:
+            table, key = path.split(".")
+            value = number(path)
+            if path != "applied.load" and value <= 0:
+                raise RepairError(f"{path} must be more than zero, got {shown(value)} {_system(changed)[STATED_PATHS[path]][1]}")
+            changed.setdefault(table, {})[key] = value
+    if "patch.shape" in one:
+        changed.setdefault("patch", {})["shape"] = one["patch.shape"].text
+    adhesive = {path.split(".", 1)[1]: entry for path, entry in one.items() if path.startswith("adhesive.")}
+    if adhesive:
+        table = {} if "shear_modulus" in adhesive else dict(changed.get("adhesive") or {})
+        for key, entry in adhesive.items():
+            table[key] = entry.value if STATED_PATHS[f"adhesive.{key}"] == "ratio" else number(f"adhesive.{key}")
+        changed["adhesive"] = table
+    return changed
+
+
+def _material_words(table: dict, system: dict) -> str:
+    """A material as a description states it, in the file's units."""
+    if "library" in table:
+        thick = f", its ply {shown(table['ply_thickness'])} {system['length'][1]} thick" if "ply_thickness" in table else ""
+        return f"the library's {table['library']}{thick}"
+    modulus = system["modulus"][1]
+    thick = f", {shown(table['ply_thickness'])} {system['length'][1]} thick" if isinstance(table.get("ply_thickness"), (int, float)) else ""
+    if _isotropic_in_plane(table):
+        every = "in every direction" if all(key in table for key in THROUGH) else "in its plane"
+        return (f"{table.get('name', 'a typed ply')}, isotropic {every}: E {shown(table['E1'])} {modulus}, ν {shown(table['nu12'])}, "
+                f"G12 {shown(table['G12'])} {modulus} worked as E / 2 (1 + ν){thick}")
+    constants = ", ".join(f"{key} {shown(table[key])}{'' if key.startswith('nu') else ' ' + modulus}" for key in ("E1", "E2", "G12", "nu12") if key in table)
+    return f"{table.get('name', 'a typed ply')}: {constants}{thick}"
+
+
+def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str:
+    """A description in plain sentences, in the file's units: what each table stated came to, what the engineer ticks."""
+    system = _system(changed)
+    paths = {entry.path for entry in stated}
+    named = lambda table: any(path.startswith(f"{table}.") for path in paths)  # noqa: E731
+    length = system["length"][1]
+    lines = []
+    if "units" in paths:
+        lines.append(f"In {changed['units']} units ({length}, {system['modulus'][1]}, {system['stress'][1]}, {system['N'][1]}), every value kept converted")
+    if "kind" in paths:
+        lines.append("A flush patch, its plies in the stepped cut" if changed.get("kind", "flush") == "flush" else "A patch bonded on top over the hole")
+    for table in MATERIAL_TABLES:
+        stated_here = changed.get(table) if isinstance(changed.get(table), dict) else None
+        if stated_here is None or not named(table):
+            continue
+        parts = []
+        if any(path.split(".", 1)[1] in MATERIAL_STATED for path in paths if path.startswith(f"{table}.")):
+            parts.append(_material_words(stated_here, system))
+        layup = stated_here.get("layup")
+        if f"{table}.plies" in paths and isinstance(layup, list):
+            parts.append(f"{count_words(len(layup))} {'ply' if len(layup) == 1 else 'plies'} at 0°, an isotropic ply's angle changing nothing")
+        elif f"{table}.layup" in paths and isinstance(layup, list):
+            parts.append(f"plies {angle_words(layup)}")
+        if f"{table}.overlap" in paths:
+            parts.append(f"reaching {shown(stated_here['overlap'])} {length} past the {'widest cut' if table == 'cover' else 'hole’s edge'}")
+        if parts:
+            lines.append(f"{TABLE_WORDS[table][0].upper()}{TABLE_WORDS[table][1:]}: {'; '.join(parts)}")
+    if named("steps"):
+        steps = changed.get("steps", {})
+        count, per = steps.get("count"), steps.get("plies", 1)
+        line = f"{count_words(count)[0].upper()}{count_words(count)[1:]} {'step' if count == 1 else 'steps'} of {count_words(per)} {'ply' if per == 1 else 'plies'}" if isinstance(count, int) else "The steps"
+        lengths = steps.get("length")
+        if isinstance(lengths, list):
+            line += f", the ledges {', '.join(shown(v) for v in lengths[:-1])} and {shown(lengths[-1])} {length} from the widest step inward"
+        elif isinstance(lengths, (int, float)):
+            line += f", each {shown(lengths)} {length} wider all round than the one below it"
+        lines.append(line)
+    sizes = [(path, words) for path, words in (("damage.diameter", "the deepest cut"), ("panel.length", "the panel's length"),
+                                               ("panel.width", "the panel's width")) if path in paths]
+    for path, words in sizes:
+        table, key = path.split(".")
+        lines.append(f"{words[0].upper()}{words[1:]} {shown(changed[table][key])} {length}")
+    if "patch.shape" in paths:
+        lines.append(f"The patch {'round' if changed['patch']['shape'] == 'round' else 'a strip across the panel'}")
+    if named("adhesive"):
+        stated_here, stress = changed.get("adhesive", {}), system["stress"][1]
+        parts = [f"{words} {shown(stated_here[key])}{'' if key == 'poisson' else ' ' + (length if key == 'thickness' else stress)}"
+                 for key, words in (("shear_modulus", "shear modulus"), ("thickness", "bondline"), ("shear_strength", "shear strength"),
+                                    ("poisson", "Poisson's ratio"), ("peel_strength", "peel strength")) if key in stated_here]
+        lines.append("The adhesive: " + ", ".join(parts))
+    if "applied.load" in paths:
+        lines.append(f"The load {shown(changed['applied']['load'])} {system['N'][1]}")
+    return ". ".join(lines) + "."
+
+
 def summary(data: dict, report: dict) -> dict:
     """What a change is judged by, in the report's units: the repair's steps and width, the largest bondline shear and
     where, and the load at the adhesive's elastic limit. The stress and the limit load are there when a load is stated."""
@@ -214,6 +528,8 @@ def summary(data: dict, report: dict) -> dict:
 def change_words(data: dict, changed: dict, change: RepairChange, after: dict) -> str:
     """The change in one plain sentence, in the file's units: what the engineer ticks."""
     system = _system(data)
+    if change.action == "describe":
+        return describe_words(data, changed, change.stated)
     if change.action == "set":
         table, key, kind, words = QUANTITIES[change.quantity]
         unit = system[kind][1]

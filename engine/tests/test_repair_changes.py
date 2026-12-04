@@ -427,3 +427,103 @@ def test_steps_of_their_own_lengths_take_one_length_set_and_no_change_in_their_n
         with pytest.raises(RepairError, match="The steps have lengths of their own, one for each ledge"):
             sweep_repair(own, sweep)
     assert sweep_repair(own, RepairSweep(quantity="bondline"))["rows"]  # the rest is swept as before
+
+
+# ----------------------------------------------------------------------------------------- a repair described (ADR-0136 amendment 2)
+
+from anisotropy_engine.repair.changes import STATED_PATHS, Stated, in_units  # noqa: E402
+from anisotropy_engine.units import PSI  # noqa: E402
+
+
+def said(path: str, value=None, unit=None, text=None) -> Stated:
+    return Stated(path=path, value=value, unit=unit, text=text)
+
+
+def described(*stated: Stated, data: dict = EXAMPLE) -> dict:
+    return change_repair(data, RepairChange(action="describe", stated=stated))
+
+
+def test_a_typed_isotropic_laminate_its_plies_a_patch_and_an_adhesive_are_the_file_written_by_hand():
+    out = described(said("parent.name", text="glass-epoxy"), said("parent.E", 20.0, "GPa"), said("parent.nu", 0.25),
+                    said("parent.ply_thickness", 0.2, "mm"), said("parent.plies", 6),
+                    said("patch.E", 70.0, "GPa"), said("patch.nu", 0.33), said("patch.isotropic", text="in every direction"),
+                    said("patch.ply_thickness", 0.2, "mm"), said("steps.count", 3), said("steps.length", 10.0, "mm"),
+                    said("steps.length", 12.0, "mm"), said("adhesive.shear_modulus", 700.0, "MPa"), said("adhesive.thickness", 0.15, "mm"),
+                    said("adhesive.shear_strength", 30.0, "MPa"))
+    g = tidy(20000.0 / 2.5)
+    assert out["parent"] == {"layup": [0.0] * 6, "E1": 20000.0, "E2": 20000.0, "G12": g, "nu12": 0.25, "ply_thickness": 0.2, "name": "glass-epoxy"}
+    shear = tidy(70000.0 / 2.66)
+    assert out["patch"] == {"E1": 70000.0, "E2": 70000.0, "G12": shear, "nu12": 0.33, "E3": 70000.0, "G13": shear, "G23": shear, "nu13": 0.33,
+                            "nu23": 0.33, "ply_thickness": 0.2, "name": "The patch ply as described"}
+    assert out["steps"] == {"count": 3, "length": [10.0, 12.0]}
+    assert out["adhesive"] == {"shear_modulus": 700.0, "thickness": 0.15, "shear_strength": 30.0}, "a new adhesive: the old one's values go"
+    for table in ("damage", "panel", "applied"):
+        assert out[table] == EXAMPLE[table], "what the description leaves out is kept"
+    assert out["cover"]["layup"] == EXAMPLE["cover"]["layup"] and "E1" not in out["cover"], "the cover keeps the patch's material"
+    by_hand = {**copy.deepcopy(EXAMPLE), "parent": out["parent"], "patch": out["patch"], "steps": out["steps"], "adhesive": out["adhesive"]}
+    assert worked(out) == worked(by_hand)
+    words = preview_change(EXAMPLE, RepairChange(action="describe", stated=(said("parent.E", 20.0, "GPa"), said("parent.nu", 0.25),
+                                                                            said("parent.ply_thickness", 0.2, "mm"), said("parent.plies", 8))))["words"]
+    assert words == ("The laminate: The laminate ply as described, isotropic in its plane: E 20,000 MPa, ν 0.25, G12 8,000 MPa worked as "
+                     "E / 2 (1 + ν), 0.2 mm thick; eight plies at 0°, an isotropic ply's angle changing nothing.")
+
+
+def test_units_stated_convert_every_value_kept_so_the_repair_and_its_answer_stay_the_same():
+    us = in_units(EXAMPLE, "US")
+    assert us["units"] == "US" and us["damage"]["diameter"] == tidy(25.0 / 25.4) and us["adhesive"]["shear_modulus"] == tidy(1000e6 / (1e3 * PSI))
+    assert us["adhesive"]["poisson"] == EXAMPLE["adhesive"]["poisson"] and us["parent"]["layup"] == EXAMPLE["parent"]["layup"]
+    assert math.isclose(limit(us) * LBF / INCH, limit(EXAMPLE) * 1e3, rel_tol=1e-9), "the same repair, its limit in lb/in"
+    out = described(said("units", text="US"), said("cover.overlap", 0.5, "in"))
+    assert out["cover"]["overlap"] == 0.5 and out["steps"]["length"] == tidy(12.5 / 25.4)
+    assert described(said("units", text="US"), said("cover.overlap", 12.5, "mm"))["cover"]["overlap"] == tidy(12.5 / 25.4)
+
+
+def test_a_library_material_a_layup_a_listed_cover_and_one_adhesive_value_set_in_place():
+    out = described(said("parent.library", text="im7-8552"), said("parent.layup", 0.0), said("parent.layup", 90.0), said("parent.layup", 90.0),
+                    said("parent.layup", 0.0), said("steps.count", 2), said("cover.layup", 45.0), said("cover.overlap", 15.0, "mm"),
+                    said("adhesive.thickness", 0.12, "mm"))
+    assert out["parent"] == {"layup": [0.0, 90.0, 90.0, 0.0], "library": "im7-8552"}, "the example's nu23 and energies were its material's"
+    assert out["cover"] == {"layup": [45.0], "overlap": 15.0}
+    assert out["adhesive"] == {**EXAMPLE["adhesive"], "thickness": 0.12}, "a value of the adhesive set in it; no new adhesive"
+    worked(out)
+    one = described(said("patch.ply_thickness", 0.3, "mm"), data=described(said("patch.E1", 150.0, "GPa"), said("patch.E2", 9.0, "GPa"),
+                                                                          said("patch.G12", 5.0, "GPa"), said("patch.nu12", 0.3),
+                                                                          said("patch.ply_thickness", 0.18, "mm")))
+    assert one["patch"]["E1"] == 150000.0 and one["patch"]["ply_thickness"] == 0.3, "a constant of a typed material set alone keeps the rest"
+
+
+@pytest.mark.parametrize("stated, words", [
+    ((said("parent.library", text="im7-8552"), said("parent.E1", 150.0, "GPa")), "never half of each"),
+    ((said("parent.E", 20.0, "GPa"),), "needs E and its Poisson's ratio"),
+    ((said("parent.E", 20.0, "GPa"), said("parent.nu", 0.25), said("parent.E2", 9.0, "GPa")), "or typed by E1, E2"),
+    ((said("parent.plies", 4),), "only a ply isotropic in its plane is stated by a number of plies"),
+    ((said("parent.E", 20.0, "GPa"), said("parent.nu", 0.6), said("parent.ply_thickness", 0.2, "mm")), "between -1 and 0.5"),
+    ((said("cover.overlap", 0.0, "mm"),), "must be more than zero"),
+    ((said("parent.E", 20.0, "GPa"), said("parent.nu", 0.25), said("parent.ply_thickness", 0.2, "mm"), said("parent.plies", 4),
+      said("parent.layup", 0.0)), "not both"),
+])
+def test_a_description_that_cannot_be_written_is_refused_in_words(stated, words):
+    with pytest.raises(RepairError, match=re.escape(words)):
+        described(*stated)
+
+
+def test_new_steps_on_listed_lengths_need_their_lengths_and_the_reader_refuses_what_is_missing():
+    listed = described(said("steps.length", 14.0, "mm"), said("steps.length", 10.0, "mm"), said("steps.length", 8.0, "mm"))
+    with pytest.raises(RepairError, match="state the new lengths with it"):
+        described(said("steps.count", 3), data=listed)
+    typed = described(said("parent.E1", 150.0, "GPa"), said("parent.E2", 9.0, "GPa"), said("parent.G12", 5.0, "GPa"))
+    with pytest.raises(RepairError, match="nu12"):
+        repair_from_dict(typed)  # no constant is filled in: the reader says what is missing
+
+
+def test_a_stated_value_is_a_path_on_offer_once_with_a_number_or_words_as_its_kind():
+    assert len(STATED_PATHS) == 68 and "steps.length" in STATED_PATHS and "applied.load" in STATED_PATHS
+    with pytest.raises(ValidationError, match="once"):
+        RepairChange(action="describe", stated=(said("damage.diameter", 10.0), said("damage.diameter", 12.0)))
+    for bad in (dict(path="kind", text="scarf"), dict(path="units", value=1.0), dict(path="steps.count", value=2.5), dict(path="parent.nu", value=0.3, unit="MPa"),
+                dict(path="parent.layup", value=200.0), dict(path="damage.diameter", text="ten")):
+        with pytest.raises(ValidationError):
+            Stated(**bad)
+    with pytest.raises(ValidationError, match="only a description"):
+        RepairChange(action="set", quantity="damage", value=10.0, stated=(said("damage.diameter", 10.0),))
+    assert "stated" not in RepairChange(action="set", quantity="damage", value=10.0).model_dump(), "a change dumps as before"
