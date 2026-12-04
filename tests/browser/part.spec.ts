@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { pageErrors } from "./page-errors";
+import { roleTones, usedRgb } from "../../lib/part-page";
+import type { PartMap, PartResult } from "../../lib/studio-api";
 
 // The part's page (ADR-0172): a STEP file dropped, the part read and drawn with what each wall is, a sentence planned, approved, solved
 // and its result shown. The API is played from its own answers: the map, the drawing and the solve as it was polled
@@ -16,13 +18,17 @@ const PANEL = recorded("skin-panel-surface");
 const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
 
 type Asked = { maps: Record<string, unknown>[]; plans: Record<string, unknown>[]; approvals: Record<string, unknown>[];
-  solves: Record<string, unknown>[]; steps: { n: number; body: Record<string, unknown> }[] };
+  solves: Record<string, unknown>[]; designs: Record<string, unknown>[]; steps: { n: number; body: Record<string, unknown> }[] };
+/** A layup's design as the API answers it (ADR-0173): polled from its start to its end, or refused at its start (422) with a sentence. */
+type Designing = { polls: Record<string, unknown>[] } | { refused: string };
 
-/** The API as the page meets it: the part read, each plan in turn, its approval, the solve started and polled to its end. */
-async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls): Promise<Asked> {
-  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], steps: [] };
-  let polled = 0;
+/** The API as the page meets it: the part read, each plan in turn, its approval, the solve (or the design) started and polled to its end. */
+async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing): Promise<Asked> {
+  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], steps: [] };
+  let polled = 0, designPolled = 0;
   const job = String(polls[0].job_id);
+  const designs = design && "polls" in design ? design.polls : null;
+  const designJob = designs ? String(designs[0].job_id) : null;
   await page.route(/\/v1\/.*/, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -42,6 +48,12 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       return json(polls[0], 202, { Location: `/v1/part-solves/${job}` });
     }
     if (path === `/v1/part-solves/${job}`) { polled = Math.min(polled + 1, polls.length - 1); return json(polls[polled]); }
+    if (path === "/v1/part-designs" && request.method() === "POST" && design) {
+      asked.designs.push(request.postDataJSON());
+      if ("refused" in design) return json({ detail: { problem: design.refused } }, 422);
+      return json(designs![0], 202, { Location: `/v1/part-designs/${designJob}` });
+    }
+    if (designs && path === `/v1/part-designs/${designJob}`) { designPolled = Math.min(designPolled + 1, designs.length - 1); return json(designs[designPolled]); }
     return json({ detail: "not in this scenario" }, 404);
   });
   return asked;
@@ -252,6 +264,198 @@ test("the chooser and the FEA import both offer the one entry, Bring a part (STE
   await expect(page.getByTestId("part-open")).toHaveText("Bring a part (STEP)");
 });
 
+// A layup designed (ADR-0173, ADR-0172 amendment 2): the plan's design step, the design's job polled as a solve's is, its answer in the chat
+// with Apply and Keep, its tables in the results panel. The design is a real one of the fea package on the library's public product wing
+// (tests/fixtures/part-page/part-design-*.json), provisional until slice 5b records the API's own answers under the same names.
+const part = (name: string) => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
+const DESIGN_RUNNING: Record<string, unknown>[] = part("part-design-running").polls;
+const DESIGN_DONE = part("part-design-done");
+const DESIGN_SHORT = part("part-design-short");
+const DESIGN_ASK = "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 8 kPa on the lower skin pushing on its outer side, design the lightest layup to a strength ratio of 1.5 with at most 16 plies and tell me which wall has the lowest strength ratio";
+const WING_MAP = WING.read.map as PartMap;
+/** The walls' colours as the model draws them, by wall: "W1 128,142,163; W2 …". */
+const colours = (tones: (id: string) => readonly number[]) => WING_MAP.walls.map((w) => `${w.id} ${tones(w.id).join(",")}`).join("; ");
+const BY_ROLE = colours((id) => roleTones(WING_MAP).get(WING_MAP.walls.find((w) => w.id === id)!.role.is)!);
+const usedBy = (result: PartResult) => colours((id) => usedRgb(result.walls.find((w) => w.id === id)));
+const REGIONS_BEFORE = ["R1 · W1 to W4IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm", "R2 · W5 to W9IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm"];
+
+/** The wing dropped, the design planned and approved: the page then starts the design and follows it. */
+async function designed(page: Page, polls: Record<string, unknown>[], plan = planner("part-plan-design"), approval = planner("part-approve-design")) {
+  const asked = await api(page, WING, [plan], approval, WING.polls, { polls });
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, DESIGN_ASK);
+  await expect(page.getByTestId("plan-approve")).toHaveText("Approve and design");
+  await page.getByTestId("plan-approve").click();
+  return asked;
+}
+
+test("a layup designed: planned, approved, its rounds ticking in plain words, its answer short first; Apply gives the tree its layup and colours the walls by its verifying solve (ADR-0172 amendment 2)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const plan = planner("part-plan-design");
+  const approval = planner("part-approve-design");
+  const asked = await api(page, WING, [plan], approval, WING.polls, { polls: [...DESIGN_RUNNING, DESIGN_DONE] });
+  await drop(page, "example-wing.step");
+  const model = page.getByTestId("part-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  await say(page, DESIGN_ASK);
+
+  // the design step's line as the server wrote it, after the setup and the server's check, an answer after it
+  const card = page.getByTestId("plan-card");
+  await expect(page.getByTestId("plan-heading")).toHaveText("Plan · 6 steps");
+  const step = card.locator("li[data-step='5']");
+  await expect(step).toHaveAttribute("data-tool", "design");
+  await expect(step).toHaveAttribute("data-role", "Solver");
+  await expect(step.locator(".plan-line")).toHaveText(plan.steps[4].line);
+  await expect(page.getByTestId("plan-approve")).toHaveText("Approve and design");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveText(REGIONS_BEFORE);
+
+  // the design started with the file, the map, the setup the approval left and the step's request as the server wrote it
+  await expect.poll(() => asked.designs.length).toBe(1);
+  expect(asked.designs[0]).toEqual({ file_base64: FILE.toString("base64"), part_map: WING.read.map, setup: approval.setup, design: plan.steps[4].design });
+  expect(asked.solves).toHaveLength(0);
+  // its stages tick in plain words, on its step and under the part's name
+  await expect(step).toHaveAttribute("data-state", "running");
+  const note = step.getByTestId("plan-step-note");
+  await expect(note).toHaveText("Solving, round 1 of up to 4", { timeout: 20_000 });
+  await expect(page.getByTestId("project-status")).toHaveText(/^(Solving, round [12] of up to 4|Sizing the layups, round [12])…$/);
+  await expect(note).toHaveText("Sizing the layups, round 1", { timeout: 10_000 });
+  await expect(note).toHaveText("Solving, round 2 of up to 4", { timeout: 10_000 });
+  await expect(step).toHaveAttribute("data-state", "done", { timeout: 20_000 });
+  await expect(page.getByTestId("plan-heading")).toHaveText("Plan done · 6 of 6 steps");
+  // reported with its job as it started and as it ended; the answer after it asked of its verifying solve
+  const job = String(DESIGN_RUNNING[0].job_id);
+  const line = "Designed: every region reaches 1.5. The walls weigh 5,554 g, from 4,474 g.";
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 done ${job}`, "6 done -"]);
+  expect(asked.steps[1].body.note).toBe(line);
+  await expect(page.getByTestId("plan-answer").getByTestId("plan-answer-heading")).toHaveText("W2 (Lower skin) has the lowest strength ratio, 1.61.");
+
+  // the answer, short and plain first: the verdict, the mass, one line per region, the basis, then Apply and Keep
+  const answer = page.getByTestId("part-design-answer");
+  await expect(answer).toHaveAttribute("data-state", "designed");
+  await expect(answer.getByTestId("part-design-heading")).toHaveText("Designed: every region reaches 1.5");
+  await expect(answer.getByTestId("part-design-mass")).toHaveText("The walls weigh 5,554 g, from 4,474 g.");
+  await expect(answer.getByTestId("part-design-regions").locator("li")).toHaveText([
+    "The skins and spars (W1 to W4): [45/−45/0/90]s, 8 plies → [45/−45/0/90/0]s, 10 plies; lowest strength ratio 1.61, on W2 (Lower skin), ply 4 at 90°, transverse tension.",
+    "The ribs (W5 to W9): [45/−45/0/90]s, 8 plies, unchanged; lowest strength ratio 11.8, on W6 (Rib 2), ply 4 at 90°, transverse tension.",
+  ]);
+  await expect(answer.getByTestId("part-design-basis")).toHaveText("Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only, and a region made thinner is not checked for buckling.");
+  await expect(answer.getByTestId("part-design-apply-note")).toHaveCount(0);
+  await expect(step.getByTestId("plan-step-note")).toHaveCount(0); // said once, as the answer under the steps
+  await expect(page.getByTestId("project-status")).toHaveText("Designed. Apply its layup or keep the current one, in the chat.");
+
+  // the results panel: the verdict, the mass and each region's choice; the full tables under Details. Nothing applied yet
+  await expect(page.getByTestId("card-verdict")).toHaveText("Designed. Every region reaches 1.5.");
+  await expect(page.getByTestId("part-design-card-mass")).toHaveText("Walls' mass5,554 g, from 4,474 g");
+  await expect(page.getByTestId("part-design-card-region")).toHaveText(["R1 · W1 to W48 → 10 plies, ratio 1.61", "R2 · W5 to W98 plies, unchanged, ratio 11.8"]);
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("part-design-table").locator("tbody tr")).toHaveText([
+    "R1 · W1 to W4[45/−45/0/90]s, 8 plies→ [45/−45/0/90/0]s, 10 plies4,320 → 5,400 g1.61 on W2 (Lower skin), ply 4 at 90°, transverse tension",
+    "R2 · W5 to W9[45/−45/0/90]s, 8 plies→ [45/−45/0/90]s, 8 plies, unchanged154.1 → 154.1 g11.8 on W6 (Rib 2), ply 4 at 90°, transverse tension",
+  ]);
+  await expect(page.getByTestId("part-rounds-table").locator("tbody tr")).toHaveText([
+    "1R181.071.07[45/−45/0/90/0]s, 10 pliesYes", "1R287.77.71[45/−45/0/90]s, 8 pliesNo",
+    "2R1101.611.61[45/−45/0/90/0]s, 10 pliesNo", "2R2811.811.8[45/−45/0/90]s, 8 pliesNo",
+  ]);
+  await page.getByTestId("details-close").click();
+  await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveText(REGIONS_BEFORE);
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "roles");
+  await expect(model).toHaveAttribute("data-colours", BY_ROLE);
+
+  // Apply: the designed setup is the part's, the tree's regions with it, and the walls coloured by the verifying solve; nothing else
+  const supports = await page.getByTestId("part-tree-supports").textContent();
+  const loads = await page.getByTestId("part-tree-loads").textContent();
+  await answer.getByTestId("part-design-apply").click();
+  await expect(answer.getByTestId("part-design-choice")).toHaveText("Applied: the model tree holds this layup, and the walls show the strength it uses.");
+  await expect(answer.getByTestId("part-design-apply")).toHaveCount(0);
+  await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveText([
+    "R1 · W1 to W4IM7 / 8552 [45/−45/0/90/0]s 10 plies, 1.829 mm", "R2 · W5 to W9IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm"]);
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used");
+  await expect(model).toHaveAttribute("data-colours", usedBy(DESIGN_DONE.result.part_result));
+  await expect(page.getByTestId("part-tree-supports")).toHaveText(supports!);
+  await expect(page.getByTestId("part-tree-loads")).toHaveText(loads!);
+  await expect(page.getByTestId("part-tree-criterion")).toHaveText("Maximum stress (none stated)");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Designed. Every region reaches 1.5.");
+  await expect(page.getByTestId("part-design-card-choice")).toHaveText("Applied: the model tree holds this layup.");
+  await expect(page.getByTestId("project-status")).toHaveText("Designed layup applied. Tell the assistant what to change, and approve to solve again.");
+  expect([asked.plans.length, asked.approvals.length, asked.solves.length, asked.designs.length]).toEqual([1, 1, 0, 1]);
+  // the next sentence is planned on the setup the design left
+  await say(page, "what is the lowest strength ratio now");
+  await expect.poll(() => asked.plans.length).toBe(2);
+  expect(asked.plans[1].setup).toEqual(DESIGN_DONE.result.setup);
+  // nothing of the design's own sentences, its engine's names or the solver's checks is shown
+  await expect(page.locator("body")).not.toContainText("CalculiX");
+  await expect(page.locator("body")).not.toContainText("max_stress");
+  await expect(page.locator("body")).not.toContainText("in the verifying solve;");
+  expect(errors).toEqual([]);
+});
+
+test("Keep the current layup changes nothing: the tree, the walls and the setup the next plan is made on stay as they were", async ({ page }) => {
+  const approval = planner("part-approve-design");
+  const asked = await designed(page, [DESIGN_RUNNING[0], DESIGN_RUNNING[3], DESIGN_DONE]);
+  const answer = page.getByTestId("part-design-answer");
+  await expect(answer.getByTestId("part-design-keep")).toHaveText("Keep the current layup", { timeout: 20_000 });
+  const model = page.getByTestId("part-model");
+  await answer.getByTestId("part-design-keep").click();
+  await expect(answer.getByTestId("part-design-choice")).toHaveText("The current layup is kept: nothing was changed.");
+  await expect(answer.getByTestId("part-design-apply")).toHaveCount(0);
+  await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveText(REGIONS_BEFORE);
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "roles");
+  await expect(model).toHaveAttribute("data-colours", BY_ROLE);
+  await expect(page.getByTestId("part-design-card-choice")).toHaveText("Not applied: the current layup is kept.");
+  await expect(page.getByTestId("project-status")).toHaveText("The current layup is kept. Tell the assistant what to change, and approve to solve again.");
+  await say(page, "what is the lowest strength ratio now");
+  await expect.poll(() => asked.plans.length).toBe(2);
+  expect(asked.plans[1].setup).toEqual(approval.setup);
+  expect([asked.approvals.length, asked.solves.length, asked.designs.length]).toEqual([1, 0, 1]);
+});
+
+test("a design that falls short says which walls and why, and Apply, still offered, says its layup does not reach the target", async ({ page }) => {
+  // the plan as the server would write it for an unreachable strength ratio of 4, the design's own
+  const plan = planner("part-plan-design");
+  plan.steps[4].design.target_strength_ratio = 4;
+  plan.steps[4].line = plan.steps[4].line.replace("strength ratio of 1.5", "strength ratio of 4");
+  const approval = planner("part-approve-design");
+  approval.plan.steps[4] = { ...plan.steps[4] };
+  const asked = await designed(page, [DESIGN_RUNNING[0], DESIGN_RUNNING[3], DESIGN_SHORT], plan, approval);
+  const answer = page.getByTestId("part-design-answer");
+  await expect(answer).toHaveAttribute("data-state", "fell short", { timeout: 20_000 });
+  await expect(answer.getByTestId("part-design-heading")).toHaveText("Fell short: the skins and spars (W1 to W4) reach 2.57, below 4");
+  await expect(answer.getByTestId("part-design-why")).toHaveText("No stack of at most 16 plies reaches 4 there: this is the strongest the design found. Allow more plies, other angles or a stronger material.");
+  await expect(answer.getByTestId("part-design-mass")).toHaveText("The walls weigh 8,794 g, from 4,474 g.");
+  await expect(answer.getByTestId("part-design-regions").locator("li")).toHaveCount(2);
+  await expect(answer.getByTestId("part-design-apply-note")).toHaveText("This layup does not reach 4: it is the strongest the design found within 16 plies.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Fell short. The skins and spars (W1 to W4) reach 2.57, below 4.");
+  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "past");
+  await expect(page.getByTestId("project-status")).toHaveText("The design fell short of its target. Apply its layup or keep the current one, in the chat.");
+  const job = String(DESIGN_RUNNING[0].job_id);
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 done ${job}`, "6 done -"]);
+  expect(asked.steps[1].body.note).toBe("Fell short: the skins and spars (W1 to W4) reach 2.57, below 4. The walls weigh 8,794 g, from 4,474 g.");
+  await answer.getByTestId("part-design-apply").click();
+  await expect(page.getByTestId("part-tree-regions").locator("[data-region='R1']")).toHaveText("R1 · W1 to W4IM7 / 8552 [45/−45/0/45/−45/0/90/0]s 16 plies, 2.926 mm");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-colours", usedBy(DESIGN_SHORT.result.part_result));
+});
+
+test("a design the API refuses at its start (422) says its sentence in the chat, reports its step skipped, and skips the answer after it", async ({ page }) => {
+  const refusal = "This part is too large to design here: a design is meshed for the thickest stack it allows, 16 plies here: allow fewer plies";
+  const asked = await api(page, WING, [planner("part-plan-design")], planner("part-approve-design"), WING.polls, { refused: refusal });
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, DESIGN_ASK);
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-design-refused")).toHaveText(refusal);
+  const card = page.getByTestId("plan-card");
+  await expect(card.locator("li[data-step='5']")).toHaveAttribute("data-state", "failed");
+  await expect(card.locator("li[data-step='6']")).toHaveAttribute("data-state", "skipped");
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual(["5 skipped -", "6 skipped -"]);
+  expect(asked.designs).toHaveLength(1);
+  await expect(page.getByTestId("part-design-answer")).toHaveCount(0);
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "roles");
+  await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveText(REGIONS_BEFORE); // the approval's setup, no more
+});
+
 /** Pictures of the part's page beside the wing's at the same window sizes, for a review: taken only when PART_SHOTS names the folder they
  * go to. Each page is shown as an engineer leaves it: the part solved, the wing worked on its example. */
 const SHOTS = process.env.PART_SHOTS;
@@ -320,6 +524,18 @@ for (const size of SIZES) {
         await settle(page);
         await page.screenshot({ path: `${SHOTS}/part-solved-chat-${at}.png` });
       }
+    });
+
+    test(`the part's layup designed, its answer and its tables, at ${at}`, async ({ page }) => {
+      test.skip(phone, "the design is planned in the chat, which a phone opens as a sheet: pictured on the wide sizes");
+      await designed(page, [DESIGN_RUNNING[0], DESIGN_DONE]);
+      await expect(page.getByTestId("part-design-answer")).toBeVisible({ timeout: 20_000 });
+      await page.getByTestId("part-design-answer").scrollIntoViewIfNeeded();
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/part-designed-${at}.png` });
+      await page.getByTestId("details-toggle").click();
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/part-designed-details-${at}.png` });
     });
 
     test(`the wing's page, worked, at ${at}`, async ({ page }) => {
