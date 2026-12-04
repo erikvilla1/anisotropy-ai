@@ -30,7 +30,7 @@ from .calculix import FITTED_PLIES, ccx_version, elements_within, find_ccx, mach
 from .case_pages import read_case
 from .femodel import BoundaryDefinition, FEModel, build_model, laminate_section
 from .followed_plate import LEVELS as FOLLOWED_LEVELS, why_not as why_not_followed
-from .intake import (FIELDS, FOLLOWED_LABEL, STRENGTH_KEYS, FormInput, IntakeError, Values, check_form, designation_for, form_rows_of,
+from .intake import (FIELDS, FOLLOWED_LABEL, PLIES, STRENGTH_KEYS, FormInput, IntakeError, Values, check_form, designation_for, form_rows_of,
                      HOLE_ELEMENT_RADII, has_hole_mesh, hole_mesh_change, hole_rows, mesh_change, size_named, size_named_down, size_that_fits, spec_from_values, stated_elements, too_many_stated)
 from .mesher import MeshError, gmsh_available
 from .model import PLAUSIBLE_ISOTROPIC_MODULUS_PA, PLAUSIBLE_MODULUS_PA, is_symmetric_layup
@@ -67,7 +67,7 @@ ITEM_OF_KEY = {  # which item a form row belongs to
                                    "tab_material", "narrow_width", "narrow_length", "radius", "outer_radius")},
     **{key: "standard" for key in ("standard", "specimen", "strain_device", "strain_length")},
     **{key: "mesh" for key in ("hole_circumferential", "hole_radial", "hole_ring", "hole_growth", "element_size", "mesh_nx", "mesh_partitions", "mesh_seeds")},
-    **{key: "laminate" for key in ("symmetric", "ply_thickness", "material_kind", "thickness", *(f"ply_{i}" for i in range(1, 17)))},
+    **{key: "laminate" for key in ("symmetric", "ply_thickness", "material_kind", "thickness", *(f"ply_{i}" for i in range(1, PLIES + 1)))},
     **{key: "material" for key in ("library", "own_name", "own_E1", "own_E2", "own_G12", "own_nu12", "own_F1t", "own_F1c", "own_F2t", "own_F2c",
                                    "own_F6", "own_source", "G13", "G23", "own_E", "own_nu")},
     **{key: "criterion" for key in ("criteria", "f12_star")},
