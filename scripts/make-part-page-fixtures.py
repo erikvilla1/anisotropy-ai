@@ -18,6 +18,12 @@ With `--repairs` it writes the repair's answers instead (ADR-0172 amendment 3, A
 repair's file on POST /v1/repairs/analyze (-analyze.json). Each repair is one solve of the wing, about three minutes here.
 
     python scripts/make-part-page-fixtures.py <folder with product-wing.step> --repairs
+
+With `--references` it writes what the part's chat is answered from for a question of rules or theory (ADR-0127 amendment 1): POST
+/v1/workspace/theory-sections with `about` "part", as the page asks it, for the bank's questions of the pages and one the pages do not
+cover (part-references.json). It needs no STEP file; `--api` names another address of the API.
+
+    python scripts/make-part-page-fixtures.py --references --api http://127.0.0.1:8783
 """
 import base64
 import json
@@ -121,8 +127,31 @@ def repairs(folder: Path) -> None:
         print(name, poll["state"], poll.get("problem"), result.get("says"))
 
 
+REFERENCE_QUESTIONS = ("what does a strength ratio of 1.5 mean", "why are plus and minus 45 plies on the outside",
+                       "is the joint between the spar and the skin modelled", "does the check include buckling",
+                       "how are the support reactions worked out from the element forces", "why is the sky blue?")
+
+
+def references() -> None:
+    """The sections the part's chat is handed for each question, as `partReferences` in lib/studio-api.ts asks for them."""
+    answers = {}
+    for question in REFERENCE_QUESTIONS:
+        status, _, found = asked("POST", "/v1/workspace/theory-sections", {"question": question, "about": "part", "limit": 3})
+        assert status == 200, found
+        answers[question] = {**found, "run_id": None}
+    written("part-references", "What POST /v1/workspace/theory-sections answers the part's chat for a question of rules or theory "
+            "(about \"part\", limit 3), by question. Written by scripts/make-part-page-fixtures.py --references from a running API; write "
+            "it again when the pages change.", {"answers": answers})
+    for question, found in answers.items():
+        print(question, [s["id"] for s in found["sections"]])
+
+
 if __name__ == "__main__":
-    if "--repairs" in sys.argv[2:]:
+    if "--api" in sys.argv:
+        API = sys.argv[sys.argv.index("--api") + 1]
+    if "--references" in sys.argv[1:]:
+        references()
+    elif "--repairs" in sys.argv[2:]:
         repairs(Path(sys.argv[1]))
     else:
         main(Path(sys.argv[1]))

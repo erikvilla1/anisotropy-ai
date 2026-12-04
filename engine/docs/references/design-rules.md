@@ -98,11 +98,11 @@ Sources: Laminate theory, the wing as a thin-walled box and spar caps and layups
 
 ## ±45° plies on the outside
 
-<!-- also: outer plies, surface plies, outside plies, face plies, damage tolerance, impact damage, 45 on the outside, bending stiffness, D66 -->
+<!-- also: outer plies, surface plies, outside plies, face plies, damage tolerance, impact damage, 45 on the outside, plus and minus 45, plus minus 45, bending stiffness, D66 -->
 
 Many designers put a ±45° pair on each face of a skin. The outer plies set most of the laminate's bending stiffness, and ±45° plies there raise the twist stiffness D66 that resists buckling under shear and compression. They also shield the 0° plies, which carry the main load, from impact and surface damage, and an outer ±45° ply splits along its fibres without cutting the load path.
 
-The price is a larger bending-twist coupling, D16 and D26, which keeping the + and − plies close together reduces. The wing does not check this rule yet (ADR-0123).
+The price is a larger bending-twist coupling, D16 and D26, which keeping the + and − plies close together reduces. The wing does not check this rule yet.
 
 Sources: MIL-HDBK-17-3F, Volume 3 (2002), public release: at least one ±45° pair at each surface, section 12.3.1 lesson A-24 (p. 12-13); 90° and ±45° plies towards the outside where buckling is critical, lesson A-14 (p. 12-12); shield the main load plies from the surface, section 5.6.5.2.2 recommendation 6 (p. 5-70).
 
@@ -110,6 +110,6 @@ Sources: MIL-HDBK-17-3F, Volume 3 (2002), public release: at least one ±45° pa
 
 <!-- also: angle change, adjacent plies, neighbouring plies, ply angle jump, 90 degree change, interlaminar stress between plies -->
 
-Some guides limit how far the angle of one ply may differ from the next, often to 45° or 60°, because the stresses between two plies grow with the difference between them, and a 0° ply on a 90° ply is the worst case at a free edge. The wing does not check this rule: the plan named 60°, one secondary source names 45°, and no primary source was read (ADR-0123).
+Some guides limit how far the angle of one ply may differ from the next, often to 45° or 60°, because the stresses between two plies grow with the difference between them, and a 0° ply on a 90° ply is the worst case at a free edge. The wing does not check this rule: the plan named 60°, one secondary source names 45°, and no primary source was read.
 
 Sources: common practice; not read in a primary source. MIL-HDBK-17-3F, Volume 3, names no such limit in its laminate guidelines (section 5.6.5.2) or its lessons learned on design (section 12.3.1).

@@ -1,0 +1,19 @@
+[
+  {"question": "is a shell model good enough for a 6 mm thick flange?", "subject": "part-references", "section": "parts:what-a-shell-model-of-a-thin-part-is"},
+  {"question": "why is my part drawn as surfaces and not as a solid", "subject": "part-references", "section": "parts:what-a-shell-model-of-a-thin-part-is"},
+  {"question": "does it give me the interlaminar stresses", "subject": "part-references", "section": "parts:what-a-shell-model-of-a-thin-part-is"},
+  {"question": "are the rib and the skin glued together in the model or just touching", "subject": "part-references", "section": "parts:joints-between-walls"},
+  {"question": "how are the stiffeners attached to the skin", "subject": "part-references", "section": "parts:joints-between-walls"},
+  {"question": "whats the difference between clamped and pinned", "subject": "part-references", "section": "parts:supports-and-loads-on-a-part"},
+  {"question": "which side does the pressure push on?", "subject": "part-references", "section": "parts:supports-and-loads-on-a-part"},
+  {"question": "should my loads be limit or ultimate", "subject": "part-references", "section": "parts:supports-and-loads-on-a-part"},
+  {"question": "is a reserve factor of 1.2 ok?", "subject": "part-references", "section": "parts:the-first-ply-strength-ratio-of-a-part"},
+  {"question": "my lowest ratio is 0.8, does the part break?", "subject": "part-references", "section": "parts:the-first-ply-strength-ratio-of-a-part"},
+  {"question": "is the strength ratio the same thing as a margin of safety", "subject": "part-references", "section": "parts:the-first-ply-strength-ratio-of-a-part"},
+  {"question": "will the upper skin buckle in compression?", "subject": "part-references", "section": "parts:when-a-static-check-is-not-enough-buckling"},
+  {"question": "what about fatigue", "subject": "part-references", "section": "parts:when-a-static-check-is-not-enough-fatigue-impact-and-the-environment"},
+  {"question": "does it account for a tool drop or hail impact", "subject": "part-references", "section": "parts:when-a-static-check-is-not-enough-fatigue-impact-and-the-environment"},
+  {"question": "which way should the 0 degree plies point on the spar web", "subject": "part-references", "section": "parts:choosing-a-part-s-0-direction"},
+  {"question": "how do I set the fibre direction on a curved skin", "subject": "part-references", "section": "parts:choosing-a-part-s-0-direction"},
+  {"question": "how are the support reactions worked out from the element forces", "subject": "part", "section": "fea:15-a-part-s-surfaces-solved-in-calculix-15-6-the-supports-reactions"}
+]

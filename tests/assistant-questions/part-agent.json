@@ -1,8 +1,9 @@
 {
  "feature": "part-agent",
  "title": "A sentence about any part read from a STEP file, planned as its setup and a static check, a layup design or a repair on one wall",
- "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176"],
- "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx"],
+ "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176", "ADR-0127"],
+ "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx", "lib/part-chat.ts",
+  "engine/docs/references/thin-walled-parts.md"],
  "questions": [
   {
    "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -213,6 +214,15 @@
     "plan": {"state": "proposed", "tools": ["check", "repair"], "regions": ["W2"]},
     "judge": "On the wing the page holds set up: the server's check, then one repair of the lower skin (W2) at its weakest place, which the line says is where its strength ratio is lowest in the solve of the part as set up; no point is written, and the plan makes none up. Every number is the engineer's; side A (the outer side) and one ply a step are the server's, said so; the line ends with its basis and gives no strength of the repair"
    }, "source": "the slice 6b brief, 2026-12-04"
-  }
+  },
+  {"ask": "what does a strength ratio of 1.5 mean", "kind": "what-is", "style": "plain", "page": "part", "part": "product-wing", "route": "part-reference",
+   "answer": {"kind": "reference", "never": ["1.5"]}, "sections": ["parts:the-first-ply-strength-ratio-of-a-part"],
+   "source": "the slice 7 contract, 2026-12-04"},
+  {"ask": "why are plus and minus 45 plies on the outside", "kind": "why", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing",
+   "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["rules:45-plies-on-the-outside"], "source": "the slice 7 contract, 2026-12-04"},
+  {"ask": "is the joint between the spar and the skin modelled", "kind": "yes-no", "style": "plain", "page": "part", "part": "product-wing", "route": "part-reference",
+   "answer": {"kind": "reference"}, "sections": ["parts:joints-between-walls"], "source": "the slice 7 contract, 2026-12-04"},
+  {"ask": "does the check include buckling", "kind": "yes-no", "style": "terse", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference",
+   "answer": {"kind": "reference"}, "sections": ["parts:when-a-static-check-is-not-enough"], "source": "the slice 7 contract, 2026-12-04"}
  ]
 }

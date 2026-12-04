@@ -132,8 +132,15 @@ const partFile = (folder: string, name: string) => JSON.parse(readFileSync(`test
 
 test("every sentence on a part's page is planned with the part's map and the setup the page holds, as part-chat.tsx sends it", () => {
   assert.ok(!parts.waiting, "the part bank is asked by the free checks and the real-model run (ADR-0121 amendment 12)");
-  for (const question of parts.questions) {
-    for (const reads of [true, false]) assert.equal(talk(question, reads).route, "plan", `${question.ask}: the page has no reading of its own`);
+  // but a question of rules or theory, which the page answers from our pages with no model (ADR-0127 amendment 1)
+  const fromPages = parts.questions.filter((q) => q.route === "part-reference");
+  assert.ok(fromPages.length >= 3 && fromPages.every((q) => q.sections?.length), "the questions of the pages pin the sections they find");
+  for (const question of fromPages) {
+    for (const reads of [true, false]) assert.equal(talk(question, reads).route, "part-reference", question.ask);
+    assert.deepEqual(modelRequests(question), [], `${question.ask}: no model reads it`);
+  }
+  for (const question of parts.questions.filter((q) => q.route !== "part-reference")) {
+    for (const reads of [true, false]) assert.equal(talk(question, reads).route, "plan", `${question.ask}: a sentence the page plans`);
     const requests = modelRequests(question);
     assert.deepEqual(requests.map((r) => r.reader), ["part-plans"], question.ask);
     const [{ body }] = requests;
@@ -149,7 +156,7 @@ test("every sentence on a part's page is planned with the part's map and the set
 
 test("each plan the part bank expects keeps a part's contract: the server's check before the solve, answers after it, no QA step", () => {
   const role = (tool: string) => (tool === "answer" ? "Report" : ["check", "solve", "design"].includes(tool) ? "Solver" : "Setup");
-  for (const question of parts.questions) {
+  for (const question of parts.questions.filter((q) => q.route === "plan")) {
     const want = question.live!.plan!;
     const states = [want.state].flat();
     if (!states.includes("proposed")) continue;
