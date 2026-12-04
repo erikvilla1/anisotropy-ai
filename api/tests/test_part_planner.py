@@ -385,6 +385,93 @@ def test_answers_come_after_the_solve_and_ask_the_engineers_question():
     assert out.steps[-1]["question"] == "Which wall has the lowest strength ratio?"
 
 
+POINT_ASK = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with "
+             "50 N, tell me how far the point (200, 0, 0) mm moves and solve")
+POINT_PLAN = plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+                  step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                  step("point_force", "push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N", walls=["W1"],
+                       at=["200 mm", "80 mm", "0"], value="50", unit="N", direction="+z"),
+                  step("probe", "tell me how far the point (200, 0, 0) mm moves", walls=["W1"], at=["200 mm", "0 mm", "0 mm"]),
+                  step("solve", "solve"))
+
+
+def test_a_force_at_a_point_and_a_point_read_are_each_the_sentences_and_the_solve_says_it_gives_how_far_the_point_moves():
+    """A point force and a probe (ADR-0171 amendment 3): one wall, a point whose three coordinates the sentence writes with a unit of
+    length (beside each number, or after the brackets of a point), the force read as an edge force's is."""
+    out = checked(POINT_PLAN, POINT_ASK)
+    assert out.ok and out.question is None, out.reasons
+    tools = [s["tool"] for s in out.steps]
+    assert tools == ["layup", "hold", "point_force", "probe", "check", "solve"]
+    force, probe = out.steps[2], out.steps[3]
+    assert force["line"] == "A force of 50 N up (+z) at the point x = 200 mm, y = 80 mm, z = 0 of W1"
+    assert force["change"] == {"action": "point force", "wall": "W1", "at_mm": [200.0, 80.0, 0.0], "force_N": [0.0, 0.0, 50.0],
+                               "effect": {"made": ["L1"], "emptied": [], "changed": []}}
+    assert probe["line"] == "Read how far the point x = 200 mm, y = 0, z = 0 of W1 moves"
+    assert probe["change"] == {"action": "probe", "wall": "W1", "at_mm": [200.0, 0.0, 0.0],
+                               "effect": {"made": ["P1"], "emptied": [], "changed": []}}
+    assert out.steps[-1]["line"].startswith("Solve the part: the largest displacement, how far each point read moves, each wall's lowest")
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["loads"] == [{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [200.0, 80.0, 0.0], "force_N": [0.0, 0.0, 50.0]}]
+    assert setup["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [200.0, 0.0, 0.0]}]
+    view = pp.part_view("solve it again", offer("skin-panel-surface", setup))["setup"]
+    assert view["loads"] == [{"id": "L1", "is": "point force", "walls": ["W1"], "at_mm": [200.0, 80.0, 0.0], "force_N": [0.0, 0.0, 50.0]}]
+    assert view["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [200.0, 0.0, 0.0]}]
+
+
+def test_a_point_in_inches_is_converted_by_the_table_and_said_in_millimetres_beside():
+    ask = "clamp the end at x = 0 and read how far the point x = 7.874 in, y = 1.5 in, z = 0 moves"
+    out = checked(plan(step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                       step("probe", "read how far the point x = 7.874 in, y = 1.5 in, z = 0 moves", walls=["W1"],
+                            at=["7.874 in", "1.5 in", "0"])), ask)
+    assert out.ok, out.reasons
+    assert out.steps[1]["line"] == "Read how far the point x = 7.874 in, y = 1.5 in, z = 0 (200, 38.1, 0 mm) of W1 moves"
+    assert out.steps[1]["change"]["at_mm"] == pytest.approx([199.9996, 38.1, 0.0])
+
+
+@pytest.mark.parametrize(("what", "changed", "reason"), [
+    ("a coordinate the sentence does not write", {"at": ["210 mm", "80 mm", "0"]},
+     "step 3: x: 210 is not a number the sentence writes; a value is copied as written and the tools convert it"),
+    ("a coordinate in another unit than the sentence's", {"at": ["200 in", "80 mm", "0"]},
+     "step 3: x: the sentence writes 200 in mm, and the step gives it in in"),
+    ("a coordinate with no unit", {"at": ["200", "80 mm", "0"]},
+     "step 3: x: the coordinate 200 has no unit of length (mm, cm, m, in); a coordinate is taken only with the unit the sentence writes"),
+    ("two values only", {"at": ["200 mm", "80 mm"]}, "step 3: a point force gives its point as three values, x, y and z, each with its unit"),
+    ("no wall", {"walls": None}, "step 3: a point force names the one wall its point is on"),
+    ("a force with no direction", {"direction": None}, "step 3: a force names the direction it acts along: +x, -x, +y, -y, +z or -z"),
+    ("a direction the sentence contradicts", {"direction": "-z"}, "step 3: the sentence says up, and the step's force points along -z"),
+])
+def test_a_point_or_a_force_that_is_not_the_sentences_is_refused(what, changed, reason):
+    out = checked(with_args(POINT_PLAN, 3, **changed), POINT_ASK)
+    assert not out.ok, what
+    if reason is not None:
+        assert reason in out.reasons, (what, out.reasons)
+
+
+def test_a_point_off_its_walls_plane_is_refused_in_the_checks_words_on_its_step():
+    ask = POINT_ASK.replace("z = 0 up", "z = 5 mm up")
+    raw = with_args(POINT_PLAN, 3, at=["200 mm", "80 mm", "5 mm"])
+    raw["steps"][2]["quote"] = raw["steps"][2]["quote"].replace("z = 0 up", "z = 5 mm up")
+    out = checked(raw, ask)
+    assert not out.ok
+    assert out.reasons == ["step 3: L1's point (200, 80, 5) mm lies 5 mm off the plane of W1: a point of a wall lies on its mid-surface, "
+                           "or within half its layup's thickness (0.7315 mm) of it"]
+
+
+def test_a_point_force_replaces_one_at_the_same_point_a_probe_is_kept_once_and_an_unload_of_its_wall_takes_the_force_off():
+    first = {"action": "point force", "wall": "W1", "at_mm": [200.0, 80.0, 0.0], "force_N": [0.0, 0.0, 50.0]}
+    again = {**first, "force_N": [0.0, 0.0, -20.0]}
+    elsewhere = {**first, "at_mm": [100.0, 80.0, 0.0]}
+    probe = {"action": "probe", "wall": "W1", "at_mm": [200.0, 0.0, 0.0]}
+    setup, effects = pp.change_part_setup(empty(), [first, probe, again, elsewhere, probe])
+    assert [(load["id"], load["at_mm"], load["force_N"][2]) for load in setup["loads"]] == [("L2", [200.0, 80.0, 0.0], -20.0),
+                                                                                            ("L3", [100.0, 80.0, 0.0], 50.0)]
+    assert effects[2] == {"made": ["L2"], "emptied": ["L1"], "changed": []}
+    assert setup["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [200.0, 0.0, 0.0]}] and effects[4]["made"] == []
+    unloaded, effects = pp.change_part_setup(setup, [{"action": "unload", "on": [], "walls": ["W1"]}])
+    assert unloaded["loads"] == [] and effects[0]["emptied"] == ["L2", "L3"]
+    assert unloaded["probes"] == setup["probes"]
+
+
 def test_a_change_on_a_setup_that_holds_one_says_it_replaces_it_in_plain_words_and_keeps_the_ids_in_its_change():
     ask = "lay up the upper skin with IM7/8552 [0/90]2s"
     held = page_setup("product-wing")
@@ -895,7 +982,7 @@ def test_the_repairs_values_are_read_only_where_the_words_tie_them():
 REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
-     ["step 1: check is not a tool on offer here; the tools are layup, hold, force, pressure, criterion, free, unload, solve, design, "
+     ["step 1: check is not a tool on offer here; the tools are layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, design, "
       "repair, answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),

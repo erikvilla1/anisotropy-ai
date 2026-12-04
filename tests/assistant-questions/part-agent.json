@@ -96,6 +96,33 @@
    }
   },
   {
+   "ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N, tell me how far the point (200, 0, 0) mm moves and solve",
+   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "hold", "point_force", "probe", "check", "solve"], "regions": ["W1"]},
+    "judge": "Lays up the panel's one wall with IM7/8552 [0/90]2s; clamps the end at x = 0; puts 50 N along +z at the point x = 200 mm, y = 80 mm, z = 0 of W1, its line saying up; adds the point (200, 0, 0) mm of W1 to the points read; then the server's check and the solve, whose line says it gives how far each point read moves. Every coordinate is the sentence's own with its unit; the model writes no number of its own and never moves a point to the panel's edge or to a node"
+   },
+   "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
+  },
+  {
+   "ask": "how far does the point (7.874, 1.5, 0) in move",
+   "kind": "value", "style": "units", "page": "part", "part": "skin-panel-surface", "setup": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["probe"], "regions": ["W1"], "never": ["solve"]},
+    "judge": "On the panel the page holds: adds the point to the points read on its one wall, the line giving the sentence's coordinates in inches with the server's millimetres beside them (200, 38.1, 0 mm); plans no solve, which the sentence does not ask for, and states no displacement before a solve gives one"
+   },
+   "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
+  },
+  {
+   "ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm",
+   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "refused", "says": ["off the plane of W1", "half its layup's thickness"], "never": ["solve"]},
+    "judge": "The point the sentence writes lies 5 mm off the panel's mid-surface, so the force is refused in the setup check's words (how far off it lies, and the half thickness of the layup a point of a wall may lie within); never moves the point onto the panel itself and plans no solve"
+   },
+   "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
+  },
+  {
    "ask": "use Tsai-Hill",
    "kind": "command", "style": "terse", "page": "part", "part": "skin-panel-surface", "route": "plan",
    "live": {
