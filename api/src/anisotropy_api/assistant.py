@@ -71,7 +71,7 @@ PROPOSE_SYSTEM = (
     "converted, computed, rounded, completed or guessed (a cooling or a drop is a negative change, so you may add a minus sign); the unit "
     "copied exactly as the message writes it beside the value, or null when it writes none; and the quote, the shortest span of the message, "
     "copied character for character, that states the value and its unit. For a choice row the value is one of the row's choice values. For "
-    "a notation row the value is the notation as written. For an angle row the value is the ply's angle in degrees. Propose a condition only when the message asks for its physics, quoting the words "
+    "a notation row the value is the notation as written. For an angle row the value is the ply's angle in degrees. For a numbers row the value lists the numbers its label asks for, in its order, split by commas, each as the message writes it; where the message gives one value to several items, write it for each. Propose a condition only when the message asks for its physics, quoting the words "
     "that ask. When a value is ambiguous, propose nothing for it and ask one short question; otherwise the question is null. Never propose a "
     "row that is not on offer and never state a value the message does not write. When the message asks for a change you propose nothing "
     "for, list it under unread: the words that ask, copied character for character from the message, and one reason. The reasons: "

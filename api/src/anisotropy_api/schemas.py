@@ -886,14 +886,15 @@ class OfferedChoice(Contract):
 
 
 class OfferedRow(Contract):
-    """A row the page offers a message to fill (ADR-0088): a number, a choice, a notation or a ply's angle. A coupon's number names the unit
-    it is stated in, and a value written in another unit of the same system is converted to it; a laminate's number names the dimension of
-    its units, and the value keeps the unit written (the engine converts, ADR-0060). A pure number names neither. An angle is in degrees,
-    from -90 to 90 (ADR-0121 amendment 5)."""
+    """A row the page offers a message to fill (ADR-0088): a number, a list of numbers, a choice, a notation or a ply's angle. A coupon's
+    number names the unit it is stated in, and a value written in another unit of the same system is converted to it; a laminate's number
+    names the dimension of its units, and the value keeps the unit written (the engine converts, ADR-0060). A pure number names neither. A
+    list of numbers (`numbers`, a ply thickness per ply row) is a coupon's number item by item (amendment 4). An angle is in degrees, from
+    -90 to 90 (ADR-0121 amendment 5)."""
 
     key: Key
     label: ShortText
-    kind: Literal["number", "choice", "notation", "angle"]
+    kind: Literal["number", "numbers", "choice", "notation", "angle"]
     unit: CouponUnit | None = None
     dimension: Dimension | None = None
     choices: Annotated[list[OfferedChoice], Field(min_length=1, max_length=120)] | None = None
@@ -904,8 +905,10 @@ class OfferedRow(Contract):
             raise ValueError(f"{self.key}: a choice row lists its choices")
         if self.kind != "choice" and self.choices is not None:
             raise ValueError(f"{self.key}: only a choice row lists choices")
-        if self.kind != "number" and (self.unit or self.dimension):
-            raise ValueError(f"{self.key}: only a number carries a unit")
+        if self.kind not in ("number", "numbers") and (self.unit or self.dimension):
+            raise ValueError(f"{self.key}: only a number or a list of numbers carries a unit")
+        if self.kind == "numbers" and self.dimension:
+            raise ValueError(f"{self.key}: a list of numbers is a coupon's, stated in its row's unit")
         if self.unit and self.dimension:
             raise ValueError(f"{self.key}: a row names its unit (a coupon) or its dimension (a laminate), not both")
         return self

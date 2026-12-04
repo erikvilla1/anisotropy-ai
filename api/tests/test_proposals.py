@@ -115,6 +115,22 @@ def test_a_plys_angle_is_kept_in_degrees_and_anything_else_is_dropped():
         assert kept(message, [item], rows=rows).dropped == [{"key": "ply_3", "reason": reason}]
 
 
+def test_a_ply_thickness_per_ply_row_is_kept_when_the_quote_writes_each_number_and_converted_item_by_item():
+    rows = [*COUPON_ROWS, {"key": "ply_thickness", "label": "Ply thickness: one for every ply, or one per ply row, bottom first, split by commas (mm)",
+                           "kind": "numbers", "unit": "mm"}]
+    message = "All plies are 0.125 mm thick except the fifth, which is 0.5 mm."
+    quote = "All plies are 0.125 mm thick except the fifth, which is 0.5 mm"
+    out = kept(message, [proposal("ply_thickness", "0.125, 0.125, 0.125, 0.125, 0.5, 0.125, 0.125", "mm", quote)], rows=rows)
+    assert [(p["key"], p["value"], p["unit"]) for p in out.proposals] == [("ply_thickness", "0.125, 0.125, 0.125, 0.125, 0.5, 0.125, 0.125", "mm")]
+    one = kept("plies 0.125 mm thick", [proposal("ply_thickness", "0.125", "mm", "plies 0.125 mm thick")], rows=rows)
+    assert [(p["value"], p["unit"]) for p in one.proposals] == [("0.125", "mm")], "one thickness for every ply, as before"
+    metres = kept("plies of 0.0001 m and 0.0004 m", [proposal("ply_thickness", "0.0001, 0.0004", "m", "plies of 0.0001 m and 0.0004 m")], rows=rows)
+    assert [(p["value"], p["unit"]) for p in metres.proposals] == [("0.1, 0.4", "mm")], "each item converted to the row's unit"
+    for value, reason in [("0.125, 0.25, 0.5", "0.25 is not a number the quoted words write"),
+                          ("0.125, , 0.5", "'0.125, , 0.5' is not a list of numbers split by commas"), ("0.125; 0.5", "'0.125; 0.5' is not a number")]:
+        assert kept(message, [proposal("ply_thickness", value, "mm", quote)], rows=rows).dropped == [{"key": "ply_thickness", "reason": reason}], value
+
+
 def test_a_unit_of_another_dimension_is_dropped_on_a_laminate_row():
     out = kept("E2 10.3 mm", [proposal("E2", "10.3", "mm", "E2 10.3 mm")], rows=LAMINATE_ROWS)
     assert out.dropped == [{"key": "E2", "reason": "mm is not a unit of pressure"}]

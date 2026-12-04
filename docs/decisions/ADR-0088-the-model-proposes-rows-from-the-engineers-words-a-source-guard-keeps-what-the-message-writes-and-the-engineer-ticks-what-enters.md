@@ -1,6 +1,6 @@
 # ADR-0088: The model proposes rows from the engineer's words; a source guard keeps only what the message writes, and the engineer ticks what enters
 
-- Status: Proposed; since amendment 2 the page reads the mesh from a message itself: a written element size, and "finer" or "coarser" as half or twice the size held; since amendment 3 each stated ply's angle is a row of its own
+- Status: Proposed; since amendment 2 the page reads the mesh from a message itself: a written element size, and "finer" or "coarser" as half or twice the size held; since amendment 3 each stated ply's angle is a row of its own; since amendment 4 the ply thickness takes one number or one per ply row
 - Date: 2026-11-10
 - Decided by: Founder, 2026-11-10 (asked how the chat should read free text, chose "Model proposes, user confirms (Recommended)": the model reads the message and proposes rows and panels, every value appears in a confirm card before it enters the model, and the engine computes every number; the plan of that day, part 6, approved; "ok sounds good continue") | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/proposals.py` (`source_guard`, `unit_named`, `model_view_of_form`), `api/src/anisotropy_api/assistant.py` (`propose`, `PROPOSE_SYSTEM`, `PROPOSAL_SCHEMA`), `api/src/anisotropy_api/main.py` (`POST /v1/workspace/proposals`, `GET /v1/workspace/assistant`), `lib/proposals.ts`, `components/studio/proposal-card.tsx`, `components/studio/coupon-chat.tsx`, `components/studio/laminate-chat.tsx`, [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0048](ADR-0048-the-assistant-drives-tested-jobs-built-after-one-command-per-job-and-an-api-job.md), [ADR-0052](ADR-0052-the-assistant-explains-from-a-fact-sheet-through-one-provider-interface-with-a-number-guard.md), [ADR-0055](ADR-0055-the-studio-opens-on-a-guided-chat-that-fills-the-same-form-rows-and-the-full-form-stays-one-click-away.md), [ADR-0060](ADR-0060-the-chat-solves-laminate-problems-through-the-case-solver-with-every-value-in-its-own-unit.md), [ADR-0061](ADR-0061-a-coupon-is-stated-in-the-unit-system-the-engineer-picks-and-its-decks-stay-in-the-deck-system.md), [ADR-0087](ADR-0087-optional-physics-is-a-condition-the-engineer-calls-up-and-the-first-is-a-temperature-change-in-the-laminate-calculator-which-alone-grows-itself-to-failure.md), risk R-11
@@ -144,3 +144,20 @@
 **Decision.** A coupon offers each stated ply's angle as a row of the kind `angle` (`couponOffer` in `lib/proposals.ts`), labelled "Ply 3 angle, counted from the bottom", with ", its mirror with it" in a symmetric layup. The guard keeps an angle the quoted words write, from -90 to 90, with no unit or a unit of degrees, which it drops (`_row_value` in `api/src/anisotropy_api/proposals.py`); the proposals' instructions say an angle row takes the ply's angle in degrees. With no model, the page reads "change ply 3 to 30 degrees", "ply 2 = -45°" and "ply 3 at 30°" itself (`readPlyAngle` in `lib/studio-chat.ts`), and in a symmetric layup "ply 6" of eight fills the row of ply 3. A number with a length or a force unit after it, a ply the layup does not hold and an angle outside ±90 are not read.
 
 **Evidence.** `tests/proposals.test.ts`, `tests/studio-chat.test.ts` and `api/tests/test_proposals.py` pass (2026-11-20).
+
+## Amendment 4, 2026-12-04 (the ply thickness by talking: one number, or one per ply row when the plies differ)
+
+**Context.** Since [ADR-0046](ADR-0046-coupon-intake-by-an-excel-input-form.md) amendment 10 the Ply thickness row takes one thickness for every ply or one per ply row, bottom first, split by commas. The chat still offered it as one number, so the guard dropped a list as "not a number", and a laminate whose plies differ could be set up only on the form. A laminate stated in words with one ply thicker than the rest showed it.
+
+**Options.**
+1. *A row kind for a list of numbers (chosen).* The model writes one number per item, the guard holds each to the quote and to the row's unit.
+2. Let the model write the list into a text row. Not chosen: the guard could then not check a number against the words or convert its unit.
+3. Leave the list to the form. Not chosen: a customer who states it in words would be asked again.
+
+**Decision.** An offered row may be of the kind `numbers` (`OfferedRow` in `api/src/anisotropy_api/schemas.py`, `lib/studio-api.ts`), a coupon's row with its unit. The coupon offers the Ply thickness as one, labelled "Ply thickness: one for every ply, or one per ply row, bottom first, split by commas (mm)" (`couponOffer`). The guard (`_row_value`) splits the value at commas and keeps it only when every item is a number the quoted words write, in the one unit given, each converted to the row's unit as a number is; an empty item or more than 40 items drops it. The proposals' instructions say a numbers row lists the numbers its label asks for, in its order, and that a value the message gives to several items is written for each. Whether the count matches the ply rows stays the setup check's, as on the form.
+
+**Evidence.**
+- `api/tests/test_proposals.py`: a sentence giving every ply one thickness but the fifth is kept as seven thicknesses, one number is kept as before, metres are converted item by item, and a number the words do not write, an empty item or a semicolon are dropped with their reasons.
+- `tests/proposals.test.ts`: the row is offered in mm and in inches, and a ticked list fills the Ply thickness row.
+- The bank `coupon-setup` adds "every ply is 0.125 mm thick except the third, which is 0.25 mm" for the real model.
+- UNVERIFIED: the real-model check.

@@ -27,6 +27,10 @@ test("a coupon offers its choices, its numbers in its own system's units, the la
   for (const key of ["filled_by", "notes", "own_name", "own_source", "date", "ply_1"]) assert.equal(view[key], undefined, key);
   const inches = couponOffer({ ...blankForm("in-ksi"), units: "in-ksi" }).rows;
   assert.deepEqual(["length", "own_E1", "force"].map((k) => inches.find((r) => r.key === k)!.unit), ["in", "ksi", "lbf"]);
+  // the ply thickness takes one number, or one per ply row when the plies differ (ADR-0046 amendment 10, ADR-0088 amendment 4)
+  assert.deepEqual([byKey.ply_thickness.kind, byKey.ply_thickness.unit, inches.find((r) => r.key === "ply_thickness")!.unit], ["numbers", "mm", "in"]);
+  assert.match(byKey.ply_thickness.label, /one per ply row, bottom first, split by commas/);
+  assert.deepEqual(couponRowsFrom([p("ply_thickness", "0.1, 0.1, 0.4", "mm")]).rows, { ply_thickness: "0.1, 0.1, 0.4" });
 });
 
 test("ticked coupon proposals fill the ply rows from the notation and set the loading type with its value", () => {

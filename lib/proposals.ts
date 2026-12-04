@@ -60,6 +60,11 @@ export function couponOffer(form: StudioForm, all = true): Pick<ProposalRequest,
   pliesOf(form).forEach((_, i) => rows.push({ key: `ply_${i + 1}`, label: `Ply ${i + 1} angle, counted from the bottom${mirror}`, kind: "angle" }));
   for (const field of fields) {
     if (field.kind !== "number" || COUPON_NUMBERS_LEFT.has(field.key) || hidden(field.key) || !isRowEnabled(field.key, all)) continue;
+    if (field.key === "ply_thickness") { // one thickness, or one per ply row when the plies differ (ADR-0046 amendment 10, ADR-0088 amendment 4)
+      rows.push({ key: field.key, label: `Ply thickness: one for every ply, or one per ply row, bottom first, split by commas (${labels.length})`, kind: "numbers",
+        unit: labels.length });
+      continue;
+    }
     if (field.unit === "length" || field.unit === "stress") rows.push({ key: field.key, label: field.labels?.[unitsOf(form)] ?? field.label, kind: "number", unit: labels[field.unit] });
     else if (field.unit === null) rows.push({ key: field.key, label: field.label, kind: "number" });
   }
