@@ -44,6 +44,10 @@ EXTENSOMETER_MM = 25.0  # within D3039 §7.3.2's 10 to 50 mm, as in the check
 PULL_MM = 1.0
 ELEMENT_SIZE_MM = 2.0
 MM = 1e-3
+# An own ply material given by its constants alone (ADR-0090 amendment 3): the name the model's files call it, and the source written for it
+OWN_NAME = "OWN-PLY"
+OWN_SOURCE = "the constants as you gave them"
+OWN_CONSTANTS = ("own_E1", "own_E2", "own_G12", "own_nu12")
 SIZE_ROWS = ("length", "width", "tab_length")  # the size Table 2 gives, row by row
 SIZE_WORDS = {"length": "the length", "width": "the width", "tab_length": "the tab length"}
 
@@ -146,6 +150,16 @@ def _length_words(mm: float, units: str) -> str:
     return f"{_in_units(mm, 'length', units):g} {UNIT_LABEL[units]['length']} ({mm:g} mm)"
 
 
+def _own_identity(out: dict, choose: Any) -> None:
+    """An own ply material's name and source, when the engineer gave its constants but neither (ADR-0090 amendment 3): a problem stated
+    in words gives a material by its constants alone, and the name only labels it in the model's files. Nothing is chosen for a library
+    material, or when no own constant is given (the check then asks for the material)."""
+    if not _blank(out.get("library")) or all(_blank(out.get(key)) for key in OWN_CONSTANTS):
+        return
+    choose("own_name", OWN_NAME, "no name was given: the model's files call the material by this name; rename it under Material")
+    choose("own_source", OWN_SOURCE, "no source was given: the constants are yours, as you gave them")
+
+
 def _complete_bending(out: dict, built: list[Built], units: str, today: date | None) -> tuple[dict, tuple[Built, ...]]:
     """The rest of a three-point bending coupon (ADR-0089 amendment 10): under no standard, since ASTM D7264 is not among the workspace's
     standards yet, so the length, width, span and overhang are the engineer's and the check asks for any left blank; no grips, tabs or strain
@@ -162,6 +176,7 @@ def _complete_bending(out: dict, built: list[Built], units: str, today: date | N
     choose("filled_by", "workspace", "the coupon was set up in the workspace")
     choose("date", (today or date.today()).isoformat(), "the day the coupon was set up")
     choose("size_from", "the dimensions you gave", "a bending coupon's length, width, span and overhang are yours to give")
+    _own_identity(out, choose)
     if _blank(out.get("value")):
         choose("control", "displacement", "the loading nose moves down; the supports hold the strip")
         choose("value", _in_units(PULL_MM, "length", units), "the model is linear, so R, the loading at first-ply failure, does not depend on it")
@@ -236,6 +251,7 @@ def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple
     under_d3039 = str(out["standard"]).strip().lower() == D3039.lower()
     choose("filled_by", "workspace", "the coupon was set up in the workspace")
     choose("date", (today or date.today()).isoformat(), "the day the coupon was set up")
+    _own_identity(out, choose)
 
     # Each size row left blank is chosen on its own (ADR-0090 amendment 1): a width typed under Change settings keeps Table 2's length and
     # the grip length, where any one typed row once dropped all three and the check then asked for the other two.
@@ -333,8 +349,8 @@ def _followed_most(data: dict) -> int:
 def complete_plate(data: dict, today: date | None = None, followed: bool = False) -> tuple[dict, tuple[Built, ...]]:
     """The values of a plate set up on the model tree with the rows the engineer is not asked for chosen, and the list of those choices
     (ADR-0089 amendment 8). The engineer gives the material, the layup, the size and what holds and loads it; chosen here, each with its
-    reason, are who set it up and when, where the size comes from, the element size, G13 and G23 for a library material, and the
-    criteria. A row the engineer gave is never changed, and nothing about the supports or the loads is chosen: a plate with none is
+    reason, are who set it up and when, where the size comes from, an own material's name and source when only its constants are given,
+    the element size, G13 and G23 for a library material, and the criteria. A row the engineer gave is never changed, and nothing about the supports or the loads is chosen: a plate with none is
     refused by the check, by name."""
     out = dict(data)
     built: list[Built] = []
@@ -351,6 +367,7 @@ def complete_plate(data: dict, today: date | None = None, followed: bool = False
     choose("filled_by", "workspace", "the plate was set up in the workspace")
     choose("date", (today or date.today()).isoformat(), "the day the plate was set up")
     choose("size_from", "the dimensions you gave", "a plate follows no test standard: its size is the engineer's")
+    _own_identity(out, choose)
     most = _followed_most(out) if followed else PLATE_MOST
     size = _plate_element_size(out.get("length"), out.get("width"), most)
     if size is not None:
