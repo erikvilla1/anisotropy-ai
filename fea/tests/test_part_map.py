@@ -670,3 +670,11 @@ def test_the_part_agents_maps_are_what_the_reader_writes_today(drawn, name):
         AGENT_FIXTURES.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(today, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     assert differences(today, json.loads(path.read_text(encoding="utf-8"))) == []
+
+
+@needs_gmsh
+def test_the_part_pages_example_is_read_as_a_channel_of_three_walls():
+    """The example the part page offers (ADR-0172 amendment 4), the site's own file: read as any part is."""
+    mapped = read_part_map(Path(__file__).parents[2] / "public" / "examples" / "c-channel.step")
+    assert mapped["kind"]["is"] == "bent strip"
+    assert sorted(round(w["area_mm2"]) for w in mapped["walls"]) == [12000, 12000, 24000]  # two 30 mm flanges and a 60 mm web, 400 mm long

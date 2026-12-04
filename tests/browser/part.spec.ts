@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { pageErrors } from "./page-errors";
-import { roleTones, usedRgb } from "../../lib/part-page";
+import { EXAMPLE_PART, roleTones, usedRgb } from "../../lib/part-page";
 import type { PartMap, PartResult } from "../../lib/studio-api";
 
 // The part's page (ADR-0172): a STEP file dropped, the part read and drawn with what each wall is, a sentence planned, approved, solved
@@ -819,3 +819,21 @@ for (const size of SIZES) {
     });
   });
 }
+
+test("the example part is fetched from the site's own files and read as a dropped file is, and the chat writes an example request on a tap (ADR-0172 amendment 4)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const asked = await api(page, PANEL, [planner("part-plan-proposed")], planner("part-approve"));
+  await page.goto("/workspace/part");
+  await page.getByTestId("part-example").click();
+  await expect(page.getByTestId("part-read")).toBeVisible();
+  expect(asked.maps).toHaveLength(1); // the service read it: the page knows nothing of the example ahead
+  await expect(page.getByTestId("part-file-name")).toHaveText(EXAMPLE_PART.name);
+  // the file sent is the site's own, a STEP file whole
+  const sent = readFileSync("public/examples/c-channel.step", "utf8");
+  expect(sent.startsWith("ISO-10303-21;")).toBe(true);
+  expect(JSON.stringify(asked.maps[0])).toContain(Buffer.from(sent).toString("base64").slice(0, 64));
+  await page.getByTestId("part-example-request").click();
+  await expect(page.getByLabel("Message the part assistant", { exact: true })).toHaveValue(EXAMPLE_PART.request);
+  expect(errors).toEqual([]);
+});

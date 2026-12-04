@@ -166,3 +166,18 @@
 - The fixtures are PROVISIONAL until the join of slice 6 replaces them with the API's own answers: `tests/fixtures/part-page/part-repair-wing-done.json`, `part-repair-wing-past.json`, `part-repair-wing-running.json`, `part-repair-wing-analyze.json` and `tests/fixtures/planner/part-plan-repair-wing.json`, `part-approve-repair-wing.json`. The part's solve and the load at the site are real: `part_solve.solve` and `part_design.resultants` on the fea library's public product wing at 0.5 kPa and 8 kPa in this container, the site the nearest point of the lower skin to the point written and the load the largest principal running load in size within 50 mm, by a script of 6c's, not 6a's method. The repair file is read back by the engine's `repair_from_dict`, and the hand report is its `repair_report` at the stated load. Invented: the job's id and times, the nearest edge's distance (measured on the drawing) and the wording of `says`, `hand.at` and `basis`.
 - Pictures at 1440×900 and 1568×717 of the answer with the ring, its details, and the repair page after Open were looked at (2026-12-04, not kept).
 - UNVERIFIED: Firefox and WebKit; the answers of 6a's method and 6b's API, which the join compares with these fixtures.
+
+## Amendment 4, 2026-12-04 (an example part offered before a file is brought, and an example request in the chat; not yet confirmed by the founder)
+
+**Context.** The page starts empty: a visitor without a STEP file at hand cannot try it, and the part's flow could not be checked on the live site without one (2026-12-04: a file could not be handed to the live page from a checking session). The founder's direction of 2026-12-01 is templates, not from scratch.
+
+**Options.**
+1. Nothing offered (as before). Rejected for the reasons above.
+2. A part map kept in the page for the example. Rejected: the page would know a part the service never read, and the example would not prove the reader.
+3. A STEP file of our own drawing among the site's files, fetched and handed to the same reader as a dropped file (chosen): `public/examples/c-channel.step`, a C-channel 400 mm long with a 60 mm web and two 30 mm flanges, three surfaces, drawn with gmsh's OpenCASCADE kernel for this record; no customer's or course's part. The service reads it as any file; nothing about it is known ahead.
+4. A gallery of examples. Left for when a second example is asked for.
+
+**Decision.** Under "Choose a STEP file" the page offers "Or try an example: a C-channel, 400 mm long" (`PartExampleButton`, `EXAMPLE_PART` of `lib/part-page.ts`). When the example is the part read and nothing has been asked, the chat offers "Write an example request for me", which writes one sentence in the message box (a layup on every wall, one end clamped, 200 N on the other, solve) and sends nothing: the engineer reads it, changes it or sends it, and approves its plan as any other. The founder has not confirmed it.
+
+**Evidence.** `cd fea && uv run pytest -q tests/test_part_map.py -k example`: the file is read as a bent strip of three walls of 24,000, 12,000 and 12,000 mm². Solved once here with [45/-45/0/90]s of the test library's ply on every wall, the x = 0 ends clamped and 200 N down on the other ends at 5 mm elements: solved, the three checks passed, 5.58 mm at most. `tests/browser/part.spec.ts` "the example part is fetched ...": the file sent to `/v1/part-maps` is the site's own, and the tap writes the request. Whether the planner reads the example request as written is UNVERIFIED until it is asked on the live site.
+
