@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { takeHandoff } from "@/lib/handoff";
 import { tabStorage } from "@/components/studio/project-context";
 import { ArrowUp, CircleAlert, MessagesSquare } from "lucide-react";
-import { approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, suggestWingChange, wingReferences, type AssistantInfo,
+import { MAX_MESSAGE, approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, suggestWingChange, wingReferences, type AssistantInfo,
   type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { NO_WING_RESULT, suggestionPreview, wingSuggestionLines, type WingSuggestion } from "@/lib/wing-suggestion";
 import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, workingAgain, type WingAsk, type WingChangePreview,
@@ -289,7 +289,7 @@ export function WingChat() {
       <div className="chat-foot">
         <ChatSubject subject={subject} whole="the whole wing" onClear={() => marks.setSubject(null)} />
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-          <textarea ref={composer} aria-label="Message the wing assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+          <textarea ref={composer} aria-label="Message the wing assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about the wing, or one change, e.g. “add 2 0° plies to the spar caps from the root to 40% span”"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-footer">

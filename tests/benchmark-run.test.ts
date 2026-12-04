@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOX_LIMIT, markdown, PLAN_LIMIT, readReplies, readStatement, trimmed, type Transcript } from "../scripts/benchmark-run/transcript";
+import { MAX_MESSAGE } from "../lib/studio-api";
 
 // A benchmark's run through the product's own AI (ADR-0179): what the browser does is tried on GitHub with the real model; how a
 // statement becomes a customer's messages, what a transcript keeps and how it reads are held here. No reference value is in the
@@ -28,7 +29,7 @@ test("each statement in the repository is a customer's messages that the chat's 
   }
 });
 
-test("a statement with a STEP file starts on the part page with the file; one without starts on the FEA start", () => {
+test("a statement with a STEP file starts on the part page with the file; one without starts in the start box, as a customer does", () => {
   const b01 = readStatement(join(STATEMENTS, "B01-lekhnitskii-open-hole"));
   assert.equal(b01.page, "/workspace/part");
   assert.equal(b01.step?.name, "plate-240x1440-hole6.step");
@@ -36,7 +37,7 @@ test("a statement with a STEP file starts on the part page with the file; one wi
   assert.equal(b01.messages.length, 3);
   assert.match(b01.messages[0], /^I have a flat composite plate, 240 mm wide/);
   const b03 = readStatement(join(STATEMENTS, "B03-pagano-cross-ply-plate"));
-  assert.equal(b03.page, "/workspace/fea");
+  assert.equal(b03.page, "/workspace");
   assert.equal(b03.step, null);
 });
 
@@ -48,13 +49,17 @@ test("the split adds no word: the messages joined are the frozen statement's tex
   }
 });
 
+test("a statement's message may be as long as one message to the assistant (ADR-0144 amendment 4), so one that fits is sent whole", () => {
+  assert.equal(BOX_LIMIT, MAX_MESSAGE);
+  assert.equal(PLAN_LIMIT, MAX_MESSAGE);
+});
+
 test("the runner's answers follow the statement's messages, and a message the box would cut is refused before anything starts", () => {
   const dir = folder({ "statement.md": "First part.\n\n---\n\nSecond part.\n" });
   assert.deepEqual(readStatement(dir, ["  It is 10 mm thick. ", ""]).messages, ["First part.", "Second part.", "It is 10 mm thick."]);
   const long = folder({ "statement.md": "x".repeat(BOX_LIMIT + 1) });
-  assert.throws(() => readStatement(long), /takes 2000/);
-  const planned = folder({ "statement.md": "y".repeat(PLAN_LIMIT + 1) });
-  assert.deepEqual(readStatement(planned).long, [1]);
+  assert.throws(() => readStatement(long), new RegExp(`takes ${BOX_LIMIT}`));
+  assert.deepEqual(readStatement(folder({ "statement.md": "y".repeat(PLAN_LIMIT) })).long, []); // the box and the planner take one size
   assert.throws(() => readStatement(folder({ "statement.md": "a", "a.step": "1", "b.stp": "2" })), /one at most/);
   assert.throws(() => readStatement(folder({ "statement.md": "a", "run.json": "{\"page\": \"https://example.com\"}" })), /path of the workspace/);
   assert.equal(readStatement(folder({ "statement.md": "a", "run.json": "{\"page\": \"/workspace/fea?for=coupon\"}" })).page, "/workspace/fea?for=coupon");
@@ -106,4 +111,15 @@ test("a STEP file dropped is a turn of its own, with what the page read of it", 
   assert.match(md, /## 1\. File dropped: plate\.step \(2 s, \/workspace\/part\)/);
   assert.match(md, /A flat panel 1440 x 240 mm/);
   assert.doesNotMatch(md, /> plate\.step/);
+});
+
+test("a message typed in the workspace's start box is a turn of its own, with what the box said under it", () => {
+  assert.equal(readStatement(folder({ "statement.md": "a" })).page, "/workspace");
+  const asked = { who: "assistant" as const, text: "One question first\nHow thick is the plate?", folded: "", plan: null };
+  const md = markdown({ statement: "B00-example", commit: "abc1234", started: "", ended: "", stop: "a question back: answer it in the next run's replies",
+    turns: [{ n: 1, kind: "start", sent: "A square plate under a sine load", seconds: 9, timedOut: false, page: "/workspace", outside: "",
+      chat: [asked], screenshot: null }] });
+  assert.match(md, /## 1\. Typed in the start box \(9 s, \/workspace\)/);
+  assert.match(md, /> A square plate under a sine load/);
+  assert.match(md, /How thick is the plate\?/);
 });

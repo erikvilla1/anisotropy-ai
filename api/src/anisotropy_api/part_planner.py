@@ -61,7 +61,7 @@ from anisotropy_engine.units import INCH, LBF, PSI
 from . import part_services
 from .assistant import PART_PLAN_SYSTEM
 from .planner import (MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
-                      plan_with, run_leaves_out, shown, units_beside)
+                      plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
 from .proposals import _NUMBER, _plain, _squash, _written, numbers_written, unit_named
 
@@ -2231,8 +2231,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     if service is not None and not part_services.BY_ID[service].available:
         words = part_services.unavailable_words(service)
         return Checked(reasons=[words], said=words, final=True)
-    # a question back may name the ends on offer by where the file puts them ("the end at x = 0 mm or the end at x = 400 mm?")
-    out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()))
+    # a question back may name the ends on offer by where the file puts them ("the end at x = 0 mm or the end at x = 400 mm?"), and any
+    # number the view showed by the word it names it by ("the hole of 16 mm", ADR-0139 amendment 1)
+    out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()), shown_numbers(part_view(sentence, offer)))
     if steps is None:
         return out
     root = root_of(sentence, offer)

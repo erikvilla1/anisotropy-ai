@@ -61,11 +61,12 @@ class SolidPart:
     kind: str  # "laminate", "coupon" (one isotropic material) or "tab"
     layup: str | None  # the stacking sequence as written on the coupon, "isotropic", or None for a tab
     plies: int | None  # None for one isotropic material and for a tab
-    ply_thickness_m: float | None
+    ply_thickness_m: float | None  # None for a tab, one isotropic material, or plies that differ (`ply_thicknesses_m` gives each)
     thickness_m: float
     material: str | None  # the model's material name; a tab's as the coupon states it, None when it states none
     volume_m3: float  # as OpenCASCADE measures the solid
     in_model: bool  # whether the finite element model carries the part as material
+    ply_thicknesses_m: tuple[float, ...] | None = None  # every ply's, bottom first, when they differ (ADR-0046 amendment 10)
 
 
 @dataclass(frozen=True)
@@ -283,7 +284,9 @@ def header_lines(shape: FlatShape) -> list[str]:
         elif part.plies is None:
             lines.append(f"{part.name}: one isotropic material, {thick}, {material}.")
         else:
-            lines.append(f"{part.name}: layup {part.layup}, {part.plies} plies of {part.ply_thickness_m / MM:.6g} mm, {thick}, {material}.")
+            each = (f"{part.ply_thickness_m / MM:.6g} mm" if part.ply_thickness_m is not None
+                    else "/".join(f"{t / MM:.6g}" for t in part.ply_thicknesses_m or ()) + " mm from the face at -z")
+            lines.append(f"{part.name}: layup {part.layup}, {part.plies} plies of {each}, {thick}, {material}.")
     if any(part.plies is not None for part in shape.parts):
         lines.append("A STEP file carries no plies: the layup is stated above. Ply angles are counted from y; plies are listed from the "
                      "face at -z up.")
@@ -356,8 +359,10 @@ def build_coupon_shape(spec: CouponSpec, step_path: Path | str | None = None) ->
     refuse_small_sizes(spec, thickness)
     run = tab_run(spec) if spec.tabs is not None else None
     title = spec.coupon.designation if spec.coupon is not None else "Model"
+    each = tuple(ply.thickness_m for ply in section.plies)
+    differ = not isotropic and len(set(each)) > 1  # plies that differ in thickness have no one ply thickness (ADR-0046 amendment 10)
     stated = [("Coupon" if isotropic else "Laminate", "coupon" if isotropic else "laminate", layup_text(spec), plies,
-               None if isotropic else section.plies[0].thickness_m, thickness, material.name, True)]
+               None if isotropic or differ else each[0], thickness, material.name, True)]
     if run is not None:
         stated += [(f"{end} tab, {face} face", "tab", None, None, None, spec.tabs.thickness, spec.tabs.material, False)
                    for end, _ in TAB_ENDS for face, _ in TAB_FACES]
@@ -390,7 +395,9 @@ def build_coupon_shape(spec: CouponSpec, step_path: Path | str | None = None) ->
             raise ShapeError("The laminate's solid does not have the model's length, width and thickness")
         if min(volumes) <= 0.0:
             raise ShapeError("A solid of the model has no volume")
-        shape = FlatShape(title=title, parts=tuple(SolidPart(*row[:7], volume_m3=volume, in_model=row[7]) for row, volume in zip(stated, volumes)))
+        shape = FlatShape(title=title, parts=tuple(SolidPart(*row[:7], volume_m3=volume, in_model=row[7],
+                                                             ply_thicknesses_m=each if differ and row[1] == "laminate" else None)
+                                                   for row, volume in zip(stated, volumes)))
         if step_path is not None:
             step_path = Path(step_path)
             try:
@@ -424,6 +431,7 @@ def part_table(shape: FlatShape, units: str) -> dict:
         "title": shape.title,
         "units": {"length": label, "volume": f"{label}³", "step": "mm"},
         "parts": [{"name": part.name, "kind": part.kind, "layup": part.layup, "plies": part.plies, "ply_thickness": length(part.ply_thickness_m),
+                   **({"ply_thicknesses": [length(t) for t in part.ply_thicknesses_m]} if part.ply_thicknesses_m else {}),
                    "thickness": length(part.thickness_m), "material": part.material, "volume": part.volume_m3 * from_si(1.0, "length", units) ** 3,
                    "in_model": part.in_model} for part in shape.parts],
     }

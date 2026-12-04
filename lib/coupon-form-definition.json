@@ -888,7 +888,7 @@
      "key": "ply_thickness",
      "label": "Ply thickness (mm)",
      "kind": "number",
-     "help": "the cured thickness of one ply, e.g. 0.127; leave blank only when the library material gives one (its Ply thickness column on the sheet Library materials)",
+     "help": "the cured thickness of one ply, e.g. 0.127; or, when the plies differ, one per ply row from the bottom, separated by commas, e.g. 0.1, 0.1, 0.4; leave blank only when the library material gives one (its Ply thickness column on the sheet Library materials)",
      "required": false,
      "default": null,
      "words": [],

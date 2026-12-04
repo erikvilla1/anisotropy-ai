@@ -88,7 +88,8 @@ from anisotropy_fea.model import to_si  # noqa: E402
 from anisotropy_fea.recovery import deck_f12_star, strength_ratios  # noqa: E402
 from anisotropy_fea.report import (comparison_rows, element_centroids, fpf_place, laminate_check,  # noqa: E402
                                    model_facts, plate_without_grips, solve_record, summarize)
-from anisotropy_fea.spec import BENDING_KINDS, PLATE_KINDS, TEST_CODES, coupon_card, full_angles, load_spec, spec_material, spec_ply_thickness  # noqa: E402
+from anisotropy_fea.spec import (BENDING_KINDS, PLATE_KINDS, TEST_CODES, coupon_card, full_angles, load_spec, spec_material,  # noqa: E402
+                                 spec_ply_thicknesses, uniform_ply_thickness)
 from anisotropy_fea.units import deck_units_of, from_si, units_words  # noqa: E402
 from anisotropy_fea.calculix_summary import calculix_test_method, extensometer_of  # noqa: E402
 from anisotropy_fea.standards.conformance import LEVEL_WORDS, conformance  # noqa: E402
@@ -303,7 +304,7 @@ def material_section(spec, units: str, spec_path: Path) -> str:
                "was given or how it was chosen), and the source gives no page for them."),
         escape(team.SYMBOLS),
         rf"What the record does not give: {escape('; '.join(lib.not_provided) or 'nothing listed')}. "
-        + escape(f"The ply thickness, {from_si(spec_ply_thickness(spec), 'length', units):g} {documents.UNIT_LABEL[units]['length']}, is "
+        + escape(f"{ply_thickness_words(spec, units)}, {'is' if uniform_ply_thickness(spec) is not None else 'are'} "
                  + ("the library record's." if spec.layup.ply_thickness == "library" else team.stated_in_spec(spec_path, "ply_thickness") + ".")),
     ])
 
@@ -643,6 +644,17 @@ def engine_chapter(src: Sources, spec, deck, units: str, committed: Path) -> str
     ])
 
 
+def ply_thickness_words(spec, units: str) -> str:
+    """The ply thickness in words, in the coupon's units: "The ply thickness, 0.183 mm", or each ply's, bottom first, where they differ
+    (ADR-0046 amendment 10): "The ply thicknesses, bottom first, 0.1, 0.4, 0.1 mm"."""
+    unit = documents.UNIT_LABEL[units]["length"]
+    one = uniform_ply_thickness(spec)
+    if one is not None:
+        return f"The ply thickness, {from_si(one, 'length', units):g} {unit}"
+    each = ", ".join(f"{from_si(t, 'length', units):g}" for t in spec_ply_thicknesses(spec))
+    return f"The ply thicknesses, bottom first, {each} {unit}"
+
+
 def model_inputs(spec) -> list[tuple[str, str]]:
     """The coupon's inputs as a reader reads them, in its stated units: the rows of the model's table in Chapter 3, plain text."""
     units = spec.units
@@ -671,9 +683,11 @@ def model_inputs(spec) -> list[tuple[str, str]]:
                  + (f"; around the hole {m.hole.circumferential} nodes and {m.hole.radial_layers} rings" if m.hole is not None else "")))
     if spec.layup is not None:
         angles = full_angles(spec)
+        one = uniform_ply_thickness(spec)  # the plies may each have their own (ADR-0046 amendment 10)
+        each = ", ".join(f"{from_si(t, 'length', units):g}" for t in spec_ply_thicknesses(spec))
+        thickness = f"ply thickness {L(one)}" if one is not None else f"ply thicknesses, bottom first, {each} {lab['length']}"
         rows.append(("Layup", f"[{'/'.join(f'{a:g}' for a in spec.layup.angles)}]{'s' if spec.layup.symmetric else ''}: "
-                              f"{len(angles)} plies, bottom first {', '.join(f'{a:g}' for a in angles)} degrees from the length; "
-                              f"ply thickness {L(spec_ply_thickness(spec))}"))
+                              f"{len(angles)} plies, bottom first {', '.join(f'{a:g}' for a in angles)} degrees from the length; {thickness}"))
     material = spec_material(spec)
     if spec.material.library is not None:
         rows.append(("Material", f"{material.name}, library record {spec.material.library}"

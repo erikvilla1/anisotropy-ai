@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   askReport, checkSetup, DOWNLOADS, explainJob, fetchFields, fileUrl, getJob, getProject, listProjects, noProjectStore, putProject, readChecklist, readExplainAnswer, readExplanation,
-  readFields, readJob, readPreview, readProjectRecord, RECORDS_HEADER, sameResults, startSolve, StudioError, wakeSolver,
+  MAX_MESSAGE, readFields, readJob, readPreview, readProjectRecord, RECORDS_HEADER, sameResults, startSolve, StudioError, wakeSolver,
 } from "../lib/studio-api";
 import { bannedIn, customerText, FAILED_WORDS, failedText, JOB_GONE, RESULTS_UNREADABLE } from "../lib/studio-copy";
 
@@ -233,4 +233,18 @@ test("every request the page makes has its failure in product words (audit fea-r
     assert.match(words, /^[A-Z]/, what);
   }
   assert.equal(customerText("coupon job 0f3a2c9e-6b1d-4d2a-9c1e-7a5b3d2f1e00 is running"), null); // a job's id is never shown
+});
+
+test("one message to the assistant may be as long as the API takes, and every chat's box takes that much (ADR-0144 amendment 4)", () => {
+  const api = readFileSync("api/src/anisotropy_api/schemas.py", "utf8");
+  assert.equal(Number(/^MAX_MESSAGE = (\d+)$/m.exec(api)?.[1]), MAX_MESSAGE);
+  assert.equal(MAX_MESSAGE, 6000);
+  const boxes = ["components/workspace/fea-start.tsx", "components/workspace/part-chat.tsx", "components/workspace/cad-wing-chat.tsx",
+    "components/workspace/cad-repair-chat.tsx", "components/workspace/repair-chat.tsx", "components/workspace/cad-chat.tsx",
+    "components/workspace/wing-chat.tsx", "components/workspace/chooser.tsx", "components/studio/coupon-chat.tsx", "components/studio/laminate-chat.tsx"];
+  for (const box of boxes) {
+    const page = readFileSync(box, "utf8");
+    assert.match(page, /<textarea[^>]*maxLength=\{MAX_MESSAGE\}/, box);
+    assert.doesNotMatch(page, /maxLength=\{\d+\}/, box);
+  }
 });

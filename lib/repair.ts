@@ -496,7 +496,8 @@ export const CARRIES_IS_NOT_THE_STRENGTH = "Not the repair's strength: plies par
  * strengths and energies are named as the page's fields name them, not by the repair file's keys. */
 export function pliesNeedsWords(needs: readonly SolveNeed[]): string {
   if (!needs.length) return "";
-  const whose = (path: string) => (path.startsWith("patch.") ? "the patch ply's" : "the laminate ply's");
+  // each ply material by its own table: the cover plies may have one of their own (ADR-0131 amendment 3), named as the engine names it
+  const whose = (path: string) => (path.startsWith("patch.") ? "the patch ply's" : path.startsWith("cover.") ? "the cover ply's" : "the laminate ply's");
   const words = needs.map((n) => (/\.fibre_tension_energy$/.test(n.path) ? `${whose(n.path)} four fracture energies`
     : /\.F1t$/.test(n.path) ? `${whose(n.path)} five strengths` : n.words));
   return `To carry the repair until it cannot hold the load, it still needs ${words.join("; ")}.`;
