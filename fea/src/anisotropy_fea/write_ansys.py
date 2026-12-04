@@ -213,7 +213,7 @@ def write_ansys(model: FEModel, units: str | None = None) -> str:
     out.append("SECOFFSET,MID")
     k11, k22, k12 = local_shear_stiffness(model)
     out += _comment("The shell's transverse shear stiffness as we solve it (from the plies' equilibrium, ADR-0053 amendment 3), in the element "
-                    "system (x along +y, y along -x), force per length: stated so that Ansys solves the same shell, not one with its own estimate.")
+                    "system (x along +y, y along -x), force per length: stated so that the file describes the shell we solved.")
     out.append("SECCONTROL," + ",".join(number(from_si(v, "force_per_length", units)) for v in (k11, k22, k12)))
 
     onto = lambda target: component_name("N", ties.get(target, target))  # noqa: E731  what holds a reference point holds its grip's nodes

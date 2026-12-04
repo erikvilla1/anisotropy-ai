@@ -72,7 +72,7 @@ class ShellSection(Record):
     rotation_deg: float
     section_integration: str | None = None
     # *Transverse Shear Stiffness under the section: K11, K22, K12 in the section's local axes (1, 2), a force per length. None when the deck
-    # states none: the shell then computes it from the plies (`transverse_shear_stiffness`, ADR-0053 amendment 3), as Abaqus does.
+    # states none: the shell then computes it from the plies (`transverse_shear_stiffness`, ADR-0053 amendment 3).
     transverse_shear: tuple[float, float, float] | None = None
     line: int
 

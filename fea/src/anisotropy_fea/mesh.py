@@ -173,7 +173,7 @@ def shear_stiffness_of_plies(plies: list[Ply], moduli: list[np.ndarray]) -> np.n
     thickness tau(z) = T(z) Q (`shear_through_thickness`, quadratic inside each ply), and H is the stiffness whose shear energy per unit area,
     Q^T H^-1 Q / 2, equals that of the plies, the integral of tau^T C(z)^-1 tau / 2 through the thickness, with C the ply's shear stiffness in
     the laminate axes (`ply_shear_moduli`): H^-1 = the integral of T(z)^T C(z)^-1 T(z) dz. A homogeneous plate gives 5/6 G h; this is
-    how Abaqus computes a composite shell's transverse shear stiffness when none is stated. `moduli` holds each ply's C, bottom first."""
+    the common rule for a composite shell's transverse shear stiffness. `moduli` holds each ply's C, bottom first."""
     compliance = np.zeros((2, 2))
     for (z0, z1, F), C in zip(_shear_profile(plies), moduli):
         S = np.linalg.inv(C)

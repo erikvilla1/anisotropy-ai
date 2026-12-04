@@ -3,7 +3,7 @@ units = "mm-MPa"
 spec = "../open-hole-im7-8552.toml"
 deck_kernel = "../decks/open-hole-im7-8552-abaqus.inp"
 deck_reference = "../decks/open-hole-im7-8552-ccx.inp"
-deck_kernel_sha256 = "47cd7a7ee984a5661aaa7bd5f679ee1341ad11d2a2ca70d51b7136e7bec8cbaf"
+deck_kernel_sha256 = "10cf9d42c30de713b0b0fcc90b64e55699eb78542af8e29a8c0ab92abaf23f3b"
 deck_reference_sha256 = "eccd469e1da49a89239140985846a8efc65f3e3a6b61d548d1405e6745fc3841"
 
 [solver]

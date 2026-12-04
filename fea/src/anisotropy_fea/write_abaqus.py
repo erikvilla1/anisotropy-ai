@@ -141,7 +141,7 @@ def write_abaqus(model: FEModel, units: str | None = None, opening: bool = False
             out.append(f"{number(length(ply.thickness_m))}, {SECTION_POINTS}, {ply.material}, {number(ply.angle_deg)}, {ply.name}")
     k11, k22, k12 = local_shear_stiffness(model)
     out += _comment("The shell's transverse shear stiffness as we solve it (from the plies' equilibrium, ADR-0053 amendment 3), in Ori-1's axes "
-                    "(1 along +y, 2 along -x), force per length: stated so that Abaqus solves the same shell, not one with its own estimate.")
+                    "(1 along +y, 2 along -x), force per length: stated so that the file describes the shell we solved.")
     out.append("*Transverse Shear Stiffness")
     out.append(", ".join(number(from_si(v, "force_per_length", units)) for v in (k11, k22, k12)))
     out.append("*End Part")

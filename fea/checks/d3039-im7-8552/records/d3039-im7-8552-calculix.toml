@@ -3,7 +3,7 @@ units = "mm-MPa"
 spec = "../d3039-im7-8552.toml"
 deck_kernel = "../decks/d3039-im7-8552-abaqus.inp"
 deck_reference = "../decks/d3039-im7-8552-ccx.inp"
-deck_kernel_sha256 = "f32b94b50e89e125a5ac4b88664bb893a0dca2662212a96192e43f09456d6a4e"
+deck_kernel_sha256 = "6bff69e23b98c9720f935cc4fadebe2b0bef54fbea6471c5d00d39a47de99aa7"
 deck_reference_sha256 = "71afd9b12bcd1010b401fc369f95198a5a1762c9614c9c76facab385dc293b55"
 
 [solver]

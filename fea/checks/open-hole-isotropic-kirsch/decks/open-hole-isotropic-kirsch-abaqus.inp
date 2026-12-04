@@ -14343,7 +14343,7 @@
 3, 0.
 *Shell Section, elset=All, composite, orientation=Ori-1, layup=Layup-1
 1., 3, EXPLICIT, 90., Ply-1
-** The shell's transverse shear stiffness as we solve it (from the plies' equilibrium, ADR-0053 amendment 3), in Ori-1's axes (1 along +y, 2 along -x), force per length: stated so that Abaqus solves the same shell, not one with its own estimate.
+** The shell's transverse shear stiffness as we solve it (from the plies' equilibrium, ADR-0053 amendment 3), in Ori-1's axes (1 along +y, 2 along -x), force per length: stated so that the file describes the shell we solved.
 *Transverse Shear Stiffness
 23333.33333, 23333.33333, 0.
 *End Part

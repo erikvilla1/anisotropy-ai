@@ -209,7 +209,7 @@ def plate_sets(mesh: Mesh2D, spec: CouponSpec) -> Mesh2D:
 
 def section_shear_stiffness(model: "FEModel") -> np.ndarray:
     """The section's transverse shear stiffness H (2, 2) for [gamma_xz, gamma_yz] in global axes, SI, by the rule the kernel applies to a
-    section that states none (`mesh.shear_stiffness_of_plies`, ADR-0053 amendment 3): the decks write it, so Abaqus and Ansys solve the
+    section that states none (`mesh.shear_stiffness_of_plies`, ADR-0053 amendment 3): the decks write it, so the files state the
     shell we solve. An isotropic material takes G13 = G23 = G."""
     from .mesh import ply_shear_moduli, shear_stiffness_of_plies  # the kernel's own rule; mesh imports nothing from here
     from .spec import spec_plies
