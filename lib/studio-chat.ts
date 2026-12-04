@@ -211,7 +211,7 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
   const test = /\btows?\b|d4018|fib(?:re|er)\s+tow/.test(t) ? TOW_TEST // the fibre tow test (ADR-0074): its rows are the tow panels'
     : /open[\s-]?hole|\boht\b|d5766|c1869/.test(t) ? OPEN_HOLE_TEST
     : /four[\s-]?point|4[\s-]?point|\b4pb\b/.test(t) ? FOUR_POINT_TEST
-    : /three[\s-]?point|3[\s-]?point|\b3pb\b|d7264|d790/.test(t) ? "three-point bending"
+    : /three[\s-]?point|3[\s-]?point|\b3pb\b|d7264|d790|\bflexur(?:e|al)\s+test/.test(t) ? "three-point bending"
     : /compress|d6641|d3410|d695/.test(t) ? "unnotched compression"
     : /in[\s-]?plane shear|\bshear test|d3518|\biplss?\b/.test(t) ? "in-plane shear"
     : /\bplate\b/.test(t) ? PLATE_TEST
@@ -342,12 +342,13 @@ export function readPlyAngle(text: string, form: StudioForm): { rows: StudioForm
   return { rows: { [`ply_${row}`]: value }, understood: [`ply ${row}: ${value}°${mirror}`] };
 }
 
-/** A standard the message names that is not in our list ("use ASTM D5766"): said, since the coupon then runs under no standard (ADR-0089
- * amendment 9); the test it names is read as any test is. */
+/** A standard the message names that is not in our list ("use ASTM D5766", "use ASTM D7264"): said, since the coupon then runs under no
+ * standard (ADR-0089 amendments 9 and 10); the test it names is read as any test is. */
 function unlistedStandard(text: string): string | null {
   const code = /\b(?:astm\s*)?([cd]\d{4}m?)\b/i.exec(text)?.[1].toLowerCase();
   if (!code || STANDARDS.some((p) => p.aliases.includes(code))) return null;
-  const runs = readMessage(text).rows.test === OPEN_HOLE_TEST ? ", so the coupon runs under no standard" : "";
+  const test = readMessage(text).rows.test;
+  const runs = test === OPEN_HOLE_TEST || test === "three-point bending" ? ", so the coupon runs under no standard" : "";
   return `ASTM ${code.toUpperCase().replace(/M$/, "")} isn't in our list of standards yet${runs}.`;
 }
 

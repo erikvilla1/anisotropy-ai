@@ -5,6 +5,7 @@ import { STEP_CONTROL } from "./step-file";
 import { isQuestion } from "./ask-words";
 import { MODEL_FILE_LABELS } from "./studio-api";
 import { ENABLED } from "./enabled-tests";
+const BENDING_TEST = "three-point bending"; // offered since ADR-0089 amendment 10
 
 /** Questions the chat answers in fixed words, with no model and no change to the setup (ADR-0121 amendment 2): who the assistant is and
  * what it does, the setup's units and whether another system is offered, whether a material of one's own can be used, which layup to
@@ -19,7 +20,7 @@ import { ENABLED } from "./enabled-tests";
 
 export type AboutTopic = "identity" | "abilities" | "instructions" | "other-program" | "units" | "units-other" | "own-material" | "layup-advice"
   | "needs" | "mises" | "setup-value" | "model-file-what" | "model-file-open" | "report" | "bring-in" | "step-in" | "others" | "what-if" | "dropped"
-  | "control" | "open-hole";
+  | "control" | "open-hole" | "bending";
 
 const IDENTITY = [
   /^\s*(?:who|what)\s+(?:are|r)\s+(?:you|u)\b/i,
@@ -57,6 +58,15 @@ const HOLE_ASKED = [
   new RegExp(String.raw`^\s*is\s+(?:it|there)\s+(?:possible|a\s+way)\b[^?]*\b${HOLE_WORDS}`, "i"),
 ];
 const NAMES_TEST = /\b(?:open[\s-]?hole|oht|notch(?:ed)?)\b/i;
+/** Whether three-point bending can be run ("can I run a three-point bending test?", "is 3PB offered?", "do you support flexure tests?"): a
+ * question, answered Yes with where it is done, never read into rows, once three-point bending is offered (ADR-0089 amendment 10). */
+const BENDING_WORDS = String.raw`(?:three[\s-]?point|3[\s-]?point|3pb|flexur(?:e|al))`;
+const BENDING_ASKED = [
+  new RegExp(String.raw`^\s*(?:can|could|may)\s+(?:i|we|you)\s+(?:also\s+)?(?:run|do|test|use|model|analy[sz]e|set\s+up|make|have|get|choose|pick)\b[^?]*\b${BENDING_WORDS}`, "i"),
+  new RegExp(String.raw`^\s*(?:is|are)\s+(?:an?\s+|the\s+)?${BENDING_WORDS}\b[^?]*\b(?:offered|available|supported|possible|an\s+option)\b`, "i"),
+  new RegExp(String.raw`^\s*(?:do|does)\s+(?:you|it|this|the\s+workspace)\s+(?:offer|support|run|do|have|allow)\b[^?]*\b${BENDING_WORDS}`, "i"),
+  new RegExp(String.raw`^\s*is\s+(?:it|there)\s+(?:possible|a\s+way)\b[^?]*\b${BENDING_WORDS}`, "i"),
+];
 const OWN_ASKS = /^\s*(?:can|could|may|how|where|is\s+it\s+possible|do\s+you|does\s+it|what\s+if)\b/i;
 const LAYUP = /\b(?:layups?|lay-ups?|stacking\s+sequences?|laminates?)\b/i;
 const ADVICE = /\b(?:should|recommend\w*|suggest\w*|best|good|typical|common|usual|standard|advice|ideas?)\b/i;
@@ -295,6 +305,7 @@ export function aboutAsked(text: string, readOnly = false, plate = false): About
   if (DROPPED.test(text)) return "dropped";
   if (CONTROL.test(text)) return "control";
   if (ENABLED.tests.includes(OPEN_HOLE_TEST) && HOLE_ASKED.some((p) => p.test(text)) && !/\d/.test(text)) return "open-hole";
+  if (ENABLED.tests.includes(BENDING_TEST) && BENDING_ASKED.some((p) => p.test(text)) && !/\d\s*(?:mm|in|n|kn|lbf)\b/i.test(text)) return "bending";
   if (setupRowAsked(text)) return "setup-value";
   if (unitsNamed(text) && CAN_USE.test(text) && !/\d/.test(text)) return "units-other";
   if (OWN_MATERIAL.test(text) && OWN_ASKS.test(text) && !/\d/.test(text)) return "own-material";
@@ -438,6 +449,13 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
         ? { title: "Yes, in CAD", lines: ["Add it in CAD, for example “add a 6 mm hole”."] }
         : { title: "Yes, in CAD", lines: ["Add it in CAD, for example “add a 6 mm hole”: the coupon becomes an open-hole tension coupon, under no standard."] };
     }
+    case "bending":
+      // three-point bending runs under no standard: the strip's size from CAD, its supports under Boundary conditions (ADR-0089 amendment 10)
+      if ((c.form.test ?? "").trim() === BENDING_TEST) return { title: "Yes, this coupon is one", lines: [
+        "It runs under no standard: its length and width are set in CAD, its span under Boundary conditions, and its nose is pushed by a force or a set travel under Loads."] };
+      return { title: "Yes, under no standard", lines: [
+        "Pick Three-point bending under Test, give the strip its length and width in CAD and its support span under Boundary conditions; the nose is pushed by a force or a set travel.",
+        "ASTM D7264, the flexure standard, isn't in our list yet."] };
     case "own-material":
       return { title: "Yes, your own material", lines: [
         "Under Material, choose “My own material…” and give its stiffnesses E1, E2 and G12, its Poisson's ratio ν12, the ply thickness and where the numbers come from.",
