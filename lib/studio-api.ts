@@ -17,6 +17,9 @@ import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS,
 
 export const ACTOR = "studio";
 export const POLL_MS = 2000;
+/** The most characters of one message to the assistant, as the API takes it (`MAX_MESSAGE` in `api/src/anisotropy_api/schemas.py`, ADR-0144
+ * amendment 4): a problem stated whole, with its geometry, materials and load, fits in one message. */
+export const MAX_MESSAGE = 6000;
 /** `queued` with the hosted tier's job queue (ADR-0056 amendment 3): filed, waiting for a free solver; the message says what for. */
 export type JobState = "queued" | "running" | "done" | "stopped" | "refused";
 /** Still going: queued for a solver or running; the page keeps polling. */

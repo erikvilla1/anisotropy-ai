@@ -23,6 +23,7 @@ from anisotropy_api.coupon_jobs import CouponJobs, JobBusy
 from anisotropy_api.main import ENQUEUE_HEADER, RUN_ID_HEADER, app, job_recorder
 from anisotropy_api.model_costs import FEATURES
 from anisotropy_api.records import PLAN_STATES, PLANS_UNCOUNTED, AgentPlanRow, ModelCallRow
+from anisotropy_api.schemas import MAX_MESSAGE, PlanRequest
 from anisotropy_api.settings import (ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, AGENT_REQUESTS_PER_DAY_VARIABLE, DATABASE_VARIABLE,
                                      RECORDING_VARIABLE, AccessSettings, load_settings)
 
@@ -49,6 +50,12 @@ COUPON = {"form": {"test": "unnotched tension", "units": "mm-MPa", "length": "25
                    "ply_2": "90", "symmetric": "yes", "control": "displacement", "value": "1", "filled_by": ""},
           "plate": {"supports": [], "loads": [], "regions": []}}
 ASK = PROPOSED["ask"]  # "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds"
+
+
+def whole(ask: str) -> str:
+    """`ask` as the start of a problem stated whole, `MAX_MESSAGE` characters long, its last words a mark that the model saw them."""
+    said = ask + "." + " The rest of the message restates the problem in other words, as an engineer stating it whole might." * 80
+    return said[:MAX_MESSAGE - len(" THE END")] + " THE END"
 
 
 def args(**given):
@@ -255,6 +262,16 @@ def test_a_plan_that_fails_twice_is_refused_with_the_reasons():
     assert made.reason == "step 2: 2000 is not a number the sentence writes; a value is copied as written and the tools convert it"
     gone = planner.make_plan(FakeWriter(bad, None), ASK, PLATE, [])
     assert gone.state == "refused" and "2000" in gone.reason
+
+
+def test_a_problem_stated_whole_is_one_request_and_the_model_sees_all_of_it_on_both_tries():
+    long = whole(ASK)
+    assert len(long) == MAX_MESSAGE and PlanRequest(ask=long).ask == long
+    with pytest.raises(ValueError, match="at most 6000 characters"):
+        PlanRequest(ask=long + "x")
+    writer = FakeWriter(with_args(GOOD, 2, value="2000", unit="N"), GOOD)
+    made = planner.make_plan(writer, long, PLATE, [])
+    assert made.state == "proposed" and [view["sentence"] for view in writer.views] == [long, long]
 
 
 def test_no_model_is_unavailable_and_the_cap_on_calls_says_so():
@@ -520,7 +537,7 @@ def test_only_a_models_project_is_planned(planning):
     pid = project(planning.client, {"form": {"title": "a laminate"}}, kind="laminate")
     refused = planning.client.post(f"/v1/projects/{pid}/plans", json={"ask": ASK})
     assert refused.status_code == 422 and "no model to plan on" in refused.json()["detail"] and RUN_ID_HEADER in refused.headers
-    for ask in ("", "   ", "x" * 1001):
+    for ask in ("", "   ", "x" * (MAX_MESSAGE + 1)):
         assert planning.client.post(f"/v1/projects/{pid}/plans", json={"ask": ask}).status_code == 422
 
 

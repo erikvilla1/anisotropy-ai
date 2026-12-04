@@ -271,6 +271,14 @@ def test_a_sentence_asking_for_a_service_not_available_is_answered_in_the_catalo
 
 # ----------------------------------------------------------------------------------------------------------- a plan kept
 
+def test_a_part_problem_stated_whole_is_seen_and_checked_whole():
+    from test_planner import whole
+    long = whole(WING_ASK)
+    assert pp.part_view(long, offer("product-wing"))["sentence"] == long
+    out = checked(WING_PLAN, long, "product-wing")
+    assert out.ok and [s["line"] for s in out.steps] == [s["line"] for s in checked(WING_PLAN, WING_ASK, "product-wing").steps]
+
+
 def test_the_wing_sentence_is_a_layup_a_clamped_root_a_pressure_the_check_and_the_solve():
     out = checked(WING_PLAN, WING_ASK, "product-wing")
     assert out.ok and out.question is None, out.reasons
