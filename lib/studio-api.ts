@@ -1451,25 +1451,34 @@ export type PartPly = { material: string; angle_degrees: number; thickness_mm: n
 export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
 export type PartEdgeRef = { wall: string; edge: string };
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
-export type PartLoad = { id: string; is: string; on: (string | PartEdgeRef)[]; pressure_kPa?: number; pushes_on?: string; force_N?: number[] } & Record<string, unknown>;
-/** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, and the criterion when
- * one is stated. */
-export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; criterion?: string } & Record<string, unknown>;
+/** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
+export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string;
+  force_N?: number[] } & Record<string, unknown>;
+/** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
+export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
+/** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, the points read when it
+ * names some, and the criterion when one is stated. */
+export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[]; criterion?: string }
+  & Record<string, unknown>;
 export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
 /** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
 export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
   criterion_stated: boolean } & Record<string, unknown>;
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
   at_mm: number[] | null; criterion: string; mode: string | null; region: string };
-/** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each wall's lowest strength
- * ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
+/** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
+ * and its displacement. */
+export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
+/** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each point read, each wall's lowest
+ * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
   schema: string; state: string;
   mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
-  loads: { id: string; force_N: number[] }[];
+  loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
+  probes?: PartResultProbe[];
   checks: { name: string; passed: boolean; says: string }[];
 };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;

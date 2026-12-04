@@ -73,10 +73,12 @@ SETUP = {"type": "object", "description": (
     "thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's "
     "axes}], \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" or \"pinned\"}], "
     "\"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the "
-    "total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure "
-    "in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\"}], and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when "
-    "the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is "
-    "passed back as it came")}
+    "total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a "
+    "point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the "
+    "pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\"}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": "
+    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move, and \"criterion\": max_stress, max_strain, "
+    "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that "
+    "check_part_setup or a run answered is passed back as it came")}
 DESIGN = {"type": "object", "description": (
     "The design, each value as the engineer stated it, never chosen for them: {\"target_strength_ratio\": the lowest strength ratio every "
     "region must reach, from 1 to 100 (a safety factor or a margin is not one: ask), \"most_plies\": the most plies a region may have, a "
@@ -114,7 +116,7 @@ TOOLS: tuple[PartTool, ...] = (
         name="solve_part",
         words="Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its "
               "walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest "
-              "displacement, each wall's lowest strength ratio and the supports' reactions.",
+              "displacement, the displacement at each probe, each wall's lowest strength ratio and the supports' reactions.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
