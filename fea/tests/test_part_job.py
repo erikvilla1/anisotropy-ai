@@ -250,3 +250,13 @@ def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp
     assert main(arguments(tmp_path, file)) == 2
     outcome = read(tmp_path / "outcome.json")
     assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"]
+
+
+def test_the_headline_of_a_solve_with_no_strength_ratio_says_why():
+    """A part whose plies state no strengths is solved for its displacements (ADR-0169 amendment 3): the headline says why no ratio."""
+    from anisotropy_fea.part_job import headline
+    answer = {"walls": [{"id": "W1", "lowest_strength_ratio": None}], "displacement": {"largest_mm": 1.5, "wall": "W1"},
+              "strength_ratios_missing": "M1 states no strengths, so its plies have no strength ratio"}
+    assert headline(answer) == ("Solved: the largest displacement is 1.5 mm on wall W1; M1 states no strengths, so its plies have no "
+                                "strength ratio")
+    assert headline({**answer, "strength_ratios_missing": None}).endswith("; no ply is stressed")

@@ -65,7 +65,8 @@ def headline(answer: dict) -> str:
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     if not rated:
-        return f"Solved: {displaced}; no ply is stressed"
+        missing = answer.get("strength_ratios_missing")
+        return f"Solved: {displaced}; {missing}" if missing else f"Solved: {displaced}; no ply is stressed"
     lowest = min(rated, key=lambda wall: wall["lowest_strength_ratio"])
     return (f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} ({lowest['criterion']}) on wall {lowest['id']}, "
             f"ply {lowest['ply']}; {displaced}")
