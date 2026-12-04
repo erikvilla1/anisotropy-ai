@@ -1178,8 +1178,9 @@ class TheorySectionsRequest(Contract):
     limit: Annotated[int, Field(ge=1, le=5)] = 3
     # what the question is about: a coupon's result searches the theory pages as before; a wing searches the wing's theory and the three
     # reference pages of design rules, test methods and allowables (ADR-0127, ADR-0128); a repair searches the repair's theory and the page
-    # "Bonded repairs" (ADR-0136)
-    about: Literal["coupon", "wing", "repair"] = "coupon"
+    # "Bonded repairs" (ADR-0136); a part read from a STEP file its own theory, the page "Thin-walled parts" and the reference pages of the
+    # wing and the repair (ADR-0127 amendment 1)
+    about: Literal["coupon", "wing", "repair", "part"] = "coupon"
 
 
 class TheorySection(Contract):
