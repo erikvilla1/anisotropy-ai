@@ -358,5 +358,9 @@ test("a ply run is a job: one line while it is under way, when it ends without a
   assert.equal(pliesNeedsWords(EXTERNAL.ply_needs!), "To carry the repair until it cannot hold the load, it still needs the laminate ply's four fracture energies.");
   assert.equal(pliesNeedsWords([{ path: "patch.F1t", words: "the patch ply's strengths" }, { path: "patch.fibre_tension_energy", words: "x" }, { path: "adhesive.peel_energy", words: "the bond's fracture energy in peel" }]),
     "To carry the repair until it cannot hold the load, it still needs the patch ply's five strengths; the patch ply's four fracture energies; the bond's fracture energy in peel.");
+  // cover plies of their own material are named as the cover's, never as the laminate's a second time
+  assert.equal(pliesNeedsWords([{ path: "parent.F1t", words: "x" }, { path: "patch.F1t", words: "x" }, { path: "cover.F1t", words: "the cover ply's strengths" },
+    { path: "cover.fibre_tension_energy", words: "x" }]),
+    "To carry the repair until it cannot hold the load, it still needs the laminate ply's five strengths; the patch ply's five strengths; the cover ply's five strengths; the cover ply's four fracture energies.");
   assert.deepEqual(ENERGY_FIELDS.map((f) => f.key), ["fibre_tension_energy", "fibre_compression_energy", "matrix_tension_energy", "matrix_shear_energy"]);
 });
