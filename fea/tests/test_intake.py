@@ -311,7 +311,7 @@ def test_a_code_is_reused_proposed_or_refused_by_what_the_machine_already_has(bl
 
 
 def test_twenty_ply_rows_take_a_40_ply_stack_and_a_0_9_form_of_sixteen_still_reads(blank, tmp_path):
-    """Form 0.10 holds 20 ply rows: 40 plies mirrored (ADR-0046 amendment 10). A 0.9 form has sixteen and reads as it is, its four
+    """Form 0.10 holds 20 ply rows: 40 plies mirrored (ADR-0046 amendment 11). A 0.9 form has sixteen and reads as it is, its four
     new rows blank; the current version without them is refused by name."""
     half = [45, -45, 0, 0, 0, 0, 45, -45, 90, 90, 45, -45, 0, 0, 0, 0, 45, -45, 0, 0]  # a published 40-ply wing skin's half
     spec = parse_spec(specs_of(blank, tmp_path / "forty", PUBLIC_FILL, layup_code=None, angles=half)[0])

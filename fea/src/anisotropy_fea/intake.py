@@ -40,7 +40,7 @@ from .spec import test_name as test_word
 from .units import UNIT_LABEL, UNIT_SYSTEMS, deck_units_of, unit_factors, units_words
 from .units import from_si as value_from_si, to_si as value_to_si
 
-FORM_VERSION = "0.10"  # 0.10: twenty ply rows, so a symmetric stack of 40 plies is entered as printed (ADR-0046 amendment 10)
+FORM_VERSION = "0.10"  # 0.10: twenty ply rows, so a symmetric stack of 40 plies is entered as printed (ADR-0046 amendment 11)
 # 0.9: a plastic, one isotropic material with no plies, and the dog-bone's rows (ADR-0075)
 # 0.8: the Standard row is a list of the standards we check, with the Specimen, tab and strain rows (ADR-0072)
 # 0.7: the ply rows count their angles from the coupon's length axis (ADR-0065); a 0.6 file is refused, never reinterpreted. A 0.7 file is read
