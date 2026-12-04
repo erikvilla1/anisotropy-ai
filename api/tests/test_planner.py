@@ -178,6 +178,24 @@ def test_a_change_the_tools_refuse_makes_no_plan():
     assert not refused.ok and refused.reasons[0].startswith("step 1: ") and refused.steps == []
 
 
+def test_a_pressure_is_spread_as_a_sine_only_when_the_sentence_says_so():
+    """A pressure given as a sine over the area is the pressure tool's `distribution` (ADR-0054 amendment 2); the model may not suppose
+    one the sentence does not give."""
+    sentence = "press the face with 1 kPa as p0 sin(pi x / a) sin(pi y / b) and run it"
+    raw = plan(step("pressure", "press the face with 1 kPa", region="Face", value="1", unit="kPa", distribution="sine"), step("run", "run it"))
+    checked = planner.check_plan(raw, sentence, PLATE)
+    assert checked.ok, checked.reasons
+    assert checked.steps[0]["change"] == {"action": "pressure", "region": "Face", "value": "1", "unit": "kPa", "distribution": "sine"}
+    assert checked.steps[0]["line"] == ("Face: pressure of 0.001 MPa at its middle, falling as a double half-sine to nothing on its sides, "
+                                        "pressing down on the plate")
+    plain = "press the face with 1 kPa and run it"
+    assert planner.check_plan(raw, plain, PLATE).reasons == [
+        "step 1: the sentence does not give the pressure as a sine; a pressure is spread that way only when the sentence says so"]
+    assert planner.check_plan(with_args(raw, 1, distribution=None), plain, PLATE).ok
+    assert planner.plan_schema(PLATE)["properties"]["steps"]["items"]["properties"]["args"]["properties"]["distribution"] == {
+        "anyOf": [{"type": "string", "enum": ["uniform", "sine"]}, {"type": "null"}]}
+
+
 def test_a_coupons_size_is_the_geometrys_and_its_material_the_setups():
     sentence = "set the width to 20 mm, use AS4/8552 and run it"
     raw = plan(step("row", "set the width to 20 mm", key="width", value="20", unit="mm"),

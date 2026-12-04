@@ -10,7 +10,8 @@ package judges every row and every list at check time, as always (ADR-0051).
 - `change_setup`: typed changes (hold, move, force, pressure, free, unload, row) made on a copy, every one or none: what changed, one line
   each, or why each refused change cannot be made. The page's own reader (`lib/plate-edits.ts`) applies a sentence by the same rules: a
   new hold on a region takes the place of the one it had, a new force along a direction or a new pressure takes the place of the one
-  there, and tension pulls along an edge's outward normal (`plate_proposals.EDGE_NORMAL`).
+  there, and tension pulls along an edge's outward normal (`plate_proposals.EDGE_NORMAL`). A pressure is uniform, or a double half-sine
+  over its area with the value at the area's middle (`distribution`, ADR-0054 amendment 2).
 - `plate_values`: the values the fea package takes for a plate on the model tree, as `lib/tension-screen.ts` (`plateTreeValues`) writes
   them; `tests/fixtures/studio-plate/plate-values.json` holds what the page writes, and the page and this module are both tested on it.
 """
@@ -35,6 +36,9 @@ REPO = Path(__file__).resolve().parents[3]
 FORM_DEFINITION = REPO / "lib" / "coupon-form-definition.json"  # written by fea/tools/export_form_definition.py; the page is built from it
 
 ACTIONS = ("hold", "move", "force", "pressure", "free", "unload", "row")
+# How a pressure is spread over its area (ADR-0054 amendment 2), as the fea package names them (`spec.PRESSURE_DISTRIBUTIONS`): a list
+# entry writes `distribution` only when it is not uniform, so a uniform pressure is kept as it always was.
+DISTRIBUTIONS = ("uniform", "sine")
 ROLES = ("all", "ends", "sides", "edges", "areas")
 MAX_CHANGES = 24
 MAX_TEXT = 200
@@ -170,10 +174,16 @@ def plate_lists_values(lists: dict[str, list[dict[str, Any]]]) -> dict[str, list
     """The lists as the API takes them (`plateValues`): numbers parsed, a blank value left out so the check names the row."""
     supports = [{"region": _text(s.get("region")), "dofs": list(s.get("dofs") or []),
                  **({"value": _parsed(s.get("value"))} if _text(s.get("value")).strip() else {})} for s in lists["supports"]]
-    loads = [{"region": _text(l.get("region")), "pressure": _parsed(l.get("pressure"))} if l.get("kind") == "pressure"
+    loads = [{"region": _text(l.get("region")), "pressure": _parsed(l.get("pressure")), **_spread(l)} if l.get("kind") == "pressure"
              else {"region": _text(l.get("region")), "dof": l.get("dof"), "total": _parsed(l.get("total"))} for l in lists["loads"]]
     regions = [{"name": _text(r.get("name")).strip(), **{k: _parsed(r.get(k)) for k in ("x0", "x1", "y0", "y1")}} for r in lists["regions"]]
     return {"supports": supports, "loads": loads, "regions": regions}
+
+
+def _spread(load: dict[str, Any]) -> dict[str, str]:
+    """A pressure's distribution as the values write it: nothing for a uniform one, as `plateValues` does."""
+    distribution = _text(load.get("distribution")).strip()
+    return {"distribution": distribution} if distribution and distribution != "uniform" else {}
 
 
 def form_values(form: dict[str, str], lists: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
@@ -258,7 +268,8 @@ def load_line(load: dict[str, Any], labels: dict[str, str]) -> str:
     if load.get("kind") == "pressure":
         pressure = _text(load.get("pressure")).strip() or "?"
         lifting = pressure.startswith("-")
-        return f"{region}: pressure of {pressure} {labels['stress']}, {'lifting the plate' if lifting else 'pressing down on the plate'}"
+        sine = " at its middle, falling as a double half-sine to nothing on its sides" if _spread(load).get("distribution") == "sine" else ""
+        return f"{region}: pressure of {pressure} {labels['stress']}{sine}, {'lifting the plate' if lifting else 'pressing down on the plate'}"
     return f"{region}: force of {_text(load.get('total')).strip() or '?'} {labels['force']} along {dof_word(int(load.get('dof') or 0))}"
 
 
@@ -478,7 +489,9 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
     - force: `region`, `value` (and `unit`), and `dof` (1 to 3) with the value signed, or `sense` tension or compression on a straight edge,
       which takes its direction and sign from the edge's outward normal. The total over the region; it takes the place of the region's
       force or set move along that direction, and is refused along a direction the region is held in (the support would carry it).
-    - pressure: `region` (an area), `value` (and `unit`): positive presses down on the plate. It takes the place of the region's pressure.
+    - pressure: `region` (an area), `value` (and `unit`), and `distribution` uniform (the default) or sine, `value` then at the area's
+      middle and falling as a double half-sine to nothing on its sides: positive presses down on the plate. It takes the place of the
+      region's pressure.
     - free: `region`: every hold and move on it removed. unload: `region`: every load on it removed.
     - row: `key`, `value` (and `unit`): a row of the form set, or left blank with an empty value.
 
@@ -559,14 +572,17 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             if options[region] != "area":
                 refuse(f"a pressure acts on an area, and {region} is an edge")
                 continue
+            distribution = change.get("distribution") or "uniform"
+            if distribution not in DISTRIBUTIONS:
+                refuse(f"a pressure is spread {' or '.join(DISTRIBUTIONS)} over its area")
+                continue
             converted = _converted(number, change.get("unit"), labels["stress"])
             if isinstance(converted, str):
                 refuse(converted)
                 continue
-            pressure = _js_written(converted)
-            lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "pressure")),
-                              {"region": region, "kind": "pressure", "pressure": pressure}]
-            done.append(load_line({"region": region, "kind": "pressure", "pressure": pressure}, labels))
+            load = {"region": region, "kind": "pressure", "pressure": _js_written(converted), **_spread({"distribution": distribution})}
+            lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "pressure")), load]
+            done.append(load_line(load, labels))
             continue
 
         if action == "force":
