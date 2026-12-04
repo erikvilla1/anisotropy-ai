@@ -103,6 +103,7 @@ def test_the_centre_line_under_the_nose_reads_as_laminated_beam_theory(tmp_path)
     assert bottom["S11"] == pytest.approx(s1, rel=0.01), "sigma_1 under the nose within 1 % of beam theory"
     assert top["S11"] == pytest.approx(-s1, rel=0.01)
     assert bottom["S22"] == pytest.approx(s2, rel=0.25)  # across the fibres the plate's free edges let it differ more than a beam
+    assert bottom["S12"] == 0.0 and top["S12"] == 0.0, "no in-plane shear on the centre line of a cross-ply strip, said as zero, not round-off"
     assert flexure["deflection"] < 0, "the strip moves down under the nose"
     assert abs(flexure["deflection"]) == pytest.approx(abs(data["summary"]["max_displacement"]["components"][2]), rel=0.02)
     assert data["summary"]["applied"]["control"] == "force" and data["summary"]["applied"]["value"] == pytest.approx(-FORCE)

@@ -646,6 +646,7 @@ def flexure_readings(deck: Deck, solution: Solution, stress_12: np.ndarray, angl
     faces = _along(cy, np.array([_across(cx, row, x) for row in values]), at, kink=one)
     if faces is None:
         return None
+    faces = np.where(np.abs(faces) <= 1e-9 * float(np.abs(faces).max()), 0.0, faces)  # round-off on a line of symmetry reads as the zero it is
     length = lambda v: float(from_si(v, "length", units))  # noqa: E731
     stress = lambda v: float(from_si(v, "stress", units))  # noqa: E731
     plies = stress_12.shape[1]
