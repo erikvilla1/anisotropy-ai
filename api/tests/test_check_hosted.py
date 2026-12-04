@@ -160,6 +160,24 @@ def test_an_api_that_answers_503_after_a_rollout_is_waited_for_before_the_cookie
     assert site.jobs == 1
 
 
+def test_an_api_that_times_out_right_after_the_early_access_step_is_waited_for_not_a_traceback(run, monkeypatch):
+    # anisotropy.dev on 2026-12-04 (Deploy run 47238051712): the first /version call after the early-access page timed out while the
+    # new container started, and the check ended with a traceback; a re-run 15 minutes later passed
+    real, timed_out = check.call, []
+
+    def call(url, body=None, timeout=60.0):
+        if url.endswith("/api/version") and not timed_out:
+            timed_out.append(url)
+            raise TimeoutError("The read operation timed out")
+        return real(url, body, timeout)
+
+    monkeypatch.setattr(check, "call", call)
+    code, out, site = run(Site(rule=True))
+    assert code == 0, out
+    assert timed_out and "the API did not answer yet (TimeoutError); it is waited for below" in out
+    assert "One public coupon job ran through the queue" in out and site.jobs == 1
+
+
 def test_no_cookie_from_access_is_a_warning_that_names_the_cookies_set_and_the_coupon_job_still_runs(run):
     # anisotropy.dev on 2026-12-01 (Deploy run 46591085095): Access admitted the token and gave it no cookie (ADR-0114 amendment 6)
     code, out, site = run(Site(rule=True, cookie=False, other="__cflb"))
