@@ -203,14 +203,16 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
     return fused(question, scored, among)[:limit]
 
 
-# Words and meaning together (ADR-0178, proposed). Where every section searched is of these subjects, the sections the words found are
-# ranked again by reciprocal rank fusion: each scores 1 / (FUSION_K + its rank by words) + 1 / (FUSION_K + its rank by meaning among
-# every section searched), ties by its rank by words. A section the words did not find is never added, so a section found still shares
-# a word with the question. The coupon's and the repair's searches stay words alone: by meaning they lost a question the tests pin
-# (ADR-0178). Without the model, words alone everywhere.
-MEANING_SUBJECTS = frozenset({"wing", "references"})
+# Words and meaning together (ADR-0178, proposed). Where every section searched is of these subjects (the wing's search and the part's),
+# the sections the words found are ranked again by a weighted reciprocal rank fusion: each scores WORDS_WEIGHT / (FUSION_K + its rank by
+# words) + 1 / (FUSION_K + its rank by meaning among every section searched), ties by its rank by words. Both constants were fixed before
+# the scored questions were ranked with them. A section the words did not find is never added, so a section found still shares a word
+# with the question. The coupon's search stays words alone, as by meaning two of its questions left the first three, and so does the
+# repair's, as by meaning a question its test pins to the theory found the repair's page first (ADR-0178). Without the model, words
+# alone everywhere.
+MEANING_SUBJECTS = frozenset({"wing", "references", "part", "part-references", "repair-references"})
 FUSION_K = 60
-WORDS_WEIGHT = 1
+WORDS_WEIGHT = 2
 
 
 def fused(question: str, scored: list[tuple[Section, float]], among: tuple[Section, ...]) -> list[tuple[Section, float]]:

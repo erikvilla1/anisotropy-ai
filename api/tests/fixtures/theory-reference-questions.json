@@ -153,5 +153,9 @@
   {"question": "why is von mises not used", "subject": "", "section": "fea:6-ply-stresses-in-material-axes"},
   {"question": "what does tsai-hill mean", "subject": "", "section": "engine:5-failure"},
   {"question": "why is the shear stress zero in the 0 and 90 plies", "subject": "", "section": "reasons:why-plies-at-different-angles-carry-different-stresses"},
-  {"question": "whats the reason the 90s fail first", "subject": "", "section": "reasons:why-a-90-degree-ply-usually-fails-first-in-a-tension-coupon"}
+  {"question": "whats the reason the 90s fail first", "subject": "", "section": "reasons:why-a-90-degree-ply-usually-fails-first-in-a-tension-coupon"},
+  {"question": "does the check include buckling", "subject": "part-references", "section": "parts:when-a-static-check-is-not-enough"},
+  {"question": "is the joint between the spar and the skin modelled", "subject": "part-references", "section": "parts:joints-between-walls"},
+  {"question": "what does a strength ratio of 1.5 mean", "subject": "part-references", "section": "parts:the-first-ply-strength-ratio-of-a-part"},
+  {"question": "why are plus and minus 45 plies on the outside", "subject": "part", "section": "rules:45-plies-on-the-outside"}
 ]

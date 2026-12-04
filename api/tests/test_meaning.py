@@ -81,7 +81,8 @@ def test_meaning_reorders_the_sections_the_words_found_and_adds_none():
     for question in ("can I put a 0 right next to a 90", "should the outer plies be 45s", "what taper ratio?"):
         words, both = ranking(question, wing, False), ranking(question, wing, True)
         assert sorted(words) == sorted(both) and both == [s.id for s, _ in theory.find(question, among=wing, limit=len(wing))]
-    assert ranking("should the outer plies be 45s", wing, True)[0] == "rules:45-plies-on-the-outside"
+    assert ranking("could the ailerons reverse at high speed", wing, False)[0] == "engine:13-wing-load-cases"
+    assert ranking("could the ailerons reverse at high speed", wing, True)[0] == "engine:13-wing-divergence-and-aileron-reversal"
     assert theory.find("why is it?", among=wing) == [] and theory.find("zzz qqq", among=wing) == []  # no shared word, nothing found
 
 

@@ -2,8 +2,7 @@
 `{"question", "subject", "section"}`: a question as an engineer types it, the subject of the sections it is asked about, as `theory.py`
 names subjects, and the id of the section it should find first. A question is searched among what the chat of its subject searches:
 "" a coupon's sections, "wing" and "references" the wing's (`wing_sections`), "repair" and "repair-references" the repair's
-(`repair_sections`), any other subject a `part_sections()` holds the part's, and "part" alone its theory sections where there is no
-such search yet.
+(`repair_sections`), and any other subject `part_sections()` holds, "part" and "part-references", the part's.
 
 Each question is ranked twice, by words alone and by words and meaning together (`theory.fused`), and each search scores the share of
 questions whose section is found first and among the first three, the three a model is shown. Run as a script it prints the table
@@ -50,11 +49,8 @@ def search(subject: str) -> tuple[str, tuple[theory.Section, ...]]:
         return "wing", theory.wing_sections()
     if subject in theory.REPAIR_SUBJECTS:
         return "repair", theory.repair_sections()
-    part = getattr(theory, "part_sections", None)  # the part's shelf, where there is one
-    if part is not None and subject in {section.subject for section in part()}:
-        return "part", part()
-    if subject == "part":
-        return "part", theory.of_subject("part")
+    if subject in {section.subject for section in theory.part_sections()}:
+        return "part", theory.part_sections()
     raise ValueError(f"no search holds the subject {subject!r}")
 
 
