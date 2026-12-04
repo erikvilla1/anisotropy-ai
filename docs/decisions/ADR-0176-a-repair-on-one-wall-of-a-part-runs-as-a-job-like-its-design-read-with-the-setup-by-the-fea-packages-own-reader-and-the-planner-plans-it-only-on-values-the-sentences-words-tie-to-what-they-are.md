@@ -119,6 +119,11 @@ Options 1, 4, 6, 8 and 10.
 - `cd api && TEST_DATABASE_URL=… uv run pytest -q tests`: 1820 passed, 4 skipped, 1 failed in 7 min 54 s (2026-12-04). The one failure, `test_cost_reader.py::test_a_second_run_gives_a_new_password_and_the_old_one_stops_working`, expects the database to refuse an old password. The local test database accepts any password: a connection with a wrong one answered `select 1`. This branch changes nothing of the cost reader.
 - `npm test`: 840 tests, 839 pass, 1 skipped, 0 fail; `npm run typecheck` exits 0; `uvx ruff@0.17.5 check .`: all checks passed (2026-12-04).
 - The real reader's refusals (`read_repair`) and a real repair through the route are UNVERIFIED here: both need slice 6a's module, which arrives at the join.
+- At the join of slice 6 (2026-12-04, with slice 6a's `part_repair.py`, Gmsh 4.15.2 and CalculiX 2.21):
+  - `cd api && TEST_DATABASE_URL=… uv run pytest -q tests/test_part_repairs_api.py`: 14 passed. The real-tools test repairs the public skin panel through the route, after the real setup check read the repair by `read_repair`; a repair on a wall the map lacks is refused in the reader's own sentence before any job.
+  - `cd fea && uv run --extra mesh pytest -q tests/test_part_repair.py tests/test_part_setup.py tests/test_part_design.py tests/test_part_solve.py tests/test_part_job.py tests/test_theory_markers.py tests/test_coupon_document.py`: 273 passed, 3 skipped (the old-package check that only runs without `part_repair`, Tectonic, and the team's local coupons).
+  - With the planner's design arguments made plain types (ADR-0174, as built after the first real-model check), `quantities` joins them in `EMPTY_ARGS`: the part planner's answer schema keeps 14 union-typed parameters with the repair's step in it.
+  - The wing's repair through a running API (`scripts/make-part-page-fixtures.py --repairs`): done in 149 s at 0.5 kPa (151 s at 8 kPa) in this container, the adhesive elastic at 26.17 N/mm of tension with its elastic limit load 228.8 N/mm; at 8 kPa past its elastic limit at 418.8 N/mm. These are the part page's fixtures now.
 
 ## Consequences
 
