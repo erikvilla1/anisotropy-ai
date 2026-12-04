@@ -525,6 +525,7 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
             for ld in spec.loads:
                 if ld.pressure is not None:
                     loads.append(f"a pressure of {from_si(ld.pressure, 'stress', units):g} {lab['stress']} on {ld.region}"
+                                 + (" at its middle, falling as a double half-sine to nothing on its sides" if ld.distribution == "sine" else "")
                                  + (" against the normal (pushing toward -z)" if ld.pressure > 0 else " along the normal (pushing toward +z)"))
                 else:
                     loads.append(f"{from_si(ld.total, 'force', units):g} {lab['force']} along {DOF_WORDS[ld.dof]} spread over {ld.region}")

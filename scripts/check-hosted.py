@@ -12,7 +12,9 @@ In front of Access a redirect rule may send every request that carries no Access
 whatever its headers: the check then reads that page as a visitor, takes Access's cookie from its calls under /api/, which the rule
 leaves alone, and reads the home page with it once the API answers, as a signed-in browser does (ADR-0114 amendment 5). When Access
 gives the token no cookie, the check says so as a warning, with the names of the cookies the site did set, and goes on: the job runs
-through /api/, which the rule leaves alone (amendment 6).
+through /api/, which the rule leaves alone (amendment 6). The rule's exception for a request that carries the token's header matches
+the header's name as sent, in lower case (docs/walkthroughs/early-access.md), so the token's two names go in lower case: urllib would
+send them over HTTP/1.1 as `Cf-Access-Client-Id`, which the rule still sends to the early-access page.
 
 The values are the public IM7/8552 coupon's form rows, as the studio sends them (tests/fixtures/studio/values.json; never a team
 coupon, ADR-0042), sent with no material code, so the machine names the material as it does for a blank row (ADR-0038 amendment 1). A
@@ -25,6 +27,7 @@ what the site answered.
 from __future__ import annotations
 
 import argparse
+import http.client
 import http.cookiejar
 import json
 import os
@@ -45,9 +48,43 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+TOKEN_NAMES = ("cf-access-client-id", "cf-access-client-secret")
+
+
+class _TokenNamesLower:
+    """Sends the token's two header names in lower case. urllib title-cases every name it sends (`Cf-Access-Client-Id`), and over
+    HTTP/1.1 the redirect rule in front of Access reads a name as sent: its exception for the token is written in lower case, as HTTP/2
+    sends every name, so a title-cased one is still sent to the early-access page (2026-12-04, checked on anisotropy.dev). A name is
+    the same header in any case to Access."""
+
+    def putheader(self, header, *values):
+        name = header.decode("latin-1") if isinstance(header, bytes) else header
+        super().putheader(name.lower() if name.lower() in TOKEN_NAMES else header, *values)
+
+
+class _HTTPConnection(_TokenNamesLower, http.client.HTTPConnection):
+    pass
+
+
+class _HTTPSConnection(_TokenNamesLower, http.client.HTTPSConnection):
+    pass
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_HTTPConnection, req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_HTTPSConnection, req, context=self._context)
+
+
 def opener() -> urllib.request.OpenerDirector:
-    """A visitor with no cookie yet, who keeps the cookies answered: Access answers a service token with its CF_Authorization cookie."""
-    return urllib.request.build_opener(NoRedirect, urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    """A visitor with no cookie yet, who keeps the cookies answered: Access answers a service token with its CF_Authorization cookie.
+    The token's header names go in lower case (`_TokenNamesLower`)."""
+    return urllib.request.build_opener(NoRedirect, urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), _HTTPHandler,
+                                       _HTTPSHandler)
 
 
 OPENER = opener()

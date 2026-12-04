@@ -214,7 +214,11 @@ def write_calculix(model: FEModel, units: str | None = None, el_print_coord: boo
     if model.pressures:
         out.append("** A CalculiX shell pressure is positive along the element normal (fea/checks/calculix-conventions.toml). The spec's pressure is positive against it, pressing on the top face, so it is written here with the opposite sign.")
         out.append("*DLOAD")
-        out += [f"{pressure.elset}, P, {number(-stress(pressure.value))}" for pressure in model.pressures]
+        for pressure in model.pressures:
+            if pressure.varies:  # each element its own value: the distribution's mean over it (ADR-0054 amendment 2)
+                out += [f"{e + 1}, P, {number(-stress(v))}" for e, v in zip(pressure.elements, pressure.values)]
+            else:
+                out.append(f"{pressure.elset}, P, {number(-stress(pressure.value))}")
     requests = spec.output.calculix
     if requests.node_print:
         for grip in model.support_sets:

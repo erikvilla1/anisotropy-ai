@@ -108,13 +108,16 @@ class PlateChange(BaseModel):
     action: Literal["hold", "move", "force", "pressure", "free", "unload", "row"] = Field(description=(
         "hold: the region holds dofs, in place of its hold. move: the region moved along dof 1-3 or turned about dof 4-6 by value. force: "
         "value, the total over the region, along dof 1-3 signed, or with sense tension or compression on a straight edge. pressure: value "
-        "on an area, positive pressing down. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value"))
+        "on an area, positive pressing down, uniform or with distribution sine. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value"))
     region: str | None = Field(default=None, max_length=80, description="A region read_plate names: Edge-Bottom, Edge-Top, Edge-Left, Edge-Right, Face, ...")
     dofs: list[int] | None = Field(default=None, max_length=6, description="For hold: the directions held, each once: 1 to 3 along x, y, z; 4 to 6 about them")
     dof: int | None = Field(default=None, ge=1, le=6, description="For move (1-6) or a signed force (1-3): the direction")
     sense: Literal["tension", "compression"] | None = Field(default=None, description="For a force on a straight edge, instead of dof")
     value: float | str | None = Field(default=None, description="The value as the engineer wrote it; blank for a row clears it")
     unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (kN, MPa, mm, degrees, ...); leave out for the model's own. Never convert")
+    distribution: Literal["uniform", "sine"] | None = Field(default=None, description=(
+        "For pressure: sine when the engineer gives it as a sine over the area, the value at the area's middle falling as a double "
+        "half-sine to nothing on its sides; leave out for a uniform pressure"))
     key: str | None = Field(default=None, max_length=40, description="For row: the row's key, as describe_coupon_form names it")
 
 
