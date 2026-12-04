@@ -477,6 +477,8 @@
 .part-design-details { display: contents; }
 .part-design-details .studio-table-scroll > .studio-table { width: 100%; }
 .part-design-details .studio-table tbody th { white-space: nowrap; }
+.part-design-start { display: block; color: var(--muted); }
+.part-design-ratio { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .part-design-answer .part-design-regions { font-size: 12.5px; }
 .part-design-choice svg { vertical-align: -2px; color: var(--accent); }
 .part-wall-readout { width: min(320px, calc(100% - 16px)); }

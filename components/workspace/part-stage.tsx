@@ -256,12 +256,13 @@ function DesignDetails({ design, map }: { design: PartDesign; map: PartMap }) {
         <h3>Each region&apos;s layup</h3>
         <div className="studio-table-scroll">
           <table className="studio-table studio-table-compact" data-testid="part-design-table">
-            <thead><tr><th scope="col">Region</th><th scope="col">Start</th><th scope="col">Chosen</th><th scope="col">Mass</th>
-              <th scope="col" className="studio-num-head">Strength ratio</th><th scope="col">Where</th></tr></thead>
+            <thead><tr><th scope="col">Region</th><th scope="col">Start → chosen</th><th scope="col">Mass</th><th scope="col">Lowest strength ratio, where</th></tr></thead>
             <tbody>{designRows(design, map).map((r) => (
               <tr key={r.id} data-region={r.id} data-meets={r.meets === null ? undefined : String(r.meets)}>
                 <th scope="row" className="studio-text-cell">{r.id} · {r.walls}</th>
-                <td>{r.start}</td><td>{r.chosen}</td><td>{r.mass}</td><td className="studio-num">{r.ratio}</td><td>{r.where}</td>
+                <td><span className="part-design-start" data-testid="part-design-start">{r.start}</span><span data-testid="part-design-chosen">→ {r.chosen}</span></td>
+                <td>{r.mass}</td>
+                <td><strong className="part-design-ratio" data-testid="part-design-ratio">{r.ratio}</strong> <span data-testid="part-design-where">on {r.where}</span></td>
               </tr>
             ))}</tbody>
           </table>
@@ -272,18 +273,19 @@ function DesignDetails({ design, map }: { design: PartDesign; map: PartMap }) {
         <h3>The rounds</h3>
         <div className="studio-table-scroll">
           <table className="studio-table studio-table-compact" data-testid="part-rounds-table">
-            <thead><tr><th scope="col">Round</th><th scope="col">Region</th><th scope="col">Solved</th><th scope="col" className="studio-num-head">Solve&apos;s ratio</th>
-              <th scope="col" className="studio-num-head">On its loads</th><th scope="col">Chosen</th><th scope="col">Changed</th></tr></thead>
+            <thead><tr><th scope="col">Round</th><th scope="col">Region</th><th scope="col" className="studio-num-head">Plies</th>
+              <th scope="col" className="studio-num-head">Solve</th><th scope="col" className="studio-num-head">On its loads</th><th scope="col">Chosen</th>
+              <th scope="col">Changed</th></tr></thead>
             <tbody>{rounds.map((r) => (
               <tr key={`${r.round}-${r.id}`} data-round={r.round} data-region={r.id} data-changed={r.changed ? "true" : "false"}>
-                <td className="studio-num">{r.round}</td><th scope="row" className="studio-text-cell">{r.id} · {r.walls}</th><td>{r.solved}</td>
+                <td className="studio-num">{r.round}</td><th scope="row" className="studio-text-cell">{r.id}</th><td className="studio-num">{r.solved}</td>
                 <td className="studio-num">{r.solve}</td><td className="studio-num">{r.resultants}</td><td>{r.chosen}</td><td>{r.changed ? "Yes" : "No"}</td>
               </tr>
             ))}</tbody>
           </table>
         </div>
-        <p className="studio-muted">Each round solves the part with the plies shown, reads the lowest strength ratio, and again by laminate theory on the loads
-          the walls carried, then chooses the lightest stack that reaches the target on those loads.{stopped ? ` ${stopped}` : ""}</p>
+        <p className="studio-muted">Each round solves the part with the plies shown and reads each region&apos;s lowest strength ratio, from the solve and by
+          laminate theory on the loads its walls carried, then chooses the lightest stack that reaches the target on those loads.{stopped ? ` ${stopped}` : ""}</p>
       </section>
     </div>
   );

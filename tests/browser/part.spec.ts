@@ -352,12 +352,12 @@ test("a layup designed: planned, approved, its rounds ticking in plain words, it
   await expect(page.getByTestId("part-design-card-region")).toHaveText(["R1 · W1 to W48 → 10 plies, ratio 1.61", "R2 · W5 to W98 plies, unchanged, ratio 11.8"]);
   await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("part-design-table").locator("tbody tr")).toHaveText([
-    "R1 · W1 to W4[45/−45/0/90]s, 8 plies[45/−45/0/90/0]s, 10 plies4,320 → 5,400 g1.61W2 (Lower skin), ply 4 at 90°, transverse tension",
-    "R2 · W5 to W9[45/−45/0/90]s, 8 plies[45/−45/0/90]s, 8 plies, unchanged154.1 → 154.1 g11.8W6 (Rib 2), ply 4 at 90°, transverse tension",
+    "R1 · W1 to W4[45/−45/0/90]s, 8 plies→ [45/−45/0/90/0]s, 10 plies4,320 → 5,400 g1.61 on W2 (Lower skin), ply 4 at 90°, transverse tension",
+    "R2 · W5 to W9[45/−45/0/90]s, 8 plies→ [45/−45/0/90]s, 8 plies, unchanged154.1 → 154.1 g11.8 on W6 (Rib 2), ply 4 at 90°, transverse tension",
   ]);
   await expect(page.getByTestId("part-rounds-table").locator("tbody tr")).toHaveText([
-    "1R1 · W1 to W48 plies1.071.07[45/−45/0/90/0]s, 10 pliesYes", "1R2 · W5 to W98 plies7.77.71[45/−45/0/90]s, 8 pliesNo",
-    "2R1 · W1 to W410 plies1.611.61[45/−45/0/90/0]s, 10 pliesNo", "2R2 · W5 to W98 plies11.811.8[45/−45/0/90]s, 8 pliesNo",
+    "1R181.071.07[45/−45/0/90/0]s, 10 pliesYes", "1R287.77.71[45/−45/0/90]s, 8 pliesNo",
+    "2R1101.611.61[45/−45/0/90/0]s, 10 pliesNo", "2R2811.811.8[45/−45/0/90]s, 8 pliesNo",
   ]);
   await page.getByTestId("details-close").click();
   await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveText(REGIONS_BEFORE);

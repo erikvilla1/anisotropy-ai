@@ -198,7 +198,7 @@ export function roundRows(design: PartDesign): RoundRow[] {
     round: round.round,
     id: e.id,
     walls: wallList(walls.get(e.id) ?? []),
-    solved: `${e.solved_plies} plies`,
+    solved: String(e.solved_plies),
     solve: ratioShown(e.lowest_strength_ratio, design.target_strength_ratio),
     resultants: ratioShown(e.on_resultants, design.target_strength_ratio),
     chosen: `${e.chosen_stack ? layupOf(e.chosen_stack) : "–"}, ${e.chosen_plies} plies`,

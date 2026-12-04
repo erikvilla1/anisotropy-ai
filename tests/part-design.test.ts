@@ -129,10 +129,10 @@ test("the results panel holds each region's start, choice, mass, ratio and where
       mass: "154.1 → 154.1 g", ratio: "11.8", meets: true, where: "W6 (Rib 2), ply 4 at 90°, transverse tension" },
   ]);
   assert.deepEqual(roundRows(done).map((r) => [r.round, r.id, r.walls, r.solved, r.solve, r.resultants, r.chosen, r.changed]), [
-    [1, "R1", "W1 to W4", "8 plies", "1.07", "1.07", "[45/−45/0/90/0]s, 10 plies", true],
-    [1, "R2", "W5 to W9", "8 plies", "7.7", "7.71", "[45/−45/0/90]s, 8 plies", false],
-    [2, "R1", "W1 to W4", "10 plies", "1.61", "1.61", "[45/−45/0/90/0]s, 10 plies", false],
-    [2, "R2", "W5 to W9", "8 plies", "11.8", "11.8", "[45/−45/0/90]s, 8 plies", false],
+    [1, "R1", "W1 to W4", "8", "1.07", "1.07", "[45/−45/0/90/0]s, 10 plies", true],
+    [1, "R2", "W5 to W9", "8", "7.7", "7.71", "[45/−45/0/90]s, 8 plies", false],
+    [2, "R1", "W1 to W4", "10", "1.61", "1.61", "[45/−45/0/90/0]s, 10 plies", false],
+    [2, "R2", "W5 to W9", "8", "11.8", "11.8", "[45/−45/0/90]s, 8 plies", false],
   ]);
   assert.equal(stoppedWords(done), "No region's layup changed in sizing 2, so solve 2 verifies them.");
 });
