@@ -340,7 +340,7 @@ function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, on
     }
     const loaded = said.kind === "sweep" && !!(said.data.sweep as { load?: number } | undefined)?.load;
     return (
-      <><h4>{said.heading}</h4><p>{said.lines[0]}</p>
+      <><h4>{said.heading}</h4><p>{keepUnits(said.lines[0])}</p>
         <p className="chat-typing">{said.kind === "preview" ? "Working the repair as it is and as changed…" : loaded ? "Working the repair at every value, then solving the pick as a slice: a few seconds…" : "Working the repair at every value…"}</p></>
     );
   }
@@ -388,9 +388,9 @@ function Solved({ entry }: { entry: Said }) {
   const words = sliceWords(solve.report);
   return (
     <div data-testid="repair-chat-solved">
-      <h4>{words.first ? words.first.replace(/\.$/, "") : "The slice is solved"}</h4>
-      <p>{words.shear}</p>
-      <p>{words.peel}</p>
+      <h4>{words.first ? keepUnits(words.first.replace(/\.$/, "")) : "The slice is solved"}</h4>
+      <p>{keepUnits(words.shear)}</p>
+      <p>{keepUnits(words.peel)}</p>
       <p className="chat-note">{NOT_THE_STRENGTH}</p>
     </div>
   );
@@ -406,9 +406,9 @@ function Followed({ entry }: { entry: Said }) {
   const words = bondWords(bond.report);
   return (
     <div data-testid="repair-chat-followed">
-      <h4>{words.headline}</h4>
-      <p>{words.softens}</p>
-      {words.extent ? <p>{words.extent}</p> : <p>{words.short}</p>}
+      <h4>{keepUnits(words.headline)}</h4>
+      <p>{keepUnits(words.softens)}</p>
+      {words.extent ? <p>{keepUnits(words.extent)}</p> : <p>{keepUnits(words.short)}</p>}
       {bond.report.let_go ? <p className="chat-note">{LET_GO_IS_NOT_THE_STRENGTH}</p> : null}
     </div>
   );
@@ -426,10 +426,10 @@ function Carried({ entry }: { entry: Said }) {
   const words = pliesWords(plies.report);
   return (
     <div data-testid="repair-chat-carried">
-      <h4>{words.headline}</h4>
-      <p>{words.bracket}</p>
-      <p>{words.softens}</p>
-      {words.gives ? <p>{words.gives}</p> : null}
+      <h4>{keepUnits(words.headline)}</h4>
+      <p>{keepUnits(words.bracket)}</p>
+      <p>{keepUnits(words.softens)}</p>
+      {words.gives ? <p>{keepUnits(words.gives)}</p> : null}
       <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
     </div>
   );
@@ -446,7 +446,7 @@ function Suggested({ entry, stale, current, onApply, onDismiss, onUndo }: { entr
     <div className="chat-suggestion" data-testid="repair-suggestion" data-state={entry.suggestion.state}>
       <h4 data-testid="repair-chat-heading">{keepUnits(lines.heading)}</h4>
       {lines.line ? <p><strong data-testid="repair-suggestion-limits">{keepUnits(lines.line)}</strong></p> : null}
-      {lines.basis ? <p className="chat-note" data-testid="repair-suggestion-basis">{lines.basis}</p> : null}
+      {lines.basis ? <p className="chat-note" data-testid="repair-suggestion-basis">{keepUnits(lines.basis)}</p> : null}
       {lines.why ? <p>{keepUnits(lines.why)}</p> : null}
       {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
       {lines.details.length ? (
