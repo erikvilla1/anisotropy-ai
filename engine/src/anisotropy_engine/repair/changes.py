@@ -157,6 +157,9 @@ def change_repair(data: dict, change: RepairChange) -> dict:
         return changed
     steps, per = _steps(data)
     listed = _listed(data)
+    if isinstance(data["steps"].get("length"), (list, tuple)):
+        raise RepairError("The steps have lengths of their own, one for each ledge, and a change in the number of steps leaves the list "
+                          "a ledge short or over: set one length for every step first, or state the new lengths")
     if change.action in ("regroup", "regroup_steps"):
         total = steps * per
         divide = ", ".join(str(n) for n in range(1, total + 1) if total % n == 0)
