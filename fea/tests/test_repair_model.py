@@ -25,6 +25,7 @@ ENGINE = ROOT / "engine"
 EXAMPLE = ENGINE / "examples" / "example-patch-repair.toml"
 STRIP = ENGINE / "validation" / "patch_repair_cases" / "constructed-external-strip-patch-of-another-material.toml"
 THROUGH = ENGINE / "validation" / "patch_repair_cases" / "constructed-cross-ply-patch-through-every-ply.toml"
+SHEET = ENGINE / "validation" / "patch_repair_cases" / "constructed-cross-ply-patch-of-unequal-steps-under-a-thinner-sheet.toml"
 HELD = sorted((ROOT / "fea" / "checks" / "repair_cases").glob("*.toml"))
 # A real repair with its answers stays outside the repository (ADR-0042): one that states what a solve needs is solved when present.
 LOCAL = sorted((ROOT / ".local" / "repair" / "patch-cases").glob("*.toml"))
@@ -62,7 +63,8 @@ def shear_at(line, r: float) -> float:
 # ------------------------------------------------------------------------------------------- the mesh and the deck
 
 
-@pytest.mark.parametrize("path, changes", [(EXAMPLE, {}), (THROUGH, {}), (STRIP, {})], ids=["the example", "through every ply", "a strip patch"])
+@pytest.mark.parametrize("path, changes", [(EXAMPLE, {}), (THROUGH, {}), (STRIP, {}), (SHEET, {})],
+                         ids=["the example", "through every ply", "a strip patch", "steps of their own lengths under a thinner sheet"])
 def test_the_graded_mesh_is_fine_beside_every_edge_and_still_the_repair(path, changes):
     repair, _ = stated(path, **changes)
     bondline = repair.adhesive.thickness_m
@@ -197,8 +199,13 @@ def bonded():
     return solve_slice(*stated(), cut_faces="bonded")
 
 
+@pytest.fixture(scope="module")
+def sheet():
+    return solve_slice(*stated(SHEET, **SOLVE, **{"cover.nu23": 0.3}))
+
+
 @needs_ccx
-@pytest.mark.parametrize("name", ["strip", "example", "bonded"])
+@pytest.mark.parametrize("name", ["strip", "example", "bonded", "sheet"])
 def test_the_forces_add_up_and_the_far_field_is_the_laminate_theorys(name, request):
     answer = request.getfixturevalue(name)
     model, load = answer.model, answer.model.load_n_per_m
@@ -409,3 +416,19 @@ def test_a_private_repair_that_states_what_a_solve_needs_is_solved(path):
     answer = solve_slice(repair, load)
     assert answer.equilibrium_error < 1e-6 and answer.far_field_error < 1e-4
     assert slice_report(answer, case["units"])["bond"]["peak_shear"]["value"] > 0
+
+
+def test_a_cover_of_its_own_material_is_its_own_section_with_its_own_constants():
+    """ADR-0131 amendment 3: the cover plies take the cover's material, not the patch's, and the slice's ply lines follow its
+    thinner plies."""
+    repair, load = stated(SHEET, **SOLVE, **{"cover.nu23": 0.3})
+    model = build_slice_model(repair, load)
+    covers = [index for index, part in enumerate(model.mesh.regions) if part.kind == "cover"]
+    assert covers and repair.material("cover") is not repair.patch_material
+    sheet = model.stiffness[covers[0]]
+    assert sheet[0, 0] == pytest.approx(sheet[2, 2], rel=1e-12)  # equally stiff along the load and through the thickness: the sheet, not a ply
+    assert model.deck.count("*ELASTIC, TYPE=ORTHO") == 4  # the ply at 0 and 90 degrees, the sheet at 0, the adhesive
+    heights = np.diff(model.mesh.z_lines_m)[model.mesh.cell[np.isin(model.mesh.region, covers), 1]]
+    assert heights.max() <= repair.cover_ply_thickness_m * (1 + 1e-9)
+    with pytest.raises(SliceModelError, match="through-thickness constants"):
+        build_slice_model(stated(SHEET, **SOLVE)[0], load)  # the sheet's own nu23 is asked for

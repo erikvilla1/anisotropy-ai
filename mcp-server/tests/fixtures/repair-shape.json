@@ -315,7 +315,6 @@
     ]
    },
    "cannot_state": [
-    "steps of different lengths: every step has the one step length",
     "a scarf, a taper with no ledges",
     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
     "a curved laminate",
@@ -326,7 +325,8 @@
    ],
    "notes": [
     "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-    "The repair stays at the middle of the panel, and every step has the same length.",
+    "The repair stays at the middle of the panel.",
+    "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
     "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
     "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
    ],
@@ -592,7 +592,6 @@
     ]
    },
    "cannot_state": [
-    "steps of different lengths: every step has the one step length",
     "a scarf, a taper with no ledges",
     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
     "a curved laminate",
@@ -603,7 +602,8 @@
    ],
    "notes": [
     "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-    "The repair stays at the middle of the panel, and every step has the same length.",
+    "The repair stays at the middle of the panel.",
+    "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
     "Steps are counted from the laminate up: step 1 is the patch's longest, on the bondline, and each step above it is shorter by the step length at each edge. The hole goes through every ply.",
     "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
    ],
@@ -947,7 +947,6 @@
       ]
      },
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -958,7 +957,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
@@ -1306,7 +1306,6 @@
       ]
      },
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -1317,7 +1316,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
@@ -1666,7 +1666,6 @@
       ]
      },
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -1677,7 +1676,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
@@ -2052,7 +2052,6 @@
       ]
      },
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -2063,7 +2062,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
@@ -2292,7 +2292,6 @@
      "steps": null,
      "zones": null,
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -2303,7 +2302,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
@@ -2544,7 +2544,6 @@
      "steps": null,
      "zones": null,
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -2555,7 +2554,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
@@ -2892,7 +2892,6 @@
       ]
      },
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -2903,7 +2902,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
@@ -3252,7 +3252,6 @@
       ]
      },
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -3263,7 +3262,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
@@ -3552,7 +3552,6 @@
       ]
      },
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -3563,7 +3562,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the laminate up: step 1 is the patch's longest, on the bondline, and each step above it is shorter by the step length at each edge. The hole goes through every ply.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
@@ -3854,7 +3854,6 @@
       ]
      },
      "cannot_state": [
-      "steps of different lengths: every step has the one step length",
       "a scarf, a taper with no ledges",
       "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
       "a curved laminate",
@@ -3865,7 +3864,8 @@
      ],
      "notes": [
       "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-      "The repair stays at the middle of the panel, and every step has the same length.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
       "Steps are counted from the laminate up: step 1 is the patch's longest, on the bondline, and each step above it is shorter by the step length at each edge. The hole goes through every ply.",
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
