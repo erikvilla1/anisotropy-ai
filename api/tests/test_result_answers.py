@@ -223,6 +223,17 @@ def test_a_question_is_handed_the_sections_it_finds_with_their_text_and_no_code_
     assert client.post("/v1/workspace/theory-sections", json={"question": "zzz qqq?"}).json()["sections"] == []
 
 
+def test_a_parts_question_searches_the_parts_shelf_and_a_coupons_does_not():
+    # ADR-0127 amendment 1: `about="part"` is the part's chat's search (and the MCP server's part tool's): the part's theory, the page
+    # "Thin-walled parts" and the wing's and the repair's reference pages; a coupon's question never finds the page
+    asked = "is the joint between the spar and the skin modelled"
+    part = client.post("/v1/workspace/theory-sections", json={"question": asked, "about": "part", "limit": 3}).json()["sections"]
+    assert part[0]["id"] == "parts:joints-between-walls" and part[0]["document"] == "Thin-walled parts" and "<!-- also" not in part[0]["text"]
+    assert part[1]["id"] == "rules:spar-caps-and-webs"  # a reference page of the wing's, searched with it
+    coupon = client.post("/v1/workspace/theory-sections", json={"question": asked}).json()["sections"]
+    assert not any(s["id"].startswith(("parts:", "rules:", "fea:15-", "fea:16-", "fea:17-")) for s in coupon)
+
+
 @pytest.mark.parametrize("change, where", [({"question": ""}, "question"), ({"question": "x" * 2001}, "question"), ({"limit": 0}, "limit"),
                                            ({"limit": 6}, "limit"), ({"facts": {"a": 1}}, "facts")])
 def test_a_malformed_request_for_sections_is_refused(change, where):

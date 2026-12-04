@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from anisotropy_api.theory import MAX_SECTION_CHARS, SOURCES, find, of_subject, repair_sections, sections, split, wing_sections, words_of
+from anisotropy_api.theory import MAX_SECTION_CHARS, SOURCES, find, of_subject, part_sections, repair_sections, sections, split, wing_sections, words_of
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -121,7 +121,7 @@ def test_the_repairs_sections_are_read_but_kept_out_of_a_coupons_search():
     assert find("how long may an element be for a crack to soften in it?", among=repair)[0][0].id.endswith("13-2-the-band-a-crack-softens-in")
     assert find("how is the path followed past the peak load by the energy the bond spends?", among=repair)[0][0].id.endswith("12-3-the-path")
     assert set(repair) | set(of_subject("repair-references")) | set(of_subject("wing")) | set(of_subject("references")) | set(of_subject("part")) \
-        | set(of_subject()) == set(sections())
+        | set(of_subject("part-references")) | set(of_subject()) == set(sections())
     for question in ("how come the 0 ply carries most of the load", "why does the adhesive's shear stress peak at the end of a step?"):
         assert all(s.subject == "" for s, _ in find(question, limit=10)), question
     assert find("why does the adhesive's shear stress peak at the end of a step?", among=repair)[0][0].id == "engine:16-stepped-lap-bond"
@@ -136,7 +136,7 @@ def test_the_wings_sections_are_read_but_searched_only_by_their_subject():
     assert {s.id for s in wing} >= {"engine:13-wing", "engine:15-spar-caps-and-layups-that-change-along-the-span", "fea:10-the-wing-in-calculix"}
     assert all(s.subject == "wing" for s in wing)
     assert set(wing) | set(of_subject("references")) | set(of_subject("repair")) | set(of_subject("repair-references")) | set(of_subject("part")) \
-        | set(of_subject()) == set(sections())
+        | set(of_subject("part-references")) | set(of_subject()) == set(sections())
     assert "engine:14-design-rules-of-a-stack" in {s.id for s in of_subject()}  # a laminate's rules are not the wing's alone
     question = "why do spar caps carry the bending?"
     assert all(s.subject == "" for s, _ in find(question, limit=10))
@@ -265,3 +265,50 @@ def test_the_repairs_page_cites_its_sources_names_no_program_gives_no_verdict_an
         assert not re.findall(r"\d+\.\d+", section.text), section.title  # no decimal number: nothing to copy as a result
         cited = re.sub(r"CR-\d+|\(\d{4}\)|pp?\. \S+(?: to \S+)?|Mechanics \d+|Luftfahrtforschung \d+|Volume \d+|Chapter \d+|MIL-HDBK-17-3F", "", section.text)
         assert not set(re.findall(r"\d{2,}", cited)) & values, section.title  # a value is read from the repair, never from a page
+
+
+# What an engineer asks the part's chat about rules or theory (tests/assistant-questions/part-agent.json holds the bank's own) and the
+# section each must find first among what the part's chat searches: its own theory, the page "Thin-walled parts", the wing's reference
+# pages and the page "Bonded repairs" (ADR-0127 amendment 1). Every number in an answer is the part's result's; a section only explains it.
+# A wider set, scored as shares, is `fixtures/part-reference-questions.json` (`test_part_reference_scores.py`).
+PART_ASKS = {
+    "what does a strength ratio of 1.5 mean": "parts:the-first-ply-strength-ratio-of-a-part",
+    "why are plus and minus 45 plies on the outside": "rules:45-plies-on-the-outside",
+    "is the joint between the spar and the skin modelled": "parts:joints-between-walls",
+    "does the check include buckling": "parts:when-a-static-check-is-not-enough",
+    "what is a shell model": "parts:what-a-shell-model-of-a-thin-part-is",
+    "should I clamp the root or pin it?": "parts:supports-and-loads-on-a-part",
+}
+
+
+def test_the_parts_page_is_searched_only_with_the_parts_theory_and_the_references_and_answers_the_parts_questions_first():
+    page = of_subject("part-references")
+    assert {s.source for s in page} == {"parts"} and len(page) == 9 and all(s.document == "Thin-walled parts" for s in page)
+    assert set(part_sections()) == set(page) | set(of_subject("part")) | set(of_subject("references")) | set(of_subject("repair-references"))
+    # the chats of the wing and the repair search as before: the page is in neither
+    assert not set(page) & (set(wing_sections()) | set(repair_sections()))
+    bank = json.loads((REPO / "tests" / "assistant-questions" / "part-agent.json").read_text(encoding="utf-8"))["questions"]
+    asked = {q["ask"]: q.get("sections", []) for q in bank}
+    assert {q for q in PART_ASKS if q in asked} == {q for q, sections in asked.items() if sections}  # the bank's own words, each pinned here
+    for question, section in PART_ASKS.items():
+        found = [s.id for s, _ in find(question, among=part_sections(), limit=3)]
+        assert found[0] == section, (question, found)
+        assert question not in asked or asked[question] == [section], question  # the bank names the same section
+        assert all(s.subject == "" for s, _ in find(question, limit=10)), question  # a coupon's chat never finds the part's shelf
+
+
+def test_the_parts_page_cites_its_sources_names_no_program_gives_no_verdict_and_holds_no_value_of_a_material():
+    library = json.loads((REPO / "engine" / "src" / "anisotropy_engine" / "data" / "material-library.json").read_text(encoding="utf-8"))
+    values = {f"{p['sourceValue']:g}" for d in library["datasets"] for p in d["properties"] if p.get("sourceValue") and p["sourceValue"] >= 1}
+    for section in of_subject("part-references"):
+        assert "Sources: " in section.text, section.title  # each section names where it comes from
+        assert section.also, section.title  # every section names the other words it is asked by
+        # shown in the part's chat as it is (lib/studio-copy.ts, BANNED_TERMS): no program, no file, no record's number
+        shown = f"{section.title}\n{section.text}"
+        assert not re.search(r"Abaqus|CalculiX|PrePoMax|Ansys|Gmsh|OpenCASCADE|Claude|`|\.py\b|\bengines?\b|\bAPI\b|\bADR-\d{4}\b", shown), section.title
+        # where in a source, not a value: a report's or a rule's number, a year, a page, a section, a paragraph
+        cited = re.sub(r"SP-\d+|CFR \d+\.\d+|AC \d+-\d+B|\(\d{4}\)|\(p\. [^)]*\)|Section \d+|section \S+|paragraph \S+|lesson \S+|Volume \d+"
+                       r"|MIL-HDBK-\S+", "", section.text)
+        assert not re.findall(r"\d+\.\d+", cited), section.title  # no decimal number: nothing to copy as a result
+        assert not (set(re.findall(r"\d{2,}", cited)) - {"45", "90"}) & values, section.title  # a value is read from the part's result, never from a page
+

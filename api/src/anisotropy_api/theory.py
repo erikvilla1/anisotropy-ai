@@ -19,7 +19,9 @@ search the same way, as the subject "repair" (ADR-0102 amendments 5 and 6). The 
 repairs", which is of the subject "repair-references" (ADR-0136): `repair_sections()`.
 
 The sections of any part read from a STEP file (a `##` heading that names a file of the part agent, as `part_solve.py`) are kept out of
-the default search the same way, as the subject "part" (ADR-0102 amendment 7): no chat answers a question about such a part yet.
+the default search the same way, as the subject "part" (ADR-0102 amendment 7). The part's chat searches them with the page "Thin-walled
+parts", which is of the subject "part-references", and with the wing's and the repair's reference pages, since a part's walls are
+laminates and a repair may be cut into one (ADR-0127 amendment 1): `part_sections()`.
 """
 
 from __future__ import annotations
@@ -46,11 +48,14 @@ SOURCES: dict[str, tuple[str, Path]] = {  # by id: the name an engineer reads, a
     "allowables": ("Allowables and design values", REPO / "engine" / "docs" / "references" / "allowables.md"),
     # the repair's reference in our own words (ADR-0136): searched only with the repair's theory, by the repair's chat
     "repairs": ("Bonded repairs", REPO / "engine" / "docs" / "references" / "bonded-repairs.md"),
+    # the part's reference in our own words (ADR-0127 amendment 1): searched only with the part's theory and the other references
+    "parts": ("Thin-walled parts", REPO / "engine" / "docs" / "references" / "thin-walled-parts.md"),
 }
 # a page whose every section is of one subject
-SUBJECT_OF = {"rules": "references", "tests": "references", "allowables": "references", "repairs": "repair-references"}
+SUBJECT_OF = {"rules": "references", "tests": "references", "allowables": "references", "repairs": "repair-references", "parts": "part-references"}
 WING_SUBJECTS = ("wing", "references")  # what the wing's chat searches
 REPAIR_SUBJECTS = ("repair", "repair-references")  # what the repair's chat searches
+PART_SUBJECTS = ("part", "part-references", "references", "repair-references")  # what the part's chat searches
 HEADING = re.compile(r"^(#{2,3})\s+(.*?)\s*$")
 MARKER = re.compile(r"^<!-- code: .*? -->\n?", re.MULTILINE)  # the line that pairs an equation with its function: the code's, not a reader's
 ALSO = re.compile(r"^<!-- also: (.*?) -->\n?", re.MULTILINE)  # the other words a section is asked by: counted as its title's, never shown
@@ -164,6 +169,12 @@ def wing_sections() -> tuple[Section, ...]:
 def repair_sections() -> tuple[Section, ...]:
     """What the repair's chat searches: the repair's theory and the page "Bonded repairs" (ADR-0136)."""
     return tuple(section for section in sections() if section.subject in REPAIR_SUBJECTS)
+
+
+def part_sections() -> tuple[Section, ...]:
+    """What the part's chat searches: the part's theory, the page "Thin-walled parts", the wing's three reference pages and the page
+    "Bonded repairs" (ADR-0127 amendment 1)."""
+    return tuple(section for section in sections() if section.subject in PART_SUBJECTS)
 
 
 def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2) -> list[tuple[Section, float]]:

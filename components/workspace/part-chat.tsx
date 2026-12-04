@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { approvePartPlan, askPartPlan, noPlanner, readPartPlan, StudioError, type Plan } from "@/lib/studio-api";
+import { approvePartPlan, askPartPlan, noPlanner, partReferences, readPartPlan, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
+import { partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
@@ -12,6 +13,8 @@ type Entry =
   | { id: number; role: "user"; text: string }
   /** a sentence planned by the API (ADR-0171), its card and where it stands */
   | { id: number; role: "plan"; flow: KindFlow }
+  /** a question of rules or theory, answered from the sections of our pages its words find, once the API answers (ADR-0127 amendment 1) */
+  | { id: number; role: "reference"; sections: ReferenceSection[] | null }
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string };
 
@@ -20,8 +23,9 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
 
 /** The part's chat (ADR-0172), on the right of the model: what the file was read as and what it does not say, then each sentence
  * planned by the API with the part's map and the setup the page holds (ADR-0171), shown on the plan's card and approved once. The
- * approval takes the setup the plan leaves, and the page solves it with the file it holds. It computes nothing: every number it shows
- * is the result's. */
+ * approval takes the setup the plan leaves, and the page solves it with the file it holds. A question of rules or theory is answered
+ * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
+ * every number it shows is the result's. */
 export function PartChat() {
   const { apiBaseUrl, map, setup, adopt, startSolve, startDesign, startRepair } = usePart();
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -49,7 +53,18 @@ export function PartChat() {
     setInput("");
     const asking = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;
+    if (readPartAsk(message, !!asking).route === "part-reference") { answerFromPages(message); return; }
     void planFor(message, asking ? `${asking.replace(/[.\s]+$/, "")}. ${message}` : message);
+  }
+
+  /** A question of rules or theory: the sections of our pages its words find (ADR-0127 amendment 1), no model and no number. */
+  function answerFromPages(message: string) {
+    const id = nextId() + 1;
+    next.current = id;
+    const found = (sections: ReferenceSection[]) =>
+      setEntries((list) => list.map((e) => (e.id === id && e.role === "reference" ? { ...e, sections } : e)));
+    setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "reference", sections: apiBaseUrl ? null : [] }]);
+    if (apiBaseUrl) partReferences(apiBaseUrl, message).then(found).catch(() => found([]));
   }
 
   /** A sentence planned by the API on the part the page holds (ADR-0171): a part is not a kept project, so its map and setup go with it. */
@@ -180,7 +195,8 @@ export function PartChat() {
                   {e.role === "plan" ? (
                     <PartPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
                       onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} />
-                  ) : <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>}
+                  ) : e.role === "reference" ? <FromPages sections={e.sections} />
+                    : <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>}
                 </div>
               </div>
             ))}
@@ -204,3 +220,24 @@ export function PartChat() {
     </div>
   );
 }
+
+/** A question answered from our pages, as the wing's chat shows one: the section's title as the heading and its first paragraph, then
+ * the rest of it, where it is from and the others found under Details; what can be asked when the pages do not cover it. */
+function FromPages({ sections }: { sections: ReferenceSection[] | null }) {
+  const answer = partReferenceAnswer(sections);
+  return (
+    <div data-testid="part-reference">
+      <h4 data-testid="part-chat-heading">{answer.heading}</h4>
+      {answer.lead ? <p>{answer.lead}</p> : null}
+      {answer.hint ? <p className="chat-note">{answer.hint}</p> : null}
+      {answer.from ? (
+        <details className="chat-details">
+          <summary>{answer.from}</summary>
+          {answer.details.map((p) => <p key={p.slice(0, 40)}>{p}</p>)}
+          {answer.also.map((line) => <p key={line} className="chat-note">{line}</p>)}
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
