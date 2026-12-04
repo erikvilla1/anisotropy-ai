@@ -210,3 +210,35 @@ Where that loader lives:
 - `uv run --project api python scripts/assistant-live.py --features part-agent --dry-run`, run in a network namespace with no route out and no key: "15 questions for the API's readers and 0 for an MCP client. 14 of the readers' first requests are not stored yet, about $0.27 on the high side … Nothing was sent." The fifteenth question, "clamp the root and solve", is asked back by the server with no model.
 - `npx tsx scripts/site-check/run.ts --dry-run --mode full --features part-agent`: 0 asked; 15 left out for the STEP file.
 - A real-model run of the bank: no evidence yet.
+
+## Amendment 13, 2026-12-04 (a part's question back keeps the steps read; the bank after the first real-model run of the part agent)
+
+**Context.** The first real-model run of the `part-agent` bank (run 47226619654, 2026-12-03) held 11 of 15 questions, with 4 weak. The fixes ([ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) amendment 1, [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) amendment 1) change what a right answer is in two places and open one case:
+- A part's question asked back on a setup not ready now keeps the steps read. The contract said any plan but a proposed one shows no step.
+- "make the skins a bit thicker" is asked back for a layup. The bank's judge also allowed "what ply thickness", which the layup step cannot take alone.
+- A change that takes the place of one in the setup says so in plain words. No question asked on a set-up part changed one.
+
+**Options.**
+1. Leave the contract as it was. Rejected: it would call the right answer a fault.
+2. Allow steps on any question. Rejected: no other kind's question has steps, so steps there are still a fault.
+3. A part's question may keep the steps read, held to a proposed plan's order and states. Chosen.
+
+**Decision.**
+- **The contract** (`tests/assistant-questions/plan-faults.ts`).
+  - `contractFaults` takes a part's question with steps, held to a proposed plan's order and states; any other question with steps is still a fault.
+  - `planFaults` holds `has` against a question that keeps the steps read, as against a proposed plan.
+- **The harness.** `modelAnswer` shows a part's question as its card does: "Read: <line>" for each step but the server's check, then the question.
+- **The bank** (`tests/assistant-questions/part-agent.json`).
+  - The typo question expects the layup, the clamp and the solve kept, and no force or pressure. Its judge reads the lines above the question.
+  - The judge of "make the skins a bit thicker" asks for a layup, or for words that choosing one for the loads is the layup design service, never a flat refusal.
+  - A new question, "lay up the upper skin with IM7/8552 [0/90]2s", is asked on the wing an approval set up: W1 alone, with a line that says it replaces the layup there before and holds no internal label.
+
+**Evidence.**
+- `npm test`: 829 tests, 828 pass, 1 skipped, 0 fail (2026-12-04). `npm run typecheck` exits 0. New checks in `tests/plan-faults.test.ts`:
+  - a part's question with its steps keeps the contract, and one out of order or of a coupon does not;
+  - the API's `part-plan-not-ready.json` is shown with the read lines above the question, no setup id, and no fault by the bank;
+  - a question that drops a step read misses the bank's `has`.
+- `node scripts/assistant-questions-check.mjs`: "Questions changed: tests/assistant-questions/part-agent.json. The rule holds".
+- `cd api && uv run pytest -q tests/test_part_plan_questions.py`: each of the 16 questions is planned as the bank says with a scripted model.
+- `uv run --project api python scripts/assistant-live.py --features part-agent --dry-run`: 16 questions; 15 first requests not stored, about $0.30 on the high side (14 changed by the part planner's system words, 1 new).
+- A real-model run: no evidence yet.
