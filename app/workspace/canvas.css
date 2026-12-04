@@ -478,6 +478,7 @@
 .part-design-details .studio-table-scroll > .studio-table { width: 100%; }
 .part-design-details .studio-table tbody th { white-space: nowrap; }
 .part-design-start { display: block; color: var(--muted); }
+.part-design-details td.part-design-mass { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .part-design-ratio { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .part-design-answer .part-design-regions { font-size: 12.5px; }
 .part-design-choice svg { vertical-align: -2px; color: var(--accent); }

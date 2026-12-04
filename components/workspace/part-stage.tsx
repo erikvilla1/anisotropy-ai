@@ -261,7 +261,7 @@ function DesignDetails({ design, map }: { design: PartDesign; map: PartMap }) {
               <tr key={r.id} data-region={r.id} data-meets={r.meets === null ? undefined : String(r.meets)}>
                 <th scope="row" className="studio-text-cell">{r.id} · {r.walls}</th>
                 <td><span className="part-design-start" data-testid="part-design-start">{r.start}</span><span data-testid="part-design-chosen">→ {r.chosen}</span></td>
-                <td>{r.mass}</td>
+                <td className="part-design-mass">{r.mass}</td>
                 <td><strong className="part-design-ratio" data-testid="part-design-ratio">{r.ratio}</strong> <span data-testid="part-design-where">on {r.where}</span></td>
               </tr>
             ))}</tbody>
