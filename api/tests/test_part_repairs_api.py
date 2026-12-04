@@ -24,7 +24,7 @@ from anisotropy_api import access, coupon_jobs
 from anisotropy_api.coupon_jobs import PART_INPUT, PART_SOLVE_ENVIRONMENT, CouponJobs, Job, part_repair_command
 from anisotropy_api.live import STEP_ENVIRONMENT, LiveSolver
 from anisotropy_api.main import (ENQUEUE_HEADER, NO_SUCH_RESULTS, PART_REPAIR_NOT_STARTED, PART_REPAIR_STOPPED, PART_REPAIR_TOO_LARGE,
-                                 REPAIR_NOT_READ, REPAIR_REFUSED, app, job_recorder)
+                                 REPAIR_NOT_READ, app, job_recorder)
 from anisotropy_api.records import fetch_job, fetch_run, insert_job, update_job
 from anisotropy_api.schemas import STEP_LIMIT_BYTES
 from anisotropy_api.settings import AccessSettings
@@ -228,7 +228,7 @@ def test_a_setup_not_ready_or_a_repair_the_reader_refuses_is_422_and_no_job_star
     refused = client.post(REPAIRS, json=sent(repair={**REPAIR, "wall": "W9"}))
     assert refused.status_code == 422
     detail = refused.json()["detail"]
-    assert detail["state"] == REPAIR_REFUSED and detail["problem"] == TWO_MATERIALS + "." and detail["check"]["state"] == "ready"
+    assert detail["state"] == "repair refused" and detail["problem"] == TWO_MATERIALS + "." and detail["check"]["state"] == "ready"
     assert detail["check"]["seen"]["keys"] == ["part_map", "repair", "setup"], "the repair is read beside the map and setup, in one check"
     old = client.post(REPAIRS, json=sent("OLD"))
     assert old.status_code == 503 and old.json()["detail"] == REPAIR_NOT_READ, "a check that reads no repair starts nothing"
@@ -434,7 +434,7 @@ def test_a_public_panel_is_repaired_as_a_job_by_the_real_tools(tmp_path, monkeyp
         assert mapped == part_map("skin-panel-surface") == page["read"]["map"]
         request = {"file_base64": encoded, "part_map": mapped, "setup": page["setup"], "repair": PANEL_REPAIR}
         refused = client.post(REPAIRS, json={**request, "repair": {**PANEL_REPAIR, "wall": "W9"}})
-        assert refused.status_code == 422 and refused.json()["detail"]["state"] == REPAIR_REFUSED, refused.text
+        assert refused.status_code == 422 and refused.json()["detail"]["state"] == "repair refused", refused.text
         assert str(tmp_path) not in refused.text, "the reader's own words, which name no folder"
         answer = client.post(REPAIRS, json=request)
         assert answer.status_code == 202, answer.text
