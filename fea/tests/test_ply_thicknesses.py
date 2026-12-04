@@ -2,6 +2,10 @@
 angles when symmetric. The spec refuses a list of the wrong length, the form reads one number or one per ply row, every deck writes each
 ply's own thickness, and a ply given twice the thickness solves exactly as two plies of the one thickness. Nothing here touches .local/."""
 
+import importlib.util
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -59,6 +63,21 @@ def test_the_card_names_each_listed_ply_and_the_total(tmp_path):
     spec, _ = specs_of(tmp_path, PUBLIC_FILL, ply_thickness="0.1, 0.2, 0.3, 0.4")
     card = dict(coupon_card(to_si(parse_spec(spec))))
     assert card["Layup"] == "[45/0/-45/90]s, 8 plies of 0.1/0.2/0.3/0.4 mm mirrored, 2 mm thick"
+
+
+def test_the_package_states_each_plys_thickness_where_they_differ():
+    """The package of a coupon whose plies differ named one ply thickness and failed (B04 runner, 2026-12-04): it states each, bottom first."""
+    loader = importlib.util.spec_from_file_location("anisotropy_models_coupon_plies", Path(__file__).resolve().parents[2] / "docs/models/coupon.py")
+    coupon = importlib.util.module_from_spec(loader)
+    sys.modules[loader.name] = coupon
+    loader.loader.exec_module(coupon)
+    differ = spec_of("[0, 90, 0]", "[0.2, 0.6, 0.2]", symmetric=False)
+    layup = dict(coupon.model_inputs(differ))["Layup"]
+    assert layup.endswith("ply thicknesses, bottom first, 0.2, 0.6, 0.2 mm")
+    assert coupon.ply_thickness_words(differ, "mm-MPa") == "The ply thicknesses, bottom first, 0.2, 0.6, 0.2 mm"
+    same = spec_of("[45, 0, -45, 90]", "[0.15, 0.15, 0.15, 0.15]")
+    assert dict(coupon.model_inputs(same))["Layup"].endswith("ply thickness 0.15 mm")
+    assert coupon.ply_thickness_words(same, "mm-MPa") == "The ply thickness, 0.15 mm"
 
 
 # --------------------------------------------------------------------------------------------- the form
