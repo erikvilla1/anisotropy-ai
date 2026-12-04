@@ -61,7 +61,7 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   const words = resultWords(result, map);
   assert.equal(words.displacement, "18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
   assert.equal(words.lowest?.id, "W2");
-  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", lowest: true, coarse: false });
+  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false });
   assert.equal(words.walls.length, 9);
   const ratios = words.walls.map((w) => result.walls.find((r) => r.id === w.id)!.lowest_strength_ratio!);
   assert.deepEqual(ratios, [...ratios].sort((a, b) => a - b), "lowest first");
@@ -125,6 +125,19 @@ test("a mesh too coarse beside a small feature is said plainly: not Holds, not Y
   assert.equal(resultWords(passed, map).mesh, null);
   assert.equal(partVerdict(passed, map).lead, "Holds.");
   for (const line of [words.mesh?.line ?? "", verdict.after, holds.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("a ratio read at a hole's edge says so, and a part solved as one layer in its plane says its elements plainly (ADR-0169 amendment 4)", () => {
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(resultWords(before, map).walls[0].where, "", "a result read before the hole's edge was read says nothing of it");
+  const result: PartResult = { ...before, mesh: { ...before.mesh, element: "CPS8R" }, walls: [{ ...before.walls[0], at_hole_edge: "H1" }] };
+  const words = resultWords(result, map);
+  assert.equal(words.walls[0].where, "at the edge of hole H1");
+  assert.match(words.basis, /^Maximum stress criterion, first ply to fail · [\d,]+ plane-stress elements, the laminate as one layer in its plane, of [\d.]+ mm · static, linear$/);
+  const lowest = partPlanAnswer("Which wall has the lowest strength ratio?", result, map);
+  assert.match(lowest.more[0], /, by maximum stress, read at the edge of hole H1\.$/);
+  for (const line of [words.basis, words.walls[0].where, lowest.more[0]]) assert.deepEqual(bannedIn(line), [], line);
 });
 
 test("the setup is listed read-only: each region's walls and layup, each support, each load, the criterion as checked", () => {

@@ -164,7 +164,8 @@ export type ResultWords = {
   displacement: string;
   probes: { id: string; where: string; moved: string }[];
   lowest: PartResultWall | null;
-  walls: { id: string; name: string; ratio: string; ply: string; mode: string; lowest: boolean; coarse: boolean }[];
+  /** `where` says where a wall's ratio was read when that is at a hole's edge ("at the edge of hole H1"), else it is empty. */
+  walls: { id: string; name: string; ratio: string; ply: string; mode: string; where: string; lowest: boolean; coarse: boolean }[];
   supports: { id: string; holds: string; force: string; moment: string }[];
   balance: { passed: boolean; line: string };
   /** Said when the mesh is too coarse beside a small feature to trust the stress there (ADR-0169 amendment 3); null when it is not. */
@@ -198,7 +199,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     lowest,
     walls: sorted.map((w) => ({
       id: w.id, name: named.get(w.id)?.name ?? "", ratio: ratioText(w.lowest_strength_ratio),
-      ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", lowest: w === lowest,
+      ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", where: holeEdge(w), lowest: w === lowest,
       coarse: mesh?.walls.includes(w.id) ?? false,
     })),
     supports: result.supports.map((s) => ({
@@ -207,9 +208,18 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     balance: passed ? { passed, line: "The supports' reactions balance the loads, in force and in moment." }
       : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },
     mesh,
-    basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} shell elements of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
+    basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
   };
 }
+
+/** Where a wall's lowest strength ratio was read, when that is at a hole's edge (ADR-0169 amendment 4): the stress there is taken out
+ * to the hole's edge from the points inside its elements, since a stress beside a hole is highest at its edge. Empty otherwise. */
+export const holeEdge = (wall: PartResultWall): string => (wall.at_hole_edge ? `at the edge of hole ${wall.at_hole_edge}` : "");
+
+/** The elements a part was solved with, in words: shell elements, or, for a flat part loaded only in its plane (ADR-0169 amendment 4),
+ * plane-stress elements of the laminate as one layer in its plane. */
+const elementWords = (result: PartResult): string =>
+  (result.mesh.element === "CPS8R" ? "plane-stress elements, the laminate as one layer in its plane," : "shell elements");
 
 /** A vector's components as the page shows them: each to the place of the largest component's fourth figure, so a component that is
  * the solver's residue beside the others (a reaction of 10⁻⁶ N beside one of 400 N) reads 0, as an engineer reads it. Only rounded:
@@ -263,7 +273,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const words = resultWords(result, map);
   const lowest = words.lowest;
   const where = lowest ? wallName(map.walls.find((w) => w.id === lowest.id), lowest.id) : "";
-  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterionWords(lowest.criterion)}.` : "";
+  const edge = lowest ? holeEdge(lowest) : "";
+  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterionWords(lowest.criterion)}${edge ? `, read ${edge}` : ""}.` : "";
   const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
   const coarse = words.mesh;
   if (/\b(holds?|fails?|safe|survives?|breaks?|ok)\b/.test(q) && lowest) {

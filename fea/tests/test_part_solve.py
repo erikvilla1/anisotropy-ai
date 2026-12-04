@@ -30,7 +30,7 @@ import pytest
 from part_library import plate_two_holes, product_wing, skin_panel_surface, stiffened_skin_surfaces, tube_surface
 from test_plate_step import Drawn
 
-from anisotropy_engine.failure import first_ply_failure
+from anisotropy_engine.failure import first_ply_failure, scaled_strength_ratios
 from anisotropy_engine.laminate import abd_matrices
 from anisotropy_engine.library import library_material
 from anisotropy_engine.response import Loads, abd_compliance, midplane_response
@@ -40,12 +40,15 @@ from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_setup import engine_plies
+from anisotropy_fea import part_solve
 from anisotropy_fea.part_solve import (
     MESH_CHECK,
+    PLANE_CHECK,
     SCHEMA,
     PartSolveRefused,
     build_model,
     default_element_size,
+    hole_edge_faces,
     read_setup,
     solve,
 )
@@ -127,11 +130,12 @@ def nearest(solved, point_mm) -> int:
 
 def balanced(answer: dict) -> None:
     """Every balance check on the answer passed: the supports' forces and moments balance the loads', and they agree with CalculiX's
-    own. The mesh check beside small features comes last, and is held by its own tests."""
+    own. The mesh check beside small features follows, held by its own tests; a sheet loaded in its plane's check last, and passed."""
     assert answer["schema"] == SCHEMA and answer["state"] == "solved"
     names = [check["name"] for check in answer["checks"]]
-    assert names == ["equilibrium", "moment equilibrium", "printed reactions", MESH_CHECK]
-    for check in answer["checks"][:3]:
+    plane = answer["mesh"]["element"] == "CPS8R"
+    assert names == ["equilibrium", "moment equilibrium", "printed reactions", MESH_CHECK] + ([PLANE_CHECK] if plane else [])
+    for check in answer["checks"][:3] + answer["checks"][4:]:
         assert check["passed"], check["says"]
 
 
@@ -527,24 +531,33 @@ def mesh_check(answer: dict) -> dict:
 
 @needs_gmsh
 @needs_ccx
-def test_a_hole_with_too_few_elements_round_it_is_named_with_the_wall_whose_ratio_can_read_high_and_one_with_enough_passes(tmp_path):
-    """ADR-0169 amendment 3. The skin panel's 10 and 16 mm holes at its default 2.8 mm have 12 and 18 elements round them, where
-    reading the stress beside a hole takes 64; its lowest ratio lies beside the 16 mm hole. A 40 mm hole at 1.9 mm has 66 round it."""
+def test_a_hole_with_too_few_elements_round_it_is_named_with_the_wall_whose_ratio_can_read_high_and_one_with_enough_passes(
+        tmp_path, monkeypatch):
+    """ADR-0169 amendments 3 and 4. Without the ring round its holes, the skin panel's 10 and 16 mm holes at its default 2.8 mm have
+    12 and 18 elements round them, where reading the stress beside a hole takes 64; its lowest ratio lies beside the 10 mm hole. With
+    the ring each has 64 round it and the check passes. A 40 mm hole at 1.9 mm has 66 round it without one."""
     drawn = Drawn(tmp_path)
-    for name, draw, size in (("panel", skin_panel_surface, None),
+    for name, draw, size in (("panel", skin_panel_surface, None), ("ringed panel", skin_panel_surface, None),
                              ("wide hole", lambda occ: occ.cut([(2, occ.addRectangle(0, 0, 0, 100, 100))], [(2, occ.addDisk(50, 50, 0, 20, 20))]), 1.9)):
         path = drawn.write(draw, f"{name.replace(' ', '-')}.step")
         mapped = read_part_map(path)
         edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
         stated = setup(["W1"], CROSS_PLY, clamped(("W1", edges[0]["id"])), pulled((2000, 0, 0), ("W1", edges[-1]["id"])))
-        answer = solve(path, mapped, stated, element_size_mm=size).answer
+        with monkeypatch.context() as patched:
+            if name != "ringed panel":
+                patched.setattr(part_solve, "ring_edge", lambda hole: math.inf)  # no ring: every hole meshed at the solve's size
+            solved = solve(path, mapped, stated, element_size_mm=size)
+        answer = solved.answer
         check = mesh_check(answer)
-        if name == "panel":
+        if name == "ringed panel":
+            assert check["passed"] and check["features"] == [], check["says"]
+            assert all(hole["elements"] >= 64 for hole in solved.model.holes)
+        elif name == "panel":
             assert not check["passed"] and check["walls"] == ["W1"]
             assert [(f["feature"], f["elements"], f["needed"], f["beside_lowest"]) for f in check["features"]] == [
-                ("hole H1", 12, 64, False), ("hole H2", 18, 64, True)]
+                ("hole H1", 12, 64, True), ("hole H2", 18, 64, False)]
             assert check["says"].startswith("the mesh is too coarse at 2 small features to trust the stress beside them: hole H1 of W1 "
-                                            "(10 mm across) has 12 elements round it, where reading the stress beside it takes 64; ")
+                                            "(10 mm across) has 12 elements round it, where reading the stress beside it takes 64, and ")
             assert "W1's lowest strength ratio lies beside it" in check["says"] and "can read high, on the unsafe side" in check["says"]
             assert headline(answer).endswith("; the mesh is too coarse beside a small feature, so the strength ratio of wall W1 can read high")
         else:
@@ -584,6 +597,201 @@ def test_the_default_element_size_covers_the_part_with_about_two_thousand_elemen
     size, _ = default_element_size({"walls": [{"area_mm2": 40000.0, "size_mm": [200.0, 200.0]},
                                               {"area_mm2": 1200.0, "size_mm": [100.0, 12.0]}]})
     assert size == 3.0  # four across the 12 mm wall
+
+
+# --- a sheet loaded in its plane (ADR-0169 amendment 4) ----------------------------------------------------------------------------
+
+QUASI = [45, 0, -45, 90, 90, -45, 0, 45]
+OPEN_HOLE = (1500.0, 250.0, 10.0)  # a plate of our own: its length, its width and its hole's span, mm; the hole three widths from
+# either end, where neither the clamp's held narrowing nor the pull's spread reaches it (at one width from the clamp it read 0.7 % low)
+
+
+def open_hole_plate(occ) -> None:
+    length, width, across = OPEN_HOLE
+    occ.cut([(2, occ.addRectangle(0, 0, 0, length, width))], [(2, occ.addDisk(length / 2, width / 2, 0, across / 2, across / 2))])
+
+
+def kirsch_lowest(angles: list[float], far_Pa: float, across_over_width: float = 0.0) -> float:
+    """The closed form: the lowest ply strength ratio, maximum stress, round an open hole in a plate of a laminate that is stiff alike
+    every way in its plane, pulled along x at `far_Pa`. Round the hole's edge the stress runs along it, Kirsch's
+    sigma_theta = s (1 - 2 cos 2 theta) (Lekhnitskii's for an orthotropic plate, which is Kirsch's for such a laminate), and every ply
+    there has the laminate's strain under that force per width, by the engine's laminate theory. A plate of finite width raises the
+    peak by the isotropic finite-width factor on the gross section (Heywood's), (2 + (1 - d/W)^3) / (3 (1 - d/W)) for a hole d across
+    in a width W, 1.0016 at d/W = 0.04: the reference takes it, the reading never does."""
+    plies = engine_laminate(angles)
+    thickness = len(angles) * PLY_MM * 1e-3
+    compliance = np.column_stack([midplane_response(plies, Loads(**{name: 1.0}))[0] for name in ("Nx", "Ny", "Nxy")])
+    theta = np.radians(np.arange(0.0, 180.0, 0.05))
+    along = np.column_stack([-np.sin(theta), np.cos(theta)])
+    force = (far_Pa * (1 - 2 * np.cos(2 * theta)) * thickness)[:, None] * np.column_stack(
+        [along[:, 0] ** 2, along[:, 1] ** 2, along[:, 0] * along[:, 1]])
+    strain = force @ compliance.T
+    lowest = math.inf
+    for angle in set(angles):
+        stress = strain @ transformed_reduced_stiffness(lamina(), angle).T @ stress_transformation(angle).T
+        lowest = min(lowest, float(scaled_strength_ratios("max_stress", lamina(), stress, None, with_modes=False)[0].min()))
+    keep = 1.0 - across_over_width
+    return lowest / ((2.0 + keep ** 3) / (3.0 * keep))
+
+
+@pytest.fixture(scope="module")
+def open_hole(tmp_path_factory):
+    """The plate of our own, its map, and its setup: clamped at one end, pulled at 100 MPa at the other."""
+    path = Drawn(tmp_path_factory.mktemp("open-hole")).write(open_hole_plate, "open-hole.step")
+    mapped = read_part_map(path)
+    edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+    length, width, across = OPEN_HOLE
+    force = 100e6 * width * 1e-3 * len(QUASI) * PLY_MM * 1e-3
+    return path, mapped, setup(["W1"], QUASI, clamped(("W1", edges[0]["id"])), pulled((force, 0, 0), ("W1", edges[-1]["id"])))
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_sheet_loaded_in_its_plane_is_one_layer_of_its_laminate_and_reads_kirschs_stress_at_its_holes_edge(open_hole):
+    """A quasi-isotropic plate 1500 x 250 with a 10 mm hole, clamped at one end and pulled at 100 MPa at the other: flat, loaded in its
+    plane and its plies the same from either side, so it is solved as one plane-stress layer of its laminate, and every balance holds.
+    At its default size, 64 elements round the hole, its lowest ratio is read at the hole's edge, 0.14 % above Kirsch's closed form by
+    laminate theory on its width; read only at the integration points, a fifth of an element inside the edge, it is 4.3 % high."""
+    path, mapped, stated = open_hole
+    solved = solve(path, mapped, stated)
+    answer = solved.answer
+    balanced(answer)
+    assert answer["mesh"]["element"] == "CPS8R" and mesh_check(answer)["passed"]
+    assert [hole["elements"] for hole in solved.model.holes] == [64]
+    wall = answer["walls"][0]
+    reference = kirsch_lowest(QUASI, 100e6, OPEN_HOLE[2] / OPEN_HOLE[1])
+    assert wall["at_hole_edge"] == "H1"
+    assert wall["lowest_strength_ratio"] / reference == pytest.approx(1.0, abs=0.005)
+    assert float(solved.points.ratio.min()) / reference > 1.02
+
+
+@needs_gmsh
+@needs_ccx
+def test_the_holes_edge_closes_on_kirsch_as_the_ring_is_refined_and_the_points_inside_it_close_from_above(open_hole, monkeypatch):
+    """The same plate at 64, 128, 256 and 512 elements round its hole: read at the hole's edge it is 0.14, 0.06, 0.01 and -0.01 % from
+    the closed form, read only at the integration points 4.3, 2.2, 1.1 and 0.4 % above it (2026-12-04)."""
+    path, mapped, stated = open_hole
+    reference = kirsch_lowest(QUASI, 100e6, OPEN_HOLE[2] / OPEN_HOLE[1])
+    edge, points = [], []
+    for round_it in (64, 128, 256, 512):
+        monkeypatch.setattr(part_solve, "ring_edge", lambda hole, n=round_it: math.pi * OPEN_HOLE[2] / n)
+        solved = solve(path, mapped, stated)
+        assert solved.answer["walls"][0]["at_hole_edge"] == "H1"
+        edge.append(solved.answer["walls"][0]["lowest_strength_ratio"] / reference - 1.0)
+        points.append(float(solved.points.ratio.min()) / reference - 1.0)
+    assert abs(edge[0]) < 0.005 and all(abs(e) < 0.002 for e in edge[1:]), edge
+    assert all(p > e for p, e in zip(points, edge)) and points == sorted(points, reverse=True), points
+
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("angles, load, element", [
+    (QUASI, {"is": "edge force", "force_N": [1000.0, 0.0, 0.0]}, "CPS8R"),
+    ([30, 0, 0, 30], {"is": "edge force", "force_N": [1000.0, 0.0, 0.0]}, "CPS8R"),  # unbalanced: its in-plane stiffness whole
+    ([0, 0, 90, 90], {"is": "edge force", "force_N": [1000.0, 0.0, 0.0]}, "S8R"),  # unsymmetric: it bends when pulled
+    (QUASI, {"is": "edge force", "force_N": [1000.0, 0.0, 1.0]}, "S8R"),  # a part of the force across the plane
+    (QUASI, {"is": "pressure", "on": ["W1"], "pressure_kPa": 10.0, "pushes_on": "side_a"}, "S8R"),
+], ids=["quasi-isotropic pulled", "unbalanced pulled", "unsymmetric pulled", "pulled a little across", "pressed"])
+def test_the_model_decides_when_a_part_is_a_sheet_loaded_in_its_plane(parts, angles, load, element):
+    """ADR-0169 amendment 4: flat, every load a force in its plane, every region's plies the same from either side; never a name."""
+    path, mapped = part(parts, "strip")
+    load = {"id": "L1", "on": [{"wall": "W1", "edge": "E2"}], **load}
+    answer = solve(path, mapped, setup(["W1"], angles, clamped(("W1", "E4")), [load]), element_size_mm=5.0).answer
+    balanced(answer)
+    assert answer["mesh"]["element"] == element
+
+
+@needs_gmsh
+@needs_ccx
+def test_two_walls_in_one_plane_with_their_own_layups_carry_one_force_per_width_each_by_its_own_laminate(parts):
+    """ADR-0169 amendment 4. The strip drawn as two surfaces, its half at the clamp an unbalanced [30/0/0/30] of four plies, its other
+    half quasi-isotropic of eight, pulled: one sheet, each half its own layer and thickness, joined where they meet. Away from the clamp
+    and the join, each half's plies carry the force per width by its own laminate, its unbalanced coupling whole (within 1 %)."""
+    path, mapped = part(parts, "split strip")
+    near = min(mapped["walls"], key=lambda wall: wall["centre_mm"][0])["id"]
+    far = max(mapped["walls"], key=lambda wall: wall["centre_mm"][0])["id"]
+    end = {wall["id"]: sorted(wall["edges"], key=lambda edge: edge["centre_mm"][0]) for wall in mapped["walls"]}
+    layups = {near: [30, 0, 0, 30], far: QUASI}
+    stated = setup([near], layups[near], clamped((near, end[near][0]["id"])), pulled((1000.0, 0.0, 0.0), (far, end[far][-1]["id"])))
+    stated["regions"].append({"id": "R2", "name": "Far half", "walls": [far], "zero_degrees": [1, 0, 0],
+                              "plies": [{"material": MATERIAL, "angle_degrees": a, "thickness_mm": PLY_MM} for a in QUASI]})
+    size = 2.5
+    solved = solve(path, mapped, stated, element_size_mm=size)
+    balanced(solved.answer)
+    assert solved.answer["mesh"]["element"] == "CPS8R"
+    faces = solved.points
+    worst = 0.0
+    for wall, middle_x in ((near, LENGTH / 4), (far, 3 * LENGTH / 4)):
+        angles = layups[wall]
+        eps0, _ = midplane_response(engine_laminate(angles), Loads(Nx=1000.0 / (WIDTH * 1e-3)))
+        rows = np.nonzero((np.abs(faces.place[:, 0] * 1e3 - middle_x) < size) & (np.abs(faces.place[:, 1] * 1e3 - WIDTH / 2) < WIDTH / 4))[0]
+        assert rows.size
+        for k in rows:
+            angle = angles[faces.ply[k]]
+            expected = stress_transformation(angle) @ (transformed_reduced_stiffness(lamina(), angle) @ eps0)
+            worst = max(worst, float(np.abs(faces.stress_12[k] - expected).max() / np.abs(expected).max()))
+    assert worst < 0.01
+
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("planted, fails", [("force", "equilibrium"), ("couple", "moment equilibrium")])
+def test_the_balances_of_a_sheet_solved_in_its_plane_still_catch_a_planted_imbalance(parts, monkeypatch, planted, fails):
+    """ADR-0169 amendment 4. A force the answer does not know of, a hundredth of the load, put on a node of the deck, unbalances the
+    forces; two of them equal and opposite across the strip, a couple, leave the forces balanced and unbalance the moments."""
+    path, mapped = part(parts, "strip")
+    writer = part_solve.write_deck
+
+    def planted_deck(model, stated, applied):
+        nodes = model.mesh.nodes * 1e3
+        across = [int(np.argmin(np.linalg.norm(nodes - [LENGTH / 2, y, 0.0], axis=1))) for y in (0.0, WIDTH)]
+        lines = [f"{across[0] + 1}, 1, 10."] + ([f"{across[1] + 1}, 1, -10."] if planted == "couple" else [])
+        return writer(model, stated, applied).replace("*STATIC\n", "*STATIC\n*CLOAD\n" + "\n".join(lines) + "\n", 1)
+
+    monkeypatch.setattr(part_solve, "write_deck", planted_deck)
+    answer = solve(path, mapped, setup(["W1"], QUASI, clamped(("W1", "E4")), pulled((1000.0, 0.0, 0.0), ("W1", "E2"))),
+                   element_size_mm=5.0).answer
+    assert answer["mesh"]["element"] == "CPS8R"
+    passed = {check["name"]: check["passed"] for check in answer["checks"]}
+    assert not passed[fails]
+    assert passed["equilibrium"] == (planted == "couple")
+
+
+@needs_gmsh
+@needs_ccx
+def test_the_stress_is_read_at_a_holes_edge_and_never_at_a_supports_corner_or_a_loads_point(parts, tmp_path):
+    """ADR-0169 amendment 4. A strip with no hole, pulled: its lowest ratio lies beside its clamped end, where the clamp holds back its
+    narrowing and a corner's stress grows as the mesh is refined (ADR-0066). No element corner is read there: the answer is the
+    integration points' lowest, and no face is taken to an edge. A plate with a hole and a point force pushing on the hole's edge: the
+    elements the force acts on are not read at the edge, since a load's point is as singular as a support's corner; the rest of the
+    hole's edge is."""
+    path, mapped = part(parts, "strip")
+    solved = solve(path, mapped, setup(["W1"], QUASI, clamped(("W1", "E4")), pulled((1000.0, 0.0, 0.0), ("W1", "E2"))), element_size_mm=2.0)
+    wall = solved.answer["walls"][0]
+    faces = solved.points
+    assert "at_hole_edge" not in wall
+    assert wall["lowest_strength_ratio"] == pytest.approx(float(faces.ratio.min()), rel=1e-5)
+    assert wall["at_mm"][0] < 2 * 2.0  # beside the clamp
+    assert hole_edge_faces(solved.model, faces.element, faces.ply, faces.height, faces.stress_12, faces.point)[0].size == 0
+
+    def small_hole(occ) -> None:
+        occ.cut([(2, occ.addRectangle(0, 0, 0, 100, 50))], [(2, occ.addDisk(50, 25, 0, 5, 5))])
+
+    hole_path = Drawn(tmp_path).write(small_hole, "small-hole.step")
+    hole_map = read_part_map(hole_path)
+    edges = sorted(hole_map["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+    pushed = {"id": "L2", "is": "point force", "wall": "W1", "at_mm": [55.0, 25.0, 0.0], "force_N": [100.0, 0.0, 0.0]}
+    solved = solve(hole_path, hole_map, setup(["W1"], QUASI, clamped(("W1", edges[0]["id"])),
+                                              pulled((1000.0, 0.0, 0.0), ("W1", edges[-1]["id"])) + [pushed]))
+    assert solved.answer["mesh"]["element"] == "CPS8R"
+    faces, model = solved.points, solved.model
+    loaded = np.nonzero(np.abs(solved.applied.nodal).sum(axis=1) > 0)[0]
+    on_hole = set(model.holes[0]["nodes"].tolist())
+    pushed_elements = {e for e, quad in enumerate(model.mesh.elements.tolist()) if on_hole & set(quad) and set(quad) & set(loaded.tolist())}
+    assert pushed_elements
+    every = hole_edge_faces(model, faces.element, faces.ply, faces.height, faces.stress_12, faces.point)[0]
+    read = hole_edge_faces(model, faces.element, faces.ply, faces.height, faces.stress_12, faces.point, acted=loaded)[0]
+    assert pushed_elements <= set(every.tolist()) and not pushed_elements & set(read.tolist()) and read.size
 
 
 # --- the studio tool's command ----------------------------------------------------------------------------------------------------

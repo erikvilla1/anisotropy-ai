@@ -1464,8 +1464,9 @@ export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1",
 /** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
 export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
   criterion_stated: boolean } & Record<string, unknown>;
+/** A wall's lowest strength ratio, with `at_hole_edge` naming the hole when it was read at that hole's edge (ADR-0169 amendment 4). */
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
-  at_mm: number[] | null; criterion: string; mode: string | null; region: string };
+  at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null };
 /** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
  * and its displacement. */
 export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };

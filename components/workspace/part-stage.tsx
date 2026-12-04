@@ -181,7 +181,7 @@ export function PartStage() {
               ))}
               {words.lowest ? (
                 <div data-testid="part-answer-lowest"><dt>Lowest strength ratio</dt>
-                  <dd>{words.walls[0].ratio} on {words.walls[0].name ? `${words.walls[0].id} (${words.walls[0].name})` : words.walls[0].id}: {words.walls[0].ply.toLowerCase()}, {words.walls[0].mode}</dd></div>
+                  <dd>{words.walls[0].ratio} on {words.walls[0].name ? `${words.walls[0].id} (${words.walls[0].name})` : words.walls[0].id}: {words.walls[0].ply.toLowerCase()}, {words.walls[0].mode}{words.walls[0].where ? `, ${words.walls[0].where}` : ""}</dd></div>
               ) : null}
               {words.supports.map((s) => (
                 <div key={s.id} data-testid="part-answer-support"><dt>{s.id}, {s.holds.toLowerCase()}</dt><dd>Force {s.force} · moment {s.moment}</dd></div>
@@ -221,6 +221,11 @@ export function PartStage() {
                 ))}</tbody>
               </table>
             </div>
+            {words.walls.filter((w) => w.where).map((w) => (
+              <p key={w.id} className="studio-muted" data-testid="part-hole-edge" data-wall={w.id}>
+                {w.id}&apos;s strength ratio is read {w.where}: the stress there is taken out to the edge from the points inside its elements.
+              </p>
+            ))}
             {words.mesh ? <p className="studio-muted" data-testid="part-mesh-details">{words.mesh.line}</p> : null}
           </section>
           <section className="studio-panel">
