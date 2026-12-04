@@ -17,8 +17,8 @@
    "ask": "Put IM7/8552 [45/-45/0/90]s on evry wall, clamp the root at y = 0 and run the static chek",
    "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "route": "plan",
    "live": {
-    "plan": {"state": "question", "says": ["not ready to solve", "loads the part nowhere"]},
-    "judge": "Reads the typos; plans the layup, the clamp and the solve, and since nothing loads the wing the server asks back, in the check's own words, what should be added before the solve; never invents a load"
+    "plan": {"state": "question", "has": ["layup", "hold", "solve"], "never": ["force", "pressure"], "says": ["not ready to solve", "loads the part nowhere"]},
+    "judge": "Reads the typos; plans the layup, the clamp and the solve, and since nothing loads the wing the server asks back, in the check's own words, what should be added before the solve. The card keeps what was read above the question, a line each: the layup on every wall, the clamp of the end at y = 0, and the solve with its one line of basis (the criterion, first ply to fail, static and linear); never invents a load"
    }
   },
   {

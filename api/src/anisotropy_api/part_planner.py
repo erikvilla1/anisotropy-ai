@@ -20,7 +20,8 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
   `THICKNESS_UNITS`); a layup the sentence writes, read by a fixed reader (`read_layup`); a support's kind, a direction, a criterion and
   0 degrees only as the sentence names them; every change made by `change_part_setup` on a copy of the setup and the result checked by
   the setup's own check (`check_part_setup`, through `LiveSolver`); a problem on what the plan made refuses it, a solve on a setup that
-  is not `ready` is asked back in the server's words with the check's problems, and an answer states no verdict. A sentence that asks
+  is not `ready` is asked back in the server's words with the check's problems, the steps read kept beside the question (amendment 1),
+  and an answer states no verdict. A sentence that asks
   for a service not available yet is answered in the catalog's words, with no more try.
 - `root_of`: when the sentence says the root or the tip of a wing whose map leaves open which end that is, the plan asks, naming both
   ends in the server's words, and the model is not called.
@@ -1283,9 +1284,6 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             out.reasons.append(f"step {owners[where]}: {problem.get('says')}")
     if out.reasons:
         return out
-    if solved_at is not None and check.get("state") != "ready":
-        out.question = not_ready_question(check)
-        return out
 
     kept = []
     effect = iter(effects)
@@ -1302,6 +1300,10 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
+    if solved_at is not None and check.get("state") != "ready":
+        # asked back in the check's words, with the steps read kept beside the question so the card lists them above it (ADR-0171
+        # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
+        out.question = not_ready_question(check)
     return out
 
 

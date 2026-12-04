@@ -172,7 +172,8 @@ export function PlanAnswerBlock({ answer, n, children }: { answer: PlanAnswerSho
   );
 }
 
-/** The card a plan is shown on (ADR-0144), the same on every page that plans: a question back; a refused or capped plan with its reason
+/** The card a plan is shown on (ADR-0144), the same on every page that plans: a question back, under the steps read when the server asked
+ * it on what they leave (ADR-0172 amendment 1); a refused or capped plan with its reason
  * and the ways on; or the steps under their roles, one plain line each, ticking off as they run, with Approve and Edit before the
  * approval and Plan again once the setup changed under it. Each page passes the steps as they stand (`views`) and, under them, what its
  * runs show (`children`); `waiting` is shown while the approval runs. */
@@ -199,9 +200,18 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
   onUsual?: () => void;
 }) {
   if (plan.state === "question") {
+    // the steps read, when the server asked back on the setup they leave (a part's, ADR-0172 amendment 1): what was understood stays in
+    // view above the question, the server's own check aside; nothing here is approved, and the answer plans the whole sentence again
+    const read = plan.steps.filter((s) => s.tool !== "check").map((s) => s.line);
     return (
       <div className="plan-card" data-testid="plan-card" data-state="question">
         <h4>One question first</h4>
+        {read.length ? (
+          <>
+            <p className="chat-note">Read from your message:</p>
+            <ul className="plan-reasons" data-testid="plan-read">{read.map((line, i) => <li key={i}>{line}</li>)}</ul>
+          </>
+        ) : null}
         <p className="proposal-question" data-testid="plan-question">{customerText(plan.question) ?? "Which region do you mean?"}</p>
         <p className="chat-note">Answer here, and the plan is made again with your answer.</p>
       </div>

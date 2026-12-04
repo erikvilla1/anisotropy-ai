@@ -258,7 +258,8 @@ def test_an_incomplete_setup_is_kept_for_a_plan_that_only_adds_to_it():
 def test_a_solve_on_a_setup_not_ready_is_asked_back_in_the_checks_words():
     ask = "Lay up IM7/8552 [0/90]2s on all walls and solve"
     out = checked(plan(PANEL_PLAN["steps"][0], step("solve", "solve")), ask)
-    assert out.steps == [] and out.reasons == []
+    assert out.ok and [s["tool"] for s in out.steps] == ["layup", "check", "solve"], "the steps read stay beside the question"
+    assert out.steps[0]["line"].startswith("Lay up W1 with IM7 / 8552 [0/90]2s") and all(s["state"] == "planned" for s in out.steps)
     assert out.question == ("The setup is not ready to solve: the setup holds the part nowhere: state at least one support on an edge; the "
                             "setup loads the part nowhere: state at least one load. What should be added before the solve?")
     many = {"problems": [{"where": f"W{n}", "says": f"W{n} is in no region, so it has no layup yet."} for n in range(1, 6)]}

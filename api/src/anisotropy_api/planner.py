@@ -226,7 +226,8 @@ def plan_schema(content: dict[str, Any]) -> dict[str, Any]:
 @dataclass
 class Checked:
     """What the checks make of the model's answer: the plan's steps when it is kept, the question it asks back, the words it did not
-    read, and why the plan cannot be kept, one reason each."""
+    read, and why the plan cannot be kept, one reason each. A question the server asks back on what the steps leave (a part's setup not
+    ready to solve, ADR-0171 amendment 1) keeps those steps beside it, as what was read; a question the model asks has none."""
 
     steps: list[dict[str, Any]] = field(default_factory=list)
     question: str | None = None
@@ -709,8 +710,9 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
         if not retried.ok:
             return Planned("refused", unread=retried.unread, reason=retried.said or reason_of(retried.reasons))
         reading, checked = again, retried
-    if checked.question is not None:
-        return Planned("question", question=checked.question, unread=checked.unread, writer=reading.writer, model=reading.model)
+    if checked.question is not None:  # with the steps read when the server asked back on what they leave (a part's, ADR-0171 amendment 1)
+        return Planned("question", steps=checked.steps, question=checked.question, unread=checked.unread, writer=reading.writer,
+                       model=reading.model)
     return Planned("proposed", steps=checked.steps, unread=checked.unread, writer=reading.writer, model=reading.model)
 
 
