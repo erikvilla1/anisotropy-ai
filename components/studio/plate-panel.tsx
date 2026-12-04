@@ -1,6 +1,6 @@
 "use client";
 
-import { DOF_WORDS, plateWords, regionOptions, type PlateLists, type PlateLoad, type PlateRegion, type PlateSupport } from "@/lib/studio-plate";
+import { DOF_WORDS, plateWords, regionOptions, spread, type PlateLists, type PlateLoad, type PlateRegion, type PlateSupport } from "@/lib/studio-plate";
 import type { StudioForm } from "@/lib/studio-form";
 
 type Props = { form: StudioForm; lists: PlateLists; errors: Record<string, string>; disabled: boolean; onChange: (lists: PlateLists) => void;
@@ -67,8 +67,15 @@ export function PlatePanel({ form, lists, errors, disabled, onChange, part }: Pr
                 onChange={(e) => setLoad(i, { ...l, total: e.target.value })} />
             </>
           ) : (
-            <input type="text" inputMode="decimal" value={l.pressure} placeholder="MPa, + against the normal" aria-label={`Load ${i + 1} pressure`} className="studio-plate-value"
-              onChange={(e) => setLoad(i, { ...l, pressure: e.target.value })} />
+            <>
+              <input type="text" inputMode="decimal" value={l.pressure} placeholder="MPa, + against the normal" aria-label={`Load ${i + 1} pressure`} className="studio-plate-value"
+                onChange={(e) => setLoad(i, { ...l, pressure: e.target.value })} />
+              <select value={l.distribution ?? "uniform"} aria-label={`Load ${i + 1} distribution`} title="uniform, or a double half-sine with the value at the area's middle"
+                onChange={(e) => setLoad(i, { region: l.region, kind: "pressure", pressure: l.pressure, ...spread({ distribution: e.target.value }) })}>
+                <option value="uniform">uniform</option>
+                <option value="sine">sine, peak at the middle</option>
+              </select>
+            </>
           )}
           <button type="button" className="studio-text-button" onClick={() => onChange({ ...lists, loads: lists.loads.filter((_, k) => k !== i) })}>remove</button>
         </div>

@@ -240,7 +240,10 @@ def write_ansys(model: FEModel, units: str | None = None) -> str:
     if model.pressures:
         out += _comment("Pressures on face 2, the top face: positive presses on the top, against the element normal, which is the coupon's own sign.")
         for pressure in model.pressures:
-            out.append(f"SFE,{component_name('E', pressure.elset)},2,PRES,,{number(stress(pressure.value))}")
+            if pressure.varies:  # each element its own value: the distribution's mean over it (ADR-0054 amendment 2)
+                out += [f"SFE,{e + 1},2,PRES,,{number(stress(v))}" for e, v in zip(pressure.elements, pressure.values)]
+            else:
+                out.append(f"SFE,{component_name('E', pressure.elset)},2,PRES,,{number(stress(pressure.value))}")
     out.append("FINISH")
 
     if followed:

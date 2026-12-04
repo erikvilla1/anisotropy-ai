@@ -7,7 +7,7 @@ import { ArrowUp, FileUp, FolderOpen, History, Plus } from "lucide-react";
 import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
-import { askDraft, assistantInfo, listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
+import { MAX_MESSAGE, askDraft, assistantInfo, listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
 import { browserStorage, tabStorage, useOffered } from "@/components/studio/project-context";
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft } from "@/lib/draft";
 import { isTestEnabled } from "@/lib/enabled-tests";
@@ -187,7 +187,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
       </div>
       <div className="ws-start-box" data-testid="workspace-start">
         <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
-          <textarea aria-label="What do you want to work on?" rows={2} maxLength={2000} value={said}
+          <textarea aria-label="What do you want to work on?" rows={2} maxLength={MAX_MESSAGE} value={said}
             placeholder={draftSaid?.answers ? "Your answer" : "e.g. “a 300 mm coupon of IM7/8552 [0/90]2s, pull it 1 mm”"}
             onChange={(e) => { setSaid(e.target.value); setUnplaced(null); }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void start(); } }} />

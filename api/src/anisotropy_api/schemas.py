@@ -20,6 +20,12 @@ from anisotropy_engine.wing.changes import PlyChange
 from anisotropy_engine.wing.shape_changes import MAX_SHAPE_CHANGES as MAX_WING_SHAPE_CHANGES, WingShapeChange
 
 
+# The most characters of what an engineer types to the model in one message: a sentence for the planner (ADR-0144 amendment 4), a message
+# read into rows, a question of a result or of the FEA section. A problem stated whole, with its geometry, materials and load, runs to a few
+# thousand; the model's answer is capped by each call's own output limit and the calls by the day's caps per person (ADR-0139).
+MAX_MESSAGE = 6000
+
+
 class Contract(BaseModel):
     """Reject unknown fields, non-finite numbers, and string/bool-to-number coercion."""
 
@@ -1023,7 +1029,7 @@ class ProposalRequest(Contract):
     and the place clicked (ADR-0101)."""
 
     product: Literal["coupon", "laminate"]
-    message: Annotated[str, Field(min_length=1, max_length=2000)]
+    message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     rows: Annotated[list[OfferedRow], Field(min_length=1, max_length=200)]
     conditions: Annotated[list[OfferedCondition], Field(max_length=20)] = []
     form: Annotated[dict[str, Annotated[str, Field(max_length=400)]], Field(max_length=400)] = {}
@@ -1123,7 +1129,7 @@ class ResultQuestionRequest(Contract):
     table, the plies from the bottom face with their angles, whether the model has a gauge section, and whether an element is clicked.
     The model sees these and never a result, a file, a name or a note (R-11)."""
 
-    message: Annotated[str, Field(min_length=1, max_length=2000)]
+    message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=12)]
     plies: Annotated[list[OfferedPly], Field(min_length=1, max_length=200)]
     gauge: bool
@@ -1176,7 +1182,7 @@ class ResultAnswerRequest(Contract):
     numbers our engine computed for it (a job's `explanation.json`, or a live solve's). The model sees the sheet without a name, a note,
     a date or a record name (R-11), beside the theory sections the question finds."""
 
-    question: Annotated[str, Field(min_length=1, max_length=2000)]
+    question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     facts: Annotated[dict[str, FactValue], Field(min_length=1, max_length=400)]
 
     @model_validator(mode="after")
@@ -1206,7 +1212,7 @@ class GeneralQuestionRequest(Contract):
     """A question asked in the FEA section before anything is set up (ADR-0124): the question, and the kinds of work the page offers to
     set up, which the model may name. No result, no rows and no name go with it."""
 
-    question: Annotated[str, Field(min_length=1, max_length=2000)]
+    question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     kinds: Annotated[list[Literal["coupon", "wing"]], Field(max_length=4)] = []
 
 
@@ -1394,6 +1400,7 @@ class SetupChange(Contract):
     sense: Literal["tension", "compression"] | None = None
     value: int | float | Annotated[str, Field(max_length=40)] | None = None
     unit: Annotated[str, Field(max_length=20)] | None = None
+    distribution: Literal["uniform", "sine"] | None = None
     key: Annotated[str, Field(max_length=40)] | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -1848,7 +1855,7 @@ ShapeChangesOutput.model_rebuild()
 class PlanRequest(Contract):
     """An engineer's sentence for the planner (ADR-0144): one call to the model reads it into a plan of typed tool steps."""
 
-    ask: Annotated[str, Field(min_length=1, max_length=1000)]
+    ask: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
 
     @model_validator(mode="after")
     def words(self) -> Self:
