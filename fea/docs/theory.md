@@ -885,6 +885,56 @@ with $`N_a`$ the brick's shape functions and $`w`$ the point's weight. A held no
 
 Solid walls, sandwich cores and laminates offset from the drawn surface are refused or not yet offered. The solve is linear and static: no large displacement (Section 14), no buckling, no temperature, no contact. No mesh study is made; the size and where it came from are stated. A ply's strength ratio is read at the in-plane integration points, a little inside an element's edges, so beside a clamped edge it is read about a fifth of an element from the edge.
 
+## 16. A part's layup designed for its loads (`part_design.py`)
+
+A part solved as in Section 15 is designed here: which stack of one ply material of the engine's library, at the angles allowed, each region should have so that its lowest strength ratio is at least a target the engineer states (ADR-0173). The method is the fully stressed design loop of aerostructures sizing: solve, take each wall's force and moment resultants, size each region's stack to them by laminate theory, and solve again, because a stiffer region draws more load. The last solve verifies what it solved.
+
+### 16.1 A wall's resultants
+
+At each of an element's four in-plane points the solve gives every ply's stress on both its faces in the ply's fibre axes (Section 15.5). Each is turned back into the element's own axes, $`x`$ along its 0 degree direction $`\mathbf{e}_0`$ and $`y = \mathbf{n} \times \mathbf{e}_0`$, by the engine's transformation of minus the ply's angle, $`\boldsymbol{\sigma}_{xy} = \mathbf{T}_\sigma(-\theta)\,\boldsymbol{\sigma}_{12}`$. With $`z`$ the height along the normal out of side A from the mid-surface, the engine's $`z`$ for the plies listed side B first (Section 15.2), a ply between $`z_b`$ and $`z_t`$, $`t = z_t - z_b`$, whose stress varies linearly from $`\boldsymbol{\sigma}_b`$ to $`\boldsymbol{\sigma}_t`$ adds exactly
+
+```math
+\mathbf{N} \mathrel{+}= \frac{t}{2}\,(\boldsymbol{\sigma}_b + \boldsymbol{\sigma}_t) , \qquad \mathbf{M} \mathrel{+}= \frac{t}{6}\,\big[\boldsymbol{\sigma}_b\,(2 z_b + z_t) + \boldsymbol{\sigma}_t\,(z_b + 2 z_t)\big] ,
+```
+
+$`\mathbf{N} = [N_x, N_y, N_{xy}]`$ in N/m and $`\mathbf{M} = [M_x, M_y, M_{xy}]`$ in N m/m, the engine's loads. The resultants at every point of every element are computed by `resultants`.
+
+<!-- code: resultants -->
+
+### 16.2 The family of stacks
+
+A design's stacks are of its material and ply thickness, at angles of 0, +45, −45 and 90 degrees or the subset it allows, +45 and −45 together. Each is symmetric, written by its half from side A to the middle, and balanced, +45 and −45 in pairs. One stacking rule makes the half from its counts of 0 degree plies, ±45 pairs and 90 degree plies: a +45/−45 pair on the outside when it has one, then the rest, a pair counted as one, each placed at the angle furthest behind its even share of those placed so far, a tie to 0 before ±45 before 90. The half stack is computed by `half_stack`. A stack is kept when the engine's design rules of ADR-0123 are met at their default limits: at least 10 % of the plies at each angle allowed, at most 4 plies of one angle in a row, balance and symmetry; it is checked by `rules_met`. The stacks of up to the most plies allowed, fewest first, are computed by `candidate_stacks`.
+
+<!-- code: half_stack, rules_met, candidate_stacks -->
+
+### 16.3 A stack's lowest ratio on a region's resultants
+
+For a stack and the resultants at a point, laminate theory gives the mid-plane strains and curvatures and from them every ply face's stress (engine Sections 4 and 5),
+
+```math
+\begin{bmatrix} \boldsymbol{\varepsilon}^0 \\ \boldsymbol{\kappa} \end{bmatrix} = \begin{bmatrix} \mathbf{A} & \mathbf{B} \\ \mathbf{B} & \mathbf{D} \end{bmatrix}^{-1} \begin{bmatrix} \mathbf{N} \\ \mathbf{M} \end{bmatrix} , \qquad \boldsymbol{\sigma}_{12}(z) = \mathbf{T}_\sigma(\theta)\,\bar{\mathbf{Q}}\,(\boldsymbol{\varepsilon}^0 + z\,\boldsymbol{\kappa}) ,
+```
+
+and the stack's ratio at the point is the lowest of its ply faces' strength ratios by the setup's criterion: the engine's first-ply failure of that point's loads. The ABD matrix is inverted once per stack, and every point of a region is taken at once through the engine's vectorised `ply_surface_arrays` and `scaled_strength_ratios`; the ratios, with the ply and face where each lies, are computed by `stack_ratios`. For the layup the solve solved, this gives the solve's own ratio at every point of a strip to a part in a hundred thousand, the clamp included: there the resultants carry the whole state its plies see. On the product's example wing a region's lowest ratio agrees to 5 parts in a hundred thousand on its skins and to 1 % on its ribs: the sizing reads laminate theory, and the last solve, not the sizing, verifies the design.
+
+<!-- code: stack_ratios -->
+
+### 16.4 A region's choice
+
+With one material and one ply thickness, fewer plies weigh less. A region takes the stack of fewest plies whose lowest ratio over all its points reaches the target, a tie going to the higher ratio; when none does, the strongest, a tie going to the fewer plies. A stack's lowest ratio over a few points is never below its lowest over them all, so each stack is first tried at a screen of points (the solve's 32 weakest in the region, each resultant's largest and least, and every point where a stack tried everywhere was weakest): one below the target there is dropped exactly, and the others are tried everywhere, the most promising first, until none left could beat the best found. The choice is computed by `size_region`.
+
+<!-- code: size_region -->
+
+### 16.5 The rounds
+
+The part is meshed once, at an element size that suits the thickest stack allowed: a hosted solve takes fewer elements of thicker laminates (Section 15.1), and every round is solved on that mesh with its own plies, so the rounds differ only in their layups. Round $`k`$ solves the layups chosen in round $`k - 1`$ (round 1 the setup's own), takes the resultants and sizes every region to design. When no region's choice differs from the layup it solved, that solve verifies the design. After three sizings the last choice is solved once more and verifies it, the layups said not to have settled. A hosted design is held to a time as well, and starts no third or later solve that its longest solve so far, and a fifth of it, would take past that time; the last solve made then verifies the layups it solved. The design is `designed` only when every designed region's lowest ratio in the verifying solve, the solve's own, reaches the target; otherwise it fell short, and each region that does is named with why: no stack within the plies allowed reaches the target, the layups had not settled, or the solve's ply stresses differ from laminate theory's on its own resultants. The design and the request it reads are computed by `design_part` and `read_design`.
+
+<!-- code: design_part, read_design -->
+
+### 16.6 What it leaves out
+
+One material and one ply thickness per design, and one layup per region: no ply drops within a region, nor a taper between regions. One stacking per count of each angle, by the rule of Section 16.2, not every order of the plies. The strength ratio alone: no buckling, stiffness, displacement or frequency is a target, and a region thinner than its start may buckle where it did not. The fully stressed loop settles on a layup each of whose regions is sized to the loads it carries, which in a part whose regions share their loads is not proven the lightest. The mesh is not refined, and the element size and where it came from are stated.
+
 ## Checks
 
 Each check below is a test in `fea/tests/`, in the file named after it; the tests run on every change to our code, and their output is not printed here.
@@ -910,6 +960,7 @@ Each check below is a test in `fea/tests/`, in the file named after it; the test
 - The repair's slice for Abaqus and Ansys (Section 11.6): the Abaqus file holds the deck's nodes, elements, stiffness terms, supports, temperature and load, and solved by CalculiX, which reads the same keywords, it gives the deck's answer; the Ansys file's engineering constants give back the stiffness terms by an inverse written in the test, and its blocks hold the model's nodes, elements, materials, supports and load; stand-in output in each program's wording and figures is read back as the same answer, and a table with a row missing, of another model, with stresses that are not the stiffness times the strains, or with another width strain is refused (`test_repair_files.py`). Neither program runs in the tests.
 - A part's surfaces solved in CalculiX (Section 15), each against a closed form the engine computes: a [0/90/0/90]s strip clamped at one end and bent by a force at the other deflects as $`F L^3 d_{11} / (3b)`$ within 0.5 % (0.03 % on 5 mm elements), and at mid-span every ply face's strength ratio is the engine's first-ply failure of the moment there to 0.5 % (3e-7), the lowest, at the clamp, just below the free strip's; an unsymmetric, unbalanced [45/0/-30/90] strip pulled has every ply face's stress in its fibre axes within 1 % of laminate theory (0.53 %) away from the clamp and the free edges, and twists at the engine's $`\kappa_{xy}`$ within 1 % (0.05 %), with side A up and turned over; a [0/90] strip pulled bends toward its 0 degree ply's side by the engine's coupling, $`w = -b_{11} N_x L^2 / 2`$, within 1 % (0.004 %), and the other way when side A is turned over in the map; a [0/90/0/90]s plate pinned on its four edges deflects under a pressure on either side as Navier's series within 1 % (0.29 % on 10 mm elements), away from the side pushed; a stiffener's web standing on a skin shares every node of the seam with it and carries a load into the skin's clamp. Every answer balances its supports' forces and moments against its loads' to 1e-6 of the forces and moments added up. A part drawn as solids, a 0 degree direction within 10 degrees of a wall's normal, an edge the map does not have, a map of another file, a part its supports leave free and a criterion the setup cannot feed are refused in plain words (`test_part_solve.py`). The CalculiX runs are skipped where CalculiX is not installed.
 
+- A part's layup designed for its loads (Section 16): a strip clamped at one end and bent by a force at its tip has resultants $`M_x = -F(L - x)/b`$, and pulled $`N_x = F/b`$, within 0.5 % at every point between a tenth and nine tenths of its length; laminate theory on a point's resultants gives the solved layup the solve's own ratio there to 1e-5; a stack's vectorised ratio is the engine's `first_ply_failure` of each row's loads to 1e-9, with its ply and face, for maximum stress and Tsai-Hill, symmetric, unsymmetric and two-material stacks; a region's choice, most stacks tried at a few points only, is the one found by giving every stack of the family every point, for targets met and not; every stack of the family is symmetric, balanced and within the engine's design rules; the bent strip is designed to the count of plies a hand sizing with the engine gives at its root moment, the lightest that reaches the target while none of two fewer does, and settles on its second solve; held to too few plies it falls short and says why; the loop stops after its last sizing and at its time, and the last solve verifies what it solved; the designed setup is ready by the setup's check and solves to the answer's own part-result; the element size suits the thickest stack allowed; the job's command writes its stages, and its refusals are plain sentences (`test_part_design.py`). The CalculiX runs are skipped where CalculiX is not installed.
 ## Not modeled yet
 
 - An `*Orientation` out of the plate's plane, rotated about axis 1 or 2, or with `b` not the normal crossed with `a` (in-plane right-handed frames are read since ADR-0065)
