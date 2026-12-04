@@ -19,6 +19,10 @@ async function post(path: string, body: unknown): Promise<Record<string, unknown
 
 const flush = EXAMPLE_REPAIR;
 const external = withKind(EXAMPLE_REPAIR, "external");
+// steps of their own lengths, widest first, under cover plies of a sheet of their own (ADR-0131 amendment 3): read after the changes' repairs
+const steps = flush.steps as RepairDescription, cover = flush.cover as RepairDescription;
+const ledged: RepairDescription = { ...flush, steps: { ...steps, length: [15, 11, 13] },
+  cover: { ...cover, name: "Typed sheet", E1: 70000, E2: 70000, G12: 27000, nu12: 0.3, ply_thickness: 0.1 } };
 const cases: { name: string; repair: RepairDescription; changes: unknown[] }[] = [
   { name: "panel-longer", repair: flush, changes: [{ action: "set", size: "panel_length", value: 400 }] },
   { name: "two-steps", repair: flush, changes: [{ action: "add_steps", count: 2 }] },
@@ -37,6 +41,7 @@ async function main() {
     if (answer.ok) reads.push({ repair: answer.repair as RepairDescription, shape: await post("/v1/repairs/shape-map", { repair: answer.repair }) });
     console.log(c.name, answer.ok, (answer.judged as { state: string }).state, answer.done);
   }
+  reads.push({ repair: ledged, shape: await post("/v1/repairs/shape-map", { repair: ledged }) });
   writeFileSync("tests/fixtures/cad/repair.json", `${JSON.stringify({
     about: "Answers of the API (ADR-0151) for the repair's CAD page tests (ADR-0157): the shape of each repair the tests hold, and each change they make; "
       + "written by scripts/make-repair-cad-fixtures.ts from a running API; write them again when the API's answers change",

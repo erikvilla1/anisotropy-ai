@@ -41,7 +41,8 @@ def offers(data: dict) -> list[tuple[str, str, RepairChange, str]]:
         new = float(f"{step * LONGER:.6g}")
         found.append(("longer steps", f"Make each step {shown(new)} {length} long", RepairChange(action="set", quantity="step_length", value=new),
                       "A longer step spreads its share of the load over more bond, until the shear at its ends stops falling."))
-    if _listed(data) is None and data.get("kind", "flush") == "flush":
+    own_lengths = isinstance(data.get("steps"), dict) and isinstance(data["steps"].get("length"), (list, tuple))
+    if _listed(data) is None and data.get("kind", "flush") == "flush" and not own_lengths:  # a list of lengths has no length for a new ledge
         found.append(("one more step", "Cut one more step", RepairChange(action="add_steps", count=1),
                       "One more step shares the load among more ledges, each carrying less."))
     for table, quantity, words in (("patch", "patch_overlap", "the patch's overlap"), ("cover", "cover_overlap", "the cover plies' overlap")):

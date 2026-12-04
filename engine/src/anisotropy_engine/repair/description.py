@@ -31,10 +31,15 @@ and each step above shorter by the step length at each edge, so the patch thins 
 
 Its steps are counted from the laminate up: step 1 is the longest, on the bondline.
 
+Steps of different lengths (ADR-0131 amendment 3) are stated as one length for each ledge, from the widest step inward:
+`step_lengths_m`, a step fewer than there are steps, with `step_length_m` the shortest of them. Cover plies may be of a
+material of their own, typed or from the library, with a ply thickness of their own (`cover_material`); unless said they are
+of the patch's material.
+
 What this description cannot state yet: a flush patch whose plies are thicker or thinner than the laminate's, a scarf (a
-taper with no ledges), steps of different lengths, a flush repair that is not round, a curved laminate, a backing under a cut
-that goes through every ply, an external patch laid shortest ply first (its longer plies joggle down over the shorter), a
-patch on both faces, and damage left in place under an external patch.
+taper with no ledges), a flush repair that is not round, a curved laminate, a backing under a cut that goes through every
+ply, an external patch laid shortest ply first (its longer plies joggle down over the shorter), a patch on both faces, and
+damage left in place under an external patch.
 """
 
 from __future__ import annotations
@@ -182,6 +187,8 @@ class Repair:
     kind: str = "flush"
     patch_overlap_m: float = 0.0
     patch_shape: str = "round"
+    step_lengths_m: tuple[float, ...] = field(default=())  # one for each ledge, from the widest step inward, when they differ
+    cover_material: RepairMaterial | None = None  # the cover plies' own material; the patch's unless said
 
     def __post_init__(self) -> None:
         set_ = lambda name, value: object.__setattr__(self, name, value)  # noqa: E731
@@ -194,6 +201,7 @@ class Repair:
         set_("steps", _count(self.steps, "The number of steps"))
         set_("plies_per_step", _count(self.plies_per_step, "The plies in a step"))
         set_("step_length_m", _positive(self.step_length_m, "The step length"))
+        self._step_lengths(set_)
         if not isinstance(self.adhesive, Adhesive):
             raise RepairError("The repair needs its adhesive")
         set_("panel_length_m", _positive(self.panel_length_m, "The panel's length"))
@@ -230,6 +238,7 @@ class Repair:
             raise RepairError("An overlap is given for cover plies, and no cover ply is listed")
         else:
             set_("cover_overlap_m", 0.0)
+        self._cover_material(set_)
         bondline = self.adhesive.thickness_m
         if bondline >= self.group_thickness_m:
             raise RepairError(f"The bondline ({bondline:g} m) must be thinner than the plies of one step ({self.group_thickness_m:g} m)")
@@ -241,6 +250,36 @@ class Repair:
         if reach >= min(self.panel_length_m, self.panel_width_m):
             raise RepairError(f"The repair is {reach:g} m across, so the panel must be longer and wider than that "
                               f"(it is {self.panel_length_m:g} m by {self.panel_width_m:g} m)")
+
+    def _step_lengths(self, set_) -> None:
+        """The ledges' own lengths, when they are listed: one for each ledge, the steps less one, from the widest step inward,
+        and the step length the shortest of them, which the checks of a step's length use."""
+        if isinstance(self.step_lengths_m, (str, bytes)) or not hasattr(self.step_lengths_m, "__iter__"):
+            raise RepairError("The steps' lengths must be a list of lengths, one for each ledge")
+        lengths = tuple(self.step_lengths_m)
+        if not lengths:
+            set_("step_lengths_m", ())
+            return
+        ledges = self.steps - 1
+        if not ledges:
+            raise RepairError("One step has no ledge between steps: give it one step length, not a list")
+        if len(lengths) != ledges:
+            each = "1 step length, for the ledge" if ledges == 1 else f"{ledges} step lengths, one for each ledge from the widest step inward"
+            raise RepairError(f"{self.steps} steps have {ledges} {'ledge' if ledges == 1 else 'ledges'} between them, so the list holds {each}; "
+                              f"it holds {len(lengths)}")
+        lengths = tuple(_positive(value, f"The length of step {number}") for number, value in enumerate(lengths, 1))
+        if not math.isclose(self.step_length_m, min(lengths), rel_tol=1e-12):
+            raise RepairError("With the steps' lengths listed, the step length is the shortest of them")
+        set_("step_lengths_m", lengths)
+
+    def _cover_material(self, set_) -> None:
+        """The cover plies' material: the patch's unless one is given, and none without cover plies."""
+        if self.cover_material is None:
+            set_("cover_material", self.patch_material)
+        elif not isinstance(self.cover_material, RepairMaterial):
+            raise RepairError("The cover plies' material must be a ply material")
+        elif not self.cover_angles:
+            raise RepairError("A material is given for cover plies, and no cover ply is listed")
 
     def _external(self, set_) -> None:
         """The checks of a patch bonded on top over a hole."""
@@ -254,7 +293,7 @@ class Repair:
         if len(self.patch_angles) != self.patch_plies:
             raise RepairError(f"{self.steps} steps of {self.plies_per_step} plies make a patch of {self.patch_plies} plies, and "
                               f"{len(self.patch_angles)} are listed")
-        if tuple(self.cover_angles) or self.cover_overlap_m not in (0, 0.0):
+        if tuple(self.cover_angles) or self.cover_overlap_m not in (0, 0.0) or self.cover_material is not None:
             raise RepairError("An external patch has no cover plies: its longest plies are its first step")
         set_("cover_angles", ())
         set_("cover_overlap_m", 0.0)
@@ -325,7 +364,13 @@ class Repair:
         radius and the patch's overlap for the shortest and one step length more for each step under it."""
         if not 1 <= step <= self.steps:
             raise RepairError(f"The repair has steps 1 to {self.steps}, not {step}")
-        return self.damage_diameter_m / 2 + self.patch_overlap_m + (self.steps - step) * self.step_length_m
+        ledges = math.fsum(self.step_lengths_m[step - 1:]) if self.step_lengths_m else (self.steps - step) * self.step_length_m
+        return self.damage_diameter_m / 2 + self.patch_overlap_m + ledges
+
+    @property
+    def ledge_lengths_m(self) -> tuple[float, ...]:
+        """The length of each ledge, the steps less one, from the widest step inward: each the step length, or each its own."""
+        return self.step_lengths_m or (self.step_length_m,) * (self.steps - 1)
 
     @property
     def patch_radius_m(self) -> float:
@@ -339,7 +384,19 @@ class Repair:
 
     @property
     def cover_thickness_m(self) -> float:
-        return len(self.cover_angles) * self.patch_material.ply_thickness_m
+        return len(self.cover_angles) * self.cover_ply_thickness_m
+
+    @property
+    def cover_ply_thickness_m(self) -> float:
+        """The thickness of one cover ply: its own material's, which is the patch's unless said."""
+        return (self.cover_material or self.patch_material).ply_thickness_m
+
+    def material(self, kind: str) -> RepairMaterial:
+        """The ply material of a part of the slice: "parent", "patch" or "cover"."""
+        found = {"parent": self.parent_material, "patch": self.patch_material, "cover": self.cover_material or self.patch_material}.get(kind)
+        if found is None:
+            raise RepairError(f"A ply's part is the laminate, the patch or a cover ply, not {kind!r}")
+        return found
 
     # ------------------------------------------------------------------------------------------------------- plies
     def parent_ply_step(self, ply: int) -> int | None:

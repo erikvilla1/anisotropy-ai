@@ -66,19 +66,25 @@ def lap_steps(repair: Repair) -> tuple[list[Step], list[str], bool]:
     parent, patch = repair.parent_material, repair.patch_material
     steps, names = [], []
 
+    cover = repair.material("cover")
+
     def add(length: float, groups: int, name: str) -> None:
-        """One step: patch groups 1 to `groups` and the cover plies over the laminate less the plies those steps removed."""
+        """One step: patch groups 1 to `groups` and the cover plies over the laminate less the plies those steps removed. The
+        cover plies may be of a material of their own (ADR-0131 amendment 3): the outer stack's A matrix is the sum of its two
+        parts', since a ply's share of A does not depend on where it lies."""
         patch_plies = repair.patch_angles[(repair.steps - groups) * repair.plies_per_step:]  # lowest first
-        over = patch_plies + repair.cover_angles
+        parts = [(material, angles) for material, angles in ((patch, patch_plies), (cover, repair.cover_angles)) if angles]
         under = repair.parent_angles[:repair.plies - groups * repair.plies_per_step]
-        outer_t, inner_t = len(over) * patch.ply_thickness_m, len(under) * parent.ply_thickness_m
-        outer_s, inner_s = shared_stiffnesses(stretching_matrix(patch, over), stretching_matrix(parent, under))
+        outer_t = sum(len(angles) * material.ply_thickness_m for material, angles in parts)
+        inner_t = len(under) * parent.ply_thickness_m
+        outer = sum(stretching_matrix(material, angles) for material, angles in parts)
+        outer_s, inner_s = shared_stiffnesses(outer, stretching_matrix(parent, under))
         steps.append(Step(length, outer_t, outer_s / outer_t, inner_t, inner_s / inner_t))
         names.append(name)
 
     if repair.external:
         whole, per = stretching_matrix(parent, repair.parent_angles), repair.plies_per_step
-        lengths = [repair.step_length_m] * (repair.steps - 1) + [repair.patch_overlap_m]
+        lengths = list(repair.ledge_lengths_m) + [repair.patch_overlap_m]
         for groups, length in enumerate(lengths, 1):
             over = repair.patch_angles[:groups * per]
             outer_t, outer_s, inner_s = len(over) * patch.ply_thickness_m, *shared_stiffnesses(stretching_matrix(patch, over), whole)
@@ -87,8 +93,8 @@ def lap_steps(repair: Repair) -> tuple[list[Step], list[str], bool]:
         return steps, names, False
     if repair.cover_angles:
         add(repair.cover_overlap_m, 0, "Cover overlap")
-    for step in range(1, repair.steps):
-        add(repair.step_length_m, step, f"Ledge of step {step}")
+    for step, length in enumerate(repair.ledge_lengths_m, 1):
+        add(length, step, f"Ledge of step {step}")
     if not repair.through:
         add(repair.cut_radius_m(repair.steps), repair.steps, "Floor")
     if not steps:

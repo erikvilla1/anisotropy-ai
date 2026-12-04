@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from anisotropy_api.assistant import ANSWER_SYSTEM, ClaudeAssistant, TemplateAssistant, model_view_of_facts
 from anisotropy_api.main import app
 from anisotropy_api.result_answers import MAX_ANSWER, SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
+from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 from anisotropy_api.theory import Section, find
 
@@ -176,7 +177,7 @@ def test_a_question_no_page_holds_a_word_of_is_answered_from_the_sheet_alone(mon
 
 @pytest.mark.parametrize("change, where", [
     ({"question": ""}, "question"),
-    ({"question": "x" * 2001}, "question"),
+    ({"question": "x" * (MAX_MESSAGE + 1)}, "question"),
     ({"facts": {}}, "facts"),
     ({"facts": {"nested": {"a": 1}}}, "facts"),
     ({"facts": {"notes": "x" * 50_000}}, "longer than"),

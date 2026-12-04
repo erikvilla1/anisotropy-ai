@@ -42,7 +42,7 @@ from part_library import (
 from test_plate_step import Drawn, naming, restated
 
 from anisotropy_fea.mesher import gmsh_available
-from anisotropy_fea.part_map import DRAWING_DIGITS, DRAWING_MOST_TRIANGLES, SCHEMA, SLENDER, PartMapRefused, _names_safe, read_part, read_part_map
+from anisotropy_fea.part_map import DRAWING_DIGITS, DRAWING_MOST_TRIANGLES, SCHEMA, SLENDER, PartMapRefused, _drawn_sides, _names_safe, read_part, read_part_map
 from anisotropy_fea.plate_step import _plain
 
 STUDIO = Path(__file__).parents[1] / "tools" / "studio_tool.py"
@@ -507,8 +507,9 @@ def triples(flat: list[float]) -> list[tuple[float, float, float]]:
 
 
 def distances_to_faces(path: Path, mapped: dict, drawing: dict) -> dict[str, float]:
-    """Each wall's farthest drawn point from its side A, measured by the kernel on the file read again as the reader reads it (the same
-    unit and labels, so the same face numbers), before any surface is cut."""
+    """Each wall's farthest drawn point from the side it is drawn on (side A, or its own side B under a face other walls share), measured
+    by the kernel on the file read again as the reader reads it (the same unit and labels, so the same face numbers), before any surface
+    is cut."""
     import gmsh
 
     gmsh.initialize()
@@ -519,10 +520,12 @@ def distances_to_faces(path: Path, mapped: dict, drawing: dict) -> dict[str, flo
         gmsh.model.occ.importShapes(str(path), highestDimOnly=False)
         gmsh.model.occ.synchronize()
         farthest = {}
+        sides = _drawn_sides(mapped)
         for wall, drawn in zip(mapped["walls"], drawing["walls"], strict=True):
             worst = 0.0
             for point in triples(drawn["positions"]):
-                worst = max(worst, min(math.dist(point, gmsh.model.getClosestPoint(2, face, list(point))[0]) for face in wall["side_a"]["faces"]))
+                worst = max(worst, min(math.dist(point, gmsh.model.getClosestPoint(2, face, list(point))[0])
+                                       for face in sides.get(wall["id"], wall["side_a"]["faces"])))
             farthest[wall["id"]] = worst
         return farthest
     finally:
@@ -568,6 +571,32 @@ def test_every_wall_is_drawn_beside_the_map_on_its_side_a_and_every_edge_as_a_li
             length = sum(math.dist(a, b) for line in drawn_lines for a, b in zip(line, line[1:], strict=False))
             assert length == pytest.approx(edge["length_mm"], rel=0.02), (wall["id"], edge["id"])
     assert all(d <= ON_WALL_MM for d in distances_to_faces(path, mapped, drawing).values())
+
+
+@needs_gmsh
+def test_a_wall_under_a_face_other_walls_share_is_measured_on_its_own_side_and_joins_only_its_neighbours(drawn):
+    """The stepped strip (part_library): its top face runs over all three steps, so it is side A of every wall and none of them alone.
+    Each wall's size, centre and edges are read on its own tread: its 30 mm of the strip, its centre at its own mid-thickness, its two
+    long edges 30 mm each where they meet the tread. A step joins its neighbours only: the thin end and the thick end both touch the
+    top face, and the strip's long sides run along all three, but no riser lies between them."""
+    part = next(p for p in LIBRARY if p.name == "stepped-strip")
+    path = written(drawn, part)
+    mapped, drawing = read_part(path)
+    by_thickness = {round(wall["thickness_mm"]): wall for wall in mapped["walls"]}
+    assert sorted(by_thickness) == [2, 4, 6]
+    for t, x in ((2, 15.0), (4, 45.0), (6, 75.0)):
+        wall = by_thickness[t]
+        assert wall["size_mm"] == pytest.approx([40.0, 30.0], abs=SIZE_MM) and wall["area_mm2"] == pytest.approx(1200.0, rel=1e-6)
+        assert wall["centre_mm"] == pytest.approx([x, 20.0, 6.0 - t / 2], abs=1e-6)
+        long_sides = sorted((edge for edge in wall["edges"] if abs(edge["facing"][1]) > 0.9), key=lambda edge: edge["centre_mm"][1])
+        assert [edge["length_mm"] for edge in long_sides] == pytest.approx([30.0, 30.0], abs=SIZE_MM)
+        assert [edge["centre_mm"] for edge in long_sides] == [pytest.approx([x, y, 6.0 - t / 2], abs=1e-6) for y in (0.0, 40.0)]
+    thin, middle, thick = (by_thickness[t]["id"] for t in (2, 4, 6))
+    assert by_thickness[2]["joins"] == [middle] and by_thickness[6]["joins"] == [middle] and sorted(by_thickness[4]["joins"]) == sorted([thin, thick])
+    sides = _drawn_sides(mapped)
+    assert all(sides[wall["id"]] == wall["side_b"]["faces"] for wall in mapped["walls"])  # drawn on its own tread, not the top face
+    for wall, drawn_wall in zip(mapped["walls"], drawing["walls"], strict=True):
+        assert area(drawn_wall) == pytest.approx(wall["area_mm2"], rel=0.02), wall["id"]
 
 
 @needs_gmsh
