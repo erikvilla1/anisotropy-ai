@@ -373,3 +373,18 @@ def test_a_parts_question_finds_the_parts_pages_on_the_real_api():
     finally:
         api.close()
     assert found["sections"] and all(section["text"] for section in found["sections"])
+
+
+def test_a_file_entry_that_names_no_suffixes_or_no_size_reads_nothing(tmp_path):
+    """The merge desk's read of PR 350: without both bounds an entry would read any file of this machine."""
+    import pytest
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from anisotropy_mcp import part_tools
+
+    kept = tmp_path / "notes.step"
+    kept.write_text("ISO-10303-21;")
+    for how in ({}, {"suffixes": [".step"]}, {"most_bytes": 100}, {"suffixes": [], "most_bytes": 100}, {"suffixes": [".step"], "most_bytes": 0}):
+        with pytest.raises(ToolError, match="names no file type or no largest size"):
+            part_tools.step_file(str(kept), how)
+    assert part_tools.step_file(str(kept), {"suffixes": [".step"], "most_bytes": 100}) == b"ISO-10303-21;"

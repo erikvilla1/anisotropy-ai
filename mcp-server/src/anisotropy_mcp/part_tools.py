@@ -128,8 +128,11 @@ def step_file(path_given: str, how: dict[str, Any]) -> bytes:
     """A file on this machine, read by its path as the list says (its suffixes, its most bytes). Neither its path nor a byte of it is
     said back: a refusal says what to give instead."""
     path = Path(path_given.strip()).expanduser()
-    suffixes = how.get("suffixes") or []
-    if suffixes and path.suffix.lower() not in suffixes:
+    suffixes, most = how.get("suffixes") or [], how.get("most_bytes")
+    if not suffixes or not isinstance(most, int) or most <= 0:
+        # a list entry that names no suffixes or no size would read any file of this machine: nothing is read for it
+        raise ToolError("This tool's file cannot be read: its entry of the tools' list names no file type or no largest size.")
+    if path.suffix.lower() not in suffixes:
         raise ToolError(f"A part is read from its STEP file ({' or '.join(suffixes)}) on this machine, given by its full path.")
     try:
         size = path.stat().st_size if path.is_file() else None
@@ -137,8 +140,7 @@ def step_file(path_given: str, how: dict[str, Any]) -> bytes:
         size = None
     if size is None:
         raise ToolError("No file could be read at that path: give the STEP file's full path on this machine.")
-    most = how.get("most_bytes")
-    if not size or (most is not None and size > most):
+    if not size or size > most:
         raise ToolError("The file is empty." if not size else f"The file is {size} bytes, and a STEP file read here is at most {most} bytes.")
     try:
         return path.read_bytes()
