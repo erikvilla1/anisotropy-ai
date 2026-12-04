@@ -17,7 +17,9 @@ from typing import Any
 import numpy as np
 
 from anisotropy_engine.failure import CRITERIA, check_criterion, scaled_strength_ratios
-from anisotropy_engine.response import ply_surface_arrays
+from anisotropy_engine.laminate import Ply, ply_interfaces
+from anisotropy_engine.response import abd_compliance, ply_surface_arrays
+from anisotropy_engine.rotation import transformed_reduced_stiffness
 
 from .mesh import KernelError
 from .model import Deck, ElementKey
@@ -105,6 +107,60 @@ def laminate_stress(solution: Solution) -> np.ndarray:
     mesh = solution.mesh
     thickness = np.array([sum(ply.thickness_m for ply in section.plies) for section in mesh.sections], dtype=float)
     return solution.section_force / thickness[np.asarray(mesh.element_section)][:, None]
+
+
+TRANSVERSE_SHEAR = ("S13", "S23")  # the stress through the thickness of a shell's plies, in each ply's material axes, as Abaqus names them
+
+
+def shear_through_thickness(plies: list[Ply]) -> np.ndarray:
+    """T (plies + 1, 2, 2): the transverse shear stresses [tau_xz, tau_yz] at each ply interface, bottom face first, per unit of the shear
+    forces [Q_x, Q_y], so tau = T Q. From the equilibrium of the plies through the thickness, d tau_xz/dz = -(d sigma_x/dx + d tau_xy/dy)
+    and d tau_yz/dz = -(d tau_xy/dx + d sigma_y/dy), with the in-plane stress of each ply Qbar(z) (b + z d) times the moments' gradient
+    and the plate taken to bend cylindrically about each axis: d M/dx = (Q_x, 0, 0) and d M/dy = (0, Q_y, 0), the in-plane forces
+    constant (Rolfes and Rohwer 1997; the estimate Abaqus and Nastran print for a composite shell). Integrated up from the free bottom
+    face; the top face comes back to zero, since the integral of Qbar (b + z d) through the laminate is A b + B d = 0, and the stress
+    integrates to Q, since the integral of z Qbar (b + z d) is B b + D d = I. Both free faces are set to exactly zero."""
+    z = ply_interfaces(plies)
+    _, b, d = abd_compliance(plies)
+    F = np.zeros((3, 3))  # the integral of Qbar (b + z d) from the bottom face up to the interface
+    T = np.zeros((len(plies) + 1, 2, 2))
+    for k, ply in enumerate(plies):
+        q_bar = transformed_reduced_stiffness(ply.material, ply.angle_deg)
+        F = F + q_bar @ (b * (z[k + 1] - z[k]) + d * (z[k + 1] ** 2 - z[k] ** 2) / 2.0)
+        T[k + 1] = -np.array([[F[0, 0], F[2, 1]], [F[2, 0], F[1, 1]]])
+    scale = float(np.abs(T).max())
+    if np.abs(T[-1]).max() > 1e-8 * max(scale, 1e-300):
+        raise KernelError(f"the shear stress through the thickness does not return to zero on the top face ({np.abs(T[-1]).max():.3g} against "
+                          f"{scale:.3g}): the laminate's compliance is not the inverse of its stiffness")
+    T[0] = T[-1] = 0.0
+    return T
+
+
+def transverse_shear_stresses(solution: Solution) -> dict[str, list[np.ndarray]] | None:
+    """Each ply's transverse shear stress on its two faces, element -> (plies, 2, 2), bottom face first, SI: `xy` in the laminate axes
+    [tau_xz, tau_yz] and `12` in the ply's material axes [tau_13, tau_23] (`TRANSVERSE_SHEAR`), from the element's shear forces by
+    `shear_through_thickness`. A ply's two faces are its interfaces, so the top face of one ply is the bottom face of the next. None for a
+    membrane state, which carries no shear through the thickness."""
+    if not isinstance(solution, ShellSolution):
+        return None
+    mesh = solution.mesh
+    count = mesh.element_count
+    out: dict[str, list] = {"xy": [None] * count, "12": [None] * count}
+    element_section = np.asarray(mesh.element_section)
+    for s, section in enumerate(mesh.sections):
+        members = np.flatnonzero(element_section == s)
+        if not members.size:
+            continue
+        T = shear_through_thickness(section.plies)
+        tau = np.einsum("kij,mj->mki", T, solution.shear_force[members])  # (m, plies + 1, 2)
+        faces = np.stack([tau[:, :-1], tau[:, 1:]], axis=2)  # (m, plies, 2, 2): each ply's bottom then top face
+        angle = np.radians([ply.angle_deg for ply in section.plies])[None, :, None]  # the fibre angle from global x
+        c, sn = np.cos(angle), np.sin(angle)
+        local = np.stack([c * faces[..., 0] + sn * faces[..., 1], -sn * faces[..., 0] + c * faces[..., 1]], axis=-1)
+        for i, e in enumerate(members.tolist()):
+            out["xy"][e] = faces[i].copy()
+            out["12"][e] = local[i].copy()
+    return out
 
 
 INVARIANTS = ("tresca", "max_principal", "mid_principal", "min_principal", "pressure")
