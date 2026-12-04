@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 import datetime as dt
 
 from anisotropy_api import access, part_services
-from anisotropy_api.coupon_jobs import PART_DESIGN, PART_SOLVE, Job
+from anisotropy_api.coupon_jobs import PART_DESIGN, PART_REPAIR, PART_SOLVE, Job
 from anisotropy_api import part_planner as pp
 from anisotropy_api.assistant import PART_PLAN_SYSTEM, TemplateAssistant
 from anisotropy_api.live import LiveSolver
@@ -35,7 +35,8 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, token
 from conftest import TEST_URL, alembic_config, needs_test_database
 from part_check import empty, page_setup, part_map, seen, stand_in
-from test_part_planner import DESIGN_ARGS, DESIGN_ASK, PANEL_ASK, PANEL_PLAN, WING_ASK, WING_NAMES, WING_PLAN, plan, step
+from test_part_planner import (DESIGN_ARGS, DESIGN_ASK, PANEL_ASK, PANEL_PLAN, REPAIR_ASK, REPAIR_BASIS, REPAIR_VALUES, REPAIRED, VERDICT,
+                               WING_ASK, WING_NAMES, WING_PLAN, WING_REPAIR_ASK, plan, repair_not_yet, step)
 from test_planner import calls, has_keys, scripted
 from test_planner_kinds import FIXTURES, WRITE, close, fixed, run_of
 
@@ -274,7 +275,10 @@ def test_a_solve_on_a_setup_not_ready_is_asked_back_with_the_steps_read_which_no
 
 
 @needs_test_database
+@pytest.mark.usefixtures(repair_not_yet.__name__)
 def test_a_service_not_available_is_answered_in_the_catalogs_words_after_one_call(parts_api, monkeypatch):
+    """Every service is available now (ADR-0176): the catalog is held here as it stood before the repair, so the words for a service not
+    available yet, and the page's answer to them (`part-plan-unavailable.json`), stay for the next service the build order adds."""
     model = scripted(monkeypatch, plan(service="repair"))
     body = asked(parts_api.client, "repair the dent in the skin and tell me what it carries", "stiffened-skin-surfaces").json()
     assert (body["state"], body["reason"], body["steps"]) == ("refused", part_services.unavailable_words("repair"), [])
@@ -367,6 +371,85 @@ def test_a_design_whose_sentence_writes_no_most_plies_is_asked_back_once_in_the_
     assert body["question"] == ("The most plies is the thickest stack the design may choose, and it sets the mesh: at most how many plies may a "
                                 "region have?")
     assert approve(parts_api.client, body, setup=page_setup("product-wing")).status_code == 409, "a question is never approved"
+
+
+def repair_job(state: str = "done", email: str = EMAIL) -> str:
+    return solve_job(state, email, PART_REPAIR)
+
+
+@needs_test_database
+def test_the_wing_set_up_and_repaired_in_one_sentence_is_the_pages_repair_contract(parts_api, monkeypatch):
+    """The page's browser tests of a repair (`tests/browser/part.spec.ts`) run on these two answers of the server, the plan and its
+    approval of the bank's full request on the product's example wing (ADR-0121 amendment 15)."""
+    model = scripted(monkeypatch, plan(*WING_PLAN["steps"][:3], step("repair", REPAIR_ASK, walls=["W2"], quantities=REPAIR_VALUES),
+                                       service="repair"))
+    client = parts_api.client
+    body = asked(client, WING_REPAIR_ASK).json()
+    assert body["state"] == "proposed", (body.get("reason"), body.get("question"))
+    kept = contract("part-plan-repair-wing.json", body)
+    has_keys(body, kept)
+    assert [(s["role"], s["tool"]) for s in body["steps"]] == [("Setup", "layup"), ("Setup", "hold"), ("Setup", "pressure"), ("Solver", "check"),
+                                                              ("Solver", "repair")]
+    repair = body["steps"][4]
+    assert repair["repair"] == REPAIRED and repair["regions"] == ["W2"] and repair["line"].endswith(REPAIR_BASIS)
+    assert [s["n"] for s in body["steps"] if "repair" in s] == [5], "only the repair's step holds the key"
+    assert all("design" not in s for s in body["steps"])
+    assert len(model.asked) == 1 and model.asked[0]["output_config"]["format"]["schema"] == pp.part_schema(
+        pp.read_offer(part_map("product-wing"), empty()))
+    done = contract("part-approve-repair-wing.json", approve(client, body).json())
+    assert [s["state"] for s in done["plan"]["steps"]] == ["done", "done", "done", "done", "planned"] and done["plan"]["state"] == "running"
+    assert done["check"]["state"] == "ready" and done["plan"]["steps"][4]["repair"] == REPAIRED
+    assert [r["walls"] for r in done["setup"]["regions"] if "W2" in r["walls"]] == [["W1", "W2", "W3", "W4"]], "the wall's region is set up"
+
+
+@needs_test_database
+def test_a_repair_on_the_wing_as_the_page_holds_it_is_checked_at_approval_and_reported_with_its_part_repair_job(parts_api, monkeypatch):
+    held = page_setup("product-wing")
+    asking = REPAIR_ASK + " and is it strong enough?"
+    model = scripted(monkeypatch, plan(step("repair", REPAIR_ASK, walls=["W2"]),
+                                       step("answer", "is it strong enough?", question="Is it strong enough?"), service="repair"))
+    client = parts_api.client
+    body = asked(client, asking, setup=held).json()
+    assert (body["state"], body["writer"], len(model.asked)) == ("proposed", "anthropic", 1), body["reason"]
+    assert [(s["n"], s["role"], s["tool"]) for s in body["steps"]] == [(1, "Solver", "check"), (2, "Solver", "repair")], "no verdict asked"
+    assert body["steps"][1]["line"].endswith(f"{VERDICT} {REPAIR_BASIS}") and body["steps"][1]["repair"] == REPAIRED
+    assert client.get(f"{PART_PLANS}/{body['id']}").json()["steps"] == body["steps"], "the repair is kept with the plan"
+
+    done = approve(client, body, setup=held).json()
+    assert [s["state"] for s in done["plan"]["steps"]] == ["done", "planned"] and done["plan"]["state"] == "running"
+    assert done["setup"] == held and done["check"]["state"] == "ready", "a repair changes no setup at its approval"
+    plan_id = body["id"]
+    for other in (solve_job(), design_job()):
+        assert client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": other}).status_code == 404, "no repair's job"
+    named = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done"})
+    assert named.status_code == 422 and named.json()["detail"] == "A report of the repair names the part-repair job it was carried by."
+    wrong = client.post(f"{PART_PLANS}/{plan_id}/steps/1", json={"state": "done", "job": repair_job()})
+    assert wrong.status_code == 422 and wrong.json()["detail"] == "Only the solve, the design or the repair names its job; step 1 is none of them."
+    job = repair_job("running")
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "running", "job": job}).status_code == 200
+    early = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": job})
+    assert early.status_code == 409 and early.json()["detail"] == "The repair's job has not ended done: it is running."
+    other = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": repair_job()})
+    assert other.status_code == 409 and other.json()["detail"] == f"The plan's repair is job {job}; this report names another."
+    assert client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": repair_job(email="someone-else@example.com")}
+                       ).status_code == 404, "not theirs"
+    app.state.coupon_jobs.jobs[uuid.UUID(job)].state = "done"
+    finished = client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": job})
+    assert finished.status_code == 200 and (finished.json()["state"], finished.json()["job"]) == ("done", job)
+
+
+@needs_test_database
+def test_a_repair_asked_with_no_value_is_asked_back_once_in_the_servers_words(parts_api, monkeypatch):
+    ask = "can it repair a dent in the upper skin"
+    model = scripted(monkeypatch, plan(step("repair", ask, walls=["W1"]), service="repair"))
+    body = asked(parts_api.client, ask).json()
+    contract("part-plan-repair-question.json", body)
+    assert (body["state"], body["writer"], body["steps"], len(model.asked)) == ("question", "anthropic", [], 1)
+    assert body["question"] == (
+        "A repair is worked only from values the sentence writes, and it does not give the damage's diameter with its unit, where the "
+        "damage is (a point x, y and z with its unit, or the wall's weakest place), how many steps it has, each step's length with its "
+        "unit and the adhesive's shear modulus, thickness and shear strength: what are they?")
+    assert approve(parts_api.client, body).status_code == 409, "a question is never approved"
 
 
 @needs_test_database
