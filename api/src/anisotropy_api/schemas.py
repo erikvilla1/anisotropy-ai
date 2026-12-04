@@ -7,7 +7,8 @@ import json
 import uuid
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, PrivateAttr, Tag, model_validator
+from pydantic import (BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, PrivateAttr, SerializerFunctionWrapHandler, Tag,
+                      model_serializer, model_validator)
 
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.library import LibraryMaterial, library_material
@@ -1643,6 +1644,28 @@ class PartSolveOutput(Contract):
     problem: str | None = None
 
 
+class PartDesignRequest(PartSolveRequest):
+    """A part's layup design started as a job (ADR-0174): a part's solve's request and `design`, the design ADR-0173 reads
+    (`target_strength_ratio`, `material`, `dataset`, `ply_thickness_mm`, `most_plies`, `angles_degrees`, `regions`), judged by the fea
+    package's own reader before any job starts, never here."""
+
+    design: dict[str, Any]
+
+
+class PartDesignReceipt(PartSolveReceipt):
+    """What a part's layup design keeps of its request (ADR-0174), as a part's solve keeps its own, and the SHA-256 of the design as
+    sent: never the file, the map, the setup or the design."""
+
+    design_sha256: str
+
+
+class PartDesignOutput(PartSolveOutput):
+    """A part's layup design as it stands (ADR-0174), in a part's solve's fields: `queued`, `running` with its stage (check, mesh,
+    solve 1, size 1, ... solve 4: `stages` lists the most a design runs), `done` with `result`, the design (`anisotropy.part-design.v1`,
+    ADR-0173: `designed`, or `fell short` with why, each region's layup chosen and the verifying solve's part-result), `failed` with
+    `problem`, the design's or the solve's own sentence, or `stopped` with what to do."""
+
+
 class ImportedShapeResponse(Contract):
     """A flat panel read from a STEP file, as the fea package answered it, and what it would change (ADR-0147). `state` is `read` or
     `refused`; a refusal's `problem` says what the file holds, and `check` carries the plate's own check's words when it is the sizes
@@ -1749,14 +1772,15 @@ class PlanStep(Contract):
     draft's steps (ADR-0163) are its `template`, its typed shape changes (`set`, `scale`, `add`, `feature`, the rib and step actions) and
     the words it carries to FEA (`fea`). A part's steps (ADR-0171) are its setup's changes (`layup`, `hold`, `force`, `pressure`,
     `criterion`, `free`, `unload`), each with the change `part_planner.change_part_setup` makes and the walls it draws, the server's
-    `check` of the setup, the `solve` and the answers."""
+    `check` of the setup, the `solve` and the answers; or, in place of the solve, the `design` of the layup (ADR-0174), whose step alone
+    carries `design`, the design ADR-0173 reads, as the page sends it to `POST /v1/part-designs`. No other step has the key."""
 
     n: int
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea"]
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design"]
     line: str
     quote: str | None
     regions: list[str]
@@ -1764,6 +1788,15 @@ class PlanStep(Contract):
     question: str | None
     state: Literal["planned", "running", "done", "failed", "skipped"]
     note: str | None
+    design: dict[str, Any] | None = None
+
+    @model_serializer(mode="wrap")
+    def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
+        """Every step but a part's design is written as before, with no `design` key, so no other kind's contract changes."""
+        out = handler(self)
+        if out.get("design") is None:
+            out.pop("design", None)
+        return out
 
 
 PlanState = Literal["proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped"]

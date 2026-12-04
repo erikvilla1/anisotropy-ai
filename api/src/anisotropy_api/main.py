@@ -54,7 +54,7 @@ from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
 from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
-                          SolverBusy, UnknownCoupon, PART_SOLVE, REPAIR_PLIES, WING, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_job_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
+                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
                       fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan,
@@ -70,7 +70,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartSolveOutput, PartSolveReceipt, PartSolveRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -116,6 +116,7 @@ IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP fil
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
+PART_DESIGNS = "/v1/part-designs"  # a part's layup design, a job like its solve (ADR-0174)
 SETUP_NOT_CHECKED = "The setup could not be checked here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 SETUP_BUSY = "The setup check is busy, or a file or a setup of yours is being read already. Try again in a moment."
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
@@ -135,17 +136,20 @@ def job_recorder(app: FastAPI):
     its message. A wing's check is recorded at its own address (ADR-0119), its description among the inputs, and so is a repair's ply
     run (ADR-0141 amendment 1). A part's solve is recorded at its own (ADR-0170) with its row's receipt as the inputs and, done, in place
     of the outcome, its state, the counts of walls, regions and elements and the seconds, never the file, its name or what it solved;
-    refused or stopped, the sentence that says why, as every rejected run keeps only its error."""
+    refused or stopped, the sentence that says why, as every rejected run keeps only its error. A part's layup design alike, at its own
+    (ADR-0174), done with what it came to (designed or fell short), its solves and whether its layups settled."""
     def record(job: Job, state: str, outcome: dict) -> uuid.UUID | None:
         engine = getattr(app.state, "records", None)
         if engine is None:
             return None
         try:
-            if is_part_solve(job):
-                return record_run(engine, actor=job.actor, endpoint=PART_SOLVES, inputs=job.inputs, engine_version=version("anisotropy-engine"),
-                                  api_version=version("anisotropy-api"), git_commit=getattr(app.state, "git_commit", None),
-                                  response=_part_solve_record(job, outcome) if state == "done" else None,
-                                  error=None if state == "done" else outcome.get("message") or "the solve ended without a reason",
+            if is_part_solve(job) or is_part_design(job):
+                design = is_part_design(job)
+                return record_run(engine, actor=job.actor, endpoint=PART_DESIGNS if design else PART_SOLVES, inputs=job.inputs,
+                                  engine_version=version("anisotropy-engine"), api_version=version("anisotropy-api"),
+                                  git_commit=getattr(app.state, "git_commit", None),
+                                  response=(_part_design_record if design else _part_solve_record)(job, outcome) if state == "done" else None,
+                                  error=None if state == "done" else outcome.get("message") or f"the {'design' if design else 'solve'} ended without a reason",
                                   user_email=job.user_email)
             return record_run(engine, actor=job.actor, endpoint=WING_CHECKS if is_wing(job) else REPAIR_PLIES_RUNS if is_repair_plies(job) else COUPON_JOBS, inputs=job.inputs, engine_version=version("anisotropy-engine"),
                               api_version=version("anisotropy-api"), git_commit=getattr(app.state, "git_commit", None),
@@ -161,6 +165,16 @@ def _part_solve_record(job: Job, outcome: dict) -> dict:
     the elements its mesh held, and the seconds its tool took, as the tool counted them."""
     summary = outcome.get("summary") if isinstance(outcome.get("summary"), dict) else {}
     return {"state": "done", "walls": job.inputs.get("walls"), "regions": job.inputs.get("regions"), "elements": summary.get("elements"),
+            "seconds": outcome.get("seconds"), "job_id": str(job.id)}
+
+
+def _part_design_record(job: Job, outcome: dict) -> dict:
+    """What a done part's layup design's run record answers (ADR-0174): what it came to (`designed` or `fell short`), the counts of walls
+    and regions its setup's check found, how many regions its answer lists, how many solves ran and whether the layups settled, the
+    elements of its mesh and the seconds; never a layup, a strength ratio or a mass of the customer's part."""
+    summary = outcome.get("summary") if isinstance(outcome.get("summary"), dict) else {}
+    return {"state": "done", "design": summary.get("state"), "walls": job.inputs.get("walls"), "regions": job.inputs.get("regions"),
+            "solves": summary.get("solves"), "settled": summary.get("settled"), "elements": summary.get("elements"),
             "seconds": outcome.get("seconds"), "job_id": str(job.id)}
 
 
@@ -195,8 +209,8 @@ async def lifespan(app: FastAPI):
             print(f"marked {len(orphans)} job(s) of a stopped process as stopped", flush=True)
     app.state.coupon_jobs = CouponJobs(runner_command(), job_recorder(app), studio=studio_command(), store=store, table=app.state.records,
                                        per_day=settings.jobs_per_user_per_day if role != "solver" else None, role=role, wing=wing_check_command(), plies=repair_plies_command(),
-                                       part=part_job_command())
-    app.state.coupon_jobs.forget_ended(orphans)  # a part's solve's file goes with its job, though no run ended it (ADR-0170)
+                                       part=part_job_command(), design=part_design_command())
+    app.state.coupon_jobs.forget_ended(orphans)  # a part's solve's or design's file goes with its job, though no run ended it (ADR-0170)
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
@@ -1113,12 +1127,21 @@ PART_SOLVE_NOT_STARTED = "The solve could not be started right now. Try again in
 PART_SOLVE_TOO_LARGE = (f"A part's solve takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of at most "
                         f"{PART_SETUP_LIMIT_BYTES} bytes")
 NO_SUCH_RESULTS = "These results are no longer available. Run the analysis again from your project."  # as for any job not the requester's
+# A part's layup design (ADR-0174), in the solve's words where it is answered as the solve is
+PART_DESIGN_KEY = "part_design"  # the key the design's tool lists its answer under (anisotropy_fea.part_design.OUTPUT_KEY)
+PART_DESIGN_STOPPED = "The design stopped before it finished. Try again in a minute; if it keeps stopping, contact us."
+PART_DESIGN_UNREAD = "The design's result could not be read right now. Try again in a minute."
+PART_DESIGN_NOT_STARTED = "The design could not be started right now. Try again in a minute."
+PART_DESIGN_TOO_LARGE = (f"A part's layup design takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of "
+                         f"at most {PART_SETUP_LIMIT_BYTES} bytes")
+DESIGN_REFUSED = "design refused"  # a 422's state when the setup is ready and the design is not one the fea package's reader reads
+DESIGN_NOT_READ = "The design could not be read here"  # a 503: the setup's check answered with no reading of the design
 
 
-async def _read_part_solve(request: Request) -> PartSolveRequest:
-    """The request of a part's solve (ADR-0170), refused past `PART_SOLVE_BODY_LIMIT` before more of it is read, whatever the request
-    declares, and only then parsed; then held to the STEP file's own limit, as `/v1/part-maps` holds it."""
-    too_large = HTTPException(status_code=413, detail=PART_SOLVE_TOO_LARGE)
+async def _read_part_job(request: Request, model: type[PartSolveRequest], too_large_words: str) -> PartSolveRequest:
+    """The request of a part's solve or layup design (ADR-0170, ADR-0174), refused past `PART_SOLVE_BODY_LIMIT` before more of it is
+    read, whatever the request declares, and only then parsed; then held to the STEP file's own limit, as `/v1/part-maps` holds it."""
+    too_large = HTTPException(status_code=413, detail=too_large_words)
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > PART_SOLVE_BODY_LIMIT:
         raise too_large
@@ -1128,7 +1151,7 @@ async def _read_part_solve(request: Request) -> PartSolveRequest:
         if len(received) > PART_SOLVE_BODY_LIMIT:
             raise too_large
     try:
-        problem = PartSolveRequest.model_validate_json(bytes(received))
+        problem = model.model_validate_json(bytes(received))
     except ValidationError as exc:
         if any(error.get("type") == "string_too_long" and error.get("loc") == ("file_base64",) for error in exc.errors()):
             raise too_large from exc
@@ -1138,37 +1161,131 @@ async def _read_part_solve(request: Request) -> PartSolveRequest:
     return problem
 
 
-def _part_solve_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> Job:
-    """A part's solve by its id when it is the requester's; 404 in the same words as for none, any other job included (ADR-0104)."""
+async def _read_part_solve(request: Request) -> PartSolveRequest:
+    return await _read_part_job(request, PartSolveRequest, PART_SOLVE_TOO_LARGE)
+
+
+async def _read_part_design(request: Request) -> PartDesignRequest:
+    return await _read_part_job(request, PartDesignRequest, PART_DESIGN_TOO_LARGE)
+
+
+def _part_job_of(request: Request, jobs: CouponJobs, job_id: uuid.UUID, kind: Callable[[Job], bool]) -> Job:
+    """A part's job of that kind by its id when it is the requester's; 404 in the same words as for none, any other job included
+    (ADR-0104)."""
     job = _known_job(request, jobs, job_id)
-    if not is_part_solve(job):
+    if not kind(job):
         raise HTTPException(status_code=404, detail=NO_SUCH_RESULTS)
     return job
 
 
-def _part_solve_output(jobs: CouponJobs, job: Job) -> PartSolveOutput:
-    """The solve as it stands, and once done its part-result, read here from the job's file (the disk or the store)."""
+def _part_solve_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> Job:
+    return _part_job_of(request, jobs, job_id, is_part_solve)
+
+
+def _part_design_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> Job:
+    return _part_job_of(request, jobs, job_id, is_part_design)
+
+
+def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unread: str, output: type[PartSolveOutput]) -> PartSolveOutput:
+    """A part's solve or design as it stands, and once done its answer (the part-result, or the design), read here from the job's file
+    (the disk or the store)."""
     with jobs.lock:
         state, outcome, progress = job.state, dict(job.outcome or {}), dict(job.progress() or {})
     message, result, problem = None, None, None
     if state == "queued":
         message = progress.get("message")
     elif state == "refused":
-        message = problem = outcome.get("message")  # the solve's own sentence: what the request, the setup or the part does not allow
+        message = problem = outcome.get("message")  # the tool's own sentence: what the request, the setup or the part does not allow
     elif state == "stopped":
-        print(f"part solve {job.id} stopped: {outcome.get('message')}", flush=True)
-        message = PART_SOLVE_STOPPED
+        print(f"{job.inputs.get('kind')} {job.id} stopped: {outcome.get('message')}", flush=True)
+        message = stopped
     elif state == "done":
         message = outcome.get("message")
         try:
-            result = json.loads(jobs.output_file(job, PART_RESULT).read_text(encoding="utf-8"))
+            result = json.loads(jobs.output_file(job, key).read_text(encoding="utf-8"))
         except (KeyError, OSError, ValueError, PermissionError) as exc:
-            print(f"part solve {job.id}: its result could not be read: {exc}", flush=True)
-            message, result = PART_SOLVE_UNREAD, None
-    return PartSolveOutput(job_id=str(job.id), state=PART_SOLVE_STATES.get(state, "stopped"), started_at=job.started_at.isoformat(),
-                           finished_at=None if job.finished_at is None else job.finished_at.isoformat(), stage=progress.get("stage"),
-                           stages_done=list(progress.get("done") or []), stages=list(progress.get("stages") or []), message=message,
-                           run_id=None if job.run_id is None else str(job.run_id), result=result if isinstance(result, dict) else None, problem=problem)
+            print(f"{job.inputs.get('kind')} {job.id}: its result could not be read: {exc}", flush=True)
+            message, result = unread, None
+    return output(job_id=str(job.id), state=PART_SOLVE_STATES.get(state, "stopped"), started_at=job.started_at.isoformat(),
+                  finished_at=None if job.finished_at is None else job.finished_at.isoformat(), stage=progress.get("stage"),
+                  stages_done=list(progress.get("done") or []), stages=list(progress.get("stages") or []), message=message,
+                  run_id=None if job.run_id is None else str(job.run_id), result=result if isinstance(result, dict) else None, problem=problem)
+
+
+def _part_solve_output(jobs: CouponJobs, job: Job) -> PartSolveOutput:
+    return _part_job_output(jobs, job, key=PART_RESULT, stopped=PART_SOLVE_STOPPED, unread=PART_SOLVE_UNREAD, output=PartSolveOutput)
+
+
+def _part_design_output(jobs: CouponJobs, job: Job) -> PartDesignOutput:
+    return _part_job_output(jobs, job, key=PART_DESIGN_KEY, stopped=PART_DESIGN_STOPPED, unread=PART_DESIGN_UNREAD, output=PartDesignOutput)
+
+
+def _checked_for_a_part_job(request: Request, actor: str, receipt: BaseModel, data: bytes, *, doing: str, done: str) -> dict[str, Any]:
+    """The map and the setup of a part's solve or design checked as `/v1/part-setups` checks them (`LiveSolver.check_part_setup`), with
+    the design beside them when `data` holds one: the tool's answer, its check `ready`. A setup that is not `ready` is answered 422 with
+    the check's state, a sentence ("not ready to `doing`", "nothing was `done`") and the check, its run recorded as rejected; 429 while
+    the checkers stay busy, 503 when none can run."""
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            found = live.check_part_setup(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=SETUP_BUSY) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a part's setup was not checked before it was to {doing}: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=SETUP_NOT_CHECKED) from exc
+    check = found.head.get("check")
+    if found.state != "ready" or not isinstance(check, dict):
+        if found.state == "incomplete" and isinstance(check, dict):
+            count = len(check.get("problems") or [])
+            words = f"The setup is not ready to {doing}: its check lists {count} problem{'' if count == 1 else 's'}"
+        elif found.head.get("stopped") == "time":
+            words = f"Checking this setup took longer than {live.timeout_s:g} seconds, so it was stopped and nothing was {done}."
+        elif found.head.get("stopped") == "ended":
+            words = f"This setup could not be checked: the check stopped before it finished, and nothing was {done}."
+        else:
+            words = str(found.head.get("problem") or "The setup was not checked").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
+        run_id = _record(request, actor, receipt, error=words)
+        detail = {"state": "incomplete" if found.state == "incomplete" else "refused", "problem": words,
+                  "check": check if isinstance(check, dict) else None}
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id))
+    return found.head
+
+
+def _start_part_job(request: Request, response: Response, start: Callable[[CouponJobs], Job], *, address: str, not_started: str,
+                    output: Callable[[CouponJobs, Job], PartSolveOutput]) -> PartSolveOutput:
+    """A part's solve or design started (`start`): 409 while another runs here, 429 past the hosted tier's per-user limits, 503 when none
+    can start; otherwise its `Location`, and the queue's header when it waits for a solver."""
+    jobs = _coupon_jobs(request)
+    try:
+        job = start(jobs)
+    except JobBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except JobLimited as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except JobRefused as exc:
+        print(f"{address} not started: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=not_started) from exc
+    response.headers["Location"] = f"{address}/{job.id}"
+    if job.state == "queued":
+        response.headers[ENQUEUE_HEADER] = str(job.id)
+    return output(jobs, job)
+
+
+def _part_data(problem: PartSolveRequest, too_large: str, design: dict[str, Any] | None = None) -> tuple[bytes, bytes]:
+    """The map and the setup as the checker reads them (JSON with no number that is not finite, which the check would refuse in any
+    case), and the same with the design beside them when there is one: what is digested, and what is checked."""
+    try:
+        data = json.dumps({"part_map": problem.part_map, "setup": problem.setup}, ensure_ascii=False, allow_nan=False,
+                          separators=(",", ":")).encode("utf-8")
+        asked = data if design is None else json.dumps({"part_map": problem.part_map, "setup": problem.setup, "design": design},
+                                                       ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The part map or the setup holds a number that is not finite" if design is None else
+                            "The part map, the setup or the design holds a number that is not finite") from exc
+    if len(asked) > PART_SETUP_LIMIT_BYTES:
+        raise HTTPException(status_code=413, detail=too_large)
+    return data, asked
 
 
 @app.post(PART_SOLVES, status_code=202, response_model=PartSolveOutput)
@@ -1185,55 +1302,15 @@ def start_part_solve(actor: Actor, request: Request, response: Response,
     or a map with its setup may have, 429 too while the setup checkers stay busy. Its receipt is a run record at this address, written
     when it ends: the file's size and SHA-256, the map and setup's digest, the element size, the counts of walls, regions and elements,
     the state and the seconds."""
-    try:  # the map and the setup as the checker reads them: JSON with no number that is not finite, which the check would refuse in any case
-        data = json.dumps({"part_map": problem.part_map, "setup": problem.setup}, ensure_ascii=False, allow_nan=False,
-                          separators=(",", ":")).encode("utf-8")
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="The part map or the setup holds a number that is not finite") from exc
-    if len(data) > PART_SETUP_LIMIT_BYTES:
-        raise HTTPException(status_code=413, detail=PART_SOLVE_TOO_LARGE)
+    data, _ = _part_data(problem, PART_SOLVE_TOO_LARGE)
     step = problem.file_bytes()
     receipt = PartSolveReceipt(bytes=len(step), sha256=hashlib.sha256(step).hexdigest(), setup_sha256=hashlib.sha256(data).hexdigest(),
                                element_size_mm=problem.element_size_mm)
-    live: LiveSolver = request.app.state.live
-    try:
-        with live.one_read_of(_email(request)):
-            found = live.check_part_setup(data)
-    except LiveBusy as exc:
-        raise HTTPException(status_code=429, detail=SETUP_BUSY) from exc
-    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
-        print(f"a part solve's setup was not checked: {exc}", flush=True)
-        raise HTTPException(status_code=503, detail=SETUP_NOT_CHECKED) from exc
-    check = found.head.get("check")
-    if found.state != "ready" or not isinstance(check, dict):
-        if found.state == "incomplete" and isinstance(check, dict):
-            count = len(check.get("problems") or [])
-            words = f"The setup is not ready to solve: its check lists {count} problem{'' if count == 1 else 's'}"
-        elif found.head.get("stopped") == "time":
-            words = f"Checking this setup took longer than {live.timeout_s:g} seconds, so it was stopped and nothing was solved."
-        elif found.head.get("stopped") == "ended":
-            words = "This setup could not be checked: the check stopped before it finished, and nothing was solved."
-        else:
-            words = str(found.head.get("problem") or "The setup was not checked").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
-        run_id = _record(request, actor, receipt, error=words)
-        detail = {"state": "incomplete" if found.state == "incomplete" else "refused", "problem": words,
-                  "check": check if isinstance(check, dict) else None}
-        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id))
-    jobs = _coupon_jobs(request)
+    check = _checked_for_a_part_job(request, actor, receipt, data, doing="solve", done="solved")["check"]
     inputs = {"kind": PART_SOLVE, **receipt.model_dump(), "walls": len(check.get("walls") or []), "regions": len(check.get("regions") or [])}
-    try:
-        job = jobs.start_part_solve(actor, inputs, step, problem.part_map, problem.setup, problem.element_size_mm, user_email=_email(request))
-    except JobBusy as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except JobLimited as exc:
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
-    except JobRefused as exc:
-        print(f"part solve not started: {exc}", flush=True)
-        raise HTTPException(status_code=503, detail=PART_SOLVE_NOT_STARTED) from exc
-    response.headers["Location"] = f"{PART_SOLVES}/{job.id}"
-    if job.state == "queued":
-        response.headers[ENQUEUE_HEADER] = str(job.id)
-    return _part_solve_output(jobs, job)
+    return _start_part_job(request, response, lambda jobs: jobs.start_part_solve(actor, inputs, step, problem.part_map, problem.setup,
+                                                                                 problem.element_size_mm, user_email=_email(request)),
+                           address=PART_SOLVES, not_started=PART_SOLVE_NOT_STARTED, output=_part_solve_output)
 
 
 @app.get(PART_SOLVES + "/{job_id}", response_model=PartSolveOutput)
@@ -1246,6 +1323,55 @@ def part_solve(job_id: uuid.UUID, request: Request) -> PartSolveOutput:
     if job.folder is None and job.state == "stopped":
         jobs.forget_inputs(job)
     return _part_solve_output(jobs, job)
+
+
+# ----------------------------------------------------------------------------- a part's layup design, as a job (ADR-0174)
+
+@app.post(PART_DESIGNS, status_code=202, response_model=PartDesignOutput)
+def start_part_design(actor: Actor, request: Request, response: Response,
+                      problem: Annotated[PartDesignRequest, Depends(_read_part_design)]) -> PartDesignOutput:
+    """A part's layup design (ADR-0173) started as a job (ADR-0174), as `/v1/part-solves` starts a solve. The body is a solve's and
+    `design`: `target_strength_ratio`, `material`, `dataset`, `ply_thickness_mm`, `most_plies`, `angles_degrees`, `regions`, as
+    ADR-0173 reads it. The map, the setup and the design are checked first in one process of the fea package's own: a setup that is not
+    `ready` is answered 422 as a solve's is, and a design the package's own reader refuses (`part_design.read_design` and its family of
+    stacks: a target outside 1 to 100, a material not of the library's plies, a ply thickness outside (0, 2] mm, most plies not a whole
+    number from 2 to 64 or too few for any stack of the angles, angles not 0, 45, -45 and 90 with +45 and -45 together, a region the
+    setup does not have) 422 with `{state: "design refused", problem: the reader's sentence, check}`; no job starts. A ready one is
+    designed in the background with the solve's environment, its file and request beside the job's row and removed as the run ends.
+    Poll the Location: `done` holds the design (`anisotropy.part-design.v1`, `designed` or `fell short`), `failed` the design's or the
+    solve's own sentence, `stopped` what to do. The ceiling on elements and the 600 s budget are the design's own; the job is the queue's,
+    with a solve's limits. Its receipt is a run record at this address: the file's size and SHA-256, the map and setup's digest, the
+    design's digest, the element size, the counts of walls and regions, and what the design came to."""
+    data, asked = _part_data(problem, PART_DESIGN_TOO_LARGE, problem.design)
+    step = problem.file_bytes()
+    design_data = json.dumps(problem.design, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    receipt = PartDesignReceipt(bytes=len(step), sha256=hashlib.sha256(step).hexdigest(), setup_sha256=hashlib.sha256(data).hexdigest(),
+                                element_size_mm=problem.element_size_mm, design_sha256=hashlib.sha256(design_data).hexdigest())
+    head = _checked_for_a_part_job(request, actor, receipt, asked, doing="design its layup", done="designed")
+    check, read = head["check"], head.get("design")
+    if not isinstance(read, dict) or read.get("state") not in ("read", "refused"):  # a tool that does not read a design: a deploy's fault
+        print(f"a part's design was not read by the setup's check: it answered {str(read)[:200]}", flush=True)
+        raise HTTPException(status_code=503, detail=DESIGN_NOT_READ)
+    if read["state"] == "refused":
+        words = str(read.get("problem") or "The design was not read").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
+        run_id = _record(request, actor, receipt, error=words)
+        raise HTTPException(status_code=422, detail={"state": DESIGN_REFUSED, "problem": words, "check": check}, headers=_run_header(run_id))
+    inputs = {"kind": PART_DESIGN, **receipt.model_dump(), "walls": len(check.get("walls") or []), "regions": len(check.get("regions") or [])}
+    return _start_part_job(request, response, lambda jobs: jobs.start_part_design(actor, inputs, step, problem.part_map, problem.setup,
+                                                                                  problem.design, problem.element_size_mm,
+                                                                                  user_email=_email(request)),
+                           address=PART_DESIGNS, not_started=PART_DESIGN_NOT_STARTED, output=_part_design_output)
+
+
+@app.get(PART_DESIGNS + "/{job_id}", response_model=PartDesignOutput)
+def part_design(job_id: uuid.UUID, request: Request) -> PartDesignOutput:
+    """A part's layup design as it stands: its state and stage (check, mesh, solve 1, size 1, ... solve 4), and once done the design or
+    once refused why (ADR-0174). Its file is removed as a solve's is, and a stopped design read back from its row is asked once more."""
+    jobs = _coupon_jobs(request)
+    job = _part_design_job(request, jobs, job_id)
+    if job.folder is None and job.state == "stopped":
+        jobs.forget_inputs(job)
+    return _part_design_output(jobs, job)
 
 
 @app.post("/v1/tow-tests", response_model=TowTestResponse)
@@ -3964,24 +4090,25 @@ def approve_a_part_plan(plan_id: uuid.UUID, actor: Actor, request: Request, resp
 @app.post(PART_PLANS + "/{plan_id}/steps/{n}", response_model=PlanOutput)
 def report_part_plan_step(plan_id: uuid.UUID, n: int, report: PartStepReport, actor: Actor, request: Request) -> PlanOutput:
     """A step the page carries on a part's plan reported as it goes: the solve, with the part-solve job the page started for it and how
-    it ended (as a wing's check is reported with its job's end), and the answers. The first report of the solve that names a job writes
-    it on the plan. A failed step stops the plan and skips the steps after it; once every step is done or skipped the plan is `done`.
-    422 for a report of the solve that names no job (unless it is skipped) and for a job named on another step; 404 for a job that is not
-    the requester's part solve; 409 for a plan not yet approved, a step of the server's, a step that ended otherwise, a job other than the
-    plan's, and a solve reported done whose job has not ended done."""
+    it ended (as a wing's check is reported with its job's end), or in its place the layup design, with its part-design job (ADR-0174),
+    and the answers. The first report of the solve or the design that names a job writes it on the plan. A failed step stops the plan and
+    skips the steps after it; once every step is done or skipped the plan is `done`. 422 for a report of the solve or the design that
+    names no job (unless it is skipped) and for a job named on another step; 404 for a job that is not the requester's part solve (or
+    part design, for the design); 409 for a plan not yet approved, a step of the server's, a step that ended otherwise, a job other than
+    the plan's, and a solve or design reported done whose job has not ended done."""
     engine, plan = _requesters_part_plan(request, actor, plan_id)
     if plan.state not in ("approved", "running", "done", "stopped"):
         raise HTTPException(status_code=409, detail="This plan is not approved, so it has no step to report.")
     step = next((s for s in plan.steps if s["n"] == n), None)
-    solve = step is not None and step["tool"] == "solve"
-    if report.job is not None and not solve:
-        raise HTTPException(status_code=422, detail=f"Only the solve names its job; step {n} is not the solve.")
-    if solve and report.job is None and report.state != "skipped":
-        raise HTTPException(status_code=422, detail="A report of the solve names the part-solve job it was carried by.")
-    if report.job is not None:  # the requester's own part solve (404 otherwise, as its own route answers), and done only once it is
-        carried = _part_solve_job(request, _coupon_jobs(request), report.job)
+    run = step["tool"] if step is not None and step["tool"] in ("solve", "design") else None
+    if report.job is not None and run is None:
+        raise HTTPException(status_code=422, detail=f"Only the solve or the design names its job; step {n} is neither.")
+    if run is not None and report.job is None and report.state != "skipped":
+        raise HTTPException(status_code=422, detail=f"A report of the {run} names the part-{run} job it was carried by.")
+    if report.job is not None:  # the requester's own part solve or design (404 otherwise, as its own route answers), done only once it is
+        carried = (_part_design_job if run == "design" else _part_solve_job)(request, _coupon_jobs(request), report.job)
         if report.state == "done" and carried.state != "done":
-            raise HTTPException(status_code=409, detail=f"The solve's job has not ended done: it is {carried.state}.")
+            raise HTTPException(status_code=409, detail=f"The {run}'s job has not ended done: it is {carried.state}.")
     job = None if report.job is None else str(report.job)
 
     def edit(steps: list[dict[str, Any]], job_id: str | None) -> str:

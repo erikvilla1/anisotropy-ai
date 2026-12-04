@@ -1,0 +1,423 @@
+{
+ "job_id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "state": "done",
+ "started_at": "2026-11-26T09:00:00+00:00",
+ "finished_at": "2026-11-26T09:00:00+00:00",
+ "stage": null,
+ "stages_done": [
+  "check",
+  "mesh",
+  "solve 1",
+  "size 1",
+  "solve 2",
+  "size 2"
+ ],
+ "stages": [
+  "check",
+  "mesh",
+  "solve 1",
+  "size 1",
+  "solve 2",
+  "size 2",
+  "solve 3",
+  "size 3",
+  "solve 4"
+ ],
+ "message": "Designed: R1 reaches a strength ratio of 12 (max_stress) in the verifying solve; the walls weigh 45.42 g, from 36.34 g",
+ "run_id": null,
+ "result": {
+  "schema": "anisotropy.part-design.v1",
+  "state": "designed",
+  "says": "Designed: R1 reaches a strength ratio of 12 (max_stress) in the verifying solve; the walls weigh 45.42 g, from 36.34 g",
+  "target_strength_ratio": 12.0,
+  "criterion": "max_stress",
+  "material": {
+   "material": "im7-8552",
+   "dataset": null,
+   "named": "im7-8552 (NCAMP 2019 · normalized means)",
+   "ply_thickness_mm": 0.18288
+  },
+  "angles_degrees": [
+   0.0,
+   45.0,
+   -45.0,
+   90.0
+  ],
+  "angles_stated": false,
+  "regions_stated": false,
+  "most_plies": 16,
+  "stacking": "symmetric about its middle and written by its half from side A; +45/-45 on the outside when the angles allow them; the rest of the half's plies, a +45/-45 pair counted as one, dealt one at a time to the angle furthest behind its even share, a tie to 0 before +45/-45 before 90; kept only when the engine's design rules are met (ADR-0123's default limits), the 10 % rule over the angles allowed",
+  "rules": {
+   "min_share": 0.1,
+   "max_in_a_row": 4
+  },
+  "stacks": 21,
+  "regions": [
+   {
+    "id": "R1",
+    "name": null,
+    "walls": [
+     "W1"
+    ],
+    "designed": true,
+    "start": {
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      }
+     ],
+     "count": 8,
+     "thickness_mm": 1.46304,
+     "mass_g": 36.33932290922081,
+     "lowest_strength_ratio": 9.44084
+    },
+    "chosen": {
+     "angles_degrees": [
+      45.0,
+      -45.0,
+      0.0,
+      90.0,
+      0.0,
+      0.0,
+      90.0,
+      0.0,
+      -45.0,
+      45.0
+     ],
+     "stack": "[45/-45/0/90/0]s",
+     "count": 10,
+     "thickness_mm": 1.8287999999999998,
+     "mass_g": 45.424153636526015
+    },
+    "lowest_strength_ratio": 12.9796,
+    "wall": "W1",
+    "ply": 4,
+    "angle_degrees": 90.0,
+    "mode": "transverse tension",
+    "at_mm": [
+     149.012047,
+     48.210987,
+     0.18288
+    ],
+    "meets_target": true,
+    "short": null
+   }
+  ],
+  "short": [],
+  "rounds": [
+   {
+    "round": 1,
+    "solve_seconds": 4.8,
+    "regions": [
+     {
+      "id": "R1",
+      "solved_plies": 8,
+      "lowest_strength_ratio": 9.44084,
+      "on_resultants": 9.45576,
+      "chosen_angles_degrees": [
+       45.0,
+       -45.0,
+       0.0,
+       90.0,
+       0.0,
+       0.0,
+       90.0,
+       0.0,
+       -45.0,
+       45.0
+      ],
+      "chosen_stack": "[45/-45/0/90/0]s",
+      "chosen_plies": 10,
+      "chosen_ratio": 12.3044,
+      "chosen_meets_target": true,
+      "chosen_at_mm": [
+       149.012047,
+       48.210987,
+       0.0
+      ],
+      "stacks_tried": 3,
+      "stacks_tried_everywhere": 1,
+      "changed": true
+     }
+    ]
+   },
+   {
+    "round": 2,
+    "solve_seconds": 5.1,
+    "regions": [
+     {
+      "id": "R1",
+      "solved_plies": 10,
+      "lowest_strength_ratio": 12.9796,
+      "on_resultants": 14.7425,
+      "chosen_angles_degrees": [
+       45.0,
+       -45.0,
+       0.0,
+       90.0,
+       0.0,
+       0.0,
+       90.0,
+       0.0,
+       -45.0,
+       45.0
+      ],
+      "chosen_stack": "[45/-45/0/90/0]s",
+      "chosen_plies": 10,
+      "chosen_ratio": 14.7425,
+      "chosen_meets_target": true,
+      "chosen_at_mm": [
+       149.012047,
+       48.210987,
+       0.0
+      ],
+      "stacks_tried": 3,
+      "stacks_tried_everywhere": 1,
+      "changed": false
+     }
+    ]
+   }
+  ],
+  "solves": 2,
+  "settled": true,
+  "stopped": "no region's layup changed in sizing 2, so solve 2 verifies them",
+  "mass_g": {
+   "before": 36.33932290922081,
+   "after": 45.424153636526015,
+   "missing": null
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "walls": [
+      "W1"
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45.0,
+       "thickness_mm": 0.18288
+      }
+     ],
+     "zero_degrees": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "edge": "E4",
+       "wall": "W1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "edge": "E2",
+       "wall": "W1"
+      }
+     ],
+     "force_N": [
+      2000.0,
+      0.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  "setup_check": "ready",
+  "part_result": {
+   "schema": "anisotropy.part-result.v1",
+   "state": "solved",
+   "mesh": {
+    "elements": 2249,
+    "nodes": 6980,
+    "element_size_mm": 2.8,
+    "element": "S8R",
+    "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures"
+   },
+   "displacement": {
+    "largest_mm": 0.0375009,
+    "at_mm": [
+     200.0,
+     38.666667,
+     0.0
+    ],
+    "wall": "W1",
+    "vector_mm": [
+     0.037501,
+     -4.8e-05,
+     0.0
+    ]
+   },
+   "walls": [
+    {
+     "id": "W1",
+     "name": "Skin panel",
+     "lowest_strength_ratio": 12.9796,
+     "ply": 4,
+     "angle_degrees": 90.0,
+     "at_mm": [
+      149.012047,
+      48.210987,
+      0.18288
+     ],
+     "criterion": "max_stress",
+     "mode": "transverse tension",
+     "region": "R1"
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "holds": "clamped",
+     "force_N": [
+      -2000.0,
+      -2.3855e-06,
+      -1.31327e-11
+     ],
+     "moment_N_mm": [
+      -4.23872e-11,
+      7.02563e-12,
+      -8.00763e-05
+     ],
+     "about_mm": [
+      0.0,
+      40.0,
+      0.0
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "force_N": [
+      2000.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "name": "equilibrium",
+     "passed": true,
+     "says": "the supports' reactions balance the applied loads to 1.9e-09 of the forces added up (CalculiX prints seven digits, so up to 1e-06 is roundoff)"
+    },
+    {
+     "name": "moment equilibrium",
+     "passed": true,
+     "says": "the supports' moments balance the loads' moments about the part's middle to 2.3e-09 of the moments added up"
+    },
+    {
+     "name": "printed reactions",
+     "passed": true,
+     "says": "the forces the elements put on the supports agree with the reactions CalculiX prints to 1.2e-07 of each node's forces"
+    }
+   ],
+   "solver": {
+    "name": "CalculiX",
+    "version": "2.21",
+    "seconds": 3.305
+   },
+   "seconds": 5.081
+  },
+  "seconds": 10.4
+ },
+ "problem": null
+}
