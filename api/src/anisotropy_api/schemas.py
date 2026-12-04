@@ -1045,7 +1045,8 @@ class ProposalResponse(Contract):
     loads: list[LoadProposal] = []
 
 
-ResultQuantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12"]
+ResultQuantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
+                         "S13", "S23"]
 
 
 class OfferedPly(Contract):
@@ -1059,7 +1060,7 @@ class ResultQuestionRequest(Contract):
     The model sees these and never a result, a file, a name or a note (R-11)."""
 
     message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
-    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=12)]
+    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=14)]
     plies: Annotated[list[OfferedPly], Field(min_length=1, max_length=200)]
     gauge: bool
     picked: bool

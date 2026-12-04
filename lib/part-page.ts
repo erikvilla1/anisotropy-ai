@@ -74,7 +74,7 @@ export function layupWords(plies: readonly { angle_degrees: number }[]): string 
 
 /** The setup as the model tree lists it, read-only: each region's walls and layup, each support, each load and the criterion. */
 export type SetupRows = { regions: { id: string; walls: string; layup: string; detail: string }[]; supports: { id: string; holds: string; on: string }[];
-  loads: { id: string; is: string; on: string }[]; criterion: string };
+  loads: { id: string; is: string; on: string }[]; probes: { id: string; on: string }[]; criterion: string };
 
 const edgeList = (on: readonly (string | { wall: string; edge: string })[]): string => {
   const edges = on.map((o) => (typeof o === "string" ? o : `${o.wall} ${o.edge}`));
@@ -98,7 +98,8 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
       return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}` };
     }),
     supports: setup.supports.map((s) => ({ id: s.id, holds: capital(s.holds), on: edgeList(s.on) })),
-    loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: edgeList(l.on) })),
+    loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
+    probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
     criterion: setup.criterion ? capital(criterionWords(setup.criterion))
       : check?.criterion ? `${capital(criterionWords(check.criterion))} (none stated)` : "None stated yet",
   };
@@ -109,8 +110,9 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
 export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string> } {
   const walls = new Set<string>(), edges = new Set<string>();
   for (const step of plan.steps) {
-    const change = step.change as { regions?: { walls?: unknown }[]; on?: unknown } | null;
+    const change = step.change as { regions?: { walls?: unknown }[]; on?: unknown; wall?: unknown } | null;
     if (!change) continue;
+    if (typeof change.wall === "string") walls.add(change.wall); // a point force's or a point read's one wall
     for (const region of Array.isArray(change.regions) ? change.regions : []) {
       for (const w of Array.isArray(region?.walls) ? region.walls : []) if (typeof w === "string") walls.add(w);
     }
@@ -160,6 +162,7 @@ export function wallsByRatio(result: PartResult): PartResultWall[] {
  * angle and mode, each support's force and moment, and the checks that it balances as one plain line. */
 export type ResultWords = {
   displacement: string;
+  probes: { id: string; where: string; moved: string }[];
   lowest: PartResultWall | null;
   walls: { id: string; name: string; ratio: string; ply: string; mode: string; lowest: boolean }[];
   supports: { id: string; holds: string; force: string; moment: string }[];
@@ -177,6 +180,8 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
   const passed = balanced.length > 0 && balanced.every((c) => c.passed);
   return {
     displacement: `${shown(d.largest_mm, 3)} mm, on ${wallName(named.get(d.wall), d.wall)} at ${at(d.at_mm)}`,
+    probes: (result.probes ?? []).map((p) => ({ id: p.id, where: `${p.name ? `${p.name}, ` : ""}${wallName(named.get(p.wall), p.wall)} at ${at(p.at_mm)}`,
+      moved: `(${vectorShown(p.displacement_mm)}) mm` })),
     lowest,
     walls: sorted.map((w) => ({
       id: w.id, name: named.get(w.id)?.name ?? "", ratio: ratioText(w.lowest_strength_ratio),
@@ -245,15 +250,19 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   if (/(strength|ratio|weak|critical|lowest|most loaded|reserve|margin)/.test(q) && lowest) {
     return { state: "done", heading: `${where} has the lowest strength ratio, ${ratioText(lowest.lowest_strength_ratio)}.`, more: [ratioLine, ...more], note: FIRST_PLY };
   }
-  if (/(displac|deflect|move|tip|bend|sag)/.test(q)) {
-    return { state: "done", heading: `The largest displacement is ${words.displacement}.`, more: [], note: "Static, linear: the displacement scales with the loads." };
+  if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
+    const largest = `The largest displacement is ${words.displacement}.`;
+    const probes = words.probes.map((p) => `${p.id}, ${p.where}: ${p.moved} along x, y and z.`);
+    if (probes.length === 1) return { state: "done", heading: probes[0], more: [largest], note: "Static, linear: the displacement scales with the loads." };
+    if (probes.length) return { state: "done", heading: "How far each point read moves, along x, y and z:", more: [...probes, largest], note: "Static, linear: the displacement scales with the loads." };
+    return { state: "done", heading: largest, more: [], note: "Static, linear: the displacement scales with the loads." };
   }
   if (/(reaction|support|root|clamp|force|moment)/.test(q) && words.supports.length) {
     return { state: "done", heading: words.supports.map((s) => `${s.id}: ${s.force}`).join("; "),
       more: words.supports.map((s) => `${s.id} moment: ${s.moment}`).concat(words.balance.line), note: null };
   }
   return { state: "failed", heading: "This is not answered from the result yet",
-    more: ["Ask which wall has the lowest strength ratio, whether it holds, the largest displacement, or the supports' reactions."], note: null };
+    more: ["Ask which wall has the lowest strength ratio, whether it holds, the largest displacement, how far a point read moves, or the supports' reactions."], note: null };
 }
 
 /** The example part the page offers before a file is brought (ADR-0172 amendment 4): a C-channel of our own drawing, 400 mm long, a

@@ -46,8 +46,8 @@ from .mesh import KernelError
 from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_nodes
 from .quality import QualityField, quality_summary
 from .free_edges import EdgeStates, edge_states
-from .recovery import (FACES, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises, ply_ratio_per_ply,
-                       strength_ratios)
+from .recovery import (FACES, TRANSVERSE_SHEAR, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises,
+                       ply_ratio_per_ply, strength_ratios, transverse_shear_stresses)
 from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes, plate_without_grips
 from .results import ShellSolution, Solution
 from .test_quantities import MethodInputs, method_summary
@@ -916,6 +916,16 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
             ranges[name] = both(moment[:, i], moment_average[:, i])
         for i, name in enumerate(("Q_x", "Q_y")):
             ranges[name] = both(shear_force_out[:, i], shear_force_average[:, i])
+        # each ply's shear stress through the thickness on its two faces, from the shear forces by the plies' equilibrium (ADR-0053
+        # amendment 2): in the ply's material axes for the viewer and the probe, and in the laminate axes beside them
+        shear = transverse_shear_stresses(solution)
+        shear_12 = stress(_finite("transverse shear stress", np.stack(shear["12"])))
+        shear_12_average = nodal_averages(corners, n, shear_12, held)
+        element["ply"]["transverse_shear_12"] = rounded(shear_12)
+        element["ply"]["transverse_shear_xy"] = rounded(stress(_finite("transverse shear stress", np.stack(shear["xy"]))))
+        averages["ply_transverse_shear_12"] = rounded(shear_12_average)
+        for i, name in enumerate(TRANSVERSE_SHEAR):
+            ranges[name] = {"element": per_ply_spans(shear_12[free][..., i]), "nodal": per_ply_spans(shear_12_average[..., i])}
     nodal["averages"] = averages
     nodal["averages_note"] = ("display averages: the mean over the elements sharing each node, for smooth contours, leaving out the elements "
                               "clamped inside a grip (mesh.held_elements); the element values are the result")

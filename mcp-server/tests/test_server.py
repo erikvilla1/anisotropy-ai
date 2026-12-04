@@ -80,7 +80,7 @@ def test_the_form_is_described_by_its_rows_with_what_this_api_offers_and_an_exam
     assert "unnotched tension coupon" in form["offered"] and form["units"]["default"] == "mm-MPa" and set(form["units"]["systems"]) == {"mm-MPa", "m-Pa", "in-psi", "in-ksi"}
     required = [key for key, row in rows.items() if row["required"]]
     assert required == ["filled_by", "date", "test", "size_from", "length", "width", "angles", "control", "value"]
-    assert "ply_1" not in rows and "ply_16" not in rows and "bottom ply first" in rows["angles"]["help"] and rows["ply_thickness"]["kind"] == "number"
+    assert "ply_1" not in rows and "ply_20" not in rows and "bottom ply first" in rows["angles"]["help"] and "At most 20 entries" in rows["angles"]["help"] and rows["ply_thickness"]["kind"] == "number"
     assert rows["control"]["one_of"] == ["displacement", "force"] and rows["element_size"]["default"] == 2.0 and "G13 = G12" in rows["G13"]["help"]
     assert set(form["example"]) <= set(rows) and form["example"]["library"] == "im7-8552" and "not defaults" in form["example_note"]
     assert form["example"] == example_values(form_definition()) and len(json.dumps(form)) < 25_000

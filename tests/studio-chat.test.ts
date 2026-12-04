@@ -14,7 +14,8 @@ test("the laminate notation expands repeats, ± pairs and subscripts, and marks 
   assert.deepEqual(parseLayup("[0₂/+-30]"), { plies: [0, 0, 30, -30], symmetric: false });
   assert.equal(parseLayup("45/0/-45/90"), null);
   assert.equal(parseLayup("[0/abc]"), null);
-  assert.equal(parseLayup("[0]17"), null); // more plies than the form has rows
+  assert.equal(parseLayup("[0]21"), null); // more plies than the form has rows
+  assert.equal(parseLayup("[0]20")?.plies.length, 20);
 });
 
 test("a layup fills the ply rows and clears the ones past the stack, and reads back in the same notation", () => {

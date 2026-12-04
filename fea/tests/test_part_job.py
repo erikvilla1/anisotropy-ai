@@ -104,14 +104,14 @@ def test_a_part_larger_than_a_hosted_job_takes_is_refused_before_it_is_meshed(pa
 
 @needs_gmsh
 def test_a_thicker_laminate_takes_fewer_elements_and_is_told_so(parts, tmp_path):  # noqa: F811  the fixture, by name
-    """The ceiling is stated for 8 plies; 32 take 13,407, as many as CalculiX's estimated memory allows at 30,000 of 8. The strip at
+    """The ceiling is stated for 8 plies; 32 take 12,993, as many as CalculiX's estimated memory allows at 30,000 of 8. The strip at
     0.5 mm, about 16,000 elements, is within the ceiling with its 8 plies and past it with 32, refused at the check in words that name
     its plies."""
     thick = setup(["W1"], CROSS_PLY * 4, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
     file, _, _ = request(tmp_path, parts, thick, element_size_mm=0.5)
     assert main(arguments(tmp_path, file)) == 2
     assert read(tmp_path / "outcome.json")["message"] == (
-        "At 0.5 mm the part's surfaces would take about 16,000 elements, and a solve here takes at most 13,407 elements of 32 plies: give "
+        "At 0.5 mm the part's surfaces would take about 16,000 elements, and a solve here takes at most 12,993 elements of 32 plies: give "
         "a larger element size")
     assert read(tmp_path / "progress.json")["done"] == ["check"], "refused before the mesh"
 
@@ -120,10 +120,10 @@ def test_the_ceiling_is_stated_for_eight_plies_and_lowered_for_more_as_calculixs
     """CalculiX's memory an element grows as a + b plies + c plies^2 (`calculix.TWIN_MEMORY_FIT`), which the part solves measured for
     ADR-0170 follow: the most for thicker laminates keeps the estimate at the ceiling's, and a part of two layups weighs each by its area."""
     assert most_elements_for(30_000, [2]) == most_elements_for(30_000, [8]) == most_elements_for(30_000, [4, 8], [1, 3]) == 30_000
-    assert [most_elements_for(30_000, [plies]) for plies in (16, 32, 64)] == [23_455, 13_407, 5_280]
-    assert most_elements_for(30_000, [8, 16], [2000.0, 2000.0]) == 26_318  # between 8 plies' and 16's
-    assert str(too_many_elements(27_000, 26_318, 1.2, about=True, plies=[8, 16])) == (
-        "At 1.2 mm the part's surfaces would take about 27,000 elements, and a solve here takes at most 26,318 elements of layups of 8 to "
+    assert [most_elements_for(30_000, [plies]) for plies in (16, 32, 64)] == [23_460, 12_993, 4_853]
+    assert most_elements_for(30_000, [8, 16], [2000.0, 2000.0]) == 26_323  # between 8 plies' and 16's
+    assert str(too_many_elements(27_000, 26_323, 1.2, about=True, plies=[8, 16])) == (
+        "At 1.2 mm the part's surfaces would take about 27,000 elements, and a solve here takes at most 26,323 elements of layups of 8 to "
         "16 plies: give a larger element size")
 
 

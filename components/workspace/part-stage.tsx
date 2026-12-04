@@ -176,6 +176,9 @@ export function PartStage() {
           <section className="cv-answer-short part-answer" data-testid="part-card-answer">
             <dl className="part-answer-rows">
               <div data-testid="part-answer-displacement"><dt>Largest displacement</dt><dd>{words.displacement}</dd></div>
+              {words.probes.map((p) => (
+                <div key={p.id} data-testid="part-answer-probe" data-probe={p.id}><dt>{p.id} moves</dt><dd>{p.moved}, {p.where}</dd></div>
+              ))}
               {words.lowest ? (
                 <div data-testid="part-answer-lowest"><dt>Lowest strength ratio</dt>
                   <dd>{words.walls[0].ratio} on {words.walls[0].name ? `${words.walls[0].id} (${words.walls[0].name})` : words.walls[0].id}: {words.walls[0].ply.toLowerCase()}, {words.walls[0].mode}</dd></div>

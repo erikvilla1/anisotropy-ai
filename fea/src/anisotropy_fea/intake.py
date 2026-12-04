@@ -40,14 +40,18 @@ from .spec import test_name as test_word
 from .units import UNIT_LABEL, UNIT_SYSTEMS, deck_units_of, unit_factors, units_words
 from .units import from_si as value_from_si, to_si as value_to_si
 
-FORM_VERSION = "0.9"  # 0.9: a plastic, one isotropic material with no plies, and the dog-bone's rows (ADR-0075)
+FORM_VERSION = "0.10"  # 0.10: twenty ply rows, so a symmetric stack of 40 plies is entered as printed (ADR-0046 amendment 11)
+# 0.9: a plastic, one isotropic material with no plies, and the dog-bone's rows (ADR-0075)
 # 0.8: the Standard row is a list of the standards we check, with the Specimen, tab and strain rows (ADR-0072)
 # 0.7: the ply rows count their angles from the coupon's length axis (ADR-0065); a 0.6 file is refused, never reinterpreted. A 0.7 file is read
 # as it is: no row changed its meaning in 0.8, the new rows are blank, and a Standard row that names no standard of the list is refused by row.
-# A 0.8 file is read as it is too: every 0.9 row is new, and blank means a laminate of plies cut as a straight strip.
-READ_VERSIONS = ("0.7", "0.8", FORM_VERSION)
+# A 0.8 file is read as it is too: every 0.9 row is new, and blank means a laminate of plies cut as a straight strip. A 0.9 file is
+# read as it is: its sixteen ply rows mean what they meant, and the four new ones are blank.
+PLIES = 20  # rows offered for the ply angles: 40 plies mirrored, the most the second solver's memory was measured on (calculix.FITTED_PLIES)
+READ_VERSIONS = ("0.7", "0.8", "0.9", FORM_VERSION)
 ROWS_ADDED = {"0.8": ("specimen", "tab_thickness", "tab_bevel", "tab_material", "strain_device", "strain_length"),
-              "0.9": ("narrow_width", "narrow_length", "radius", "outer_radius", "material_kind", "thickness", "own_E", "own_nu")}  # a form of an older version lacks them
+              "0.9": ("narrow_width", "narrow_length", "radius", "outer_radius", "material_kind", "thickness", "own_E", "own_nu"),
+              "0.10": tuple(f"ply_{i}" for i in range(17, PLIES + 1))}  # a form of an older version lacks them
 INPUT, HOWTO, DEFINITIONS, LIBRARY, RECORD = "Coupon", "How to fill it in", "Definitions", "Library materials", "Record"
 UNITS = "mm-MPa"  # the system the rows are in unless the Units row says another, the one the labels are written in, and the library sheet's
 TEST_ORDER = ("unnotched_tension", "compression", "open_hole_tension", "shear_pm45", "three_point_bending", "four_point_bending", "plate")  # as the form lists them
@@ -66,7 +70,6 @@ MATERIAL_KINDS = ("plies", "isotropic")  # a laminate of plies, or one isotropic
 DOGBONE_KEYS = ("narrow_width", "narrow_length", "radius", "outer_radius")
 ISOTROPIC_KEYS = ("thickness", "own_E", "own_nu")
 PLY_MATERIAL_KEYS = ("library", "own_E1", "own_E2", "own_G12", "own_nu12", "own_F1t", "own_F1c", "own_F2t", "own_F2c", "own_F6", "G13", "G23", "f12_star")
-PLIES = 16  # rows offered for the ply angles
 HOLE_DEFAULTS = {"circumferential": 32, "radial_layers": 6, "ring_ratio": 2.0, "growth": 1.2}  # the public open-hole check's O-grid
 # The fewest hole rows a model is built with, as a multiple of the defaults: 64 nodes around a hole and 12 rings, the fewest of those
 # measured whose element at the peak beside a hole matches the closed form at its centroid within 1 % of the far-field stress

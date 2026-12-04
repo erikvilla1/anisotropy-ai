@@ -94,6 +94,49 @@ async function approveButton(page: Page) {
   return (await button.count()) ? button : null;
 }
 
+/** The workspace's start box (ADR-0124, `components/workspace/chooser.tsx`), where a customer with no file begins on the live site. */
+const START = "[data-testid=workspace-start] textarea";
+type Started = { seconds: number; timedOut: boolean; outcome: "opened" | "question" | "refused" | "pick" | "stuck" };
+/** Why the run stops at the start box, for each outcome it does not go on from. */
+const START_STOPS = {
+  refused: "the start box made no first draft and said why under it: name the page to start on in run.json",
+  pick: "the start box asked which section should take the message: name the page to start on in run.json",
+  stuck: "the start box did not answer within the time",
+};
+
+/** A message typed into the start box as a customer types it, and what the box did with it: another page opened with the message carried
+ * (that page's chat answers it there, waited for until the page stands still); a question asked back, or why no first draft was made,
+ * said under the box; or the sections offered when the message names none, a choice the runner never makes. */
+async function startWith(page: Page, text: string, limit: number): Promise<Started> {
+  const started = Date.now();
+  const left = () => Math.max(1000, limit - (Date.now() - started));
+  const done = (outcome: Started["outcome"], timedOut = false): Started => ({ seconds: (Date.now() - started) / 1000, timedOut, outcome });
+  const box = page.locator(START).filter({ visible: true }).first();
+  await box.fill(text);
+  await box.press("Enter");
+  while (Date.now() - started < limit) {
+    await page.waitForTimeout(500);
+    if (new URL(page.url()).pathname !== "/workspace") {
+      await page.waitForLoadState("domcontentloaded").catch(() => undefined);
+      // the page opened sends the message it carried: its chat box, then a first message in its chat, then the page standing still
+      await page.locator(BOX).filter({ visible: true }).first().waitFor({ timeout: Math.min(120_000, left()) }).catch(() => undefined);
+      await page.locator(".chat-user, .chat-assistant").first().waitFor({ timeout: Math.min(60_000, left()) }).catch(() => undefined);
+      return done("opened", (await settle(page, left())).timedOut);
+    }
+    if (await page.getByTestId("workspace-drafting").count()) continue;
+    const draft = page.getByTestId("workspace-draft");
+    if (await draft.count()) return done((await draft.getAttribute("data-state")) === "question" ? "question" : "refused");
+    if (await page.getByTestId("workspace-pick").count()) return done("pick");
+  }
+  return done("stuck", true);
+}
+
+/** What the start box says under it (a question back, why no draft was made, the sections offered), as the chat's items of its turn. */
+async function startSaid(page: Page): Promise<ChatItem[]> {
+  const said = await page.locator("[data-testid=workspace-start] [role=status]").allInnerTexts().catch(() => [] as string[]);
+  return said.map((text) => text.trim()).filter(Boolean).map((text) => ({ who: "assistant" as const, text, folded: "", plan: null }));
+}
+
 async function main(): Promise<void> {
   const a = args(process.argv.slice(2));
   const statement = readStatement(a.statement, a.replies);
@@ -124,13 +167,26 @@ async function main(): Promise<void> {
     const n = transcript.turns.length + 1;
     const shot = join("screens", `${String(n).padStart(2, "0")}-${kind}.jpg`);
     const screenshot = await page.screenshot({ path: join(a.out, shot), type: "jpeg", quality: 60 }).then(() => shot, () => null);
-    const now = await page.evaluate(chatNow, BOX).catch(() => ({ items: [] as ChatItem[] }));
-    transcript.turns.push({ n, kind, sent, seconds, timedOut, page: new URL(page.url()).pathname, chat: now.items,
+    const path = new URL(page.url()).pathname;
+    const now = path === "/workspace" ? { items: await startSaid(page) } : await page.evaluate(chatNow, BOX).catch(() => ({ items: [] as ChatItem[] }));
+    transcript.turns.push({ n, kind, sent, seconds, timedOut, page: path, chat: now.items,
       outside: await pageText(page).catch(() => ""), screenshot });
     console.log(`turn ${n}: ${kind}, ${seconds.toFixed(0)} s${timedOut ? ", timed out" : ""}`);
   };
 
   let approvals = 0;
+  /** Approve pressed on each plan the AI proposes, exactly as proposed, until none is offered; false when a limit stopped the run. */
+  const approveAll = async (): Promise<boolean> => {
+    for (let button = await approveButton(page); button; button = await approveButton(page)) {
+      if (approvals >= a.approvals) { transcript.stop = "the run's limit of approvals"; return false; }
+      if (Date.now() > deadline) { transcript.stop = "the run's time limit"; return false; }
+      await button.click();
+      approvals += 1;
+      const settled = await settle(page, deadline - Date.now());
+      await turn("approve", "", settled.seconds, settled.timedOut);
+    }
+    return true;
+  };
   try {
     await page.goto(statement.page, { waitUntil: "domcontentloaded" });
     if (statement.step) {
@@ -142,21 +198,29 @@ async function main(): Promise<void> {
       await turn("file", statement.step.name, (Date.now() - dropped) / 1000, false);
       if (await page.getByTestId("part-problem").count()) throw new Error("the part's file was not read: the page's words are in the transcript");
     }
-    await page.locator(BOX).filter({ visible: true }).first().waitFor({ timeout: 300_000 });
-    transcript.stop = "every message sent and the page standing still";
-    for (const message of statement.messages) {
+    const going = "every message sent and the page standing still";
+    transcript.stop = going;
+    let messages = statement.messages;
+    if (new URL(statement.page, a.site).pathname === "/workspace") {
+      // the start box: each message typed there until one opens a page, a question it asks back answered there by the next message
+      await page.locator(START).filter({ visible: true }).first().waitFor({ timeout: 300_000 });
+      for (let opened = false; !opened && messages.length && transcript.stop === going;) {
+        if (Date.now() > deadline) { transcript.stop = "the run's time limit"; break; }
+        const [message, ...rest] = messages;
+        messages = rest;
+        const started = await startWith(page, message, Math.min(15 * 60_000, deadline - Date.now()));
+        await turn("start", message, started.seconds, started.timedOut);
+        if (started.outcome === "opened") { opened = true; await approveAll(); } // the plan the opened page made of the message it carried
+        else if (started.outcome === "question") { if (!messages.length) transcript.stop = "a question back: answer it in the next run's replies"; }
+        else transcript.stop = START_STOPS[started.outcome];
+      }
+    }
+    if (transcript.stop === going && messages.length) await page.locator(BOX).filter({ visible: true }).first().waitFor({ timeout: 300_000 });
+    for (const message of transcript.stop === going ? messages : []) {
       if (Date.now() > deadline) { transcript.stop = "the run's time limit"; break; }
       const answer = await ask(page, message, Math.min(15 * 60_000, deadline - Date.now()));
       await turn("message", message, answer.seconds, answer.timedOut);
-      for (let button = await approveButton(page); button; button = await approveButton(page)) {
-        if (approvals >= a.approvals) { transcript.stop = "the run's limit of approvals"; break; }
-        if (Date.now() > deadline) { transcript.stop = "the run's time limit"; break; }
-        await button.click();
-        approvals += 1;
-        const settled = await settle(page, deadline - Date.now());
-        await turn("approve", "", settled.seconds, settled.timedOut);
-      }
-      if (transcript.stop !== "every message sent and the page standing still") break;
+      if (!(await approveAll())) break;
     }
     const last = transcript.turns.at(-1)?.chat.filter((item) => item.who === "assistant").at(-1);
     if (transcript.stop === "every message sent and the page standing still" && last?.plan?.stage === "question") {
@@ -171,7 +235,7 @@ async function main(): Promise<void> {
     writeFileSync(join(a.out, "transcript.json"), JSON.stringify(transcript, null, 1));
     writeFileSync(join(a.out, "transcript.md"), markdown(transcript));
     // in the clear in the log: counts and times only, never a word or number the AI wrote
-    const summary = { statement: statement.id, commit: a.commit, messages: statement.messages.length, sent: transcript.turns.filter((t) => t.kind === "message").length,
+    const summary = { statement: statement.id, commit: a.commit, messages: statement.messages.length, sent: transcript.turns.filter((t) => t.kind === "message" || t.kind === "start").length,
       approvals, turns: transcript.turns.length, timedOut: transcript.turns.filter((t) => t.timedOut).length, longMessages: statement.long,
       stop: transcript.stop.startsWith("the run could not go on") ? "the run could not go on (the reason is in the transcript)" : transcript.stop,
       started: transcript.started, ended: transcript.ended };
