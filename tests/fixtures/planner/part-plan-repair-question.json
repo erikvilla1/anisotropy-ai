@@ -7,7 +7,7 @@
  "steps": [],
  "done": [],
  "base": "dab50b441225d358bda92ba75bf577bb8269269b9fc869f546ef48569cec82c9",
- "question": "Yes, a repair can be worked on this part: the damage is cut out as a hole and repaired in steps. A repair is worked only from values the sentence writes, and it does not give the damage's diameter with its unit, where the damage is (a point x, y and z with its unit, or the wall's weakest place), how many steps it has, each step's length with its unit and the adhesive's shear modulus, thickness and shear strength: what are they?",
+ "question": "Yes, a repair can be worked on the upper skin (W1): the damage is cut out as a hole and repaired in steps. A repair is worked only from values the sentence writes, and it does not give the damage's diameter with its unit, where the damage is (a point x, y and z with its unit, or the wall's weakest place), how many steps it has, each step's length with its unit and the adhesive's shear modulus, thickness and shear strength: what are they?",
  "unread": [],
  "reason": null,
  "writer": "anthropic",
