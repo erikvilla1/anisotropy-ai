@@ -20,7 +20,9 @@ export type RepairShapeChange =
 export type RepairKind = "flush" | "external";
 /** A size of the repair: its value as the file holds it, the words it goes by, its unit, and the feature it belongs to (the cover's
  * overlap is the cover plies'). */
-export type RepairShapeSize = { key: string; label: string; names: string[]; unit: string; value: number | null; feature: string | null };
+/** A size of the repair as written; `values` when the steps' lengths are listed, one for each ledge from the widest step inward (ADR-0131
+ * amendment 3), with `value` then null. */
+export type RepairShapeSize = { key: string; label: string; names: string[]; unit: string; value: number | null; values: number[] | null; feature: string | null };
 /** A count of the repair (its steps, the plies in each step): its value, or the value the engine takes when the file says none. */
 export type RepairShapeCount = { key: string; label: string; names: string[]; value: number | null; chosen: { value: number; reason: string } | null; changedBy: string[] };
 export type RepairShapeFeature = { id: "cover" | "strip"; title: string; on: boolean; needs: string[]; detail: string };
@@ -79,7 +81,7 @@ export function readRepairShapeMap(payload: unknown, judged?: unknown): RepairSh
       template: "repair", kind: payload.kind, kindTitle: String(payload.kind_title ?? payload.kind), units,
       sizes: payload.sizes.filter(isObject).map((s) => (typeof s.key === "string" ? {
         key: s.key, label: String(s.label ?? s.key), names: Array.isArray(s.names) ? s.names.map(String) : [], unit: String(s.unit ?? units.length),
-        value: num(s.value), feature: typeof s.feature === "string" ? s.feature : null } : fail("a size"))),
+        value: num(s.value), values: numbers(s.values), feature: typeof s.feature === "string" ? s.feature : null } : fail("a size"))),
       counts: Array.isArray(payload.counts) ? payload.counts.filter(isObject).map((c) => ({
         key: String(c.key ?? ""), label: String(c.label ?? c.key ?? ""), names: Array.isArray(c.names) ? c.names.map(String) : [], value: num(c.value),
         chosen: isObject(c.chosen) && finite(c.chosen.value) ? { value: c.chosen.value, reason: String(c.chosen.reason ?? "") } : null,
@@ -146,7 +148,9 @@ export function repairWords(shape: RepairShapeMap): string {
   const unit = shape.units.length;
   const steps = countValue(countOf(shape, "steps")), length = sizeValue(shape, "step_length"), damage = sizeValue(shape, "damage");
   const panel = [sizeValue(shape, "panel_length"), sizeValue(shape, "panel_width")];
-  const stepped = steps !== null && length !== null ? `${steps} step${steps === 1 ? "" : "s"} of ${lengthText(length, unit)}` : "steps not set";
+  const ledges = sizeOf(shape, "step_length")?.values ?? null;
+  const stepped = steps !== null && length !== null ? `${steps} step${steps === 1 ? "" : "s"} of ${lengthText(length, unit)}`
+    : steps !== null && ledges ? `${steps} steps of their own lengths (${ledges.map((v) => shown(v, 4)).join(", ")} ${unit}, widest first)` : "steps not set";
   const parts: string[] = [];
   if (shape.kind === "flush") {
     const cut = workedOf(shape, "plies_removed")?.value;

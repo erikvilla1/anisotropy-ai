@@ -166,10 +166,10 @@ def _without_cut_faces(repair: Repair, mesh: SliceMesh) -> SliceMesh:
 
 def region_stiffness(repair: Repair, part: Region) -> np.ndarray:
     """A rectangle's stiffness in the slice's axes, Pa: the adhesive's, or its ply's material turned to the ply's angle (a
-    cover ply is of the patch's material)."""
+    cover ply is of the patch's material unless the repair gives the cover plies one of their own, ADR-0131 amendment 3)."""
     if part.kind == "adhesive":
         return adhesive_stiffness(repair.adhesive)
-    return ply_stiffness(repair.parent_material if part.kind == "parent" else repair.patch_material, part.angle_deg)
+    return ply_stiffness(repair.material(part.kind), part.angle_deg)
 
 
 def material_groups(mesh: SliceMesh, stiffness: tuple[np.ndarray, ...]) -> list[tuple[int, list[int], np.ndarray]]:
@@ -590,7 +590,7 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
     for index, part in enumerate(mesh.regions):
         if part.kind == "adhesive":
             continue
-        material = repair.parent_material if part.kind == "parent" else repair.patch_material
+        material = repair.material(part.kind)
         if material.lamina.strengths is None:
             plies.append(PlyCheck(part.name, part.kind, part.angle_deg, None, None, None, None))
             continue

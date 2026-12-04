@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
-  ADHESIVE_FIELDS, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
+  ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
   materialMode, needsWords, PANEL_FIELDS, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
-  STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
+  STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
 } from "@/lib/repair";
 import { shapeRepair, StudioError } from "@/lib/studio-api";
@@ -127,14 +127,14 @@ function RepairFilePanel() {
 
 /** A table's ply material: one of the library's, typed in full, or (a patch) the laminate's own; and what the solve of the slice
  * needs of it through the thickness. */
-function MaterialFields({ table }: { table: "parent" | "patch" }) {
+function MaterialFields({ table }: { table: MaterialTable }) {
   const { repair, replace } = useRepair();
   const mode = materialMode(repair, table);
   const library = valueAt(repair, `${table}.library`);
   const units = REPAIR_UNIT_LABELS[unitsOf(repair)];
   const picked = mode === "library" ? String(library) : mode === "typed" ? "typed" : "laminate";
   function pick(id: string) {
-    replace(id === "laminate" ? withLaminateMaterial(repair) : id === "typed" ? withTypedMaterial(repair, table) : withLibraryMaterial(repair, table, id));
+    replace(id === "laminate" && table !== "parent" ? withLaminateMaterial(repair, table) : id === "typed" ? withTypedMaterial(repair, table) : withLibraryMaterial(repair, table, id));
   }
   const material = REPAIR_MATERIALS.find((m) => m.id === library);
   const field = (key: string, label: string, unit?: RepairUnitKind, optional = false): RepairField => ({ path: `${table}.${key}`, label, unit, optional });
@@ -144,12 +144,14 @@ function MaterialFields({ table }: { table: "parent" | "patch" }) {
         <label htmlFor={`repair-${table}-material`}>Ply material</label>
         <select id={`repair-${table}-material`} value={picked} onChange={(e) => pick(e.target.value)} data-testid={`repair-${table}-material`}>
           {table === "patch" ? <option value="laminate">The laminate&apos;s material</option> : null}
+          {table === "cover" ? <option value="laminate">The patch&apos;s material</option> : null}
           {REPAIR_MATERIALS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           <option value="typed">My own values</option>
         </select>
         <span className="studio-hint">{mode === "library"
           ? `A library material brings its stiffness, its cured ply thickness and${material?.strengths === false ? " no ply strengths: its plies are not checked" : " its ply strengths"}.`
-          : mode === "typed" ? `Every value in ${units.modulus} and ${units.length}, as the repair file states them.` : "The patch is made of the laminate's own ply."}</span>
+          : mode === "typed" ? `Every value in ${units.modulus} and ${units.length}, as the repair file states them.`
+          : table === "cover" ? "The cover plies are the patch's own ply." : "The patch is made of the laminate's own ply."}</span>
       </div>
       {mode === "typed" ? (
         <>
@@ -183,7 +185,13 @@ function CoverFields() {
   if (valueAt(repair, "cover") === undefined) {
     return <p className="studio-hint" data-testid="repair-cover-none">No cover plies: the patch ends level with the laminate at the widest cut. <Link href={REPAIR_CAD_HREF}>Add them in CAD</Link>, with their angles and their reach.</p>;
   }
-  return <Fields fields={COVER_FIELDS.filter((f) => f.path === "cover.layup")} />;
+  return (
+    <>
+      <Fields fields={COVER_FIELDS.filter((f) => f.path === "cover.layup")} />
+      <MaterialFields table="cover" />
+      {materialMode(repair, "cover") !== "laminate" ? <p className="studio-hint">Cover plies of their own material may be thinner or thicker than the patch&apos;s: they lie over the filled cut.</p> : null}
+    </>
+  );
 }
 
 /** The repair's shape as CAD holds it (ADR-0157): the panel, the damage or hole, the steps, the overlap, the outline and the bondline, as
@@ -193,13 +201,14 @@ export function RepairFromCad() {
   const kind = kindOf(repair);
   const unit = REPAIR_UNIT_LABELS[unitsOf(repair)].length;
   const length = (path: string) => { const v = valueAt(repair, path); return typeof v === "number" ? `${shown(v, 6)} ${unit}` : "–"; };
+  const ledges = stepLengths(repair); // one length for every step, or each ledge its own (ADR-0131 amendment 3)
   const count = (path: string, unless?: string) => { const v = valueAt(repair, path); return typeof v === "number" ? String(v) : unless ?? "–"; };
   const panel = [valueAt(repair, "panel.length"), valueAt(repair, "panel.width")];
   const rows: [string, string, string][] = [
     ["panel", "Panel", typeof panel[0] === "number" && typeof panel[1] === "number" ? `${shown(panel[0], 6)} × ${shown(panel[1], 6)} ${unit}` : "–"],
     ["damage", kind === "external" ? "Hole diameter" : "Deepest cut, diameter", length("damage.diameter")],
     ["steps", "Steps", count("steps.count")],
-    ["step_length", "Step length", length("steps.length")],
+    Array.isArray(ledges) ? ["step_length", "Step lengths, widest first", `${ledges.map((v) => shown(v, 6)).join(", ")} ${unit}`] : ["step_length", "Step length", length("steps.length")],
     ["plies_per_step", kind === "external" ? "Patch plies in each step" : "Plies in each step", count("steps.plies", "1 unless said")],
     kind === "external" ? ["patch_overlap", "Overlap past the hole", length("patch.overlap")]
       : ["cover_overlap", "Cover plies past the widest cut", valueAt(repair, "cover") === undefined ? "No cover plies" : length("cover.overlap")],

@@ -1,0 +1,53 @@
+title = "Analytical check: a stepped patch in a cross-ply laminate, steps of their own lengths, under a thinner cover ply of another material"
+source = "Constructed analytical check, not a printed problem, not a repair of anyone's and not a design: the laminate of the cross-ply case with a cover ply (six plies at 0 and 90 degrees, 0.2 mm each, round constants of our own), its top three plies cut in three steps around a 20 mm cut, the widest ledge 14 mm and the next 8 mm (ADR-0131 amendment 3), the patch in the angles of the plies removed, and one cover ply of another material, a sheet 0.1 mm thick of equal stiffness both ways, reaching 12 mm past the widest cut, a 0.1 mm bondline, in a panel 200 mm by 150 mm. The closed form is validation/closed_forms.py `stepped_patch_repair`: sizes, areas and volumes written out from the description with each ledge its own length and the cover its own ply thickness, each stack's stiffness as its share of the bonded section's with the cover in its own material, and the lap by the general solution of each step with no shear stress at the repair's middle."
+units = "mm-MPa"
+
+[parent]
+name = "Constructed ply"
+E1 = 140000.0
+E2 = 10000.0
+G12 = 5000.0
+nu12 = 0.3
+ply_thickness = 0.2
+layup = [0, 90, 0, 0, 90, 0]
+
+[damage]
+diameter = 20.0
+
+[steps]
+count = 3
+length = [14.0, 8.0]
+
+[cover]
+name = "Constructed sheet"
+E1 = 70000.0
+E2 = 70000.0
+G12 = 27000.0
+nu12 = 0.3
+ply_thickness = 0.1
+layup = [0]
+overlap = 12.0
+
+[adhesive]
+shear_modulus = 1000.0
+thickness = 0.1
+shear_strength = 30.0
+
+[panel]
+length = 200.0
+width = 150.0
+
+[applied]
+load = 100.0
+
+[expected]
+tolerance = 1e-9
+cut_radii = [32, 18, 10]
+areas = [108, 4.46, 11.94, 4.4]
+volumes = [35090.1947675, 615.733310548, 902.284259667, 608.212337735]
+bond_on_laminate = [44, 0.6]
+step_stiffnesses = [[7502.49252243, 116452.511624], [35633.9858928, 88321.0182537], [37597.2549641, 86357.7491824], [65728.7483344, 58226.255812]]
+boundary_forces = [0, 13.8840246423, 29.6079964516, 41.2065170617, 52.946492046]
+shear_at_ends = [[7.2093651117, 9.32816816274], [9.32816816274, 0.542869559167], [0.542869559167, 6.72658139012], [6.72658139012, 0]]
+peak_shear = 9.32816816274
+elastic_limit_load = 321.606552076

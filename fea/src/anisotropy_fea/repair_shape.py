@@ -169,7 +169,7 @@ def slice_mesh(repair: Repair, element_size_m: float | None = None, per_ply: int
         if not (isinstance(growth, (int, float)) and math.isfinite(growth) and 1 < growth <= 2):
             raise ShapeError("Each element may be longer than its neighbour by a factor above 1 and no more than 2")
         r = _graded_lines(r_edges, float(fine_m), float(element_size_m), float(growth))
-    ply = min(repair.ply_thickness_m, repair.patch_material.ply_thickness_m)
+    ply = min(repair.ply_thickness_m, repair.patch_material.ply_thickness_m, repair.cover_ply_thickness_m)
     marks, bondline = _marks(sorted({edge for part in parts for edge in (part.z0, part.z1)})), repair.adhesive.thickness_m
     z = [marks[0]]
     for low, high in zip(marks, marks[1:]):

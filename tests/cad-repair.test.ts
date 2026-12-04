@@ -102,3 +102,16 @@ test("the repair's dots: the panel's end and side, the cut's edge, the widest st
   assert.deepEqual(onTop.at(-1)!.at, [0, -25]); // the innermost step's edge, across the panel from the hole's dot
   assert.equal(dragged(onTop.at(-1)!, -5), 17.5);
 });
+
+test("steps of their own lengths read as a list, widest first, with no one length to drag (ADR-0131 amendment 3)", () => {
+  const ledged = readRepairShapeMap(FIXTURE.reads[FIXTURE.reads.length - 1].shape);
+  const step = sizeOf(ledged, "step_length");
+  assert.equal(step?.value, null);
+  assert.deepEqual(step?.values, [15, 11, 13]);
+  assert.deepEqual(ledged.steps.map((s) => s.radius), [51.5, 36.5, 25.5, 12.5]); // the engine's radii, each ledge its own length
+  assert.match(repairWords(ledged), /^Flush: 4 steps of their own lengths \(15, 11, 13 mm, widest first\) round a 25 mm cut/);
+  const sketch = repairSketch(ledged);
+  assert.ok(sketch);
+  assert.ok(!repairHandles(ledged, sketch!, 0).some((h) => h.key === "step_length")); // a drag would give every step one length
+  assert.equal(sizeOf(flush, "step_length")?.values, null);
+});

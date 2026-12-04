@@ -5,10 +5,12 @@ units (ADR-0131).
     [parent]    library = "im7-8552" (with dataset and ply_thickness if wanted), or name, E1, E2, G12, nu12, ply_thickness;
                 layup = [...]        # degrees from the load, bottom face first
     [damage]    diameter             # of the deepest cut
-    [steps]     count, length, plies (the plies each step removes; 1 unless said)
+    [steps]     count, length, plies (the plies each step removes; 1 unless said). The length is one number, or a list of one
+                length for each ledge, the steps less one, from the widest step inward, when the ledges differ
     [patch]     optional: a material as in [parent], and layup, deepest ply first. Left out, the patch is the laminate's own
                 material in the angles of the plies removed
-    [cover]     optional: layup (lowest first) and overlap, how far the cover plies reach past the widest cut
+    [cover]     optional: layup (lowest first) and overlap, how far the cover plies reach past the widest cut; and a material as
+                in [parent] when the cover plies are not of the patch's material, with a ply thickness of their own
     [adhesive]  shear_modulus, thickness, shear_strength (optional), poisson and peel_strength (optional, for the solve),
                 peel_energy and shear_energy (optional, to follow the bond until it lets go)
     [panel]     length (along the load), width
@@ -201,10 +203,16 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
         else:
             patch = _material_keys(patch, "patch", set(), {"layup"})
             patch_material, patch_angles = _material(patch, "patch", si), patch.get("layup")
-    cover_angles, cover_overlap = (), 0.0
+    cover_angles, cover_overlap, cover_material = (), 0.0, None
     if "cover" in data:
-        cover = _keys(data["cover"], "cover", {"layup", "overlap"})
+        cover = data["cover"]
+        if isinstance(cover, dict) and set(cover) <= {"layup", "overlap"}:  # the patch's material
+            cover = _keys(cover, "cover", {"layup", "overlap"})
+        else:  # a material of its own (ADR-0131 amendment 3)
+            cover = _material_keys(cover, "cover", {"layup", "overlap"})
+            cover_material = _material(cover, "cover", si)
         cover_angles, cover_overlap = cover["layup"], si(cover["overlap"], "length")
+    step_length, step_lengths = _step_lengths(steps["length"], si)
     load = None
     if "applied" in data:
         load = si(_keys(data["applied"], "applied", {"load"})["load"], "N")
@@ -212,15 +220,26 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
     try:
         repair = Repair(
             parent_material=parent_material, parent_angles=parent["layup"], damage_diameter_m=si(damage["diameter"], "length"),
-            steps=steps["count"], step_length_m=si(steps["length"], "length"), plies_per_step=steps.get("plies", 1), adhesive=adhesive,
+            steps=steps["count"], step_length_m=step_length, plies_per_step=steps.get("plies", 1), adhesive=adhesive,
             panel_length_m=si(panel["length"], "length"), panel_width_m=si(panel["width"], "length"), patch_material=patch_material,
             patch_angles=patch_angles, cover_angles=cover_angles, cover_overlap_m=cover_overlap, kind=kind, patch_overlap_m=patch_overlap,
-            patch_shape=patch_shape,
+            patch_shape=patch_shape, step_lengths_m=step_lengths, cover_material=cover_material,
         )
         check_regions(repair)
     except RepairError as error:
         raise RepairError(_lengths_as_written(str(error), system)) from error
     return repair, load
+
+
+def _step_lengths(stated, si) -> tuple[float, tuple[float, ...]]:
+    """[steps] length: one number, the length of every ledge; or a list, one length for each ledge from the widest step inward
+    (ADR-0131 amendment 3), whose shortest is the step length the description's checks use."""
+    if isinstance(stated, (list, tuple)):
+        if not stated:
+            raise RepairError("[steps] length: give one length, or a list of one length for each ledge")
+        lengths = tuple(si(value, "length", "step length") for value in stated)
+        return min(lengths), lengths
+    return si(stated, "length", "step length"), ()
 
 
 METRES = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?(?:e[-+]?\d+)?) m\b")
@@ -295,6 +314,18 @@ def repair_views(repair: Repair, units: str, load_n_per_m: float | None = None, 
     return views
 
 
+def _ply_materials(repair: Repair) -> list[tuple[RepairMaterial, str, str]]:
+    """Each ply material of the repair once, with its table in the repair file and its name in words: the laminate's,
+    the patch's when it is its own, and the cover's when the cover plies have their own (ADR-0131 amendment 3)."""
+    materials = [(repair.parent_material, "parent", "the laminate ply's")]
+    if repair.patch_material is not repair.parent_material:
+        materials.append((repair.patch_material, "patch", "the patch ply's"))
+    cover = repair.cover_material
+    if cover is not None and all(cover is not material for material, _, _ in materials):
+        materials.append((cover, "cover", "the cover ply's"))
+    return materials
+
+
 def solve_needs(repair: Repair, load_n_per_m: float | None = None) -> list[dict]:
     """What the solve of the slice (ADR-0132) still needs that the hand calculation does not, each with the place in the
     repair file where it is stated and the need in words, to follow "needs"; empty when the slice can be solved."""
@@ -305,9 +336,8 @@ def solve_needs(repair: Repair, load_n_per_m: float | None = None) -> list[dict]
             needs.append({"path": f"{table}.nu23", "words": f"{whose} constants through the thickness: nu23 for a unidirectional ply, or all of "
                                                             f"{', '.join(THROUGH)}"})
 
-    through(repair.parent_material, "parent", "the laminate ply's")
-    if repair.patch_material is not repair.parent_material:
-        through(repair.patch_material, "patch", "the patch ply's")
+    for material, table, whose in _ply_materials(repair):
+        through(material, table, whose)
     if repair.adhesive.poisson_ratio is None:
         needs.append({"path": "adhesive.poisson", "words": "the adhesive's Poisson's ratio"})
     if load_n_per_m is None or load_n_per_m == 0:
@@ -320,10 +350,7 @@ def ply_needs(repair: Repair) -> list[dict]:
     followed. It needs what following the bond does, and of every ply material its five strengths and its four fracture
     energies."""
     needs = bond_needs(repair)
-    materials = [(repair.parent_material, "parent", "the laminate ply's")]
-    if repair.patch_material is not repair.parent_material:
-        materials.append((repair.patch_material, "patch", "the patch ply's"))
-    for material, table, whose in materials:
+    for material, table, whose in _ply_materials(repair):
         if material.lamina.strengths is None:
             needs.append({"path": f"{table}.F1t", "words": f"{whose} strengths, all of {', '.join(STRENGTHS)}"})
         if material.energies is None:

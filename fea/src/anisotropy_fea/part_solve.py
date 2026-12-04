@@ -823,7 +823,13 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
 
 
 def _distance(model, dim: int, tag: int, point: np.ndarray) -> float:
-    reached, _ = model.getClosestPoint(dim, tag, list(point))
+    """How far `point` lies from the entity. The kernel projects a point onto a face's untrimmed surface, so a point of one flat wall
+    is at no distance from every other wall in its plane (a wall cut into zones, a flange beside a box's cover): a point whose
+    projection falls outside the face's trimmed outline is not on that face, as `part_map` judges a facing (`isInside` on the
+    projection's parameters)."""
+    reached, uv = model.getClosestPoint(dim, tag, list(point))
+    if dim == 2 and not model.isInside(2, tag, list(uv), parametric=True):
+        return math.inf
     return float(np.linalg.norm(np.asarray(reached, dtype=float) - point))
 
 

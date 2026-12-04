@@ -84,7 +84,6 @@ NOT_A_FEATURE = {
 KIND_TITLES = {"flush": "Flush, in a stepped cut", "external": "Bonded on top, over a hole"}  # lib/repair.ts, REPAIR_KINDS
 # What the description cannot state yet (engine/src/anisotropy_engine/repair/description.py), so a reader can say so in one line.
 CANNOT = [
-    "steps of different lengths: every step has the one step length",
     "a scarf, a taper with no ledges",
     "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
     "a curved laminate",
@@ -97,8 +96,11 @@ CANNOT = [
 STAND_IN_PLY = {"name": "stand-in", "E1": 100.0, "E2": 10.0, "G12": 5.0, "nu12": 0.3}
 STAND_IN_SHEAR_MODULUS = 1.0
 # Keys of a material's table that are no material: the laminate's layup; the patch's layup, overlap and shape.
-NOT_MATERIAL = {"parent": ("layup",), "patch": ("layup", "overlap", "shape")}
-MATERIAL_ITEMS = {"[parent]": "The laminate's material", "[patch]": "The patch's material", "[adhesive]": "The adhesive", "[applied]": "The load"}
+NOT_MATERIAL = {"parent": ("layup",), "patch": ("layup", "overlap", "shape"), "cover": ("layup", "overlap")}
+MATERIAL_ITEMS = {"[parent]": "The laminate's material", "[patch]": "The patch's material", "[cover]": "The cover plies' material",
+                  "[adhesive]": "The adhesive", "[applied]": "The load"}
+OWN_LENGTHS = ("The steps have lengths of their own, one for each ledge from the widest step inward: set one length for every step, "
+               "or state the new lengths")  # ADR-0131 amendment 3
 
 
 def _table(data: Any, name: str) -> dict[str, Any]:
@@ -190,8 +192,8 @@ def _stand_in(data: dict[str, Any]) -> dict[str, Any] | None:
     stood = copy.deepcopy(data)
     for name, kept in NOT_MATERIAL.items():
         table = stood.get(name)
-        if not isinstance(table, dict) or (name == "patch" and set(table) <= set(kept)):
-            continue  # no table, or a patch of the laminate's own material
+        if not isinstance(table, dict) or (name != "parent" and set(table) <= set(kept)):
+            continue  # no table, a patch of the laminate's own material, or cover plies of the patch's
         own = {key: table[key] for key in kept if key in table}
         thickness = _number(table.get("ply_thickness"))
         if isinstance(table.get("library"), str):
@@ -256,8 +258,13 @@ def _sizes(data: dict[str, Any], kind: str, unit: str | None) -> list[dict[str, 
     for key in size_keys(data):
         spec = SIZES[key]
         table, at = spec["at"]
-        out.append({"key": key, "label": _label(spec, kind), "names": list(spec["names"]), "value": _number(_table(data, table).get(at)),
-                    "chosen": None, "unit": unit, "rule": "above 0", "feature": spec.get("feature")})
+        written = _table(data, table).get(at)
+        row = {"key": key, "label": _label(spec, kind), "names": list(spec["names"]), "value": _number(written),
+               "chosen": None, "unit": unit, "rule": "above 0", "feature": spec.get("feature")}
+        if key == "step_length" and isinstance(written, list):  # each ledge its own length (ADR-0131 amendment 3)
+            row["values"] = [_number(value) for value in written]
+            row["rule"] = "one length above 0 for each ledge, from the widest step inward"
+        out.append(row)
     return out
 
 
@@ -348,7 +355,9 @@ def _zones(repair) -> dict[str, list[str]]:
 
 def _notes(kind: str) -> list[str]:
     notes = ["The thickness is not a size here: it comes from the plies and their material, set in FEA.",
-             "The repair stays at the middle of the panel, and every step has the same length."]
+             "The repair stays at the middle of the panel.",
+             "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set "
+             "here, dragged or typed, gives every step the one length."]
     if kind == "external":
         notes.append("Steps are counted from the laminate up: step 1 is the patch's longest, on the bondline, and each step above it is shorter "
                      "by the step length at each edge. The hole goes through every ply.")
@@ -429,6 +438,9 @@ def _change_size(data: dict[str, Any], change: dict[str, Any], kind: str) -> tup
     spec = SIZES[key]
     table, at = spec["at"]
     label, unit = _label(spec, kind), _length_unit(data)
+    listed = _table(data, table).get(at) if key == "step_length" and isinstance(_table(data, table).get(at), list) else None
+    if listed is not None and action != "set":
+        raise RepairError(OWN_LENGTHS)
     old = _decimal(_table(data, table).get(at))
     if action == "set":
         value = _number(change.get("value"))
@@ -466,7 +478,8 @@ def _change_size(data: dict[str, Any], change: dict[str, Any], kind: str) -> tup
         after = copy.deepcopy(data)
         after[table][at] = converted
     new_value = after[table][at]
-    line = f"{label} ({unit}): {'blank' if old is None else _text(old)} → {_text(new_value)}"
+    was = ", ".join(_text(value) for value in listed) if listed is not None else "blank" if old is None else _text(old)
+    line = f"{label} ({unit}): {was} → {_text(new_value)}"
     return after, line + (f" ({note})" if note else "")
 
 

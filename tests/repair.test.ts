@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
-  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
+  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
@@ -76,6 +76,23 @@ test("a ply material is the library's, typed in full, or the laminate's own; cha
   assert.equal(materialMode(patched, "patch"), "library");
   assert.deepEqual(withLaminateMaterial(patched), EXTERNAL_REPAIR);
   assert.ok(REPAIR_MATERIALS.some((m) => m.id === "im7-8552" && m.strengths));
+});
+
+test("cover plies are the patch's material unless they name their own, and steps may each have their own length (ADR-0131 amendment 3)", () => {
+  assert.equal(materialMode(EXAMPLE_REPAIR, "cover"), "laminate"); // the patch's, said as the material under it
+  const sheet = withTypedMaterial(EXAMPLE_REPAIR, "cover");
+  assert.equal(materialMode(sheet, "cover"), "typed");
+  assert.deepEqual(valueAt(sheet, "cover.layup"), valueAt(EXAMPLE_REPAIR, "cover.layup"));
+  const typed = withValue(withValue(sheet, "cover.E1", 70000), "cover.ply_thickness", 0.1);
+  assert.deepEqual(withLaminateMaterial(typed, "cover"), EXAMPLE_REPAIR); // back to the patch's: the cover keeps its plies and overlap
+  assert.equal(stepLengths(EXAMPLE_REPAIR), 12.5);
+  const ledged = withValue(EXAMPLE_REPAIR, "steps.length", [15, 11, 13]);
+  assert.deepEqual(stepLengths(ledged), [15, 11, 13]);
+  const groups = statedGroups(withValue(typed, "steps.length", [15, 11, 13]));
+  const rows = Object.fromEntries(groups.flatMap((g) => g.rows.map(([label, value]) => [`${g.title}: ${label}`, value])));
+  assert.equal(rows["Damage and steps: Step length"], "15, 11, 13 mm");
+  assert.equal(rows["Cover plies: E1, along the fibres"], "70000 MPa");
+  assert.equal(statedGroups(EXAMPLE_REPAIR).find((g) => g.title === "Cover plies")?.rows[0].join(": "), "Ply material: The patch's");
 });
 
 test("the project card's verdict: elastic at the load or not, and the first limit of the most complete model run so far (results plan, slice 2)", () => {
