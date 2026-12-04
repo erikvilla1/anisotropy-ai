@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, Boxes, MessagesSquare, Plus } from "lucide-react";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { MODEL_TREE } from "@/lib/model-tree";
-import { answerGeneral, StudioError, type GeneralAnswer } from "@/lib/studio-api";
+import { MAX_MESSAGE, answerGeneral, StudioError, type GeneralAnswer } from "@/lib/studio-api";
 import { generalLines } from "@/lib/result-why";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
@@ -207,7 +207,7 @@ export function FeaStartChat() {
         {asking ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing" data-testid="fea-start-reading">Reading your question…</p></div></div> : null}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea aria-label="Message the FEA assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea aria-label="Message the FEA assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="Ask about FEA, or say what to analyse, e.g. “I want to test some coupons”"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="composer-footer">

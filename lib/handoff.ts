@@ -2,13 +2,15 @@
  * this tab's session storage, and the assistant of the page opened reads it once. `setUp` is the message that set a blank FEA project
  * up for a kind of work, shown at the head of that kind's chat so the talk reads on; `prompt` is the message the chat then reads. */
 
+import { MAX_MESSAGE } from "./studio-api";
+
 export const HANDOFF_KEY = "composite-scope-handoff";
 
 export type Handoff = { prompt: string; setUp: string };
 
 type SessionLike = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
 
-const LIMIT = 2000; // characters, as the chat's own box
+const LIMIT = MAX_MESSAGE; // characters, as the chat's own box
 
 export function putHandoff(storage: SessionLike | null | undefined, handoff: Partial<Handoff>): boolean {
   const payload = { prompt: (handoff.prompt ?? "").trim().slice(0, LIMIT), setUp: (handoff.setUp ?? "").trim().slice(0, LIMIT) };

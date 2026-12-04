@@ -4,6 +4,7 @@ import { besidesFea, readIntent, readRepair, routeStart, saysMore, sectionOf, TA
 import { readWingAsk } from "../lib/wing-chat";
 import { privateAsked } from "../lib/chat-private";
 import { HANDOFF_KEY, putHandoff, takeHandoff } from "../lib/handoff";
+import { MAX_MESSAGE } from "../lib/studio-api";
 import { ASKED_KINDS, COUPON_HREF, FEA_KINDS, WORKSPACES, workspace } from "../lib/workspaces";
 
 // ADR-0124: what a message asks to work on, read by fixed words the same way on the start screen and in every section's chat
@@ -89,8 +90,8 @@ test("a message carried to another page is read once, and nothing is left when t
   store.set(HANDOFF_KEY, "{not json");
   assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "" });
   assert.deepEqual(takeHandoff(null), { prompt: "", setUp: "" });
-  putHandoff(session, { prompt: "x".repeat(3000) });
-  assert.equal(takeHandoff(session).prompt.length, 2000);
+  putHandoff(session, { prompt: "x".repeat(MAX_MESSAGE + 1000) });
+  assert.equal(takeHandoff(session).prompt.length, MAX_MESSAGE);
 });
 
 test("words a coupon's own chat uses about its setup ask for no other section", () => {
