@@ -280,6 +280,7 @@ test("a change is worked once the typing settles, a value that is not a number i
     const envelope = body.wing?.envelope as Record<string, unknown> | undefined;
     return envelope?.gross_weight === 0.1 ? { status: 422, body: { detail: "The gross weight is too small for any case to fly" } } : { status: 200, body: ANSWER };
   });
+  await page.clock.install(); // the page's timers on a clock the test can hold; it runs as the wall clock does until held below
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("card-verdict")).toBeVisible();
   // the charts, not the 3D wing: under the test runner's software graphics each frame of the 3D view takes a seventh of a second, and
@@ -290,8 +291,14 @@ test("a change is worked once the typing settles, a value that is not a number i
   const before = sent.length;
   // the shape is CAD's (ADR-0156); every other value of the wing is typed here
   const weight = page.getByLabel("Gross weight");
+  // the page's clock held while the two values are typed: on a busy runner the gap between two fills passed the time the typing takes
+  // to settle (WING_SETTLE_MS, 350 ms), and 28 was sent first (2026-12-02); then the clock runs past it once
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10));
   await weight.fill("28");
   await weight.fill("2800");
+  expect(sent.length).toBe(before); // nothing sent while the typing has not settled
+  await page.clock.runFor(1_000); // past the 350 ms the typing takes to settle
+  await page.clock.resume();
   await expect.poll(() => sent.length).toBe(before + 1); // one request for the settled value, not one a keystroke
   expect((sent.at(-1)?.wing?.envelope as Record<string, unknown>).gross_weight).toBe(2800);
   await weight.fill("two");
