@@ -255,3 +255,12 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   return { state: "failed", heading: "This is not answered from the result yet",
     more: ["Ask which wall has the lowest strength ratio, whether it holds, the largest displacement, or the supports' reactions."], note: null };
 }
+
+/** The example part the page offers before a file is brought (ADR-0172 amendment 4): a C-channel of our own drawing, 400 mm long, a
+ * 60 mm web and two 30 mm flanges, as three surfaces. It is read by the service as any file is; nothing about it is known ahead. */
+export const EXAMPLE_PART = {
+  path: "/examples/c-channel.step",
+  name: "example-c-channel.step",
+  says: "a C-channel, 400 mm long",
+  request: "IM7/8552 [45/-45/0/90]s on every wall, clamp the end at x = 0, 200 N down on the other end, solve",
+} as const;

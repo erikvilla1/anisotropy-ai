@@ -6,6 +6,7 @@ import { approvePartPlan, askPartPlan, noPlanner, partReferences, readPartPlan, 
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
+import { EXAMPLE_PART } from "@/lib/part-page";
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
 
@@ -27,7 +28,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, setup, adopt, startSolve, startDesign, startRepair } = usePart();
+  const { apiBaseUrl, map, file, setup, adopt, startSolve, startDesign, startRepair } = usePart();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [planning, setPlanning] = useState(false);
@@ -183,6 +184,10 @@ export function PartChat() {
                   </>
                 ) : null}
                 <p className="chat-note">Say what to do in one message: the layup, the supports, the loads, then solve.</p>
+                {file?.name === EXAMPLE_PART.name && !asked ? (
+                  <button type="button" className="studio-text-button" data-testid="part-example-request"
+                    onClick={() => { setInput(EXAMPLE_PART.request); composer.current?.focus(); }}>Write an example request for me</button>
+                ) : null}
               </div>
             </div>
           ) : <p className="studio-muted" data-testid="part-chat-empty">Bring a part as a STEP file, then tell me what to do with it.</p>}

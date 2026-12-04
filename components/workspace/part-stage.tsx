@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
-import { partVerdict, resultWords, roleTones, usedRgb, wallWords } from "@/lib/part-page";
+import { EXAMPLE_PART, partVerdict, resultWords, roleTones, usedRgb, wallWords } from "@/lib/part-page";
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
@@ -33,6 +33,27 @@ export function PartFilePicker({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** The example part brought as a file is: fetched from the site's own files and handed to the same reader (ADR-0172 amendment 4). */
+export function PartExampleButton() {
+  const { open, reading } = usePart();
+  const [failed, setFailed] = useState(false);
+  const bring = async () => {
+    setFailed(false);
+    try {
+      const answer = await fetch(EXAMPLE_PART.path);
+      if (!answer.ok) throw new Error(String(answer.status));
+      await open(new File([await answer.blob()], EXAMPLE_PART.name));
+    } catch { setFailed(true); }
+  };
+  return (
+    <>
+      <button type="button" className="studio-text-button" disabled={reading} onClick={() => void bring()} data-testid="part-example">
+        Or try an example: {EXAMPLE_PART.says}</button>
+      {failed ? <p className="studio-alert" role="alert" data-testid="part-example-problem">The example could not be fetched. Try again.</p> : null}
+    </>
+  );
+}
+
 /** The model's area before a part is read: where to drop the file, and what happens to it. */
 function DropZone() {
   const { open, reading, problem } = usePart();
@@ -51,6 +72,7 @@ function DropZone() {
         <>
           <p>Drop a STEP file of the part here.</p>
           <PartFilePicker />
+          <PartExampleButton />
           <p className="studio-hint">Each wall is read with what it is: a skin, a spar, a rib, a flange. The file is not stored.</p>
         </>
       )}
