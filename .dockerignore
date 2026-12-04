@@ -20,6 +20,7 @@ tests
 !tests/fixtures/abaqus/differs.json
 services
 scripts
+!scripts/fetch-embedding-model.py
 test-results
 playwright-report
 *.tsbuildinfo
