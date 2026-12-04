@@ -24,11 +24,12 @@ const ASKS_DONE = new RegExp(String.raw`^(?:please\s+)?(?:${DOING})\b`, "i");
  * does a strength ratio of 1.5 mean", "what is a shell model". "What is the lowest strength ratio?", with its article, asks for this
  * part's value from its result, and is planned. */
 const EXPLAINS = /\bwhy\b|\bhow come\b|\bhow (?:does|do|is|are|should|can|would)\b|\bwhat does (?:a |an |the )?[\w\s'.,%-]+ mean\b|^(?:what's|whats|what is|what are)\s+(?:a |an )|\bdifference between\b|^(?:explain|define|describe)\b/i;
-/** What the check models, assumes, includes or leaves out, and the rules: "is the joint between the spar and the skin modelled", "does the
- * check include buckling", "should I clamp the root or pin it". */
+/** What the check models, assumes, includes or leaves out, and the rules: "is the joint between the spar and the skin modelled", "are the
+ * rib and the skin glued together in the model", "does the check include buckling", "should I clamp the root or pin it", "is the strength
+ * ratio the same thing as a margin of safety". */
 const MODELS = new RegExp([
-  /\bmodell?(?:ed|ing)\b|\binclud(?:e|es|ed|ing)\b|\baccount(?:s|ed)? for\b|\btakes? into account\b|\bconsider(?:s|ed)?\b|\bassum(?:e|es|ed|ptions?)\b/.source,
-  /\bleaves? out\b|\bleft out\b|\brules? of thumb\b|\bdesign rules?\b|\bguidelines?\b|\bgood practice\b|\bshould i\b/.source,
+  /\bmodell?(?:ed|ing)\b|\bin the model\b|\bthe same (?:thing )?as\b|\binclud(?:e|es|ed|ing)\b|\baccount(?:s|ed)? for\b|\btakes? into account\b|\bconsider(?:s|ed)?\b|\bassum(?:e|es|ed|ptions?)\b/.source,
+  /\bleaves? out\b|\bleft out\b|\brules? of thumb\b|\bdesign rules?\b|\bguidelines?\b|\bgood practice\b|\bshould (?:i|we|my)\b/.source,
   /\bbuckl\w*|\bfatigue\b|\bimpact\b|\bshell (?:model|elements?)\b|\bmid-?surface\b|\binterlaminar\b|\bdelaminat\w*/.source,
 ].join("|"), "i");
 

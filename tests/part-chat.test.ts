@@ -14,7 +14,9 @@ const found = (question: string) => readReferences(ANSWERS[question]);
 test("a question of rules or theory is answered from our pages; a change, a run or an answer from the result is planned", () => {
   for (const asked of ["what does a strength ratio of 1.5 mean", "why are plus and minus 45 plies on the outside", "is the joint between the spar and the skin modelled",
     "does the check include buckling", "will the upper skin buckle in compression?", "whats a shell model", "explain the strength ratio",
-    "should I clamp the root or pin it?", "how are the support reactions worked out from the element forces", "what is the difference between clamped and pinned"]) {
+    "should I clamp the root or pin it?", "how are the support reactions worked out from the element forces", "what is the difference between clamped and pinned",
+    "are the rib and the skin glued together in the model or just touching", "should my loads be limit or ultimate",
+    "is the strength ratio the same thing as a margin of safety"]) {
     assert.deepEqual(readPartAsk(asked), { route: "part-reference" }, asked);
   }
   for (const asked of ["Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0 and run the static check", "clamp the root and solve",
