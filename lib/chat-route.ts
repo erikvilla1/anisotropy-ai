@@ -157,6 +157,18 @@ export const asksUnread = (text: string, results: boolean): boolean => (results 
 export const modelAsksResults = (text: string, form: StudioForm, results: boolean): boolean =>
   results && (ASKING.test(text) || applyMessage(form, text).understood.length === 0);
 
+/** A value with its unit as an engineer writes one: "300 mm", "2.5 kN", "70 GPa", "0.25 in", "45°". */
+const VALUE_WITH_UNIT = /\d(?:[\d,]*\d)?(?:\.\d+)?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|kN|N|lbf?|lbs|kips?|MPa|GPa|kPa|Pa|psi|ksi|Msi|°|deg(?:rees?)?)(?![A-Za-z])/g;
+
+/** Whether a message states a setup: three values or more with their units, or three rows or more the setup's patterns read ("a 300 mm by
+ * 36 mm coupon of IM7/8552, [0/90]2s, pulled with 10 kN; what is the largest stress?"). With results on the page a question of them may
+ * name values too ("the stress at 10 mm and 20 mm from the hole?"), so there it states a setup only when it does not open or end as a
+ * question (ADR-0100 amendment 2). */
+export function statesSetup(text: string, form: StudioForm, results: boolean): boolean {
+  if (results && isQuestion(text)) return false;
+  return (text.match(VALUE_WITH_UNIT) ?? []).length >= 3 || applyMessage(form, text).understood.length >= 3;
+}
+
 /** Who answers a message: the first reader, in a fixed order, that claims it. The order is the page's rule, not a ranking: a fixed word
  * (a term, the working, a why) is answered before a value, a value before a failure, a question before an edit, and an edit before a guess. */
 /** The ways the words a question turns on are mistyped, read as meant (ADR-0099 amendment 4): "whcih ply fails first", "wher is the max
@@ -166,6 +178,13 @@ const TYPOS: [RegExp, string][] = [
   [/\b(?:fials|failes|fale)\b/gi, "fails"], [/\b(?:fial|fai|faill)\b/gi, "fail"], [/\bteh\b/gi, "the"], [/\b(?:frist|fisrt|firts)\b/gi, "first"],
 ];
 export const spelled = (text: string): string => TYPOS.reduce((out, [typo, word]) => out.replace(typo, word), text);
+
+/** Whether the model that reads a message into rows (ADR-0088) takes it: a model reads, the API is there, and the message names no other
+ * unit system, which the chat's own switch handles (ADR-0061), since a proposal is read in the coupon's system. */
+function readsIntoRows(text: string, s: ChatState): boolean {
+  const named = unitsNamed(text);
+  return s.modelReads && s.api && !isSwitchRequest(text) && (named === null || named === unitsOf(s.form));
+}
 
 export function routeMessage(typed: string, s: ChatState): ChatRoute {
   const text = spelled(typed);
@@ -193,6 +212,12 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
     if (asksPlan(text, s.form, s.plate, s.here)) return { route: "plan", reply: false };
     if (s.planAsks && !isQuestion(text) && !DROPS.test(text)) return { route: "plan", reply: true };
   }
+  // a message that states a setup is read as one before anything reads it as a question of results (ADR-0100 amendment 2): a problem
+  // stated whole, with what to report at its end, goes to the model that reads a message into rows, where a model reads; with none it
+  // goes on to the page's own patterns, never to "No results to read yet"; on an imported model or a past run it is said read-only, never
+  // answered from the results shown
+  const stated = statesSetup(text, s.form, s.results);
+  if (stated && !s.readOnly && readsIntoRows(text, s)) return { route: "model" };
   // a request for the formula or the proof is answered with the package's own working, never read as a row or sent to a model (ADR-0103);
   // a question about a number of the answer is no new load: "how did you get 16740 N" (ADR-0121 amendment 2)
   if (asksWorking(text) && (!edits() || isQuestion(text))) return { route: "working" };
@@ -207,16 +232,16 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
     return { route: "suggest" };
   }
   // the reaction, the largest displacement or the modulus of the result, as the result card prints it (ADR-0099 amendment 4)
-  const quantity = s.results ? summaryAsked(text) : null;
+  const quantity = s.results && !stated ? summaryAsked(text) : null;
   if (quantity) return { route: "summary", quantity };
   // a criterion named with a word of failure asks its first ply, never a table of the largest stresses: "which ply fails first by max stress"
-  if (asksFailure(text) && namesCriterion(text)) return { route: "failure" };
-  if (namesCriterion(text) && /\b(?:first[- ]ply[- ]failure|fpf|fails?\s+first|first\s+to\s+fail)\b/i.test(text)) return { route: "failure" };
-  const question = readResultQuestion(text);
+  if (!stated && asksFailure(text) && namesCriterion(text)) return { route: "failure" };
+  if (!stated && namesCriterion(text) && /\b(?:first[- ]ply[- ]failure|fpf|fails?\s+first|first\s+to\s+fail)\b/i.test(text)) return { route: "failure" };
+  const question = stated ? null : readResultQuestion(text);
   if (question) return { route: "value", question };
   // which ply fails first, or whether it fails, is the package's own answer, never a table of the largest stresses (ADR-0099 amendment 1)
-  if (asksFailure(text)) return { route: "failure" };
-  if (s.results) {
+  if (!stated && asksFailure(text)) return { route: "failure" };
+  if (s.results && !stated) {
     // what an element is, or where it sits, is said from the fields, never asked back as a choice of quantity (ADR-0099 amendment 3);
     // "it" is an element only when one was just spoken of
     const ofElement = asksElement(text);
@@ -264,8 +289,7 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // question before a setup (ADR-0124), and never read into rows; "what is the ABD matrix?" was answered "Not a question I can answer yet"
   if (general(text, s) && !edits()) return { route: "general" };
   // another unit system named: the chat's own switch handles it (ADR-0061), since a proposal is read in the coupon's system
-  const named = unitsNamed(text);
-  if (s.modelReads && s.api && !isSwitchRequest(text) && (named === null || named === unitsOf(s.form))) return { route: "model" };
+  if (readsIntoRows(text, s)) return { route: "model" };
   // a question nothing above read is said so, with what can be asked: never read into rows (ADR-0100, ADR-0121 amendment 2)
   if (asksUnread(text, s.results)) return { route: "unread" };
   return { route: "patterns" };
