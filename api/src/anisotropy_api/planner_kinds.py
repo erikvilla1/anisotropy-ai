@@ -369,7 +369,8 @@ REPAIR_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "describe": ("State the repair, or any part of it, as the sentence describes it in values (ADR-0136 amendment 2): its units, whether "
                  "the patch is flush or bonded on top, the material and plies of the laminate, of the patch and of the cover plies, the "
                  "steps (how many, the plies in each, their lengths), the hole, the panel, the adhesive and the load. A value the sentence "
-                 "leaves out is kept as the repair holds it; a material stated is a new one.",
+                 "leaves out is kept as the repair holds it; a material stated is a new one, and one typed by its constants states its "
+                 "ply thickness with them.",
                  {"stated": "one entry for each value: its path on offer, the value as the sentence writes it (a number, a count in digits "
                             "or a word, a choice by its name on offer, a library material's name as written, or a typed material's name), "
                             "and the unit written beside a number, or an empty string; a list (a layup's angles, the steps' lengths) is one "
@@ -408,7 +409,7 @@ KEY_PATH_WORDS = {
     "library": "material from the library, by its name as written", "name": "typed material's name, as written",
     "isotropic": "material, isotropic \"in its plane\" or \"in every direction\"", "E": "Young's modulus, for a ply isotropic in its plane",
     "nu": "Poisson's ratio, for a ply isotropic in its plane", "E1": "modulus along the fibres", "E2": "modulus across the fibres",
-    "G12": "in-plane shear modulus", "nu12": "major Poisson's ratio", "ply_thickness": "ply thickness", "E3": "modulus through the thickness",
+    "G12": "in-plane shear modulus", "nu12": "major Poisson's ratio", "ply_thickness": "ply thickness, one ply's thickness as written for its plies (\"plies ... thick\")", "E3": "modulus through the thickness",
     "G13": "shear modulus G13", "G23": "shear modulus G23", "nu13": "Poisson's ratio nu13", "nu23": "Poisson's ratio nu23",
     "layup": "plies' angles, one entry for each ply (the laminate's from its bottom face, the patch's deepest first, the cover's lowest first)",
     "plies": "number of plies, for plies isotropic in their plane, whose angle changes nothing",
@@ -426,6 +427,21 @@ PATH_WORDS = {
     "adhesive.peel_strength": "the adhesive's peel strength", "panel.length": "the panel's length along the load",
     "panel.width": "the panel's width", "applied.load": "the load per unit width",
 }
+
+
+_MISSING = re.compile(r"\[(\w+)\] is missing: (\w+(?:, \w+)*)")
+
+
+def in_words(reason: str) -> str:
+    """The reader's "[patch] is missing: ply_thickness" as the offer's words, "the patch's ply thickness is not stated": the reason is
+    shown to the engineer, who never sees a key (chat-answer criterion 8), and to the model, which reads the paths by these words."""
+    def said(match: re.Match) -> str:
+        table, keys = match.group(1), match.group(2).split(", ")
+        words = [(PATH_WORDS.get(f"{table}.{key}") or f"the {table}'s {key.replace('_', ' ')}").split(",")[0].split(" (")[0] for key in keys]
+        listed = words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+        return f"{listed} {'is' if len(words) == 1 else 'are'} not stated"
+    worded = _MISSING.sub(said, reason)
+    return worded[:1].upper() + worded[1:] if worded != reason else reason
 
 
 def _library_id(written: str) -> str | None:
@@ -827,7 +843,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             else:
                 kept.append(_step(0, "Report", tool, answer_line(asked), quote=quote, question=asked))
         except REFUSALS as exc:
-            out.reasons.append(f"step {index}: {str(exc) or exc.__class__.__name__}")
+            out.reasons.append(f"step {index}: {in_words(str(exc)) or exc.__class__.__name__}")
             return out
     for n, step in enumerate(kept, start=1):
         step["n"] = n

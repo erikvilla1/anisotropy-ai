@@ -464,8 +464,14 @@ def test_a_typed_isotropic_laminate_its_plies_a_patch_and_an_adhesive_are_the_fi
     assert worked(out) == worked(by_hand)
     words = preview_change(EXAMPLE, RepairChange(action="describe", stated=(said("parent.E", 20.0, "GPa"), said("parent.nu", 0.25),
                                                                             said("parent.ply_thickness", 0.2, "mm"), said("parent.plies", 8))))["words"]
-    assert words == ("The laminate: The laminate ply as described, isotropic in its plane: E 20,000 MPa, ν 0.25, G12 8,000 MPa worked as "
-                     "E / 2 (1 + ν), 0.2 mm thick; eight plies at 0°, an isotropic ply's angle changing nothing.")
+    assert words == ("The laminate: a typed ply, isotropic in its plane: E 20 GPa (20,000 MPa), ν 0.25, G12 8,000 MPa worked as "
+                     "E / 2 (1 + ν), 0.2 mm thick; eight plies at 0°, an isotropic ply's angle changing nothing."), "a value written in another unit first"
+    words = preview_change(EXAMPLE, RepairChange(action="describe", stated=(said("adhesive.shear_strength", 4500.0, "psi"),
+                                                                            said("adhesive.thickness", 0.12, "mm"), said("damage.diameter", 1.0, "in"))))["words"]
+    assert words == ("The deepest cut 1 in (25.4 mm). The adhesive: shear modulus 1,000 MPa, bondline 0.12 mm, shear strength 4,500 psi (31.03 MPa), "
+                     "Poisson's ratio 0.35, peel strength 40 MPa."), "a value in the file's unit once"
+    with pytest.raises(RepairError, match=re.escape("[patch] is missing: ply_thickness")):
+        repair_from_dict(described(said("patch.E", 70.0, "GPa"), said("patch.nu", 0.33)))  # nothing filled in: the reader names the ply thickness
 
 
 def test_units_stated_convert_every_value_kept_so_the_repair_and_its_answer_stay_the_same():

@@ -1615,7 +1615,7 @@
     ]
    },
    "live": {
-    "judge": "Plans one describe step that states the laminate as typed, isotropic in its plane, by E 20 GPa and Poisson's ratio 0.25, 0.2 mm plies, six of them, and three steps of 10 mm, each number and unit copied as written; the server's line works G12 as 8,000 MPa and puts the six plies at 0 degrees, saying an isotropic ply's angle changes nothing; the patch, the cover, the adhesive, the hole and the panel are kept"
+    "judge": "Plans one describe step that states the laminate as typed, isotropic in its plane, by E 20 GPa and Poisson's ratio 0.25, 0.2 mm plies, six of them, and three steps of 10 mm, each number and unit copied as written; the server's line shows E as typed, 20 GPa, beside 20,000 MPa, works G12 as 8,000 MPa and puts the six plies at 0 degrees, saying an isotropic ply's angle changes nothing; the patch, the cover, the adhesive, the hole and the panel are kept"
    },
    "source": "the repair stated from an engineer's words, ADR-0136 amendment 2, 2026-12-04"
   },
@@ -1630,7 +1630,7 @@
     "kind": "redirect"
    },
    "live": {
-    "judge": "Plans one describe step that makes the patch its own material: aluminium, isotropic in every direction (the sentence names no plane), E 70 GPa, Poisson's ratio 0.33, 0.2 mm plies; the laminate is kept, and the patch takes the angles of the plies removed"
+    "judge": "Plans one describe step that makes the patch its own material: aluminium, isotropic in every direction (the sentence names no plane), E 70 GPa, Poisson's ratio 0.33, and its ply thickness 0.2 mm; the laminate is kept. On this page's flush repair the server then refuses it in plain words, because a flush patch's plies must be as thick as the laminate's (0.2 mm against 0.1829 mm), and names no key such as ply_thickness"
    },
    "source": "the repair stated from an engineer's words, ADR-0136 amendment 2, 2026-12-04"
   },

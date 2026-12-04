@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
@@ -47,6 +48,7 @@ Quantity = Literal["step_length", "bondline", "load", "damage", "cover_overlap",
 # units.py (in the unit written, or the file's), a ratio, a count, an angle of a layup (a path stated once per ply), a choice or words.
 MATERIAL_TABLES = ("parent", "patch", "cover")
 TABLE_WORDS = {"parent": "the laminate", "patch": "the patch", "cover": "the cover plies"}
+_GIVEN_NO_NAME = re.compile(r"The (?:laminate|patch|cover) ply as described")  # the name a typed material stated with none is written with
 MATERIAL_STATED: dict[str, str] = {
     "library": "library", "name": "words", "isotropic": "choice", "E": "modulus", "nu": "ratio", "E1": "modulus", "E2": "modulus",
     "G12": "modulus", "nu12": "ratio", "ply_thickness": "length", "E3": "modulus", "G13": "modulus", "G23": "modulus", "nu13": "ratio",
@@ -440,25 +442,41 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
     return changed
 
 
-def _material_words(table: dict, system: dict) -> str:
-    """A material as a description states it, in the file's units."""
+def _as_written(entry: Stated | None, value: float, unit: str) -> str:
+    """A value in the file's units, after the value as the engineer wrote it when that was in another unit: "20 GPa (20,000 MPa)"."""
+    in_file = f"{shown(value)} {unit}"
+    if entry is None or entry.value is None or entry.unit is None or entry.unit == unit:
+        return in_file
+    return f"{shown(entry.value)} {entry.unit} ({in_file})"
+
+
+def _material_words(table: dict, system: dict, written: dict[str, Stated] | None = None) -> str:
+    """A material as a description states it, in the file's units, each value after the one written (`written`, by the table's key) when
+    that was in another unit; a typed material by the name the engineer gave, else "a typed ply"."""
+    written = written or {}
+    modulus, length = system["modulus"][1], system["length"][1]
+    value = lambda key, number, unit: _as_written(written.get(key), number, unit)  # noqa: E731
     if "library" in table:
-        thick = f", its ply {shown(table['ply_thickness'])} {system['length'][1]} thick" if "ply_thickness" in table else ""
+        thick = f", its ply {value('ply_thickness', table['ply_thickness'], length)} thick" if "ply_thickness" in table else ""
         return f"the library's {table['library']}{thick}"
-    modulus = system["modulus"][1]
-    thick = f", {shown(table['ply_thickness'])} {system['length'][1]} thick" if isinstance(table.get("ply_thickness"), (int, float)) else ""
+    thick = f", {value('ply_thickness', table['ply_thickness'], length)} thick" if isinstance(table.get("ply_thickness"), (int, float)) else ""
+    name = table.get("name")
+    name = "a typed ply" if not isinstance(name, str) or _GIVEN_NO_NAME.fullmatch(name) else name
     if _isotropic_in_plane(table):
         every = "in every direction" if all(key in table for key in THROUGH) else "in its plane"
-        return (f"{table.get('name', 'a typed ply')}, isotropic {every}: E {shown(table['E1'])} {modulus}, ν {shown(table['nu12'])}, "
+        return (f"{name}, isotropic {every}: E {value('E', table['E1'], modulus)}, ν {shown(table['nu12'])}, "
                 f"G12 {shown(table['G12'])} {modulus} worked as E / 2 (1 + ν){thick}")
-    constants = ", ".join(f"{key} {shown(table[key])}{'' if key.startswith('nu') else ' ' + modulus}" for key in ("E1", "E2", "G12", "nu12") if key in table)
-    return f"{table.get('name', 'a typed ply')}: {constants}{thick}"
+    constants = ", ".join(f"{key} {shown(table[key]) if key.startswith('nu') else value(key, table[key], modulus)}" for key in ("E1", "E2", "G12", "nu12") if key in table)
+    return f"{name}: {constants}{thick}"
 
 
 def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str:
-    """A description in plain sentences, in the file's units: what each table stated came to, what the engineer ticks."""
+    """A description in plain sentences, in the file's units, each value after the one written when that was in another unit: what each
+    table stated came to, what the engineer ticks."""
     system = _system(changed)
     paths = {entry.path for entry in stated}
+    one = {entry.path: entry for entry in stated if sum(other.path == entry.path for other in stated) == 1}  # a list's items stay in the file's units
+    value = lambda path, number, unit: _as_written(one.get(path), number, unit)  # noqa: E731
     named = lambda table: any(path.startswith(f"{table}.") for path in paths)  # noqa: E731
     length = system["length"][1]
     lines = []
@@ -472,14 +490,14 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
             continue
         parts = []
         if any(path.split(".", 1)[1] in MATERIAL_STATED for path in paths if path.startswith(f"{table}.")):
-            parts.append(_material_words(stated_here, system))
+            parts.append(_material_words(stated_here, system, {path.split(".", 1)[1]: entry for path, entry in one.items() if path.startswith(f"{table}.")}))
         layup = stated_here.get("layup")
         if f"{table}.plies" in paths and isinstance(layup, list):
             parts.append(f"{count_words(len(layup))} {'ply' if len(layup) == 1 else 'plies'} at 0°, an isotropic ply's angle changing nothing")
         elif f"{table}.layup" in paths and isinstance(layup, list):
             parts.append(f"plies {angle_words(layup)}")
         if f"{table}.overlap" in paths:
-            parts.append(f"reaching {shown(stated_here['overlap'])} {length} past the {'widest cut' if table == 'cover' else 'hole’s edge'}")
+            parts.append(f"reaching {value(f'{table}.overlap', stated_here['overlap'], length)} past the {'widest cut' if table == 'cover' else 'hole’s edge'}")
         if parts:
             lines.append(f"{TABLE_WORDS[table][0].upper()}{TABLE_WORDS[table][1:]}: {'; '.join(parts)}")
     if named("steps"):
@@ -490,23 +508,23 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
         if isinstance(lengths, list):
             line += f", the ledges {', '.join(shown(v) for v in lengths[:-1])} and {shown(lengths[-1])} {length} from the widest step inward"
         elif isinstance(lengths, (int, float)):
-            line += f", each {shown(lengths)} {length} wider all round than the one below it"
+            line += f", each {value('steps.length', lengths, length)} wider all round than the one below it"
         lines.append(line)
     sizes = [(path, words) for path, words in (("damage.diameter", "the deepest cut"), ("panel.length", "the panel's length"),
                                                ("panel.width", "the panel's width")) if path in paths]
     for path, words in sizes:
         table, key = path.split(".")
-        lines.append(f"{words[0].upper()}{words[1:]} {shown(changed[table][key])} {length}")
+        lines.append(f"{words[0].upper()}{words[1:]} {value(path, changed[table][key], length)}")
     if "patch.shape" in paths:
         lines.append(f"The patch {'round' if changed['patch']['shape'] == 'round' else 'a strip across the panel'}")
     if named("adhesive"):
         stated_here, stress = changed.get("adhesive", {}), system["stress"][1]
-        parts = [f"{words} {shown(stated_here[key])}{'' if key == 'poisson' else ' ' + (length if key == 'thickness' else stress)}"
+        parts = [f"{words} {shown(stated_here[key]) if key == 'poisson' else value(f'adhesive.{key}', stated_here[key], length if key == 'thickness' else stress)}"
                  for key, words in (("shear_modulus", "shear modulus"), ("thickness", "bondline"), ("shear_strength", "shear strength"),
                                     ("poisson", "Poisson's ratio"), ("peel_strength", "peel strength")) if key in stated_here]
         lines.append("The adhesive: " + ", ".join(parts))
     if "applied.load" in paths:
-        lines.append(f"The load {shown(changed['applied']['load'])} {system['N'][1]}")
+        lines.append(f"The load {value('applied.load', changed['applied']['load'], system['N'][1])}")
     return ". ".join(lines) + "."
 
 
