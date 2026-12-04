@@ -355,16 +355,16 @@ def test_only_the_regions_named_are_designed_and_the_others_keep_their_layup(par
 def test_the_element_size_suits_the_thickest_stack_allowed(parts):  # noqa: F811  the fixture, by name
     """A hosted solve takes fewer elements of thicker laminates. A design solves its thickest stack allowed on the mesh of its first
     round, so its size is held to that stack's ceiling before anything is meshed: the strip at 5 mm, 160 elements, is within a ceiling
-    of 200 for 8 plies and past its 89 for 32."""
+    of 200 for 8 plies and past its 86 for 32."""
     path, mapped = part(parts, "strip")
     with pytest.raises(PartSolveRefused) as caught:
         design_part(path, mapped, bent_strip(), wanted(most_plies=32), element_size_mm=5.0, most_elements=200)
-    assert str(caught.value) == ("At 5 mm the part's surfaces would take about 160 elements, and a solve here takes at most 89 elements of "
+    assert str(caught.value) == ("At 5 mm the part's surfaces would take about 160 elements, and a solve here takes at most 86 elements of "
                                  "32 plies: give a larger element size")
     # With no size asked for, a ceiling too low for the thickest stack's mesh is the solve's sentence, and what the design can change.
     with pytest.raises(PartSolveRefused) as caught:
         design_part(path, mapped, bent_strip(), wanted(most_plies=64), most_elements=150)
-    assert str(caught.value).startswith("This part is too large to solve here: within the 26 elements of 64 plies a solve here takes")
+    assert str(caught.value).startswith("This part is too large to solve here: within the 24 elements of 64 plies a solve here takes")
     assert str(caught.value).endswith("A design is meshed for the thickest stack it allows, 64 plies here: allow fewer plies")
 
 
@@ -372,11 +372,11 @@ def test_the_element_size_suits_the_thickest_stack_allowed(parts):  # noqa: F811
 @needs_ccx
 def test_a_default_size_is_made_for_the_thickest_stack_and_kept_through_every_round(parts):  # noqa: F811  the fixture, by name
     """With no size asked for and a ceiling of 1,000 elements of 8 plies, a design allowed 32 plies takes the size the solve's rule
-    makes larger for 446 of 32 plies, 3.2 mm, and solves every round on that one mesh."""
+    makes larger for 433 of 32 plies, 3.2 mm, and solves every round on that one mesh."""
     path, mapped = part(parts, "strip")
     answer = design_part(path, mapped, bent_strip(), wanted(most_plies=32), most_elements=1000)
     mesh = answer["part_result"]["mesh"]
-    assert mesh["element_size_mm"] == 3.2 and "within the 446 elements of 32 plies a solve here takes, to 3.2 mm" in mesh["element_size_from"]
+    assert mesh["element_size_mm"] == 3.2 and "within the 433 elements of 32 plies a solve here takes, to 3.2 mm" in mesh["element_size_from"]
     assert answer["solves"] >= 2 and answer["state"] == "designed"
 
 
@@ -444,7 +444,7 @@ def test_the_job_writes_the_design_and_its_stages_as_they_end(parts, tmp_path): 
      "The design has no target_strength_ratio: a design is sized to a target the engineer states", ["check"]),
     ({"edge": "E9"}, "The setup is not ready to solve: S1 names edge E9 of W1, which has no such edge: its edges are E1, E2, E3 and E4",
      ["check"]),
-    ({"element_size_mm": 0.3}, "At 0.3 mm the part's surfaces would take about 44,445 elements, and a solve here takes at most 13,407 "
+    ({"element_size_mm": 0.3}, "At 0.3 mm the part's surfaces would take about 44,445 elements, and a solve here takes at most 12,993 "
      "elements of 32 plies: give a larger element size", ["check"]),
 ])
 def test_a_refusal_is_a_plain_sentence_and_no_design_is_written(parts, tmp_path, change, said, done):  # noqa: F811  the fixture

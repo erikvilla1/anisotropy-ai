@@ -48,7 +48,7 @@ export function Field({ field, value, units, error, disabled, onChange, words = 
   );
 }
 
-/** The sixteen ply rows, bottom ply first, as one row of small inputs. */
+/** The ply rows (twenty, ADR-0046 amendment 11), bottom ply first, in rows of ten small inputs (five on a narrow screen). */
 export function PlyGrid({ form, errors, disabled, onChange }: Props) {
   const plies = PLY_KEYS.map((key) => fieldByKey[key]);
   return (
