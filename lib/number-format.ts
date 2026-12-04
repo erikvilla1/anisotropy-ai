@@ -56,3 +56,10 @@ export function inProse(text: string): string {
     })
     .replace(/(^|[\s(=:,])-(?=\d)/g, `$1${MINUS}`);
 }
+
+/** A number kept on one line with its unit, as a sentence is printed in a narrow column: the space between them becomes a no-break space,
+ * so "to 25 % span" never breaks as "to 25" and "% span", nor "0.207 kg" as "0.207" and "kg" (seen in the wing's chat, 2026-12-03). The
+ * words are otherwise as written; a space before a word that is not a unit is left alone. */
+export function keepUnits(text: string): string {
+  return text.replace(/(\d) (?=%|°|(?:mm|cm|m|km|in|ft|kg|g|lb|N|kN|N\/mm|MPa|GPa|kPa|psi|ksi|Hz|s|m\/s|J|W)(?![\w/]))/g, "$1\u00a0");
+}

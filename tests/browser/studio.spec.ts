@@ -1508,6 +1508,9 @@ test("the guided chat asks one thing at a time, checks the setup itself, reads t
   await expect(page.getByTestId("chat-result-outside")).toHaveText("At a grip edge R = 1.013, reported apart: stress there grows with a finer mesh.");
   await expect(page.getByTestId("answer-headline")).toContainText("Holds at the applied loading");
   await expect(page.getByTestId("chat-result")).toContainText("Verified against reference solver: 57 of 57 values agree", { timeout: 15_000 });
+  // the check the run answered offers no Run analysis of its own beside the result (the chat skill's criterion 9; seen live, 2026-12-03)
+  await expect(page.getByTestId("chat-check").last()).toContainText("Ready to run");
+  await expect(page.getByTestId("chat-run")).toHaveCount(0);
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-chat.png", fullPage: true });
   expect(browserErrors).toEqual([]);
