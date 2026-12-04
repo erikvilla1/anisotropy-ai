@@ -320,6 +320,18 @@ $`p_0`$ at the middle and nothing on its sides. Each element carries the mean of
 
 <!-- code: element_means, pressure_definition -->
 
+### 8.6 The shear stress through the thickness
+
+The shell's transverse shear strain is constant through the thickness, so its constitutive shear stress, a ply's $`G_{13}`$ or $`G_{23}`$ times that strain, steps from ply to ply and is not zero on the free faces: it is not the stress between the plies. Each ply's shear stress through the thickness is taken instead from the equilibrium of the plies, $`\partial \tau_{xz}/\partial z = -(\partial \sigma_x/\partial x + \partial \tau_{xy}/\partial y)`$ and $`\partial \tau_{yz}/\partial z = -(\partial \tau_{xy}/\partial x + \partial \sigma_y/\partial y)`$, with the in-plane stress of a ply $`\bar{\mathbf{Q}}(z)(\mathbf{b} + z\,\mathbf{d})`$ times the moments' gradient ($`\mathbf{b}`$, $`\mathbf{d}`$ the blocks of the inverse of the ABD matrix) and the plate taken to bend cylindrically about each axis, $`\partial\mathbf{M}/\partial x = (Q_x, 0, 0)`$ and $`\partial\mathbf{M}/\partial y = (0, Q_y, 0)`$, the in-plane forces constant (Rolfes and Rohwer, 1997; the estimate Abaqus and Nastran print for a composite shell). With $`\mathbf{F}(z) = \int_{-h/2}^{z} \bar{\mathbf{Q}}(\zeta)(\mathbf{b} + \zeta\,\mathbf{d})\, d\zeta`$,
+
+```math
+\tau_{xz}(z) = -\left(F_{11}\, Q_x + F_{32}\, Q_y\right) , \qquad \tau_{yz}(z) = -\left(F_{31}\, Q_x + F_{22}\, Q_y\right) ,
+```
+
+quadratic through each ply and continuous across the interfaces. It is zero on the bottom face by construction and on the top face because $`\mathbf{F}(h/2) = \mathbf{A}\mathbf{b} + \mathbf{B}\mathbf{d} = \mathbf{0}`$, and it integrates to the shear forces because $`\int z\,\bar{\mathbf{Q}}(\mathbf{b} + z\,\mathbf{d})\,dz = \mathbf{B}\mathbf{b} + \mathbf{D}\mathbf{d} = \mathbf{I}`$. Each element's stresses on both faces of every ply, in the laminate axes and turned to the ply's fibre axes as $`\tau_{13} = c\,\tau_{xz} + s\,\tau_{yz}`$, $`\tau_{23} = -s\,\tau_{xz} + c\,\tau_{yz}`$ ($`S_{13}`$ and $`S_{23}`$), from factors at the interfaces fixed once per section, are computed by `shear_through_thickness` and `transverse_shear_stresses`. Cylindrical bending leaves out the part of the shear force carried by the twisting moment's gradient, $`\partial M_{xy}/\partial y`$ in $`Q_x`$, which loads the plies by their shear stiffness rather than their bending stiffness: on a simply supported square [0/90/90/0] plate under a double sine load, the mid-plane $`\tau_{xz}`$ at the middle of an edge is 0.8 % below the equilibrium of the full first-order shear deformation solution when the plate is thin, and 1.7 % below when its span is four thicknesses. Like every element value it is read at the element's centroid, half an element from an edge.
+
+<!-- code: shear_through_thickness, transverse_shear_stresses -->
+
 ## 9. The quantities of a test standard (`test_quantities.py`)
 
 A coupon that names a test standard, or states a strain measurement, gets the numbers the standard reduces a test to (ADR-0072), each from the solved model by the standard's own formula. The cross-section the standards divide by disregards a hole, computed by `gross_area`, and through the hole of an open-hole coupon it is the net section, computed by `net_area`:

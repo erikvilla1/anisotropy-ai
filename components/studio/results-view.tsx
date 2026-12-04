@@ -576,7 +576,7 @@ function criticalElement(fields: Fields): number | null {
 }
 
 /** The probe table's headings (ADR-0091): groups with the unit on the first row, the symbols on the second, in the order of
- * `PROBE_COLUMNS` (σ₁ σ₂ τ₁₂, Mises, Tresca, the three principal stresses, the pressure, ε₁ ε₂ γ₁₂). */
+ * `PROBE_COLUMNS` (σ₁ σ₂ τ₁₂, Mises, Tresca, the three principal stresses, the pressure, ε₁ ε₂ γ₁₂, and a shell's τ₁₃ τ₂₃). */
 const PROBE_GROUPS: { title: string; span: number; heads: string[] }[] = [
   { title: "Stress, fibre axes", span: 3, heads: ["σ₁", "σ₂", "τ₁₂"] },
   { title: "Mises", span: 1, heads: [""] },
@@ -584,6 +584,7 @@ const PROBE_GROUPS: { title: string; span: number; heads: string[] }[] = [
   { title: "Principal stress", span: 3, heads: ["max", "mid", "min"] },
   { title: "Pressure", span: 1, heads: [""] },
   { title: "Strain, fibre axes", span: 3, heads: ["ε₁", "ε₂", "γ₁₂"] },
+  { title: "Shear through the thickness", span: 2, heads: ["τ₁₃", "τ₂₃"] }, // a shell's alone (ADR-0053 amendment 2)
 ];
 
 /** Every ply of the picked element (ADR-0066 amendment 2): the element's number, the centroid, no averaging, each ply in its fibre axes;
@@ -591,6 +592,9 @@ const PROBE_GROUPS: { title: string; span: number; heads: string[] }[] = [
 function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fields; table: ProbeTable }) {
   const lab = fields.labels;
   const faces = table.rows.some((r) => r.face);
+  // a membrane solve, or a shell solved before them, has no shear through the thickness: its group and columns are left out
+  const groups = fields.element.ply.transverse_shear_12 ? PROBE_GROUPS : PROBE_GROUPS.slice(0, -1);
+  const shown = groups.reduce((sum, g) => sum + g.span, 0);
   const href = `data:text/csv;charset=utf-8,${encodeURIComponent(probeCsv(fields, table))}`;
   return (
     <details className="studio-probe" data-testid="probe" open>
@@ -601,15 +605,15 @@ function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fiel
           <thead>
             <tr>
               <th scope="col" rowSpan={2}>Ply</th>{faces ? <th scope="col" rowSpan={2}>Face</th> : null}
-              {PROBE_GROUPS.map((g) => (g.span === 1
+              {groups.map((g) => (g.span === 1
                 ? <th key={g.title} scope="col" rowSpan={2}>{g.title}<br /><span className="studio-muted">{lab.stress}</span></th>
                 : <th key={g.title} scope="colgroup" colSpan={g.span} className="studio-table-group-head">{g.title}{g.title.startsWith("Strain") ? "" : ` (${lab.stress})`}</th>))}
             </tr>
-            <tr>{PROBE_GROUPS.filter((g) => g.span > 1).flatMap((g) => g.heads.map((h) => <th key={`${g.title}-${h}`} scope="col">{h}</th>))}</tr>
+            <tr>{groups.filter((g) => g.span > 1).flatMap((g) => g.heads.map((h) => <th key={`${g.title}-${h}`} scope="col">{h}</th>))}</tr>
           </thead>
           <tbody>{table.rows.map((r) => (
             <tr key={`${r.ply}-${r.face ?? ""}`} data-ply={r.ply}><th scope="row">{r.ply} · {r.angle}°</th>{faces ? <td className="studio-text-cell">{r.face}</td> : null}
-              {r.values.map((v, i) => <td key={PROBE_COLUMNS[i]}>{v === null || v === undefined ? "–" : printed(v)}</td>)}</tr>
+              {r.values.slice(0, shown).map((v, i) => <td key={PROBE_COLUMNS[i]}>{v === null || v === undefined ? "–" : printed(v)}</td>)}</tr>
           ))}</tbody>
         </table>
       </div>
