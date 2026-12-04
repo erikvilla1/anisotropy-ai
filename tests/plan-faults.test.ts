@@ -37,7 +37,7 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
 
 test("a part's solve is its run: the server's check before it and the answers after it keep the contract; a QA step or a run on a part does not", () => {
   for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json", "part-plan-not-ready.json",
-    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json"]) {
+    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json", "part-plan-repair-question.json"]) {
     assert.deepEqual(contractFaults(planSeen(fixture(name))), [], name);
   }
   assert.equal(planSeen(fixture("part-plan-proposed.json")).kind, "part");
@@ -177,11 +177,17 @@ test("the real-model run shows a part's plan as its card does and holds it to th
   const dropped = fixture("part-plan-not-ready.json");
   dropped.steps = (dropped.steps as { tool: string }[]).filter((s) => s.tool !== "layup");
   assert.ok(liveFaults(typo, [{ reader: "part-plans", response: dropped }], kept).includes("no layup step"), "a question that drops a step read misses what the bank expects");
+  // the repair is available (ADR-0176): asked with no value, the server asks back for every one; the catalog's words for a service not
+  // available yet are no longer this question's answer
   const repair = onPart("can it repair a dent in the upper skin");
   const refused: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-unavailable.json") }];
   const no = modelAnswer(repair, refused);
   assert.equal(no.heading, "No plan for that");
-  assert.deepEqual(liveFaults(repair, refused, no), []);
+  assert.ok(liveFaults(repair, refused, no).includes("the plan is refused, expected question"));
+  const asks: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-repair-question.json") }];
+  const askedBack = modelAnswer(repair, asks);
+  assert.equal(askedBack.heading, "One question first");
+  assert.deepEqual(liveFaults(repair, asks, askedBack), []);
   // a layup design (ADR-0174): the server's check, then the design on the walls of the region it designs, the line its own
   const design = onPart("design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies");
   const designed: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-design.json") }];
@@ -189,7 +195,7 @@ test("the real-model run shows a part's plan as its card does and holds it to th
   assert.deepEqual([plan.heading, plan.lines.map((line) => line.slice(0, 30))], ["Plan · 2 steps", ["Solver: Check the setup before", "Solver: Design the layup of W1"]]);
   assert.deepEqual(liveFaults(design, designed, plan), []);
   // the same answers to other questions fail as they should
-  assert.ok(liveFaults(repair, proposed, said).includes("the plan is proposed, expected refused"));
+  assert.ok(liveFaults(repair, proposed, said).includes("the plan is proposed, expected question"));
   assert.ok(liveFaults(onPart("can you design the layup for this wing?"), designed, plan).includes("the plan is proposed, expected question"));
   assert.ok(liveFaults(root, refused, no).includes("the plan is refused, expected question"));
   // no model: the part's page has no other reading, so it says no plan could be made, and the bank's plan is missed

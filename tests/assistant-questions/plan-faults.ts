@@ -89,7 +89,7 @@ export function contractFaults(plan: PlanSeen): string[] {
   // a part's solve is its run (ADR-0171, ADR-0172), or its layup design in the solve's place, which ends with its own solve (ADR-0174): the
   // server's check before it and the page's answers after it, with no QA step, since the part-result carries its own checks that it balances
   const part = plan.kind === "part";
-  const isRun = (t: string) => (part ? t === "solve" || t === "design" : t === "run");
+  const isRun = (t: string) => (part ? t === "solve" || t === "design" || t === "repair" : t === "run");
   const runs = tools.filter(isRun).length;
   if (runs > 1) out.push(`${runs} runs; a plan runs once`);
   const run = tools.findIndex(isRun);
