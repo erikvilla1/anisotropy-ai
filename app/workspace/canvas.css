@@ -482,6 +482,16 @@
 .part-design-ratio { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .part-design-answer .part-design-regions { font-size: 12.5px; }
 .part-design-choice svg { vertical-align: -2px; color: var(--accent); }
+/* a repair on a wall (ADR-0172 amendment 3): the ring's key under the walls', the card's rows, the question before another repair is
+   replaced on the repair page, and the site's tables two columns wide */
+.part-ring-note { display: flex; align-items: center; gap: 7px; margin: 6px 0 0; white-space: normal; }
+.part-ring-swatch { flex: none; width: 10px; height: 10px; border: 1.5px solid #f4f4f5; border-radius: 50%; }
+.part-repair-rows div { grid-template-columns: 124px minmax(0, 1fr); }
+.part-repair-answer > p { margin: 4px 0 0; }
+.part-repair-replace { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.part-repair-replace > p { margin: 0; }
+.part-repair-details .part-repair-table tbody th { width: 34%; white-space: normal; }
+.part-repair-details .part-repair-table td { font-variant-numeric: tabular-nums; }
 .part-wall-readout { width: min(320px, calc(100% - 16px)); }
 .part-wall-readout p { margin: 6px 0 0; line-height: 1.5; color: #cfcfcf; }
 /* the file's name in the title's place, in the type of the wing's and the repair's name (not the small capitals of a title's label) */

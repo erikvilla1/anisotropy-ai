@@ -202,6 +202,17 @@ def read_request_with_design(data: bytes) -> tuple[dict, dict, object]:
     return top["part_map"], top["setup"], top.get("design")
 
 
+def read_request_with_run(data: bytes) -> tuple[dict, dict, object, object]:
+    """A request to check that may also carry the run asked for on the setup, `{"part_map", "setup", "design"? or "repair"?}`: a layup
+    design (ADR-0174) or a repair on one wall (ADR-0176), never both, since a plan holds one run. The map, the setup, the design and the
+    repair as sent (None for one not sent), read as `read_request` reads a request; each is its own reader's to judge
+    (`part_design.read_design`, `part_repair.read_repair`)."""
+    top = _object(_read_json(data), "The request", ("part_map", "setup"), ("design", "repair"))
+    if "design" in top and "repair" in top:
+        raise PartSetupRefused("The request asks for a layup design and a repair together, and one is checked at a time")
+    return top["part_map"], top["setup"], top.get("design"), top.get("repair")
+
+
 def _read_json(data: bytes):
     """A request's JSON, strictly: UTF-8, no NaN or infinity, no key twice in one object, nested at most `DEEPEST_NESTING` deep."""
     def constant(word: str):

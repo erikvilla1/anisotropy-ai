@@ -1,0 +1,991 @@
+{
+ "about": "A part's repair as GET /v1/part-repairs/{id} answers it from its start to its end. Written by scripts/make-part-page-fixtures.py --repairs from a running API on the fea library's public product wing (fea/tests/part_library.py), set up and repaired as tests/fixtures/planner/part-approve-repair-wing.json approves it.",
+ "polls": [
+  {
+   "job_id": "421967e1-435e-4ad9-9dad-170ce4691175",
+   "state": "running",
+   "started_at": "2026-12-04T06:49:04.796441+00:00",
+   "finished_at": null,
+   "stage": null,
+   "stages_done": [],
+   "stages": [],
+   "message": null,
+   "run_id": null,
+   "result": null,
+   "problem": null
+  },
+  {
+   "job_id": "421967e1-435e-4ad9-9dad-170ce4691175",
+   "state": "running",
+   "started_at": "2026-12-04T06:49:04.796441+00:00",
+   "finished_at": null,
+   "stage": "mesh",
+   "stages_done": [
+    "check"
+   ],
+   "stages": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "message": null,
+   "run_id": null,
+   "result": null,
+   "problem": null
+  },
+  {
+   "job_id": "421967e1-435e-4ad9-9dad-170ce4691175",
+   "state": "running",
+   "started_at": "2026-12-04T06:49:04.796441+00:00",
+   "finished_at": null,
+   "stage": "solve",
+   "stages_done": [
+    "check",
+    "mesh"
+   ],
+   "stages": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "message": null,
+   "run_id": null,
+   "result": null,
+   "problem": null
+  },
+  {
+   "job_id": "421967e1-435e-4ad9-9dad-170ce4691175",
+   "state": "running",
+   "started_at": "2026-12-04T06:49:04.796441+00:00",
+   "finished_at": null,
+   "stage": "site",
+   "stages_done": [
+    "check",
+    "mesh",
+    "solve"
+   ],
+   "stages": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "message": null,
+   "run_id": null,
+   "result": null,
+   "problem": null
+  },
+  {
+   "job_id": "421967e1-435e-4ad9-9dad-170ce4691175",
+   "state": "done",
+   "started_at": "2026-12-04T06:49:04.796441+00:00",
+   "finished_at": "2026-12-04T06:51:34.255578+00:00",
+   "stage": null,
+   "stages_done": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "stages": [
+    "check",
+    "mesh",
+    "solve",
+    "site",
+    "repair"
+   ],
+   "message": "The adhesive stays elastic at the lower skin's load at the repair: 26.17 N/mm of tension there, and its elastic limit load is 228.8 N/mm.",
+   "run_id": null,
+   "result": {
+    "schema": "anisotropy.part-repair.v1",
+    "state": "checked",
+    "says": "The adhesive stays elastic at the lower skin's load at the repair: 26.17 N/mm of tension there, and its elastic limit load is 228.8 N/mm.",
+    "elastic": true,
+    "wall": {
+     "id": "W2",
+     "name": "Lower skin",
+     "region": "R1"
+    },
+    "site": {
+     "asked_mm": [
+      200.0,
+      250.0,
+      -10.0
+     ],
+     "lowest_strength_ratio": false,
+     "strength_ratio": null,
+     "at_mm": [
+      200.113834,
+      250.000015,
+      -12.540308
+     ],
+     "off_by_mm": 2.54286,
+     "within_mm": 8.5,
+     "edge_mm": 87.656,
+     "edge": {
+      "is": "joint",
+      "edge": null,
+      "meets": [
+       "W3"
+      ],
+      "names": [
+       "Front spar"
+      ],
+      "at_mm": [
+       112.5,
+       250.000015,
+       -15.25735
+      ]
+     }
+    },
+    "load": {
+     "running_N_per_mm": 26.1747,
+     "sense": "tension",
+     "direction_degrees": -0.310885,
+     "at_mm": [
+      163.980131,
+      218.427776,
+      -13.962716
+     ],
+     "across_N_per_mm": 0.148262,
+     "N_N_per_mm": [
+      26.174,
+      0.149028,
+      -0.141216
+     ],
+     "M_N": [
+      -0.0830211,
+      -0.283056,
+      -0.128388
+     ],
+     "points": 465,
+     "reach_mm": 50.0
+    },
+    "repair": {
+     "kind": "flush",
+     "cut_from": "side_a",
+     "damage_diameter_mm": 25.0,
+     "steps": 4,
+     "step_length_mm": 12.5,
+     "plies_per_step": 1,
+     "patch_shape": null,
+     "width_mm": 100.0,
+     "reach_mm": 50.0,
+     "panel_mm": 200.0,
+     "wall_stack_degrees": [
+      45.0,
+      -45.0,
+      0.0,
+      90.0,
+      90.0,
+      0.0,
+      -45.0,
+      45.0
+     ],
+     "stack_in_load_axes_degrees": [
+      45.310885,
+      -44.689115,
+      0.310885,
+      -89.689115,
+      -89.689115,
+      0.310885,
+      -44.689115,
+      45.310885
+     ],
+     "patch_in_load_axes_degrees": [
+      -89.689115,
+      0.310885,
+      -44.689115,
+      45.310885
+     ],
+     "cover_in_load_axes_degrees": []
+    },
+    "repair_file": {
+     "units": "mm-MPa",
+     "title": "Lower skin repair, cut from a part's wall",
+     "source": "Cut from wall W2 (Lower skin) of a part solved as it is set up: the wall's own layup in region R1, turned into the axes of its largest principal in-plane running load within 50 mm of the site, 26.17 N/mm at -0.3109 degrees from the wall's 0 degree direction (tension); the load stated is its size. The adhesive's values are the request's.",
+     "kind": "flush",
+     "parent": {
+      "library": "im7-8552",
+      "ply_thickness": 0.18288,
+      "layup": [
+       45.310885,
+       -44.689115,
+       0.310885,
+       -89.689115,
+       -89.689115,
+       0.310885,
+       -44.689115,
+       45.310885
+      ]
+     },
+     "damage": {
+      "diameter": 25.0
+     },
+     "steps": {
+      "count": 4,
+      "length": 12.5,
+      "plies": 1
+     },
+     "adhesive": {
+      "shear_modulus": 1000.0,
+      "thickness": 0.1,
+      "shear_strength": 30.0
+     },
+     "panel": {
+      "length": 200.0,
+      "width": 200.0
+     },
+     "applied": {
+      "load": 26.1747
+     }
+    },
+    "hand": {
+     "largest_shear_MPa": 3.43132,
+     "at": "the inner end of the ledge of step 2",
+     "elastic_limit_load_N_per_mm": 228.845,
+     "report": {
+      "units": {
+       "length": "mm",
+       "area": "mm^2",
+       "volume": "mm^3",
+       "modulus": "MPa",
+       "force": "N/mm",
+       "stress": "MPa"
+      },
+      "kind": "flush",
+      "patch_shape": "round",
+      "sizes": {
+       "thickness": 1.46304,
+       "patch_thickness": 0.73152,
+       "depth": 0.73152,
+       "through": false,
+       "plies_removed": 4,
+       "plies_left": 4,
+       "cut_radii": [
+        50.0,
+        37.50000000000001,
+        25.0,
+        12.5
+       ],
+       "patch_diameter": 100.0,
+       "repair_diameter": 100.0
+      },
+      "patch_layup": [
+       -89.689115,
+       0.310885,
+       -44.689115,
+       45.310885
+      ],
+      "regions": [
+       {
+        "kind": "parent",
+        "name": "Laminate ply 1 (45.3109°)",
+        "r0": 0.0,
+        "r1": 100.0,
+        "z0": 0.0,
+        "z1": 0.18288,
+        "angle": 45.310885,
+        "step": null
+       },
+       {
+        "kind": "parent",
+        "name": "Laminate ply 2 (-44.6891°)",
+        "r0": 0.0,
+        "r1": 100.0,
+        "z0": 0.18288,
+        "z1": 0.36576,
+        "angle": -44.689115,
+        "step": null
+       },
+       {
+        "kind": "parent",
+        "name": "Laminate ply 3 (0.310885°)",
+        "r0": 0.0,
+        "r1": 100.0,
+        "z0": 0.36576,
+        "z1": 0.54864,
+        "angle": 0.310885,
+        "step": null
+       },
+       {
+        "kind": "parent",
+        "name": "Laminate ply 4 (-89.6891°)",
+        "r0": 0.0,
+        "r1": 100.0,
+        "z0": 0.54864,
+        "z1": 0.73152,
+        "angle": -89.689115,
+        "step": null
+       },
+       {
+        "kind": "parent",
+        "name": "Laminate ply 5 (-89.6891°)",
+        "r0": 12.5,
+        "r1": 100.0,
+        "z0": 0.73152,
+        "z1": 0.9143999999999999,
+        "angle": -89.689115,
+        "step": 4
+       },
+       {
+        "kind": "parent",
+        "name": "Laminate ply 6 (0.310885°)",
+        "r0": 25.0,
+        "r1": 100.0,
+        "z0": 0.9143999999999999,
+        "z1": 1.09728,
+        "angle": 0.310885,
+        "step": 3
+       },
+       {
+        "kind": "parent",
+        "name": "Laminate ply 7 (-44.6891°)",
+        "r0": 37.50000000000001,
+        "r1": 100.0,
+        "z0": 1.09728,
+        "z1": 1.2801599999999997,
+        "angle": -44.689115,
+        "step": 2
+       },
+       {
+        "kind": "parent",
+        "name": "Laminate ply 8 (45.3109°)",
+        "r0": 50.0,
+        "r1": 100.0,
+        "z0": 1.2801599999999997,
+        "z1": 1.46304,
+        "angle": 45.310885,
+        "step": 1
+       },
+       {
+        "kind": "adhesive",
+        "name": "Adhesive on the floor",
+        "r0": 0.0,
+        "r1": 12.5,
+        "z0": 0.73152,
+        "z1": 0.8315199999999999,
+        "angle": null,
+        "step": 4
+       },
+       {
+        "kind": "adhesive",
+        "name": "Adhesive on the cut face of step 4",
+        "r0": 12.4,
+        "r1": 12.5,
+        "z0": 0.8315199999999999,
+        "z1": 0.9143999999999999,
+        "angle": null,
+        "step": 4
+       },
+       {
+        "kind": "adhesive",
+        "name": "Adhesive on the ledge of step 3",
+        "r0": 12.4,
+        "r1": 25.0,
+        "z0": 0.9143999999999999,
+        "z1": 1.0144,
+        "angle": null,
+        "step": 3
+       },
+       {
+        "kind": "adhesive",
+        "name": "Adhesive on the cut face of step 3",
+        "r0": 24.900000000000002,
+        "r1": 25.0,
+        "z0": 1.0144,
+        "z1": 1.09728,
+        "angle": null,
+        "step": 3
+       },
+       {
+        "kind": "adhesive",
+        "name": "Adhesive on the ledge of step 2",
+        "r0": 24.900000000000002,
+        "r1": 37.50000000000001,
+        "z0": 1.09728,
+        "z1": 1.19728,
+        "angle": null,
+        "step": 2
+       },
+       {
+        "kind": "adhesive",
+        "name": "Adhesive on the cut face of step 2",
+        "r0": 37.4,
+        "r1": 37.50000000000001,
+        "z0": 1.19728,
+        "z1": 1.28016,
+        "angle": null,
+        "step": 2
+       },
+       {
+        "kind": "adhesive",
+        "name": "Adhesive on the ledge of step 1",
+        "r0": 37.4,
+        "r1": 50.0,
+        "z0": 1.28016,
+        "z1": 1.38016,
+        "angle": null,
+        "step": 1
+       },
+       {
+        "kind": "adhesive",
+        "name": "Adhesive on the cut face of step 1",
+        "r0": 49.9,
+        "r1": 50.0,
+        "z0": 1.3801599999999998,
+        "z1": 1.46304,
+        "angle": null,
+        "step": 1
+       },
+       {
+        "kind": "patch",
+        "name": "Patch ply 1 (-89.6891°)",
+        "r0": 0.0,
+        "r1": 12.4,
+        "z0": 0.8315199999999999,
+        "z1": 1.0144,
+        "angle": -89.689115,
+        "step": 4
+       },
+       {
+        "kind": "patch",
+        "name": "Patch ply 2 (0.310885°)",
+        "r0": 0.0,
+        "r1": 24.900000000000002,
+        "z0": 1.0144,
+        "z1": 1.19728,
+        "angle": 0.310885,
+        "step": 3
+       },
+       {
+        "kind": "patch",
+        "name": "Patch ply 3 (-44.6891°)",
+        "r0": 0.0,
+        "r1": 37.4,
+        "z0": 1.19728,
+        "z1": 1.38016,
+        "angle": -44.689115,
+        "step": 2
+       },
+       {
+        "kind": "patch",
+        "name": "Patch ply 4 (45.3109°)",
+        "r0": 0.0,
+        "r1": 49.9,
+        "z0": 1.3801599999999998,
+        "z1": 1.56304,
+        "angle": 45.310885,
+        "step": 1
+       }
+      ],
+      "areas": {
+       "parent": 123.44399999999999,
+       "adhesive": 5.063152000000003,
+       "patch": 22.78684800000001,
+       "cover": 0.0
+      },
+      "volumes": {
+       "parent": 55828.469697710156,
+       "adhesive": 796.6000925701458,
+       "patch": 2678.7899220562185,
+       "cover": 0.0
+      },
+      "bond_lengths": {
+       "ledges": 37.50000000000001,
+       "cut_faces": 0.3315199999999999,
+       "floor": 12.5,
+       "cover": 0.0
+      },
+      "lap": {
+       "ends_at_the_middle": true,
+       "steps": [
+        {
+         "name": "Ledge of step 1",
+         "length": 12.5,
+         "patch_thickness": 0.18288,
+         "patch_modulus": 35180.60449585974,
+         "laminate_thickness": 1.2801599999999997,
+         "laminate_modulus": 63149.443988045656
+        },
+        {
+         "name": "Ledge of step 2",
+         "length": 12.5,
+         "patch_thickness": 0.36576,
+         "patch_modulus": 35996.63489071437,
+         "laminate_thickness": 1.09728,
+         "laminate_modulus": 67538.90710512508
+        },
+        {
+         "name": "Ledge of step 3",
+         "length": 12.5,
+         "patch_thickness": 0.54864,
+         "patch_modulus": 76832.37806170007,
+         "laminate_thickness": 0.9143999999999999,
+         "laminate_modulus": 49345.91564541583
+        },
+        {
+         "name": "Floor",
+         "length": 12.5,
+         "patch_thickness": 0.73152,
+         "patch_modulus": 59653.33905152242,
+         "laminate_thickness": 0.73152,
+         "laminate_modulus": 59653.33905152242
+        }
+       ],
+       "load": 26.1747,
+       "answer": {
+        "units": {
+         "force": "N/mm",
+         "stress": "MPa",
+         "length": "mm"
+        },
+        "lambda_length": [
+         16.192124882043828,
+         11.821992787370514,
+         8.467318687264287,
+         8.462419095242408
+        ],
+        "shared_forces": [
+         1.9295687868001232,
+         3.9486520547500503,
+         12.642195378501551,
+         13.08735
+        ],
+        "boundary_forces": [
+         0.0,
+         2.7816467308067594,
+         7.576749121473186,
+         12.863643047914646,
+         13.087255479166984
+        ],
+        "shear_at_ends": [
+         [
+          2.4995057061483896,
+          1.1037566625176984
+         ],
+         [
+          1.1037566625176984,
+          3.4313231940518816
+         ],
+         [
+          3.4313231940518842,
+          0.15144814512669463
+         ],
+         [
+          0.15144814512669583,
+          1.4430984996196926e-16
+         ]
+        ],
+        "peak_shear": {
+         "value": 3.4313231940518816,
+         "step": 2,
+         "end": "end"
+        },
+        "adherend_stresses": [
+         [
+          15.210229280439412,
+          20.446428571428573
+         ],
+         [
+          20.715083993529053,
+          21.319128453260102
+         ],
+         [
+          23.44641850378143,
+          20.338966402588383
+         ],
+         [
+          17.890495788450057,
+          18.19643612216393
+         ]
+        ],
+        "elastic_limit_load": 228.84495443658494
+       }
+      }
+     }
+    },
+    "basis": "The part was solved once as it is set up, without the repair in it. The load at the repair is the largest principal in-plane running load of the lower skin (W2) within 50 mm of the site, from 465 points of the solve, at -0.3109 degrees from its 0 degree direction. The repair is cut from the wall's own layup, turned into that load's axes, and worked by hand along it at the load's size: the engine's stepped lap, shear lag, elastic. The load across it (0.1483 N/mm) and the wall's bending there are not in the repair's slice, and the wall is taken flat at the repair.",
+    "not_the_strength": "Not the repair's strength: the adhesive yields before it fails.",
+    "setup": {
+     "schema": "anisotropy.part-setup.v1",
+     "regions": [
+      {
+       "id": "R1",
+       "walls": [
+        "W1",
+        "W2",
+        "W3",
+        "W4"
+       ],
+       "plies": [
+        {
+         "material": "im7-8552",
+         "angle_degrees": 45.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": -45.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 0.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 90.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 90.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 0.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": -45.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 45.0,
+         "thickness_mm": 0.18288
+        }
+       ],
+       "zero_degrees": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      },
+      {
+       "id": "R2",
+       "walls": [
+        "W5",
+        "W6",
+        "W7",
+        "W8",
+        "W9"
+       ],
+       "plies": [
+        {
+         "material": "im7-8552",
+         "angle_degrees": 45.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": -45.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 0.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 90.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 90.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 0.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": -45.0,
+         "thickness_mm": 0.18288
+        },
+        {
+         "material": "im7-8552",
+         "angle_degrees": 45.0,
+         "thickness_mm": 0.18288
+        }
+       ],
+       "zero_degrees": [
+        0.999996,
+        0.0,
+        0.002854
+       ]
+      }
+     ],
+     "supports": [
+      {
+       "id": "S1",
+       "on": [
+        {
+         "edge": "E4",
+         "wall": "W1"
+        },
+        {
+         "edge": "E4",
+         "wall": "W2"
+        },
+        {
+         "edge": "E4",
+         "wall": "W3"
+        },
+        {
+         "edge": "E4",
+         "wall": "W4"
+        }
+       ],
+       "holds": "clamped"
+      }
+     ],
+     "loads": [
+      {
+       "id": "L1",
+       "is": "pressure",
+       "on": [
+        "W2"
+       ],
+       "pressure_kPa": 0.5,
+       "pushes_on": "side_a"
+      }
+     ]
+    },
+    "setup_check": "ready",
+    "part_result": {
+     "schema": "anisotropy.part-result.v1",
+     "state": "solved",
+     "mesh": {
+      "elements": 28464,
+      "nodes": 84053,
+      "element_size_mm": 8.5,
+      "element": "S8R",
+      "element_size_from": "the part's 1.93556e+06 mm2 over about 2000 elements, and at least 4 across its narrowest wall (29.7068 mm), to two figures, gave 7.4 mm and about 35,347 elements; the size was made larger to stay within the 30,000 elements a solve here takes, to 8.5 mm, so the narrowest wall is 3.5 elements across"
+     },
+     "displacement": {
+      "largest_mm": 18.4959,
+      "at_mm": [
+       426.477928,
+       2000.0,
+       1.499375
+      ],
+      "wall": "W1",
+      "vector_mm": [
+       0.031749,
+       0.057022,
+       18.49574
+      ]
+     },
+     "walls": [
+      {
+       "id": "W1",
+       "name": "Upper skin",
+       "lowest_strength_ratio": 21.0481,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "at_mm": [
+        171.628489,
+        1.742768,
+        32.004101
+       ],
+       "criterion": "max_stress",
+       "mode": "longitudinal compression",
+       "region": "R1"
+      },
+      {
+       "id": "W2",
+       "name": "Lower skin",
+       "lowest_strength_ratio": 16.9192,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "at_mm": [
+        110.801239,
+        1.759548,
+        -15.455181
+       ],
+       "criterion": "max_stress",
+       "mode": "transverse tension",
+       "region": "R1"
+      },
+      {
+       "id": "W3",
+       "name": "Front spar",
+       "lowest_strength_ratio": 19.3126,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "at_mm": [
+        112.31712,
+        1.760623,
+        -13.635183
+       ],
+       "criterion": "max_stress",
+       "mode": "transverse tension",
+       "region": "R1"
+      },
+      {
+       "id": "W4",
+       "name": "Rear spar",
+       "lowest_strength_ratio": 28.1214,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "at_mm": [
+        292.68288,
+        1.760832,
+        -5.810794
+       ],
+       "criterion": "max_stress",
+       "mode": "transverse tension",
+       "region": "R1"
+      },
+      {
+       "id": "W5",
+       "name": "Rib 1",
+       "lowest_strength_ratio": 1310610.0,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "at_mm": [
+        26.140981,
+        -0.73152,
+        -5.863204
+       ],
+       "criterion": "max_stress",
+       "mode": "transverse tension",
+       "region": "R2"
+      },
+      {
+       "id": "W6",
+       "name": "Rib 2",
+       "lowest_strength_ratio": 123.335,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "at_mm": [
+        179.791517,
+        500.18288,
+        29.767668
+       ],
+       "criterion": "max_stress",
+       "mode": "transverse tension",
+       "region": "R2"
+      },
+      {
+       "id": "W7",
+       "name": "Rib 3",
+       "lowest_strength_ratio": 235.223,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "at_mm": [
+        179.791518,
+        1000.18288,
+        29.767669
+       ],
+       "criterion": "max_stress",
+       "mode": "transverse tension",
+       "region": "R2"
+      },
+      {
+       "id": "W8",
+       "name": "Rib 4",
+       "lowest_strength_ratio": 692.191,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "at_mm": [
+        187.98121,
+        1500.18288,
+        29.455989
+       ],
+       "criterion": "max_stress",
+       "mode": "transverse tension",
+       "region": "R2"
+      },
+      {
+       "id": "W9",
+       "name": "Rib 5",
+       "lowest_strength_ratio": 236.923,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "at_mm": [
+        232.914717,
+        2000.73152,
+        -10.013189
+       ],
+       "criterion": "max_stress",
+       "mode": "transverse tension",
+       "region": "R2"
+      }
+     ],
+     "supports": [
+      {
+       "id": "S1",
+       "holds": "clamped",
+       "force_N": [
+        1.49943,
+        1.2711e-06,
+        -422.746
+       ],
+       "moment_N_mm": [
+        -422746.0,
+        1913.75,
+        -1499.37
+       ],
+       "about_mm": [
+        210.557382,
+        0.0,
+        6.498701
+       ]
+      }
+     ],
+     "loads": [
+      {
+       "id": "L1",
+       "force_N": [
+        -1.49937,
+        -6.80881e-16,
+        422.746
+       ]
+      }
+     ],
+     "checks": [
+      {
+       "name": "equilibrium",
+       "passed": true,
+       "says": "the supports' reactions balance the applied loads to 2.1e-09 of the forces added up (CalculiX prints seven digits, so up to 1e-06 is roundoff)"
+      },
+      {
+       "name": "moment equilibrium",
+       "passed": true,
+       "says": "the supports' moments balance the loads' moments about the part's middle to 2.6e-08 of the moments added up"
+      },
+      {
+       "name": "printed reactions",
+       "passed": true,
+       "says": "the forces the elements put on the supports agree with the reactions CalculiX prints to 3.6e-07 of each node's forces"
+      }
+     ],
+     "solver": {
+      "name": "CalculiX",
+      "version": "2.21",
+      "seconds": 104.077
+     },
+     "seconds": 135.363
+    },
+    "seconds": 149.0
+   },
+   "problem": null
+  }
+ ]
+}

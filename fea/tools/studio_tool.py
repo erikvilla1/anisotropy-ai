@@ -48,7 +48,8 @@ parts in Gmsh's OpenCASCADE with no mesh and no file, and wing-shape.json says `
 check still needs, `waiting_on`), `refused` (the reason, the engine's or the shape's) or `unavailable` (no Gmsh here); `serve` answers
 it for a request {"wing": <path>, "out": <folder>}. `part-setup` checks a part's setup against its part map (ADR-0168): the
 request is JSON, {"part_map", "setup"} and optionally a layup design asked for on it, "design", which is read by the design's own
-reader (ADR-0174), and part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and the design read or refused, or
+reader (ADR-0174), or a repair on one wall, "repair", read by the repair's own reader once the setup is ready (ADR-0176), and
+part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and the design or the repair read or refused, or
 `refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
 `serve`. `part-solve` solves a part's surfaces in CalculiX (ADR-0169) from a request {"step": <the STEP file's name, in the
 request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
@@ -596,30 +597,34 @@ def part_map_read(step_path: Path, out: Path) -> str:
 
 def part_setup_check(request_path: Path, out: Path) -> str:
     """A part's setup checked against its part map (ADR-0168): part-setup.json, always. The request is JSON, {"part_map": the map as
-    `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`, and optionally "design", a layup design asked for on it}.
-    Returns `ready` or `incomplete` with the check (its problems, each region's thickness, in-plane constants and mass per area from the
-    engine, each wall's mass; `part_setup.check_part_setup`) or `refused` (the request, the map or the setup is not one: the sentence says
-    which). With a design, the answer also holds `design`, read by the design's own reader and its family of stacks
-    (`part_design.read_design`, `candidate_stacks`, ADR-0174): `read` with what it was read as, or `refused` with the sentence that says
-    which value and why. Nothing is kept or changed."""
-    from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup, read_request_with_design
+    `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`, and optionally "design", a layup design asked for on it, or
+    "repair", a repair on one wall}. Returns `ready` or `incomplete` with the check (its problems, each region's thickness, in-plane
+    constants and mass per area from the engine, each wall's mass; `part_setup.check_part_setup`) or `refused` (the request, the map or
+    the setup is not one: the sentence says which). With a design, the answer also holds `design`, read by the design's own reader and
+    its family of stacks (`part_design.read_design`, `candidate_stacks`, ADR-0174): `read` with what it was read as, or `refused` with the
+    sentence that says which value and why. With a repair and a ready setup, it holds `repair`, read by the repair's own reader
+    (`part_repair.read_repair`, ADR-0175, ADR-0176) alike, or `unavailable` where the fea package has no repair. Nothing is kept or
+    changed."""
+    from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup, read_request_with_run
 
     def answer(state: str, **data) -> str:
         write_json(out / "part-setup.json", {"state": state, **data})
         check = data.get("check")
-        design = data.get("design")
+        asked = data.get("design") or data.get("repair")
         said = data.get("problem") or _count_of(len(check["problems"]), "problem")
-        print(f"{state}: {said}" + (f"; the design {design['state']}" if design else ""))
+        print(f"{state}: {said}" + (f"; the {'design' if 'design' in data else 'repair'} {asked['state']}" if asked else ""))
         return state
 
     try:
-        part_map, setup, design = read_request_with_design(request_path.read_bytes())
+        part_map, setup, design, repair = read_request_with_run(request_path.read_bytes())
         checked = check_part_setup(part_map, setup)
     except PartSetupRefused as exc:
         return answer("refused", problem=str(exc))
-    if design is None:
-        return answer(checked["state"], check=checked)
-    return answer(checked["state"], check=checked, design=_design_read(design, setup))
+    if design is not None:
+        return answer(checked["state"], check=checked, design=_design_read(design, setup))
+    if repair is not None and checked["state"] == "ready":  # the repair's reader reads the setup's regions: only one the check reads
+        return answer(checked["state"], check=checked, repair=_repair_read(repair, setup, part_map))
+    return answer(checked["state"], check=checked)
 
 
 def _design_read(design, setup: dict) -> dict:
@@ -637,6 +642,23 @@ def _design_read(design, setup: dict) -> dict:
             "named": wanted.material_words, "ply_thickness_mm": wanted.ply_thickness_mm, "most_plies": wanted.most_plies,
             "angles_degrees": list(wanted.angles), "angles_stated": wanted.angles_stated, "regions": list(wanted.regions),
             "regions_stated": wanted.regions_stated, "stacks": len(stacks)}
+
+
+def _repair_read(repair, setup: dict, part_map: dict) -> dict:
+    """A repair on one wall asked for on a ready setup (ADR-0176), as the repair's job will read it (ADR-0175): `read` with what it was
+    read as (`RepairAsked.said`), `refused` with the repair's own sentence, or `unavailable` where the fea package holds no repair (the
+    API answers that 503, as a deploy's fault)."""
+    try:
+        from anisotropy_fea.part_repair import PartRepairRefused, read_repair
+    except ModuleNotFoundError as exc:
+        if exc.name != "anisotropy_fea.part_repair":
+            raise
+        return {"state": "unavailable", "problem": "The fea package here works no repair on a part"}
+    try:
+        asked = read_repair(repair, setup, part_map)
+    except PartRepairRefused as exc:
+        return {"state": "refused", "problem": str(exc)}
+    return {"state": "read", **asked.said()}
 
 
 def _count_of(n: int, one: str) -> str:

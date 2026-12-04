@@ -1666,6 +1666,28 @@ class PartDesignOutput(PartSolveOutput):
     `problem`, the design's or the solve's own sentence, or `stopped` with what to do."""
 
 
+class PartRepairRequest(PartSolveRequest):
+    """A repair on a wall of a part started as a job (ADR-0176): a part's solve's request and `repair`, the repair ADR-0175 reads (`wall`,
+    `at`, `damage_diameter_mm`, `kind`, `cut_from`, `steps`, `step_length_mm`, `plies_per_step`, `cover`, `patch`, `adhesive`), judged by
+    the fea package's own reader (`part_repair.read_repair`) before any job starts, never here."""
+
+    repair: dict[str, Any]
+
+
+class PartRepairReceipt(PartSolveReceipt):
+    """What a repair on a wall of a part keeps of its request (ADR-0176), as a part's solve keeps its own, and the SHA-256 of the repair
+    as sent: never the file, the map, the setup or the repair."""
+
+    repair_sha256: str
+
+
+class PartRepairOutput(PartSolveOutput):
+    """A repair on a wall of a part as it stands (ADR-0176), in a part's solve's fields: `queued`, `running` with its stage (check, mesh,
+    solve, site, repair), `done` with `result`, the repair (`anisotropy.part-repair.v1`, ADR-0175: the wall's load at the repair, the
+    repair cut from the wall's own layup along it, and its hand working: the adhesive's elastic limit load beside that load, never the
+    repair's strength), `failed` with `problem`, the repair's or the solve's own sentence, or `stopped` with what to do."""
+
+
 class ImportedShapeResponse(Contract):
     """A flat panel read from a STEP file, as the fea package answered it, and what it would change (ADR-0147). `state` is `read` or
     `refused`; a refusal's `problem` says what the file holds, and `check` carries the plate's own check's words when it is the sizes
@@ -1773,14 +1795,16 @@ class PlanStep(Contract):
     the words it carries to FEA (`fea`). A part's steps (ADR-0171) are its setup's changes (`layup`, `hold`, `force`, `pressure`,
     `criterion`, `free`, `unload`), each with the change `part_planner.change_part_setup` makes and the walls it draws, the server's
     `check` of the setup, the `solve` and the answers; or, in place of the solve, the `design` of the layup (ADR-0174), whose step alone
-    carries `design`, the design ADR-0173 reads, as the page sends it to `POST /v1/part-designs`. No other step has the key."""
+    carries `design`, the design ADR-0173 reads, as the page sends it to `POST /v1/part-designs`, or a `repair` on one wall (ADR-0176),
+    whose step alone carries `repair`, the repair ADR-0175 reads, as the page sends it to `POST /v1/part-repairs`. No other step has either
+    key."""
 
     n: int
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design"]
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair"]
     line: str
     quote: str | None
     regions: list[str]
@@ -1789,13 +1813,16 @@ class PlanStep(Contract):
     state: Literal["planned", "running", "done", "failed", "skipped"]
     note: str | None
     design: dict[str, Any] | None = None
+    repair: dict[str, Any] | None = None
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
-        """Every step but a part's design is written as before, with no `design` key, so no other kind's contract changes."""
+        """Every step but a part's design or repair is written as before, with no `design` or `repair` key, so no other kind's contract
+        changes."""
         out = handler(self)
-        if out.get("design") is None:
-            out.pop("design", None)
+        for key in ("design", "repair"):
+            if out.get(key) is None:
+                out.pop(key, None)
         return out
 
 
@@ -1978,8 +2005,9 @@ class PartApproveOutput(Contract):
 
 class PartStepReport(StepReport):
     """A step of a part's plan reported as the page carries it (ADR-0171): the solve, with the part-solve job the page started for it
-    (`POST /v1/part-solves`) and how it ended, and the answers. Only the solve names a job, by its id: a UUID as JSON writes one, a
-    string (`strict=False` for this field alone, as the route's body is read as Python, where a strict UUID is no string)."""
+    (`POST /v1/part-solves`) and how it ended, or in its place the design or the repair with its own job (ADR-0174, ADR-0176), and the
+    answers. Only the run names a job, by its id: a UUID as JSON writes one, a string (`strict=False` for this field alone, as the route's
+    body is read as Python, where a strict UUID is no string)."""
 
     job: Annotated[uuid.UUID, Field(strict=False)] | None = None
 

@@ -13,6 +13,8 @@ import { Drawn, niceStep } from "./model-3d-parts";
 const EDGE = "#3a3e46"; // every edge, a quiet line round each wall
 const TOUCHED = "#93c5fd"; // what the plan approved touches: the wing's picked blue
 const POINTED = "#ffffff";
+const RING = "#f4f4f5"; // a repair's site (ADR-0172 amendment 3): drawn over the walls, so a site on a hidden side still shows
+const RING_SEGMENTS = 96;
 
 type Pointer = { x: number; y: number };
 
@@ -51,14 +53,46 @@ function EdgeLine({ points }: { points: number[] }) {
   return <primitive object={line} />;
 }
 
+/** A repair's site on the part: where it is on a wall and how wide the repair is, in the part's millimetres. */
+export type PartRing = { wall: string; at: number[]; diameter: number };
+
+/** The circle a repair takes on its wall (ADR-0172 amendment 3): centred on the site, as wide as the repair, in the plane of the wall's
+ * drawn triangle nearest the site. Only drawn: the site and the width are the repair's own; the plane is the drawing's. */
+export function ringPoints(drawing: PartDrawing, ring: PartRing): [number, number, number][] | null {
+  const wall = drawing.walls.find((w) => w.id === ring.wall);
+  if (!wall || wall.triangles.length < 3 || ring.at.length !== 3 || !(ring.diameter > 0)) return null;
+  const p = wall.positions, t = wall.triangles, at = new THREE.Vector3(ring.at[0], ring.at[1], ring.at[2]);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), mid = new THREE.Vector3();
+  let best = Infinity, normal: THREE.Vector3 | null = null;
+  for (let i = 0; i + 2 < t.length; i += 3) {
+    a.fromArray(p, 3 * t[i]); b.fromArray(p, 3 * t[i + 1]); c.fromArray(p, 3 * t[i + 2]);
+    const d = mid.copy(a).add(b).add(c).divideScalar(3).distanceToSquared(at);
+    if (d >= best) continue;
+    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
+    if (n.lengthSq() === 0) continue;
+    best = d; normal = n.normalize();
+  }
+  if (!normal) return null;
+  const u = new THREE.Vector3().crossVectors(normal, Math.abs(normal.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0)).normalize();
+  const v = new THREE.Vector3().crossVectors(normal, u);
+  const r = ring.diameter / 2;
+  return Array.from({ length: RING_SEGMENTS + 1 }, (_, k) => {
+    const angle = (2 * Math.PI * k) / RING_SEGMENTS;
+    const q = at.clone().addScaledVector(u, r * Math.cos(angle)).addScaledVector(v, r * Math.sin(angle));
+    return [q.x, q.y, q.z] as [number, number, number];
+  });
+}
+
 /** Any part in 3D (ADR-0172): the walls' side A as the reader drew them beside the map (ADR-0167 amendment 3), each in the colour the
  * page gives it (its role's quiet tone, or once solved its strength used), its edges as quiet lines, and what an approved plan touched
- * lit: its walls tinted and its edges drawn wide. Point at a wall to name it; click it to keep it named. Drag to turn, scroll to zoom. */
-export function PartModel3D({ drawing, colours, touched, pointed, picked, onPoint, onPick }: {
+ * lit: its walls tinted and its edges drawn wide. A repair's site is ringed, as wide as the repair (amendment 3). Point at a wall to
+ * name it; click it to keep it named. Drag to turn, scroll to zoom. */
+export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, onPoint, onPick }: {
   drawing: PartDrawing;
   colours: Map<string, readonly [number, number, number]>;
   touched: { walls: Set<string>; edges: Set<string> } | null;
   pointed: string | null; picked: string | null;
+  ring?: PartRing | null;
   onPoint: (id: string | null, pointer: Pointer | null) => void;
   onPick: (id: string | null, pointer: Pointer | null) => void;
 }) {
@@ -67,6 +101,7 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, onPoin
   useEffect(() => { setWebgl(webglAvailable()); }, []);
   useEffect(() => () => { document.body.style.cursor = ""; }, []);
   const canvas = useCanvasSlots();
+  const circle = useMemo(() => (ring ? ringPoints(drawing, ring) : null), [drawing, ring]);
   const [min, max] = useMemo(() => {
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (const wall of drawing.walls) {
@@ -87,7 +122,8 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, onPoin
   return (
     <div ref={frame} className="studio-canvas part-model" data-testid="part-model" data-drawn="false" data-walls={drawing.walls.filter((w) => w.triangles.length).length}
       data-picked={picked ?? ""} data-pointed={pointed ?? ""} data-touched={touched ? [...touched.walls].sort().join(" ") : ""}
-      data-colours={[...colours].map(([id, rgb]) => `${id} ${rgb.join(",")}`).join("; ")}>
+      data-colours={[...colours].map(([id, rgb]) => `${id} ${rgb.join(",")}`).join("; ")}
+      data-ring={ring && circle ? `${ring.wall} ${ring.at.join(",")} ${ring.diameter}` : ""}>
       <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}
         camera={{ position: [centre[0] + size, centre[1] - size, centre[2] + size], up: [0, 0, 1], fov: 32, near: size / 1000, far: size * 40 }}
         onPointerMissed={() => onPick(null, null)}>
@@ -105,6 +141,7 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, onPoin
         {drawing.edges.map((e) => (touched?.edges.has(`${e.wall}:${e.edge}`)
           ? <Line key={`${e.wall}:${e.edge}`} points={pointsOf(e.points)} color={TOUCHED} lineWidth={3} raycast={() => null} />
           : <EdgeLine key={`${e.wall}:${e.edge}`} points={e.points} />))}
+        {circle ? <Line points={circle} color={RING} lineWidth={2.5} depthTest={false} renderOrder={10} transparent raycast={() => null} /> : null}
         <OrbitControls makeDefault target={centre} enableDamping={false} />
         <FitCamera at={`${drawing.walls.length}|${size}`} view="home" min={min} max={max} free={canvas?.free ?? null} />
         <Drawn frame={frame} />

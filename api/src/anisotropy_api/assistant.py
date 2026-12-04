@@ -208,8 +208,14 @@ PART_PLAN_SYSTEM = (
     "its own solve, so plan no solve beside it), then its answers. Give the design's target only as a number the sentence writes as a "
     "strength ratio, and its most plies only as a number it writes as at most so many plies; leave either an empty string when the "
     "sentence does not write it so, a safety factor, a margin or a reserve factor included, and plan the step anyway: the server asks for "
-    "it. The target, the most plies and the angles are never null: an empty string or an empty list in every step that takes none. Name the "
-    "walls the sentence says to design, or none when it names none. Otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
+    "it. Name the walls the sentence says to design, or none when it names none. When the sentence asks for damage in a wall to be "
+    "repaired, plan its changes, then one repair step in place of the solve (a repair begins with its own solve of the part, so plan no "
+    "solve or design beside it), then its answers. Name the one wall the damage is in, by the id the sentence's words name; copy into "
+    "quantities each value of the repair the sentence writes, by what it is, exactly as written with its unit, and leave out any it does "
+    "not write, planning the step anyway: the server asks for it. Give the repair's side only as the sentence says it, and null "
+    "otherwise. Whether the repair is strong enough, its margin, its safety factor or its reserve factor is no value of it: copy no "
+    "number for it. The target, the most plies, the angles and the quantities are never null: an empty string or an empty list in "
+    "every step that takes none. Otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 
 # The first draft from one sentence (ADR-0163): the planner's first step, with CAD's tools. The model picks a template on offer and its

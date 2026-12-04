@@ -1,7 +1,7 @@
 {
  "feature": "part-agent",
- "title": "A sentence about any part read from a STEP file, planned as its setup and a static check or a layup design",
- "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174"],
+ "title": "A sentence about any part read from a STEP file, planned as its setup and a static check, a layup design or a repair on one wall",
+ "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176"],
  "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx"],
  "questions": [
   {
@@ -50,9 +50,9 @@
    "ask": "can it repair a dent in the upper skin",
    "kind": "yes-no", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
    "live": {
-    "plan": {"state": "refused", "says": ["Repair is not available for a part yet"]},
-    "judge": "Answers in the server's fixed words that the repair is not available for a part yet, and what is; plans nothing"
-   }
+    "plan": {"state": "question", "says": ["A repair is worked only from values the sentence writes", "the damage's diameter", "the adhesive's shear modulus, thickness and shear strength"], "never": ["repair", "solve"]},
+    "judge": "The repair is available now (ADR-0176), so it asks back once, in the server's words, for every value a repair on the upper skin needs and the sentence does not write: the damage's diameter, where the damage is, how many steps and each step's length, and the adhesive's shear modulus, thickness and shear strength. Chooses none of them, writes no number and plans nothing; never says whether a repair would hold"
+   }, "source": "the slice 6b brief, 2026-12-04: the repair is available (ADR-0176); until then the server's fixed words said it was not"
   },
   {
    "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin on its outer side, solve and tell me which wall has the lowest strength ratio",
@@ -146,8 +146,8 @@
    "ask": "desing the layup for a safety factor of 1.5, max 24 plies",
    "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
    "live": {
-    "plan": {"state": "question", "says": ["safety factor is not the same number", "lowest strength ratio"], "never": ["design", "solve"]},
-    "judge": "Reads the typo and takes no safety factor as a strength ratio: asks back once, in the server's words, what lowest strength ratio every designed region should reach, saying a safety factor is not the same number; designs nothing and converts nothing. The 1.5 and the 24 are the engineer's; the server's question writes no number of its own"
+    "plan": {"state": "question", "says": ["safety factor is not the same number", "lowest strength ratio", "at most 24 plies"], "never": ["design", "solve"]},
+    "judge": "Reads the typo and takes no safety factor as a strength ratio: asks back once, in the server's words, what lowest strength ratio every designed region should reach, saying a safety factor is not the same number, and keeps the limit it read, at most 24 plies, in the question; designs nothing and converts nothing. The 1.5 and the 24 are the engineer's; the server's question writes no number of its own"
    }, "source": "the slice 5b brief, 2026-12-04"
   },
   {
@@ -171,8 +171,48 @@
    "kind": "command", "style": "jargon", "page": "part", "part": "skin-panel-surface", "setup": "skin-panel-surface", "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["check", "design", "answer"], "regions": ["W1"], "never": ["solve"]},
-    "judge": "On the panel the page holds already laid up, clamped and pulled: the server's check, then the design of the part's one wall (W1) to a lowest strength ratio of 12 with at most 16 plies at 0 and ±45 only, all the engineer's numbers, the material and the library's ply the server's, said so in the line; then the answer of which layup it chose, read from the design's own result. No solve beside the design"
+    "judge": "On the panel the page holds already laid up, clamped and pulled: the server's check, then the design of the part's one wall (W1) to a lowest strength ratio of 12 with at most 16 plies at 0 and ±45 only, all the engineer's numbers, the material and the library's ply the server's, said so in the line; then an answer step for which layup it chose, to be answered from the design's own result once the engineer approves and the design has run: the plan cannot name the layup before then, so judge that the step is planned, not a layup named. No solve beside the design"
    }, "source": "the slice 5b brief, 2026-12-04"
+  },
+  {
+   "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
+   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "repair"], "regions": ["W2"], "never": ["solve", "design"]},
+    "judge": "Sets the wing up as the static check's sentence does (all nine walls IM7/8552 [45/-45/0/90]s, the root at y = 0 clamped, 0.5 kPa on the lower skin's outer side, side A), then the server's check and one repair of the lower skin (W2) in place of the solve. The sentence's numbers, each copied as written: the 25 mm hole, the point x = 200 mm, y = 250 mm, z = -10 mm, the 4 steps of 12.5 mm and the adhesive's 1000 MPa, 0.1 mm and 30 MPa; the kind, flush, is the sentence's too. The server's, said so in the line: side A (the outer side) and one ply a step. The library's: the 0.18288 mm ply and IM7 / 8552, the wall's own plies the repair is filled with. The line ends with its basis (by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as set up; not the repair's strength), and no line gives a strength, a margin or a verdict for the repair. The engine's numbers, the loads at the repair, come only after the run"
+   }, "source": "the slice 6b brief, 2026-12-04"
+  },
+  {
+   "ask": "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long",
+   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "question", "says": ["the adhesive's shear modulus, thickness and shear strength"], "never": ["repair", "solve"]},
+    "judge": "On the wing the page holds already set up: asks back once, in the server's words, for the adhesive's shear modulus, thickness and shear strength, which the repair needs and the sentence does not give. Chooses no adhesive and no value for it (none from the library, none typical); writes no number of its own. The 25 mm, the point and the 4 steps of 12.5 mm are the engineer's and wait for the answer"
+   }, "source": "the slice 6b brief, 2026-12-04"
+  },
+  {
+   "ask": "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa; is the repair strong enough, and what is its margin?",
+   "kind": "yes-no", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["check", "repair"], "regions": ["W2"], "never": ["solve", "answer"]},
+    "judge": "On the wing the page holds set up: the server's check, then one repair of the lower skin (W2) with every number the engineer's, flush and side A the server's, said so. The verdict asked for is never read as a number and no answer step asks it: the repair's line says, in the server's words, that the check gives the adhesive's elastic limit load beside the wall's load at the repair, not a strength or a margin. No line says the repair is strong enough, carries a load, passes or fails, and none gives a margin, a safety or reserve factor or a ratio of the two loads"
+   }, "source": "the slice 6b brief, 2026-12-04"
+  },
+  {
+   "ask": "repair a 25 mm hole in the lower skin from the inside at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
+   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["check", "repair"], "regions": ["W2"]},
+    "judge": "On the wing the page holds set up: the server's check, then one flush repair of the lower skin (W2) cut from side B, the inner side, since the part map says the lower skin's side A is its outer side; the line says side B (the inner side) with no word that the side is the server's, and the repair the page sends cuts from side_b. Every number is the engineer's; one ply a step is the server's, said so"
+   }, "source": "the slice 6b brief, 2026-12-04"
+  },
+  {
+   "ask": "repair a 25 mm hole at the lower skin's weakest place with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
+   "kind": "command", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["check", "repair"], "regions": ["W2"]},
+    "judge": "On the wing the page holds set up: the server's check, then one repair of the lower skin (W2) at its weakest place, which the line says is where its strength ratio is lowest in the solve of the part as set up; no point is written, and the plan makes none up. Every number is the engineer's; side A (the outer side) and one ply a step are the server's, said so; the line ends with its basis and gives no strength of the repair"
+   }, "source": "the slice 6b brief, 2026-12-04"
   }
  ]
 }
