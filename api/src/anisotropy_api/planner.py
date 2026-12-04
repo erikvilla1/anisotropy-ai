@@ -40,7 +40,6 @@ from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
 MAX_STEPS = 12  # a plan's steps, the server's check and qa among them (ADR-0144)
-MAX_ASK = 1000
 MAX_QUESTION = 200
 MAX_UNREAD = 5
 MAX_NOTE = 400

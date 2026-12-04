@@ -11,6 +11,7 @@ from anisotropy_api.assistant import GENERAL_SYSTEM, ClaudeAssistant, TemplateAs
 from anisotropy_api.general_answers import NONE, general_guard, general_schema, general_view
 from anisotropy_api.main import app
 from anisotropy_api.result_answers import MAX_ANSWER, SECTIONS_SHOWN
+from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 from anisotropy_api.theory import Section, find
 
@@ -154,7 +155,7 @@ def test_an_answer_the_guard_sets_aside_comes_back_as_the_sections_found(monkeyp
 
 @pytest.mark.parametrize("change, where", [
     ({"question": ""}, "question"),
-    ({"question": "x" * 2001}, "question"),
+    ({"question": "x" * (MAX_MESSAGE + 1)}, "question"),
     ({"kinds": ["laminate"]}, "kinds"),
     ({"facts": {"a": 1}}, "facts"),
 ])
