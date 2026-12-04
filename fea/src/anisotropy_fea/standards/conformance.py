@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from anisotropy_engine.library import find_dataset
 
-from ..spec import CouponSpec, full_angles, is_isotropic, normalised_angle, spec_ply_thickness
+from ..spec import CouponSpec, full_angles, is_isotropic, laminate_thickness, normalised_angle
 from . import PROFILES
 from .profile import Preset, Profile, Requirement, Subject
 
@@ -98,7 +98,9 @@ def subject_of(spec: CouponSpec) -> Subject:
     method, strain, tabs, d = spec.test_method, spec.strain, spec.tabs, g.dogbone
     end_rows = spec.grips is not None and spec.grips.region == "line"  # the grips hold the end rows only, whatever the tab length
     return Subject(kind=spec.kind, units=spec.units, length=g.length, width=g.width, tab_length=g.tab_length or 0.0, hole_diameter=g.hole_diameter,
-                   angles=tuple(normalised_angle(a) for a in full_angles(spec)), ply_thickness=spec_ply_thickness(spec), family=family,
+                   angles=tuple(normalised_angle(a) for a in full_angles(spec)),
+                   ply_thickness=laminate_thickness(spec) / len(full_angles(spec)),  # the mean ply, so the subject's thickness is the laminate's (ADR-0046 amendment 10)
+                   family=family,
                    architecture=architecture, variant=method.variant if method is not None else None,
                    strain_device=strain.device if strain is not None else None, strain_length=strain.gauge_length if strain is not None else None,
                    tab_thickness=tabs.thickness if tabs is not None else None, tab_bevel=tabs.bevel if tabs is not None else None,

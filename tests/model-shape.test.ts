@@ -61,6 +61,16 @@ test("each solid has one line: its name, its layup as the coupon writes it, its 
   assert.deepEqual(shapePartLines(table([{ ply_thickness: 0.0072, thickness: 0.0288 }], "in")), ["Laminate: [0/90]s, 4 plies of 0.0072 in, 0.0288 in thick, IM7-8552."]);
 });
 
+test("a laminate whose plies differ lists each ply's thickness from the bottom (ADR-0046 amendment 10)", () => {
+  const raw = JSON.stringify({ title: "T", units: { length: "mm", volume: "mm³", step: "mm" }, parts: [
+    { name: "Laminate", kind: "laminate", layup: "[0/90/0]", plies: 3, ply_thickness: null, ply_thicknesses: [0.2, 0.6, 0.2], thickness: 1,
+      material: "IM7-8552", volume: 1, in_model: true }] });
+  const read = readShapeParts(raw)!;
+  assert.deepEqual(read.parts[0].ply_thicknesses, [0.2, 0.6, 0.2]);
+  assert.deepEqual(shapePartLines(read), ["Laminate: [0/90/0], 3 plies of 0.2/0.6/0.2 mm from the bottom, 1 mm thick, IM7-8552."]);
+  assert.equal(readShapeParts(raw.replace("[0.2,0.6,0.2]", "[0.2,-1,0.2]"))!.parts[0].ply_thicknesses, undefined); // a list that is not sizes is left out
+});
+
 test("what the page says of a STEP file states where the layup is and stays in the product's words (ADR-0146, ADR-0091)", () => {
   assert.match(STEP_FILE_NOTE, /one solid at its thickness, in millimetres/);
   assert.match(STEP_FILE_NOTE, /holds no plies, so the layup is listed here and in the file's first lines/);
