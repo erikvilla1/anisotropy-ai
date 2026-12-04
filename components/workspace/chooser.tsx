@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowUp, FolderOpen, History, Plus } from "lucide-react";
+import { ArrowUp, FileUp, FolderOpen, History, Plus } from "lucide-react";
 import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
@@ -16,7 +17,7 @@ import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
 import { wingAbout, wingMaterial } from "@/lib/wing";
 import { saysMore, sectionOf, type WorkTarget } from "@/lib/work-intent";
-import { feaKind, REPAIR_CAD_HREF, WING_CAD_HREF, WING_HREF, workspace, WORKSPACES, type WorkspaceId } from "@/lib/workspaces";
+import { feaKind, PART_ENTRY, PART_HREF, REPAIR_CAD_HREF, WING_CAD_HREF, WING_HREF, workspace, WORKSPACES, type WorkspaceId } from "@/lib/workspaces";
 import { goTo } from "./go-to";
 
 function testTitle(test: string): string {
@@ -193,6 +194,8 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
           <button className="send-button" type="submit" disabled={!said.trim() || drafting} aria-label="Start"><ArrowUp size={18} /></button>
         </form>
         <div className="ws-start-chips">{STARTS.map((s) => <button type="button" key={s} disabled={drafting} onClick={() => { setSaid(s); void start(s); }}>{s}</button>)}</div>
+        {/* any part of the engineer's own, as a STEP file: read into its walls and solved on the part's page (ADR-0172) */}
+        <p className="ws-start-part"><Link href={PART_HREF} className="studio-text-button" data-testid="workspace-part"><FileUp size={14} aria-hidden="true" /> {PART_ENTRY}</Link></p>
         {drafting ? <p className="studio-muted" role="status" data-testid="workspace-drafting">Making a first draft of the part…</p> : null}
         {draftSaid ? (
           <div className="ws-start-pick" data-testid="workspace-draft" data-state={draftSaid.answers ? "question" : "refused"} role="status">

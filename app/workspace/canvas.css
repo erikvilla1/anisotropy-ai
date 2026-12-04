@@ -453,3 +453,34 @@
 .cv-chat .chat-working-block .chat-working-given { width: 100%; margin: 6px 0; font-size: 12.5px; }
 .cv-chat .chat-working-block .chat-working-equation { margin: 8px 0; }
 .cv-chat .chat-working-block .chat-working-formula { margin: 8px 0; color: var(--text); }
+/* Any part from a STEP file (ADR-0172): the part in 3D across the window as the wing's, the drop before it is read, the walls' roles in
+   their quiet tones in the card, the short answer as rows, and a wall named over the model as the wing's part is */
+.cv-stage .part-stage { position: absolute; inset: 0; display: block; }
+.cv-stage .part-model { position: absolute; inset: 0; }
+.part-drop[data-over=true] { color: var(--text); outline: 1px dashed var(--line); outline-offset: -12px; border-radius: 12px; }
+.part-drop .part-pick { margin-top: 6px; }
+.part-drop .studio-hint { max-width: 360px; margin-top: 4px; }
+.part-drop .studio-alert { max-width: 480px; margin-top: 8px; text-align: left; }
+.part-roles { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--text); }
+.part-roles li { display: inline-flex; align-items: center; gap: 6px; }
+.part-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.part-role-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.part-card-views .wing-model-hint { margin: 8px 0 0; white-space: normal; }
+.part-card-views .wing-used-legend { margin-top: 0; }
+.part-card-views .wing-used-legend .cv-legend-note { white-space: normal; }
+.part-answer-rows { display: grid; gap: 4px; margin: 0; }
+.part-answer-rows div { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 8px; font-size: 12.5px; line-height: 1.45; }
+.part-answer-rows dt { color: var(--muted); }
+.part-answer-rows dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.part-wall-readout { width: min(320px, calc(100% - 16px)); }
+.part-wall-readout p { margin: 6px 0 0; line-height: 1.5; color: #cfcfcf; }
+/* the file's name in the title's place, in the type of the wing's and the repair's name (not the small capitals of a title's label) */
+.cv-shell .cv-title > .part-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 0 2px 1px; color: var(--text);
+  font-family: var(--font); font-size: 18px; font-weight: 600; letter-spacing: -0.012em; line-height: 1.25; text-transform: none; }
+/* a region's layup, or a support's many edges, goes under its name when the line cannot hold both */
+.part-tree-rows > div { flex-wrap: wrap; row-gap: 0; }
+.part-tree-rows dd { margin-left: auto; white-space: normal; }
+@media (max-height: 820px) and (min-width: 900px) { .cv-shell .cv-title > .part-title { font-size: 16px; } }
+@media (max-width: 899px) {
+  .part-answer-rows div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

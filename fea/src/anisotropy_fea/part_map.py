@@ -86,6 +86,16 @@ MOST_BODIES = 500
 DIGITS = 6  # decimals of a millimetre kept in the map: a nanometre
 SMOOTH_DEGREES = 1.0  # two walls whose faces meet within this angle run on into each other: a bend, not a corner
 NAME_LONGEST = 120  # characters of a name the file gives a part kept in the map
+# The drawing answered beside the map (ADR-0167 amendment 3). At most this many triangles: about 2 MB of JSON at the most (a vertex
+# for every two triangles, three coordinates of up to nine characters each, three indices a triangle), which a browser reads and
+# three.js draws at once on a laptop, while the parts read today take a few thousand. A part that would take more is drawn coarser.
+DRAWING_MOST_TRIANGLES = 60_000
+DRAWING_STEPS = 40  # the first try's largest triangle: the part's diagonal over this
+DRAWING_FINEST = 10  # and its smallest at most this many times smaller: a sharp trailing edge is not drawn in tenths of a millimetre
+DRAWING_CURVATURE = 12  # triangles per full turn of a curved face on every try but the last, so a wing's nose is drawn round
+DRAWING_TRIES = 5  # each try coarser than the one before (at least twice), the last with no refinement for curvature
+DRAWING_DIGITS = 2  # a drawing's coordinates to 0.01 mm
+DRAWING_GRID = 8  # a face the mesher leaves empty is drawn from a grid of this many cells each way over its parameters
 # Names are read with the kernel's labels, and with labels the kernel also reads an assembly's documents and opens any other file one
 # names. So labels are on only for a file whose every word outside its strings and comments is one of these: the long names of the
 # entities a CAD program writes for shapes, their placement in an assembly, units, colours and layers, and who made the file, none of
@@ -175,6 +185,20 @@ def read_part_map(step_path: Path | str) -> dict:
     """The part map of a STEP file (see the module). Raises `PartMapRefused` with what was found for a file that is not a STEP file,
     states no length unit it can read, holds a number that cannot be a size, or holds no solid; `ShapeError` where Gmsh is not
     installed."""
+    return _read(step_path, None)[0]
+
+
+def read_part(step_path: Path | str, most_triangles: int = DRAWING_MOST_TRIANGLES) -> tuple[dict, dict]:
+    """The part map of a STEP file and its drawing beside it (ADR-0167 amendment 3): each wall's side A as triangles and its edges as
+    lines, from the same model the map is read from (`_tessellate`, `_drawing`). The map is `read_part_map`'s, unchanged; the drawing
+    holds at most `most_triangles` and is coarsened to fit, never refused for its size. Refused as `read_part_map` refuses."""
+    mapped, drawing = _read(step_path, most_triangles)
+    assert drawing is not None
+    return mapped, drawing
+
+
+def _read(step_path: Path | str, most_triangles: int | None) -> tuple[dict, dict | None]:
+    """The map, and the drawing when `most_triangles` is given."""
     path = Path(step_path)
     data = path.read_bytes()
     if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(HEADER):
@@ -213,7 +237,7 @@ def read_part_map(step_path: Path | str) -> dict:
             raise PartMapRefused(NOT_READ) from exc
         checked = _unit_checked(gmsh, plain, factor)  # before the map, which cuts the surfaces where they meet and adds corners
         try:
-            mapped = _map(gmsh, names)
+            mapped, drawing = _map(gmsh, names, most_triangles)
         except PartMapRefused:
             raise
         except Exception as exc:  # none of the kernel's words reach a refusal
@@ -221,7 +245,7 @@ def read_part_map(step_path: Path | str) -> dict:
         mapped["file_unit"] = file_unit
         mapped["unit_checked"] = checked
         mapped["names_read"] = names
-        return mapped
+        return mapped, drawing
     finally:
         gmsh.option.setString("Geometry.OCCTargetUnit", before)
         gmsh.option.setNumber("Geometry.OCCImportLabels", labels)
@@ -259,7 +283,8 @@ def _unit_checked(gmsh, plain: bytes, factor: float) -> bool:
 
 # --------------------------------------------------------------------------------------------------------------------------- the map
 
-def _map(gmsh, names: bool) -> dict:
+def _map(gmsh, names: bool, most_triangles: int | None = None) -> tuple[dict, dict | None]:
+    """The map, and with `most_triangles` its drawing: the surfaces are drawn before `_write_sheets` cuts them where they meet."""
     model = gmsh.model
     bodies = [tag for _, tag in model.getEntities(3)]
     surfaces = [tag for _, tag in model.getEntities(2)]
@@ -298,9 +323,13 @@ def _map(gmsh, names: bool) -> dict:
     named = _Names(gmsh) if names else None
     mapped = _write(gmsh, faces, faces_of, walls, by_curve, named)
     mapped["axes"] = _axes(gmsh)
+    drawn = None
+    if most_triangles is not None:  # each solid wall's side A and every surface, as the file draws them
+        drawn = _tessellate(gmsh, [tag for wall in mapped["walls"] for tag in wall["side_a"]["faces"]] + [t for tags in sheets for t in tags],
+                            most_triangles)
     _write_sheets(gmsh, mapped, sheets, named)  # last: it cuts the surfaces where they meet
     describe(mapped)  # what each wall does and what the part is, from the map alone (part_roles.py)
-    return mapped
+    return mapped, None if drawn is None else _drawing(mapped, drawn, faces, most_triangles)
 
 
 def _axes(gmsh) -> list[dict]:
@@ -1230,3 +1259,147 @@ def _mm(value: float) -> float:
 
 def _point(point: np.ndarray) -> list[float]:
     return [_mm(float(v)) for v in point]
+
+
+# ------------------------------------------------------------------------------------------------------------------------ the drawing
+
+@dataclass
+class _Drawn:
+    """Surfaces as triangles and curves as lines, taken from the model before `_write_sheets` cuts it: by the file's own tags."""
+    faces: dict[int, tuple[np.ndarray, np.ndarray]]  # a face's points (n, 3) and its triangles as indices into them (m, 3)
+    lines: dict[int, np.ndarray]  # a curve's points in order (k, 3), a closed curve's first point repeated at its end
+    size_mm: float  # the largest triangle's size the drawing was made at
+
+
+_DRAWING_OPTIONS = ("Mesh.Algorithm", "Mesh.RecombineAll", "Mesh.MeshSizeFromPoints", "Mesh.MeshSizeFromCurvature", "Mesh.MeshSizeMin",
+                    "Mesh.MeshSizeMax", "Mesh.MinimumCirclePoints", "Mesh.MinimumCurvePoints", "Mesh.MeshSizeExtendFromBoundary")
+
+
+def _tessellate(gmsh, drawn: list[int], most: int) -> _Drawn:
+    """The faces `drawn` as triangles and their curves as lines, from a coarse Gmsh mesh of the model as it was read: triangles of at
+    most the part's diagonal over `DRAWING_STEPS`, finer where a face curves. A mesh of more than `most` triangles on these faces is
+    made again coarser, up to `DRAWING_TRIES` times; `_drawing` keeps the cap whatever the last gives. A face the mesher leaves empty
+    is drawn from a grid over its parameters (`_grid`) and a curve it leaves bare from points along it, so every wall is drawn. The
+    mesh is cleared afterwards and Gmsh's options put back: the model is the map's, as it was."""
+    model, option, mesh = gmsh.model, gmsh.option, gmsh.model.mesh
+    drawn = sorted(set(drawn))
+    if not drawn:  # a part of blocks alone has no wall to draw
+        return _Drawn(faces={}, lines={}, size_mm=0.0)
+    curves = sorted({abs(c) for tag in drawn for _, c in model.getBoundary([(2, tag)], combined=False, oriented=False)})
+    boxes = np.asarray([model.getBoundingBox(2, tag) for tag in drawn], dtype=float)
+    size = max(float(np.linalg.norm(boxes[:, 3:].max(axis=0) - boxes[:, :3].min(axis=0))), 1.0) / DRAWING_STEPS
+    before = {name: option.getNumber(name) for name in _DRAWING_OPTIONS}
+    try:
+        option.setNumber("Mesh.Algorithm", 6)  # frontal-Delaunay: well-shaped triangles on any surface
+        option.setNumber("Mesh.RecombineAll", 0)
+        option.setNumber("Mesh.MeshSizeFromPoints", 0)
+        option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)  # a hole's small triangles stay round the hole, not across the face
+        taken = None
+        for attempt in range(DRAWING_TRIES):
+            last = attempt == DRAWING_TRIES - 1
+            option.setNumber("Mesh.MeshSizeMax", size)
+            option.setNumber("Mesh.MeshSizeMin", size / DRAWING_FINEST)
+            option.setNumber("Mesh.MeshSizeFromCurvature", 0 if last else DRAWING_CURVATURE)
+            option.setNumber("Mesh.MinimumCirclePoints", 4 if last else 12)
+            option.setNumber("Mesh.MinimumCurvePoints", 2 if last else 3)
+            mesh.clear()
+            try:
+                with _quiet():
+                    mesh.generate(2)
+            except Exception:  # noqa: S110  the faces the kernel could not mesh are drawn from their grids below
+                pass
+            taken = _taken(gmsh, drawn, curves, size)
+            count = sum(len(triangles) for _, triangles in taken.faces.values())
+            if count <= most:
+                break
+            size *= max(2.0, 1.1 * math.sqrt(count / most))
+        return taken
+    finally:
+        mesh.clear()
+        for name, value in before.items():
+            option.setNumber(name, value)
+
+
+def _taken(gmsh, drawn: list[int], curves: list[int], size: float) -> _Drawn:
+    """The mesh just made, face by face and curve by curve, with a grid or points along it where the mesh left one empty."""
+    model, mesh = gmsh.model, gmsh.model.mesh
+    faces: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+    for tag in drawn:
+        nodes, coords, _ = mesh.getNodes(2, tag, includeBoundary=True)
+        index = {int(node): k for k, node in enumerate(nodes)}
+        types, _, connectivity = mesh.getElements(2, tag)
+        triangles = [np.asarray([index[int(n)] for n in nodes_of], dtype=np.int64).reshape(-1, 3)
+                     for kind, nodes_of in zip(types, connectivity, strict=True) if int(kind) == 2 and all(int(n) in index for n in nodes_of)]
+        joined = np.vstack(triangles) if triangles else np.zeros((0, 3), dtype=np.int64)
+        faces[tag] = (np.asarray(coords, dtype=float).reshape(-1, 3), joined) if len(joined) else _grid(gmsh, tag)
+    lines: dict[int, np.ndarray] = {}
+    for curve in curves:
+        _, coords, parameters = mesh.getNodes(1, curve, includeBoundary=True, returnParametricCoord=True)
+        points = np.asarray(coords, dtype=float).reshape(-1, 3)
+        low, high = model.getParametrizationBounds(1, curve)
+        if len(points) < 2:
+            points = np.asarray(model.getValue(1, curve, list(np.linspace(low[0], high[0], 17))), dtype=float).reshape(-1, 3)
+        else:
+            points = points[np.argsort(np.asarray(parameters, dtype=float), kind="stable")]
+        ends = np.asarray(model.getValue(1, curve, [low[0], high[0]]), dtype=float).reshape(2, 3)
+        if float(np.linalg.norm(ends[0] - ends[1])) <= TOUCH_MM and float(np.linalg.norm(points[0] - points[-1])) > TOUCH_MM:
+            points = np.vstack([points, points[:1]])  # a closed curve (a hole's rim, a tube's end) drawn round to its start
+        lines[curve] = points
+    return _Drawn(faces=faces, lines=lines, size_mm=size)
+
+
+def _grid(gmsh, tag: int, n: int = DRAWING_GRID) -> tuple[np.ndarray, np.ndarray]:
+    """A face drawn from a grid of `n` by `n` cells over its parameters: a cell's triangle is kept where its three corners lie inside
+    the face's trimmed outline. Coarser at a trimmed edge than the mesh, and only for a face the mesher could not mesh."""
+    model = gmsh.model
+    low, high = model.getParametrizationBounds(2, tag)
+    us, vs = np.linspace(low[0], high[0], n + 1), np.linspace(low[1], high[1], n + 1)
+    uvs = [(float(u), float(v)) for u in us for v in vs]
+    inside = [bool(model.isInside(2, tag, list(uv), parametric=True)) for uv in uvs]
+    points = np.asarray(model.getValue(2, tag, [value for uv in uvs for value in uv]), dtype=float).reshape(-1, 3)
+    at = lambda i, j: i * (n + 1) + j  # noqa: E731
+    triangles = []
+    for i in range(n):
+        for j in range(n):
+            for corners in ((at(i, j), at(i + 1, j), at(i + 1, j + 1)), (at(i, j), at(i + 1, j + 1), at(i, j + 1))):
+                if all(inside[c] for c in corners):
+                    triangles.append(corners)
+    return points, np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
+
+
+def _drawing(mapped: dict, drawn: _Drawn, solid_faces: dict[int, _Face], most: int) -> dict:
+    """The drawing as it is answered beside the map: each wall's side A as `positions` (x, y, z after each other, mm, to 0.01 mm) and
+    `triangles` (three indices into them each), its faces' shared points written once; and each wall's edges as lines of points, one
+    line a curve of the edge: a surface's edge is its curves, a solid wall's edge the curves its face shares with side A. At most
+    `most` triangles in all: where even the coarsest mesh holds more, the walls past the cap are listed with no triangles and the
+    drawing says it is not `complete`, so the read is never refused for its drawing."""
+    walls, edges = [], []
+    total, complete = 0, True
+    for wall in mapped["walls"]:
+        index: dict[tuple[float, float, float], int] = {}
+        triangles: list[int] = []
+        for tag in wall["side_a"]["faces"]:
+            points, faces_triangles = drawn.faces.get(tag, (np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)))
+            local = [index.setdefault(_drawn_point(point), len(index)) for point in points]
+            for a, b, c in faces_triangles:
+                one, two, three = local[int(a)], local[int(b)], local[int(c)]
+                if one != two and two != three and one != three:  # a triangle smaller than the rounding is no triangle
+                    triangles += [one, two, three]
+        if total + len(triangles) // 3 > most:
+            index, triangles, complete = {}, [], False
+        total += len(triangles) // 3
+        walls.append({"id": wall["id"], "positions": [v for point in index for v in point], "triangles": triangles})
+        if wall["drawn_as"] == "mid-surface":
+            lines = [(edge["id"], curve) for edge in wall["edges"] for curve in edge["curves"]]
+        else:
+            side = set().union(*(solid_faces[tag].curves for tag in wall["side_a"]["faces"]))
+            lines = [(edge["id"], curve) for edge in wall["edges"] for curve in sorted(solid_faces[edge["face"]].curves & side)]
+        for edge, curve in lines:
+            if curve in drawn.lines:
+                edges.append({"wall": wall["id"], "edge": edge, "points": [v for point in drawn.lines[curve] for v in _drawn_point(point)]})
+    return {"walls": walls, "edges": edges, "triangles": total, "size_mm": round(drawn.size_mm, DRAWING_DIGITS) + 0.0, "complete": complete}
+
+
+def _drawn_point(point: np.ndarray) -> tuple[float, float, float]:
+    x, y, z = (round(float(v), DRAWING_DIGITS) + 0.0 for v in point)
+    return x, y, z

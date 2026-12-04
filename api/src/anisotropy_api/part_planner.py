@@ -1,0 +1,1309 @@
+"""The part agent's planner (ADR-0171, slice 4b of the general part agent): an engineer's sentence about any part read from a STEP file
+(its part map, ADR-0167) becomes a checked plan of typed steps that fill the part's setup (`anisotropy.part-setup.v1`, ADR-0168) and solve
+it, by the planner's one call and its checks (ADR-0144), as a coupon's, a plate's, a wing's and a repair's are planned. Nothing here
+computes a result (ADR-0001) and nothing here calls the model itself: the caller hands in the writer and the setup's checker.
+
+- `read_offer`: what the planner reads of a map and a setup: the walls, the groups of edges a support or a force may go on, the
+  directions 0 degrees may point, the library's ply materials, and a copy of the map with no name in it for the checker.
+- The edge groups are the server's (`_edge_groups`), so the model never sees an edge: the ends of the part along x, y and z (the edges
+  whose middle lies at the part's lowest or highest coordinate, which lie wholly in that end), and each wall's free edges (those that
+  meet no other wall). Two walls' edges along one seam are one edge (`canonical`); a step may keep only the edges of the walls it names.
+- `part_view`: what the model sees: the sentence, the services (`part_services.py`), the part's kind and axes, each wall by its id,
+  role, shape, size, position and side A, the edge groups, the directions, the materials, the setup as it stands and the tools. Never a
+  name, a note, an email, a source or another project (R-11): a wall's or a body's name the sentence itself writes is matched here
+  (`names_in`: all of the name's words, whole, case and marks aside, as `planner.choice_named` reads a choice), and the view says which
+  walls those words name.
+- `part_schema`: the model's answer: the service the sentence asks for or none, the steps (a tool, its arguments, its quote), a question
+  asked back, and the words not read.
+- `check_part_plan`: the checks before a plan is kept. Only the tools, walls, edge groups, directions and materials on offer; every
+  number one the sentence writes with its unit beside it, converted by a fixed table (`FORCE_UNITS`, `PRESSURE_UNITS`,
+  `THICKNESS_UNITS`); a layup the sentence writes, read by a fixed reader (`read_layup`); a support's kind, a direction, a criterion and
+  0 degrees only as the sentence names them; every change made by `change_part_setup` on a copy of the setup and the result checked by
+  the setup's own check (`check_part_setup`, through `LiveSolver`); a problem on what the plan made refuses it, a solve on a setup that
+  is not `ready` is asked back in the server's words with the check's problems, and an answer states no verdict. A sentence that asks
+  for a service not available yet is answered in the catalog's words, with no more try.
+- `root_of`: when the sentence says the root or the tip of a wing whose map leaves open which end that is, the plan asks, naming both
+  ends in the server's words, and the model is not called.
+- `change_part_setup`: the plan's changes made in order on a copy of a setup, a pure function, for the plan and for its approval.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from decimal import Decimal
+from functools import lru_cache, partial
+from typing import Any
+
+from anisotropy_engine.library import find_dataset, library_material, list_datasets
+from anisotropy_engine.units import INCH, LBF, PSI
+
+from . import part_services
+from .assistant import PART_PLAN_SYSTEM
+from .planner import (MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
+                      plan_with, run_leaves_out, shown, units_beside)
+from .planner_kinds import _number, _opened, _schema, _step, repair_digest
+from .proposals import _plain, _squash, _written, unit_named
+
+MAP_SCHEMA = "anisotropy.part-map.v1"
+SETUP_SCHEMA = "anisotropy.part-setup.v1"
+CHANGES = ("layup", "hold", "force", "pressure", "criterion", "free", "unload")
+TOOLS = (*CHANGES, "solve", "answer")  # what a model may name; `check` is the server's, before the solve
+REPORTED = ("solve", "answer")  # the page carries the solve (`POST /v1/part-solves`) and the answers, and reports them
+ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question")
+MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
+MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
+CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
+HOLDS = ("clamped", "pinned")
+CRITERIA = ("max_stress", "tsai_hill")  # the criteria the setup's check works for a ply's strengths; the others need what a setup lacks
+CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill"}
+DIRECTIONS = ("+x", "-x", "+y", "-y", "+z", "-z")
+SIDES = ("side_a", "side_b")
+AXES = "xyz"
+OWN = "own"  # 0 degrees along each wall's own length (its `along` in the map)
+# 0 degrees along the part's first axis, unless that axis stands on a flat wall more steeply than this from its plane: such a wall (a
+# wing's rib) takes its own length, the part's own rule when the sentence names no direction (ADR-0171).
+STEEPEST_DEGREES = 45.0
+ALIGNED_DEGREES = 1.0  # a direction this close to x, y or z is said as that axis
+# An edge is at an end of the part when its middle lies within this share of the part's extent along the axis of the part's lowest or
+# highest coordinate there (and a micrometre): a middle at the extreme puts the whole edge in that end. The share covers a body's box in
+# the map standing a little off its faces, as the kernel's boxes do (0.03 mm on the example wing's ribs, 422 mm across).
+END_SHARE = 1e-3
+LINES = {"check": "Check the setup before the solve",
+         "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions"}
+NOT_READY_LISTED = 3  # problems a question asked back before a solve names; past them, how many more
+
+# Each unit a value may be written in, to the setup's own (N, kPa, mm), by a fixed table with the engine's own factors (ADR-0002).
+FORCE_UNITS = {"N": Decimal(1), "kN": Decimal(1000), "lbf": Decimal(repr(LBF))}
+PRESSURE_UNITS = {"kPa": Decimal(1), "Pa": Decimal("0.001"), "MPa": Decimal(1000), "psi": Decimal(repr(PSI)) / 1000}
+THICKNESS_UNITS = {"mm": Decimal(1), "in": Decimal(repr(INCH)) * 1000}
+
+# The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
+HOLD_NAMED = {
+    "clamped": re.compile(r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*)"),
+    "pinned": re.compile(r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging|simpl[ey][\s-]*support\w*)\b"),
+}
+CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b")}
+UP = re.compile(r"\b(?:up|upward|upwards|lift\w*)\b")
+DOWN = re.compile(r"\b(?:down|downward|downwards)\b")
+VERTICAL = re.compile(r"\bvertical(?:ly)?\b")
+PULL = re.compile(r"\b(?:pull\w*|tension|tensile|stretch\w*)\b")
+PUSH = re.compile(r"\b(?:push\w*|compress\w*)\b")
+ROOT_WORDS = re.compile(r"\b(root|tip)s?\b")
+_ID_SHAPED = re.compile(r"[a-z]\d+")
+
+TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
+    "layup": ("Give walls one layup: plies of one material of the library, listed from side A to side B as the sentence writes the "
+              "layup; it takes the place of the layup those walls had.",
+              {"walls": "the walls, by id, or [\"all\"] for every wall", "material": "the material, by id from those listed",
+               "layup": "the layup as the sentence writes it, such as [45/-45/0/90]s",
+               "value": "the ply thickness as the sentence writes it, or null for the library's ply",
+               "unit": "the unit written beside the ply thickness, or null", "zero_degrees":
+               "the direction 0 degrees points, by id, when the sentence names one; null for the part's own rule (its first axis, and "
+               "on a flat wall that axis stands on, the wall's own length)"}),
+    "hold": ("Hold edges, clamped (every translation and turn held) or pinned (the translations held); it takes the place of the support "
+             "those edges had.",
+             {"edges": "the edge groups, by id", "walls": "the walls whose edges in those groups are held, or null for all of them",
+              "holds": "clamped or pinned, as the sentence says"}),
+    "force": ("A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.",
+              {"edges": "the edge groups, by id", "walls": "the walls whose edges in those groups carry it, or null for all of them",
+               "value": "the force as the sentence writes it", "unit": "the unit written beside it",
+               "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"}),
+    "pressure": ("A pressure on walls, pushing on the side named toward the other; it takes the place of the pressure those walls had.",
+                 {"walls": "the walls, by id, or [\"all\"]", "value": "the pressure as the sentence writes it, with a minus sign for suction",
+                  "unit": "the unit written beside it", "side": "side_a or side_b, the side it pushes on"}),
+    "criterion": ("The failure criterion of the strength ratios; with none stated the solve takes maximum stress.",
+                  {"criterion": "max_stress or tsai_hill, as the sentence names it"}),
+    "free": ("Take the supports off edges.", {"edges": "the edge groups, by id", "walls": "the walls whose edges in those groups are "
+                                                                                          "freed, or null for all of them"}),
+    "unload": ("Take the loads off edges or walls: every force on an edge named, and the pressure on each wall named (with walls and no "
+               "edges, every load on those walls and their edges).",
+               {"edges": "the edge groups, by id, or null", "walls": "the walls, by id, or null"}),
+    "solve": ("Solve the part as the changes before it leave it, the static check: the largest displacement, each wall's lowest strength "
+              "ratio and the supports' reactions. The software checks the setup first.", {}),
+    "answer": ("Answer a question about the result of the solve, from the result's own values, after it.",
+               {"question": "the engineer's question about the result, in one short sentence"}),
+}
+
+
+class PartPlanRefused(ValueError):
+    """A part map or a setup the planner cannot plan on, in a plain sentence (the route answers 422)."""
+
+
+class CheckRefused(ValueError):
+    """The setup's check refused the map or the setup it was given, in the check's own sentence."""
+
+
+class ChangeRefused(ValueError):
+    """A change that cannot be made on the setup as the changes before it leave it: `index` is the change's place, from 1."""
+
+    def __init__(self, index: int, reason: str):
+        super().__init__(reason)
+        self.index, self.reason = index, reason
+
+
+Checker = Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]
+
+
+# ===================================================================================================== what the planner reads
+
+@dataclass(frozen=True)
+class Edge:
+    wall: str
+    id: str
+    length_mm: float
+    centre_mm: tuple[float, float, float] | None
+    meets: tuple[str, ...] | None  # a surface's edge: the walls it meets; None for a solid's, whose every side face is free
+    face: int | None  # a solid's edge: its face in the file
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return self.wall, self.id
+
+    @property
+    def free(self) -> bool:
+        return not self.meets
+
+
+@dataclass
+class Wall:
+    id: str
+    name: str | None
+    drawn_as: str
+    shape: str | None
+    role: str | None
+    size_mm: list[float]
+    thickness_mm: float | None
+    along: tuple[float, float, float] | None
+    centre_mm: tuple[float, float, float] | None
+    normal: tuple[float, float, float] | None  # out of side A, for a flat wall
+    side_a: str | None  # outer (a curved wall's) or upward (a flat one's), as the map says
+    edges: list[Edge]
+
+
+@dataclass
+class EdgeGroup:
+    """Edges a support or a force may go on, as the server found them: `edges` every wall's edge in it (two walls' edges along one seam
+    both), `walls` the walls they are of, `lies_in` the walls lying wholly in an end, and `end` the axis, side and coordinate of an end."""
+
+    id: str
+    words: str
+    edges: list[Edge]
+    walls: list[str]
+    lies_in: list[str] = field(default_factory=list)
+    end: tuple[int, str, float] | None = None
+
+
+@dataclass
+class Offer:
+    """A part map and a setup as the planner reads them."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+    nameless_map: dict[str, Any]
+    walls: dict[str, Wall]
+    groups: dict[str, EdgeGroup]
+    canonical: dict[tuple[str, str], tuple[str, str]]
+    directions: dict[str, dict[str, Any]]
+    materials: dict[str, dict[str, Any]]
+    kind: dict[str, Any]
+    axes: list[dict[str, Any]]
+    span: int | None  # the global axis a wing's span lies along, when it lies along one
+    root_open: bool  # the map says which end is the root is not in the shape
+    names: list[tuple[str, list[str]]]  # every wall's and body's name with the walls it names, for `names_in` alone
+
+
+def nameless(part_map: Any) -> Any:
+    """A copy of a part map with no name in it: the part's, each wall's and each body's (R-11). The setup's check is given this copy, so
+    no problem it states names a wall by the file's text, and nothing it says to the model or keeps on a plan does."""
+    out = copy.deepcopy(part_map)
+    if not isinstance(out, dict):
+        return out
+    if "name" in out:
+        out["name"] = None
+    for key in ("walls", "bodies"):
+        for entry in out.get(key) if isinstance(out.get(key), list) else []:
+            if isinstance(entry, dict) and "name" in entry:
+                entry["name"] = None
+    return out
+
+
+def _finite(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+        return None
+    return float(value)
+
+
+def _vec(value: Any) -> tuple[float, float, float] | None:
+    """Three finite numbers, or None."""
+    if not isinstance(value, list) or len(value) != 3:
+        return None
+    numbers = [_finite(v) for v in value]
+    return None if None in numbers else (numbers[0], numbers[1], numbers[2])
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _unit(vector: tuple[float, float, float]) -> tuple[float, float, float] | None:
+    length = math.hypot(*vector)
+    return None if length == 0 else (vector[0] / length, vector[1] / length, vector[2] / length)
+
+
+def _dot(a, b) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _mm(value: float) -> str:
+    """A coordinate or a size in the server's words: to a tenth of a millimetre, no trailing zeros."""
+    text = f"{value:.1f}".rstrip("0").rstrip(".")
+    return "0" if text in ("-0", "") else text
+
+
+def _axis_of(vector: tuple[float, float, float] | None) -> str | None:
+    """The signed axis a direction lies along (`+y`), when it is within `ALIGNED_DEGREES` of one."""
+    unit = _unit(vector) if vector is not None else None
+    if unit is None:
+        return None
+    for k, axis in enumerate(AXES):
+        if abs(unit[k]) >= math.cos(math.radians(ALIGNED_DEGREES)):
+            return ("+" if unit[k] > 0 else "-") + axis
+    return None
+
+
+def _direction_words(vector: tuple[float, float, float]) -> str:
+    return _axis_of(vector) or "(" + ", ".join(f"{v:.2f}".rstrip("0").rstrip(".") for v in vector) + ")"
+
+
+def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
+    """What the planner reads of a map and a setup that the setup's check has read (so their shape is one): the walls with their edges,
+    the edge groups, the directions, the library's ply materials, the names (for matching the sentence's words alone). A value the
+    planner reads that the check does not (a position, a direction) is skipped where it is not three finite numbers. PartPlanRefused
+    for a map past `MOST_WALLS` walls, or one with no wall."""
+    raw_walls = part_map.get("walls") if isinstance(part_map.get("walls"), list) else []
+    if not raw_walls:
+        raise PartPlanRefused("The part map holds no wall, so there is nothing to plan on")
+    if len(raw_walls) > MOST_WALLS:
+        raise PartPlanRefused(f"The part has {len(raw_walls)} walls; a part is planned here with at most {MOST_WALLS}")
+    walls: dict[str, Wall] = {}
+    for entry in raw_walls:
+        wall_id = entry["id"]
+        edges = []
+        for edge in entry.get("edges") or []:
+            meets = edge.get("meets")
+            edges.append(Edge(wall=wall_id, id=edge["id"], length_mm=float(edge["length_mm"]), centre_mm=_vec(edge.get("centre_mm")),
+                              meets=tuple(str(m) for m in meets) if isinstance(meets, list) else None,
+                              face=edge.get("face") if isinstance(edge.get("face"), int) and not isinstance(edge.get("face"), bool) else None))
+        shape = entry.get("shape") if isinstance(entry.get("shape"), dict) else {}
+        role = entry.get("role") if isinstance(entry.get("role"), dict) else {}
+        side_a = entry.get("side_a") if isinstance(entry.get("side_a"), dict) else {}
+        size = entry.get("size_mm") if isinstance(entry.get("size_mm"), list) else []
+        walls[wall_id] = Wall(id=wall_id, name=_text(entry.get("name")), drawn_as=str(entry.get("drawn_as")), shape=_text(shape.get("is")),
+                              role=_text(role.get("is")), size_mm=[v for v in (_finite(s) for s in size) if v is not None],
+                              thickness_mm=_finite(entry.get("thickness_mm")), along=_vec(entry.get("along")),
+                              centre_mm=_vec(entry.get("centre_mm")), normal=_vec(entry.get("normal")),
+                              side_a=_text(side_a.get("is")), edges=edges)
+    kind = part_map.get("kind") if isinstance(part_map.get("kind"), dict) else {}
+    axes = [{"direction": d, "size_mm": _finite(a.get("size_mm"))} for a in (part_map.get("axes") or []) if isinstance(a, dict)
+            for d in [_vec(a.get("direction"))] if d is not None and _unit(d) is not None][:3]
+    span_axis = _axis_of(_vec(kind.get("span_axis"))) if kind.get("is") == "wing" else None
+    span = AXES.index(span_axis[1]) if span_axis else None
+    root_open = any(isinstance(item, str) and re.search(r"\broot\b", item, re.IGNORECASE) for item in kind.get("open") or [])
+    groups, canonical = _edge_groups(part_map, walls, span)
+    names: list[tuple[str, list[str]]] = [(wall.name, [wall.id]) for wall in walls.values() if wall.name]
+    for body in part_map.get("bodies") or []:
+        if isinstance(body, dict) and _text(body.get("name")):
+            own = [w for w in body.get("walls") or [] if w in walls]
+            if own and (body["name"], own) not in names:  # a surface model's body is often its one wall, named the same
+                names.append((body["name"], own))
+    return Offer(part_map=part_map, setup=setup, nameless_map=nameless(part_map), walls=walls, groups=groups, canonical=canonical,
+                 directions=_directions(axes, walls, kind.get("is") == "wing", span), materials=ply_materials(), kind=kind, axes=axes,
+                 span=span, root_open=root_open, names=names)
+
+
+def _box(part_map: dict[str, Any], edges: list[Edge]) -> tuple[list[float], list[float]] | None:
+    """The part's box: its bodies' boxes together, or where the bodies state none, its edges' middles."""
+    lows, highs = [], []
+    for body in part_map.get("bodies") or []:
+        box = body.get("box_mm") if isinstance(body, dict) else None
+        if isinstance(box, list) and len(box) == 2 and _vec(box[0]) and _vec(box[1]):
+            lows.append(_vec(box[0]))
+            highs.append(_vec(box[1]))
+    if not lows:
+        lows = highs = [edge.centre_mm for edge in edges if edge.centre_mm is not None]
+    if not lows:
+        return None
+    return [min(low[k] for low in lows) for k in range(3)], [max(high[k] for high in highs) for k in range(3)]
+
+
+def _edge_groups(part_map: dict[str, Any], walls: dict[str, Wall], span: int | None) -> tuple[dict[str, EdgeGroup], dict]:
+    """The edge groups (see the module) and each edge's canonical edge: the first one, in the map's order, along the same seam (two
+    surfaces' edges with the same middle and length). A solid's edges are each their own: two walls of a solid share a side face, each
+    with its own part of it."""
+    edges = [edge for wall in walls.values() for edge in wall.edges]
+    box = _box(part_map, edges)
+    size = max((box[1][k] - box[0][k] for k in range(3)), default=0.0) if box else 0.0
+    tol = 1e-3 + 1e-6 * size
+    canonical: dict[tuple[str, str], tuple[str, str]] = {}
+    buckets: dict[tuple[int, int, int], list[Edge]] = {}
+    step = 10 * tol
+    for edge in edges:
+        found = None
+        if edge.meets is not None and edge.centre_mm is not None:  # a solid's walls share a side face, each its own part of it
+            cell = tuple(round(c / step) for c in edge.centre_mm)
+            for near in ((cell[0] + i, cell[1] + j, cell[2] + k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)):
+                for other in buckets.get(near, []):
+                    if (all(abs(a - b) <= tol for a, b in zip(edge.centre_mm, other.centre_mm, strict=True))
+                            and abs(edge.length_mm - other.length_mm) <= tol + 1e-6 * edge.length_mm):
+                        found = other
+                        break
+                if found is not None:
+                    break
+            if found is None:
+                buckets.setdefault(cell, []).append(edge)
+                found = edge
+        canonical[edge.key] = (found or edge).key
+
+    groups: dict[str, EdgeGroup] = {}
+    if box is not None:
+        for k, axis in enumerate(AXES):
+            extent = box[1][k] - box[0][k]
+            if extent <= tol:
+                continue  # the part is flat across this axis: its ends would be all of it
+            slack = tol + END_SHARE * extent  # a body's box in the map may stand a little off its faces (the kernel's own tolerance)
+            for side, extreme in (("low", box[0][k]), ("high", box[1][k])):
+                at = [edge for edge in edges if edge.centre_mm is not None and abs(edge.centre_mm[k] - extreme) <= slack]
+                if not at:
+                    continue
+                coord = sum(edge.centre_mm[k] for edge in at) / len(at)
+                owners = list(dict.fromkeys(edge.wall for edge in at))
+                lies_in = [w for w in owners if all(e.centre_mm is not None and abs(e.centre_mm[k] - extreme) <= slack for e in walls[w].edges)]
+                words = f"the end at {axis} = {_mm(coord)} mm" + (", an end of the span" if span == k else "")
+                groups[f"end-{axis}-{side}"] = EdgeGroup(f"end-{axis}-{side}", words, at, owners, lies_in, (k, side, coord))
+    seen = [frozenset(canonical[e.key] for e in group.edges) for group in groups.values()]
+    for wall in walls.values():
+        free = [edge for edge in wall.edges if edge.free]
+        kept = frozenset(canonical[e.key] for e in free)
+        if not free or kept in seen:
+            continue
+        seen.append(kept)
+        words = (f"every edge of {wall.id}, none meeting another wall" if len(free) == len(wall.edges) else
+                 f"the free edge of {wall.id}, meeting no other wall" if len(free) == 1 else f"the free edges of {wall.id}, meeting no other wall")
+        groups[f"free-{wall.id}"] = EdgeGroup(f"free-{wall.id}", words, free, [wall.id])
+    return groups, canonical
+
+
+def _directions(axes: list[dict[str, Any]], walls: dict[str, Wall], wing: bool, span: int | None) -> dict[str, dict[str, Any]]:
+    """The directions 0 degrees may point, by id: x, y and z; the part's own axes in plain words (a wing's span, chord and depth, else its
+    length, width and thickness); each wall's own length (`own`); and one wall's own length for every wall of a step (`along-W3`)."""
+    out: dict[str, dict[str, Any]] = {}
+    for k, axis in enumerate(AXES):
+        out[axis] = {"words": f"along {axis}", "short": f"along {axis}", "vector": [1.0 if j == k else 0.0 for j in range(3)]}
+    roles = ["the length", "the width", "the thickness"]
+    if wing:
+        order = sorted(range(len(axes)), key=lambda n: (0 if span is not None and _axis_of(axes[n]["direction"]) in (f"+{AXES[span]}", f"-{AXES[span]}") else 1, n))
+        roles = [None] * len(axes)
+        for place, n in enumerate(order):
+            roles[n] = ["the span", "the chord", "the depth"][place]
+    ordinals = ["first", "second", "third"]
+    for n, axis in enumerate(axes):
+        aligned = _axis_of(axis["direction"])
+        role = roles[n] if n < len(roles) else None
+        shown_mm = _mm(axis["size_mm"]) if axis["size_mm"] is not None else "0"
+        size = f", {shown_mm} mm" if shown_mm != "0" else ""  # a surface's thickness is its layup's: no size of 0
+        where = aligned[1] if aligned else _direction_words(axis["direction"])
+        out[f"axis-{n + 1}"] = {"words": f"along the part's {ordinals[n]} axis, {role}{size} ({where})", "short": f"along {role} ({where})",
+                                "vector": list(_unit(axis["direction"]))}
+    out[OWN] = {"words": "along each wall's own length (its runs_along)", "short": "along each wall's own length", "vector": None}
+    for wall in walls.values():
+        if wall.along is not None and _unit(wall.along) is not None:
+            out[f"along-{wall.id}"] = {"words": f"along {wall.id}'s own length, for every wall of the step", "short": f"along {wall.id}'s length",
+                                       "vector": list(_unit(wall.along))}
+    return out
+
+
+@lru_cache(maxsize=1)
+def _library_plies() -> tuple[tuple[str, str, float | None], ...]:
+    """The library's ply materials, as the setup's check takes them with no dataset named: each id, its name and its ply's thickness in
+    mm (None when the library states none). A core, and a material whose own dataset makes no ply, are not offered."""
+    found: list[tuple[str, str, float | None]] = []
+    seen: set[str] = set()
+    for dataset in list_datasets():
+        material_id = dataset["material_id"]
+        if material_id in seen:
+            continue
+        seen.add(material_id)
+        try:
+            if find_dataset(material_id, None).get("family") == CORE_FAMILY:
+                continue
+            material = library_material(material_id, None)
+        except (ValueError, KeyError):
+            continue
+        ply = material.ply_thickness_m
+        found.append((material_id, str(dataset.get("name") or material_id), None if ply is None else round(ply * 1000, 9)))
+    return tuple(found)
+
+
+def ply_materials() -> dict[str, dict[str, Any]]:
+    return {material_id: {"name": name, "ply_mm": ply} for material_id, name, ply in _library_plies()}
+
+
+# ===================================================================================================== the sentence's own words
+
+def _id_words(ids: list[str]) -> str:
+    """Ids in a sentence, a run of three or more in a row as a range: "W1 to W4", "W1, W3 and W5"."""
+    runs: list[list[str]] = []
+    for ident in ids:
+        match = re.fullmatch(r"([A-Za-z]+)(\d+)", ident)
+        last = runs[-1][-1] if runs else None
+        previous = re.fullmatch(r"([A-Za-z]+)(\d+)", last) if last else None
+        if match and previous and match.group(1) == previous.group(1) and int(match.group(2)) == int(previous.group(2)) + 1:
+            runs[-1].append(ident)
+        else:
+            runs.append([ident])
+    parts = [f"{run[0]} to {run[-1]}" if len(run) >= 3 else ", ".join(run) for run in runs]
+    flat = ", ".join(parts)
+    if len(parts) == 1 and len(runs[0]) != 2:
+        return flat
+    head, _, tail = flat.rpartition(", ")
+    return f"{head} and {tail}" if head else tail
+
+
+def names_in(sentence: str, offer: Offer) -> list[dict[str, Any]]:
+    """The words of the sentence that name walls: a wall's or a body's name the sentence writes whole (all of its words, in order, as
+    whole words, case and marks aside, as `planner.choice_named` reads a choice), with the walls it names. The longest wins where two
+    overlap ("upper skin" over "skin"). A name of fewer than three letters or digits, or one shaped like an id (W3, B1), names nothing.
+    Only the sentence's own words are given, never the name as the file writes it."""
+    text = _plain(sentence)
+    found: list[tuple[int, int, str, list[str]]] = []
+    for name, walls in offer.names:
+        parts = re.findall(r"[a-z0-9]+", _plain(name))
+        joined = "".join(parts)
+        if len(joined) < 3 or not re.search(r"[a-z]", joined) or _ID_SHAPED.fullmatch(joined):
+            continue
+        match = re.search(r"(?<![a-z0-9])" + r"[^a-z0-9]*".join(map(re.escape, parts)) + r"(?![a-z0-9])", text)
+        if match:
+            found.append((match.start(), match.end(), match.group(0), walls))
+    kept = [f for f in found if not any(o[0] <= f[0] and f[1] <= o[1] and (o[1] - o[0]) > (f[1] - f[0]) for o in found)]
+    merged: dict[str, list[str]] = {}
+    for _, _, words, walls in sorted(kept):
+        merged.setdefault(words, [])
+        merged[words] += [w for w in walls if w not in merged[words]]
+    return [{"words": words, "walls": [w for w in offer.walls if w in walls]} for words, walls in merged.items()]
+
+
+def _wall_named(wall_id: str, sentence: str, offer: Offer) -> bool:
+    """Whether the sentence names a wall: by its id, or by words that name it."""
+    if re.search(rf"(?<![a-z0-9]){wall_id.lower()}(?![a-z0-9])", _plain(sentence)):
+        return True
+    return any(wall_id in named["walls"] for named in names_in(sentence, offer))
+
+
+def _axis_said(axis: str, text: str) -> bool:
+    """Whether plain text names an axis as a direction: the letter on its own, not a place on it ("y = 0")."""
+    return re.search(rf"(?<![a-z0-9]){axis}(?![a-z0-9])(?!\s*=)", text) is not None
+
+
+def root_of(sentence: str, offer: Offer) -> tuple[str, str | None] | None:
+    """Which end of a wing's span the sentence makes the root, when it says the root or the tip and the map leaves which end that is
+    open: ("named", the end's group id) when the sentence also names one end of the span, by its place ("y = 0") or a wall lying in it;
+    ("open", None) when it does not; None when the question does not arise. Where it names both ends, the one nearer the word."""
+    if not offer.root_open or offer.span is None:
+        return None
+    text = _plain(sentence)
+    said = list(ROOT_WORDS.finditer(text))
+    axis = AXES[offer.span]
+    low, high = offer.groups.get(f"end-{axis}-low"), offer.groups.get(f"end-{axis}-high")
+    if not said or low is None or high is None:
+        return None
+    mentions: list[tuple[int, str]] = []
+    for group in (low, high):
+        for match in re.finditer(rf"(?<![a-z0-9]){axis}\s*=\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))", text):
+            if abs(float(match.group(1)) - group.end[2]) <= 0.05 + 1e-6 * abs(group.end[2]):
+                mentions.append((match.start(), group.id))
+        for wall in group.lies_in:
+            for match in re.finditer(rf"(?<![a-z0-9]){wall.lower()}(?![a-z0-9])", text):
+                mentions.append((match.start(), group.id))
+            for named in names_in(sentence, offer):
+                if wall in named["walls"]:
+                    mentions += [(m.start(), group.id) for m in re.finditer(re.escape(named["words"]), text)]
+    if not mentions:
+        return "open", None
+    word = next((m for m in said if m.group(1) == "root"), said[0])
+    nearest = min(mentions, key=lambda mention: abs(mention[0] - word.start()))[1]
+    if word.group(1) == "tip":
+        nearest = high.id if nearest == low.id else low.id
+    return "named", nearest
+
+
+def root_question(offer: Offer) -> str:
+    """The question asked back when the sentence says the root or the tip and the part does not show which end it is: both ends of the
+    span, in the server's words, by their place and the walls lying in them."""
+    axis = AXES[offer.span]
+    ends = []
+    for side in ("low", "high"):
+        group = offer.groups[f"end-{axis}-{side}"]
+        lying = f", where {_id_words(group.lies_in)} {'lies' if len(group.lies_in) == 1 else 'lie'}" if group.lies_in else ""
+        ends.append(f"the end at {axis} = {_mm(group.end[2])} mm{lying}")
+    return f"Which end of the span is the root: {ends[0]}, or {ends[1]}?"
+
+
+# ===================================================================================================== what the model sees
+
+def _wall_view(wall: Wall) -> dict[str, Any]:
+    side = None
+    if wall.normal is not None:
+        side = f"faces {_direction_words(wall.normal)}"
+    elif wall.side_a == "outer":
+        side = "the outer side"
+    return {"id": wall.id, "role": wall.role, "shape": wall.shape, "drawn": "at its mid-surface" if wall.drawn_as == "mid-surface" else "solid",
+            "thickness_mm": wall.thickness_mm, "size_mm": [round(v, 1) for v in wall.size_mm],
+            "centre_mm": None if wall.centre_mm is None else [round(v, 1) for v in wall.centre_mm],
+            "runs_along": None if wall.along is None else _direction_words(wall.along), "side_a": side}
+
+
+def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
+    """The setup as it stands, by ids and numbers: never a region's name."""
+    regions = [{"id": r.get("id"), "walls": list(r.get("walls") or []), "plies": len(r.get("plies") or []),
+                "materials": sorted({str(p.get("material")) for p in r.get("plies") or [] if isinstance(p, dict)}),
+                "zero_degrees": r.get("zero_degrees")} for r in setup.get("regions") or [] if isinstance(r, dict)]
+    supports = [{"id": s.get("id"), "holds": s.get("holds"), "edges": len(s.get("on") or []),
+                 "walls": list(dict.fromkeys(p.get("wall") for p in s.get("on") or [] if isinstance(p, dict)))}
+                for s in setup.get("supports") or [] if isinstance(s, dict)]
+    loads = []
+    for load in setup.get("loads") or []:
+        if not isinstance(load, dict):
+            continue
+        if load.get("is") == "pressure":
+            loads.append({"id": load.get("id"), "is": "pressure", "walls": list(load.get("on") or []), "pressure_kPa": load.get("pressure_kPa"),
+                          "pushes_on": load.get("pushes_on")})
+        else:
+            loads.append({"id": load.get("id"), "is": "edge force", "edges": len(load.get("on") or []), "force_N": load.get("force_N"),
+                          "walls": list(dict.fromkeys(p.get("wall") for p in load.get("on") or [] if isinstance(p, dict)))})
+    return {"regions": regions, "supports": supports, "loads": loads, "criterion": setup.get("criterion")}
+
+
+def _part_words(sentence: str, offer: Offer) -> dict[str, Any]:
+    says = offer.kind.get("says") if isinstance(offer.kind.get("says"), str) else None
+    if says and any(re.search(rf"(?<![a-z0-9]){re.escape(_plain(name))}(?![a-z0-9])", _plain(says)) for name, _ in offer.names):
+        says = None  # the shape's own words, unless a name found its way into them
+    part: dict[str, Any] = {"is": offer.kind.get("is"), "says": says,
+                            "axes": [{"id": f"axis-{n + 1}", "direction": [round(v, 3) for v in axis["direction"]],
+                                      "size_mm": None if axis["size_mm"] is None else round(axis["size_mm"], 1)}
+                                     for n, axis in enumerate(offer.axes)]}
+    root = root_of(sentence, offer)
+    if offer.root_open and offer.span is not None:
+        part["root"] = (f"the sentence puts it at {offer.groups[root[1]].words} ({root[1]})" if root and root[0] == "named"
+                        else "not shown by the shape: it is one end of the span or the other")
+    return part
+
+
+def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What the model is shown (see the module). With `refused`, the plan it gave before and why the server refused it."""
+    groups = []
+    for group in offer.groups.values():
+        kept = _one_per_seam(group.edges, offer)
+        entry = {"id": group.id, "is": group.words, "walls": group.walls, "edges": len(kept), "length_mm": round(sum(e.length_mm for e in kept), 1)}
+        if group.lies_in:
+            entry["lying_in_it"] = group.lies_in
+        groups.append(entry)
+    view: dict[str, Any] = {
+        "sentence": sentence,
+        "services": part_services.catalog(),
+        "part": _part_words(sentence, offer),
+        "walls": [_wall_view(wall) for wall in offer.walls.values()],
+        "named": names_in(sentence, offer),
+        "edge_groups": groups,
+        "directions": [{"id": ident, "is": d["words"]} for ident, d in offer.directions.items()],
+        "materials": [{"id": ident, "name": m["name"], "ply_mm": m["ply_mm"]} for ident, m in offer.materials.items()],
+        "setup": _setup_view(offer.setup),
+        "tools": [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in TOOLS],
+    }
+    if refused is not None:
+        view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
+    return view
+
+
+def part_schema(offer: Offer) -> dict[str, Any]:
+    """The model's answer (structured outputs): the service, then steps of the part's tools with every argument (null where a tool takes
+    none), a question asked back and the words not read."""
+    text = {"type": "string"}
+    schema = _schema(list(TOOLS), {
+        "walls": _nullable({"type": "array", "items": {"type": "string", "enum": [*offer.walls, "all"]}}),
+        "edges": _nullable({"type": "array", "items": {"type": "string", "enum": list(offer.groups)}}) if offer.groups else {"type": "null"},
+        "holds": _nullable({"type": "string", "enum": list(HOLDS)}),
+        "material": _nullable({"type": "string", "enum": list(offer.materials)}) if offer.materials else {"type": "null"},
+        "layup": _nullable(text), "value": _nullable(text), "unit": _nullable(text),
+        "direction": _nullable({"type": "string", "enum": list(DIRECTIONS)}),
+        "side": _nullable({"type": "string", "enum": list(SIDES)}),
+        "zero_degrees": _nullable({"type": "string", "enum": list(offer.directions)}),
+        "criterion": _nullable({"type": "string", "enum": list(CRITERIA)}),
+        "question": _nullable(text)})
+    schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
+    schema["required"] = [*schema["required"], "service"]
+    return schema
+
+
+# ===================================================================================================== the fixed readers
+
+_LAYUP = re.compile(r"\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])", re.IGNORECASE)
+_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*(-?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
+
+
+def read_layup(text: str) -> list[float] | None:
+    """A layup as an engineer writes it, read by a fixed reader (the page's `parseLayup`, lib/studio-chat.ts): plies between brackets
+    split by slashes, commas or spaces, each an angle with an optional count (45_2, 45₂), ± and ∓ a pair, a repeat after the bracket and
+    s for symmetric, which mirrors the plies. The plies listed from side A, or None when the text is not one whole layup."""
+    written = text.strip()
+    if not written.startswith("["):
+        written = f"[{written}]"
+    match = _LAYUP.fullmatch(written)
+    if not match:
+        return None
+    plies: list[float] = []
+    for raw in (part for part in re.split(r"[/,\s]+", match.group(1)) if part):
+        token = _PLY.match(raw.strip())
+        if not token:
+            return None
+        angle = float(token.group(2))
+        count = int(token.group(3)) if token.group(3) else int("".join(str(ord(c) - 0x2080) for c in token.group(4))) if token.group(4) else 1
+        group = [-angle, angle] if token.group(1) in ("-+", "∓") else [angle, -angle] if token.group(1) else [angle]
+        for _ in range(count):
+            plies.extend(0.0 if a == 0 else a for a in group)
+        if len(plies) > MOST_PLIES:
+            return None
+    repeat = int(match.group(2)) if match.group(2) else 1
+    stack = plies * repeat
+    if match.group(3).lower() == "s":
+        stack = stack + stack[::-1]
+    return stack if stack and len(stack) <= MOST_PLIES else None
+
+
+def _number_words(value: Decimal) -> str:
+    """A number the server converted, as a line shows it: plain digits when short, else six significant figures."""
+    text = _written(value)
+    return text if len(text.replace("-", "").replace(".", "")) <= 6 else f"{float(value):.6g}"
+
+
+def _measure(value: Any, unit: Any, sentence: str, table: dict[str, Decimal], what: str) -> tuple[Decimal | None, Decimal | None, str, list[str]]:
+    """A value a step copies from the sentence, with the unit the sentence writes beside it: the number, the value in the table's first
+    unit (by the table's factor alone), and the words a line gives it ("2 kN (2000 N)"); or why it is none of the sentence's."""
+    number, reason = _number(value, sentence, what)
+    if reason:
+        return None, None, "", [reason]
+    written = _written(abs(number))
+    beside = units_beside(sentence, number)
+    if unit is None or not str(unit).strip():
+        typed = next((b for b in beside if b), None)
+        if typed:
+            return None, None, "", [f"the sentence writes {written} {typed}, and the step gives it with no unit"]
+        return None, None, "", [f"the sentence writes {written} with no unit beside it; a {what} is taken only with its unit "
+                                f"({', '.join(table)})"]
+    typed_unit = str(unit).strip()
+    if _squash(typed_unit) not in _squash(sentence):
+        return None, None, "", [f"the unit {shown(unit, 'given')} is not written in the sentence"]
+    named = unit_named(typed_unit)
+    if named not in table:
+        return None, None, "", [f"{shown(unit, 'the unit given')} is not a unit of a {what}; a {what} is taken in {', '.join(table)}"]
+    if beside and named not in beside:
+        typed = next((b for b in beside if b), None)
+        said = f"{written} {typed}" if typed else f"{written} with no unit"
+        return None, None, "", [f"the sentence writes {said}, and the step gives it in {named}"]
+    base = number * table[named]
+    first = next(iter(table))
+    words = f"{written} {named}" + ("" if named == first else f" ({_number_words(abs(base))} {first})")
+    return number, base, words, []
+
+
+# ===================================================================================================== a step's typed change
+
+@dataclass
+class Typed:
+    """A step's change in the setup's own form, the line the server writes for it (without the ids it makes), and the walls it draws."""
+
+    change: dict[str, Any] | None = None
+    line: str = ""
+    walls: list[str] = field(default_factory=list)
+    groups: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+
+
+def _walls(value: Any, offer: Offer) -> tuple[list[str] | None, list[str]]:
+    """The walls a step names, in the map's order; None when it names none; ["all"] is every wall."""
+    if value is None or value == []:
+        return None, []
+    named = value if isinstance(value, list) else [value]
+    if "all" in named:
+        return list(offer.walls), []
+    unknown = [w for w in named if w not in offer.walls]
+    if unknown:
+        return None, [f"{shown(unknown[0], 'the wall given')} is not a wall of this part; it has {_id_words(list(offer.walls))}"]
+    return [w for w in offer.walls if w in named], []
+
+
+def _edges(value: Any, walls: list[str] | None, offer: Offer) -> tuple[list[Edge], list[str], str, list[str]]:
+    """The edges of the groups a step names, kept to the walls it names when it names some, one per seam: the edges, the groups, the
+    words a line gives them, or why there are none."""
+    if value is None or value == []:
+        return [], [], "", []
+    named = value if isinstance(value, list) else [value]
+    unknown = [g for g in named if g not in offer.groups]
+    if unknown:
+        return [], [], "", [f"{shown(unknown[0], 'the edge group given')} is not an edge group of this part"]
+    groups = list(dict.fromkeys(named))
+    found = [edge for g in groups for edge in offer.groups[g].edges if walls is None or edge.wall in walls]
+    if not found:
+        return [], groups, "", [f"none of {_id_words(walls or [])}'s edges is in {' or '.join(offer.groups[g].words for g in groups)}"]
+    kept = _one_per_seam(found, offer)
+    owners = list(dict.fromkeys(edge.wall for edge in kept))
+    where = " and ".join(offer.groups[g].words for g in groups)
+    count = f"{len(kept)} edge{'' if len(kept) == 1 else 's'}"
+    return kept, groups, f"{where}: {count} of {_id_words(owners)}" if walls is None else f"{where}, on {_id_words(owners)}: {count}", []
+
+
+def _one_per_seam(edges: list[Edge], offer: Offer) -> list[Edge]:
+    """The edges, the first of each seam alone (two walls' edges along one seam are one edge)."""
+    kept, seen = [], set()
+    for edge in edges:
+        key = offer.canonical[edge.key]
+        if key not in seen:
+            seen.add(key)
+            kept.append(edge)
+    return kept
+
+
+def _pairs(edges: list[Edge]) -> list[dict[str, str]]:
+    return [{"wall": edge.wall, "edge": edge.id} for edge in edges]
+
+
+def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: str, offer: Offer) -> list[str]:
+    """Why a force's direction is not the sentence's: an axis it does not name (by its letter, by up or down for z, or by a pull or a
+    push on an end along that axis), or a sense it contradicts (up, down, a pull outward, a push inward)."""
+    text = _plain(sentence)
+    axis = direction[1]
+    pointing = (1 if direction[0] == "+" else -1) * sign
+    ends = [offer.groups[g].end for g in groups]
+    along_ends = bool(ends) and all(end is not None and AXES[end[0]] == axis for end in ends)
+    pulled, pushed = bool(PULL.search(text)), bool(PUSH.search(text))
+    up, down = bool(UP.search(text)), bool(DOWN.search(text))
+    said = (_axis_said(axis, text) or (axis == "z" and (up or down or bool(VERTICAL.search(text))))
+            or (along_ends and (pulled or pushed)))
+    if not said:
+        return ["the sentence does not say which way the force acts; a force acts only along a direction the sentence names (x, y or z, "
+                "up or down, or a pull or a push on an end)"]
+    effective = ("+" if pointing > 0 else "-") + axis
+    if axis == "z" and up != down:
+        wanted = "+z" if up else "-z"
+        if effective != wanted:
+            return [f"the sentence says {'up' if up else 'down'}, and the step's force points along {effective}"]
+    if along_ends and pulled != pushed:
+        outward = {1 if end[1] == "high" else -1 for end in ends}
+        if len(outward) == 1:
+            wanted = ("+" if outward.pop() * (1 if pulled else -1) > 0 else "-") + axis
+            if effective != wanted:
+                return [f"the sentence {'pulls' if pulled else 'pushes'} on the end, and the step's force points along {effective}"]
+    return []
+
+
+def _direction_named(ident: str, sentence: str, offer: Offer) -> bool:
+    """Whether the sentence names a direction for 0 degrees: an axis by its letter or its words (a wing's span, chord or depth, another
+    part's length, width or thickness), each wall's own length, or a wall's length by the wall."""
+    text = _plain(sentence)
+    if ident in AXES:
+        return _axis_said(ident, text)
+    if ident == OWN:
+        return re.search(r"\bown\b|\beach wall", text) is not None
+    if ident.startswith("along-"):
+        return _wall_named(ident.removeprefix("along-"), sentence, offer)
+    words = offer.directions[ident]["words"]
+    aligned = re.search(r"\(([xyz])\)$", words)
+    if aligned and _axis_said(aligned.group(1), text):
+        return True
+    role = {"the span": r"\bspan\w*", "the chord": r"\bchord\w*", "the depth": r"\bdepth\w*|\bthrough\b",
+            "the length": r"\blength\w*|\blong\b|\blongitudinal\w*", "the width": r"\bwidth\w*|\bwide\b|\bacross\b|\btransverse\w*",
+            "the thickness": r"\bthickness\b|\bthrough\b"}
+    return any(name in words and re.search(pattern, text) for name, pattern in role.items())
+
+
+def _zero(ident: Any, walls: list[str], sentence: str, offer: Offer) -> tuple[list[dict[str, Any]], str, list[str]]:
+    """The regions a layup makes, each with its walls and its 0 degree direction, and the words for it; or why the direction cannot be.
+    With none named, the part's own rule: its first axis, and a flat wall that axis stands on more steeply than `STEEPEST_DEGREES` takes
+    its own length."""
+    def by_own(ids: list[str]) -> list[dict[str, Any]]:
+        regions: dict[tuple, list[str]] = {}
+        for w in ids:
+            regions.setdefault(tuple(round(v, 6) for v in _unit(offer.walls[w].along)), []).append(w)
+        return [{"walls": ws, "zero_degrees": list(v)} for v, ws in regions.items()]
+
+    if ident is None:
+        first = offer.directions.get("axis-1")
+        if first is None:
+            return [], "", ["the part has no axes to take 0 degrees from; name a direction for it"]
+        steep = math.cos(math.radians(90 - STEEPEST_DEGREES))
+        standing = [w for w in walls if offer.walls[w].normal is not None and offer.walls[w].along is not None
+                    and abs(_dot(_unit(offer.walls[w].normal), first["vector"])) > steep]
+        rest = [w for w in walls if w not in standing]
+        regions = ([{"walls": rest, "zero_degrees": first["vector"]}] if rest else []) + by_own(standing)
+        words = f"0 degrees {first['short']}" if rest else ""
+        if standing:
+            stands = f"{_id_words(standing)} {'stands' if len(standing) == 1 else 'stand'} across it, so each takes its own length"
+            words = f"{words}; {stands}" if words else f"0 degrees along each wall's own length, the part's first axis standing across {_id_words(standing)}"
+        return regions, words, []
+    if ident not in offer.directions:
+        return [], "", [f"{shown(ident, 'the direction given')} is not a direction on offer for 0 degrees"]
+    if not _direction_named(ident, sentence, offer):
+        return [], "", [f"the sentence does not say 0 degrees points {offer.directions[ident]['short']}; leave it null for the part's own rule"]
+    if ident == OWN:
+        missing = [w for w in walls if offer.walls[w].along is None]
+        if missing:
+            return [], "", [f"{_id_words(missing)} {'has' if len(missing) == 1 else 'have'} no length of its own in the map"]
+        return by_own(walls), "0 degrees along each wall's own length", []
+    return [{"walls": walls, "zero_degrees": offer.directions[ident]["vector"]}], f"0 degrees {offer.directions[ident]['short']}", []
+
+
+def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer) -> Typed:
+    """A step's change in the setup's own form, every value the sentence's; or why it cannot be one."""
+    out = Typed()
+    text = _plain(sentence)
+    if tool == "criterion":
+        criterion = args.get("criterion")
+        if criterion not in CRITERIA:
+            out.reasons.append(f"{shown(criterion, 'the criterion given') if criterion else 'no criterion'} is not a criterion on offer; "
+                               f"they are {' and '.join(CRITERIA)}")
+        elif not CRITERION_NAMED[criterion].search(text):
+            out.reasons.append(f"the sentence does not name {CRITERION_WORDS[criterion]}; a criterion is set only when the sentence names it")
+        else:
+            out.change, out.line = {"action": "criterion", "criterion": criterion}, f"Strength ratios by {CRITERION_WORDS[criterion]}"
+        return out
+    walls, reasons = _walls(args.get("walls"), offer)
+    if reasons:
+        out.reasons += reasons
+        return out
+    if tool in ("layup", "pressure"):
+        if walls is None:
+            out.reasons.append(f"a {tool} names the walls it goes on")
+            return out
+        out.walls = walls
+        return _layup(args, walls, sentence, offer, out) if tool == "layup" else _pressure(args, walls, sentence, out)
+    edges, out.groups, where, reasons = _edges(args.get("edges"), walls, offer)
+    if reasons:
+        out.reasons += reasons
+        return out
+    out.walls = list(dict.fromkeys(edge.wall for edge in edges))
+    if tool == "unload":
+        if not edges and walls is None:
+            out.reasons.append("an unload names the edge groups or the walls whose loads go")
+            return out
+        on_walls = walls if not edges else []
+        out.walls = out.walls or list(on_walls)
+        out.change = {"action": "unload", "on": _pairs(edges), "walls": list(on_walls)}
+        out.line = f"Take the loads off {where}" if edges else f"Take the loads off {_id_words(on_walls)}"
+        return out
+    if not edges:
+        out.reasons.append(f"a {'support' if tool == 'hold' else 'force' if tool == 'force' else 'step freeing edges'} names the edge "
+                           "groups it goes on")
+        return out
+    if tool == "free":
+        out.change, out.line = {"action": "free", "on": _pairs(edges)}, f"Free {where}"
+        return out
+    if tool == "hold":
+        holds = args.get("holds")
+        if holds not in HOLDS:
+            out.reasons.append("a support is clamped or pinned, and this one names neither")
+        elif not HOLD_NAMED[holds].search(text):
+            out.reasons.append(f"the sentence does not say the edges are {holds}; a support is set only as the sentence names it")
+        else:
+            out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{'Clamp' if holds == 'clamped' else 'Pin'} {where}"
+        return out
+    number, newtons, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
+    direction = args.get("direction")
+    if direction not in DIRECTIONS:
+        reasons.append("a force names the direction it acts along: +x, -x, +y, -y, +z or -z")
+    if reasons:
+        out.reasons += reasons
+        return out
+    out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, out.groups, sentence, offer)
+    if out.reasons:
+        return out
+    k = AXES.index(direction[1])
+    force = [0.0, 0.0, 0.0]
+    force[k] = float(newtons) * (1 if direction[0] == "+" else -1)
+    effective = ("+" if force[k] > 0 else "-") + direction[1]
+    out.change = {"action": "force", "on": _pairs(edges), "force_N": force}
+    spread = "along it" if len(edges) == 1 else "along them"
+    out.line = f"A force of {words} along {effective} on {where}, spread evenly {spread}"
+    return out
+
+
+def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed) -> Typed:
+    material = args.get("material")
+    reason = material_reason(str(material), {m: d["name"] for m, d in offer.materials.items()}, sentence) if material else \
+        "a layup names its material, by id from those listed"
+    if reason:
+        out.reasons.append(reason)
+    written = args.get("layup")
+    angles = None
+    if not isinstance(written, str) or not written.strip():
+        out.reasons.append("a layup step copies the layup as the sentence writes it")
+    elif _squash(written) not in _squash(sentence):
+        out.reasons.append("its layup is not written in the sentence")
+    else:
+        angles = read_layup(written)
+        if angles is None:
+            out.reasons.append(f"{shown(written, 'its layup')} is not a layup the reader reads: plies between brackets, such as [45/-45/0/90]s, "
+                               f"at most {MOST_PLIES}")
+    thickness, words = None, ""
+    if args.get("value") is not None:
+        _, thickness, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, THICKNESS_UNITS, "ply thickness")
+        out.reasons += reasons
+        if thickness is not None and thickness <= 0:
+            out.reasons.append("a ply is thicker than 0 mm")
+    elif material in offer.materials:
+        ply = offer.materials[material]["ply_mm"]
+        if ply is None:
+            out.reasons.append(f"the sentence gives no ply thickness, and the library states none for {offer.materials[material]['name']}: "
+                               "it is set only as the sentence writes it, as 0.125 mm plies")
+        else:
+            thickness, words = Decimal(repr(ply)), f"{_written(Decimal(repr(ply)))} mm (the library's ply)"
+    regions, zero_words, reasons = _zero(args.get("zero_degrees"), walls, sentence, offer)
+    out.reasons += reasons
+    if out.reasons:
+        return out
+    out.change = {"action": "layup", "material": material, "thickness_mm": float(thickness), "angles": angles, "regions": regions}
+    name = offer.materials[material]["name"]
+    out.line = (f"Lay up {_id_words(walls)} with {name} {written.strip()}: {len(angles)} plies of {words} from side A, {zero_words}")
+    return out
+
+
+def _pressure(args: dict[str, Any], walls: list[str], sentence: str, out: Typed) -> Typed:
+    number, kpa, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, PRESSURE_UNITS, "pressure")
+    out.reasons += reasons
+    side = args.get("side")
+    if side not in SIDES:
+        out.reasons.append("a pressure names the side it pushes on: side_a or side_b")
+    if out.reasons:
+        return out
+    if kpa < 0:  # suction: the same pressure pushing on the other side
+        side, kpa = SIDES[1 - SIDES.index(side)], -kpa
+    pushed, other = ("A", "B") if side == "side_a" else ("B", "A")
+    whose = "its" if len(walls) == 1 else "each one's"
+    out.change = {"action": "pressure", "on": list(walls), "pressure_kPa": float(kpa), "pushes_on": side}
+    out.line = f"A pressure of {words} on {_id_words(walls)}, pushing on {whose} side {pushed} toward side {other}"
+    return out
+
+
+# ===================================================================================================== the change, a pure function
+
+def _next_id(items: list[dict[str, Any]], prefix: str, also: list[str]) -> str:
+    numbers = [int(str(item.get("id"))[1:]) for item in items if re.fullmatch(rf"{prefix}\d+", str(item.get("id")))]
+    numbers += [int(ident[1:]) for ident in also if re.fullmatch(rf"{prefix}\d+", ident)]
+    return f"{prefix}{max(numbers, default=0) + 1}"
+
+
+def _parallel(a: list[float], b: list[float]) -> bool:
+    across = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    return math.hypot(*a) > 0 and math.hypot(*b) > 0 and math.hypot(*across) <= 1e-9 * math.hypot(*a) * math.hypot(*b)
+
+
+def _keys(on: list[dict[str, str]]) -> set[tuple[str, str]]:
+    return {(p["wall"], p["edge"]) for p in on}
+
+
+def _take(items: list[dict[str, Any]], drop: Callable[[dict[str, Any], list], list | None], emptied: list[str],
+          changed: list[str]) -> list[dict[str, Any]]:
+    """Each item with what `drop(item, on)` leaves of its `on` (None: the whole item goes); an item left with nothing goes. The ids of
+    the items that go are added to `emptied`, those that keep a part to `changed`."""
+    kept = []
+    for item in items:
+        before = list(item.get("on") or [])
+        after = drop(item, before)
+        if after is None or (before and not after):
+            emptied.append(item["id"])
+            continue
+        if after != before:
+            changed.append(item["id"])
+            item["on"] = after
+        kept.append(item)
+    return kept
+
+
+def _off_edges(on: set[tuple[str, str]], item: dict[str, Any], before: list) -> list:
+    """A support's edges without those named."""
+    return [p for p in before if (p["wall"], p["edge"]) not in on]
+
+
+def _off_pressed_walls(walls: set[str], item: dict[str, Any], before: list) -> list:
+    """A pressure's walls without those named; any other load as it was."""
+    return before if item.get("is") != "pressure" else [w for w in before if w not in walls]
+
+
+def _off_loads(on: set[tuple[str, str]], walls: set[str], item: dict[str, Any], before: list) -> list | None:
+    """A pressure's walls without those named; a force that acts on an edge named, or on a wall named, goes whole."""
+    if item.get("is") == "pressure":
+        return [w for w in before if w not in walls]
+    hit = any((p["wall"], p["edge"]) in on or p["wall"] in walls for p in before)
+    return None if hit else before
+
+
+def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, list[str]]]]:
+    """The changes made in order on a copy of a setup (`anisotropy.part-setup.v1`); the setup given is never changed. Each change says
+    what it made, what it emptied (a region, support or load left with nothing, which goes) and what it took a part from:
+
+    - `layup`: a region for each of its 0 degree directions, its walls taken out of every other region;
+    - `hold`: a support, its edges taken out of every other support (an edge is held one way);
+    - `force`: an edge force, in place of a force on the same edges along the same axis;
+    - `pressure`: a pressure, its walls taken out of every other pressure;
+    - `criterion`: the criterion;
+    - `free`, `unload`: the edges out of every support; every force on an edge named (or on a wall named) and the walls named out of every
+      pressure. Each is refused when it takes nothing off.
+
+    A new id is one past the highest of its kind, so no id is used again. ChangeRefused for a change that cannot be made."""
+    new = copy.deepcopy(setup)
+    regions, supports, loads = new.setdefault("regions", []), new.setdefault("supports", []), new.setdefault("loads", [])
+    made_ids: list[str] = []
+    effects: list[dict[str, list[str]]] = []
+    for index, change in enumerate(changes, start=1):
+        made, emptied, changed = [], [], []
+        action = change.get("action")
+        if action == "layup":
+            walls = {w for region in change["regions"] for w in region["walls"]}
+            kept_regions = []
+            for region in regions:
+                before = list(region.get("walls") or [])
+                after = [w for w in before if w not in walls]
+                if not after and before:
+                    emptied.append(region["id"])
+                    continue
+                if after != before:
+                    changed.append(region["id"])
+                    region["walls"] = after
+                kept_regions.append(region)
+            regions[:] = kept_regions
+            plies = [{"material": change["material"], "angle_degrees": angle, "thickness_mm": change["thickness_mm"]} for angle in change["angles"]]
+            for group in change["regions"]:
+                ident = _next_id(setup.get("regions") or [], "R", made_ids)
+                regions.append({"id": ident, "walls": list(group["walls"]), "plies": copy.deepcopy(plies),
+                                "zero_degrees": list(group["zero_degrees"])})
+                made.append(ident)
+                made_ids.append(ident)
+        elif action in ("hold", "free"):
+            on = _keys(change["on"])
+            supports[:] = _take(supports, partial(_off_edges, on), emptied, changed)
+            if action == "free":
+                if not emptied and not changed:
+                    raise ChangeRefused(index, "no support holds those edges, so there is nothing to free")
+            else:
+                ident = _next_id(setup.get("supports") or [], "S", made_ids)
+                supports.append({"id": ident, "on": [dict(p) for p in change["on"]], "holds": change["holds"]})
+                made.append(ident)
+                made_ids.append(ident)
+        elif action == "force":
+            on = _keys(change["on"])
+            gone = [load["id"] for load in loads if load.get("is") == "edge force" and _keys(load.get("on") or []) == on
+                    and _parallel(list(load.get("force_N") or [0, 0, 0]), change["force_N"])]
+            emptied += gone
+            loads[:] = [load for load in loads if load["id"] not in gone]
+            ident = _next_id(setup.get("loads") or [], "L", made_ids)
+            loads.append({"id": ident, "is": "edge force", "on": [dict(p) for p in change["on"]], "force_N": list(change["force_N"])})
+            made.append(ident)
+            made_ids.append(ident)
+        elif action == "pressure":
+            walls = set(change["on"])
+            loads[:] = _take(loads, partial(_off_pressed_walls, walls), emptied, changed)
+            ident = _next_id(setup.get("loads") or [], "L", made_ids)
+            loads.append({"id": ident, "is": "pressure", "on": list(change["on"]), "pressure_kPa": change["pressure_kPa"],
+                          "pushes_on": change["pushes_on"]})
+            made.append(ident)
+            made_ids.append(ident)
+        elif action == "criterion":
+            new["criterion"] = change["criterion"]
+        elif action == "unload":
+            on, walls = _keys(change.get("on") or []), set(change.get("walls") or [])
+            loads[:] = _take(loads, partial(_off_loads, on, walls), emptied, changed)
+            if not emptied and not changed:
+                raise ChangeRefused(index, "no load acts there, so there is nothing to take off")
+        else:
+            raise ChangeRefused(index, f"{shown(action, 'the change given')} is not a change of a part's setup")
+        effects.append({"made": made, "emptied": list(dict.fromkeys(emptied)), "changed": [c for c in dict.fromkeys(changed) if c not in emptied]})
+    return new, effects
+
+
+def _effect_words(effect: dict[str, list[str]]) -> str:
+    """What a change did to the setup's ids, after its line: what it made, what goes, and what keeps the rest of its own."""
+    words = f" ({', '.join(effect['made'])})" if effect["made"] else ""
+    if effect["emptied"]:
+        gone = effect["emptied"]
+        words += f"; {_id_words(gone)} {'goes' if len(gone) == 1 else 'go'}"
+    if effect["changed"]:
+        kept = effect["changed"]
+        words += f"; {_id_words(kept)} {'keeps' if len(kept) == 1 else 'keep'} the rest"
+    return words
+
+
+# ===================================================================================================== the checks before a plan is kept
+
+def _owners(planned: list[tuple], effects: list[dict[str, list[str]]]) -> dict[str, int]:
+    """Which step a problem of the check is about: the ids each step made, the walls each layup gives a layup, and the criterion."""
+    owners: dict[str, int] = {}
+    changed = [entry for entry in planned if entry[2] is not None]
+    for (index, tool, typed, *_), effect in zip(changed, effects, strict=True):
+        for ident in effect["made"]:
+            owners[ident] = index
+        if tool == "layup":
+            for wall in typed.walls:
+                owners[wall] = index
+        if tool == "criterion":
+            owners["criterion"] = index
+    return owners
+
+
+def not_ready_question(check: dict[str, Any]) -> str:
+    """The question asked back for a solve the setup is not ready for, in the check's own words: its first problems and how many more."""
+    problems = [str(p.get("says", "")).rstrip(".") for p in check.get("problems") or [] if isinstance(p, dict)]
+    problems = [p[0].lower() + p[1:] if p[:1].isupper() and p[1:2].islower() else p for p in problems]  # "The setup …", not "W1 …"
+    listed = "; ".join(problems[:NOT_READY_LISTED])
+    more = len(problems) - NOT_READY_LISTED
+    if more > 0:
+        listed += f"; and {more} more"
+    return f"The setup is not ready to solve: {listed}. What should be added before the solve?"
+
+
+def check_note(check: dict[str, Any]) -> str:
+    """Why the setup's check stops a plan at its check step, in the check's own words."""
+    return ("; ".join(str(p.get("says", "")) for p in check.get("problems") or [] if isinstance(p, dict)) or "the setup is not ready")[:MAX_NOTE]
+
+
+def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: Checker) -> Checked:
+    """A part's plan judged against the sentence, the map and the setup it was worked out on (see the module). A question asked back
+    stands alone, with no step; otherwise every check must pass, or the plan is not kept and each reason says which step failed and why."""
+    service = raw.get("service")
+    if service is not None and service not in part_services.BY_ID:
+        out = Checked()
+        out.reasons.append(f"{shown(service, 'the service given')} is not a service on offer; they are {', '.join(part_services.SERVICE_IDS)}")
+        return out
+    if service is not None and not part_services.BY_ID[service].available:
+        words = part_services.unavailable_words(service)
+        return Checked(reasons=[words], said=words, final=True)
+    out, steps = _opened(raw, sentence)
+    if steps is None:
+        return out
+    root = root_of(sentence, offer)
+    root_group = root[1] if root and root[0] == "named" else None
+    planned: list[tuple[int, str, Typed | None, str, str | None]] = []  # (step, tool, its typed change, its quote, its question)
+    solved_at: int | None = None
+    for index, step in enumerate(steps, start=1):
+        def refuse(reason: str, index: int = index) -> None:
+            out.reasons.append(f"step {index}: {reason}")
+
+        if not isinstance(step, dict):
+            refuse("it is not a step")
+            continue
+        tool, args = step.get("tool"), step.get("args") if isinstance(step.get("args"), dict) else {}
+        if tool not in TOOLS:
+            refuse(f"{shown(tool, 'the tool given')} is not a tool on offer here; the tools are {', '.join(TOOLS)}")
+            continue
+        quote_reason = _quote_reason(step.get("quote"), sentence)
+        if quote_reason:
+            refuse(quote_reason)
+            continue
+        quote = step["quote"].strip()
+        if tool == "solve":
+            if solved_at is not None:
+                refuse("the plan solves the part once")
+                continue
+            solved_at = index
+            planned.append((index, tool, None, quote, None))
+            continue
+        if tool == "answer":
+            reason = _question_reason(args.get("question"), sentence)
+            if reason:
+                refuse(reason)
+            elif solved_at is None:
+                refuse("an answer reads the result of the solve, so it comes after the solve")
+            else:
+                planned.append((index, tool, None, quote, args["question"].strip()))
+            continue
+        if solved_at is not None:
+            refuse("a change after the solve would not be in it: the changes come before the solve")
+            continue
+        typed = _typed(tool, args, sentence, offer)
+        if not typed.reasons and root_group is not None and typed.groups:
+            said = {m.group(1) for m in ROOT_WORDS.finditer(_plain(quote))}
+            span_axis = AXES[offer.span]
+            tip_group = f"end-{span_axis}-{'high' if root_group.endswith('low') else 'low'}"
+            for word, group in (("root", root_group), ("tip", tip_group)):
+                if word in said and group not in typed.groups:
+                    typed.reasons.append(f"the sentence puts the {word} at {offer.groups[group].words}, and the step's edges are not there")
+        for reason in typed.reasons:
+            refuse(reason)
+        if not typed.reasons:
+            planned.append((index, tool, typed, quote, None))
+
+    total = len(planned) + (1 if solved_at is not None else 0)  # the check the software adds before the solve
+    if total > MAX_STEPS:
+        out.reasons.append(f"the plan has {total} steps with the check the software adds; a plan has at most {MAX_STEPS}")
+    out.reasons += run_leaves_out(out.unread, ran=solved_at is not None, changes=any(entry[2] is not None for entry in planned),
+                                  refused=bool(out.reasons))
+    if out.reasons:
+        return out
+
+    changes = [(index, typed.change) for index, _, typed, _, _ in planned if typed is not None]
+    try:
+        setup, effects = change_part_setup(offer.setup, [change for _, change in changes])
+    except ChangeRefused as exc:
+        out.reasons.append(f"step {changes[exc.index - 1][0]}: {exc.reason}")
+        return out
+    try:
+        check = checker(offer.nameless_map, setup)
+    except CheckRefused as exc:
+        out.reasons.append(f"the setup the plan makes is not one the check reads: {exc}")
+        return out
+    owners = _owners(planned, effects)
+    for problem in check.get("problems") or []:
+        where = problem.get("where") if isinstance(problem, dict) else None
+        if where in owners:
+            out.reasons.append(f"step {owners[where]}: {problem.get('says')}")
+    if out.reasons:
+        return out
+    if solved_at is not None and check.get("state") != "ready":
+        out.question = not_ready_question(check)
+        return out
+
+    kept = []
+    effect = iter(effects)
+    for _, tool, typed, quote, asked in planned:
+        if tool == "solve":
+            kept.append(_step(0, "Solver", "check", LINES["check"]))
+            kept.append(_step(0, "Solver", "solve", LINES["solve"], quote=quote))
+        elif tool == "answer":
+            kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
+        else:
+            kept.append(_step(0, "Setup", tool, typed.line + _effect_words(next(effect)), quote=quote, regions=typed.walls, change=typed.change))
+    for n, step in enumerate(kept, start=1):
+        step["n"] = n
+    out.steps = kept
+    return out
+
+
+def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker, calls: list) -> Planned:
+    """The plan for a sentence on a part: the root asked back in the server's words when the sentence says the root or the tip and the
+    part does not show which end it is (no model is asked), else `planner.plan_with` this module's view, schema and checks."""
+    root = root_of(sentence, offer)
+    if root is not None and root[0] == "open":
+        return Planned("question", question=root_question(offer), writer="template")
+    return plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused), schema=part_schema(offer),
+                     check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=PART_PLAN_SYSTEM)
+
+
+def part_digest(part_map: dict[str, Any], setup: dict[str, Any]) -> str:
+    """The plan's `base`: the SHA-256 of the map and the setup the page holds, as a repair's description is digested (keys in order, a
+    whole number written as one), so a map and a setup that went through the browser's JSON are the same."""
+    return repair_digest({"part_map": part_map, "setup": setup})
+
+
+def changes_of(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [copy.deepcopy(step["change"]) for step in steps if step["tool"] in CHANGES and step.get("change") is not None]

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUp, Boxes, MessagesSquare, Plus } from "lucide-react";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
@@ -11,7 +12,7 @@ import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
 import { readRepair, routeStart, saysMore, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { privateAnswerOnStart } from "@/lib/chat-private";
-import { ASKED_KINDS, FEA_KINDS, feaKind, REPAIR_HREF, type FeaKind } from "@/lib/workspaces";
+import { ASKED_KINDS, FEA_KINDS, feaKind, PART_ENTRY, PART_HREF, REPAIR_HREF, type FeaKind } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 
@@ -54,9 +55,11 @@ export function FeaStartRail() {
             </button>
           ))}
         </div>
-        {imports && apiBaseUrl ? (
-          <div className="studio-buttons"><button type="button" className="studio-text-button" onClick={imported.show} data-testid="import-open">Import a model</button></div>
-        ) : null}
+        <div className="studio-buttons">
+          {imports && apiBaseUrl ? <button type="button" className="studio-text-button" onClick={imported.show} data-testid="import-open">Import a model</button> : null}
+          {/* any part as a STEP file, on the part's page (ADR-0172) */}
+          <Link href={PART_HREF} className="studio-text-button" data-testid="part-open">{PART_ENTRY}</Link>
+        </div>
       </fieldset>
       <p className="ws-tree-caption">Model tree</p>
       <ol className="ws-tree-blank" data-testid="fea-start-tree" aria-label="Model tree, empty">

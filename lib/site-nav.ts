@@ -1,5 +1,5 @@
 import { serviceHref, services } from "./services";
-import { REPAIR_CAD_HREF, REPAIR_HREF, WING_CAD_HREF, WING_HREF, WORKSPACE_ROOT, WORKSPACES } from "./workspaces";
+import { PART_HREF, REPAIR_CAD_HREF, REPAIR_HREF, WING_CAD_HREF, WING_HREF, WORKSPACE_ROOT, WORKSPACES } from "./workspaces";
 
 /** The site's pages in the order of the audit of 2026-10-31 (ADR-0058). Calculator and Studio left the navigation: the
  * calculator has its own page and the studio is reached from the finite element page. The materials library's link reads
@@ -46,14 +46,16 @@ export const primaryNav: readonly NavItem[] = siteNav.map((item) =>
 export const MOVED_ADDRESSES: readonly string[] = ["/chat", "/chat/view", "/studio", "/studio/view"];
 
 /** The workspace's own pages: the projects, one page per workspace, the wing's page of the FEA section (ADR-0118 amendment 1, in layout D
- * since ADR-0134), the wing and the repair on the CAD page (ADR-0156, ADR-0157) and the viewer a solved coupon opens in. */
+ * since ADR-0134), the wing and the repair on the CAD page (ADR-0156, ADR-0157), any part from a STEP file (ADR-0172) and the viewer a
+ * solved coupon opens in. */
 const APP_PAGES: readonly string[] = [WORKSPACE_ROOT, ...WORKSPACES.map((w) => w.href), WING_HREF, REPAIR_HREF, WING_CAD_HREF, REPAIR_CAD_HREF,
-  `${REPAIR_HREF}/report`, `${WORKSPACE_ROOT}/fea/view`];
+  PART_HREF, `${REPAIR_HREF}/report`, `${WORKSPACE_ROOT}/fea/view`];
 
-/** The pages in layout D (ADR-0134 amendment 1): the FEA section, the CAD section, the wing's and the repair's pages in each. They have no
- * header: the model takes the whole window, under a floating logo that leads back to the projects. The repair's report is a page for paper
- * and keeps it. */
-const CANVAS_PAGES: readonly string[] = [`${WORKSPACE_ROOT}/fea`, `${WORKSPACE_ROOT}/cad`, WING_HREF, REPAIR_HREF, WING_CAD_HREF, REPAIR_CAD_HREF]; // CAD in layout D since ADR-0149
+/** The pages in layout D (ADR-0134 amendment 1): the FEA section, the CAD section, the wing's and the repair's pages in each, and the
+ * part's page (ADR-0172). They have no header: the model takes the whole window, under a floating logo that leads back to the projects.
+ * The repair's report is a page for paper and keeps it. */
+const CANVAS_PAGES: readonly string[] = [`${WORKSPACE_ROOT}/fea`, `${WORKSPACE_ROOT}/cad`, WING_HREF, REPAIR_HREF, WING_CAD_HREF, REPAIR_CAD_HREF, // CAD in layout D since ADR-0149
+  PART_HREF];
 
 /** True on a page in layout D, which draws no header (ADR-0134 amendment 1). */
 export function isCanvasPath(pathname: string): boolean {

@@ -219,7 +219,9 @@ class ModelVersionRow(Base):
 # counted against the day's planned requests. What a plan plans on, as `planner.KINDS` names them: a repair is no kept project.
 PLAN_STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
 PLANS_UNCOUNTED = ("capped", "unavailable")
-PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft")  # a draft, like a repair's plan, names no project (ADR-0163)
+# A draft, like a repair's plan, names no project (ADR-0163), and nor does a part's plan, whose map and setup the page holds (ADR-0171).
+PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft", "part")
+PROJECTLESS_KINDS = ("repair", "draft", "part")
 
 
 class AgentPlanRow(Base):
@@ -228,7 +230,8 @@ class AgentPlanRow(Base):
     (`base`, the digest of the content or of the repair's description), the question asked back or why there is no plan, the words not
     read, who wrote it, and the job and version its approval made. A coupon's, a plate's or a wing's goes with its project and is the
     project owner's (`owns_project`); a repair's names no project, since the page holds the repair, and is its asker's (`owns_plan`), and so
-    does a first draft (ADR-0163, migration 0019), whose part is made on the CAD page only once the engineer applies it."""
+    does a first draft (ADR-0163, migration 0019), whose part is made on the CAD page only once the engineer applies it, and a part's plan
+    (ADR-0171, migration 0020), whose part map and setup the page holds."""
 
     __tablename__ = "agent_plans"
 
@@ -254,7 +257,7 @@ class AgentPlanRow(Base):
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(PLAN_STATES)})", name="agent_plans_state_known"),
                       CheckConstraint(f"kind IN ({_sql_list(PLAN_KINDS)})", name="agent_plans_kind_known"),
-                      CheckConstraint("(kind IN ('repair', 'draft')) = (project_id IS NULL)", name="agent_plans_project_by_kind"))
+                      CheckConstraint(f"(kind IN ({_sql_list(PROJECTLESS_KINDS)})) = (project_id IS NULL)", name="agent_plans_project_by_kind"))
 
 
 UPLOAD_VERDICTS = ("agrees", "differs", "incomplete", "refused")
@@ -777,11 +780,21 @@ def owns_plan(row: AgentPlanRow, actor: str, user_email: str | None) -> bool:
     return row.user_email is None and row.actor == actor
 
 
-def fetch_repair_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
-    """A repair's plan by its id; None when there is none or the plan is a project's. Whose it is (`owns_plan`) is the caller's to check."""
+def _projectless_plan(engine: Engine, plan_id: uuid.UUID, kind: str) -> AgentPlanRow | None:
     with Session(engine, expire_on_commit=False) as session:
         row = session.get(AgentPlanRow, plan_id)
-        return row if row is not None and row.kind == "repair" and row.project_id is None else None
+        return row if row is not None and row.kind == kind and row.project_id is None else None
+
+
+def fetch_repair_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
+    """A repair's plan by its id; None when there is none or the plan is a project's. Whose it is (`owns_plan`) is the caller's to check."""
+    return _projectless_plan(engine, plan_id, "repair")
+
+
+def fetch_part_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
+    """A part's plan by its id (ADR-0171); None when there is none or the plan is of another kind. Whose it is (`owns_plan`) is the
+    caller's to check."""
+    return _projectless_plan(engine, plan_id, "part")
 
 
 def update_plan(engine: Engine, plan_id: uuid.UUID, **fields) -> AgentPlanRow:
@@ -796,19 +809,23 @@ def update_plan(engine: Engine, plan_id: uuid.UUID, **fields) -> AgentPlanRow:
         return row
 
 
-def edit_plan(engine: Engine, plan_id: uuid.UUID, edit, now: dt.datetime) -> AgentPlanRow | None:
+def edit_plan(engine: Engine, plan_id: uuid.UUID, edit, now: dt.datetime, job_id: str | None = None) -> AgentPlanRow | None:
     """A plan's steps and state changed by `edit(steps, job_id) -> state` with its row locked, so two reports at once never lose one;
     `job_id` is the job the row names as it then stands, or None. Whatever `edit` raises leaves the row as it was, and so do a
     state of None and an edit that leaves the steps and the state as they were: nothing is written then, the row's time of change
-    neither. None when there is no such plan."""
+    neither. A `job_id` given is written on a row that names no job yet, with the edit (a part's solve, which the page starts, names
+    its job as it is reported, ADR-0171); `edit` is the one to refuse a job other than the row's. None when there is no such plan."""
     with Session(engine, expire_on_commit=False) as session:
         row = session.scalars(select(AgentPlanRow).where(AgentPlanRow.id == plan_id).with_for_update()).first()
         if row is None:
             return None
         steps = json.loads(json.dumps(row.steps))
         state = edit(steps, row.job_id)
-        if state is not None and (steps != row.steps or state != row.state):  # an edit that changes nothing writes nothing
+        named = job_id is not None and row.job_id is None
+        if state is not None and (steps != row.steps or state != row.state or named):  # an edit that changes nothing writes nothing
             row.steps, row.state, row.updated_at = steps, state, now
+            if named:
+                row.job_id = job_id
         session.commit()
         return row
 
@@ -863,9 +880,12 @@ def settle_plan_runs(engine: Engine, settle, now: dt.datetime, *, kinds: tuple[s
 
 def plans_since(engine: Engine, user_email: str, since: dt.datetime) -> int:
     """How many planned requests the signed-in person made at or after `since`, whatever the project or the client (ADR-0144): each one
-    that asked the model, kept as a plan or not, and none that asked none (`PLANS_UNCOUNTED`)."""
+    that asked the model, kept as a plan or not, and none that asked none (`PLANS_UNCOUNTED`, and a question the server asked back in its
+    own words before any model was asked, written by the `template`: a part's root, ADR-0171), as `planner.counted` counts one."""
+    asked_by_the_server = (AgentPlanRow.state == "question") & (AgentPlanRow.writer == "template")
     statement = (select(func.count()).select_from(AgentPlanRow)
-                 .where(AgentPlanRow.user_email == user_email, AgentPlanRow.created_at >= since, AgentPlanRow.state.not_in(PLANS_UNCOUNTED)))
+                 .where(AgentPlanRow.user_email == user_email, AgentPlanRow.created_at >= since, AgentPlanRow.state.not_in(PLANS_UNCOUNTED),
+                        ~asked_by_the_server))
     with Session(engine) as session:
         return session.scalar(statement) or 0
 
@@ -916,6 +936,19 @@ def approve_plan(engine: Engine, plan_id: uuid.UUID, project_id: uuid.UUID, *, b
 
 
 STALE_REPAIR = "The repair changed since this plan was made. Ask again for a new plan."
+STALE_PART = "The part map or its setup changed since this plan was made. Ask again for a new plan."
+
+
+def _approve_projectless(engine: Engine, plan_id: uuid.UUID, kind: str, stale: str, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
+    with Session(engine, expire_on_commit=False) as session:
+        plan = session.scalars(select(AgentPlanRow).where(AgentPlanRow.id == plan_id, AgentPlanRow.kind == kind).with_for_update()).first()
+        if plan is None or plan.state != "proposed":
+            raise PlanTaken("This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+        if plan.base != base:
+            raise PlanTaken(stale)
+        plan.state, plan.steps, plan.approved_at, plan.updated_at = "approved", steps, now, now
+        session.commit()
+        return plan
 
 
 def approve_repair_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
@@ -923,15 +956,13 @@ def approve_repair_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps:
     (`base`, its digest), and set `approved` with its steps. There is no project to change: the page holds the repair, and the approval
     answers the description the plan makes of it. PlanTaken when it is no plan to approve, or the description is another; nothing is
     written then."""
-    with Session(engine, expire_on_commit=False) as session:
-        plan = session.scalars(select(AgentPlanRow).where(AgentPlanRow.id == plan_id, AgentPlanRow.kind == "repair").with_for_update()).first()
-        if plan is None or plan.state != "proposed":
-            raise PlanTaken("This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
-        if plan.base != base:
-            raise PlanTaken(STALE_REPAIR)
-        plan.state, plan.steps, plan.approved_at, plan.updated_at = "approved", steps, now, now
-        session.commit()
-        return plan
+    return _approve_projectless(engine, plan_id, "repair", STALE_REPAIR, base=base, steps=steps, now=now)
+
+
+def approve_part_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
+    """A part's plan approved, once (ADR-0171), as a repair's is: still `proposed`, worked out on the map and setup the approval carries
+    (`base`, their digest), and set `approved` with its steps. The page holds the part's map and setup, so no project changes."""
+    return _approve_projectless(engine, plan_id, "part", STALE_PART, base=base, steps=steps, now=now)
 
 
 def fetch_version(engine: Engine, project_id: uuid.UUID, n: int | None) -> ModelVersionRow | None:
@@ -961,16 +992,18 @@ def jobs_started_since(engine: Engine, user_email: str | None, actor: str, since
         return session.scalar(_by_person(select(func.count()).select_from(JobRow).where(JobRow.started_at >= since), user_email, actor))
 
 
-def stop_orphans(engine: Engine, reason: str) -> int:
+def stop_orphans(engine: Engine, reason: str) -> list[tuple[uuid.UUID, dict]]:
     """Every row still `running` when a process starts belongs to a process that stopped before its job ended (one job at a time, one
-    process at a time in the beta): it is marked `stopped` with the reason. Returns how many."""
+    process at a time in the beta): it is marked `stopped` with the reason. Returns each such job's id and inputs, so what it left
+    beside its row can be removed (a part's solve's file, ADR-0170)."""
     with Session(engine) as session:
         rows = list(session.scalars(select(JobRow).where(JobRow.state == "running")))
         now = dt.datetime.now(dt.timezone.utc)
         for row in rows:
             row.state, row.message, row.finished_at = "stopped", reason, now
+        stopped = [(row.id, row.inputs) for row in rows]
         session.commit()
-        return len(rows)
+        return stopped
 
 
 # ------------------------------------------------------------------------------- the uploads from Abaqus (ADR-0094 part 6, step 5)
@@ -1156,18 +1189,21 @@ def naming_lock(engine: Engine):
         yield
 
 
-def sweep_stale(engine: Engine, now: dt.datetime, *, silent_after: dt.timedelta, queued_after: dt.timedelta) -> int:
+def sweep_stale(engine: Engine, now: dt.datetime, *, silent_after: dt.timedelta, queued_after: dt.timedelta) -> list[tuple[uuid.UUID, dict]]:
     """Stop the jobs nothing will finish: a running job whose container has sent no heartbeat for `silent_after` (the container is
-    gone), and a job queued longer than `queued_after` (its message was lost or ran out of retries). Returns how many."""
+    gone), and a job queued longer than `queued_after` (its message was lost or ran out of retries). Returns each stopped job's id and
+    inputs, read in the same statement that stops it, so whoever swept it removes what it left beside its row (ADR-0170)."""
     with Session(engine) as session:
         silent = session.execute(update(JobRow).where(JobRow.state == "running", JobRow.heartbeat_at.is_not(None), JobRow.heartbeat_at < now - silent_after)
                                  .values(state="stopped", finished_at=now, message=f"the solver running this job stopped answering for "
-                                                                                   f"{silent_after.total_seconds():g} s, so it did not finish; start it again"))
+                                                                                   f"{silent_after.total_seconds():g} s, so it did not finish; start it again")
+                                 .returning(JobRow.id, JobRow.inputs)).all()
         waiting = session.execute(update(JobRow).where(JobRow.state == "queued", JobRow.started_at < now - queued_after)
                                   .values(state="stopped", finished_at=now, message=f"no solver took this job up in {queued_after.total_seconds() / 60:g} minutes; "
-                                                                                    "start it again"))
+                                                                                    "start it again")
+                                  .returning(JobRow.id, JobRow.inputs)).all()
         session.commit()
-        return silent.rowcount + waiting.rowcount
+        return [(job_id, inputs) for job_id, inputs in (*silent, *waiting)]
 
 
 def queue_position(engine: Engine, job_id: uuid.UUID, queued_at: dt.datetime) -> int:

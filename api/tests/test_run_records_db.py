@@ -325,7 +325,7 @@ def test_a_silent_solver_and_a_lost_queued_job_are_swept_and_nothing_else(engine
     update_job(engine, rows["silent"], heartbeat_at=now - 3 * minutes)
     update_job(engine, rows["beating"], heartbeat_at=now - _dt.timedelta(seconds=10))
     assert queue_position(engine, rows["waiting"], now - 5 * minutes) == 1  # the lost one was queued before it
-    assert sweep_stale(engine, now, silent_after=2 * minutes, queued_after=60 * minutes) == 2
+    assert sorted(sweep_stale(engine, now, silent_after=2 * minutes, queued_after=60 * minutes)) == sorted([(rows["silent"], {}), (rows["lost"], {})])
     states = {name: fetch_job(engine, job_id).state for name, job_id in rows.items()}
     assert states == {"silent": "stopped", "beating": "running", "local": "running", "lost": "stopped", "waiting": "queued"}  # no heartbeat: a local job
     assert "stopped answering" in fetch_job(engine, rows["silent"]).message and "no solver took" in fetch_job(engine, rows["lost"]).message
@@ -366,7 +366,7 @@ def test_the_jobs_table_keeps_each_status_and_a_new_process_marks_the_jobs_a_sto
     update_job(engine, first, state="done", stage="the outputs", stages_done=["the setup check"], stages=["the setup check", "the outputs"],
                coupon="IM7-UNT-L1", attempt=".local/fea/IM7-UNT-L1/ours/runs/attempt-02_2026-10-30", message="57 of 57", outputs={"fields": "x.json"},
                stored={"fields": "coupons/IM7-UNT-L1/attempt-02_2026-10-30/files/fields/x.json"}, finished_at=_dt.datetime.now(_dt.timezone.utc), log_tail=["Done"])
-    assert stop_orphans(engine, "the API stopped while this job ran") == 1  # only the one still running
+    assert stop_orphans(engine, "the API stopped while this job ran") == [(second, {"coupon": "IM7-UNT-L1", "run_by": "A. Engineer"})]  # only the one still running
     done, stopped = fetch_job(engine, first), fetch_job(engine, second)
     assert done.state == "done" and done.stored["fields"].startswith("coupons/") and done.log_tail == ["Done"] and done.finished_at is not None
     assert stopped.state == "stopped" and stopped.message == "the API stopped while this job ran" and stopped.finished_at is not None

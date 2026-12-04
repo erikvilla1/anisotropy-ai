@@ -27,6 +27,14 @@ folder, .local/fea/, as before.
 A wing's finite element check is a job of the same kind (ADR-0119): its row's inputs say `kind = "wing"` and hold the wing's
 description, the tool is `anisotropy_fea.wing_check`, and it names no coupon, so it takes no gate and no coupon's folder. It goes
 through the same queue, solvers, limits, heartbeat and receipt; its one file, the check's report, is filed under the job's own key.
+
+A part's solve is one too (ADR-0170): its row's inputs say `kind = "part_solve"` and hold only a receipt (the STEP file's size and
+SHA-256, the digest of its map and setup, the element size, the counts of walls and regions), the tool is `anisotropy_fea.part_job`,
+and its part-result is filed under the job's own key. What it solves travels beside the row, never in it: the STEP file as `part.step`
+and its part map and setup as `request.json`, in the job's `input/` folder here, or with the queue in the store under the job's input
+keys (`input_key`), from which the solver fetches them. Both are removed from the disk and the store as the run ends, whatever its end
+(`forget_inputs`), or as its row is stopped with no run to end it, swept as stale or left by a process that stopped (`forget_ended`);
+the part-result and the run record stay.
 """
 
 from __future__ import annotations
@@ -90,6 +98,17 @@ REPAIR_DESCRIPTION = "repair.json"  # the repair as that run's tool reads it, in
 # What the ply run is given as a job: less time than the queue's per-job limit (12 minutes, worker/solver-queue.ts), so a run that
 # needs more answers with what it found by then and is not stopped from outside; and the most elements a slice may have.
 REPAIR_PLIES_OPTIONS = ["--seconds", "540", "--most", "40000"]
+PART_SOLVE = "part_solve"  # the kind of a part's solve (ADR-0170)
+PART_INPUT = "input"  # the folder of a part's solve that holds what it solves, removed as the run ends
+PART_STEP = "part.step"  # the STEP file as the solve's tool reads it: never the name the file was sent with, which is not asked for
+PART_REQUEST = "request.json"  # its part map and setup, and the element size, naming the STEP file beside it (anisotropy_fea.part_job)
+PART_INPUTS = (PART_REQUEST, PART_STEP)
+# What a part's solve reads beside the names a STEP file's reader is given (`live.step_environment`, ADR-0147): where CalculiX is and the
+# memory of the machine it solves on. It opens someone else's STEP file, so it is given those and nothing else of this process: no database
+# address, no model key, no store key, no proxy (ADR-0170 amendment 1). A name is added here only when the solve cannot run without it,
+# and never one whose value is a key or an address with a password in it.
+PART_SOLVE_ENVIRONMENT = frozenset({"ANISOTROPY_CCX", "ANISOTROPY_SOLVER_MEMORY_GIB"})
+JOBS_PREFIX = "anisotropy-coupon-jobs-"  # a process's own folder of jobs in the temporary folder, when it is given none
 # The container's peak memory, one job per solver container: cgroup v2's file, else cgroup v1's (a Docker host still on v1)
 CGROUP_PEAKS = (Path("/sys/fs/cgroup/memory.peak"), Path("/sys/fs/cgroup/memory/memory.max_usage_in_bytes"))
 
@@ -223,11 +242,27 @@ def repair_plies_command() -> list[str] | None:
     return None if uv is None else [uv, "run", "--project", str(FEA), "python", "-m", "anisotropy_fea.repair_plies"]
 
 
+def part_job_command() -> list[str] | None:
+    """`uv run --project fea --extra mesh python -m anisotropy_fea.part_job`, a part's solve as a job (ADR-0170), or None when uv is not
+    on PATH. It needs Gmsh to mesh the part and CalculiX to solve it."""
+    uv = shutil.which("uv")
+    return None if uv is None else [uv, "run", "--project", str(FEA), "--extra", "mesh", "python", "-m", "anisotropy_fea.part_job"]
+
+
 def repair_shape_command() -> list[str] | None:
     """`uv run --project fea --extra mesh python -m anisotropy_fea.repair_shape`, a repair's STEP file and the table of its solids
     (ADR-0131, ADR-0135); None when uv is not on PATH."""
     uv = shutil.which("uv")
     return None if uv is None else [uv, "run", "--project", str(FEA), "--extra", "mesh", "python", "-m", "anisotropy_fea.repair_shape"]
+
+
+def part_solve_environment(environ: dict[str, str] | None = None) -> dict[str, str]:
+    """What a part's solve is started with (ADR-0170 amendment 1): what a STEP file's reader is given (`live.step_environment`) and the
+    names of `PART_SOLVE_ENVIRONMENT` that `environ` (this process's own by default) holds."""
+    from .live import step_environment  # live imports this module
+
+    held = os.environ if environ is None else environ
+    return {**step_environment(held), **{name: held[name] for name in PART_SOLVE_ENVIRONMENT if name in held}}
 
 
 def is_wing(job: "Job") -> bool:
@@ -240,10 +275,16 @@ def is_repair_plies(job: "Job") -> bool:
     return (job.inputs or {}).get("kind") == REPAIR_PLIES
 
 
+def is_part_solve(job: "Job") -> bool:
+    """Whether a job is a part's solve (ADR-0170), as its row's inputs say."""
+    return (job.inputs or {}).get("kind") == PART_SOLVE
+
+
 def is_tool_job(job: "Job") -> bool:
-    """Whether a job is one tool run on a description it carries in its row, naming no coupon: a wing's check or a repair's ply
-    run. Such a job takes no gate and no coupon's folder, and its report is stored under the job's own key."""
-    return is_wing(job) or is_repair_plies(job)
+    """Whether a job is one tool run naming no coupon: a wing's check or a repair's ply run on a description it carries in its row, or
+    a part's solve on the files beside it. Such a job takes no gate and no coupon's folder, and its report is stored under the job's own
+    key."""
+    return is_wing(job) or is_repair_plies(job) or is_part_solve(job)
 
 
 def typesetter() -> str | None:
@@ -378,7 +419,8 @@ class CouponJobs:
 
     def __init__(self, command: list[str] | None, recorder: Recorder, root: Path | None = None, studio: list[str] | None = None,
                  store: ObjectStore | None = None, table: Engine | None = None, local_root: Path | None = None, per_day: int | None = None,
-                 role: str | None = None, owners_root: Path | None = None, wing: list[str] | None = None, plies: list[str] | None = None):
+                 role: str | None = None, owners_root: Path | None = None, wing: list[str] | None = None, plies: list[str] | None = None,
+                 part: list[str] | None = None):
         """`store` is the object store a done job's files go to and `table` the database holding the jobs table (ADR-0050 amendment
         2); None keeps the files on the local disk and the status in this process, as before. `local_root` is where the tool keeps
         the coupons made with no sign-in, .local/fea/ by default, and `owners_root` where each signed-in person's folder of coupons
@@ -387,8 +429,9 @@ class CouponJobs:
         person and at most that many a day (ADR-0056); None means no such limit. `role` is the job queue's (ADR-0056 amendment 3):
         "queue" files jobs for the queue, "solver" runs the queued job it is given; None runs every job here. `wing` is the wing
         check's command line without its arguments (ADR-0119); None refuses a wing's check. `plies` is the same for a repair's ply
-        run (ADR-0141 amendment 1)."""
+        run (ADR-0141 amendment 1), and `part` for a part's solve (ADR-0170)."""
         self.command, self.recorder, self.root, self.studio, self.wing, self.plies = command, recorder, root, studio, wing, plies
+        self.part = part
         self.store, self.table, self.local_root = store, table, local_root or LOCAL_FEA
         self.owners_root = owners_root or (OWNERS_FEA if local_root is None else local_root.with_name(local_root.name + "-owners"))
         if per_day is not None and table is None:
@@ -465,8 +508,9 @@ class CouponJobs:
             stopped = sweep_stale(self.table, dt.datetime.now(dt.timezone.utc), silent_after=SILENT_AFTER, queued_after=QUEUED_AFTER)
         except SQLAlchemyError:
             return 0  # a sweep is housekeeping; the request it rides on goes on
+        self.forget_ended(stopped)  # a part's solve's file goes with its job, whether or not anyone asks after it (ADR-0170)
         self._ended()
-        return stopped
+        return len(stopped)
 
     def root_of(self, user_email: str | None) -> Path:
         """Where the coupons of whoever asked are kept (ADR-0106): a signed-in person's own folder, named by their key; with no email
@@ -477,6 +521,11 @@ class CouponJobs:
         """The environment a tool is started with: this process's, and the coupons' folder of whoever asked, so the tool and the API
         always mean the same folder."""
         return {**os.environ, "PYTHONIOENCODING": "utf-8", COUPONS_ROOT: str(self.root_of(user_email).resolve())}
+
+    def _env_of(self, job: Job) -> dict[str, str]:
+        """The environment a job's tool is started with: a part's solve, which opens someone else's STEP file, gets the names of
+        `part_solve_environment` alone (ADR-0170 amendment 1); every other job gets `_tool_env`."""
+        return part_solve_environment() if is_part_solve(job) else self._tool_env(job.user_email)
 
     def has_coupon(self, name: str, user_email: str | None) -> bool:
         """Whether the folder of whoever asked holds a coupon of that name: its spec is there."""
@@ -515,7 +564,7 @@ class CouponJobs:
 
     def _folder(self) -> Path:
         if self.root is None:
-            self.root = Path(tempfile.mkdtemp(prefix="anisotropy-coupon-jobs-"))
+            self.root = Path(tempfile.mkdtemp(prefix=JOBS_PREFIX))
         self.root.mkdir(parents=True, exist_ok=True)
         return self.root
 
@@ -614,16 +663,35 @@ class CouponJobs:
             raise ValueError("a repair's ply run starts from its kind, its description and how much finer its mesh is")
         return self._start_tool(actor, inputs, user_email, None)
 
+    def start_part_solve(self, actor: str, inputs: dict, step: bytes, part_map: dict, setup: dict, element_size_mm: float | None = None,
+                         user_email: str | None = None) -> Job:
+        """Start a part's solve (ADR-0170): `inputs` hold the kind and the receipt the run record keeps, never the file or what it
+        solves; `step` is the STEP file, `part_map` and `setup` what the API's check found ready, `element_size_mm` the size asked for
+        (None: the solve's own). A job as a wing's check is one: refused while another runs here, within the per-user limits, and filed
+        for a solver with the queue. The file and the request go beside the row (`PART_INPUTS`), never in it."""
+        if inputs.get("kind") != PART_SOLVE or any(key in inputs for key in ("part_map", "setup", "file", "file_base64")):
+            raise ValueError("a part's solve starts from its kind and a receipt; the file and what it solves travel beside its row")
+        request = {"step": PART_STEP, "part_map": part_map, "setup": setup}
+        if element_size_mm is not None:
+            request["element_size_mm"] = element_size_mm
+        files = {PART_REQUEST: json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"), PART_STEP: step}
+        return self._start_tool(actor, inputs, user_email, None, files)
+
     def _tool_of(self, job_or_inputs) -> tuple[list[str] | None, str, str]:
         """A tool job's command line without its arguments (None where it cannot run here), the module it runs and what to call
         it in a message."""
         inputs = job_or_inputs if isinstance(job_or_inputs, dict) else (job_or_inputs.inputs or {})
         if inputs.get("kind") == REPAIR_PLIES:
             return self.plies, "anisotropy_fea.repair_plies", "a repair's ply run"
+        if inputs.get("kind") == PART_SOLVE:
+            return self.part, "anisotropy_fea.part_job", "a part's solve"
         return self.wing, "anisotropy_fea.wing_check", "a wing's check"
 
-    def _start_tool(self, actor: str, inputs: dict, user_email: str | None, project_id: uuid.UUID | None) -> Job:
-        """Start a job that is one tool run on the description in its inputs (`is_tool_job`)."""
+    def _start_tool(self, actor: str, inputs: dict, user_email: str | None, project_id: uuid.UUID | None,
+                    files: dict[str, bytes] | None = None) -> Job:
+        """Start a job that is one tool run (`is_tool_job`) on the description in its inputs, or on `files`, by name, which go beside
+        its row: into the job's input folder here, or with the queue into the store under its input keys, from which the solver that
+        takes it fetches them."""
         if self.role == "solver":
             raise JobRefused("this container runs the queued jobs it is given; a job starts through the API's own container")
         command, module, what = self._tool_of(inputs)
@@ -632,10 +700,12 @@ class CouponJobs:
             if self.per_day is not None:
                 self._within_limits(actor, user_email)
             job_id, now = uuid.uuid4(), dt.datetime.now(dt.timezone.utc)
+            source = self._file_inputs(job_id, files) if files else None
             try:
                 insert_job(self.table, job_id=job_id, actor=actor, user_email=user_email, inputs=inputs, started_at=now, process=self.process, state="queued",
-                           project_id=project_id)
+                           project_id=project_id, source=source)
             except SQLAlchemyError as exc:
+                self._forget_stored(job_id, files or {})
                 raise JobRefused(f"the job could not be registered in the jobs table, so it was not queued: {str(exc).splitlines()[0]}") from exc
             return Job(job_id, actor, inputs, None, now, state="queued", user_email=user_email, project_id=project_id,
                        snapshot={"stage": None, "done": [], "stages": [], "outputs": {}, "coupon": None, "attempt": None, "log_tail": [], "message": "queued"})
@@ -651,6 +721,9 @@ class CouponJobs:
             job_id = uuid.uuid4()
             job = Job(job_id, actor, inputs, self._folder() / str(job_id), dt.datetime.now(dt.timezone.utc), user_email=user_email, project_id=project_id)
             job.folder.mkdir(parents=True)
+            for name, data in (files or {}).items():
+                (job.folder / PART_INPUT).mkdir(exist_ok=True)
+                (job.folder / PART_INPUT / name).write_bytes(data)
             self.jobs[job.id] = job
         if self.table is not None:
             try:
@@ -664,9 +737,65 @@ class CouponJobs:
         threading.Thread(target=self._run, args=(job, self._tool_args(job)), name=f"{inputs.get('kind')}-{job.id}", daemon=True).start()
         return job
 
+    def _file_inputs(self, job_id: uuid.UUID, files: dict[str, bytes]) -> str:
+        """The queue's start of a job with files (ADR-0170): each filed in the store under the job's input key, through a folder of
+        this disk that is removed at once; returns the key of the first, the row's `source`. A file that cannot be filed refuses the
+        job, the ones filed before it removed again."""
+        folder = Path(tempfile.mkdtemp(prefix="inputs-", dir=self._folder()))
+        try:
+            for name, data in files.items():
+                (folder / name).write_bytes(data)
+                self.store.put(input_key(str(job_id), name), folder / name, content_type(folder / name))
+        except Exception as exc:  # boto3's own errors or the disk's: either way the solver could not read the input
+            self._forget_stored(job_id, files)
+            raise JobRefused(f"the job's input could not be filed in storage, so it was not queued: {str(exc).splitlines()[0]}") from exc
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        return input_key(str(job_id), next(iter(files)))
+
+    def _forget_stored(self, job_id: uuid.UUID, names) -> None:
+        """A job's input files gone from the store, each by its input key; a key the store does not hold is not an error. Housekeeping:
+        a failure is said on the console and goes no further."""
+        for name in names:
+            try:
+                self.store.delete(input_key(str(job_id), name))
+            except Exception as exc:  # the store's own errors: the file stays, and the console says which
+                print(f"job {job_id}: its input {name} could not be removed from storage: {str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__}",
+                      flush=True)
+
+    def forget_inputs(self, job: Job) -> None:
+        """A part's solve's STEP file and request removed as its run ends (ADR-0170): its input folder from this disk and, with a store,
+        its input keys from the store, whatever the run's end. Nothing for any other job. Safe to repeat: the API's container asks it
+        again of a stopped job it reads back, in case a delete failed."""
+        if not is_part_solve(job):
+            return
+        if job.folder is not None:
+            shutil.rmtree(job.folder / PART_INPUT, ignore_errors=True)
+        if self.store is not None:
+            self._forget_stored(job.id, PART_INPUTS)
+
+    def forget_ended(self, ended: list[tuple[uuid.UUID, dict]]) -> None:
+        """The same for jobs whose rows were stopped with no run to end them (ADR-0170), by id and inputs: swept as stale
+        (`records.sweep_stale`), or left running by a process that stopped (`records.stop_orphans`). A part's solve's input keys go
+        from the store, and its input folder from this disk wherever a jobs folder of this process or of an earlier one keeps it
+        (`JOBS_PREFIX` in the temporary folder, which an earlier process's own folder is). Nothing for any other job."""
+        for job_id, inputs in ended:
+            if (inputs or {}).get("kind") != PART_SOLVE:
+                continue
+            folders = [] if self.root is None else [self.root / str(job_id) / PART_INPUT]
+            folders += Path(tempfile.gettempdir()).glob(f"{JOBS_PREFIX}*/{job_id}/{PART_INPUT}")
+            for folder in folders:
+                shutil.rmtree(folder, ignore_errors=True)
+            if self.store is not None:
+                self._forget_stored(job_id, PART_INPUTS)
+
     def _tool_args(self, job: Job) -> list[str]:
-        """A tool job's command line for a job whose folder exists: its description written there first."""
+        """A tool job's command line for a job whose folder exists: its description written there first, or, for a part's solve, the
+        request already beside its STEP file in the job's input folder."""
         command, _, _ = self._tool_of(job)
+        if is_part_solve(job):
+            return [*command, str(job.folder / PART_INPUT / PART_REQUEST), "--out", str(job.folder / "model"), "--result", str(job.folder / "outcome.json"),
+                    "--progress", str(job.folder / PROGRESS)]
         plies = is_repair_plies(job)
         description = job.folder / (REPAIR_DESCRIPTION if plies else WING_DESCRIPTION)
         description.write_text(json.dumps(job.inputs["description"]), encoding="utf-8")
@@ -699,7 +828,7 @@ class CouponJobs:
         result = job.folder / "outcome.json"
         try:
             with job.log.open("wb") as log:
-                done = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email), check=False)
+                done = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._env_of(job), check=False)
             outcome = json.loads(result.read_text(encoding="utf-8")) if result.is_file() else {
                 "status": "stopped", "message": f"{self._tool_name(job)} exited with code {done.returncode} and wrote no outcome; "
                                                 "the end of its console says why", "coupon": None, "attempt": None, "outputs": {}}
@@ -709,7 +838,9 @@ class CouponJobs:
 
     def _finish(self, job: Job, outcome: dict, before_row: Callable[[], None] | None = None, **row) -> None:
         """An ended job: its files to the store when there is one, its receipt, its status here and its row (with `row`'s extra columns).
-        `before_row` runs right before the row's write: a solver ends its heartbeat there, and the write carries the last sign of life."""
+        `before_row` runs right before the row's write: a solver ends its heartbeat there, and the write carries the last sign of life.
+        A part's solve's STEP file and request go first: the run has ended (ADR-0170)."""
+        self.forget_inputs(job)
         state = outcome["status"] if outcome.get("status") in STATES[1:] else "stopped"
         if state in ("done", "stopped") and self.store is not None and outcome.get("coupon") and outcome.get("attempt"):
             # the files outlive this container only in the store (ADR-0050 amendment 2); a stopped run's deck, console and status files too, so the
@@ -1086,14 +1217,17 @@ class CouponJobs:
         return outcome, None
 
     def _solve_wing(self, job: Job) -> dict:
-        """A solver's wing check (ADR-0119) or a repair's ply run (ADR-0141 amendment 1): no coupons to bring level and no gate, since
-        it names none; the tool run to its end, killable by the per-job timeout like a coupon's."""
+        """A solver's wing check (ADR-0119), a repair's ply run (ADR-0141 amendment 1) or a part's solve (ADR-0170): no coupons to bring
+        level and no gate, since it names none; the tool run to its end, killable by the per-job timeout like a coupon's."""
         command, module, what = self._tool_of(job)
         if command is None:
             return {"status": "stopped", "message": f"uv is not on PATH; {what} runs {module}", "coupon": None, "attempt": None, "outputs": {}}
+        if is_part_solve(job):  # what it solves, from the store into the job's input folder (ADR-0170); removed again as the run ends
+            for name in PART_INPUTS:
+                self.store.get(input_key(str(job.id), name), job.folder / PART_INPUT / name)
         args, result = self._tool_args(job), job.folder / "outcome.json"
         with job.log.open("wb") as log:
-            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email), **OWN_GROUP)
+            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._env_of(job), **OWN_GROUP)
             with self.lock:
                 job.process = process
             process.wait()

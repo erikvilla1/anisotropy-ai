@@ -1,0 +1,87 @@
+# ADR-0172: A part is worked on a page of its own, its STEP file held in the page's memory, each wall drawn by role, every sentence planned in the chat, and one approval that sets it up and solves it
+
+- Status: Proposed; its `part-agent` bank, which waited, is asked by the free checks and the real-model run since [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) amendment 12
+- Date: 2026-12-03
+- Decided by: Founder, 2026-12-03 ("continue with the slices, deploy parallel agents, make no mistakes"; the workspace layout "Chat right", 2026-11-21) | Drafted by: Claude Code
+- Related: [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map; the drawing, amendment 3), [ADR-0168](ADR-0168-a-parts-setup-is-checked-against-its-part-map-refused-when-it-is-not-one-incomplete-with-every-problem-named-where-it-is-and-each-layups-numbers-from-the-engine.md) (the setup and its check), [ADR-0169](ADR-0169-a-parts-surfaces-are-solved-in-calculix-as-composite-shells-on-a-mesh-cut-where-they-meet-the-plies-stacked-from-side-a-and-each-support-reaction-taken-from-the-elements-forces.md) (the solve), [ADR-0170](ADR-0170-a-parts-solve-runs-as-a-job-through-the-queue-its-step-file-beside-the-job-only-while-it-runs-and-a-setup-not-ready-starts-none.md) (the solve as a job), [ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) (the plans), [ADR-0134](ADR-0134-the-fea-workspace-is-the-model-across-the-window-with-the-chat-full-height-on-the-right-and-a-results-card-under-the-model.md) (the canvas shell), [ADR-0162](ADR-0162-the-wings-stage-is-the-wing-in-3d-its-boxs-walls-coloured-station-by-station-from-the-engines-lowest-ply-margins-a-part-clicked-named-with-its-own-values-and-the-drawings-one-tap-away.md) (the wing in 3D and its legend), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (the plan card), [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) (question banks), [ADR-0091](ADR-0091-the-workspace-speaks-to-the-customer-in-the-products-own-words-mapped-in-the-page-and-guarded-by-a-test.md), [ADR-0001](ADR-0001-deterministic-engine.md), `app/workspace/part/page.tsx`, `components/workspace/part-*.tsx`, `lib/part-page.ts`, `tests/browser/part.spec.ts`, `tests/fixtures/part-page/`
+- Area: website, api, fea
+
+## Context
+
+- Slices 1 to 4b of the general part agent read any part from a STEP file into a part map and a light drawing of its walls (ADR-0167, amendment 3), check a setup stated on it (ADR-0168), solve it in CalculiX (ADR-0169) as a job (`/v1/part-solves`, ADR-0170), and plan an engineer's sentence into that setup and the solve (`/v1/part-plans`, ADR-0171). No page used them, and the `part-agent` question bank waited for one.
+- The wing (ADR-0118, ADR-0162) and the repair (ADR-0135) are worked in the canvas shell of ADR-0134, layout D, "Chat right": the model across the window, the chat full height on the right, a results card under the model, the model tree folded to an icon rail. Their chats plan on the card of ADR-0144.
+- A part is not a kept project. The plans take the map and the setup with each request and name no project (ADR-0171, migration 0020), and the STEP file is customer data that the API keeps beside a solve's job only while it runs (ADR-0170).
+- The founder asked for a calm, minimal page with an agentic feel, the engineer seeing no verification internals, built from the components that exist.
+
+## Options considered
+
+1. **A page of its own in the canvas shell, the file in the page's memory, the setup made only by approved plans (chosen).** It is built from the wing's and the repair's parts: the shell, the 3D frame, the legend, the plan card. Nothing of the part is stored, so a reload starts again from the file.
+2. **A part as a kind of project kept by the service.** A part could then be reopened, but the store would keep a customer's STEP file and its map. ADR-0170 keeps the file only while a solve runs, and no store of a part exists. Rejected for now: reading the file again costs a few seconds.
+3. **The part inside the CAD page or the coupon's FEA page.** Their model trees and chats are about a coupon or a wing, and a part's setup is something else. Rejected.
+4. **A model tree whose setup can be edited by hand.** Every change would then need a second path to the setup's check, beside the plan's. The setup is shown read-only, and changes are made by planning a sentence (ADR-0171). Rejected for this slice.
+5. **Drawing the part from the map alone, or from the solve's mesh.** The map holds no triangles, and the mesh exists only after a solve. The drawing of ADR-0167 amendment 3 is light and comes with the map. Rejected.
+6. **Colouring the solved part element by element.** The part-result gives each wall's lowest strength ratio and no field (ADR-0169). Each wall is coloured by the strength it uses, on the wing's scale. Fields wait for a result that holds them.
+
+## Decision
+
+- **The route.** `/workspace/part`, "FEA · Part analysis", runs in the canvas shell. It has one entry, "Bring a part (STEP)", on the projects' chooser and on the FEA start. A file whose name is not `.step` or `.stp` is refused before anything is sent.
+- **The file.** A dropped or picked file goes to `POST /v1/part-maps` as `file_base64` alone; its name goes nowhere. The page keeps the file in memory only, to send again with the solve.
+- **The model.** Each wall is drawn from the drawing in its role's quiet tone, with its edges as thin lines. Pointing at a wall or picking it names its id, the file's name for it and its role.
+- **The chat on the right.** It opens with what the file was read as and what it does not say (`kind.open`). Each message goes to `POST /v1/part-plans` with the map and the setup the page holds, never the drawing. The plan is shown on the card of ADR-0144: its steps, a question back answered by the next message, a service not offered in the catalog's words, a plan capped.
+- **One approval.** "Approve and solve" posts the map, the setup and the plan's base. The page then takes the setup and the check that come back, lights the walls and edges the plan touched, and starts `POST /v1/part-solves` with the file. It reads the job every 2 s and says the stage in plain words. The solve step is reported with its job: running after the POST, then done or failed once the job ends (skipped when no job started). Each answer step is given from the result and reported.
+- **A refusal.** A part the solve refuses, too large for instance, has its one sentence shown as the chat's answer.
+- **The results card.** It shows the verdict, the largest displacement and where, the lowest strength ratio with its wall, ply, angle and mode, each support's force and moment, and the balance checks as one plain line. Details hold the basis, every wall by its ratio and every support. The walls are coloured by strength used under the wing's "Strength used" legend.
+- **The model tree.** It lists the part, its walls and, read-only, the setup as plans left it: regions and layups, supports, loads and the criterion.
+- **A phone.** The shell's Results and Assistant tabs.
+- **No arithmetic.** The page computes no number (ADR-0001). A layup's thickness is the check's; a support's force is shown by its components, as given; strength used is a colour only, never printed. The solver's own checks, whose sentences name the tool, are never shown (ADR-0091).
+
+## As built (2026-12-03)
+
+- **The page:**
+  - `app/workspace/part/page.tsx`;
+  - `components/workspace/part-workspace.tsx` (the shell, the stages, the status line);
+  - `part-context.tsx` (the file, the map, the setup, the check, what was touched, the solve and its polling);
+  - `part-stage.tsx` (the drop, the legend, the card's slots, the wall named over the model);
+  - `part-model-3d.tsx` (the walls and edges);
+  - `part-rail.tsx` (the tree);
+  - `part-chat.tsx` and `part-plan.tsx` (the chat and the plan card).
+- **Words and readers:**
+  - `lib/part-page.ts` holds the page's words and readers: stage words, result rows, the verdict, a wall's colour, the setup's rows, the answer steps' answers.
+  - `lib/plan-kinds.ts` follows a part's solve step from the job.
+  - `lib/studio-api.ts` holds the part routes' types and calls, with their failure words in `lib/studio-copy.ts`.
+- **Entries:**
+  - `lib/workspaces.ts` (`PART_HREF`, `PART_ENTRY`), `components/workspace/chooser.tsx`, `fea-start.tsx`;
+  - `lib/site-nav.ts`, which hides the site's header on the page.
+- **The plan card.** The usual reading's chip in `components/studio/plan-card.tsx` became optional: the part's page has no other reading to fall back on.
+- **Checks:**
+  - `tests/assistant-questions/plan-faults.ts` knows that a part's `solve` is its run.
+  - The `part-agent` bank still waits, with the reason: the harness's talk reads no page `part`, the real-model run posts to a project's planner, and the site check has no STEP file to drop. `scripts/site-check/plan.ts` says the last of these.
+- **The browser test.** `tests/browser/part.spec.ts` plays the API from its own answers:
+  - the map, the drawing and the polled solves are recorded from a running API on the fea library's public parts (the product's example wing, the skin panel) by `scripts/make-part-page-fixtures.py` into `tests/fixtures/part-page/`;
+  - the plans and approvals are the API's contract (`tests/fixtures/planner/part-*.json`, now with `part-approve-answered.json`).
+- **Pictures.** With `PART_SHOTS` set to a folder, the test also pictures the page beside the wing's at 1440×900, 1568×717 and 390×844.
+
+## Why (evidence)
+
+- `npx tsx --test tests/part-page.test.ts tests/plan-kinds.test.ts`: 19 pass. These cover the stage words, the result rows in the result's own digits, the verdict, the setup's rows and the answer steps.
+- `npm test`: 822 tests, 821 pass, 1 skipped, 0 fail. `npm run typecheck` exits 0.
+- `BROWSER_CHANNEL=chromium npx playwright test -c playwright.studio.config.ts tests/browser/part.spec.ts`: 5 scenarios pass, plus 6 pictures when `PART_SHOTS` is set. The scenarios are:
+  - the wing dropped, drawn, pointed at, planned, approved, solved stage by stage and reported `5 running <job>` then `5 done <job>`;
+  - the panel's answer step reported `6 done`;
+  - a refusal for size shown in the chat, reported `5 failed <job>`, `6 skipped`;
+  - a question back, then a service not offered;
+  - both entries, and a file that is not STEP.
+- The pictures beside the wing's page at the same sizes show the same shell, panels and type. Where the two differ, the part's page differs by its content: a shorter card, rows of numbers in the answer column, one view in place of the wing's two. Two defects the pictures showed were fixed: a region's layup squeezed its name into one word a line, and the file's name was set in a label's small capitals instead of the title's type. UNVERIFIED in Firefox and WebKit.
+
+## Consequences
+
+- An engineer can take any part from a STEP file to a solved answer in one page, in sentences, with one approval for each change.
+- Nothing of the part outlives the tab. A reload, or another file, starts again from the file, and the plans already made belong to the part before.
+- The setup changes only through a plan. Editing a value by hand needs the tree to grow fields and a check path of its own.
+- The page depends on the drawing's shape (ADR-0167 amendment 3), the part-result's fields (ADR-0169) and the plans' contract (ADR-0171). The fixtures are written again when any of these change.
+
+## How we will know it was wrong
+
+- Engineers ask to reopen a part they worked on, or lose work to a reload, more than once in a month of use: then a part becomes a kept project (option 2).
+- A plan's change takes more than two messages where a field in the tree would take one, in more than a quarter of the plans made on the page: then the tree becomes editable (option 4).
+- A part's drawing over 60,000 triangles is coarsened until the walls cannot be told apart on the page.

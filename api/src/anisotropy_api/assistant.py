@@ -182,6 +182,27 @@ REPAIR_PLAN_SYSTEM = (
     "naming the ones they fit; otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 
+# The same for any part read from a STEP file (ADR-0171): the model sees the part's walls by id and role, never a name; the edge groups
+# the server worked out from the map; the services the part agent offers; and the part's tools. The server converts every unit, reads the
+# layup, makes the changes on a copy of the setup and checks it; a service not available yet is answered in the server's words.
+PART_PLAN_SYSTEM = (
+    "You read an engineer's sentence about a composite part read from a CAD file and plan it as steps, each one of the tools on offer, "
+    "so the engineer can approve the plan before anything changes or runs. You are given the sentence; the services the part agent "
+    "offers, each with whether it is available now; the part: what it is, its axes and each wall by id with its role, shape, size, "
+    "position and side A; the words of the sentence that name walls, with the walls they name; the groups of edges a support or a force "
+    "may go on, by id, with where they are; the directions 0 degrees may point; the materials of the library; the setup as it stands; "
+    "and the tools (each with what it does and the arguments it takes). Name the service the sentence asks for, or null when it asks "
+    "for none in particular; when it asks for a service that is not available, name that service and plan nothing. Plan only what the "
+    "sentence asks, in its order: the changes first, then one solve when it asks for a result, then one answer for each question it "
+    "asks about the result. Name a wall, an edge group, a direction or a material only by an id on offer, and a wall the sentence "
+    "names by its words only by the id those words name. Copy each value exactly as the sentence writes it, digit for digit: a force, a "
+    "pressure or a ply thickness with its unit exactly as written beside it, and a layup as written, such as [45/-45/0/90]s; never "
+    "convert, compute, round, complete or guess a number. Give a support's kind, a direction, a criterion or 0 degrees only as the "
+    "sentence says it; leave zero_degrees null when the sentence names no direction for it. When the sentence says the root or the tip "
+    "and the part does not show which end that is, or the words fit two walls or two groups, plan nothing and ask one short question "
+    "naming the ones they fit, ending with a question mark; otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
+)
+
 # The first draft from one sentence (ADR-0163): the planner's first step, with CAD's tools. The model picks a template on offer and its
 # typed shape changes, and copies the words that are FEA's; the server makes the changes on a copy of the template's part.
 DRAFT_SYSTEM = (

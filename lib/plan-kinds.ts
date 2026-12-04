@@ -5,17 +5,21 @@
  * answered, the check as last read and the answers given. Pure, so `tests/plan-kinds.test.ts` holds it.
  */
 import { bannedIn, customerText, sectionProse } from "./studio-copy";
-import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type Plan, type PlanRun, type ReferenceSection,
+import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readWingFeCheck, type PartSolve, type Plan, type PlanRun, type ReferenceSection,
   type StepState } from "./studio-api";
 import type { StepView } from "./plan-steps";
 import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
 import { readWingAsk, wingAnswer, type WingSaid } from "./wing-chat";
 import { kindOf, type RepairBond, type RepairSolve } from "./repair";
+import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { answerWords, FE_STOPPED, feProgress, feWords, type WingAnswer, type WingDescription, type WingFeCheck, type WingReport } from "./wing";
 
-export type PlannedKind = "wing" | "repair";
-/** The steps the page reports, by kind: on a wing its check as the job ends, and each answer; on a repair each answer. */
-export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = { wing: new Set(["check", "answer"]), repair: new Set(["answer"]) };
+export type PlannedKind = "wing" | "repair" | "part";
+/** The steps the page reports, by kind: on a wing its check as the job ends, and each answer; on a repair each answer; on a part its
+ * solve, the page's own run, as it starts with its job and as it ends (ADR-0171, ADR-0172), and each answer. */
+export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
+  wing: new Set(["check", "answer"]), repair: new Set(["answer"]), part: new Set(["solve", "answer"]),
+};
 const ENDED = new Set<StepState>(["done", "failed", "skipped"]);
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -28,6 +32,10 @@ export type KindProgress = {
   check: WingFeCheck | null;
   /** the hand calculation the approval carried, for its step's line */
   analyze?: WingReport | null;
+  /** a part's solve as last read, once the page started it; given (null before the start) only for a part's plan */
+  solve?: PartSolve | null;
+  /** the words of a part's solve the page could not start */
+  solveProblem?: string | null;
   /** each answer the page gives, by its step's number */
   answers: Record<number, PlanAnswer>;
 };
@@ -46,6 +54,9 @@ export type KindFlow = {
   left: string | null;
   answers: Record<number, PlanAnswer>;
   reported: Record<number, StepState>;
+  /** a part's solve the page started for the plan, as last read, or the words of one it could not start (ADR-0172) */
+  solve?: PartSolve | null;
+  solveProblem?: string | null;
 };
 
 export const newKindFlow = (plan: Plan): KindFlow => ({ plan, stage: "proposed", problem: null, since: null, runs: [], check: null, left: null, answers: {},
@@ -57,7 +68,15 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
   let stopped = false;
   return plan.steps.map((step) => {
     let state: StepState = step.state, note = step.note;
-    if (p.approved && !ENDED.has(step.state) && step.tool === "check") {
+    if (p.approved && !ENDED.has(step.state) && step.tool === "solve" && p.solve !== undefined) {
+      const job = p.solve;
+      if (stopped) { state = "skipped"; note = null; }
+      else if (p.solveProblem) { state = "failed"; note = p.solveProblem; }
+      else if (!job) { state = "planned"; note = null; }
+      else if (job.state === "queued" || job.state === "running") { state = "running"; note = solveWords(job); }
+      else if (job.state === "done") { state = "done"; note = job.result ? solvedLine(job.result) : "Solved"; }
+      else { state = "failed"; note = refusedWords(job); }
+    } else if (p.approved && !ENDED.has(step.state) && step.tool === "check") {
       const c = p.check;
       if (!c || c.state === "queued" || c.state === "running") { state = "running"; note = c ? feProgress(c) : null; }
       else if (c.state === "done" && c.report) { state = "done"; note = feWords(c.report).headline; }
@@ -81,11 +100,12 @@ export function readyToAnswer(views: StepView[], n: number): boolean {
 }
 
 /** The steps the page carries that changed since last reported, with what to report: each once it ends, an answer also when it starts;
- * a wing's check is the server's while it runs. */
+ * a wing's check is the server's while it runs. A part's solve is reported as it starts, with its job, and as it ends. */
 export function kindReports(kind: PlannedKind, views: StepView[], reported: Record<number, StepState>): { n: number; state: StepState; note: string | null }[] {
   return views.filter((v) => REPORTED[kind].has(v.tool) && v.state !== "planned" && reported[v.n] !== v.state && !(v.tool === "check" && v.state === "running"))
-    .map((v) => ({ n: v.n, state: v.state, note: v.note }));
+    .map((v) => ({ n: v.n, state: v.state, note: v.tool === "solve" && v.state === "running" ? null : v.note }));
 }
+
 
 /** A refused plan's reasons, one line each and fit to show: the server joins them with "; ", each opening with its step's number. */
 export function refusalLines(reason: string | null): string[] {
@@ -94,8 +114,10 @@ export function refusalLines(reason: string | null): string[] {
     .filter((line): line is string => !!line);
 }
 
-/** What the card says while the approval carries the runs: the runs it waits for, and about how long. */
+/** What the card says while the approval carries the runs: the runs it waits for, and about how long. A part's approval makes its
+ * changes and checks the setup they leave; its solve is started by the page after. */
 export function waitingWords(plan: Plan): string {
+  if (plan.kind === "part") return "The changes and the setup's check run now: a moment. Stay on this page.";
   const tools = new Set(plan.steps.map((s) => s.tool));
   const runs = [tools.has("sweep") && "the sweep", tools.has("solve") && "the solve of the slice", tools.has("bond") && "the bond until it lets go",
     tools.has("analyze") && "the hand calculation", tools.has("check") && "the start of the check"].filter((w): w is string => !!w);

@@ -1,0 +1,317 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { test, expect, type Page } from "@playwright/test";
+import { pageErrors } from "./page-errors";
+
+// The part's page (ADR-0172): a STEP file dropped, the part read and drawn with what each wall is, a sentence planned, approved, solved
+// and its result shown. The API is played from its own answers: the map, the drawing and the solve as it was polled
+// (tests/fixtures/part-page/, written by scripts/make-part-page-fixtures.py from a running API on the fea library's public parts), and
+// the plans and approvals of the API's contract (tests/fixtures/planner/part-*.json, written by api/tests/test_part_plans_api.py).
+
+type Recorded = { read: { map: unknown; drawing: { walls: { id: string }[] } }; setup: unknown; polls: Record<string, unknown>[] };
+const recorded = (name: string): Recorded => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
+const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
+const WING = recorded("product-wing");
+const PANEL = recorded("skin-panel-surface");
+// any bytes do: the API is played, and the page sends the file back as it was dropped
+const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
+
+type Asked = { maps: Record<string, unknown>[]; plans: Record<string, unknown>[]; approvals: Record<string, unknown>[];
+  solves: Record<string, unknown>[]; steps: { n: number; body: Record<string, unknown> }[] };
+
+/** The API as the page meets it: the part read, each plan in turn, its approval, the solve started and polled to its end. */
+async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls): Promise<Asked> {
+  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], steps: [] };
+  let polled = 0;
+  const job = String(polls[0].job_id);
+  await page.route(/\/v1\/.*/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+      route.fulfill({ status, contentType: "application/json", headers, body: JSON.stringify(body) });
+    if (path === "/v1/wake") return json({ waking: false }, 202);
+    if (path === "/v1/part-maps" && request.method() === "POST") { asked.maps.push(request.postDataJSON()); return json(part.read); }
+    if (path === "/v1/part-plans" && request.method() === "POST") {
+      asked.plans.push(request.postDataJSON());
+      return json(plans[Math.min(asked.plans.length, plans.length) - 1]);
+    }
+    if (/^\/v1\/part-plans\/[^/]+\/approve$/.test(path)) { asked.approvals.push(request.postDataJSON()); return json(approval); }
+    const step = /^\/v1\/part-plans\/[^/]+\/steps\/(\d+)$/.exec(path);
+    if (step) { asked.steps.push({ n: Number(step[1]), body: request.postDataJSON() }); return json((approval as { plan: unknown }).plan); }
+    if (path === "/v1/part-solves" && request.method() === "POST") {
+      asked.solves.push(request.postDataJSON());
+      return json(polls[0], 202, { Location: `/v1/part-solves/${job}` });
+    }
+    if (path === `/v1/part-solves/${job}`) { polled = Math.min(polled + 1, polls.length - 1); return json(polls[polled]); }
+    return json({ detail: "not in this scenario" }, 404);
+  });
+  return asked;
+}
+
+async function drop(page: Page, name: string) {
+  await page.goto("/workspace/part");
+  await expect(page.getByTestId("part-drop")).toBeVisible();
+  await page.getByTestId("part-file-input").setInputFiles({ name, mimeType: "application/step", buffer: FILE });
+}
+
+async function say(page: Page, sentence: string) {
+  const box = page.getByLabel("Message the part assistant", { exact: true });
+  await box.fill(sentence);
+  await box.press("Enter");
+}
+
+/** The middle of the part of the window the floating panels leave clear, where the camera frames the part. */
+async function framedMiddle(page: Page): Promise<{ x: number; y: number }> {
+  const stage = (await page.getByTestId("ws-stage").boundingBox())!;
+  const free = await page.getByTestId("workspace-shell").evaluate((el) => ["l", "r", "t", "b"].map((e) => parseFloat((el as HTMLElement).style.getPropertyValue(`--free-${e}`)) || 0));
+  return { x: stage.x + (free[0] + stage.width - free[1]) / 2, y: stage.y + (free[2] + stage.height - free[3]) / 2 };
+}
+
+test("a STEP file dropped is drawn with each wall's role; a sentence is planned, approved, solved stage by stage and its answer shown (ADR-0172)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const approval = planner("part-approve");
+  const asked = await api(page, WING, [planner("part-plan-proposed")], approval);
+  await drop(page, "example-wing.step");
+
+  // the part read and drawn: nine walls, each in its role's tone, its kind in words, and what the file does not say in the chat
+  const model = page.getByTestId("part-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  await expect(model).toHaveAttribute("data-walls", "9");
+  expect(asked.maps).toHaveLength(1);
+  expect(Object.keys(asked.maps[0])).toEqual(["file_base64"]); // the file alone: its name goes nowhere
+  expect(asked.maps[0].file_base64).toBe(FILE.toString("base64"));
+  await expect(page.getByTestId("project-name")).toHaveText("example-wing.step");
+  await expect(page.getByTestId("part-says")).toHaveText(/^A wing 2000 mm long along y: 2 skins meeting at a rounded edge/);
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "roles");
+  await expect(page.getByTestId("part-legend").locator("li")).toHaveText(["Skin2", "Spar2", "Rib5"]);
+  await expect(page.getByTestId("part-walls")).toHaveText("9 walls: 2 skins, 2 spars, 5 ribs.");
+  await expect(page.getByTestId("part-open").locator("li")).toHaveCount(2);
+  await expect(page.getByTestId("part-open").locator("li").first()).toContainText("Which end is the root is not in the shape");
+  await expect(page.getByTestId("part-tree-walls").locator("[data-wall]")).toHaveCount(9);
+  await expect(page.getByTestId("part-tree-walls").locator("[data-wall=W5]")).toHaveText("W5 · Rib 1Rib");
+  await expect(page.getByTestId("panel-part-layup")).toHaveAttribute("data-state", "missing");
+
+  // a wall clicked names itself: its id, the file's name and its role. The view's middle may fall between two walls, so the click goes
+  // round it until one is picked; a pick stays where a hover would follow a pointer the camera moves under, so each spot is waited on
+  // (the scene answers a click on its next frame, later on a busy machine) and none is judged from one look
+  const middle = await framedMiddle(page);
+  await page.waitForTimeout(300); // the first frame drawn, as the wing's spec waits
+  for (const [dx, dy] of [[0, 0], [-40, 20], [40, -20], [-80, 40], [80, -40], [0, 40], [0, -40]]) {
+    await page.mouse.click(middle.x + dx, middle.y + dy);
+    const picked = await expect.poll(() => model.getAttribute("data-picked"), { timeout: 2_000 }).not.toBe("").then(() => true, () => false);
+    if (picked) break;
+  }
+  const id = await model.getAttribute("data-picked");
+  expect(id).toMatch(/^W[1-9]$/);
+  const wall = page.getByTestId("part-wall");
+  await expect(wall).toHaveAttribute("data-wall", id!);
+  await expect(wall.getByTestId("part-wall-title")).toHaveText(id!);
+  await expect(wall).toContainText(/Named “[^”]+” in the file/);
+  await wall.getByTestId("part-wall-close").click();
+  await expect(model).toHaveAttribute("data-picked", "");
+
+  // the sentence planned with the map (never the drawing) and the setup the page holds, shown as the plan's card
+  await say(page, "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check");
+  const card = page.getByTestId("plan-card");
+  await expect(card).toHaveAttribute("data-state", "proposed");
+  await expect(page.getByTestId("plan-heading")).toHaveText("Plan · 5 steps");
+  await expect(card.locator("li[data-step]")).toHaveCount(5);
+  await expect(card.locator("li[data-step='5']")).toHaveAttribute("data-tool", "solve");
+  expect(asked.plans[0].part_map).toEqual(WING.read.map);
+  expect(asked.plans[0].setup).toEqual({ schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] });
+  expect(Object.keys(asked.plans[0]).sort()).toEqual(["ask", "part_map", "setup"]);
+  await expect(page.getByTestId("plan-approve")).toHaveText("Approve and solve");
+
+  // approved: the setup the plan leaves is the part's, read-only in the tree, and what it touched is lit on the model
+  await page.getByTestId("plan-approve").click();
+  await expect(card).toHaveAttribute("data-state", "approved");
+  expect(asked.approvals[0]).toEqual({ part_map: WING.read.map, setup: { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] },
+    base: planner("part-plan-proposed").base });
+  await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveText([
+    "R1 · W1 to W4IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm", "R2 · W5 to W9IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm"]);
+  await expect(page.getByTestId("part-tree-supports")).toHaveText("S1 · ClampedW1 E4, W2 E4, W3 E4, W4 E4");
+  await expect(page.getByTestId("part-tree-loads")).toHaveText("L1 · Pressure 0.5 kPa, pushing on side AW2");
+  await expect(page.getByTestId("part-tree-criterion")).toHaveText("Maximum stress (none stated)");
+  await expect(model).toHaveAttribute("data-touched", "W1 W2 W3 W4 W5 W6 W7 W8 W9");
+
+  // the solve started with the file as it was dropped, the map and the setup the plan left; followed stage by stage in plain words
+  await expect.poll(() => asked.solves.length).toBe(1);
+  expect(asked.solves[0]).toEqual({ file_base64: FILE.toString("base64"), part_map: WING.read.map, setup: approval.setup });
+  const solveStep = card.locator("li[data-step='5']");
+  await expect(solveStep).toHaveAttribute("data-state", "running");
+  await expect(page.getByTestId("project-status")).toHaveText(/^(Checking the setup|Meshing the walls \(2 of 4\)|Solving \(3 of 4\)|Reading the result \(4 of 4\))…$/);
+  await expect(solveStep).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  await expect(solveStep).toContainText("Solved: lowest strength ratio 16.9 on W2, ply 4; largest displacement 18.5 mm on W1");
+  await expect(page.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps");
+  // the solve reported with its job as it started and as it ended, never before its job named it
+  const job = String(WING.polls[0].job_id);
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job}`)).toEqual([`5 running ${job}`, `5 done ${job}`]);
+
+  // the results: the verdict, each wall by its strength used, the largest displacement and where, the lowest ratio with its ply, angle
+  // and mode, the support's force and moment, and one plain line of balance
+  await expect(page.getByTestId("project-status")).toHaveText("Solved. Tell the assistant what to change, and approve to solve again.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest strength ratio 16.9, on W2 (Lower skin): no ply fails under the loads stated.");
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used");
+  await expect(page.getByTestId("part-legend")).toContainText("Strength used");
+  await expect(page.getByTestId("part-answer-displacement")).toHaveText("Largest displacement18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
+  await expect(page.getByTestId("part-answer-lowest")).toHaveText("Lowest strength ratio16.9 on W2 (Lower skin): ply 4, 90°, transverse tension");
+  await expect(page.getByTestId("part-answer-support")).toHaveText("S1, clampedForce (1.5, 0.0, −422.7) N · moment (−422,700, 1,900, −1,500) N·mm");
+  await expect(page.getByTestId("part-balance")).toHaveText("The supports' reactions balance the loads, in force and in moment.");
+  await page.getByTestId("details-toggle").click();
+  const walls = page.getByTestId("part-walls-table").locator("tbody tr");
+  await expect(walls).toHaveCount(9);
+  await expect(walls.first()).toHaveAttribute("data-wall", "W2");
+  await expect(page.getByTestId("part-basis")).toHaveText("Maximum stress criterion, first ply to fail · 28,464 shell elements of 8.5 mm · static, linear");
+  // nothing of the solver's own checks is shown: their sentences name the tool
+  await expect(page.locator("body")).not.toContainText("CalculiX");
+  expect(errors).toEqual([]);
+});
+
+test("an answer step is given from the result and reported; a refused solve is said as the chat's answer and its answers are skipped", async ({ page }) => {
+  const approval = planner("part-approve-answered");
+  const asked = await api(page, PANEL, [planner("part-plan-answered")], approval);
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "1");
+  await say(page, "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio");
+  await expect(page.getByTestId("plan-heading")).toHaveText("Plan · 6 steps");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-touched", "W1");
+  const answer = page.getByTestId("plan-answer");
+  await expect(answer.getByTestId("plan-answer-heading")).toHaveText("W1 (Skin panel) has the lowest strength ratio, 9.44.", { timeout: 30_000 });
+  await answer.locator("summary").click();
+  await expect(answer).toContainText("not the part's ultimate strength");
+  const job = String(PANEL.polls[0].job_id);
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 done ${job}`, "6 done -"]);
+  expect(asked.steps[2].body.note).toBe("W1 (Skin panel) has the lowest strength ratio, 9.44.");
+});
+
+test("a solve the API refuses as too large says its sentence in the chat, reports the solve failed with its job, and skips the answer", async ({ page }) => {
+  const approval = planner("part-approve-answered");
+  const refusal = "This part is too large to solve here: within the 30,000 elements of 8 plies a solve here takes, the element size would be 41 mm, "
+    + "and its narrowest wall (80 mm) would be fewer than 4 elements across";
+  const polls = [PANEL.polls[0], { ...PANEL.polls[1], state: "failed", stage: null, result: null, problem: refusal, message: refusal }];
+  const asked = await api(page, PANEL, [planner("part-plan-answered")], approval, polls);
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-solve-refused")).toHaveText(refusal, { timeout: 30_000 });
+  const card = page.getByTestId("plan-card");
+  await expect(card.locator("li[data-step='5']")).toHaveAttribute("data-state", "failed");
+  await expect(card.locator("li[data-step='6']")).toHaveAttribute("data-state", "skipped");
+  const job = String(PANEL.polls[0].job_id);
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 failed ${job}`, "6 skipped -"]);
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "roles"); // no result: the walls stay by role
+});
+
+test("a question back is answered in the next message and planned again; what is not offered is said in the catalog's words", async ({ page }) => {
+  const asked = await api(page, WING, [planner("part-plan-question"), planner("part-plan-unavailable")], planner("part-approve"));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, "clamp the root, put 2 kPa on W2 on its side A and solve");
+  await expect(page.getByTestId("plan-question")).toHaveText(/^Which end of the span is the root/);
+  await say(page, "the end at y = 0");
+  await expect.poll(() => asked.plans.length).toBe(2);
+  expect(asked.plans[1].ask).toBe("clamp the root, put 2 kPa on W2 on its side A and solve. the end at y = 0");
+  const refused = page.getByTestId("plan-card").last();
+  await expect(refused).toHaveAttribute("data-state", "refused");
+  await expect(refused.getByTestId("plan-reason")).toContainText("Layup design is not available for a part yet.");
+  await expect(refused.getByTestId("plan-usual")).toHaveCount(0); // the part's page has no other reading to fall back on
+  await expect(refused.getByTestId("plan-edit")).toBeVisible();
+});
+
+test("the chooser and the FEA import both offer the one entry, Bring a part (STEP), and a file that is not STEP is refused before it is sent", async ({ page }) => {
+  const asked = await api(page, WING, [], planner("part-approve"));
+  await page.goto("/workspace");
+  await page.getByTestId("workspace-part").click();
+  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  await page.getByTestId("part-file-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+  await expect(page.getByTestId("part-problem")).toHaveText("Choose a STEP file: its name ends in .step or .stp.");
+  expect(asked.maps).toHaveLength(0);
+  await page.goto("/workspace/fea");
+  await expect(page.getByTestId("part-open")).toHaveText("Bring a part (STEP)");
+});
+
+/** Pictures of the part's page beside the wing's at the same window sizes, for a review: taken only when PART_SHOTS names the folder they
+ * go to. Each page is shown as an engineer leaves it: the part solved, the wing worked on its example. */
+const SHOTS = process.env.PART_SHOTS;
+const SIZES = [{ width: 1440, height: 900 }, { width: 1568, height: 717 }, { width: 390, height: 844 }];
+
+async function solvedPart(page: Page) {
+  await api(page, WING, [planner("part-plan-proposed")], planner("part-approve"));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+}
+
+async function workedWing(page: Page) {
+  const answer = readFileSync("tests/fixtures/wing/example-answer.json", "utf8");
+  await page.route(/\/v1\/.*/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/v1/wake") return route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ waking: false }) });
+    if (path === "/v1/wings/analyze") return route.fulfill({ status: 200, contentType: "application/json", body: answer });
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "not in this scenario" }) });
+  });
+  await page.goto("/workspace/wing");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  await expect(page.getByTestId("wing-model")).toHaveAttribute("data-drawn", "true");
+}
+
+/** Where the shell's panels sit and how their words are set, written beside each picture so two pages can be compared by the numbers. */
+async function measure(page: Page, path: string) {
+  const seen = await page.evaluate(() => {
+    const at = (selector: string) => {
+      const el = document.querySelector<HTMLElement>(selector);
+      if (!el || !el.offsetParent) return null;
+      const box = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height),
+        font: `${style.fontSize} ${style.fontWeight} ${style.lineHeight}`, color: style.color, background: style.backgroundColor };
+    };
+    const places: Record<string, string> = { tree: "#ws-rail", icons: "[data-testid=tree-icons]", stage: "[data-testid=ws-stage]", card: "[data-testid=ws-card]",
+      chat: "[data-testid=ws-assistant]", tabs: ".cv-sheet-tabs", title: ".cv-title > *", kind: "[data-testid=cv-kind]", verdict: "[data-testid=card-verdict]",
+      legend: ".cv-view .cv-legend", legendTitle: ".cv-view .cv-legend-title", answer: ".cv-answer", heading: ".cv-chat .wing-assistant > h3",
+      composer: ".cv-chat .chat-studio-composer", treeRow: "#ws-rail .ws-tree-values > div", treeHeading: "#ws-rail .ws-panel-title", treeBody: "#ws-rail .ws-panel-body" };
+    return Object.fromEntries(Object.entries(places).map(([name, selector]) => [name, at(selector)]));
+  });
+  writeFileSync(path, `${JSON.stringify(seen, null, 1)}\n`);
+}
+
+for (const size of SIZES) {
+  test.describe(`pictured at ${size.width}x${size.height}`, () => {
+    test.skip(!SHOTS, "set PART_SHOTS to the folder the pictures go to");
+    test.use({ viewport: size, deviceScaleFactor: 1 });
+    const phone = size.width < 700;
+    const at = `${size.width}x${size.height}`;
+    const settle = (page: Page) => page.waitForTimeout(600); // the camera's framing and the panels' fades
+
+    test(`the part's page, read and solved, at ${at}`, async ({ page }) => {
+      await solvedPart(page);
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/part-read-${at}.png` });
+      if (phone) await page.getByTestId("sheet-chat").click();
+      await say(page, "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check");
+      await page.getByTestId("plan-approve").click();
+      await expect(page.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps", { timeout: 30_000 });
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/part-solved-${at}.png` }); // on a phone the shell turns to the results as they arrive
+      await measure(page, `${SHOTS}/part-solved-${at}.json`);
+      if (phone) {
+        await page.getByTestId("sheet-chat").click();
+        await settle(page);
+        await page.screenshot({ path: `${SHOTS}/part-solved-chat-${at}.png` });
+      }
+    });
+
+    test(`the wing's page, worked, at ${at}`, async ({ page }) => {
+      await workedWing(page);
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/wing-${at}.png` });
+      await measure(page, `${SHOTS}/wing-${at}.json`);
+      if (phone) {
+        await page.getByTestId("sheet-chat").click();
+        await settle(page);
+        await page.screenshot({ path: `${SHOTS}/wing-chat-${at}.png` });
+      }
+    });
+  });
+}

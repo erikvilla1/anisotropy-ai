@@ -42,7 +42,7 @@ from part_library import (
 from test_plate_step import Drawn, naming, restated
 
 from anisotropy_fea.mesher import gmsh_available
-from anisotropy_fea.part_map import SCHEMA, SLENDER, PartMapRefused, _names_safe, read_part_map
+from anisotropy_fea.part_map import DRAWING_DIGITS, DRAWING_MOST_TRIANGLES, SCHEMA, SLENDER, PartMapRefused, _names_safe, read_part, read_part_map
 from anisotropy_fea.plate_step import _plain
 
 STUDIO = Path(__file__).parents[1] / "tools" / "studio_tool.py"
@@ -496,6 +496,110 @@ def test_a_file_of_curves_alone_is_refused_for_having_no_solid_and_no_surface(dr
                                           "surfaces")
 
 
+# --- the drawing beside the map (amendment 3) -------------------------------------------------------------------------------------
+
+ON_WALL_MM = 10 ** -DRAWING_DIGITS  # a point of the drawing is rounded to 0.01 mm: within this of the face it was drawn on
+
+
+def triples(flat: list[float]) -> list[tuple[float, float, float]]:
+    assert len(flat) % 3 == 0
+    return [tuple(flat[k:k + 3]) for k in range(0, len(flat), 3)]
+
+
+def distances_to_faces(path: Path, mapped: dict, drawing: dict) -> dict[str, float]:
+    """Each wall's farthest drawn point from its side A, measured by the kernel on the file read again as the reader reads it (the same
+    unit and labels, so the same face numbers), before any surface is cut."""
+    import gmsh
+
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.option.setString("Geometry.OCCTargetUnit", "MM")
+        gmsh.option.setNumber("Geometry.OCCImportLabels", 1 if mapped["names_read"] else 0)
+        gmsh.model.occ.importShapes(str(path), highestDimOnly=False)
+        gmsh.model.occ.synchronize()
+        farthest = {}
+        for wall, drawn in zip(mapped["walls"], drawing["walls"], strict=True):
+            worst = 0.0
+            for point in triples(drawn["positions"]):
+                worst = max(worst, min(math.dist(point, gmsh.model.getClosestPoint(2, face, list(point))[0]) for face in wall["side_a"]["faces"]))
+            farthest[wall["id"]] = worst
+        return farthest
+    finally:
+        gmsh.finalize()
+
+
+def area(drawn: dict) -> float:
+    points = triples(drawn["positions"])
+    total = 0.0
+    for k in range(0, len(drawn["triangles"]), 3):
+        a, b, c = (points[i] for i in drawn["triangles"][k:k + 3])
+        u, v = [b[i] - a[i] for i in range(3)], [c[i] - a[i] for i in range(3)]
+        total += math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2
+    return total
+
+
+@needs_gmsh
+@pytest.mark.parametrize("part", LIBRARY, ids=[part.name for part in LIBRARY])
+def test_every_wall_is_drawn_beside_the_map_on_its_side_a_and_every_edge_as_a_line_of_its_length(drawn, part: Part):
+    """The drawing (ADR-0167 amendment 3) is answered beside the map, which is the map `read_part_map` reads, unchanged. Every wall has
+    triangles, every point lies on the wall's side A within the rounding, the triangles cover side A's area (a hole or a curve drawn
+    as straight sides, from 12 a turn, leaves it within 2 %, where side A is the wall's own area), and each edge is drawn as lines as
+    long as the map says it is."""
+    path = written(drawn, part)
+    mapped, drawing = read_part(path)
+    assert mapped == read_part_map(path)
+    assert "drawing" not in mapped and drawing["complete"] is True
+    assert [w["id"] for w in drawing["walls"]] == [w["id"] for w in mapped["walls"]]
+    assert drawing["triangles"] == sum(len(w["triangles"]) // 3 for w in drawing["walls"]) <= DRAWING_MOST_TRIANGLES
+    for wall, drawn_wall in zip(mapped["walls"], drawing["walls"], strict=True):
+        positions = drawn_wall["positions"]
+        assert drawn_wall["triangles"], f"{wall['id']} is not drawn"
+        assert all(0 <= i < len(positions) // 3 for i in drawn_wall["triangles"]) and len(drawn_wall["triangles"]) % 3 == 0
+        assert all(round(v, DRAWING_DIGITS) == v for v in positions)
+        # a solid wall's side A is its mid-surface's area only where it is flat and meets no other wall: an angle's outer face runs
+        # over the corner, and a bend's is larger
+        if wall["drawn_as"] == "mid-surface" or (wall["shape"]["is"] == "flat" and not wall["joins"]):
+            assert area(drawn_wall) == pytest.approx(wall["area_mm2"], rel=0.02), wall["id"]
+        lines = [e for e in drawing["edges"] if e["wall"] == wall["id"]]
+        for edge in wall["edges"]:
+            drawn_lines = [triples(e["points"]) for e in lines if e["edge"] == edge["id"]]
+            assert drawn_lines, f"{wall['id']} {edge['id']} is not drawn"
+            length = sum(math.dist(a, b) for line in drawn_lines for a, b in zip(line, line[1:], strict=False))
+            assert length == pytest.approx(edge["length_mm"], rel=0.02), (wall["id"], edge["id"])
+    assert all(d <= ON_WALL_MM for d in distances_to_faces(path, mapped, drawing).values())
+
+
+@needs_gmsh
+def test_a_drawing_past_its_cap_is_drawn_coarser_and_never_refuses_the_read(drawn):
+    """64 holes drawn at a cap of 800 triangles: coarser, every wall still drawn. The product's wing at a cap of 10, below what any
+    mesh of its nine walls can hold: the read still answers its map, and the drawing keeps its cap and says it is not complete."""
+    plate = written(drawn, next(p for p in LIBRARY if p.name == "frame-plate"))
+    _, fine = read_part(plate)
+    mapped, coarse = read_part(plate, most_triangles=800)
+    assert 800 < fine["triangles"] <= DRAWING_MOST_TRIANGLES and coarse["triangles"] <= 800 and coarse["complete"] is True
+    assert coarse["size_mm"] > fine["size_mm"] and all(w["triangles"] for w in coarse["walls"])
+    wing = written(drawn, next(p for p in LIBRARY if p.name == "product-wing"))
+    mapped, capped = read_part(wing, most_triangles=10)
+    assert mapped == read_part_map(wing) and len(mapped["walls"]) == 9
+    assert capped["triangles"] <= 10 and capped["complete"] is False and len(capped["walls"]) == 9
+
+
+@needs_gmsh
+def test_the_products_wing_is_drawn_in_a_few_thousand_triangles_in_a_second(drawn):
+    """The drawing the page receives for the product's wing: light enough to send with every read."""
+    wing = written(drawn, next(p for p in LIBRARY if p.name == "product-wing"))
+    started = time.perf_counter()
+    read_part_map(wing)
+    mapped_s = time.perf_counter() - started
+    started = time.perf_counter()
+    _, drawing = read_part(wing)
+    drawn_s = time.perf_counter() - started
+    assert 1000 < drawing["triangles"] < 10_000, drawing["triangles"]
+    assert len(json.dumps(drawing, separators=(",", ":"))) < 250_000
+    assert drawn_s - mapped_s < 5.0, (mapped_s, drawn_s)
+
+
 # --- the studio tool --------------------------------------------------------------------------------------------------------------
 
 @needs_gmsh
@@ -507,6 +611,7 @@ def test_the_tool_writes_the_map_or_the_refusal_as_part_map_json(drawn, tmp_path
     assert done.returncode == 0 and done.stdout.startswith("read: "), done.stdout + done.stderr
     answer = json.loads((out / "part-map.json").read_text(encoding="utf-8"))
     assert answer["state"] == "read" and answer["map"]["walls"][0]["thickness_mm"] == 3.0
+    assert [w["id"] for w in answer["drawing"]["walls"]] == ["W1"] and "drawing" not in answer["map"]  # beside the map (amendment 3)
     curve = drawn.write(lambda occ: occ.addLine(occ.addPoint(0, 0, 0), occ.addPoint(100, 0, 0)))
     done = subprocess.run([sys.executable, str(STUDIO), "part-map", str(curve), "--out", str(out)],
                           capture_output=True, text=True, encoding="utf-8", timeout=180)
@@ -527,3 +632,41 @@ def test_the_library_holds_parts_of_every_kind_the_map_names():
     assert any(part.facts.blocks for part in LIBRARY) and any(part.facts.body_joins for part in LIBRARY)
     assert any(isinstance(wall.thickness, tuple) for part in LIBRARY for wall in part.facts.walls)
     assert math.isclose(SLENDER, 5.0)
+
+
+AGENT_FIXTURES = Path(__file__).parents[2] / "tests" / "fixtures" / "part-agent"
+AGENT_PARTS = ("product-wing", "plate-two-holes", "t-joint", "skin-panel-surface", "stiffened-skin-surfaces")
+AGENT_MM = 1e-5  # how far a number of a committed map may lie from today's read: the map writes six decimals
+
+
+def differences(today, kept, where: str = "map") -> list[str]:
+    """Where a map read today differs from a kept one: a key, a length or a text that is not the same, or a number further than
+    `AGENT_MM` (a part in a million of it for a large one)."""
+    if isinstance(today, dict) and isinstance(kept, dict):
+        if set(today) != set(kept):
+            return [f"{where}: keys {sorted(set(today) ^ set(kept))}"]
+        return [found for key in today for found in differences(today[key], kept[key], f"{where}.{key}")]
+    if isinstance(today, list) and isinstance(kept, list):
+        if len(today) != len(kept):
+            return [f"{where}: {len(today)} items, kept {len(kept)}"]
+        return [found for n, (a, b) in enumerate(zip(today, kept, strict=True)) for found in differences(a, b, f"{where}[{n}]")]
+    numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (today, kept))
+    if numbers and math.isclose(today, kept, rel_tol=1e-6, abs_tol=AGENT_MM):
+        return []
+    return [] if today == kept else [f"{where}: {today!r}, kept {kept!r}"]
+
+
+@needs_gmsh
+@pytest.mark.parametrize("name", AGENT_PARTS)
+def test_the_part_agents_maps_are_what_the_reader_writes_today(drawn, name):
+    """tests/fixtures/part-agent/<name>.json is a part map the part agent's planner is tested with (api/tests/test_part_planner.py,
+    ADR-0171): each is the map of a part of this library as the reader writes it today, the product's own wing among them. Rewrite
+    them with  ANISOTROPY_WRITE_FIXTURES=1 uv run pytest tests/test_part_map.py -k part_agents  after a change to what the reader
+    writes, and run the planner's tests again."""
+    part = next(part for part in LIBRARY if part.name == name)
+    today = read_part_map(written(drawn, part))
+    path = AGENT_FIXTURES / f"{name}.json"
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        AGENT_FIXTURES.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(today, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    assert differences(today, json.loads(path.read_text(encoding="utf-8"))) == []

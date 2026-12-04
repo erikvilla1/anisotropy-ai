@@ -1,0 +1,58 @@
+"use client";
+
+import { solveWords } from "@/lib/part-page";
+import { workspace } from "@/lib/workspaces";
+import { CanvasShell, type Stage } from "./canvas-shell";
+import { PartChat } from "./part-chat";
+import { PartProvider, usePart } from "./part-context";
+import { PartRail } from "./part-rail";
+import { PartStage } from "./part-stage";
+
+/** The part's page (ADR-0172): any part brought in as a STEP file, drawn large in the middle with what each wall is, the chat on the
+ * right that plans what the engineer says on it, the setup read-only in the model tree, and the solved answer in the results card under
+ * the model. A page of the FEA section, in layout D (ADR-0134); nothing of the part is kept. */
+export function PartWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
+  return (
+    <PartProvider apiBaseUrl={apiBaseUrl}>
+      <PartColumns />
+    </PartProvider>
+  );
+}
+
+function PartColumns() {
+  const { map, file, setup, solve } = usePart();
+  const set = setup.regions.length > 0 && setup.supports.length > 0 && setup.loads.length > 0;
+  const solved = solve?.state === "done";
+  const running = solve?.state === "queued" || solve?.state === "running";
+  const stages: Stage[] = map ? [
+    { label: "Read", state: "done" },
+    { label: "Set up", state: set ? "done" : "now" },
+    { label: "Solve", state: solved ? "done" : running ? "now" : "todo" },
+    { label: "Results", state: solved ? "done" : "todo" },
+  ] : [];
+  return (
+    <CanvasShell
+      results={solved}
+      keepTree
+      kind={`${workspace("fea").title} · Part analysis`}
+      title={<span className="part-title" data-testid="project-name">{file && map ? file.name : "No part yet"}</span>}
+      status={<PartStatus />}
+      stages={stages}
+      tree={<PartRail />}
+      stage={<PartStage />}
+      assistant={<PartChat />}
+    />
+  );
+}
+
+/** What the part is at, under its name in the card. */
+function PartStatus() {
+  const { map, reading, solve } = usePart();
+  const [state, words] = reading ? ["working", "Reading the part…"]
+    : !map ? ["waiting", "Drop a STEP file of the part on the model's area."]
+    : solve && (solve.state === "queued" || solve.state === "running") ? ["working", `${solveWords(solve)}…`]
+    : solve?.state === "done" ? ["current", "Solved. Tell the assistant what to change, and approve to solve again."]
+    : solve ? ["stale", solveWords(solve)]
+    : ["waiting", "Tell the assistant what to do with it."];
+  return <p className="cv-status" data-testid="project-status" data-state={state} role="status">{words}</p>;
+}

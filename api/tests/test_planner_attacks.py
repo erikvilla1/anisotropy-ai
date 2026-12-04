@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from anisotropy_api import access, planner
+from anisotropy_api import access, part_planner, planner
 from anisotropy_api import planner_kinds as kinds
 from anisotropy_api import setup_tools as tools
 from anisotropy_api.assistant import TemplateAssistant
@@ -454,8 +454,9 @@ BANKED = [(path.stem, q) for path in sorted(BANKS.glob("*.json")) for q in json.
 
 def test_every_plan_a_bank_expects_is_one_the_contract_allows():
     """`live.plan` (tests/assistant-questions/plan-faults.ts) names states a plan has before its approval, and tools on offer or the
-    server's own; the real-model run and the site check hold a plan to it."""
-    tools_known = {*planner.tool_names(PLATE), *planner.tool_names(COUPON), "check", "qa", "approve", "apply"}  # the last two only as never
+    server's own (a part's among them, ADR-0171); the real-model run and the site check hold a plan to it."""
+    tools_known = {*planner.tool_names(PLATE), *planner.tool_names(COUPON), *part_planner.TOOLS, "check", "qa", "approve",
+                   "apply"}  # the last two only as never
     rows = {r["key"] for content in (PLATE, COUPON) for r in planner.offered_rows(content)}
     wanted = [(bank, q) for bank, q in BANKED if (q.get("live") or {}).get("plan")]
     assert len(wanted) >= 30

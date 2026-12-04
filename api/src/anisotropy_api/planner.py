@@ -50,10 +50,18 @@ MAX_UNIT = 16
 STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
 STEP_STATES = ("planned", "running", "done", "failed", "skipped")
 ENDED = ("done", "failed", "skipped")  # a step's states once it has ended
-# What a plan plans on: a kept `fea` project's coupon or plate, a kept `wing` project, or a repair the page holds (no project).
-KINDS = ("coupon", "plate", "wing", "repair")
+# What a plan plans on: a kept `fea` project's coupon or plate, a kept `wing` project, a repair the page holds (no project), or a part read
+# from a STEP file with its setup, which the page holds too (ADR-0171).
+KINDS = ("coupon", "plate", "wing", "repair", "part")
 # A request that asked no model is no plan: it is not counted against the day's planned requests.
 UNCOUNTED = ("capped", "unavailable")
+
+
+def counted(state: str, writer: str) -> bool:
+    """Whether a planned request counts against the day's: each that asked the model, kept as a plan or not. One capped or with no
+    model asks none, and nor does a question the server asks back in its own words before any model is asked (a part's root, ADR-0171,
+    the one question written by the `template`); `records.plans_since` counts the kept rows by the same rule."""
+    return state not in UNCOUNTED and not (state == "question" and writer == "template")
 # Why no model was asked: the person's planned requests today reached the day's limit (ADR-0144). The page reads the state `capped`.
 PLAN_LIMIT_REASON = "the day's limit of planned requests for this sign-in is reached"
 AGENT_REQUESTS_DEFAULT = 30
@@ -227,6 +235,9 @@ class Checked:
     # words written back that are no question but keep every other rule of a question asked back: when the plan is refused in the end,
     # they say why to the engineer in place of the check's own reason ("the question back is not a question" was shown on the page)
     said: str | None = None
+    # the answer is settled and no more try could change it: a part's sentence that asks for a service not available yet is answered in
+    # the server's fixed words (`said`), and the model is not asked again (ADR-0171)
+    final: bool = False
 
     @property
     def ok(self) -> bool:
@@ -335,6 +346,22 @@ def choice_named(choice: str, choices: list[str], sentence: str) -> bool:
     return any(word in written and word not in others for word in _tokens(choice))
 
 
+def material_reason(material: str, materials: dict[str, str], sentence: str) -> str | None:
+    """Why a material, by id, cannot be the one the sentence names: not one of `materials` (id to name), or one the sentence does not
+    name by its id or its name ("AS4/8552" names as4-8552), letters and digits compared, case and punctuation aside; None when it is. A
+    longer name the sentence holds wins over the shorter one inside it. A coupon's library row and a part's layup ask the same."""
+    if material not in materials:
+        return f"{shown(material, 'the material given')} is not a material of the library; the materials are given by id"
+    said = _letters(sentence)
+    named = {m: [_letters(w) for w in (m, name) if _letters(w) and _letters(w) in said] for m, name in materials.items()}
+    if not named[material]:
+        return f"the sentence does not name {materials[material]}; a material is set only when the sentence names it"
+    longer = [m for m, found in named.items() if m != material and any(w in f and w != f for w in named[material] for f in found)]
+    if longer:  # "AS4 PW / 8552S" names as4-8552s-pw, and holds the letters of as4-8552
+        return f"the sentence names {materials[longer[0]]}, not {materials[material]}"
+    return None
+
+
 def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
     """Why a row cannot take the value the plan gives it from the sentence: a material not in the library, or one the sentence does not
     name by its id or its name ("AS4/8552" names as4-8552); a choice the sentence does not name ("skip the checks" names no failure
@@ -345,17 +372,7 @@ def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
         return None
     text = str(value).strip()
     if key == "library":
-        materials = library()
-        if text not in materials:
-            return f"{shown(text, 'the material given')} is not a material of the library; the materials are given by id"
-        said = _letters(sentence)
-        named = {m: [_letters(w) for w in (m, name) if _letters(w) and _letters(w) in said] for m, name in materials.items()}
-        if not named[text]:
-            return f"the sentence does not name {materials[text]}; a material is set only when the sentence names it"
-        longer = [m for m, found in named.items() if m != text and any(w in f and w != f for w in named[text] for f in found)]
-        if longer:  # "AS4 PW / 8552S" names as4-8552s-pw, and holds the letters of as4-8552
-            return f"the sentence names {materials[longer[0]]}, not {materials[text]}"
-        return None
+        return material_reason(text, library(), sentence)
     f = setup_tools._field(str(key)) or {}
     words = list(f.get("words") or [])
     forced = key == "control" and text == "force" and any(COUPON_UNITS.get(unit or "", ("",))[0] == "force" for number in
@@ -487,6 +504,29 @@ def _step(n: int, tool: str, line: str, *, quote: str | None = None, change: dic
             "state": "planned", "note": None}
 
 
+def run_leaves_out(unread: list[dict[str, str]], *, ran: bool, changes: bool, refused: bool) -> list[str]:
+    """Why a plan that runs cannot run as planned, from the words it did not read (a coupon's, a plate's and a part's alike):
+
+    - a run that leaves out a change the sentence asks for, with no value ("make it wider") or by an earlier message ("as before"), runs
+      something the engineer did not ask for: the plan asks for it instead (ADR-0144, step 4). Every such change in one reason: a
+      sentence of ten edges gave the same reason three times;
+    - a run with no change at all while the sentence asks for one no step makes is a run of the setup as it stands: the change asked for
+      was left out ("make it 3 mm thick", "clamp Edge-Middle", "change the material to steel", the real-model run of 2026-11-26), and the
+      answer would be read as the changed coupon's. A run that is itself what was asked ("pull it until it breaks") leaves nothing unread.
+      Said only when the plan has no other reason (`refused`)."""
+    reasons = []
+    left = [part["quote"] for part in (unread if ran else []) if part["reason"] in ("no_value", "refers_back")]
+    if left:
+        one = len(left) == 1
+        reasons.append(f"the sentence asks for {'a change' if one else 'changes'} the plan leaves out "
+                       f"({', '.join(f'“{quote}”' for quote in left)}): ask for {'it' if one else 'them'} rather than run without "
+                       f"{'it' if one else 'them'}")
+    if ran and not refused and not reasons and unread and not changes:
+        reasons.append("the plan would run the setup as it stands, though the sentence asks for a change no step makes ("
+                       + ", ".join(f"“{part['quote']}”" for part in unread) + ")")
+    return reasons
+
+
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> Checked:
     """The model's answer judged against the sentence and the setup it was worked out on. A question asked back stands alone, with no
     step; otherwise every check below must pass, or the plan is not kept and each reason says which step failed and why."""
@@ -572,21 +612,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any]) -> C
     total = len(planned) + (len(SERVER_TOOLS) if ran_at is not None else 0)
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the checks the software adds; a plan has at most {MAX_STEPS}")
-    # a run that leaves out a change the sentence asks for, with no value ("make it wider") or by an earlier message ("as before"), runs
-    # something the engineer did not ask for: the plan asks for it instead (ADR-0144, step 4). Every such change in one reason: a sentence
-    # of ten edges gave the same reason three times
-    left = [part["quote"] for part in (out.unread if ran_at is not None else []) if part["reason"] in ("no_value", "refers_back")]
-    if left:
-        one = len(left) == 1
-        out.reasons.append(f"the sentence asks for {'a change' if one else 'changes'} the plan leaves out "
-                           f"({', '.join(f'“{quote}”' for quote in left)}): ask for {'it' if one else 'them'} rather than run without "
-                           f"{'it' if one else 'them'}")
-    # a run with no change at all while the sentence asks for one no step makes is a run of the setup as it stands: the change asked for
-    # was left out ("make it 3 mm thick", "clamp Edge-Middle", "change the material to steel", the real-model run of 2026-11-26), and the
-    # answer would be read as the changed coupon's. A run that is itself what was asked ("pull it until it breaks") leaves nothing unread
-    if ran_at is not None and not out.reasons and out.unread and all(change is None for _, _, change, _, _ in planned):
-        out.reasons.append("the plan would run the setup as it stands, though the sentence asks for a change no step makes ("
-                           + ", ".join(f"“{part['quote']}”" for part in out.unread) + ")")
+    out.reasons += run_leaves_out(out.unread, ran=ran_at is not None, changes=any(change is not None for _, _, change, _, _ in planned),
+                                  refused=bool(out.reasons))
     if out.reasons:
         return out
 
@@ -664,12 +691,16 @@ def _asked(assistant: Any, view: dict[str, Any], schema: dict[str, Any], system:
 def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any],
               check: Callable[[dict[str, Any]], Checked], system: str | None = None) -> Planned:
     """A plan of any kind: one call to the model with `view(None)`; when its plan fails `check`, one more with `view({"plan",
-    "reasons"})`; then the plan, the question asked back, or `refused` with why. With no model, or none that answered, `unavailable`
-    with the writer's reason and the page reads the sentence as before. Every call made is added to `calls`, kept or not (ADR-0120)."""
+    "reasons"})`; then the plan, the question asked back, or `refused` with why. An answer the checks settle as `final` (a part's
+    service not available yet, ADR-0171) is refused at once in the server's words, with no more try. With no model, or none that
+    answered, `unavailable` with the writer's reason and the page reads the sentence as before. Every call made is added to `calls`, kept
+    or not (ADR-0120)."""
     reading = _billed(calls, _asked(assistant, view(None), schema, system))
     if reading.raw is None:
         return Planned("unavailable", reason=reading.reason, writer="template")
     checked = check(reading.raw)
+    if checked.final and not checked.ok:  # settled in the server's own words: no more try would change it
+        return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(checked.reasons))
     if not checked.ok:
         again = _billed(calls, _asked(assistant, view({"plan": reading.raw, "reasons": checked.reasons}), schema, system))
         if again.raw is None:

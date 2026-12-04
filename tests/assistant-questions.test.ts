@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { ALL_ROUTES, banks, faults, KINDS, PAGES, pageGap, STYLES, talk, type Bank, type Question } from "./assistant-questions/harness";
 
 // The question banks of the assistant (ADR-0121), played against the page's own readers: who answers each question, and what the page
@@ -38,6 +39,18 @@ test("every bank is well formed: its kinds, styles and pages are known, it names
       assert.ok((ALL_ROUTES as readonly string[]).includes(q.route), `${where}: route ${q.route}`);
       if (q.offline) assert.ok((ALL_ROUTES as readonly string[]).includes(q.offline), `${where}: offline route ${q.offline}`);
       if (q.route === "model" && !bank.waiting) assert.ok(q.live || q.answer || q.offline || q.mcp, `${where}: a question a model reads says what the model should make of it`);
+      // a part's page holds a part read from a STEP file and the setup a plan left on it (ADR-0172): a map of the fea library's public
+      // parts, and a setup of the part page's fixtures made on that same map; no other page holds either
+      if (q.page !== "part") assert.ok(q.part === undefined && q.setup === undefined, `${where}: a part or a setup on page ${q.page}`);
+      else {
+        assert.ok(q.part && existsSync(`tests/fixtures/part-agent/${q.part}.json`), `${where}: part ${q.part}, not a map of tests/fixtures/part-agent/`);
+        if (q.setup !== undefined) {
+          const file = `tests/fixtures/part-page/${q.setup}.json`;
+          assert.ok(existsSync(file), `${where}: setup ${q.setup}, not a fixture of tests/fixtures/part-page/`);
+          assert.ok(isDeepStrictEqual(JSON.parse(readFileSync(file, "utf8")).read.map, JSON.parse(readFileSync(`tests/fixtures/part-agent/${q.part}.json`, "utf8"))),
+            `${where}: the setup ${q.setup} was made on another part than ${q.part}`);
+        }
+      }
     }
   }
 });

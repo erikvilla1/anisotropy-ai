@@ -1,0 +1,174 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
+import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
+import {
+  layupWords, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, setupRows, solvedLine, solveWords, usedRgb, vectorShown,
+  wallList, wallWords,
+} from "../lib/part-page";
+import { FAILS_RGB } from "../lib/wing-model";
+import { bannedIn } from "../lib/studio-copy";
+
+// The part's page (ADR-0172) on the API's own answers: the map and drawing, the solve as it was polled (tests/fixtures/part-page/, written
+// by scripts/make-part-page-fixtures.py from a running API on the fea library's public parts), and the plans and approvals of the API's
+// contract (tests/fixtures/planner/part-*.json, written by api/tests/test_part_plans_api.py).
+const recorded = (name: string) => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
+const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
+const WING = recorded("product-wing");
+const PANEL = recorded("skin-panel-surface");
+const mapOf = (fixture: { read: unknown }): PartMap => { const r = readPartRead(fixture.read); assert.equal(r.state, "read"); return (r as { map: PartMap }).map; };
+const polls = (fixture: { polls: unknown[] }): PartSolve[] => fixture.polls.map(readPartSolve);
+const resultOf = (fixture: { polls: unknown[] }): PartResult => polls(fixture).at(-1)!.result!;
+
+test("the map and its drawing are read as the API answered them, and a drawing the page cannot read is left out, never the map", () => {
+  const read = readPartRead(WING.read);
+  assert.equal(read.state, "read");
+  if (read.state !== "read") return;
+  assert.equal(read.map.walls.length, 9);
+  assert.ok(read.drawing && read.drawing.complete && read.drawing.walls.every((w) => w.triangles.length > 0 && w.positions.length % 3 === 0));
+  assert.deepEqual(read.drawing.walls.map((w) => w.id), read.map.walls.map((w) => w.id), "every wall drawn, in the map's order");
+  const torn = readPartRead({ ...WING.read, drawing: { walls: [{ id: "W1", positions: "no" }], edges: [] } });
+  assert.ok(torn.state === "read" && torn.drawing === null && torn.map.walls.length === 9);
+  assert.deepEqual(readPartRead({ state: "refused", problem: "This file holds no surface or solid." }), { state: "refused", problem: "This file holds no surface or solid." });
+  assert.throws(() => readPartRead({ state: "read", map: { walls: [{ id: "W1" }] } }));
+});
+
+test("each role has its quiet tone, in the order the roles first appear; a wall pointed at says its id, the file's name and its role", () => {
+  const map = mapOf(WING);
+  const tones = roleTones(map);
+  assert.deepEqual([...tones.keys()], ["skin", "spar", "rib"]);
+  assert.deepEqual([...tones.values()], ROLE_TONES.slice(0, 3));
+  const said = wallWords(map.walls[1]);
+  assert.equal(said.title, "W2");
+  assert.equal(said.lines[0], "Named “Lower skin” in the file");
+  assert.match(said.lines[1], /^Skin: curved, along the span/);
+  assert.equal(wallWords({ ...map.walls[0], name: null }).lines[0], "No name in the file");
+});
+
+test("the solve's stages are said in plain words, and its end in one line from the result", () => {
+  const seen = polls(WING).map(solveWords);
+  assert.deepEqual(seen, ["Checking the setup", "Meshing the walls (2 of 4)", "Solving (3 of 4)", "Reading the result (4 of 4)", "Solved"]);
+  assert.equal(solveWords({ ...polls(WING)[0], state: "queued" }), "Waiting for a solver");
+  const refused: PartSolve = { ...polls(WING)[0], state: "failed", problem: "This part is past the 30,000 elements a solve here takes." };
+  assert.equal(solveWords(refused), refused.problem);
+  assert.equal(solvedLine(resultOf(WING)), "Solved: lowest strength ratio 16.9 on W2, ply 4; largest displacement 18.5 mm on W1");
+});
+
+test("the results panel: the largest displacement and where, each wall's lowest ratio with its ply, angle and mode, the supports, one line of balance", () => {
+  const map = mapOf(WING);
+  const result = resultOf(WING);
+  const words = resultWords(result, map);
+  assert.equal(words.displacement, "18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
+  assert.equal(words.lowest?.id, "W2");
+  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", lowest: true });
+  assert.equal(words.walls.length, 9);
+  const ratios = words.walls.map((w) => result.walls.find((r) => r.id === w.id)!.lowest_strength_ratio!);
+  assert.deepEqual(ratios, [...ratios].sort((a, b) => a - b), "lowest first");
+  assert.equal(words.walls.find((w) => w.id === "W5")?.ratio, "1.31 × 10⁶", "a rib the load barely reaches, as the result gives it");
+  assert.equal(words.supports.length, 1);
+  assert.equal(words.supports[0].force, "(1.5, 0.0, −422.7) N", "each component to the largest's fourth figure, nothing added up");
+  assert.equal(words.supports[0].moment, "(−422,700, 1,900, −1,500) N·mm");
+  assert.deepEqual(words.balance, { passed: true, line: "The supports' reactions balance the loads, in force and in moment." });
+  assert.match(words.basis, /^Maximum stress criterion, first ply to fail · 28,464 shell elements of 8\.5 mm/);
+  const unbalanced = resultWords({ ...result, checks: result.checks.map((c) => (c.name === "equilibrium" ? { ...c, passed: false } : c)) }, map);
+  assert.equal(unbalanced.balance.passed, false);
+  // what the engineer reads names no tool: the checks' own sentences, which do, are never shown
+  for (const line of [words.displacement, words.balance.line, words.basis, ...words.walls.map((w) => w.mode)]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("the walls are coloured by strength used, one over the lowest ratio, on the wing's scale; a ply that fails is red; a wall with none is grey", () => {
+  const result = resultOf(PANEL);
+  assert.notDeepEqual(usedRgb(result.walls[0]), FAILS_RGB);
+  assert.deepEqual(usedRgb({ ...result.walls[0], lowest_strength_ratio: 0.8 }), FAILS_RGB);
+  assert.deepEqual(usedRgb({ ...result.walls[0], lowest_strength_ratio: null }), [92, 96, 106]);
+  assert.deepEqual(usedRgb(undefined), [92, 96, 106]);
+});
+
+test("the card's verdict holds above 1 and fails below it, with the wall and its ratio", () => {
+  const map = mapOf(PANEL);
+  const result = resultOf(PANEL);
+  const holds = partVerdict(result, map);
+  assert.equal(holds.tone, "holds");
+  assert.equal(`${holds.lead} ${holds.text}${holds.value}${holds.after}`, "Holds. Lowest strength ratio 9.44, on W1 (Skin panel): no ply fails under the loads stated.");
+  const fails = partVerdict({ ...result, walls: [{ ...result.walls[0], lowest_strength_ratio: 0.5 }] }, map);
+  assert.equal(fails.tone, "past");
+});
+
+test("the setup is listed read-only: each region's walls and layup, each support, each load, the criterion as checked", () => {
+  const approval = planner("part-approve");
+  const rows = setupRows(approval.setup as PartSetup, approval.check.check);
+  assert.deepEqual(rows.regions.map((r) => [r.id, r.walls, r.layup, r.detail]), [
+    ["R1", "W1 to W4", "IM7 / 8552 [45/−45/0/90]s", "8 plies, 1.463 mm"],
+    ["R2", "W5 to W9", "IM7 / 8552 [45/−45/0/90]s", "8 plies, 1.463 mm"],
+  ]);
+  assert.deepEqual(setupRows(approval.setup as PartSetup, null).regions.map((r) => r.detail), ["8 plies", "8 plies"], "a thickness only as the check gives it");
+  assert.deepEqual(rows.supports, [{ id: "S1", holds: "Clamped", on: "W1 E4, W2 E4, W3 E4, W4 E4" }]);
+  assert.deepEqual(rows.loads, [{ id: "L1", is: "Pressure 0.5 kPa, pushing on side A", on: "W2" }]);
+  assert.equal(rows.criterion, "Maximum stress (none stated)");
+  const panel = planner("part-approve-answered");
+  assert.deepEqual(setupRows(panel.setup, panel.check.check).loads, [{ id: "L1", is: "Edge force (2,000, 0, 0) N", on: "W1 E2" }]);
+  assert.equal(layupWords([{ angle_degrees: 0 }, { angle_degrees: 90 }, { angle_degrees: 45 }]), "[0/90/45]");
+  assert.equal(wallList(["W1"]), "W1");
+  assert.equal(wallList(["W1", "W3"]), "W1 and W3");
+  assert.equal(wallList(["W2", "W5", "W7"]), "W2, W5 and W7");
+});
+
+test("an approved plan lights the walls it lays up and loads and the edges it holds", () => {
+  const plan = readPlanOutput(planner("part-approve").plan);
+  const touched = planTouches(plan);
+  assert.deepEqual([...touched.walls].sort(), ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9"]);
+  assert.deepEqual([...touched.edges].sort(), ["W1:E4", "W2:E4", "W3:E4", "W4:E4"]);
+  const panel = planTouches(readPlanOutput(planner("part-approve-answered").plan));
+  assert.deepEqual([...panel.edges].sort(), ["W1:E2", "W1:E4"]);
+});
+
+test("a part's plan is projectless; its solve is the page's run, followed stage by stage and reported with its job as it starts and as it ends", () => {
+  const proposed = readPlanOutput(planner("part-plan-answered"));
+  assert.equal(proposed.kind, "part");
+  assert.equal(proposed.project, null);
+  assert.equal(waitingWords(proposed), "The changes and the setup's check run now: a moment. Stay on this page.");
+  const plan = readPlanOutput(planner("part-approve-answered").plan);
+  const run = polls(PANEL);
+  const at = (solve: PartSolve | null, answers = {}) => kindViews(plan, { approved: true, check: null, answers, solve });
+  assert.deepEqual(at(null).map((v) => `${v.tool} ${v.state}`), ["layup done", "hold done", "force done", "check done", "solve planned", "answer planned"]);
+  const running = at(run[1]);
+  assert.deepEqual([running[4].state, running[4].note], ["running", "Solving (3 of 4)"]);
+  assert.deepEqual(kindReports("part", running, {}), [{ n: 5, state: "running", note: null }], "the start, with no line: the job names it");
+  assert.equal(readyToAnswer(running, 6), false);
+  const done = at(run.at(-1)!);
+  assert.deepEqual([done[4].state, done[4].note], ["done", "Solved: lowest strength ratio 9.44 on W1, ply 7; largest displacement 0.0483 mm on W1"]);
+  assert.equal(readyToAnswer(done, 6), true);
+  assert.deepEqual(kindReports("part", done, { 5: "running" }).map((r) => [r.n, r.state]), [[5, "done"]]);
+  const refused = at({ ...run[0], state: "failed", problem: "This part is past the 30,000 elements a solve here takes." });
+  assert.deepEqual(refused.slice(4).map((v) => v.state), ["failed", "skipped"], "an answer after a refused solve is skipped");
+  const never = kindViews(plan, { approved: true, check: null, answers: {}, solve: null, solveProblem: "Another solve is running." });
+  assert.deepEqual([never[4].state, never[4].note], ["failed", "Another solve is running."]);
+  // a wing's or a repair's plan, which names no solve to follow, is shown as before
+  assert.equal(kindViews(plan, { approved: true, check: null, answers: {} })[4].state, "planned");
+});
+
+test("an answer step is given from the result, its numbers the result's, with what a strength ratio is not", () => {
+  const map = mapOf(PANEL);
+  const result = resultOf(PANEL);
+  const lowest = partPlanAnswer("Which wall has the lowest strength ratio?", result, map);
+  assert.equal(lowest.state, "done");
+  assert.equal(lowest.heading, "W1 (Skin panel) has the lowest strength ratio, 9.44.");
+  assert.equal(lowest.more[0], "W1 (Skin panel): 9.44, ply 7 at 90°, transverse tension, by maximum stress.");
+  assert.match(lowest.note ?? "", /not the part's ultimate strength/);
+  assert.equal(partPlanAnswer("Does it hold?", result, map).heading, "Yes: the lowest strength ratio is 9.44, on W1 (Skin panel).");
+  assert.equal(partPlanAnswer("how far does the end move", result, map).heading, "The largest displacement is 0.0483 mm, on W1 (Skin panel) at (200, 40, 0) mm.");
+  assert.match(partPlanAnswer("what are the reactions at the support", result, map).heading ?? "", /^S1: \(−2,000, /);
+  const other = partPlanAnswer("what colour is it", result, map);
+  assert.equal(other.state, "failed");
+  assert.match(other.more[0], /^Ask which wall has the lowest strength ratio/);
+});
+
+test("a vector is shown to the place of its largest component's fourth figure, so a solver's residue reads 0", () => {
+  assert.equal(vectorShown([1.499, 1.271e-6, -422.7]), "1.5, 0.0, −422.7");
+  assert.equal(vectorShown([-422700, 1914, -1499]), "−422,700, 1,900, −1,500");
+  assert.equal(vectorShown([0, -50, -100]), "0.0, −50.0, −100.0");
+  assert.equal(vectorShown([0.00123, 0, 0]), "0.001230, 0.000000, 0.000000");
+  assert.equal(vectorShown([0, 0, 0]), "0, 0, 0", "all zero: each as it is");
+  assert.equal(vectorShown([-1e-9, 2, 0]), "0.000, 2.000, 0.000", "never a minus zero");
+});

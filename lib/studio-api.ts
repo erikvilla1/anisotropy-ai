@@ -1246,9 +1246,10 @@ export type PlanRole = (typeof PLAN_ROLES)[number];
 export type PlanChange = { action?: string } & Record<string, unknown>;
 export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; quote: string | null; regions: string[]; change: PlanChange | null;
   question: string | null; state: StepState; note: string | null };
-/** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), or a first draft of a
- * part from one sentence, made on the CAD page only once applied there (ADR-0163). */
-export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft"] as const;
+/** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
+ * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
+ * setup as the part's page holds them (ADR-0171, ADR-0172). */
+export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part"] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 export type Plan = {
   id: string;
@@ -1286,11 +1287,11 @@ function readPlanStep(value: unknown): PlanStep | null {
     state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null };
 }
 
-/** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair or is a
- * draft; a step the page cannot read is left out. */
+/** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair or a part
+ * or is a draft; a step the page cannot read is left out. */
 export function readPlanOutput(payload: unknown): Plan {
   const kind = isObject(payload) && (PLAN_KINDS as readonly unknown[]).includes(payload.kind) ? payload.kind as PlanKind : null;
-  const projectless = kind === "repair" || kind === "draft";
+  const projectless = kind === "repair" || kind === "draft" || kind === "part";
   if (!isObject(payload) || !isText(payload.id) || !(isText(payload.project) || (projectless && payload.project === null)) || !isText(payload.ask)
     || !(PLAN_STATES as readonly unknown[]).includes(payload.state)) throw unreadable("the plan");
   const steps = (Array.isArray(payload.steps) ? payload.steps : []).map(readPlanStep).filter((s): s is PlanStep => s !== null).sort((a, b) => a.n - b.n);
@@ -1402,4 +1403,147 @@ export async function reportRepairPlanStep(apiBase: string, plan: string, n: num
   const payload = await call(`${repairPlanOf(apiBase, plan)}/steps/${n}`, { method: "POST", headers, body: JSON.stringify({ state, note }), signal },
     "reporting the plan's step");
   try { return readPlanOutput(payload); } catch { return null; }
+}
+
+/** Any part brought in as a STEP file (ADR-0167 to ADR-0172): read into its map with a light drawing beside it, planned from a sentence
+ * with its map and the setup the page holds, and solved as a job. Nothing of the part is kept by the service: the page holds the file,
+ * the map and the setup, and sends them with each request. The map and the result are the fea package's answers, read here as they are;
+ * the page words them and computes nothing (ADR-0001). */
+export type PartRole = { is: string; why?: string; name_agrees?: boolean | null };
+export type PartEdge = { id: string; length_mm: number; centre_mm: number[]; face?: number; facing?: number[]; curves?: number[]; meets?: string[] };
+export type PartWall = {
+  id: string; body: string; name: string | null; drawn_as: string; thickness_mm: number | null; shape: { is: string };
+  area_mm2: number; size_mm: number[]; centre_mm: number[]; role: PartRole; edges: PartEdge[];
+} & Record<string, unknown>;
+export type PartKindRead = { is: string; says: string; why?: string[]; open?: string[] };
+export type PartMap = { schema: string; name: string | null; walls: PartWall[]; kind: PartKindRead } & Record<string, unknown>;
+/** The drawing answered beside the map (ADR-0167 amendment 3): each wall's side A as x, y, z after each other in mm and three indices a
+ * triangle; each edge as a line of points. `complete` is false when the cap left walls undrawn. */
+export type PartDrawing = {
+  walls: { id: string; positions: number[]; triangles: number[] }[];
+  edges: { wall: string; edge: string; points: number[] }[];
+  triangles: number; size_mm: number; complete: boolean;
+};
+export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null } | { state: "refused"; problem: string };
+export type PartPly = { material: string; angle_degrees: number; thickness_mm: number };
+export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
+export type PartEdgeRef = { wall: string; edge: string };
+export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
+export type PartLoad = { id: string; is: string; on: (string | PartEdgeRef)[]; pressure_kPa?: number; pushes_on?: string; force_N?: number[] } & Record<string, unknown>;
+/** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, and the criterion when
+ * one is stated. */
+export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; criterion?: string } & Record<string, unknown>;
+export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
+/** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
+export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
+  criterion_stated: boolean } & Record<string, unknown>;
+export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
+  at_mm: number[] | null; criterion: string; mode: string | null; region: string };
+/** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each wall's lowest strength
+ * ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
+export type PartResult = {
+  schema: string; state: string;
+  mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string };
+  displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
+  walls: PartResultWall[];
+  supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
+  loads: { id: string; force_N: number[] }[];
+  checks: { name: string; passed: boolean; says: string }[];
+};
+export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
+/** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read), its result once done, why it was
+ * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
+export type PartSolve = { job_id: string; state: (typeof PART_SOLVE_STATES)[number]; stage: string | null; stages_done: string[]; stages: string[];
+  message: string | null; result: PartResult | null; problem: string | null };
+/** A part's plan approved: the plan as it then stands, the setup its changes leave (the page's from then on) and that setup's check. */
+export type PartPlanApproval = { plan: Plan; setup: PartSetup; check: PartCheck | null };
+
+const numbers = (v: unknown): v is number[] => Array.isArray(v) && v.every((x) => typeof x === "number");
+
+/** A part map and its drawing as `/v1/part-maps` answers them, checked for what the page reads: the walls with their ids and roles, the
+ * part's kind, and each drawn wall's numbers. A drawing the page cannot read is left out, and the part is listed without it. */
+export function readPartRead(payload: unknown): PartRead {
+  if (!isObject(payload)) throw unreadable("the part's map");
+  if (payload.state === "refused") return { state: "refused", problem: isText(payload.problem) ? payload.problem : "This file could not be read." };
+  const map = payload.map;
+  if (payload.state !== "read" || !isObject(map) || !Array.isArray(map.walls) || !isObject(map.kind) || !isText(map.kind.says)
+    || !map.walls.every((w) => isObject(w) && isText(w.id) && isObject(w.role) && isText(w.role.is) && Array.isArray(w.edges))) throw unreadable("the part's map");
+  const d = payload.drawing;
+  const drawing = isObject(d) && Array.isArray(d.walls) && Array.isArray(d.edges)
+    && d.walls.every((w) => isObject(w) && isText(w.id) && numbers(w.positions) && numbers(w.triangles))
+    && d.edges.every((e) => isObject(e) && isText(e.wall) && isText(e.edge) && numbers(e.points)) ? d as unknown as PartDrawing : null;
+  return { state: "read", map: map as unknown as PartMap, drawing };
+}
+
+/** A part's solve as `/v1/part-solves` answers it, checked: its id and state are needed; a result is read when the solve is done. */
+export function readPartSolve(payload: unknown): PartSolve {
+  if (!isObject(payload) || !isText(payload.job_id) || !(PART_SOLVE_STATES as readonly unknown[]).includes(payload.state)) throw unreadable("the part's solve");
+  const r = payload.result;
+  const result = isObject(r) && isObject(r.displacement) && Array.isArray(r.walls) && Array.isArray(r.supports) && Array.isArray(r.checks) ? r as unknown as PartResult : null;
+  const texts = (v: unknown) => (Array.isArray(v) ? v.filter(isText) : []);
+  return { job_id: payload.job_id, state: payload.state as PartSolve["state"], stage: isText(payload.stage) ? payload.stage : null,
+    stages_done: texts(payload.stages_done), stages: texts(payload.stages), message: isText(payload.message) ? payload.message : null,
+    result: payload.state === "done" ? result : null, problem: isText(payload.problem) ? payload.problem : null };
+}
+
+/** A part read from its STEP file (ADR-0167): the map and its drawing, or the refusal's sentence. The file's name is not sent. */
+export async function readPartFile(apiBase: string, file: Blob, signal?: AbortSignal): Promise<PartRead> {
+  if (file.size > MAX_STEP_BYTES) throw new StudioError(`This file is larger than ${MAX_STEP_BYTES / 1e6} MB, the largest CAD file read.`);
+  if (!file.size) throw new StudioError("This file is empty.");
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())) });
+  return readPartRead(await call(`${base(apiBase)}/v1/part-maps`, { method: "POST", headers, body, signal }, "reading the file"));
+}
+
+const PART_PLANS = "/v1/part-plans";
+const partPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${PART_PLANS}/${encodeURIComponent(plan)}`;
+
+/** The engineer's sentence planned on the part the page holds (ADR-0171): a part is not a kept project, so its map and setup go with it. */
+export async function askPartPlan(apiBase: string, ask: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}${PART_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, part_map: partMap, setup }), signal },
+    "the plan"));
+}
+
+/** A part's plan as it stands, its steps' states with it. */
+export async function readPartPlan(apiBase: string, plan: string, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(partPlanOf(apiBase, plan), { method: "GET", headers, signal }, "reading the plan"));
+}
+
+/** A part's plan approved with the map and the setup the page holds and the plan's `base`: the server makes the changes and checks the
+ * setup they leave; the solve and the answers are the page's to carry. A 409 when the part or its setup changed since, or the plan was
+ * approved already. */
+export async function approvePartPlan(apiBase: string, plan: string, partMap: PartMap, setup: PartSetup, digest: string | null,
+  signal?: AbortSignal): Promise<PartPlanApproval> {
+  const payload = await call(`${partPlanOf(apiBase, plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ part_map: partMap, setup, base: digest }), signal },
+    "approving the plan");
+  if (!isObject(payload) || !isObject(payload.setup) || !Array.isArray(payload.setup.regions)) throw unreadable("the plan's approval");
+  const checked = isObject(payload.check) && isObject(payload.check.check) ? payload.check.check as PartCheck : null;
+  return { plan: readPlanOutput(payload.plan), setup: payload.setup as unknown as PartSetup, check: checked };
+}
+
+/** A step the page carries on a part's plan reported: the solve with the part-solve job it was carried by, or an answer with its line. */
+export async function reportPartPlanStep(apiBase: string, plan: string, n: number, state: StepState, note: string | null, job: string | null = null,
+  signal?: AbortSignal): Promise<Plan | null> {
+  const payload = await call(`${partPlanOf(apiBase, plan)}/steps/${n}`, { method: "POST", headers, body: JSON.stringify({ state, note, ...(job ? { job } : {}) }), signal },
+    "reporting the plan's step");
+  try { return readPlanOutput(payload); } catch { return null; }
+}
+
+/** A part's solve started (ADR-0170) with the file, its map and the setup the page holds; the job as it then stands. A setup that is not
+ * ready is refused (422) with the check's sentence. */
+export async function startPartSolve(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartSolve> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup });
+  const response = await send(`${base(apiBase)}/v1/part-solves`, { method: "POST", headers, body, signal });
+  const text = await response.text();
+  if (response.status === 422) {
+    let detail: unknown = null;
+    try { detail = (JSON.parse(text) as { detail?: unknown }).detail; } catch { /* read below as any refusal */ }
+    if (isObject(detail) && isText(detail.problem)) throw new StudioError(customerText(detail.problem) ?? "The setup is not ready to solve.", 422);
+  }
+  return readPartSolve(answered(response, text, "starting the solve"));
+}
+
+/** A part's solve as it stands now. */
+export async function readPartSolveJob(apiBase: string, job: string, signal?: AbortSignal): Promise<PartSolve> {
+  return readPartSolve(await call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the solve",
+    "This solve is no longer kept. Start it again."));
 }

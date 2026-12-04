@@ -72,6 +72,8 @@ export const FAILED_WORDS: Record<string, string> = {
   "the reading of the question": "The question could not be read",
   "the answer": "The question could not be answered",
   "the tests offered": "The tests offered could not be loaded",
+  "starting the solve": "The solve could not be started",
+  "reading the solve": "The solve's progress could not be read",
   "the assistant": "The assistant could not be reached",
 };
 /** A failed request in words: what failed, then what to do. */
