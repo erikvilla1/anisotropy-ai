@@ -84,6 +84,10 @@ test("the chat asks in order and reaches the review only when every step has its
   assert.equal(nextStep({ ...example, filled_by: "A. Engineer" }), "review");
   assert.deepEqual(missingIn("geometry", { ...example, test: "four-point bending", tab_length: "" }), ["span", "load_span"]);
   assert.deepEqual(missingIn("geometry", { ...example, test: "open-hole tension" }), ["hole_diameter"]);
+  // the tension screen's chat asks a bending coupon its length, width and span, never a tab length: it has no tabs (ADR-0089 amendment 10)
+  const strip = { ...blank, test: "three-point bending", length: "", width: "", span: "", tab_length: "" };
+  assert.deepEqual(missingIn("geometry", strip, true), ["length", "width", "span"]);
+  assert.deepEqual(missingIn("geometry", { ...strip, length: "80", width: "15", span: "64" }, true), []);
   assert.deepEqual(missingIn("layup", { ...example, library: "" }), ["ply_thickness"]); // own constants carry no ply thickness
 });
 

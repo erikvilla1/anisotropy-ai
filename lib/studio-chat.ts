@@ -74,7 +74,11 @@ export const SIMPLE_STEPS: ChatStep[] = ["material", "layup", "geometry", "revie
 export function missingIn(step: ChatStep, form: StudioForm, simple = false): string[] {
   const need = (keys: string[]) => keys.filter((key) => !filled(form, key));
   if (simple && !SIMPLE_STEPS.includes(step)) return [];
-  if (simple && step === "geometry") return (form.test ?? "").trim() && (form.standard ?? "").trim() === "none" ? need(["length", "width", "tab_length"]) : [];
+  if (simple && step === "geometry") {
+    // a bending coupon is under no standard and has no tabs: its length, width and span are the engineer's (ADR-0089 amendment 10)
+    if (isBending(form)) return need(["length", "width", "span"]);
+    return (form.test ?? "").trim() && (form.standard ?? "").trim() === "none" ? need(["length", "width", "tab_length"]) : [];
+  }
   switch (step) {
     case "test": return need(["test", ...((standardOf(form)?.variant_words.length ?? 0) > 0 ? ["specimen"] : [])]);
     case "material":
