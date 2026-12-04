@@ -7,6 +7,7 @@ import pytest
 
 from anisotropy_fea import paths
 from anisotropy_fea.convergence import solve
+from anisotropy_fea.enabled import ALL_TESTS_VARIABLE
 from anisotropy_fea.femodel import build_model, laminate_section
 from anisotropy_fea.intake import check_form, read_values, values_of_spec
 from anisotropy_fea.preview import preview_data
@@ -123,3 +124,16 @@ def test_a_ply_given_three_times_the_thickness_solves_as_three_plies():
     _, _, split = solve(spec_of("[0, 90, 90, 90]", "0.1", coarse=True))
     scale = np.abs(split.displacement).max()
     assert scale > 0 and np.allclose(thick.displacement, split.displacement, rtol=0, atol=1e-9 * scale)
+
+
+def test_a_tension_layup_whose_thicknesses_do_not_mirror_is_not_symmetric(tmp_path, monkeypatch):
+    """The tension coupon takes a layup that reads the same from both faces (ADR-0089 amendment 4): [0/90/0] reads the same by its angles,
+    not with plies of 0.1, 0.2 and 0.3 mm; with 0.1, 0.4 and 0.1 mm it does."""
+    from anisotropy_fea.intake import IntakeError
+
+    monkeypatch.setenv(ALL_TESTS_VARIABLE, "off")  # the workspace's own offer, which holds the rule
+    rows = dict(angles=[0, 90, 0], symmetric="no")
+    with pytest.raises(IntakeError, match="This layup is not symmetric"):
+        checked(tmp_path, ply_thickness="0.1, 0.2, 0.3", **rows)
+    assert checked(tmp_path, ply_thickness="0.1, 0.4, 0.1", **rows).ply_thickness == [0.1, 0.4, 0.1]
+

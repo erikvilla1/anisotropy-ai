@@ -1303,7 +1303,9 @@ def check_form(form: FormInput) -> Values:
     ply_thickness = ply_thicknesses(cells.get("ply_thickness"), L("ply_thickness"), len(angles), problems)
     if kind == "unnotched_tension" and isotropic is None and angles and forms.text_of(cells.get("symmetric")):
         every_ply = angles + angles[::-1] if symmetric else angles  # bottom first, as the spec expands it
-        if not enabled.is_layup_enabled(every_ply, offer_all):  # one workflow first: a layup that only stretches (ADR-0089 amendment 4)
+        each = ply_thickness if isinstance(ply_thickness, list) else None  # plies that differ in thickness mirror theirs too (ADR-0046 amendment 10)
+        every_thickness = None if each is None else each + each[::-1] if symmetric else each
+        if not enabled.is_layup_enabled(every_ply, offer_all, every_thickness):  # one workflow first: a layup that only stretches (ADR-0089 amendment 4)
             problems.append(f"{L('symmetric')}: {enabled.UNSYMMETRIC}")
 
     library = forms.text_of(cells.get("library")) or None
