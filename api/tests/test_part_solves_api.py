@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from anisotropy_api import access, coupon_jobs
 from anisotropy_api.coupon_jobs import JOBS_PREFIX, PART_INPUT, PART_SOLVE_ENVIRONMENT, CouponJobs, Job, part_job_command, part_solve_environment
 from anisotropy_api.live import STEP_ENVIRONMENT, LiveSolver
-from anisotropy_api.main import (ENQUEUE_HEADER, NO_SUCH_RESULTS, PART_SOLVE_NOT_STARTED, PART_SOLVE_STOPPED, PART_SOLVE_TOO_LARGE,
+from anisotropy_api.main import (ENQUEUE_HEADER, NO_SUCH_RESULTS, PART_MODEL_GONE, PART_SOLVE_NOT_STARTED, PART_SOLVE_STOPPED, PART_SOLVE_TOO_LARGE,
                                  SETUP_BUSY, app, job_recorder)
 from anisotropy_api.records import fetch_job, fetch_run, insert_job, update_job
 from anisotropy_api.schemas import PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_LIMIT_BYTES
@@ -84,10 +84,15 @@ answer = {"schema": "anisotropy.part-result.v1", "state": "solved",
           "walls": [{"id": "W1", "lowest_strength_ratio": 37.62, "ply": 1, "criterion": "max_stress"}], "supports": [], "loads": [],
           "checks": [{"name": "equilibrium", "passed": True, "says": "balanced"}], "seconds": 0.9, "seen": seen}
 (out / "part-result.json").write_text(json.dumps(answer))
+outputs = {"part_result": str((out / "part-result.json").resolve())}
+if then == "FILES":  # the model as the two files the real tool writes beside its part-result (ADR-0180)
+    (out / "part-abaqus.inp").write_text("*Heading\n the made-up part\n")
+    (out / "part-ansys.cdb").write_text("/PREP7\n! the made-up part\n")
+    outputs.update({"abaqus_model": str((out / "part-abaqus.inp").resolve()), "ansys_model": str((out / "part-ansys.cdb").resolve())})
 progress.write_text(json.dumps({"stage": None, "done": stages, "stages": stages, "outputs": {}}))
 result.write_text(json.dumps({"status": "done", "message": "Solved: the lowest strength ratio is 37.62 (max_stress) on wall W1, ply 1; the "
                               "largest displacement is 4.552 mm on wall W1", "coupon": None, "attempt": None,
-                              "outputs": {"part_result": str((out / "part-result.json").resolve())}, "seconds": 1.2,
+                              "outputs": outputs, "seconds": 1.2,
                               "summary": {"elements": 40, "nodes": 145, "walls": 1, "element_size_mm": 10.0, "seconds": 0.9}}))
 '''
 
@@ -234,6 +239,31 @@ def test_a_refusal_is_failed_with_the_solves_sentence_and_a_stop_says_what_to_do
     assert stopped["state"] == "stopped" and stopped["message"] == PART_SOLVE_STOPPED and stopped["problem"] is None
     for job in jobs.jobs.values():
         assert not (job.folder / PART_INPUT).exists(), "removed whatever the run's end"
+
+
+def test_a_done_solves_model_comes_back_as_the_abaqus_and_ansys_files_the_tool_wrote_and_never_before_it_is_done(here):
+    """ADR-0180: the files the solve's tool wrote beside its part-result, as files to save; never a STEP file (the part came as one), never
+    while the solve runs or after it failed, and a solve that kept none says to solve again."""
+    jobs, tmp_path = here
+    done = ended(client.post(SOLVES, json=sent(then="FILES")).json()["job_id"])
+    assert done["state"] == "done"
+    abaqus = client.get(f"{SOLVES}/{done['job_id']}/model", params={"program": "abaqus"})
+    assert abaqus.status_code == 200 and abaqus.text == "*Heading\n the made-up part\n"
+    assert abaqus.headers["content-disposition"] == 'attachment; filename="part-abaqus.inp"' and abaqus.headers["content-type"].startswith("text/plain")
+    ansys = client.get(f"{SOLVES}/{done['job_id']}/model", params={"program": "ansys"})
+    assert ansys.status_code == 200 and ansys.text == "/PREP7\n! the made-up part\n" and ansys.headers["content-disposition"].endswith('"part-ansys.cdb"')
+    step = client.get(f"{SOLVES}/{done['job_id']}/model", params={"program": "step"})
+    assert step.status_code == 422 and "the STEP file it came from" in step.json()["detail"]
+    older = ended(client.post(SOLVES, json=sent()).json()["job_id"])  # a solve whose tool wrote no files
+    gone = client.get(f"{SOLVES}/{older['job_id']}/model", params={"program": "abaqus"})
+    assert gone.status_code == 404 and gone.json()["detail"] == PART_MODEL_GONE
+    refused = ended(client.post(SOLVES, json=sent(then="REFUSE")).json()["job_id"])
+    assert client.get(f"{SOLVES}/{refused['job_id']}/model", params={"program": "abaqus"}).status_code == 409
+    running = client.post(SOLVES, json=sent(then="WAIT")).json()
+    assert client.get(f"{SOLVES}/{running['job_id']}/model", params={"program": "abaqus"}).status_code == 409
+    (tmp_path / "release").touch()
+    ended(running["job_id"])
+    assert client.get(f"{SOLVES}/{uuid.uuid4()}/model", params={"program": "abaqus"}).json()["detail"] == NO_SUCH_RESULTS
 
 
 def test_one_solve_at_a_time_here_and_another_jobs_id_is_not_a_solve(here):
@@ -479,3 +509,7 @@ def test_a_surface_part_is_mapped_set_up_and_solved_as_a_job_by_the_real_tools(t
     assert status["stages_done"] == ["check", "mesh", "solve", "read"] and status["message"].startswith("Solved: the lowest strength ratio is ")
     job = app.state.coupon_jobs.get(uuid.UUID(status["job_id"]))
     assert not (job.folder / PART_INPUT).exists()
+    abaqus = client.get(f"{SOLVES}/{status['job_id']}/model", params={"program": "abaqus"})  # the model solved, for Abaqus and Ansys (ADR-0180)
+    assert abaqus.status_code == 200 and abaqus.text.startswith("*Heading") and abaqus.text.count("*Shell Section") == 1
+    ansys = client.get(f"{SOLVES}/{status['job_id']}/model", params={"program": "ansys"})
+    assert ansys.status_code == 200 and ansys.text.count("SECDATA,") == 4

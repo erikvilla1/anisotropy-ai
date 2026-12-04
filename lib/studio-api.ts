@@ -1759,6 +1759,17 @@ export async function readPartRepairState(apiBase: string, job: string, signal?:
     "This repair is no longer kept. Start it again."));
 }
 
+/** A done part solve's model as a file for the engineer's own program (ADR-0180): the Abaqus or the Ansys input file of the mesh, plies,
+ * supports and loads the solve took, as its job wrote them beside the part-result. Saved under the part's own name when the page has it. */
+export async function partModelFile(apiBase: string, job: string, program: ModelProgram, partName?: string | null, signal?: AbortSignal): Promise<{ name: string; text: string }> {
+  const response = await send(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/model?program=${program}`, { method: "GET", headers, signal });
+  const text = await response.text();
+  if (!response.ok) answered(response, text, "the model file", "This solve kept no model file. Solve the part again to get one.");
+  if (!text) throw unreadable("the model file: empty");
+  const stem = (partName ?? "").replace(/\.(step|stp)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
+}
+
 /** A part's solve as it stands now. */
 export async function readPartSolveJob(apiBase: string, job: string, signal?: AbortSignal): Promise<PartSolve> {
   return readPartSolve(await call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the solve",
