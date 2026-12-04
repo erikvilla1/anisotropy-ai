@@ -13,7 +13,7 @@ import numpy as np
 
 from .femodel import FEModel
 from .quality import QualityField, quality_summary
-from .spec import TEST_CODES, area_regions, coupon_card, edge_regions, full_angles, layup_text, spec_ply_thickness
+from .spec import TEST_CODES, area_regions, coupon_card, edge_regions, full_angles, layup_text, spec_ply_thicknesses, uniform_ply_thickness
 from .units import UNIT_LABEL, from_si
 
 DOF_WORDS = {1: "x", 2: "y", 3: "z", 4: "rotation about x", 5: "rotation about y", 6: "rotation about z"}
@@ -109,7 +109,8 @@ def preview_data(model: FEModel, quality: QualityField | None = None) -> dict[st
         "material": {"name": material.name, "source": material.source, "rights": material.rights, "E1": stress(material.E1), "E2": stress(material.E2),
                      "G12": stress(material.G12), "nu12": material.nu12, "G13": stress(material.G13), "G23": stress(material.G23),
                      "strengths": strengths, "f12_star": material.f12_star, "criteria": list(spec.output.fpf_criteria),
-                     "citation_lines": list(material.citation_lines), "ply_thickness": length(spec_ply_thickness(spec)), "plies": len(full_angles(spec))},
+                     "citation_lines": list(material.citation_lines), "ply_thickness": None if uniform_ply_thickness(spec) is None else length(uniform_ply_thickness(spec)),
+                     "ply_thicknesses": [length(t) for t in spec_ply_thicknesses(spec)], "plies": len(full_angles(spec))},
         "probes": probes,
     }
     if quality is not None:

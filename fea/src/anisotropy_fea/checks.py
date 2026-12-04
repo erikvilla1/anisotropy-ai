@@ -495,7 +495,9 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
             notes.note("laminate", "pass", f"no plies: one isotropic material, {thickness:g} {lab['length']} thick, in a homogeneous shell section; "
                        "the membrane model applies")
         else:
-            notes.note("laminate", "pass", f"{len(angles)} plies {layup_text(spec)}, {thickness:g} {lab['length']} thick; {kernel_words}")
+            each = [length(p.thickness_m) for p in plies]
+            differ = "" if len(set(each)) == 1 else f" ({'/'.join(f'{t:g}' for t in each)} {lab['length']}, bottom first)"  # ADR-0046 amendment 10
+            notes.note("laminate", "pass", f"{len(angles)} plies {layup_text(spec)}, {thickness:g} {lab['length']} thick{differ}; {kernel_words}")
         sets = model.node_sets
         held = [b for b in model.boundaries if b.value == 0.0]
         if model.plate:

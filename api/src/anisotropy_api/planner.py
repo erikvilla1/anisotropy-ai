@@ -154,10 +154,15 @@ def library() -> dict[str, str]:
     return {str(entry["Id"]): str(entry.get("Name") or entry["Id"]) for entry in setup_tools.form_definition().get("library", [])}
 
 
+# What a row takes beyond one value of its kind, said to the model with the row: plies that differ in thickness (ADR-0046 amendment 10)
+ROW_TAKES = {"ply_thickness": "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas"}
+
+
 def offered_rows(content: dict[str, Any]) -> list[dict[str, Any]]:
     """The rows a `row` change may set: those the form shows for the model's test, less the test and the units (set on the page), and
     less every row that names a person, a source, a note or the team's own names (R-11). Each with its label in the model's units, its
-    kind, its choices and its value as written. The library material's choices are the library's ids, as the proposals offer them."""
+    kind, its choices, what it takes beyond one value (`ROW_TAKES`) and its value as written. The library material's choices are the
+    library's ids, as the proposals offer them."""
     form = setup_tools.form_of(content)
     units = setup_tools.units_of(form)
     rows = []
@@ -171,6 +176,8 @@ def offered_rows(content: dict[str, Any]) -> list[dict[str, Any]]:
             row["choices"] = list(f["words"])
         elif key == "library":
             row["choices"] = list(library())
+        if key in ROW_TAKES:
+            row["takes"] = ROW_TAKES[key]
         row["value"] = (form.get(key) or "").strip() or None
         rows.append(row)
     return rows
