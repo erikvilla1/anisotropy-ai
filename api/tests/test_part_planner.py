@@ -20,6 +20,7 @@ from anisotropy_api import part_services
 from anisotropy_api.planner import MAX_STEPS
 
 from part_check import checker, empty, page_setup, part_map
+from schema_limits import MOST_UNIONS, assert_within_limits, unions
 
 WING_ASK = ("Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer "
             "side and run the static check")
@@ -32,8 +33,8 @@ def offer(name: str, setup: dict | None = None) -> pp.Offer:
 
 
 def step(tool: str, quote: str, **given) -> dict:
-    """A step as the schema has the model write it: every argument, null where the tool takes none."""
-    return {"tool": tool, "args": {name: given.get(name) for name in pp.ARGS}, "quote": quote}
+    """A step as the schema has the model write it: every argument, null where the tool takes none (empty for `pp.EMPTY_ARGS`)."""
+    return {"tool": tool, "args": {name: given.get(name, pp.EMPTY_ARGS.get(name)) for name in pp.ARGS}, "quote": quote}
 
 
 def plan(*steps, service: str | None = "static_check", question: str | None = None, unread=()) -> dict:
@@ -215,6 +216,19 @@ def test_the_repair_adds_no_union_and_no_optional_parameter_to_the_answers_schem
         without["properties"]["steps"]["items"]["properties"]["args"]["required"].remove("quantities")
         assert complexity(without) == (unions, optional), "the repair adds no union and no optional parameter"
         assert optional == 0 and optional <= 24
+
+
+@pytest.mark.parametrize("name", ["product-wing", "skin-panel-surface"])
+def test_the_answers_schema_stays_within_what_the_api_compiles_so_no_request_is_refused_for_it(name):
+    """Every request to the planner carries this schema, and the API refuses all of them past 16 parameters of a union type or 24
+    optional ones: the first Assistant check of the layup design (PR #344) had 17 and every request came back errored. The design's
+    arguments are never null for that reason: an empty string or list stands for none."""
+    schema = pp.part_schema(offer(name))
+    assert_within_limits(schema)
+    args = schema["properties"]["steps"]["items"]["properties"]["args"]["properties"]
+    assert pp.MOST_UNIONS == MOST_UNIONS
+    assert [arg for arg in pp.EMPTY_ARGS if "anyOf" in args[arg]] == [], "never null, so no union"
+    assert len(unions(schema)) <= 14, "two to spare, so that a later service has room for one more choice"
 
 
 # ----------------------------------------------------------------------------------------------------------- the services

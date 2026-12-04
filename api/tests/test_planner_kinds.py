@@ -38,6 +38,7 @@ from test_planner import GOOD, PLATE, calls, has_keys, project, scripted
 from test_repairs_api import close
 from test_repairs_api import example as repair_example
 from test_wings_api import capped
+from schema_limits import assert_within_limits
 from test_wings_api import example as wing_example
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -98,6 +99,12 @@ def with_args(raw: dict, n: int, **changed) -> dict:
 
 
 # ------------------------------------------------------------------------------------------- what the model is shown and asked for
+
+def test_the_wings_and_the_repairs_schemas_stay_within_what_the_api_compiles():
+    """At most 16 parameters of a union type and 24 optional ones over a schema, or the API refuses every request (`schema_limits`)."""
+    for schema in (kinds.wing_schema(capped()), kinds.wing_schema(wing_example()), kinds.repair_schema()):
+        assert_within_limits(schema)
+
 
 def test_the_model_sees_the_wings_parts_and_the_repairs_quantities_and_never_their_titles():
     wing = capped()

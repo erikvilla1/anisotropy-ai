@@ -80,6 +80,7 @@ Options 2, 6, 9 and 11.
   - `tests/fixtures/planner/part-plan-design-question.json`: the most plies asked back.
   - `tests/fixtures/part-page/part-design-running.json` and `part-design-done.json`: a real design of the fea library's public skin panel, clamped at x = 0 and pulled with 2 kN at x = 200, designed to a strength ratio of 12 with at most 16 plies. It chose [45/-45/0/90/0]s and verified it at 12.98 in its last solve, in about 10 s here.
   - `tests/fixtures/planner/part-plan-unavailable.json` is now the repair's, since the layup design is available.
+- **After the first real-model check (2026-12-04).** Run 47275495837 got no answer at all: every request to the model was refused, because the design's three arguments, each nullable, took the answer's schema to 17 parameters of a union type, and the API's structured outputs take at most 16 over a schema (and at most 24 optional ones; https://platform.claude.com/docs/en/build-with-claude/structured-outputs, "Schema complexity limits"). The scripted model of the API tests could not see it. So `target` and `most_plies` are plain strings and `angles` a plain list, empty where a step takes none (`EMPTY_ARGS`), the reader takes an empty string as none, and the system words say so: 14 unions, as before this record. `api/tests/schema_limits.py` counts both limits, and the part, coupon, plate, wing and repair planners' schemas are each tested against them.
 
 ## Why (evidence)
 
