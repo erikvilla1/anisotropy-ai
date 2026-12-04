@@ -228,7 +228,8 @@ def solve_part(step_path: Path | str, part_map: dict, setup: dict, element_size_
 class Points:
     """Both faces of every ply under each in-plane integration point, one row each (`ply_faces`): the element, the ply (counted from
     side A, from 0), where the point lies (m) and its height along the normal out of side A from the mid-surface (m), its stress in the
-    ply's fibre axes [sigma1, sigma2, tau12] (Pa) and its strength ratio."""
+    ply's fibre axes [sigma1, sigma2, tau12] (Pa), its strength ratio, and which of the element's four in-plane points it lies under
+    (0 to 3, xi counted first), so the faces under one point can be taken through the thickness together (`part_design.resultants`)."""
 
     element: np.ndarray
     ply: np.ndarray
@@ -236,6 +237,7 @@ class Points:
     height: np.ndarray
     stress_12: np.ndarray
     ratio: np.ndarray
+    point: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -252,19 +254,25 @@ class Solved:
 
 
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
-          ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None) -> Solved:
+          ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
+          model: PartModel | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result. With `most_elements`, a part
     whose surfaces take more elements than that at the element size is refused, a ceiling stated for `CEILING_PLIES` plies and lowered
     for more (`most_elements_for`): before it is meshed, by its area at that size (`expected_elements`) and each wall's plies over its
     area, and once meshed, by its mesh, which `_generate` lets hold up to twice that, and each element's plies. A size the request does
     not give is the rule's, made larger when its count would pass the ceiling (`size_within_ceiling`, ADR-0169 amendment 1). `on_stage`
     is told each stage as it begins: `check` (the map and the setup), `mesh`, `solve` (CalculiX) and `read` (the answer from what
-    CalculiX printed)."""
+    CalculiX printed). `model`, a mesh `build_model` made of this map for a setup with the same regions on the same walls, the same
+    0 degree directions, supports and loads, is solved again with this setup's plies instead of meshing the part again (ADR-0173: a
+    layup design solves one mesh round after round); its element size is the solve's."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
     setup_ready(part_map, setup)
     stated = read_setup(part_map, setup)
+    if model is not None:
+        _same_mesh(model, stated)
+        element_size_mm = model.element_size_mm
     if element_size_mm is not None and (isinstance(element_size_mm, bool) or not isinstance(element_size_mm, (int, float))
                                         or not math.isfinite(element_size_mm) or element_size_mm <= 0):
         raise PartSolveRefused("The element size must be a positive number of millimetres")
@@ -281,7 +289,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
             raise too_many_elements(expected, most, element_size_mm, about=True, plies=lowered)
     began = time.perf_counter()
     stage("mesh")
-    model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule)
+    if model is None:
+        model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule)
     if most_elements is not None:
         count, plies = int(model.mesh.elements.shape[0]), np.array([len(region.plies) for region in stated.regions])[model.region_of]
         most = most_elements_for(most_elements, plies)
@@ -307,6 +316,23 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     answer["solver"] = {"name": "CalculiX", "version": run.version, "seconds": round(run.elapsed_s, 3)}
     answer["seconds"] = round(time.perf_counter() - began, 3)
     return Solved(model, stated, forces, displacements, points, answer)
+
+
+def _same_mesh(model: PartModel, setup: Setup) -> None:
+    """A model meshed for another setup is not solved with this one: its elements' regions must be this setup's regions of their
+    walls, each group's 0 degree direction its region's projected, and every edge a support or a load names must be followed."""
+    index = {wall: k for k, region in enumerate(setup.regions) for wall in region.walls}
+    if any(index.get(str(wall)) != int(region) for wall, region in zip(model.wall_of, model.region_of, strict=True)):
+        raise ValueError("The mesh was made for regions on other walls")
+    for group in model.groups:
+        zero = setup.regions[group.section].zero
+        projected = zero - (zero @ group.normal) * group.normal
+        if not np.allclose(projected / np.linalg.norm(projected), group.reference, atol=1e-12):
+            raise ValueError("The mesh was made for another 0 degree direction")
+    named = {pair for support in setup.supports for pair in support.on}
+    named |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
+    if not named <= set(model.edge_lines):
+        raise ValueError("The mesh was made for supports and loads on other edges")
 
 
 def expected_elements(part_map: dict, element_size_mm: float) -> int:
@@ -1001,7 +1027,8 @@ def ply_faces(model: PartModel, setup: Setup, element: np.ndarray, point: np.nda
     integrates each layer at two levels, 1/sqrt(3) of its half-thickness below and above its middle, and its stress varies linearly
     through a layer, so the two give each face exactly. Answers, one row per face (the bottom, side B's, then the top, side A's):
     the element; the ply, counted from side A from 0; where the face's point lies and its height from the mid-surface along the normal
-    out of side A (m); and [sigma1, sigma2, tau12] in the ply's fibre axes (Pa), the axes its orientation gave CalculiX."""
+    out of side A (m); [sigma1, sigma2, tau12] in the ply's fibre axes (Pa), the axes its orientation gave CalculiX; and the in-plane
+    point it lies under (0 to 3)."""
     per_layer = POINTS_IN_PLANE * POINTS_PER_LAYER
     number = point - 1
     layer, level, which = number // per_layer, number % per_layer // POINTS_IN_PLANE, number % POINTS_IN_PLANE
@@ -1046,7 +1073,7 @@ def ply_faces(model: PartModel, setup: Setup, element: np.ndarray, point: np.nda
         local[chosen, 0] = np.einsum("i,kij,j->k", fibre, t, fibre)
         local[chosen, 1] = np.einsum("i,kij,j->k", across, t, across)
         local[chosen, 2] = np.einsum("i,kij,j->k", fibre, t, across)
-    return element_f, ply, place, height, local
+    return element_f, ply, place, height, local, which_f
 
 
 def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part_map: dict) -> tuple[dict, np.ndarray, Points]:
@@ -1062,7 +1089,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
                                "edge, so add a support or clamp one")
     stresses = printed.stresses("EALL")
     printed_element, printed_point = stresses.ids[:, 0] - 1, stresses.ids[:, 1]
-    element, ply, places, heights, local = ply_faces(model, setup, printed_element, printed_point, stresses.values[:, :6])
+    element, ply, places, heights, local, under = ply_faces(model, setup, printed_element, printed_point, stresses.values[:, :6])
 
     # Strength ratios, material by material.
     ratio = np.full(len(element), np.inf)
@@ -1109,7 +1136,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "loads": [{"id": load_id, "force_N": [_round(v) for v in force]} for load_id, force in applied.by_load.items()],
         "checks": checks,
     }
-    return answer, u, Points(element, ply, places, heights, local, ratio)
+    return answer, u, Points(element, ply, places, heights, local, ratio, under)
 
 
 def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed, element: np.ndarray, point: np.ndarray,
