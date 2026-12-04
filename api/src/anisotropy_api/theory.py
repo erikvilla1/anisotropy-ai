@@ -1,8 +1,9 @@
 """Our own theory pages as sections that can be found by a question's words (ADR-0102, proposed). The two documents the manual prints,
 `engine/docs/theory.md` (the laminate engine) and `fea/docs/theory.md` (the finite element kernel), and the page of reasons in words
 that rests on them, `engine/docs/reasons.md`, are split at their headings; a question is matched to sections by the words they share,
-each word weighted by how few sections hold it. Nothing here calls a model, and nothing is computed about a result: the sections are the
-documents' own text, cut and ranked.
+each word weighted by how few sections hold it. Nothing here calls a language model, and nothing is computed about a result: the
+sections are the documents' own text, cut and ranked. In the subjects `MEANING_SUBJECTS` the sections the words found are ranked again
+with their meaning, read by a small embedding model in this process (`fused`, `meaning.py`, ADR-0178).
 
 The ranking is BM25 over words (k1 = 1.5, b = 0.75), with a section's title counted three times. It is the same for the same question
 and documents, so a test can pin which section a question finds.
@@ -30,6 +31,11 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+
+try:  # the meaning ranking (ADR-0178): absent when this file is loaded alone by its path, as the MCP server's tests load it
+    from . import meaning
+except ImportError:
+    meaning = None
 
 REPO = Path(__file__).resolve().parents[3]
 SOURCES: dict[str, tuple[str, Path]] = {  # by id: the name an engineer reads, and the file
@@ -173,7 +179,8 @@ def part_sections() -> tuple[Section, ...]:
 
 def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2) -> list[tuple[Section, float]]:
     """The sections a question's words find, best first, each with its score; none when no word of the question is in any section. The
-    sections searched are `among`, by default every section but the wing's and the references'."""
+    sections searched are `among`, by default every section but the wing's and the references'. Where the subjects searched take it,
+    the order and the score are the words' and the meaning's together (`fused`)."""
     among = of_subject() if among is None else among
     asked = set(words_of(question))
     if not asked or not among:
@@ -193,4 +200,29 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
         if score > 0:
             scored.append((section, round(score, 6)))
     scored.sort(key=lambda pair: (-pair[1], pair[0].id))
-    return scored[:limit]
+    return fused(question, scored, among)[:limit]
+
+
+# Words and meaning together (ADR-0178, proposed). Where every section searched is of these subjects (the wing's search and the part's),
+# the sections the words found are ranked again by a weighted reciprocal rank fusion: each scores WORDS_WEIGHT / (FUSION_K + its rank by
+# words) + 1 / (FUSION_K + its rank by meaning among every section searched), ties by its rank by words. Both constants were fixed before
+# the scored questions were ranked with them. A section the words did not find is never added, so a section found still shares a word
+# with the question. The coupon's search stays words alone, as by meaning two of its questions left the first three, and so does the
+# repair's, as by meaning a question its test pins to the theory found the repair's page first (ADR-0178). Without the model, words
+# alone everywhere.
+MEANING_SUBJECTS = frozenset({"wing", "references", "part", "part-references", "repair-references"})
+FUSION_K = 60
+WORDS_WEIGHT = 2
+
+
+def fused(question: str, scored: list[tuple[Section, float]], among: tuple[Section, ...]) -> list[tuple[Section, float]]:
+    """The words' ranking, ranked again with the sections' meaning where the subjects searched take it; else as it was."""
+    if not scored or meaning is None or not {section.subject for section in among} <= MEANING_SUBJECTS:
+        return scored
+    by_meaning = meaning.ranked(question, among)
+    if by_meaning is None:
+        return scored
+    meant = {section.id: rank for rank, section in enumerate(by_meaning, 1)}
+    worded = {section.id: rank for rank, (section, _) in enumerate(scored, 1)}
+    score = {id_: round(WORDS_WEIGHT / (FUSION_K + rank) + 1 / (FUSION_K + meant[id_]), 9) for id_, rank in worded.items()}
+    return sorted(((section, score[section.id]) for section, _ in scored), key=lambda pair: (-pair[1], worded[pair[0].id]))

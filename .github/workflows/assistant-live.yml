@@ -37,6 +37,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 240 # a batch usually ends in minutes; this is the most it may take
+    env:
+      # The reference search ranks by meaning too (ADR-0178): without the model the check would ask of the words' ranking alone.
+      ANISOTROPY_EMBEDDING_REQUIRED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -46,6 +49,12 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: npm ci
       - run: uv sync --project api --locked && uv sync --project mcp-server --locked
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/anisotropy/embedding
+          key: embedding-${{ hashFiles('api/embedding-model.json') }}
+      - name: The embedding model by its pinned revision and checksums, from the cache when it holds them (ADR-0178)
+        run: python3 scripts/fetch-embedding-model.py
       - name: The answers the last runs kept
         env:
           GH_TOKEN: ${{ github.token }}
