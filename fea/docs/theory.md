@@ -857,6 +857,16 @@ A pressure $`p`$ on side A pushes toward side B, along $`-\mathbf{n}`$, and one 
 
 <!-- code: applied_forces, consistent_pressure -->
 
+A point force $`\mathbf{F}`$ at a point $`\mathbf{p}`$ of a wall goes on the element of that wall whose mid-surface comes nearest the point. Its place $`(\xi, \eta)`$ in the element is found by Gauss-Newton steps on the element's map, kept within $`[-1, 1]^2`$,
+
+```math
+\mathbf{x}(\xi, \eta) = \sum_{a=1}^{8} N_a(\xi, \eta)\, \mathbf{X}_a , \qquad \begin{pmatrix} \Delta\xi \\ \Delta\eta \end{pmatrix} = \arg\min \left\lVert \mathbf{J} \begin{pmatrix} \Delta\xi \\ \Delta\eta \end{pmatrix} - \big(\mathbf{p} - \mathbf{x}(\xi, \eta)\big) \right\rVert , \qquad \mathbf{J} = \left[ \frac{\partial \mathbf{x}}{\partial \xi} \;\; \frac{\partial \mathbf{x}}{\partial \eta} \right] ,
+```
+
+and each of its eight nodes gets $`\mathbf{f}_a = N_a(\xi, \eta)\,\mathbf{F}`$. Since $`\sum_a N_a = 1`$ and $`\sum_a N_a \mathbf{X}_a = \mathbf{x}(\xi, \eta)`$, the forces add up to $`\mathbf{F}`$ and their moment about any point is $`\mathbf{x} \times \mathbf{F}`$, the force's at its place. The point must lie within half the wall's laminate thickness and a tenth of the element size of $`\mathbf{x}(\xi, \eta)`$, or the solve is refused before it runs: a point on the laminate's face is half its thickness off the mid-surface, and a curved wall's straight-edged element stands up to $`h^2 / 8R`$ off the surface drawn, under $`h/10`$ where $`R \ge 1.25\,h`$. A probe, a point where the displacement is read, is placed the same way, and its displacement is $`\mathbf{u} = \sum_a N_a(\xi, \eta)\, \mathbf{u}_a`$ from its element's nodes. The places are computed by `place_on_wall` and `probe_places`.
+
+<!-- code: place_on_wall, probe_places -->
+
 ### 15.5 The stress on a ply's faces, and its strength ratio
 
 CalculiX prints each layer's stress at two levels, $`\zeta = \mp 1/\sqrt{3}`$ of the layer's half-thickness from its middle, under each of four in-plane points, in global axes (no COORD and no local axes, which stop CalculiX 2.21 on 14 layers or more, ADR-0030 amendment 9). The stress varies linearly through a layer, so the two levels give each face exactly:

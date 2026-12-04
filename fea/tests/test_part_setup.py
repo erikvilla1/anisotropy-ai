@@ -224,11 +224,31 @@ DELETE = object()
     ("criterion", "tsai-wu", "criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet"),
     ("criterion", "max-strain", "criterion", "Maximum strain needs each ply's strain limits, which the library does not state"),
     ("regions.1.plies", [ply(0, material="as4-8552s-pw")] * 4, "R2", "R2: the library states no strengths for as4-8552s-pw (NCAMP"),
+    ("loads.0", {"id": "L1", "is": "point force", "wall": "W1", "at_mm": [100, 50, 3], "force_N": [0, 0, 10]}, "L1",
+     "L1's point (100, 50, 3) mm lies 3 mm off the plane of W1 (Skin): a point of a wall lies on its mid-surface, or within half its "
+     "layup's thickness (0.7315 mm) of it"),
+    ("loads.0", {"id": "L1", "is": "point force", "wall": "W9", "at_mm": [100, 50, 0], "force_N": [0, 0, 10]}, "L1",
+     "L1 is on W9, which is not a wall of the part map"),
+    ("loads.0", {"id": "L1", "is": "point force", "wall": "W1", "at_mm": [100, 50, 0], "force_N": [0, 0, 0]}, "L1",
+     "L1's force is zero: state it in newtons along x, y and z"),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [100, 50, -2]}], "P1", "P1's point (100, 50, -2) mm lies 2 mm off the plane of W1 (Skin)"),
+    ("probes", [{"id": "P1", "wall": "W8", "at_mm": [100, 50, 0]}], "P1", "P1 is on W8, which is not a wall of the part map"),
 ])
 def test_each_problem_makes_the_setup_incomplete_and_says_where_it_is(maps, path, value, where, words):
     answer = checked(maps, "stiffened-skin-surfaces", edit(skin_and_stiffener(), path, value))
     assert answer["state"] == "incomplete"
     assert any(at == where and says.startswith(words) for at, says in said(answer)), said(answer)
+
+
+def test_a_point_force_and_probes_stated_on_their_walls_are_ready_within_half_a_layups_thickness_of_the_mid_surface(maps):
+    """A point force and the points where the displacement is read (ADR-0168 amendment 1) are each stated on one wall: on its plane, or
+    off it by at most half the wall's layup thickness, as a point on the laminate's face is; inside the outline is the solve's to judge."""
+    setup = skin_and_stiffener()
+    setup["loads"].append({"id": "L3", "is": "point force", "wall": "W2", "at_mm": [150, 50, 30], "force_N": [0, 0, 250]})
+    setup["probes"] = [{"id": "P1", "name": "skin's free corner", "wall": "W1", "at_mm": [200, 0, 0.73]},
+                       {"id": "P2", "wall": "W2", "at_mm": [200, 50.7, 15]}]
+    answer = checked(maps, "stiffened-skin-surfaces", setup)
+    assert answer["state"] == "ready", said(answer)
 
 
 def test_an_edge_held_by_two_supports_is_a_problem(maps):
@@ -326,7 +346,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
 
 @pytest.mark.parametrize(("path", "value", "words"), [
     ("schema", "anisotropy.part-setup.v2", "This is not a part setup this check reads: its schema is not anisotropy.part-setup.v1"),
-    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion'),
+    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes'),
     ("loads", DELETE, "The setup has no loads"),
     ("regions", {"R1": {}}, "The setup's regions are not a list"),
     ("regions", [{}] * 501, "The setup's regions are 501, and at most 500 are read"),
@@ -346,10 +366,20 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
     ("supports.0.on", ["W1"], 'S1\'s edge 1 is not an edge: an edge is named by its wall and its own id, as {"wall": "W1", "edge": "E1"}'),
     ("supports.0.on.0", {"wall": "W1", "edge": "H1"}, "S1's edge 1's edge is not an id of the form E1"),
     ("supports.0.holds", "fixed", "S1 holds its edges clamped or pinned"),
-    ("loads.0.is", "moment", "L1 is an edge force or a pressure"),
+    ("loads.0.is", "moment", "L1 is an edge force, a point force or a pressure"),
     ("loads.0.pressure_kPa", 3.0, 'L1 has "pressure_kPa", which it does not take: it takes id, is, on, force_N'),
     ("loads.1.pushes_on", "top", "L2 pushes_on side_a or side_b"),
     ("criterion", "von-mises", "The setup's criterion is one of max-stress, max-strain, tsai-hill, tsai-wu"),
+    ("loads.0", {"id": "L1", "is": "point force", "on": [{"wall": "W1", "edge": "E2"}], "at_mm": [0, 0, 0], "force_N": [1, 0, 0]},
+     'L1 has "on", which it does not take: it takes id, is, wall, at_mm, force_N'),
+    ("loads.0", {"id": "L1", "is": "point force", "wall": "W1", "at_mm": [0, 0], "force_N": [1, 0, 0]},
+     "L1's at_mm is not three numbers, along x, y and z"),
+    ("probes", {"P1": {}}, "The setup's probes are not a list"),
+    ("probes", [{"id": "Q1", "wall": "W1", "at_mm": [0, 0, 0]}], "The setup's probe 1's id is not an id of the form P1"),
+    ("probes", [{"id": "P1", "wall": "W1"}], "P1 has no at_mm"),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0], "read": "u"}], 'P1 has "read", which it does not take: it takes id, wall, at_mm, name'),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0]}, {"id": "P1", "wall": "W2", "at_mm": [0, 50, 5]}],
+     "The setup's probes use the id P1 twice: each has its own"),
 ])
 def test_a_setup_that_is_not_one_is_refused_in_a_plain_sentence(maps, path, value, words):
     with pytest.raises(PartSetupRefused) as refused:
