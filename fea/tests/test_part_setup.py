@@ -422,3 +422,34 @@ def test_the_tool_writes_the_check_or_the_refusal_as_part_setup_json(maps, tmp_p
     assert done.returncode == 0 and answer == {"state": "refused", "problem": "This is not a part setup this check reads: its schema is not "
                                                                                "anisotropy.part-setup.v1"}
     assert str(tmp_path) not in done.stdout
+
+
+def test_the_tool_reads_a_design_asked_for_on_the_setup_by_the_designs_own_reader(maps, tmp_path):
+    """A request may carry the layup design asked for (ADR-0174): the check answers as before, and beside it the design as the design's
+    job will read it (`part_design.read_design` and its family of stacks), or the design's own sentence for one it refuses."""
+    request = tmp_path / "request.json"
+    out = tmp_path / "out"
+    design = {"target_strength_ratio": 1.5, "material": "im7-8552", "dataset": None, "ply_thickness_mm": T, "most_plies": 16,
+              "angles_degrees": None, "regions": ["R1"]}
+
+    def asked(**changed) -> tuple[subprocess.CompletedProcess, dict]:
+        request.write_text(json.dumps({"part_map": maps["stiffened-skin-surfaces"], "setup": skin_and_stiffener(),
+                                       "design": {**design, **changed}}), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=180)
+        return done, json.loads((out / "part-setup.json").read_text(encoding="utf-8"))
+
+    done, answer = asked()
+    assert done.returncode == 0 and done.stdout.startswith("ready: 0 problems; the design read"), done.stdout + done.stderr
+    assert answer["state"] == "ready" and answer["check"]["state"] == "ready"
+    assert answer["design"] == {"state": "read", "target_strength_ratio": 1.5, "material": "im7-8552", "dataset": None,
+                                "named": answer["design"]["named"], "ply_thickness_mm": T, "most_plies": 16, "angles_degrees": [0.0, 45.0, -45.0, 90.0],
+                                "angles_stated": False, "regions": ["R1"], "regions_stated": True, "stacks": 21}
+    for changed, said in (({"target_strength_ratio": 0.8}, "The design's target_strength_ratio is from 1 to 100"),
+                          ({"regions": ["R9"]}, "The design's regions name R9, which is not a region of the setup"),
+                          ({"most_plies": 6}, "No stack of at most 6 plies at 0, 45, -45 and 90 degrees meets the design rules")):
+        done, answer = asked(**changed)
+        assert answer["state"] == "ready" and answer["design"]["state"] == "refused" and answer["design"]["problem"].startswith(said), answer
+    request.write_text(json.dumps({"part_map": maps["stiffened-skin-surfaces"], "setup": skin_and_stiffener(), "solve": True}), encoding="utf-8")
+    subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)], capture_output=True, timeout=180)
+    assert json.loads((out / "part-setup.json").read_text(encoding="utf-8"))["problem"] == 'The request has "solve", which it does not take: it takes part_map, setup, design'

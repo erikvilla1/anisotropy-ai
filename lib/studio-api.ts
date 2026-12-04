@@ -1245,7 +1245,9 @@ export type PlanRole = (typeof PLAN_ROLES)[number];
  * `{cut_faces}`, which name no action (ADR-0144, step 5). */
 export type PlanChange = { action?: string } & Record<string, unknown>;
 export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; quote: string | null; regions: string[]; change: PlanChange | null;
-  question: string | null; state: StepState; note: string | null };
+  question: string | null; state: StepState; note: string | null;
+  /** a part's design step's request (ADR-0173), held as the server wrote it and sent back with the design as it is */
+  design?: PartDesignAsk | null };
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
@@ -1275,7 +1277,7 @@ export type PlanRun = { n: number; tool: string; answer: unknown };
 export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknown; job: JobStatus | null; check: Checklist | null; runs: PlanRun[] };
 
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond"]);
+const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "design"]);
 
 function readPlanStep(value: unknown): PlanStep | null {
   if (!isObject(value) || !wholeNumber(value.n) || !isText(value.tool) || !isText(value.line)) return null;
@@ -1284,7 +1286,8 @@ function readPlanStep(value: unknown): PlanStep | null {
   const change = isObject(value.change) ? value.change as PlanChange : null;
   return { n: value.n, role, tool: value.tool, line: value.line, quote: isText(value.quote) ? value.quote : null,
     regions: Array.isArray(value.regions) ? value.regions.filter(isText) : [], change, question: isText(value.question) ? value.question : null,
-    state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null };
+    state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null,
+    ...(isObject(value.design) ? { design: value.design } : {}) };
 }
 
 /** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair or a part
@@ -1455,6 +1458,37 @@ export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stoppe
  * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
 export type PartSolve = { job_id: string; state: (typeof PART_SOLVE_STATES)[number]; stage: string | null; stages_done: string[]; stages: string[];
   message: string | null; result: PartResult | null; problem: string | null };
+/** What a part's design step asks for (ADR-0173's request `design`: the target, the material, the ply, the most plies, the angles and the
+ * regions), as the server wrote it. The page reads none of it: it sends it back with the design as it is. */
+export type PartDesignAsk = Record<string, unknown>;
+/** A region as the design answers it (`anisotropy.part-design.v1`, ADR-0173): its walls; the layup it started with, its plies from side A,
+ * their count and the walls' mass; the one chosen, its angles from side A and the stack in the design's words (null when the region was
+ * not designed); and, from the verifying solve, its lowest strength ratio with the wall, ply, angle and mode, and whether it meets the
+ * target. */
+export type PartDesignRegion = {
+  id: string; walls: string[]; designed: boolean;
+  start: { plies: PartPly[]; count: number; thickness_mm: number | null; mass_g: number | null };
+  chosen: { angles_degrees: number[]; stack: string | null; count: number; thickness_mm: number | null; mass_g: number | null };
+  lowest_strength_ratio: number | null; wall: string | null; ply: number | null; angle_degrees: number | null; mode: string | null;
+  meets_target: boolean | null;
+};
+/** One region of one round of the design: the plies solved, the solve's lowest strength ratio and laminate theory's on that solve's
+ * resultants, the stack the sizing chose, whether it meets the target there, and whether it changed. */
+export type PartDesignRoundRegion = { id: string; solved_plies: number; lowest_strength_ratio: number | null; on_resultants: number | null;
+  chosen_stack: string | null; chosen_plies: number; chosen_meets_target: boolean | null; changed: boolean };
+/** A part's layup designed (`anisotropy.part-design.v1`, ADR-0173): `designed` when every designed region reaches the target in the
+ * verifying solve, `fell short` otherwise; the target and the most plies it was designed to; each region; the regions that fall short;
+ * the rounds; whether the layups settled and why the loop stopped; the walls' mass before and after; the designed setup; and the
+ * the designed setup's check's state and the verifying solve's part-result. Only these fields are read. */
+export type PartDesign = {
+  state: "designed" | "fell short"; target_strength_ratio: number; most_plies: number; criterion: string | null;
+  regions: PartDesignRegion[]; short: { where: string; says: string }[]; rounds: { round: number; regions: PartDesignRoundRegion[] }[];
+  settled: boolean; stopped: string | null; mass_g: { before: number | null; after: number | null; missing: unknown };
+  setup: PartSetup; setup_check: string | null; part_result: PartResult;
+};
+/** A part's design as it stands (`/v1/part-designs`, ADR-0173): a job as a part's solve is, its stages the design's (check, mesh, solve 1,
+ * size 1, ... solve 4), its result the design once done. */
+export type PartDesignJob = Omit<PartSolve, "result"> & { result: PartDesign | null };
 /** A part's plan approved: the plan as it then stands, the setup its changes leave (the page's from then on) and that setup's check. */
 export type PartPlanApproval = { plan: Plan; setup: PartSetup; check: PartCheck | null };
 
@@ -1475,15 +1509,69 @@ export function readPartRead(payload: unknown): PartRead {
   return { state: "read", map: map as unknown as PartMap, drawing };
 }
 
-/** A part's solve as `/v1/part-solves` answers it, checked: its id and state are needed; a result is read when the solve is done. */
-export function readPartSolve(payload: unknown): PartSolve {
-  if (!isObject(payload) || !isText(payload.job_id) || !(PART_SOLVE_STATES as readonly unknown[]).includes(payload.state)) throw unreadable("the part's solve");
-  const r = payload.result;
-  const result = isObject(r) && isObject(r.displacement) && Array.isArray(r.walls) && Array.isArray(r.supports) && Array.isArray(r.checks) ? r as unknown as PartResult : null;
+const partResult = (r: unknown): PartResult | null =>
+  isObject(r) && isObject(r.displacement) && Array.isArray(r.walls) && Array.isArray(r.supports) && Array.isArray(r.checks) ? r as unknown as PartResult : null;
+
+/** A part's job as its route answers it, a solve's or a design's alike: its id and state are needed; its result is read when it is done. */
+function readPartJob<T>(payload: unknown, what: string, result: (r: unknown) => T | null): Omit<PartSolve, "result"> & { result: T | null } {
+  if (!isObject(payload) || !isText(payload.job_id) || !(PART_SOLVE_STATES as readonly unknown[]).includes(payload.state)) throw unreadable(what);
   const texts = (v: unknown) => (Array.isArray(v) ? v.filter(isText) : []);
   return { job_id: payload.job_id, state: payload.state as PartSolve["state"], stage: isText(payload.stage) ? payload.stage : null,
     stages_done: texts(payload.stages_done), stages: texts(payload.stages), message: isText(payload.message) ? payload.message : null,
-    result: payload.state === "done" ? result : null, problem: isText(payload.problem) ? payload.problem : null };
+    result: payload.state === "done" ? result(payload.result) : null, problem: isText(payload.problem) ? payload.problem : null };
+}
+
+/** A part's solve as `/v1/part-solves` answers it, checked: its id and state are needed; a result is read when the solve is done. */
+export function readPartSolve(payload: unknown): PartSolve {
+  return readPartJob(payload, "the part's solve", partResult);
+}
+
+const numberOrNull = (v: unknown): number | null => (finite(v) ? v : null);
+
+/** A part's design (`anisotropy.part-design.v1`) checked for the fields the page reads, or null when it cannot be read: its state, target
+ * and most plies; each region with its walls, start and choice; the rounds; the masses; the designed setup and the verifying solve. */
+export function readPartDesign(d: unknown): PartDesign | null {
+  if (!isObject(d) || (d.state !== "designed" && d.state !== "fell short") || !finite(d.target_strength_ratio) || !Array.isArray(d.regions)
+    || !Array.isArray(d.rounds) || !isObject(d.mass_g) || !isObject(d.setup) || !Array.isArray(d.setup.regions)) return null;
+  const part = partResult(d.part_result);
+  if (!part) return null;
+  const regions: PartDesignRegion[] = [];
+  for (const r of d.regions) {
+    if (!isObject(r) || !isText(r.id) || !Array.isArray(r.walls) || !isObject(r.start) || !isObject(r.chosen) || !Array.isArray(r.start.plies)
+      || !numbers(r.chosen.angles_degrees)) return null;
+    regions.push({
+      id: r.id, walls: r.walls.filter(isText), designed: r.designed === true,
+      start: { plies: r.start.plies as PartPly[], count: wholeNumber(r.start.count) ? r.start.count : r.start.plies.length,
+        thickness_mm: numberOrNull(r.start.thickness_mm), mass_g: numberOrNull(r.start.mass_g) },
+      chosen: { angles_degrees: r.chosen.angles_degrees, stack: isText(r.chosen.stack) ? r.chosen.stack : null,
+        count: wholeNumber(r.chosen.count) ? r.chosen.count : r.chosen.angles_degrees.length, thickness_mm: numberOrNull(r.chosen.thickness_mm),
+        mass_g: numberOrNull(r.chosen.mass_g) },
+      lowest_strength_ratio: numberOrNull(r.lowest_strength_ratio), wall: isText(r.wall) ? r.wall : null, ply: wholeNumber(r.ply) ? r.ply : null,
+      angle_degrees: numberOrNull(r.angle_degrees), mode: isText(r.mode) ? r.mode : null,
+      meets_target: typeof r.meets_target === "boolean" ? r.meets_target : null,
+    });
+  }
+  const rounds = d.rounds.filter(isObject).map((round) => ({
+    round: wholeNumber(round.round) ? round.round : 0,
+    regions: (Array.isArray(round.regions) ? round.regions : []).filter((e): e is Record<string, unknown> => isObject(e) && isText(e.id)).map((e) => ({
+      id: e.id as string, solved_plies: wholeNumber(e.solved_plies) ? e.solved_plies : 0, lowest_strength_ratio: numberOrNull(e.lowest_strength_ratio),
+      on_resultants: numberOrNull(e.on_resultants), chosen_stack: isText(e.chosen_stack) ? e.chosen_stack : null,
+      chosen_plies: wholeNumber(e.chosen_plies) ? e.chosen_plies : 0, chosen_meets_target: typeof e.chosen_meets_target === "boolean" ? e.chosen_meets_target : null,
+      changed: e.changed === true,
+    })),
+  }));
+  const short = (Array.isArray(d.short) ? d.short : []).filter((s): s is { where: string; says: string } => isObject(s) && isText(s.where) && isText(s.says));
+  return {
+    state: d.state, target_strength_ratio: d.target_strength_ratio, most_plies: wholeNumber(d.most_plies) ? d.most_plies : 0,
+    criterion: isText(d.criterion) ? d.criterion : null, regions, short, rounds, settled: d.settled === true, stopped: isText(d.stopped) ? d.stopped : null,
+    mass_g: { before: numberOrNull(d.mass_g.before), after: numberOrNull(d.mass_g.after), missing: d.mass_g.missing ?? null },
+    setup: d.setup as unknown as PartSetup, setup_check: isText(d.setup_check) ? d.setup_check : null, part_result: part,
+  };
+}
+
+/** A part's design as `/v1/part-designs` answers it, checked as a solve's job is; the design is read when it is done. */
+export function readPartDesignJob(payload: unknown): PartDesignJob {
+  return readPartJob(payload, "the part's design", readPartDesign);
 }
 
 /** A part read from its STEP file (ADR-0167): the map and its drawing, or the refusal's sentence. The file's name is not sent. */
@@ -1540,6 +1628,29 @@ export async function startPartSolve(apiBase: string, file: Blob, partMap: PartM
     if (isObject(detail) && isText(detail.problem)) throw new StudioError(customerText(detail.problem) ?? "The setup is not ready to solve.", 422);
   }
   return readPartSolve(answered(response, text, "starting the solve"));
+}
+
+/** A part's layup designed (ADR-0173) on the file, its map and the setup the approval left, as the plan's design step asks (`design`,
+ * sent as the server wrote it); the job as it then stands. A design that cannot start is refused (422) with the check's or the design's
+ * sentence. */
+export async function startPartDesign(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, design: PartDesignAsk,
+  signal?: AbortSignal): Promise<PartDesignJob> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup, design });
+  const response = await send(`${base(apiBase)}/v1/part-designs`, { method: "POST", headers, body, signal });
+  const text = await response.text();
+  if (response.status === 422) {
+    let detail: unknown = null;
+    try { detail = (JSON.parse(text) as { detail?: unknown }).detail; } catch { /* read below as any refusal */ }
+    const said = isObject(detail) ? [detail.problem, detail.reason].find(isText) : undefined;
+    if (said !== undefined) throw new StudioError(customerText(said) ?? "The layup cannot be designed on this setup.", 422);
+  }
+  return readPartDesignJob(answered(response, text, "starting the design"));
+}
+
+/** A part's design as it stands now. */
+export async function readPartDesignState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartDesignJob> {
+  return readPartDesignJob(await call(`${base(apiBase)}/v1/part-designs/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the design",
+    "This design is no longer kept. Start it again."));
 }
 
 /** A part's solve as it stands now. */

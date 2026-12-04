@@ -38,7 +38,7 @@ ANSWERS: dict[str, dict | None] = {
     "clamp the root and solve": None,
     "make the skins a bit thicker": plan(question="What layup should the skins have?",
                                          unread=[{"quote": "make the skins a bit thicker", "reason": "no_value"}]),
-    "can you design the layup for this wing?": plan(service="layup_design"),
+    "can you design the layup for this wing?": plan(step("design", "design the layup for this wing", walls=["all"]), service="layup_design"),
     "can it repair a dent in the upper skin": plan(service="repair"),
     "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin on its outer side, solve and tell "
     "me which wall has the lowest strength ratio": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin on its outer side",
@@ -63,6 +63,19 @@ ANSWERS: dict[str, dict | None] = {
     "lay up the upper skin with IM7/8552 [0/90]2s": plan(step("layup", "lay up the upper skin with IM7/8552 [0/90]2s", walls=["W1"],
                                                            material="im7-8552", layup="[0/90]2s"), service=None),
     "solve it": plan(step("solve", "solve it")),
+    "design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies":
+        plan(step("design", "design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies", walls=["W1", "W2", "W3", "W4"],
+                  target="1.5", most_plies="32"), service="layup_design"),
+    "desing the layup for a safety factor of 1.5, max 24 plies":
+        plan(step("design", "desing the layup for a safety factor of 1.5, max 24 plies", most_plies="24"), service="layup_design"),
+    "design the skins to a strength ratio of 2 with at most 32 plies":
+        plan(step("design", "design the skins to a strength ratio of 2 with at most 32 plies", walls=["W1", "W2"], target="2", most_plies="32"),
+             service="layup_design"),
+    "make it as light as possible": plan(step("design", "make it as light as possible"), service="layup_design"),
+    "design the layup to a strength ratio of 12 with no more than 16 plies, only 0 and 45 degree plies, and tell me which layup it chose":
+        plan(step("design", "design the layup to a strength ratio of 12 with no more than 16 plies, only 0 and 45 degree plies", target="12",
+                  most_plies="16", angles=["0", "45"]),
+             step("answer", "tell me which layup it chose", question="Which layup did it choose?"), service="layup_design"),
 }
 
 

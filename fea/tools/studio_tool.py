@@ -47,7 +47,8 @@ judges a wing's shape changed in CAD (ADR-0150): the engine reads the wing file 
 parts in Gmsh's OpenCASCADE with no mesh and no file, and wing-shape.json says `built` (the part table, and what the finite element
 check still needs, `waiting_on`), `refused` (the reason, the engine's or the shape's) or `unavailable` (no Gmsh here); `serve` answers
 it for a request {"wing": <path>, "out": <folder>}. `part-setup` checks a part's setup against its part map (ADR-0168): the
-request is JSON, {"part_map", "setup"}, and part-setup.json says `ready` or `incomplete` with the check (`part_setup`), or
+request is JSON, {"part_map", "setup"} and optionally a layup design asked for on it, "design", which is read by the design's own
+reader (ADR-0174), and part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and the design read or refused, or
 `refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
 `serve`. `part-solve` solves a part's surfaces in CalculiX (ADR-0169) from a request {"step": <the STEP file's name, in the
 request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
@@ -595,23 +596,47 @@ def part_map_read(step_path: Path, out: Path) -> str:
 
 def part_setup_check(request_path: Path, out: Path) -> str:
     """A part's setup checked against its part map (ADR-0168): part-setup.json, always. The request is JSON, {"part_map": the map as
-    `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`}. Returns `ready` or `incomplete` with the check (its problems,
-    each region's thickness, in-plane constants and mass per area from the engine, each wall's mass; `part_setup.check_part_setup`) or
-    `refused` (the request, the map or the setup is not one: the sentence says which). Nothing is kept or changed."""
-    from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup, read_request
+    `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`, and optionally "design", a layup design asked for on it}.
+    Returns `ready` or `incomplete` with the check (its problems, each region's thickness, in-plane constants and mass per area from the
+    engine, each wall's mass; `part_setup.check_part_setup`) or `refused` (the request, the map or the setup is not one: the sentence says
+    which). With a design, the answer also holds `design`, read by the design's own reader and its family of stacks
+    (`part_design.read_design`, `candidate_stacks`, ADR-0174): `read` with what it was read as, or `refused` with the sentence that says
+    which value and why. Nothing is kept or changed."""
+    from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup, read_request_with_design
 
     def answer(state: str, **data) -> str:
         write_json(out / "part-setup.json", {"state": state, **data})
         check = data.get("check")
-        print(f"{state}: {data.get('problem') or _count_of(len(check['problems']), 'problem')}")
+        design = data.get("design")
+        said = data.get("problem") or _count_of(len(check["problems"]), "problem")
+        print(f"{state}: {said}" + (f"; the design {design['state']}" if design else ""))
         return state
 
     try:
-        part_map, setup = read_request(request_path.read_bytes())
+        part_map, setup, design = read_request_with_design(request_path.read_bytes())
         checked = check_part_setup(part_map, setup)
     except PartSetupRefused as exc:
         return answer("refused", problem=str(exc))
-    return answer(checked["state"], check=checked)
+    if design is None:
+        return answer(checked["state"], check=checked)
+    return answer(checked["state"], check=checked, design=_design_read(design, setup))
+
+
+def _design_read(design, setup: dict) -> dict:
+    """A layup design asked for on a setup the check has read (ADR-0174), as the design's job will read it (ADR-0173): `read` with the
+    target, the material as named, the angles and regions and whether each was stated, the most plies and how many stacks the family
+    holds; or `refused` with the design's own sentence."""
+    from anisotropy_fea.part_design import PartDesignRefused, candidate_stacks, read_design
+
+    try:
+        wanted = read_design(design, setup)
+        stacks = candidate_stacks(wanted)
+    except PartDesignRefused as exc:
+        return {"state": "refused", "problem": str(exc)}
+    return {"state": "read", "target_strength_ratio": wanted.target, "material": wanted.material_id, "dataset": wanted.dataset,
+            "named": wanted.material_words, "ply_thickness_mm": wanted.ply_thickness_mm, "most_plies": wanted.most_plies,
+            "angles_degrees": list(wanted.angles), "angles_stated": wanted.angles_stated, "regions": list(wanted.regions),
+            "regions_stated": wanted.regions_stated, "stacks": len(stacks)}
 
 
 def _count_of(n: int, one: str) -> str:

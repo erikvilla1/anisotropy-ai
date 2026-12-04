@@ -36,12 +36,13 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
 });
 
 test("a part's solve is its run: the server's check before it and the answers after it keep the contract; a QA step or a run on a part does not", () => {
-  for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json", "part-plan-not-ready.json"]) {
+  for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json", "part-plan-not-ready.json",
+    "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json"]) {
     assert.deepEqual(contractFaults(planSeen(fixture(name))), [], name);
   }
   assert.equal(planSeen(fixture("part-plan-proposed.json")).kind, "part");
   const step = (tool: string, role = "Setup") => ({ tool, role, state: "planned" });
-  const part = (...tools: string[]) => ({ kind: "part", state: "proposed", steps: tools.map((t) => step(t, t === "answer" ? "Report" : ["check", "solve"].includes(t) ? "Solver" : "Setup")) });
+  const part = (...tools: string[]) => ({ kind: "part", state: "proposed", steps: tools.map((t) => step(t, t === "answer" ? "Report" : ["check", "solve", "design"].includes(t) ? "Solver" : "Setup")) });
   assert.deepEqual(contractFaults(part("layup", "hold", "force", "check", "solve", "answer")), []);
   assert.deepEqual(contractFaults(part("layup", "check")), ["a check or a QA step with no run"], "a check with no solve still has no run");
   assert.deepEqual(contractFaults(part("layup", "solve")), ["the solve does not follow the setup check"]);
@@ -49,6 +50,11 @@ test("a part's solve is its run: the server's check before it and the answers af
   assert.deepEqual(contractFaults(part("check", "solve", "hold")), ["the change hold comes after the run"]);
   assert.deepEqual(contractFaults(part("answer", "check", "solve")), ["an answer before any run"]);
   assert.deepEqual(contractFaults(part("check", "solve", "check", "solve")), ["2 runs; a plan runs once"]);
+  // a layup design stands in the solve's place: it ends with its own solve (ADR-0174)
+  assert.deepEqual(contractFaults(part("layup", "check", "design", "answer")), []);
+  assert.deepEqual(contractFaults(part("layup", "design")), ["the design does not follow the setup check"]);
+  assert.deepEqual(contractFaults(part("check", "design", "check", "solve")), ["2 runs; a plan runs once"]);
+  assert.deepEqual(contractFaults(part("check", "design", "hold")), ["the change hold comes after the run"]);
   // elsewhere a solve is no run: a coupon's check still wants its run
   assert.deepEqual(contractFaults({ ...part("check", "solve"), kind: "coupon" }), ["a check or a QA step with no run"]);
   // a part's question on a setup not ready keeps the steps read, in a proposed plan's order (ADR-0171 amendment 1); no other question does
@@ -131,7 +137,7 @@ test("every sentence on a part's page is planned with the part's map and the set
 });
 
 test("each plan the part bank expects keeps a part's contract: the server's check before the solve, answers after it, no QA step", () => {
-  const role = (tool: string) => (tool === "answer" ? "Report" : ["check", "solve"].includes(tool) ? "Solver" : "Setup");
+  const role = (tool: string) => (tool === "answer" ? "Report" : ["check", "solve", "design"].includes(tool) ? "Solver" : "Setup");
   for (const question of parts.questions) {
     const want = question.live!.plan!;
     const states = [want.state].flat();
@@ -139,7 +145,7 @@ test("each plan the part bank expects keeps a part's contract: the server's chec
     assert.ok(want.tools, `${question.ask}: a proposed plan names its steps`);
     // the plan the bank describes, as the API would answer it: its steps in order, its regions on the steps that change the setup
     const steps = want.tools!.map((tool) => ({ tool, role: role(tool), state: "planned", change: role(tool) === "Setup" ? { action: tool } : null,
-      regions: role(tool) === "Setup" ? want.regions ?? [] : [] }));
+      regions: role(tool) === "Setup" || tool === "design" ? want.regions ?? [] : [] }));
     const seen: PlanSeen = { kind: "part", state: "proposed", steps, question: null, reason: null, unread: [] };
     assert.deepEqual(planFaults(want, seen), [], question.ask);
   }
@@ -171,13 +177,20 @@ test("the real-model run shows a part's plan as its card does and holds it to th
   const dropped = fixture("part-plan-not-ready.json");
   dropped.steps = (dropped.steps as { tool: string }[]).filter((s) => s.tool !== "layup");
   assert.ok(liveFaults(typo, [{ reader: "part-plans", response: dropped }], kept).includes("no layup step"), "a question that drops a step read misses what the bank expects");
-  const design = onPart("can you design the layup for this wing?");
+  const repair = onPart("can it repair a dent in the upper skin");
   const refused: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-unavailable.json") }];
-  const no = modelAnswer(design, refused);
+  const no = modelAnswer(repair, refused);
   assert.equal(no.heading, "No plan for that");
-  assert.deepEqual(liveFaults(design, refused, no), []);
+  assert.deepEqual(liveFaults(repair, refused, no), []);
+  // a layup design (ADR-0174): the server's check, then the design on the walls of the region it designs, the line its own
+  const design = onPart("design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies");
+  const designed: Reading[] = [{ reader: "part-plans", response: fixture("part-plan-design.json") }];
+  const plan = modelAnswer(design, designed);
+  assert.deepEqual([plan.heading, plan.lines.map((line) => line.slice(0, 30))], ["Plan · 2 steps", ["Solver: Check the setup before", "Solver: Design the layup of W1"]]);
+  assert.deepEqual(liveFaults(design, designed, plan), []);
   // the same answers to other questions fail as they should
-  assert.ok(liveFaults(design, proposed, said).includes("the plan is proposed, expected refused"));
+  assert.ok(liveFaults(repair, proposed, said).includes("the plan is proposed, expected refused"));
+  assert.ok(liveFaults(onPart("can you design the layup for this wing?"), designed, plan).includes("the plan is proposed, expected question"));
   assert.ok(liveFaults(root, refused, no).includes("the plan is refused, expected question"));
   // no model: the part's page has no other reading, so it says no plan could be made, and the bank's plan is missed
   const none: Reading[] = [{ reader: "part-plans", response: { ...fixture("part-plan-proposed.json"), state: "unavailable", steps: [], reason: null } }];

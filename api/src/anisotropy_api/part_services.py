@@ -45,11 +45,12 @@ SERVICES: tuple[Service, ...] = (
     Service(
         id="layup_design",
         name="Layup design",
-        answers="Which layup each wall should have to carry the loads stated on it.",
-        gives="a layup for each wall",
-        needs=("the static check's setup", "the materials and ply angles allowed"),
-        available=False,
-        comes="slice 5",
+        answers="Which layup each layup region should have to carry the loads stated on it: the lightest symmetric, balanced stack of "
+                "the plies allowed that reaches a stated lowest strength ratio, solved again until it settles and checked by its last solve.",
+        gives="the lightest layup of each region that reaches a stated lowest strength ratio, checked by a last solve",
+        needs=("the static check's setup", "a lowest strength ratio to reach", "at most how many plies a region may have",
+               "a material with strengths"),
+        available=True,
     ),
     Service(
         id="repair",

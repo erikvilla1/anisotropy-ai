@@ -93,10 +93,12 @@ def test_the_page_of_reasons_names_no_program_and_writes_no_value_of_a_result():
 
 
 def test_the_sections_of_a_part_read_from_a_step_file_are_read_but_kept_out_of_a_coupons_search():
-    # ADR-0102 amendment 7: the part's solve (ADR-0169) added Section 15 to the finite element page, whose heading names `part_solve.py`;
-    # no chat answers a question about such a part yet, and "holds" (a support holds an edge) is a coupon's word too
+    # ADR-0102 amendment 7: the part's solve (ADR-0169) added Section 15 to the finite element page, whose heading names `part_solve.py`,
+    # and its layup design (ADR-0173) Section 16, whose heading names `part_design.py`; no chat answers a question about such a part yet,
+    # and "holds" (a support holds an edge) is a coupon's word too
     part = of_subject("part")
-    assert len(part) == 8 and all(s.source == "fea" and s.id.startswith("fea:15-a-part-s-surfaces-solved-in-calculix") for s in part)
+    assert len(part) == 15 and all(s.source == "fea" and s.id.startswith(("fea:15-a-part-s-surfaces-solved-in-calculix",
+                                                                          "fea:16-a-part-s-layup-designed-for-its-loads")) for s in part)
     assert find("why are the support reactions taken from the elements' forces?", among=part)[0][0].id.endswith("15-6-the-supports-reactions")
     for question in ("explain why the coupon holds", "why is the stress read on a ply's faces?"):
         assert all(s.subject == "" for s, _ in find(question, limit=10)), question
