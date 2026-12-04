@@ -839,6 +839,8 @@ def test_the_repairs_values_are_read_only_where_the_words_tie_them():
     assert pp.read_point("x = 1, y = 2, z = 3 in the lower skin").why == "no unit", "in the lower skin is no unit"
     assert pp.tied_measures("a 25 mm hole")["step_length"] == [] and pp.tied_measures("shear strength 30 mpa")["shear_modulus"] == []
     assert pp.tied_measures("the strength ratio is lowest at 30 mpa")["shear_strength"] == [], "a strength ratio is no adhesive's strength"
+    shared = pp.tied_measures("a hole of 25 mm and 4 steps")
+    assert shared["damage"] == [(Decimal("25"), "mm")] and shared["step_length"] == [], "a number two words reach goes to the nearer"
 
 
 # ----------------------------------------------------------------------------------------------------------- every refusal
