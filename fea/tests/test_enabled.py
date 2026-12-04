@@ -21,7 +21,7 @@ def export_module():
 
 
 def test_the_list_names_only_words_the_form_holds():
-    assert set(enabled.TESTS) <= set(TESTS) and enabled.TESTS == ("unnotched tension", "open-hole tension")  # open-hole since amendment 9
+    assert set(enabled.TESTS) <= set(TESTS) and enabled.TESTS == ("unnotched tension", "open-hole tension", "three-point bending")  # open-hole since amendment 9, bending 10
     assert set(enabled.STANDARDS) <= set(PROFILES) and enabled.STANDARDS == ("astm-d3039",)
     assert set(enabled.MATERIAL_KINDS) <= set(MATERIAL_KINDS) and enabled.MATERIAL_KINDS == ("plies",)
     assert standard_designations() == ("ASTM D3039/D3039M-17",)
@@ -51,8 +51,8 @@ def test_the_switch_is_read_from_the_process_on_every_call(monkeypatch):
 
 
 def test_with_the_switch_off_only_tension_under_d3039_or_no_standard_with_plies_is_offered():
-    assert is_test_enabled("unnotched tension", False) and is_test_enabled("open-hole tension", False)
-    for test in set(TESTS) - {"unnotched tension", "open-hole tension"}:
+    assert is_test_enabled("unnotched tension", False) and is_test_enabled("open-hole tension", False) and is_test_enabled("three-point bending", False)
+    for test in set(TESTS) - {"unnotched tension", "open-hole tension", "three-point bending"}:
         assert not is_test_enabled(test, False), test
     assert is_standard_enabled(NONE, False) and is_standard_enabled("", False) and is_standard_enabled(None, False)
     assert is_standard_enabled("ASTM D3039/D3039M-17", False) and is_standard_enabled("astm d3039/d3039m-17", False)
@@ -77,7 +77,7 @@ def test_the_form_definition_carries_the_list_and_never_the_switch(monkeypatch):
     with_off = module.render(module.definition())
     assert with_on == with_off
     block = module.definition()["enabled"]
-    assert block["tests"] == ["unnotched tension", "open-hole tension"] and block["standards"] == ["ASTM D3039/D3039M-17"]
+    assert block["tests"] == ["unnotched tension", "open-hole tension", "three-point bending"] and block["standards"] == ["ASTM D3039/D3039M-17"]
     assert block["material_kinds"] == ["plies"] and block["dogbone"] is False and block["switch"] == ALL_TESTS_VARIABLE
     assert "ADR" not in block["not_available"]  # a sentence the page shows the engineer
     for words in (block["not_available"], block["unsymmetric"], block["offered"]):  # in the product's words, no tool (ADR-0091 amendment 2)
@@ -246,7 +246,7 @@ def test_the_test_rows_help_names_only_the_tests_offered():
     from anisotropy_fea.intake import FIELDS
 
     assert enabled.offered_help("test", FIELDS["test"].help, False) == ("the kind of test: unnotched tension, a plain strip pulled; open-hole tension, a strip with a "
-                                                                          "centre hole pulled; other tests come later")
+                                                                          "centre hole pulled; three-point bending, a strip on two supports pushed down at mid-span; other tests come later")
     assert enabled.offered_help("test", FIELDS["test"].help, True) == FIELDS["test"].help  # the switch on: every test, as before
     # the default is said on its row, after what the row is: the workspace shows a row's first clause under it
     units = FIELDS["units"].help

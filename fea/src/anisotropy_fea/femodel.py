@@ -5,7 +5,7 @@ the orientation angles, reference points and couplings for coupled grips, every 
 load, the probe sets, and the header lines that say where the numbers came from. The writers only format it.
 
 A bending coupon (ADR-0053) rests on two support lines where w is held, is pushed by the loading nose line(s) with a
-prescribed w, and is pinned in its plane at the centre node of each support line (both in-plane directions at the left
+prescribed w or a total force spread evenly along them (ADR-0089 amendment 10), and is pinned in its plane at the centre node of each support line (both in-plane directions at the left
 support, the across direction at the right), which removes the in-plane rigid motions without restraining the coupon's
 Poisson contraction or its length change.
 """
@@ -139,9 +139,11 @@ class FEModel:
     @property
     def support_sets(self) -> tuple[str, ...]:
         """The node sets whose reaction a deck prints and a record compares: the two grips of an in-plane coupon (reference points when
-        coupled), the supports and the loading nose(s) of a bending coupon, the supports of a plate in the order the spec lists them."""
+        coupled), the supports and the loading nose(s) of a bending coupon, the supports of a plate in the order the spec lists them. A
+        nose pushed by a force is loaded, not held, so it has no reaction to compare (ADR-0089 amendment 10): its supports alone answer."""
         if self.spec.kind in BENDING_KINDS:
-            return tuple(name for name in node_lines(self.spec))
+            held = self.spec.loading is None or self.spec.loading.control == "displacement"
+            return tuple(name for name in node_lines(self.spec) if held or not name.startswith("Nose"))
         if self.plate:
             return tuple(dict.fromkeys(s.region for s in self.spec.supports))
         driven = {coupling.node_set: coupling.reference_set for coupling in self.couplings}  # a coupled grip answers at its reference point
@@ -265,7 +267,12 @@ def build_model(spec: CouponSpec, mesh: Mesh2D | None = None) -> FEModel:
         pins = {"Pin-Left": mesh.nearest_node((g.width / 2, lines["Support-Left"])), "Pin-Right": mesh.nearest_node((g.width / 2, lines["Support-Right"]))}
         boundaries += [BoundaryDefinition("Support-Left", 3, 3), BoundaryDefinition("Support-Right", 3, 3),
                        BoundaryDefinition("Pin-Left", 1, 2), BoundaryDefinition("Pin-Right", 1, 1)]
-        boundaries += [BoundaryDefinition(name, 3, 3, loading.value) for name in lines if name.startswith("Nose")]
+        noses = [name for name in lines if name.startswith("Nose")]
+        if loading.control == "displacement":
+            boundaries += [BoundaryDefinition(name, 3, 3, loading.value) for name in noses]
+        else:  # a total force along z, shared equally by the nose lines and spread evenly across the width (ADR-0089 amendment 10)
+            for name in noses:
+                loads += consistent_edge_loads(mesh, name, 3, loading.value / len(noses), instance=names["instance"])
     elif spec.grips.kind == "coupling":
         reference_points = (ReferencePoint("RF-Bottom", 1, (g.width / 2, 0.0)), ReferencePoint("RF-Top", 2, (g.width / 2, g.length)))
         couplings = (CouplingDefinition("Grip-Bottom", "RF-Bottom", "Grip-Bottom"), CouplingDefinition("Grip-Top", "RF-Top", "Grip-Top"))
@@ -314,7 +321,9 @@ def build_model(spec: CouponSpec, mesh: Mesh2D | None = None) -> FEModel:
         (plate_words(spec) if spec.kind in PLATE_KINDS else
          f"supports at y = {g.overhang:g} and {g.length - g.overhang:g} m (w held along the row; the centre node of each row pins the in-plane motion), "
          f"loading nose{'s' if spec.kind == 'four_point_bending' else ''} at y = "
-         + ", ".join(f"{y:g}" for name, y in node_lines(spec).items() if name.startswith("Nose")) + f" m moved {loading.value:g} m along z"
+         + ", ".join(f"{y:g}" for name, y in node_lines(spec).items() if name.startswith("Nose"))
+         + (f" m moved {loading.value:g} m along z" if loading.control == "displacement"
+            else f" m pushed by {loading.value:g} N along z in all, spread evenly across the width")
          if spec.kind in BENDING_KINDS else
          f"grips {spec.grips.kind} on the {'end node rows' if spec.grips.region == 'line' else 'whole tab regions'}; "
          f"loading {loading.control} {loading.value:g} " + ("m" if loading.control == "displacement" else "N")

@@ -10,8 +10,8 @@ import { exampleForm, fieldByKey, NO_STANDARD, STANDARDS, standardsFor } from ".
 
 const D3039 = "ASTM D3039/D3039M-17";
 
-test("the list the fea package writes: unnotched tension, under D3039 or no standard, open-hole tension, with plies, no dog-bone (ADR-0089)", () => {
-  assert.deepEqual(ENABLED.tests, ["unnotched tension", "open-hole tension"]); // open-hole since amendment 9
+test("the list the fea package writes: unnotched tension, under D3039 or no standard, open-hole tension, three-point bending, with plies, no dog-bone (ADR-0089)", () => {
+  assert.deepEqual(ENABLED.tests, ["unnotched tension", "open-hole tension", "three-point bending"]); // open-hole since amendment 9, bending 10
   assert.deepEqual(ENABLED.standards, [D3039]);
   assert.deepEqual(ENABLED.material_kinds, ["plies"]);
   assert.equal(ENABLED.dogbone, false);
@@ -19,9 +19,9 @@ test("the list the fea package writes: unnotched tension, under D3039 or no stan
   assert.ok(ENABLED.standards.every((d) => STANDARDS.some((p) => p.designation === d)), "every enabled standard is a profile");
 });
 
-test("with the list closed only tension and open-hole tension are offered, and with the switch on every test is", () => {
+test("with the list closed only tension, open-hole tension and three-point bending are offered, and with the switch on every test is", () => {
   const words = fieldByKey.test.words;
-  assert.deepEqual(enabledTests(words, false), ["unnotched tension", "open-hole tension"]);
+  assert.deepEqual(enabledTests(words, false), ["unnotched tension", "open-hole tension", "three-point bending"]);
   assert.deepEqual(enabledTests(words, true), words);
   assert.ok(isTestEnabled("open-hole tension", false) && !isTestEnabled("unnotched compression", false) && isTestEnabled("unnotched compression", true));
   assert.deepEqual(enabledStandards(standardsFor("unnotched tension"), false).map((p) => p.designation), [D3039]);
@@ -29,8 +29,9 @@ test("with the list closed only tension and open-hole tension are offered, and w
   assert.ok(isStandardEnabled(NO_STANDARD, false) && isStandardEnabled("", false) && !isStandardEnabled("ASTM D638-22", false));
   assert.deepEqual(enabledWords("material_kind", ["plies", "isotropic"], false), ["plies"]);
   assert.deepEqual(enabledWords("units", ["mm-MPa", "in-psi"], false), ["mm-MPa", "in-psi"], "other rows keep their words");
-  for (const key of ["span", "narrow_width", "own_E", "material_kind", "specimen"]) assert.ok(!isRowEnabled(key, false) && isRowEnabled(key, true), key);
-  for (const key of ["length", "width", "tab_length", "library", "ply_1", "strain_length", "hole_diameter"]) assert.ok(isRowEnabled(key, false), key);
+  for (const key of ["load_span", "narrow_width", "own_E", "material_kind", "specimen"]) assert.ok(!isRowEnabled(key, false) && isRowEnabled(key, true), key);
+  for (const key of ["length", "width", "tab_length", "library", "ply_1", "strain_length", "hole_diameter", "span", "overhang"]) assert.ok(isRowEnabled(key, false), key);
+  assert.ok(!isTestEnabled("four-point bending", false), "four-point bending waits: its loading span stays hidden");
 });
 
 test("a form says why it cannot be set up with the list closed, and nothing with the switch on", () => {
@@ -39,7 +40,8 @@ test("a form says why it cannot be set up with the list closed, and nothing with
   assert.equal(hiddenReason({ ...tension, standard: D3039 }, false), null);
   assert.equal(hiddenReason({ ...tension, test: "open-hole tension", standard: NO_STANDARD, hole_diameter: "6" }, false), null);
   assert.equal(hiddenReason({ ...tension, test: "unnotched compression" }, false), "Unnotched compression is not offered yet. This workspace runs the "
-    + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon under no standard.");
+    + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon and the three-point bending coupon under no standard.");
+  assert.equal(hiddenReason({ ...tension, test: "three-point bending", standard: NO_STANDARD, span: "64" }, false), null);
   assert.match(hiddenReason({ ...tension, standard: "ASTM D638-22" }, false) ?? "", /^ASTM D638-22 is not offered yet\. /);
   assert.match(hiddenReason({ ...tension, material_kind: "isotropic" }, false) ?? "", /^One isotropic material is not offered yet/);
   assert.match(hiddenReason({ ...tension, narrow_width: "13" }, false) ?? "", /^A dog-bone is not offered yet/);
@@ -67,10 +69,10 @@ test("rows read from a message lose a hidden test and the hidden tests' rows, an
   assert.deepEqual(withoutHidden({ test: "unnotched tension", standard: D3039, length: "250" }, false).rows, { test: "unnotched tension", standard: D3039, length: "250" });
 });
 
-test("the model is offered only what the page offers: tension or open-hole tension, D3039 or none, and no hidden rows", () => {
+test("the model is offered only what the page offers: tension, open-hole tension or three-point bending, D3039 or none, and no hidden rows", () => {
   const form = exampleForm("2026-11-11");
   const closed = Object.fromEntries(couponOffer(form, false).rows.map((r) => [r.key, r]));
-  assert.deepEqual(closed.test.choices?.map((c) => c.value), ["unnotched tension", "open-hole tension"]);
+  assert.deepEqual(closed.test.choices?.map((c) => c.value), ["unnotched tension", "open-hole tension", "three-point bending"]);
   assert.deepEqual(closed.standard.choices?.map((c) => c.value), [NO_STANDARD, D3039]);
   for (const key of HIDDEN_ROW_KEYS) assert.equal(closed[key], undefined, key);
   assert.ok(closed.length && closed.width && closed.library && closed.layup && closed.force);
