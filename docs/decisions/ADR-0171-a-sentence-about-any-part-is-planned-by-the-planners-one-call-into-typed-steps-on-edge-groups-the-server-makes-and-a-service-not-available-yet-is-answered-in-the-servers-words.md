@@ -96,7 +96,7 @@ Option 2 with server-made edge groups, as kind `part` of the planner (ADR-0144 a
 **Decision.**
 - **A question back keeps what was read.** `check_part_plan` makes the plan's steps before it asks back on a setup not ready, and keeps them beside the question. `planner.plan_with` answers a question with the steps its check kept: none for a coupon's, a plate's, a wing's, a repair's or a draft's, nor for a question the model asks. The steps stay `planned`.
 - **No setup id in a line.** A change that takes the place of one in the setup ends its line in plain words: "it replaces the layup there before" (the support, the force, the pressure). The ids each change makes, empties or takes a part of stay in the step's change as `effect`. `changes_of` leaves `effect` out, and the approval makes the ids again on the same setup (the plan's `base`).
-- **The solve's basis.** The solve's line is followed by one line: "<criterion> criterion, first ply to fail; static and linear, with no buckling, large displacement or mesh study" (`solve_line`). The criterion is the one the setup's check says the solve takes, stated or the engine's default. The words are the results card's (`resultWords`, `lib/part-page.ts`) and what ADR-0169 leaves out.
+- **The solve's basis.** The solve's line is followed by its basis in two short sentences: "Checked by the <criterion> criterion, first ply to fail. Static and linear only: no buckling, large displacement or mesh study" (`solve_line`; one run-on line until the rerun below). The criterion is the one the setup's check says the solve takes, stated or the engine's default. The words are the results card's (`resultWords`, `lib/part-page.ts`) and what ADR-0169 leaves out.
 - **A change with no value.** `PART_PLAN_SYSTEM`: when the sentence asks for a change and writes no value it takes, such as a layup made thicker or thinner with no layup written, the model plans nothing and asks one short question for that value, never choosing one; choosing a layup for the loads is the layup design service. A layup is what is asked for: the layup step takes a whole layup, and no tool of a part adds plies.
 
 **Evidence.**
@@ -104,4 +104,21 @@ Option 2 with server-made edge groups, as kind `part` of the planner (ADR-0144 a
 - `cd api && TEST_DATABASE_URL=... uv run pytest -q tests/test_part*.py tests/test_assistant*.py`: 225 passed, 3 skipped (2026-12-04). New tests: a line with no setup id and its ids in `effect`; "it replaces the layup there before" on the wing set up by an approval; the solve's basis by Tsai-Hill, by a criterion the setup holds and by the default; the steps read beside the question (`test_part_planner.py`); a question with its steps that is neither approved nor reported (`test_part_plans_api.py`, writing `tests/fixtures/planner/part-plan-not-ready.json`).
 - `uv run pytest -q tests/test_planner*.py tests/test_draft.py tests/test_repairs_api.py` with the database: 205 passed, 1 skipped, so the other kinds' questions are unchanged.
 - `uv run --project api python scripts/assistant-live.py --features part-agent --dry-run` (no key, a scratch store): "16 questions for the API's readers ... 15 of the readers' first requests are not stored yet, about $0.30 on the high side". Compared with the base commit's, every first request of the bank's 14 questions a model reads changed (the system words), and one is new; "clamp the root and solve" still asks no model.
-- A real-model run of the changed words: no evidence yet.
+- The rerun on these words (run 47234331867, 2026-12-04, $0.23): 16 asked, 11 held, 4 weak, 1 failed. The typo question and "make the skins a bit thicker" now hold. The failure was the bank's own judge text (below), not the plan.
+
+**After the rerun.** The judge's remaining weak answers were about what the engineer reads, again:
+- The wing sentence and its "lowest strength ratio" twin (criteria 2 and 5): the line said "W2, side A" and never that this is the sentence's lower skin and its outer side; "W1 to W9" were not explained.
+- "clamp the root at y = 0 and push the tip up with 1 kN" (criterion 2): no line said that up was read as +z.
+- The 450 lbf pull (criterion 8): the solve's line packed its basis into one run-on sentence.
+
+**Decision after the rerun.**
+- **Walls in the sentence's words.** When one name the sentence writes names exactly the step's walls, the line gives those words beside the ids: "the lower skin (W2)" (`_walls_words`). Every wall of a part of more than one is "all 9 walls (W1 to W9)". Otherwise the ids alone, as before. Only the sentence's words are ever written (R-11).
+- **A side by its face.** A pressure's side is followed by the face the map says it is, when it says the same for every wall of the step: "side A (the outer side)", "side B (the inner side)" of a curved wall, "side B (facing -z)" of a flat one (`_side_words`).
+- **A force's sense in the sentence's word.** "up (+z)" or "down (-z)" when the sentence says so, "pulling (+x)" or "pushing (-x)" on an end along that axis when the checks above hold the force to it; otherwise "along +x" (`_sense_words`).
+- **The basis in two sentences**, as above.
+- Options rejected: the role from the map beside each id (a name or role the sentence does not write would reach the line, against R-11, and lengthen every line); and leaving the weak answers, which do not block a merge, when each fix is a few words of the server's own.
+
+**Evidence after the rerun.**
+- `cd api && TEST_DATABASE_URL=... uv run pytest -q tests/test_part*.py tests/test_assistant*.py`: 229 passed (2026-12-04). New test `test_a_lines_walls_sides_and_sense_are_said_in_the_sentences_words_beside_the_ids`: up (+z); a flat wall's side B facing -z; a suction on the upper skin's outer side said as a pressure on its inner side; a name that is not every wall of the step leaves the ids; faces that differ are not said; only the name the sentence writes reaches a line.
+- `uv run pytest -q tests/test_planner*.py tests/test_draft.py tests/test_repairs_api.py`: 206 passed, so the other kinds' lines are unchanged.
+- A real-model run of these lines: no evidence yet.

@@ -241,4 +241,6 @@ Where that loader lives:
 - `node scripts/assistant-questions-check.mjs`: "Questions changed: tests/assistant-questions/part-agent.json. The rule holds".
 - `cd api && uv run pytest -q tests/test_part_plan_questions.py`: each of the 16 questions is planned as the bank says with a scripted model.
 - `uv run --project api python scripts/assistant-live.py --features part-agent --dry-run`: 16 questions; 15 first requests not stored, about $0.30 on the high side (14 changed by the part planner's system words, 1 new).
-- A real-model run: no evidence yet.
+- The rerun (run 47234331867, 2026-12-04, $0.23): 16 asked, 11 held, 4 weak, 1 failed. The failure was "lay up the upper skin with IM7/8552 [0/90]2s": its judge text said "writes no number the sentence does not", and the judge counted the library's ply thickness in the server's line against it.
+
+**After the rerun.** Three judges say whose numbers are whose and what the line now says: the wing sentence's and the upper skin's say "the model writes no number of its own: the ply count and the library's ply thickness in the server's lines are the engine's", and expect the sentence's words beside the labels ("the lower skin (W2)", "side A (the outer side)", "the upper skin (W1)"); the tip's expects its line to say up (+z). No question is added or removed. `node scripts/assistant-questions-check.mjs`: the rule holds. A real-model run of the reworded judges: no evidence yet.

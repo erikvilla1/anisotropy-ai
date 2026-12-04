@@ -27,7 +27,9 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
   ends in the server's words, and the model is not called.
 - `change_part_setup`: the plan's changes made in order on a copy of a setup, a pure function, for the plan and for its approval.
 - A step's line is the engineer's to read, in plain words: the setup's ids a change makes or takes the place of (R1, S1, L1) are kept in
-  its change (`effect`), never in its line, which says only that it replaces what was there before (ADR-0171 amendment 1).
+  its change (`effect`), never in its line, which says only that it replaces what was there before. Walls a name of the sentence names
+  are written in the sentence's words beside their ids ("the lower skin (W2)"), a side by the face the map says it is ("side A (the
+  outer side)"), and a force by the sentence's word for its sense ("up (+z)") (ADR-0171 amendment 1).
 """
 
 from __future__ import annotations
@@ -79,9 +81,9 @@ END_SHARE = 1e-3
 LINES = {"check": "Check the setup before the solve",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions"}
 # What the solve rests on and what it does not establish, after its line, in the results card's own words (`resultWords` in
-# lib/part-page.ts) and what ADR-0169 leaves out: one line of basis, the criterion the setup the plan leaves is checked by (ADR-0171
-# amendment 1).
-SOLVE_BASIS = "{criterion} criterion, first ply to fail; static and linear, with no buckling, large displacement or mesh study"
+# lib/part-page.ts) and what ADR-0169 leaves out: two short sentences of basis, the criterion the setup the plan leaves is checked by
+# (ADR-0171 amendment 1).
+SOLVE_BASIS = "Checked by the {criterion} criterion, first ply to fail. Static and linear only: no buckling, large displacement or mesh study"
 NOT_READY_LISTED = 3  # problems a question asked back before a solve names; past them, how many more
 
 # Each unit a value may be written in, to the setup's own (N, kPa, mm), by a fixed table with the engine's own factors (ADR-0002).
@@ -481,6 +483,35 @@ def _id_words(ids: list[str]) -> str:
     return f"{head} and {tail}" if head else tail
 
 
+def _walls_words(walls: list[str], sentence: str, offer: Offer) -> str:
+    """Walls in a step's line: the sentence's own words for them beside their ids when one name the sentence writes is exactly those
+    walls ("the lower skin (W2)"), all of the part's walls counted ("all 9 walls (W1 to W9)"), otherwise their ids (ADR-0171
+    amendment 1). Only the sentence's words are ever written, never a name as the file writes it (R-11)."""
+    ids = _id_words(walls)
+    for named in names_in(sentence, offer):
+        if named["walls"] == walls:
+            return f"the {named['words']} ({ids})"
+    if len(walls) > 1 and walls == list(offer.walls):
+        return f"all {len(walls)} walls ({ids})"
+    return ids
+
+
+def _side_words(walls: list[str], side: str, offer: Offer) -> str:
+    """Which face a side of the walls is, as the map says, when it says the same for each: "the outer side" or "the inner side" of a
+    curved wall, "facing +z" of a flat one; otherwise nothing."""
+    said = set()
+    for wall_id in walls:
+        wall = offer.walls[wall_id]
+        if wall.normal is not None:
+            normal = wall.normal if side == "side_a" else tuple(-v for v in wall.normal)
+            said.add(f"facing {_direction_words(normal)}")
+        elif wall.side_a == "outer":
+            said.add("the outer side" if side == "side_a" else "the inner side")
+        else:
+            return ""
+    return said.pop() if len(said) == 1 else ""
+
+
 def names_in(sentence: str, offer: Offer) -> list[dict[str, Any]]:
     """The words of the sentence that name walls: a wall's or a body's name the sentence writes whole (all of its words, in order, as
     whole words, case and marks aside, as `planner.choice_named` reads a choice), with the walls it names. The longest wins where two
@@ -817,6 +848,23 @@ def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: s
     return []
 
 
+def _sense_words(effective: str, groups: list[str], sentence: str, offer: Offer) -> str:
+    """A force's direction in its line, with the sentence's own word for it beside the axis when it gave one the checks above hold it
+    to: "up (+z)", "down (-z)", "pulling (+x)" on an end; otherwise "along +x" (ADR-0171 amendment 1)."""
+    text = _plain(sentence)
+    axis = effective[1]
+    up, down = bool(UP.search(text)), bool(DOWN.search(text))
+    if axis == "z" and up != down:
+        return f"{'up' if up else 'down'} ({effective})"
+    ends = [offer.groups[g].end for g in groups]
+    pulled, pushed = bool(PULL.search(text)), bool(PUSH.search(text))
+    if ends and all(end is not None and AXES[end[0]] == axis for end in ends) and pulled != pushed:
+        outward = {1 if end[1] == "high" else -1 for end in ends}
+        if len(outward) == 1 and ("+" if outward.pop() * (1 if pulled else -1) > 0 else "-") + axis == effective:
+            return f"{'pulling' if pulled else 'pushing'} ({effective})"
+    return f"along {effective}"
+
+
 def _direction_named(ident: str, sentence: str, offer: Offer) -> bool:
     """Whether the sentence names a direction for 0 degrees: an axis by its letter or its words (a wing's span, chord or depth, another
     part's length, width or thickness), each wall's own length, or a wall's length by the wall."""
@@ -896,7 +944,7 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer) -> Type
             out.reasons.append(f"a {tool} names the walls it goes on")
             return out
         out.walls = walls
-        return _layup(args, walls, sentence, offer, out) if tool == "layup" else _pressure(args, walls, sentence, out)
+        return _layup(args, walls, sentence, offer, out) if tool == "layup" else _pressure(args, walls, sentence, offer, out)
     edges, out.groups, where, reasons = _edges(args.get("edges"), walls, offer)
     if reasons:
         out.reasons += reasons
@@ -943,7 +991,7 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer) -> Type
     effective = ("+" if force[k] > 0 else "-") + direction[1]
     out.change = {"action": "force", "on": _pairs(edges), "force_N": force}
     spread = "along it" if len(edges) == 1 else "along them"
-    out.line = f"A force of {words} along {effective} on {where}, spread evenly {spread}"
+    out.line = f"A force of {words} {_sense_words(effective, out.groups, sentence, offer)} on {where}, spread evenly {spread}"
     return out
 
 
@@ -983,11 +1031,12 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
         return out
     out.change = {"action": "layup", "material": material, "thickness_mm": float(thickness), "angles": angles, "regions": regions}
     name = offer.materials[material]["name"]
-    out.line = (f"Lay up {_id_words(walls)} with {name} {written.strip()}: {len(angles)} plies of {words} from side A, {zero_words}")
+    out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name} {written.strip()}: {len(angles)} plies of {words} from side A, "
+                f"{zero_words}")
     return out
 
 
-def _pressure(args: dict[str, Any], walls: list[str], sentence: str, out: Typed) -> Typed:
+def _pressure(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed) -> Typed:
     number, kpa, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, PRESSURE_UNITS, "pressure")
     out.reasons += reasons
     side = args.get("side")
@@ -1000,7 +1049,9 @@ def _pressure(args: dict[str, Any], walls: list[str], sentence: str, out: Typed)
     pushed, other = ("A", "B") if side == "side_a" else ("B", "A")
     whose = "its" if len(walls) == 1 else "each one's"
     out.change = {"action": "pressure", "on": list(walls), "pressure_kPa": float(kpa), "pushes_on": side}
-    out.line = f"A pressure of {words} on {_id_words(walls)}, pushing on {whose} side {pushed} toward side {other}"
+    face = _side_words(walls, side, offer)
+    face = f" ({face})" if face else ""
+    out.line = f"A pressure of {words} on {_walls_words(walls, sentence, offer)}, pushing on {whose} side {pushed}{face} toward side {other}"
     return out
 
 
@@ -1180,11 +1231,11 @@ def not_ready_question(check: dict[str, Any]) -> str:
 
 
 def solve_line(check: dict[str, Any]) -> str:
-    """The solve's line: what it gives, then one line of basis, the criterion the setup's check says the solve takes (the one stated, or
-    the engine's default) and what a static, linear solve does not establish."""
+    """The solve's line: what it gives, then its basis in two short sentences, the criterion the setup's check says the solve takes (the
+    one stated, or the engine's default) and what a static, linear solve does not establish."""
     criterion = str(check.get("criterion") or "max_stress")
     words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
-    return f"{LINES['solve']}. {SOLVE_BASIS.format(criterion=words[:1].upper() + words[1:])}"
+    return f"{LINES['solve']}. {SOLVE_BASIS.format(criterion=words)}"
 
 
 def check_note(check: dict[str, Any]) -> str:
