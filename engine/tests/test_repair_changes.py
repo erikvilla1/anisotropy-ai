@@ -412,3 +412,18 @@ def test_the_place_of_the_largest_shear_is_named_one_way_over_a_sweep():
         assert places == {("Ledge of step 1", "end")}, (quantity, places)
     before, after = (preview_change(EXAMPLE, RepairChange(action="set", quantity="step_length", value=0.5, unit="in"))[key]["peak_shear"] for key in ("before", "after"))
     assert (before["name"], before["end"]) == (after["name"], after["end"]) == ("Ledge of step 1", "end")
+
+
+def test_steps_of_their_own_lengths_take_one_length_set_and_no_change_in_their_number():
+    count = EXAMPLE["steps"]["count"]
+    own = edited(EXAMPLE, "steps", "length", [EXAMPLE["steps"]["length"] + k for k in range(count - 1)])
+    assert worked(own)["lap"]["answer"]["elastic_limit_load"] > 0  # a list of ledges is a repair the hand calculation works (ADR-0131 amendment 3)
+    assert change_repair(own, RepairChange(action="set", quantity="step_length", value=15))["steps"]["length"] == 15  # one length for every step
+    for change in (RepairChange(action="add_steps", count=1), RepairChange(action="remove_steps", count=1), RepairChange(action="set_steps", count=2),
+                   RepairChange(action="regroup", count=1)):
+        with pytest.raises(RepairError, match="The steps have lengths of their own, one for each ledge"):
+            change_repair(own, change)
+    for sweep in (RepairSweep(quantity="step_length"), RepairSweep(quantity="steps")):
+        with pytest.raises(RepairError, match="The steps have lengths of their own, one for each ledge"):
+            sweep_repair(own, sweep)
+    assert sweep_repair(own, RepairSweep(quantity="bondline"))["rows"]  # the rest is swept as before

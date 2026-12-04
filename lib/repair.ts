@@ -57,7 +57,7 @@ export const DAMAGE_FIELDS: Record<RepairKind, readonly RepairField[]> = {
   flush: [
     { path: "damage.diameter", label: "Deepest cut, diameter", unit: "length", hint: "The cut round the damage at the bottom of the steps." },
     { path: "steps.count", label: "Steps", whole: true, hint: "Each step is one cut, wider than the one below." },
-    { path: "steps.length", label: "Step length", unit: "length", hint: "How much wider each cut is all round: the ledge the patch bonds to." },
+    { path: "steps.length", label: "Step length", unit: "length", hint: "How much wider each cut is all round: the ledge the patch bonds to. A list gives each ledge its own length, from the widest step inward." },
     { path: "steps.plies", label: "Plies in each step", whole: true, optional: true, hint: "1 unless said." },
   ],
   external: [
@@ -117,32 +117,45 @@ const upperFirst = (text: string): string => (text ? text[0].toUpperCase() + tex
 const isTable = (value: RepairValue | undefined): value is RepairDescription => typeof value === "object" && value !== null && !Array.isArray(value);
 const tableOf = (repair: RepairDescription, name: string): RepairDescription => (isTable(repair[name]) ? (repair[name] as RepairDescription) : {});
 
-/** How a table names its ply material: by the library, typed in full, or (the patch only) not at all, which is the laminate's. */
-export function materialMode(repair: RepairDescription, table: "parent" | "patch"): "library" | "typed" | "laminate" {
+/** A table that names a ply material: the laminate's, the patch's, or the cover plies' (ADR-0131 amendment 3). */
+export type MaterialTable = "parent" | "patch" | "cover";
+
+/** How a table names its ply material: by the library, typed in full, or not at all, which for the patch is the laminate's material
+ * and for the cover plies the patch's (both "laminate" here: the material of the part under it). */
+export function materialMode(repair: RepairDescription, table: MaterialTable): "library" | "typed" | "laminate" {
   const stated = tableOf(repair, table);
   if (typeof stated.library === "string") return "library";
   return TYPED_KEYS.some((key) => key in stated) || table === "parent" ? "typed" : "laminate";
 }
 
+/** The step lengths as the repair file states them: one number for every step, or a list of one for each ledge from the widest step
+ * inward (ADR-0131 amendment 3); null when neither is stated. */
+export function stepLengths(repair: RepairDescription): number | number[] | null {
+  const stated = valueAt(repair, "steps.length");
+  if (typeof stated === "number") return stated;
+  return Array.isArray(stated) && stated.length > 0 && stated.every((v) => typeof v === "number") ? (stated as number[]) : null;
+}
+
 /** The description with a table's material named by the library: its typed constants leave the file, the rest of the table stays. */
-export function withLibraryMaterial(repair: RepairDescription, table: "parent" | "patch", id: string): RepairDescription {
+export function withLibraryMaterial(repair: RepairDescription, table: MaterialTable, id: string): RepairDescription {
   const kept = Object.fromEntries(Object.entries(tableOf(repair, table)).filter(([key]) => !TYPED_KEYS.includes(key) && !LIBRARY_KEYS.includes(key)));
   return { ...repair, [table]: { library: id, ...kept } };
 }
 
 /** The description with a table's material to be typed in full: the library's name leaves the file and the constants wait to be typed,
  * so the engine says which are missing until they are. Nothing is guessed. */
-export function withTypedMaterial(repair: RepairDescription, table: "parent" | "patch"): RepairDescription {
+export function withTypedMaterial(repair: RepairDescription, table: MaterialTable): RepairDescription {
   const kept = Object.fromEntries(Object.entries(tableOf(repair, table)).filter(([key]) => !LIBRARY_KEYS.includes(key)));
   return { ...repair, [table]: { name: "", ...kept } };
 }
 
-/** The description with the patch of the laminate's own material: the patch's table keeps what is not a material's. */
-export function withLaminateMaterial(repair: RepairDescription): RepairDescription {
-  const kept = Object.fromEntries(Object.entries(tableOf(repair, "patch")).filter(([key]) => !TYPED_KEYS.includes(key) && !LIBRARY_KEYS.includes(key)
+/** The description with the patch of the laminate's own material, or the cover plies of the patch's: the table keeps what is not a
+ * material's. */
+export function withLaminateMaterial(repair: RepairDescription, table: "patch" | "cover" = "patch"): RepairDescription {
+  const kept = Object.fromEntries(Object.entries(tableOf(repair, table)).filter(([key]) => !TYPED_KEYS.includes(key) && !LIBRARY_KEYS.includes(key)
     && !["E3", "G13", "G23", "nu13", "nu23"].includes(key) && !ENERGY_FIELDS.some((f) => f.key === key)));
-  const out: RepairDescription = { ...repair, patch: kept };
-  if (Object.keys(kept).length === 0) delete out.patch;
+  const out: RepairDescription = { ...repair, [table]: kept };
+  if (table === "patch" && Object.keys(kept).length === 0) delete out.patch;
   return out;
 }
 
@@ -164,7 +177,8 @@ export function withKind(repair: RepairDescription, kind: RepairKind): RepairDes
   const out: RepairDescription = {};
   for (const [key, value] of Object.entries({ ...plain, kind: "external", ...tables })) {
     out[key] = value as RepairValue;
-    if (key === "steps") out.patch = { layup, overlap: typeof steps.length === "number" ? steps.length : (example.overlap as number), shape: "round" };
+    if (key === "steps") out.patch = { layup, overlap: typeof steps.length === "number" ? steps.length : Array.isArray(steps.length) && typeof steps.length[0] === "number"
+      ? steps.length[0] : (example.overlap as number), shape: "round" };
   }
   if (!("patch" in out)) out.patch = { layup, overlap: example.overlap as number, shape: "round" };
   return out;
@@ -226,18 +240,20 @@ export function layupText(angles: RepairValue | undefined): string {
   return Array.isArray(angles) ? `[${angles.map((a) => String(a).replace("-", "−")).join("/")}]` : "";
 }
 
-/** A stated value as the page prints it: a list of ply angles as a layup, a number as typed, a word as it is. */
+/** A stated value as the page prints it: a list of ply angles as a layup, a list of lengths (a step length for each ledge) in its
+ * unit, a number as typed, a word as it is. */
 function statedText(value: RepairValue | undefined, unit: string): string {
   if (value === undefined) return "";
+  if (Array.isArray(value) && unit) return `${value.map((v) => String(v).replace(/^-/, "−")).join(", ")} ${unit}`;
   if (Array.isArray(value)) return `${layupText(value)}, ${value.length} ${value.length === 1 ? "ply" : "plies"}`;
   return `${String(value).replace(/^-/, "−")}${unit ? ` ${unit}` : ""}`;
 }
 
 /** A table's ply material as rows: the library's name, or the constants typed. */
-function materialRows(repair: RepairDescription, table: "parent" | "patch", units: Record<RepairUnitKind, string>): [string, string][] {
+function materialRows(repair: RepairDescription, table: MaterialTable, units: Record<RepairUnitKind, string>): [string, string][] {
   const stated = tableOf(repair, table);
   const mode = materialMode(repair, table);
-  if (mode === "laminate") return [["Ply material", "The laminate's"]];
+  if (mode === "laminate") return [["Ply material", table === "cover" ? "The patch's" : "The laminate's"]];
   const through = ["E3", "G13", "G23", "nu13", "nu23"].filter((key) => key in stated)
     .map((key): [string, string] => [key.replace("nu", "ν"), statedText(stated[key], key.startsWith("nu") ? "" : units.modulus)]);
   const energies = ENERGY_FIELDS.filter((f) => f.key in stated).map((f): [string, string] => [`Energy of a ${lowerFirst(f.label)}`, statedText(stated[f.key], units.energy)]);
@@ -263,7 +279,7 @@ export function statedGroups(repair: RepairDescription): { title: string; rows: 
     { title: kind === "external" ? "Hole and steps" : "Damage and steps", rows: rows(DAMAGE_FIELDS[kind]) },
     { title: "Patch", rows: [...materialRows(repair, "patch", units), ...rows(kind === "external" ? EXTERNAL_PATCH_FIELDS : [FLUSH_PATCH_FIELD]),
       ...(kind === "external" && typeof valueAt(repair, "patch.shape") === "string" ? [["Shape", String(valueAt(repair, "patch.shape"))] as [string, string]] : [])] },
-    ...(kind === "flush" && valueAt(repair, "cover.layup") !== undefined ? [{ title: "Cover plies", rows: rows(COVER_FIELDS) }] : []),
+    ...(kind === "flush" && valueAt(repair, "cover.layup") !== undefined ? [{ title: "Cover plies", rows: [...materialRows(repair, "cover", units), ...rows(COVER_FIELDS)] }] : []),
     { title: "Adhesive", rows: rows(ADHESIVE_FIELDS) },
     { title: "Panel and load", rows: rows(PANEL_FIELDS) },
   ];

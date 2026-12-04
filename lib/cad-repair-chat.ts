@@ -47,7 +47,7 @@ const COUNT = String.raw`(\d+|a|an|one|another|single|two|three|four|five|six|se
 /** What the template cannot hold, with the words to say so (the API's `cannot_state`, said to the engineer). */
 const NOT_IN_TEMPLATE: [RegExp, string][] = [
   [/\bscarf(?:ed)?\b|\btaper(?:ed)?\b|\bsmooth(?:ly)? (?:slope|ramp)\b/, "A scarf isn't in the repair template yet. Every repair here is stepped: a taper with no ledges can't be drawn."],
-  [/\bdifferent (?:step )?lengths?\b|\b(?:one|each) step (?:longer|shorter) than\b|\bstep \d+ (?:longer|shorter)\b|\bvary(?:ing)? (?:the )?steps?\b/, "Steps of different lengths aren't in the template yet. Every step has the one step length."],
+  [/\bdifferent (?:step )?lengths?\b|\b(?:one|each) step (?:longer|shorter) than\b|\bstep \d+ (?:longer|shorter)\b|\bvary(?:ing)? (?:the )?steps?\b/, "Here every step takes the one length. A drag or a typed size sets them all. Steps of different lengths are stated in the repair file, as a list of step lengths, one for each ledge from the widest step inward."],
   [/\b(?:oval|elliptic(?:al)?|square|rectangular|not round)\b/, "Only round outlines, or a strip on top, for now. A flush repair is round; a patch on top is round or a strip across the panel."],
   [/\bcurved?\b|\bcurvature\b|\bcylinder\b/, "A curved laminate isn't in the template yet. The laminate is flat here."],
   [/\bbacking\b|\bdoubler\b|\bboth (?:faces|sides)\b|\bunderneath\b/, "A backing isn't in the template yet. The repair is made from the top face, with no backing or second patch."],
