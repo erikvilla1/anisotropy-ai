@@ -203,7 +203,7 @@ _LABEL_UNIT = re.compile(r"\(([^()\s]+)\)\s*$")
 
 def rows_shown(rows: list[dict[str, Any]]) -> Shown:
     """A form's own numbers as its rows show them to a model (ADR-0139 amendment 1): each row's number with the one unit its label names
-    ("Width (mm)" at 25 is 25 mm; "Value (mm or N)" names no one unit), and how many ply rows the form holds (16 plies), the most a
+    ("Width (mm)" at 25 is 25 mm; "Value (mm or N)" names no one unit), and how many ply rows the form holds ("20 plies"), the most a
     layup may have on it."""
     out: set[tuple[Decimal, str]] = set()
     for row in rows:
