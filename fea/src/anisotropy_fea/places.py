@@ -706,6 +706,19 @@ def read_fields(path: str) -> dict[str, Any]:
         return json.load(handle)
 
 
+def answer(fields: dict[str, Any], place: Any, quantity: str) -> dict[str, Any]:
+    """`value_at` as the API and the studio tool hand it on: {"answers": [...]}, or {"refused": reason} for a place or a quantity this
+    result cannot answer, or a place not written as `_value_at` reads one."""
+    if not isinstance(place, dict):
+        return {"refused": "a place is an object: a point, a line, a distance out from a hole, a hole's edge, or the concentration at a hole"}
+    try:
+        return {"answers": value_at(fields, place, quantity)}
+    except PlaceError as exc:
+        return {"refused": str(exc)}
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        return {"refused": f"this place is not written as a place is read here ({type(exc).__name__}: {exc})"}
+
+
 def main(argv: list[str] | None = None) -> int:
     """`python -m anisotropy_fea.places FIELDS --place JSON --quantity NAME`: the answers as JSON on stdout, {"answers": [...]}, or
     {"refused": reason} for a place or quantity this result cannot answer (exit 0 both ways; a file that cannot be read exits 2)."""
@@ -723,13 +736,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"cannot read the place or the result: {exc}", file=sys.stderr)
         return 2
-    try:
-        out: dict[str, Any] = {"answers": value_at(fields, place, args.quantity)}
-    except PlaceError as exc:
-        out = {"refused": str(exc)}
-    except (KeyError, TypeError, ValueError) as exc:
-        out = {"refused": f"the place is not one this reader takes ({exc}); see value_at"}
-    json.dump(out, sys.stdout, ensure_ascii=False)
+    json.dump(answer(fields, place, args.quantity), sys.stdout, ensure_ascii=False)
     sys.stdout.write("\n")
     return 0
 

@@ -83,6 +83,9 @@ STATES = ("running", "done", "stopped", "refused")  # what the tool and this pro
 LOG_TAIL = 40  # lines of the job's console a status shows
 MAX_QA_BYTES = 3_000_000  # a QA file larger than the record could keep (200 checks of 3 x 4000 characters) is not read (ADR-0137)
 CHECK_TIMEOUT_S = 120.0  # a check is one `uv run` start and a model build; a Gmsh mesh takes longest
+# A place read on a stored result (ADR-0180): one `uv run` start, the fields file read (tens of megabytes for a fine mesh round a
+# hole) and a few seconds for a hole's edge
+PLACE_TIMEOUT_S = 60.0
 PROGRESS = "progress.json"
 GATE = "gate"  # the file the tool waits for once it has named the coupon (--gate)
 GATE_GO = "go"
@@ -1450,6 +1453,22 @@ class CouponJobs:
             return {"checklist": checklist, "preview": preview}
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+
+    def place(self, job: Job, place: dict, quantity: str, timeout_s: float | None = None) -> dict:
+        """A job's result read at a place named in words (ADR-0180): its fields file, as the run wrote it, asked of the studio tool's
+        `place`, which prints {"answers": [...]} or {"refused": reason}. Nothing is solved again. KeyError while the job has no fields
+        yet, FileNotFoundError when they are gone, JobRefused when the tool fails, CheckTimedOut when it outlasts the time allowed."""
+        fields = self.output_file(job, "fields")
+        done = self._studio(["place", str(fields), "--place", json.dumps(place), "--quantity", quantity], timeout_s or PLACE_TIMEOUT_S,
+                            user_email=job.user_email)
+        try:
+            found = json.loads(done.stdout) if done.returncode == 0 else None
+        except json.JSONDecodeError:
+            found = None
+        if not isinstance(found, dict) or not ("answers" in found or "refused" in found):
+            tail = (done.stderr or done.stdout).strip().splitlines()[-3:]
+            raise JobRefused("the studio tool failed: " + (" | ".join(tail) or f"exit code {done.returncode}"))
+        return found
 
     def tow(self, values: bytes, timeout_s: float | None = None, every: bool = False) -> dict:
         """A fibre tow record (ADR-0074): its checklist and, when nothing blocks, its result, as `studio_tool.py tow` writes them."""

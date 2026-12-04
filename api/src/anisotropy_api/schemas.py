@@ -8,7 +8,7 @@ import uuid
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, PrivateAttr, SerializerFunctionWrapHandler, Tag,
-                      model_serializer, model_validator)
+                      field_validator, model_serializer, model_validator)
 
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.library import LibraryMaterial, library_material
@@ -744,6 +744,77 @@ class ExplainResponse(Contract):
     withheld: bool
     reason: str | None
     facts: dict[str, Any]
+
+
+# The kinds of place a stored result is read at (ADR-0180), as `anisotropy_fea.places.value_at` takes them, and the keys beside them.
+PLACE_KINDS = ("point", "line", "from_hole", "hole_edge", "concentration")
+PLACE_KEYS = frozenset({*PLACE_KINDS, "through", "at", "radii", "angles_deg"})
+MAX_PLACE_CHARACTERS = 4000  # a place written out as JSON: a few points, a list of distances or angles
+MAX_PLACE_POINTS = 64  # distances along a line, radii out from a hole or angles on its edge, in one request
+
+
+class PlaceRequest(Contract):
+    """A place on a coupon job's result and the quantity to read there (ADR-0180), as `anisotropy_fea.places.value_at` takes them. The
+    place is one of a point (`point`: [x, y], "centre", {"node": label}, {"element": label} or {"middle_of": set}), points along a line
+    (`line` with `at`), points out from a hole (`from_hole` with `radii`), its edge (`hole_edge` with `angles_deg`) or the concentration
+    factor at it (`concentration`), with a height through the laminate (`through`) where the quantity is a ply's. The fea package reads
+    the rest and refuses, in words, what the result cannot answer."""
+
+    place: dict[str, Any]
+    quantity: Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_]+$")]
+
+    @field_validator("place")
+    @classmethod
+    def _one_kind(cls, place: dict[str, Any]) -> dict[str, Any]:
+        kinds = [key for key in PLACE_KINDS if key in place]
+        if len(kinds) != 1:
+            raise ValueError(f"a place is one of {', '.join(PLACE_KINDS)}; this one names {', '.join(kinds) or 'none'}")
+        if unknown := sorted(set(place) - PLACE_KEYS):
+            raise ValueError(f"a place has no key {', '.join(map(repr, unknown))}; its keys are {', '.join(sorted(PLACE_KEYS))}")
+        if len(json.dumps(place)) > MAX_PLACE_CHARACTERS:
+            raise ValueError(f"a place is at most {MAX_PLACE_CHARACTERS} characters written out")
+        for key in ("at", "radii", "angles_deg"):
+            if key in place and (not isinstance(place[key], list) or len(place[key]) > MAX_PLACE_POINTS):
+                raise ValueError(f"{key} is a list of at most {MAX_PLACE_POINTS} numbers")
+        return place
+
+
+class PlaceElement(Contract):
+    """An element a value was read from: its label, its centroid, and how far that lies from the point asked for."""
+
+    element: str
+    centroid: list[float]
+    centroid_from_point: float | None = None
+
+
+class PlaceAnswer(Contract):
+    """One value read at a place (ADR-0180): the quantity and its words, the value (None at an interface of two plies, whose two faces
+    are `values`), its unit, the place in words, the elements it was read from, how far off the model a point lies (`off`), the ply
+    and face, the axes, the method in words, the elements' or faces' own values when the value is their mean, and the frame x and y
+    are in."""
+
+    quantity: str
+    words: str
+    value: float | None
+    unit: str
+    place: str
+    elements: list[PlaceElement]
+    method: str
+    frame: str
+    off: float | None = None
+    ply: str | None = None
+    axes: str | None = None
+    values: list[float] | None = None
+
+
+class PlaceResponse(Contract):
+    """A coupon job's result read at a place (ADR-0180): the answers in the order the place lists its points, or the reason the result
+    cannot answer (`refused`) with no answers. Nothing is solved again."""
+
+    job_id: str
+    quantity: str
+    answers: list[PlaceAnswer]
+    refused: str | None = None
 
 
 class Quantity(Contract):

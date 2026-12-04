@@ -14,6 +14,7 @@
     uv run python tools/studio_tool.py wing-shape <wing.json> --out <dir>   # a wing's shape built from its description, nothing meshed or written
     uv run python tools/studio_tool.py part-setup <request.json> --out <dir> # a part's setup checked against its part map (ADR-0168)
     uv run python tools/studio_tool.py part-solve <request.json> --out <dir>  # a part's surfaces solved in CalculiX: part-result.json
+    uv run python tools/studio_tool.py place <fields.json> --place <JSON> --quantity <name>  # a stored result read at a place: JSON on stdout
 
 `check` judges a values file the way `tools/run_coupon.py` will (`checks.setup_checklist`) and exits 0 whatever it finds: the
 checklist says. `coupons` reads each coupon's spec and case page. `values` is the inverse of the form's reading
@@ -53,8 +54,10 @@ part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and t
 `refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
 `serve`. `part-solve` solves a part's surfaces in CalculiX (ADR-0169) from a request {"step": <the STEP file's name, in the
 request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
-`refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. Nothing
-here computes a result: the modules named do.
+`refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. `place`
+reads a stored result's fields file (a run's, as the job wrote it) at a place named in words (ADR-0180, `places.answer`) and prints
+{"answers": [...]} or {"refused": reason}; nothing is solved again, and a file or place that cannot be read exits 1 with the reason.
+Nothing here computes a result: the modules named do.
 """
 
 from __future__ import annotations
@@ -87,6 +90,7 @@ from anisotropy_fea.forms import text_of
 from anisotropy_fea.intake import FIELDS, IntakeError, read_input, values_of_spec
 from anisotropy_fea.kernel import solve_deck
 from anisotropy_fea.mesh import KernelError
+from anisotropy_fea.places import answer as place_answer, read_fields
 from anisotropy_fea.preview import preview_data, shape_data
 from anisotropy_fea.spec import PLATE_KINDS, TEST_CODES, SpecError, layup_text, load_spec
 from anisotropy_fea.test_quantities import method_inputs
@@ -752,9 +756,23 @@ def main() -> None:
     p = commands.add_parser("wing-shape", help="a wing's shape built from its description (JSON), nothing meshed or written: wing-shape.json")
     p.add_argument("wing", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p = commands.add_parser("place", help="a stored result's value at a place named in words (ADR-0180), as JSON; nothing is solved")
+    p.add_argument("fields", type=Path, help="the result's fields file, as a run wrote it (or gzipped)")
+    p.add_argument("--place", required=True, help="the place, as JSON (anisotropy_fea.places.value_at)")
+    p.add_argument("--quantity", required=True, help="the quantity's name, e.g. U2, laminate_sigma_y, S11 or tangential")
     args = parser.parse_args()
     with enabled.every_test(args.every_test):
         answer_command(args)
+
+
+def read_place(fields: Path, place: str, quantity: str) -> dict:
+    """`place`: the result at `fields` read at `place` (JSON) for `quantity` (ADR-0180); a file or a place that cannot be read stops the
+    tool with the reason."""
+    try:
+        found, asked = read_fields(str(fields)), json.loads(place)
+    except (OSError, ValueError) as exc:
+        sys.exit(f"studio_tool: the result or the place cannot be read: {exc}")
+    return place_answer(found, asked, quantity)
 
 
 def answer_command(args: argparse.Namespace) -> None:
@@ -787,6 +805,8 @@ def answer_command(args: argparse.Namespace) -> None:
             part_solve(args.request, args.out)
         elif args.command == "wing-shape":
             wing_shape(args.wing, args.out)
+        elif args.command == "place":
+            print(json.dumps(read_place(args.fields, args.place, args.quantity), ensure_ascii=False))
         elif args.command == "tow":
             answer = tow_answer(args.values)
             write_json(args.out / "tow.json", answer)

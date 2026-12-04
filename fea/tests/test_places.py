@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from anisotropy_fea.mesher import gmsh_available
-from anisotropy_fea.places import PlaceError, main, value_at
+from anisotropy_fea.places import PlaceError, answer, main, value_at
 
 needs_gmsh = pytest.mark.skipif(gmsh_available() is None,
                                 reason="Gmsh is not available: from fea/ run `uv sync --extra mesh` (on Linux also apt install libglu1-mesa)")
@@ -116,6 +117,31 @@ def test_the_command_answers_as_json_and_refuses_in_words(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["answers"][0]["value"] == pytest.approx(1.17)
     assert main([str(path), "--place", json.dumps({"point": [3, 7]}), "--quantity", "M_x"]) == 0
     assert "holds no bending moment" in json.loads(capsys.readouterr().out)["refused"]
+
+
+def test_a_place_not_written_as_one_is_refused_in_words_not_by_a_trace():
+    assert "a place is an object" in answer(small(), [3, 7], "U1")["refused"]
+    assert answer(small(), {"point": {"node": "P.99"}}, "U1")["refused"] == "there is no node P.99 in this model"
+    assert "not written as a place is read here (KeyError: 'to')" in answer(small(), {"line": {"from": [0, 0]}}, "U1")["refused"]
+    assert answer(small(), {"point": [3, 7]}, "U1")["answers"][0]["value"] == pytest.approx(1.17)
+
+
+def test_the_studio_tool_reads_a_place_as_the_api_asks_it(tmp_path):
+    """The API asks `studio_tool.py place` (ADR-0180): the answers on stdout, a refusal in words, an unreadable file stopped with the reason."""
+    path = tmp_path / "fields.json"
+    path.write_text(json.dumps(small()))
+    tool = Path(__file__).parents[1] / "tools" / "studio_tool.py"
+
+    def place(fields: Path, where: str, quantity: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(tool), "place", str(fields), "--place", where, "--quantity", quantity],
+                              capture_output=True, text=True, encoding="utf-8")
+
+    done = place(path, json.dumps({"point": "centre"}), "laminate_sigma_y")
+    assert done.returncode == 0 and json.loads(done.stdout)["answers"][0]["value"] == pytest.approx(25.0)
+    refused = place(path, json.dumps({"point": [5, 5]}), "S11")
+    assert refused.returncode == 0 and "is a ply's: name the ply" in json.loads(refused.stdout)["refused"]
+    missing = place(tmp_path / "none.json", json.dumps({"point": [5, 5]}), "U1")
+    assert missing.returncode == 1 and "the result or the place cannot be read" in missing.stderr
 
 
 # ---------------------------------------------------------------------------------------------------------------- a hole
