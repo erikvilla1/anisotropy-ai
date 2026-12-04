@@ -1,7 +1,6 @@
 {
- "about": "A part's plan of a repair approved, as POST /v1/part-plans/{id}/approve answers it (slice 6 contract): the plan running, the setup its changes leave and that setup's check. PROVISIONAL until the join of slice 6 replaces it with the API's own answer (6b's test, 6a's part_repair): shaped from the slice 6 contract, not written by the server.",
  "plan": {
-  "id": "6c0e5a7b-2222-4333-8444-000000000001",
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
   "kind": "part",
   "project": null,
   "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
@@ -26,8 +25,6 @@
     ],
     "change": {
      "action": "layup",
-     "material": "im7-8552",
-     "thickness_mm": 0.18288,
      "angles": [
       45.0,
       -45.0,
@@ -38,6 +35,14 @@
       -45.0,
       45.0
      ],
+     "effect": {
+      "made": [
+       "R1",
+       "R2"
+      ],
+      "changed": [],
+      "emptied": []
+     },
      "regions": [
       {
        "walls": [
@@ -67,14 +72,8 @@
        ]
       }
      ],
-     "effect": {
-      "made": [
-       "R1",
-       "R2"
-      ],
-      "emptied": [],
-      "changed": []
-     }
+     "material": "im7-8552",
+     "thickness_mm": 0.18288
     },
     "question": null,
     "state": "done",
@@ -93,32 +92,32 @@
      "W4"
     ],
     "change": {
-     "action": "hold",
      "on": [
       {
-       "wall": "W1",
-       "edge": "E4"
+       "edge": "E4",
+       "wall": "W1"
       },
       {
-       "wall": "W2",
-       "edge": "E4"
+       "edge": "E4",
+       "wall": "W2"
       },
       {
-       "wall": "W3",
-       "edge": "E4"
+       "edge": "E4",
+       "wall": "W3"
       },
       {
-       "wall": "W4",
-       "edge": "E4"
+       "edge": "E4",
+       "wall": "W4"
       }
      ],
      "holds": "clamped",
+     "action": "hold",
      "effect": {
       "made": [
        "S1"
       ],
-      "emptied": [],
-      "changed": []
+      "changed": [],
+      "emptied": []
      }
     },
     "question": null,
@@ -135,19 +134,19 @@
      "W2"
     ],
     "change": {
-     "action": "pressure",
      "on": [
       "W2"
      ],
-     "pressure_kPa": 0.5,
-     "pushes_on": "side_a",
+     "action": "pressure",
      "effect": {
       "made": [
        "L1"
       ],
-      "emptied": [],
-      "changed": []
-     }
+      "changed": [],
+      "emptied": []
+     },
+     "pushes_on": "side_a",
+     "pressure_kPa": 0.5
     },
     "question": null,
     "state": "done",
@@ -169,7 +168,7 @@
     "n": 5,
     "role": "Solver",
     "tool": "repair",
-    "line": "Repair a 25 mm hole in the lower skin (W2) at (200, 250, -10) mm: a flush repair of 4 steps 12.5 mm long, 1 ply a step (the sentence gives none), cut from side A, the outer side (the sentence names no side), bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa. The part is solved as it is set up, the lower skin's largest running load within the repair's reach is found, and the repair is cut from its layup along that load and worked by hand: the adhesive's elastic limit load beside the wall's load, not the repair's strength",
+    "line": "Repair the lower skin (W2) at x = 200 mm, y = 250 mm, z = -10 mm, the damage cut out as a 25 mm hole: a flush repair cut from side A (the outer side), as the sentence names no side, 4 steps of 12.5 mm, 1 ply a step (the sentence gives none), filled with the wall's own IM7 / 8552 plies; bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa. Worked by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as set up. Not the repair's strength: the adhesive yields before it fails.",
     "quote": "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
     "regions": [
      "W2"
@@ -179,7 +178,6 @@
     "state": "planned",
     "note": null,
     "repair": {
-     "wall": "W2",
      "at": {
       "point_mm": [
        200.0,
@@ -187,19 +185,20 @@
        -10.0
       ]
      },
-     "damage_diameter_mm": 25.0,
      "kind": "flush",
-     "cut_from": "side_a",
-     "steps": 4,
-     "step_length_mm": 12.5,
-     "plies_per_step": 1,
+     "wall": "W2",
      "cover": null,
      "patch": null,
+     "steps": 4,
      "adhesive": {
-      "shear_modulus_MPa": 1000.0,
       "thickness_mm": 0.1,
+      "shear_modulus_MPa": 1000.0,
       "shear_strength_MPa": 30.0
-     }
+     },
+     "cut_from": "side_a",
+     "plies_per_step": 1,
+     "step_length_mm": 12.5,
+     "damage_diameter_mm": 25.0
     }
    }
   ],
@@ -500,5 +499,5 @@
    "mass_missing": null
   }
  },
- "run_id": null
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000002"
 }

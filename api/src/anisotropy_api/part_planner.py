@@ -34,6 +34,14 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
   (`_design_read`): a target only as a strength ratio the sentence writes, the most plies only as it writes them, else one question back
   in the server's words (`design_question`); the material, the ply and the regions taken from the setup the plan leaves where the
   sentence names none, each said so in the line (`_design_choice`). The step carries `design`, the request ADR-0173's design reads.
+- The repair (ADR-0176): a `repair` step on one wall stands in place of the solve, after the server's check (the repair solves the part
+  as set up first). Its values are read only where the sentence's words tie them to what they are (`_repair_read`): the damage's
+  diameter, its place (a point with its unit, or the wall's weakest place), the steps and their length and the adhesive's shear
+  modulus, thickness and shear strength, each copied by the step as written and held to the server's own reading, else asked back
+  once in the server's words (`repair_question`); the kind, the side and the plies a step from the words, else flush, side A and one
+  ply, each said so in the line; the outer and the inner side by the map's side A. A verdict the sentence asks for ("strong enough",
+  "margin") is answered in the line in the server's words and never read as a number. The step carries `repair`, the request
+  ADR-0175's repair reads.
 """
 
 from __future__ import annotations
@@ -54,17 +62,19 @@ from . import part_services
 from .assistant import PART_PLAN_SYSTEM
 from .planner import (MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       plan_with, run_leaves_out, shown, units_beside)
-from .planner_kinds import _number, _opened, _schema, _step, repair_digest
-from .proposals import _plain, _squash, _written, numbers_written, unit_named
+from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
+from .proposals import _NUMBER, _plain, _squash, _written, numbers_written, unit_named
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
 CHANGES = ("layup", "hold", "force", "pressure", "criterion", "free", "unload")
-TOOLS = (*CHANGES, "solve", "design", "answer")  # what a model may name; `check` is the server's, before the solve or the design
-RUNS = ("solve", "design")  # a plan's one run: the static check's solve, or in its place the layup design, which ends with its own solve
-REPORTED = (*RUNS, "answer")  # the page carries the run (`POST /v1/part-solves` or `/v1/part-designs`) and the answers, and reports them
+TOOLS = (*CHANGES, "solve", "design", "repair", "answer")  # what a model may name; `check` is the server's, before the run
+# a plan's one run: the static check's solve, or in its place the layup design, which ends with its own solve, or a repair on one wall,
+# which begins with one (ADR-0176)
+RUNS = ("solve", "design", "repair")
+REPORTED = (*RUNS, "answer")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
-        "target", "most_plies", "angles")
+        "target", "most_plies", "angles", "quantities")
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
@@ -86,6 +96,7 @@ ALIGNED_DEGREES = 1.0  # a direction this close to x, y or z is said as that axi
 END_SHARE = 1e-3
 LINES = {"check": "Check the setup before the solve",
          "check design": "Check the setup before the design",
+         "check repair": "Check the setup before the repair",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
          # a plan that changes nothing before its solve says so: the setup the page holds is solved as it stands (ADR-0171 amendment 1)
          "solve as it stands": "Solve the part as it is set up, changing nothing: the largest displacement, each wall's lowest strength "
@@ -104,11 +115,34 @@ THICKEST_PLY_MM = Decimal(2)  # part_setup.THICKEST_PLY_MM
 DESIGN_ANGLES = {"0": (0.0,), "45": (45.0, -45.0), "90": (90.0,)}  # what the model names: 45 is the pair, +45 and -45 together
 FAMILY = (0.0, 45.0, -45.0, 90.0)  # part_design.FAMILY, in its order
 DESIGN_BASIS = "; a region made thinner is not checked for buckling"  # after the solve's basis: what a design adds to what it leaves out
+# A repair on one wall (ADR-0176), as its reader takes it (`anisotropy_fea.part_repair.read_repair`, ADR-0175): the route reads it again by
+# that reader before any job starts. What the step copies of the sentence, each by what it is (`quantities`), and how a line names each.
+REPAIR_QUANTITIES = ("damage", "at", "steps", "step_length", "plies_per_step", "shear_modulus", "adhesive_thickness", "shear_strength",
+                     "patch_layup", "patch_overlap", "cover_layup", "cover_overlap")
+REPAIR_WORDS = {"damage": "the damage's diameter", "at": "where the damage is", "steps": "the steps", "step_length": "each step's length",
+                "plies_per_step": "the plies a step", "shear_modulus": "the adhesive's shear modulus",
+                "adhesive_thickness": "the adhesive's thickness", "shear_strength": "the adhesive's shear strength",
+                "patch_layup": "the patch's layup", "patch_overlap": "the patch's overlap", "cover_layup": "the cover plies' layup",
+                "cover_overlap": "the cover plies' overlap"}
+REPAIR_ASKS = {"damage": "the damage's diameter with its unit",
+               "at": "where the damage is (a point x, y and z with its unit, or the wall's weakest place)",
+               "kind": "whether it is a flush repair or an external patch", "steps": "how many steps it has",
+               "step_length": "each step's length with its unit", "patch_layup": "layup", "patch_overlap": "overlap past the hole",
+               "shape": "shape (round, or a strip across the wall)", "cover_layup": "layup", "cover_overlap": "overlap past the widest cut",
+               "shear_modulus": "shear modulus", "adhesive_thickness": "thickness", "shear_strength": "shear strength"}
+ADHESIVE = ("shear_modulus", "adhesive_thickness", "shear_strength")
+# The answer to a verdict the sentence asks of a repair, and the repair's basis: the engine gives no strength for a repair (ADR-0136).
+VERDICT_ANSWER = ("The check gives the adhesive's elastic limit load beside the wall's load at the repair, not a strength or a margin.")
+REPAIR_BASIS = ("Worked by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as set "
+                "up. Not the repair's strength: the adhesive yields before it fails.")
 
 # Each unit a value may be written in, to the setup's own (N, kPa, mm), by a fixed table with the engine's own factors (ADR-0002).
 FORCE_UNITS = {"N": Decimal(1), "kN": Decimal(1000), "lbf": Decimal(repr(LBF))}
 PRESSURE_UNITS = {"kPa": Decimal(1), "Pa": Decimal("0.001"), "MPa": Decimal(1000), "psi": Decimal(repr(PSI)) / 1000}
 THICKNESS_UNITS = {"mm": Decimal(1), "in": Decimal(repr(INCH)) * 1000}
+LENGTH_UNITS = {"mm": Decimal(1), "cm": Decimal(10), "m": Decimal(1000), "in": Decimal(repr(INCH)) * 1000}  # a repair's (mm)
+STRESS_UNITS = {"MPa": Decimal(1), "GPa": Decimal(1000), "kPa": Decimal("0.001"), "psi": Decimal(repr(PSI)) / 10**6,
+                "ksi": Decimal(repr(PSI)) / 1000, "Msi": Decimal(repr(PSI))}  # an adhesive's modulus and strength (MPa)
 
 # The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
 HOLD_NAMED = {
@@ -137,6 +171,52 @@ MOST_PLIES_SAID = (
     re.compile(r"\b(?:plies|ply count|layers)\s+(?:of\s+)?(?:at most|no more than|not more than|up to)\s+(\d+)\b"),
 )
 _ID_SHAPED = re.compile(r"[a-z]\d+")
+# A repair's values, read only where the words tie them to what they are (ADR-0176): each place a keyword is written claims the number with
+# a unit of its table nearest to it within `TIE_REACH` characters ("a 25 mm hole", "4 steps 12.5 mm long", "shear modulus 1000 MPa",
+# "0.1 mm thick"); a number no word ties is not taken. Overlap is one keyword for a patch's and the cover plies'.
+TIE_REACH = 40
+NUMBER_IN_TEXT = _NUMBER
+UNIT_AFTER = re.compile(r"\s*-?\s*([a-zµμ°\"]+(?:\s*/\s*[a-z]+)?)")
+REPAIR_TIES: dict[str, tuple[re.Pattern, dict[str, Decimal]]] = {
+    "damage": (re.compile(r"\b(?:holes?|damage\w*|dents?|cracks?|impacts?|delamination|puncture|cut[\s-]?out|diam(?:eter)?|dia)\b"),
+               LENGTH_UNITS),
+    "step_length": (re.compile(r"\bsteps?\b|\blong\b|\blength\w*"), LENGTH_UNITS),
+    "overlap": (re.compile(r"\boverlap\w*|\bpast\b|\bbeyond\b"), LENGTH_UNITS),
+    "adhesive_thickness": (re.compile(r"\bthick\w*|\bbond[\s-]?line\b|\bglue[\s-]?line\b"), LENGTH_UNITS),
+    "shear_modulus": (re.compile(r"\bmodul\w*|(?<![a-z0-9])g\s*="), STRESS_UNITS),
+    "shear_strength": (re.compile(r"\bstrength\w*(?![\s-]*ratio)|\ballowable\w*|τ|\btau\b"), STRESS_UNITS),
+}
+TIED_AS = {"patch_overlap": "overlap", "cover_overlap": "overlap"}
+_SIGNED = r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))"
+_LENGTH_WORD = r"(?:\s*(mm|cm|m|inch(?:es)?|in(?!\s+(?:the|a|an|its|this|that|each|every)\b)|millimet(?:re|er)s?)(?![a-z]))"
+POINT_EACH = re.compile(rf"(?<![a-z0-9])x\s*=\s*{_SIGNED}{_LENGTH_WORD}?\s*,?\s*(?:and\s+)?y\s*=\s*{_SIGNED}{_LENGTH_WORD}?\s*,?\s*"
+                        rf"(?:and\s+)?z\s*=\s*{_SIGNED}{_LENGTH_WORD}?")
+POINT_TRIPLE = re.compile(rf"\(\s*{_SIGNED}\s*,\s*{_SIGNED}\s*,\s*{_SIGNED}\s*\){_LENGTH_WORD}")
+WEAKEST = re.compile(r"\bweakest\b|\b(?:lowest|least|smallest|minimum)\s+strength[\s-]*ratio|"
+                     r"\bstrength[\s-]*ratio\s+is\s+(?:the\s+)?(?:lowest|least|smallest)")
+_COUNTED = r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+STEPS_SAID = re.compile(rf"(?<![\w.]){_COUNTED}\s*-?\s*steps?\b")
+PLIES_PER_STEP = re.compile(rf"(?<![\w.]){_COUNTED}\s*(?:plies|ply|layers?)\s+(?:per|a|an|each|every|in\s+each|to\s+each|for\s+each)\s+"
+                            r"step\b")
+# The kind, the side and an external patch's shape, only as the words name them: flush (a scarf or a stepped cut filled level) unless
+# the words name an external patch; the side by its letter, or the outer or the inner side by what the map says side A is.
+FLUSH = re.compile(r"\bflush\b|\bscarf\w*")
+STEPPED = re.compile(r"\bstepped\b|\bstep[\s-]?lap\w*")
+EXTERNAL = re.compile(r"\bexternal\b(?!\s+(?:side|face|surface))|\bdoubler\w*|\bbonded\s+(?:on\s+top|over|onto)\b|\bon\s+top\b|"
+                      r"\bpatch\s+over\b|\boverlay\w*|\bover\s+the\s+hole\b")
+SIDE_LETTER = re.compile(r"\bside\s+([ab])\b")
+OUTER = re.compile(r"\boutside\b|\bouter\s+(?:side|face|surface)\b|\bexterior\b")
+INNER = re.compile(r"\binside\b|\binner\s+(?:side|face|surface)\b|\binterior\b")
+# a side named by words the map does not say ("from the top", "the underside"): asked back, never taken for side A
+SIDE_OTHER = re.compile(r"\bfrom\s+(?:the\s+)?(?:top|bottom|above|below|upper\s+side|lower\s+side|front|back)\b|\bunderside\b|"
+                        r"\b(?:top|bottom)\s+(?:side|face|surface)\b")
+ROUND = re.compile(r"\b(?:round|circular|circle|disc|disk)\b")
+STRIP = re.compile(r"\b(?:strip|band|full[\s-]?width)\b")
+COVER = re.compile(r"\b(?:cover|cap)\s+(?:ply|plies|layers?)\b")
+# A verdict asked of a repair: answered in the line in the server's words, never read as a number, and no answer step of it is kept.
+VERDICT_ASKED = re.compile(r"\bstrong\s+enough\b|\bhow\s+strong\b|\bmargins?\b|\bsafety[\s-]*factors?\b|\bfactors?\s+of\s+safety\b|"
+                           r"\breserve[\s-]*factors?\b|\b(?:fos|sf|rf)\b|\bsafe\b|\bhold\s+up\b|\bhold\s+the\s+load\b|"
+                           r"\b(?:will|would|does|can|is)\s+(?:it|the\s+repair|the\s+patch)\s+(?:hold|survive|work|pass|fail)\w*")
 
 TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "layup": ("Give walls one layup: plies of one material of the library, listed from side A to side B as the sentence writes the "
@@ -179,6 +259,19 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
                 "value": "the ply thickness as the sentence writes it, or null for the library's ply",
                 "unit": "the unit written beside the ply thickness, or null",
                 "angles": "the ply angles the sentence allows, of 0, 45 (meaning +45 and -45) and 90, or null when it names none"}),
+    "repair": ("Repair damage in one wall (the repair service): the part is solved as set up, the wall's largest in-plane load is found "
+               "at the damage, and a stepped repair cut from the wall's own plies along that load is worked by hand, giving the "
+               "adhesive's elastic limit load beside that load. It begins with its own solve, so it stands in place of the solve. The "
+               "software checks the setup first, and asks the engineer for any value the sentence does not write.",
+               {"walls": "the one wall the damage is in, by id, as the sentence names it",
+                "side": "side_a or side_b when the sentence says which side the repair is made from (the outer side is side A where "
+                        "the wall's side A is its outer side); null when it says none",
+                "quantities": "each value of the repair the sentence writes, by what it is, copied exactly as written with its unit: "
+                              "damage (the damage's or the hole's diameter, such as \"25 mm\"), at (where the damage is: the point, "
+                              "such as \"x = 200 mm, y = 250 mm, z = -10 mm\", or the words for the wall's weakest place), steps (how "
+                              "many), step_length, plies_per_step, shear_modulus, adhesive_thickness and shear_strength (the "
+                              "adhesive's), patch_layup and patch_overlap (an external patch's), cover_layup and cover_overlap (a "
+                              "flush repair's cover plies); leave out what it does not write, and [] for any other tool"}),
     "answer": ("Answer a question about the result of the solve, from the result's own values, after it.",
                {"question": "the engineer's question about the result, in one short sentence"}),
 }
@@ -727,7 +820,12 @@ def part_schema(offer: Offer) -> dict[str, Any]:
         "zero_degrees": _nullable({"type": "string", "enum": list(offer.directions)}),
         "criterion": _nullable({"type": "string", "enum": list(CRITERIA)}),
         "question": _nullable(text), "target": _nullable(text), "most_plies": _nullable(text),
-        "angles": _nullable({"type": "array", "items": {"type": "string", "enum": list(DESIGN_ANGLES)}})})
+        "angles": _nullable({"type": "array", "items": {"type": "string", "enum": list(DESIGN_ANGLES)}}),
+        # a repair's values, by what each is: one plain array of objects whose keys are each required (no union and no optional
+        # parameter: the structured outputs' limits on both are near, ADR-0176), and [] for every other tool
+        "quantities": {"type": "array", "items": {"type": "object", "properties": {"what": {"type": "string", "enum": list(REPAIR_QUANTITIES)},
+                                                                                 "text": text},
+                                                  "required": ["what", "text"], "additionalProperties": False}}})
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -1376,6 +1474,512 @@ def design_request(read: DesignRead, choice: DesignChoice) -> dict[str, Any]:
             "regions": None if read.walls is None else [str(r.get("id")) for r in choice.regions]}
 
 
+# ===================================================================================================== a repair on one wall (ADR-0176)
+
+def repair_text(sentence: str, quote: str, others: list[str]) -> str:
+    """The words a repair is read from: the sentence in plain text without the other steps' quotes (a pressure "pushing on its outer
+    side" is no side of the repair, and its 0.5 kPa no value of it); where another quote lies inside the repair's own, it stays."""
+    text = _plain(sentence)
+    own = _plain(quote)
+    for other in others:
+        plain = _plain(other)
+        if plain and plain not in own:
+            text = text.replace(plain, " ", 1)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+@dataclass
+class RepairPoint:
+    """A point the words write for the damage: in mm, its words as written (in mm beside them when written in another unit), and where
+    it lies in the text; or why there is none (`why`: "none", or "no unit" when its numbers are written without one)."""
+
+    mm: list[Decimal] | None = None
+    words: str = ""
+    span: tuple[int, int] = (0, 0)
+    why: str = "none"
+
+
+def read_point(text: str) -> RepairPoint:
+    """A point as plain text writes it: "x = 200 mm, y = 250 mm, z = -10 mm" (each with its unit, or the unit after the last alone) or
+    "(200, 250, -10) mm", converted by the fixed table of lengths (`LENGTH_UNITS`)."""
+    each = POINT_EACH.search(text)
+    triple = POINT_TRIPLE.search(text)
+    if each is not None:
+        numbers = [Decimal(each.group(n)) for n in (1, 3, 5)]
+        units = [each.group(n) for n in (2, 4, 6)]
+        if units[2] and not units[0] and not units[1]:
+            units = [units[2]] * 3
+        span = each.span()
+    elif triple is not None:
+        numbers = [Decimal(triple.group(n)) for n in (1, 2, 3)]
+        units = [triple.group(4)] * 3
+        span = triple.span()
+    else:
+        return RepairPoint()
+    named = [unit_named(unit) if unit else None for unit in units]
+    if any(unit not in LENGTH_UNITS for unit in named):
+        return RepairPoint(span=span, why="no unit")
+    mm = [number * LENGTH_UNITS[unit] for number, unit in zip(numbers, named, strict=True)]
+    words = ", ".join(f"{axis} = {_written(number)} {unit}" for axis, number, unit in zip(AXES, numbers, named, strict=True))
+    if any(unit != "mm" for unit in named):
+        words += " (" + ", ".join(_number_words(value) for value in mm) + " mm)"
+    return RepairPoint(mm=mm, words=words, span=span, why="")
+
+
+def _measures(text: str, table: dict[str, Decimal]) -> list[tuple[int, int, Decimal, str]]:
+    """Every number of plain text with a unit of the table written right after it: where it starts and ends, the number and the unit."""
+    found = []
+    for match in NUMBER_IN_TEXT.finditer(text):
+        after = UNIT_AFTER.match(text, match.end())
+        named = unit_named(after.group(1)) if after else None
+        if named in table:
+            found.append((match.start(), after.end(), Decimal(match.group()), named))
+    return found
+
+
+def tied_measures(text: str, away: tuple[int, int] = (0, 0)) -> dict[str, list[tuple[Decimal, str]]]:
+    """The values the words tie to what they are ("a 25 mm hole", "4 steps 12.5 mm long", "shear modulus 1000 MPa", "0.1 mm thick"): each
+    place a keyword of `REPAIR_TIES` is written claims the number with a unit of its table nearest to it, before or after, within
+    `TIE_REACH` characters; a number claimed by two goes to the nearer, and a number of the point (`away`) is none of them. Each value
+    once, in the order written; a value with no word that says what it is, is tied to nothing."""
+    tied: dict[str, list[tuple[Decimal, str]]] = {what: [] for what in REPAIR_TIES}
+    for table in (LENGTH_UNITS, STRESS_UNITS):
+        measures = [m for m in _measures(text, table) if not (away[0] <= m[0] < away[1])]
+        claims = []
+        for what, (keyword, its_table) in REPAIR_TIES.items():
+            if its_table is not table:
+                continue
+            for word in keyword.finditer(text):
+                gaps = [(m[0] - word.end() if m[0] >= word.end() else word.start() - m[1] if m[1] <= word.start() else 0, n)
+                        for n, m in enumerate(measures)]
+                near = [(gap, n) for gap, n in gaps if 0 <= gap <= TIE_REACH]
+                if near:
+                    claims.append((*min(near), what))
+        owner: dict[int, str] = {}
+        for _, n, what in sorted(claims):
+            owner.setdefault(n, what)
+        for n in sorted(owner):
+            value = (measures[n][2], measures[n][3])
+            if value not in tied[owner[n]]:
+                tied[owner[n]].append(value)
+    return tied
+
+
+def _measure_words(number: Decimal, unit: str, table: dict[str, Decimal]) -> str:
+    """A value with its unit as written, and in the table's first unit beside it when written in another: "0.004 in (0.1016 mm)"."""
+    first = next(iter(table))
+    return f"{_written(number)} {unit}" + ("" if unit == first else f" ({_number_words(number * table[unit])} {first})")
+
+
+def _counts_said(text: str, pattern: re.Pattern) -> list[int]:
+    """The whole numbers the words write where the pattern ties them ("4 steps", "two plies a step"), once each, in order."""
+    found: list[int] = []
+    for match in pattern.finditer(text):
+        word = match.group(1)
+        value = int(word) if word.isdigit() else COUNT_WORDS.get(word)
+        if value is not None and value not in found:
+            found.append(value)
+    return found
+
+
+@dataclass
+class RepairRead:
+    """A repair step's values as the sentence writes them, read before the setup is known (`_repair_read`): each value with the words
+    its line gives it, and whether the sentence states the kind, the side and the plies a step (else flush, side A and one ply, said
+    so); what is asked back (`asks`), the walls a name fits when it fits more than one (`fits`), whether the sentence asks for a verdict
+    (`verdict`, answered in the server's words and never read as a number); or why the step is not the sentence's (`reasons`)."""
+
+    wall: str | None = None
+    fits: list[str] = field(default_factory=list)
+    at: dict[str, Any] | None = None
+    at_words: str = ""
+    damage: Decimal | None = None
+    damage_words: str = ""
+    kind: str = "flush"
+    kind_stated: bool = False
+    side: str = "side_a"
+    side_stated: bool = False
+    side_words: str = ""
+    steps: int | None = None
+    step_length: Decimal | None = None
+    step_length_words: str = ""
+    plies_per_step: int = 1
+    plies_stated: bool = False
+    patch_angles: list[float] | None = None
+    patch_words: str = ""
+    patch_overlap: Decimal | None = None
+    patch_overlap_words: str = ""
+    shape: str | None = None
+    cover_angles: list[float] | None = None
+    cover_words: str = ""
+    cover_overlap: Decimal | None = None
+    cover_overlap_words: str = ""
+    adhesive: dict[str, Decimal] = field(default_factory=dict)
+    adhesive_words: dict[str, str] = field(default_factory=dict)
+    verdict: bool = False
+    asks: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+
+
+def _quantities(raw: Any, sentence: str) -> tuple[dict[str, str], list[str]]:
+    """The repair's values as the step copies them, by what each is: each one a repair takes, given once, in words of the sentence."""
+    given: dict[str, str] = {}
+    reasons: list[str] = []
+    for item in raw if isinstance(raw, list) else []:
+        what = item.get("what") if isinstance(item, dict) else None
+        text = item.get("text") if isinstance(item, dict) else None
+        if what not in REPAIR_QUANTITIES:
+            reasons.append(f"{shown(what, 'a value given')} is not a value a repair takes; they are {', '.join(REPAIR_QUANTITIES)}")
+        elif not isinstance(text, str) or not text.strip():
+            continue  # nothing copied: as if not given
+        elif what in given:
+            reasons.append(f"it gives {REPAIR_WORDS[what]} twice")
+        elif _squash(text) not in _squash(sentence):
+            reasons.append(f"its copy of {REPAIR_WORDS[what]} is not words of the sentence: a value is copied as the sentence writes it")
+        else:
+            given[what] = text.strip()
+    return given, reasons
+
+
+def _tied_value(what: str, given: dict[str, str], tied: dict[str, list[tuple[Decimal, str]]], out: RepairRead) -> tuple[Decimal | None, str]:
+    """One measured value of a repair held to the sentence: the value its words tie to what it is (`tied_measures`), the step's copy
+    agreeing with it; asked back when the words tie none (a number with no word that says what it is, is not taken); the value in the
+    table's first unit, and its words."""
+    keyword, table = REPAIR_TIES[TIED_AS.get(what, what)]
+    values = tied[TIED_AS.get(what, what)]
+    copied = given.get(what)
+    if copied is not None:
+        measured = _measures(_plain(copied), table)
+        if len(measured) != 1:
+            out.reasons.append(f"its copy of {REPAIR_WORDS[what]} is not one number with its unit ({', '.join(table)})")
+            return None, ""
+        _, _, number, unit = measured[0]
+        if values and (number, unit) not in values:
+            out.reasons.append(f"the sentence gives {REPAIR_WORDS[what]} as {_written(values[0][0])} {values[0][1]}, not "
+                               f"{_written(number)} {unit}")
+            return None, ""
+    if not values:
+        out.asks.append(what)
+        return None, ""
+    if len(values) > 1:
+        out.reasons.append(f"the sentence gives {REPAIR_WORDS[what]} more than once: {_listed([f'{_written(n)} {u}' for n, u in values])}")
+        return None, ""
+    number, unit = values[0]
+    if number <= 0:
+        out.reasons.append(f"{REPAIR_WORDS[what]} is more than 0, and the sentence gives {_written(number)} {unit}")
+        return None, ""
+    return number * table[unit], _measure_words(number, unit, table)
+
+
+def _repair_wall(args: dict[str, Any], text: str, offer: Offer, out: RepairRead) -> None:
+    """The wall repaired: the one the sentence names, by its id or by a name it writes, or a part's only wall. A name that fits more
+    than one wall is asked back (which one); none named on a part of more than one wall is asked back too."""
+    walls, reasons = _walls(args.get("walls"), offer)
+    out.reasons += reasons
+    if reasons:
+        return
+    ids = [w for w in offer.walls if re.search(rf"(?<![a-z0-9]){w.lower()}(?![a-z0-9])", text)]
+    named = names_in(text, offer)
+    if len(offer.walls) == 1 and (walls is None or walls == list(offer.walls)):
+        out.wall = next(iter(offer.walls))
+        return
+    if walls is None:
+        if ids or named:
+            out.reasons.append(f"the sentence names {ids[0] if ids else 'the ' + named[0]['words']}, and the repair step names no wall")
+        else:
+            out.asks.append("wall")
+        return
+    covering = [n for n in named if len(n["walls"]) > 1 and set(walls) <= set(n["walls"])]
+    if len(walls) > 1:
+        if covering and not ids:
+            out.fits = covering[0]["walls"]
+            out.asks.append("wall")
+        else:
+            out.reasons.append("a repair is worked on one wall: the step names more than one")
+        return
+    wall = walls[0]
+    if wall in ids or any(n["walls"] == [wall] for n in named):
+        out.wall = wall
+    elif covering:
+        out.fits = covering[0]["walls"]
+        out.asks.append("wall")
+    else:
+        out.reasons.append(f"the sentence does not name {wall}: a repair is on the wall the sentence names, by its id or its name")
+
+
+def _side_name(side: str) -> str:
+    return "side A" if side == "side_a" else "side B"
+
+
+def _repair_side(args: dict[str, Any], text: str, offer: Offer, out: RepairRead) -> None:
+    """The side the repair is made from: side A or B as the sentence names it, or the outer or the inner side by what the map says side
+    A of the wall is (a curved wall's outer side); side A, said so, when the words name none. A side named by a face the wall does not
+    have (the outer side of a flat wall), or both sides named, is asked back. The step's side must be the sentence's."""
+    letters = {f"side_{m.group(1)}" for m in SIDE_LETTER.finditer(text)}
+    outer, inner = OUTER.search(text) is not None, INNER.search(text) is not None
+    wall = offer.walls[out.wall]
+    sides = set(letters)
+    if outer or inner:
+        if wall.side_a != "outer" or wall.normal is not None:
+            out.asks.append("side")
+            return
+        sides |= ({"side_a"} if outer else set()) | ({"side_b"} if inner else set())
+    if len(sides) > 1 or (not sides and SIDE_OTHER.search(text)):
+        out.asks.append("side")
+        return
+    given = args.get("side")
+    if sides:
+        out.side, out.side_stated = sides.pop(), True
+        if given is not None and given != out.side:
+            out.reasons.append(f"the sentence makes the repair from {_side_name(out.side)}, and the step gives {_side_name(str(given))}")
+    elif given not in (None, "side_a"):
+        out.reasons.append("the sentence does not say which side the repair is made from: the side is null, and side A is said so")
+    face = _side_words([wall.id], out.side, offer)
+    out.side_words = _side_name(out.side) + (f" ({face})" if face else "")
+
+
+def _repair_place(given: dict[str, str], text: str, point: RepairPoint, out: RepairRead) -> None:
+    """Where the damage is: the point the words write with its unit, or the wall's weakest place (where its strength ratio is lowest in
+    the solve) as they say it; both, neither or a point with no unit asked back. The step's copy must be the same place."""
+    weakest = WEAKEST.search(text) is not None
+    if point.mm is not None and not weakest:
+        out.at, out.at_words = {"point_mm": [float(v) for v in point.mm]}, point.words
+    elif weakest and point.mm is None and point.why != "no unit":
+        out.at, out.at_words = {"lowest_strength_ratio": True}, "its weakest place, where its strength ratio is lowest in the solve"
+    else:
+        out.asks.append("at")
+        return
+    copied = given.get("at")
+    if copied is None:
+        return
+    if "lowest_strength_ratio" in out.at:
+        same = WEAKEST.search(_plain(copied)) is not None
+    else:
+        same = read_point(_plain(copied)).mm == point.mm
+    if not same:
+        out.reasons.append(f"its copy of where the damage is is not the place the sentence writes, {out.at_words}")
+
+
+def _repair_count(what: str, pattern: re.Pattern, given: dict[str, str], text: str, sentence: str, out: RepairRead) -> list[int]:
+    """A whole number of the repair as the words write it ("4 steps", "two plies a step"); the step's copy must be one of them."""
+    said = _counts_said(text, pattern)
+    copied = given.get(what)
+    if copied is not None:
+        count, reason = _count(copied, sentence, REPAIR_WORDS[what].removeprefix("the "))
+        if said and (reason or count not in said):
+            out.reasons.append(f"the sentence gives {REPAIR_WORDS[what]} as {_listed([str(s) for s in said])}, not {shown(copied, 'that')}")
+    if len(said) > 1:
+        out.reasons.append(f"the sentence gives {REPAIR_WORDS[what]} more than once: {_listed([str(s) for s in said])}")
+    return said
+
+
+def _repair_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str, others: list[str]) -> RepairRead:
+    """A repair step's values held to the sentence (ADR-0176): the wall it names; the damage's diameter, its place, the steps and their
+    length and the adhesive's shear modulus, thickness and shear strength, each only as the words tie it ("a 25 mm hole", "4 steps
+    12.5 mm long", "shear modulus 1000 MPa"), the step's copy agreeing, else asked back; the kind, the side and the plies a step from
+    the words, else flush, side A and one ply, said so; an external patch's layup, overlap and shape, and a flush repair's cover plies,
+    only as written; a verdict word noted, never read as a number."""
+    out = RepairRead()
+    text = repair_text(sentence, quote, others)
+    given, out.reasons = _quantities(args.get("quantities"), sentence)
+    _repair_wall(args, text, offer, out)
+    out.verdict = VERDICT_ASKED.search(_plain(sentence)) is not None
+    flush, external = FLUSH.search(text) is not None, EXTERNAL.search(text) is not None
+    if flush and external:
+        out.asks.append("kind")
+    elif external:
+        out.kind, out.kind_stated = "external", True
+    elif flush or STEPPED.search(text):
+        out.kind_stated = True
+    point = read_point(text)
+    tied = tied_measures(text, point.span)
+    out.damage, out.damage_words = _tied_value("damage", given, tied, out)
+    _repair_place(given, text, point, out)
+    steps = _repair_count("steps", STEPS_SAID, given, text, sentence, out)
+    if len(steps) == 1:
+        out.steps = steps[0]
+    elif not steps:
+        out.asks.append("steps")
+    out.step_length, out.step_length_words = _tied_value("step_length", given, tied, out)
+    plies = _repair_count("plies_per_step", PLIES_PER_STEP, given, text, sentence, out)
+    if len(plies) == 1:
+        out.plies_per_step, out.plies_stated = plies[0], True
+    for what in ADHESIVE:
+        value, words = _tied_value(what, given, tied, out)
+        if value is not None:
+            out.adhesive[what], out.adhesive_words[what] = value, words
+    _repair_plies(given, text, tied, out)
+    if out.wall is not None:
+        _repair_side(args, text, offer, out)
+    return out
+
+
+def _repair_layup(what: str, given: dict[str, str], written: list[str], out: RepairRead) -> tuple[list[float] | None, str]:
+    """A patch's or the cover plies' layup as the sentence writes it, read by the fixed reader: the one layup the repair's words write,
+    the step's copy the same; asked back when they write none, or more than one and the step copies none."""
+    copied = given.get(what)
+    if copied is not None:
+        angles = read_layup(copied)
+        if angles is None or not any(read_layup(w) == angles for w in written):
+            out.reasons.append(f"its copy of {REPAIR_WORDS[what]} is not a layup the sentence writes, read as plies between brackets, "
+                               "such as [0/90]s")
+            return None, ""
+        return angles, copied
+    if len(written) == 1 and read_layup(written[0]) is not None:
+        return read_layup(written[0]), written[0]
+    out.asks.append(what)
+    return None, ""
+
+
+def _repair_plies(given: dict[str, str], text: str, tied: dict[str, list[tuple[Decimal, str]]], out: RepairRead) -> None:
+    """An external patch's layup, overlap and shape, each only as written (asked back when not); a flush repair's cover plies, their
+    layup and their overlap both, when the words name cover plies. A patch's layup on a flush repair, or cover plies on an external one,
+    is not the sentence's repair."""
+    written = [m.group(0) for m in _LAYUP.finditer(text)]
+    if out.kind == "external":
+        if "cover_layup" in given or "cover_overlap" in given:
+            out.reasons.append("an external patch has no cover plies: its widest ply is bonded on the wall")
+            return
+        out.patch_angles, out.patch_words = _repair_layup("patch_layup", given, written, out)
+        out.patch_overlap, out.patch_overlap_words = _tied_value("patch_overlap", given, tied, out)
+        rounded, strip = ROUND.search(text) is not None, STRIP.search(text) is not None
+        if rounded != strip:
+            out.shape = "round" if rounded else "strip"
+        else:
+            out.asks.append("shape")
+        return
+    if "patch_layup" in given or "patch_overlap" in given:
+        out.reasons.append("a flush repair is filled with the wall's own plies in the angles cut out: a patch's layup is an external "
+                           "repair's")
+        return
+    if "cover_layup" in given or "cover_overlap" in given or COVER.search(text):
+        out.cover_angles, out.cover_words = _repair_layup("cover_layup", given, written, out)
+        out.cover_overlap, out.cover_overlap_words = _tied_value("cover_overlap", given, tied, out)
+
+
+def _listed(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _ask_words(ask: str, read: RepairRead, offer: Offer) -> str:
+    """One value a repair asks back, in the server's words."""
+    if ask == "wall":
+        return f"which of {_id_words(read.fits)} the damage is in" if read.fits else "the wall the damage is in"
+    if ask == "side":
+        faces = [_side_words([read.wall], side, offer) for side in SIDES]
+        return ("which side it is made from, side A" + (f" ({faces[0]})" if faces[0] else "") + " or side B"
+                + (f" ({faces[1]})" if faces[1] else ""))
+    return REPAIR_ASKS[ask]
+
+
+def repair_question(read: RepairRead, offer: Offer) -> str | None:
+    """The question asked back for what a repair needs and the sentence does not give, once, in the server's words (ADR-0176): every
+    value missing in one question, a wall a name fits more than once by the walls it fits, a side by the faces the wall has; a verdict
+    the sentence asks for answered first. None when nothing is asked."""
+    if not read.asks:
+        return None
+    head = f"{VERDICT_ANSWER} " if read.verdict else ""
+    asks = list(dict.fromkeys(read.asks))
+    if asks == ["wall"] and read.fits:
+        return f"{head}A repair is worked on one wall, and the sentence's words fit {_id_words(read.fits)}: which one is the damage in?"
+    if asks == ["side"]:
+        return f"{head}Which side is the repair made from: {_ask_words('side', read, offer).removeprefix('which side it is made from, ')}?"
+    items = [_ask_words(ask, read, offer) for ask in ("wall", "damage", "at", "kind", "side", "steps", "step_length") if ask in asks]
+    for whose, group in (("the patch's ", ("patch_layup", "patch_overlap", "shape")), ("the cover plies' ", ("cover_layup", "cover_overlap")),
+                         ("the adhesive's ", ADHESIVE)):
+        missing = [REPAIR_ASKS[w] for w in group if w in asks]
+        if missing:
+            items.append(whose + _listed(missing))
+    count = len(asks)
+    return (f"{head}A repair is worked only from values the sentence writes, and it does not give {_listed(items)}: "
+            f"{'what is it' if count == 1 else 'what are they'}?")
+
+
+@dataclass
+class RepairChoice:
+    """A repair resolved on the setup the plan leaves (`_repair_choice`): the region of its wall, the wall's ply material and how many
+    plies it has; or the question asked back, or why it cannot be (in the server's words, and settled)."""
+
+    region: str | None = None
+    material_words: str = ""
+    plies: int = 0
+    question: str | None = None
+    refused: str | None = None
+
+
+def _repair_choice(read: RepairRead, setup: dict[str, Any], offer: Offer, sentence: str) -> RepairChoice:
+    """The wall's region on the setup the plan leaves, ready by its check: one ply material and one ply thickness throughout, since the
+    repair is cut from the wall's own plies and filled with them (refused in the server's words otherwise, settled); a flush repair that
+    would cut more plies than the wall has is asked back."""
+    out = RepairChoice()
+    region = next((r for r in setup.get("regions") or [] if isinstance(r, dict) and read.wall in (r.get("walls") or [])), None)
+    wall = _walls_words([read.wall], sentence, offer)
+    wall = wall[:1].upper() + wall[1:]
+    if region is None:
+        out.refused = f"{wall} has no layup in the setup, so there are no plies to cut a repair from."
+        return out
+    plies = [p for p in region.get("plies") or [] if isinstance(p, dict)]
+    materials = list(dict.fromkeys(str(p.get("material")) for p in plies))
+    thicknesses = list(dict.fromkeys(p.get("thickness_mm") for p in plies))
+    if len(materials) > 1 or len(thicknesses) > 1:
+        names = [offer.materials[m]["name"] if m in offer.materials else m for m in materials]
+        holds = (f"plies of {_listed(names)}" if len(materials) > 1 else
+                 f"plies {_listed([_number_words(Decimal(repr(float(t)))) + ' mm' for t in thicknesses])} thick")
+        out.refused = (f"{wall} is laid up with {holds}, and a repair is cut from a wall of one ply material and one ply thickness and "
+                       "filled with its plies.")
+        return out
+    out.region, out.plies = str(region.get("id")), len(plies)
+    out.material_words = offer.materials[materials[0]]["name"] if materials[0] in offer.materials else materials[0]
+    cut = (read.steps or 0) * read.plies_per_step
+    if read.kind == "flush" and cut > len(plies):
+        head = f"{VERDICT_ANSWER} " if read.verdict else ""
+        out.question = (f"{head}A flush repair of {read.steps} {'step' if read.steps == 1 else 'steps'} of {read.plies_per_step} "
+                        f"{'ply' if read.plies_per_step == 1 else 'plies'} cuts {cut} plies, and {_id_words([read.wall])} has "
+                        f"{len(plies)}: how many steps should it have?")
+    return out
+
+
+def repair_line(read: RepairRead, choice: RepairChoice, sentence: str, offer: Offer) -> str:
+    """A repair's line, in plain words: the wall in the sentence's words beside its id, the place, the damage cut out as a hole, the kind
+    and the side (each said so when the sentence names none), the steps and their length, the plies a step (said so when the sentence
+    gives none), the patch or the cover plies, the adhesive; then, when the sentence asks for a verdict, what the check gives in its
+    place; then its basis."""
+    wall = _walls_words([read.wall], sentence, offer)
+    unstated = [w for w, stated in (("kind", read.kind_stated), ("side", read.side_stated)) if not stated]
+    said = f", as the sentence names no {' or '.join(unstated)}" if unstated else ""
+    plies = f"{read.plies_per_step} {'ply' if read.plies_per_step == 1 else 'plies'} a step"
+    plies += "" if read.plies_stated else " (the sentence gives none)"
+    steps = f"{read.steps} {'step' if read.steps == 1 else 'steps'} of {read.step_length_words}, {plies}"
+    if read.kind == "external":
+        how = (f"an external patch of the wall's own {choice.material_words} plies, {read.patch_words} from the wall up, "
+               f"{'round' if read.shape == 'round' else 'a strip across the wall'}, bonded on {read.side_words}{said}, overlapping "
+               f"{read.patch_overlap_words} past the hole, {steps}")
+    else:
+        cover = (f", with cover plies {read.cover_words} of the wall's own {choice.material_words} overlapping "
+                 f"{read.cover_overlap_words} past the widest cut") if read.cover_angles is not None else ""
+        how = f"a flush repair cut from {read.side_words}{said}, {steps}, filled with the wall's own {choice.material_words} plies{cover}"
+    glue = read.adhesive_words
+    adhesive = (f"bonded with an adhesive of shear modulus {glue['shear_modulus']}, {glue['adhesive_thickness']} thick, with a shear "
+                f"strength of {glue['shear_strength']}")
+    verdict = f" {VERDICT_ANSWER}" if read.verdict else ""
+    return (f"Repair {wall} at {read.at_words}, the damage cut out as a {read.damage_words} hole: {how}; {adhesive}.{verdict} "
+            f"{REPAIR_BASIS}")
+
+
+def repair_request(read: RepairRead) -> dict[str, Any]:
+    """The repair the page sends to `POST /v1/part-repairs` (ADR-0175's `repair`): the wall, the place, the damage's diameter, the kind,
+    the side, the steps, their length and the plies a step, the cover plies or the patch in the wall's own axes as written, and the
+    adhesive's three values, in mm and MPa."""
+    cover = None if read.cover_angles is None else {"angles_degrees": read.cover_angles, "overlap_mm": float(read.cover_overlap)}
+    patch = None if read.kind != "external" else {"angles_degrees": read.patch_angles, "overlap_mm": float(read.patch_overlap),
+                                                  "shape": read.shape}
+    return {"wall": read.wall, "at": read.at, "damage_diameter_mm": float(read.damage), "kind": read.kind, "cut_from": read.side,
+            "steps": read.steps, "step_length_mm": float(read.step_length), "plies_per_step": read.plies_per_step, "cover": cover,
+            "patch": patch, "adhesive": {"shear_modulus_MPa": float(read.adhesive["shear_modulus"]),
+                                         "thickness_mm": float(read.adhesive["adhesive_thickness"]),
+                                         "shear_strength_MPa": float(read.adhesive["shear_strength"])}}
+
+
 # ===================================================================================================== the change, a pure function
 
 def _next_id(items: list[dict[str, Any]], prefix: str, also: list[str]) -> str:
@@ -1541,15 +2145,15 @@ def _owners(planned: list[tuple], effects: list[dict[str, list[str]]]) -> dict[s
 
 
 def not_ready_question(check: dict[str, Any], run: str = "solve") -> str:
-    """The question asked back for a solve (or a design, ADR-0174) the setup is not ready for, in the check's own words: its first
-    problems and how many more."""
+    """The question asked back for a solve (or a design, ADR-0174, or a repair, ADR-0176) the setup is not ready for, in the check's own
+    words: its first problems and how many more."""
     problems = [str(p.get("says", "")).rstrip(".") for p in check.get("problems") or [] if isinstance(p, dict)]
     problems = [p[0].lower() + p[1:] if p[:1].isupper() and p[1:2].islower() else p for p in problems]  # "The setup …", not "W1 …"
     listed = "; ".join(problems[:NOT_READY_LISTED])
     more = len(problems) - NOT_READY_LISTED
     if more > 0:
         listed += f"; and {more} more"
-    doing = "design its layup" if run == "design" else "solve"
+    doing = {"design": "design its layup", "repair": "work the repair"}.get(run, "solve")
     return f"The setup is not ready to {doing}: {listed}. What should be added before the {run}?"
 
 
@@ -1565,6 +2169,16 @@ def solve_line(check: dict[str, Any], changed: bool = True) -> str:
 def check_note(check: dict[str, Any]) -> str:
     """Why the setup's check stops a plan at its check step, in the check's own words."""
     return ("; ".join(str(p.get("says", "")) for p in check.get("problems") or [] if isinstance(p, dict)) or "the setup is not ready")[:MAX_NOTE]
+
+
+def _second_run(first: str | None, then: str) -> str:
+    """Why a plan holds one run: one solve, one design or one repair, never two of them."""
+    if first == then:
+        return {"solve": "the plan solves the part once", "design": "the plan designs the layup once",
+                "repair": "the plan works one repair; another is asked in a sentence of its own"}[then]
+    if "repair" in (first, then):
+        return "a repair begins with its own solve of the part as set up, so the plan holds no solve or design beside it"
+    return "a design ends with its own solve, which checks it, so the plan holds no solve beside it"
 
 
 def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: Checker) -> Checked:
@@ -1584,9 +2198,11 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     root = root_of(sentence, offer)
     root_group = root[1] if root and root[0] == "named" else None
     planned: list[tuple[int, str, Typed | None, str, str | None]] = []  # (step, tool, its typed change, its quote, its question)
-    solved_at: int | None = None  # the plan's one run: its solve, or the design in its place (ADR-0174)
+    solved_at: int | None = None  # the plan's one run: its solve, or the design or the repair in its place (ADR-0174, ADR-0176)
     run_tool: str | None = None
     design: DesignRead | None = None
+    repair: RepairRead | None = None
+    quotes = [s.get("quote") if isinstance(s, dict) and isinstance(s.get("quote"), str) else "" for s in steps]
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -1605,8 +2221,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         quote = step["quote"].strip()
         if tool in RUNS:
             if solved_at is not None:
-                refuse("the plan solves the part once" if tool == run_tool == "solve" else "the plan designs the layup once" if tool == run_tool
-                       else "a design ends with its own solve, which checks it, so the plan holds no solve beside it")
+                refuse(_second_run(run_tool, tool))
                 continue
             solved_at, run_tool = index, tool
             if tool == "design":
@@ -1615,14 +2230,24 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                     refuse(reason)
                 if design.reasons:
                     continue
+            if tool == "repair":
+                repair = _repair_read(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:])
+                for reason in repair.reasons:
+                    refuse(reason)
+                if repair.reasons:
+                    continue
             planned.append((index, tool, None, quote, None))
             continue
         if tool == "answer":
-            reason = _question_reason(args.get("question"), sentence)
+            question = args.get("question")
+            if run_tool == "repair" and isinstance(question, str) and VERDICT_ASKED.search(_plain(question)):
+                continue  # a verdict asked of the repair: its line answers it in the server's words (ADR-0176), and no step asks it
+            reason = _question_reason(question, sentence)
             if reason:
                 refuse(reason)
             elif solved_at is None:
-                refuse("an answer reads the result of the solve, so it comes after the solve (or the design, which ends with one)")
+                refuse("an answer reads the result of the solve, so it comes after the solve (or the design or the repair, which each "
+                       "solve the part)")
             else:
                 planned.append((index, tool, None, quote, args["question"].strip()))
             continue
@@ -1686,6 +2311,19 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "check", LINES["check design"]))
             kept.append(_step(0, "Solver", "design", design_line(design, choice, check, sentence, offer), quote=quote, regions=choice.walls))
             kept[-1]["design"] = design_request(design, choice)
+        elif tool == "repair":  # asked back, once, in the server's words for what the sentence leaves out; else checked, then repaired
+            asked_back = repair_question(repair, offer) or (not_ready_question(check, "repair") if check.get("state") != "ready" else None)
+            mended = _repair_choice(repair, setup, offer, sentence) if asked_back is None else None
+            if mended is not None and mended.refused is not None:  # settled in the server's words: no more try would change the wall
+                out.reasons.append(mended.refused)
+                out.said, out.final = mended.refused, True
+                return out
+            asked_back = asked_back or mended.question
+            if asked_back is not None:
+                break  # the setup's steps read stay beside the question (ADR-0171 amendment 1); the repair is asked again with its answer
+            kept.append(_step(0, "Solver", "check", LINES["check repair"]))
+            kept.append(_step(0, "Solver", "repair", repair_line(repair, mended, sentence, offer), quote=quote, regions=[repair.wall]))
+            kept[-1]["repair"] = repair_request(repair)
         elif tool == "answer":
             kept.append(_step(0, "Report", "answer", answer_line(asked), quote=quote, question=asked))
         else:
