@@ -1,4 +1,4 @@
-# Component card: MCP server | version 0.2 | updated 2026-11-26
+# Component card: MCP server | version 0.3 | updated 2026-12-04
 
 ## Purpose and intended use
 
@@ -38,16 +38,22 @@ Out, per tool, as compact JSON text:
 | `preview_wing_shape_change` | Typed wing shape changes made by the engine on a copy, every one or none (ADR-0150): a size set, scaled or added to, the airfoil set, a rib added, moved or removed, the ribs on or off; what changed with its arithmetic, one line each, what judges the wing after (fail, incomplete, warn, pass), the hand calculation's summary before and after, the shape after and the wing after, which a next preview takes. Nothing is applied |
 | `read_repair_shape` | A repair's shape as CAD reads it (ADR-0151): each size with the names it is asked by, its unit and its value as written; the counts (steps, plies in each step) and the changes that change them; the features its kind may have (cover plies, a strip patch); the plies; what the engine works the sizes out to (the widest cut and the repair across, the cut's depth, the plies cut and left, each step's radius); what it cannot have; and what the engine says of the shape |
 | `preview_repair_shape_change` | Typed shape changes to a repair made on a copy, every one or none (ADR-0151): a size set, scaled or added to (the API works the new size out), steps added, removed or regrouped, a feature turned on or off; what changed with its arithmetic, one line each, what the engine says of the shape after, and the shape after. Nothing is applied |
+| `read_part` | A part read from its STEP file, given by its path on this machine, into a part map (ADR-0167), held with the file under a `part_id` (ADR-0177); never the path or the file |
+| `check_part_setup` | A setup stated on the part's map checked (ADR-0168): ready, or each problem where it is; each region's thickness, stiffness and mass |
+| `solve_part`, `design_part_layup`, `repair_part_wall` | A part's static check, layup design or repair on one wall started as a job (ADR-0170, ADR-0174, ADR-0176): `started` with its `job_id`, or not started with the setup's problems |
+| `part_job` | A part's run followed by its kind and `job_id`: its stage while it runs, its result when done (each wall's lowest strength ratio, a design's layups, a repair's loads) |
+| `search_part_references` | The sections of the part's theory and reference pages a question's words find, with their text (`about` `part`, slice 7a) |
 | `suggest_change` | After a result, one change to try (ADR-0152): the setup's lowest margin (criterion, R, ply, angle, mode, place) and the change written rules offer whose preview solve raises R the most, with R before and after, the rows it sets and every other change tried; or none with the reason. Nothing is applied |
 
 The server also sends the client's model its rules (`INSTRUCTIONS` in `server.py`): the answer first in one line and at most three lines of basis; only what was asked; no tool, program, vendor, path or model named to the engineer; numbers only from tool results, as written, with units, to four significant figures at most; every missing row asked for in one message; say when a value was the example's; say once that the solve is a preview; the gauge section's answer, with a criterion reached first at a gripped edge said apart; answer a why in one to three sentences from the facts and sections only (ADR-0107 amendment 1). What a tool returns names none of this machine's programs or paths: the full run's own setup items are left out and the package's aside about another program's viewer is cut.
 
 ## Dependencies and connections
 
-- The API on the same machine, at `ANISOTROPY_API_URL` (default `http://127.0.0.1:8000`), with the actor `assistant` (ADR-0026): `GET /v1/materials`, `GET /v1/materials/{id}`, `GET /v1/coupon-tests`, `POST /v1/coupon-jobs/check`, `POST /v1/coupon-jobs/live`, `POST /v1/workspace/theory-sections`, for a repair `POST /v1/repairs/analyze`, `/solve`, `/changes` and `/sweeps`, and for a plate's setup `POST /v1/workspace/setup` and `/v1/workspace/setup-changes` (ADR-0143); for a repair's shape `POST /v1/repairs/shape-map` and `/v1/repairs/shape-changes` (ADR-0151), and after a result `POST /v1/workspace/suggestion` (ADR-0152).
+- The API on the same machine, at `ANISOTROPY_API_URL` (default `http://127.0.0.1:8000`), with the actor `assistant` (ADR-0026): `GET /v1/materials`, `GET /v1/materials/{id}`, `GET /v1/coupon-tests`, `POST /v1/coupon-jobs/check`, `POST /v1/coupon-jobs/live`, `POST /v1/workspace/theory-sections`, for a repair `POST /v1/repairs/analyze`, `/solve`, `/changes` and `/sweeps`, and for a plate's setup `POST /v1/workspace/setup` and `/v1/workspace/setup-changes` (ADR-0143); for a repair's shape `POST /v1/repairs/shape-map` and `/v1/repairs/shape-changes` (ADR-0151), and after a result `POST /v1/workspace/suggestion` (ADR-0152); for a part (ADR-0177) `POST /v1/part-maps`, `/v1/part-setups`, `/v1/part-solves`, `/v1/part-designs`, `/v1/part-repairs`, each run's `GET /{job_id}`, and `POST /v1/workspace/theory-sections` with `about` `part`.
+- `lib/part-tool-list.json` in the checkout, the API's list of the part agent's tools (`api/src/anisotropy_api/part_tools.py`, `GET /v1/part-tools`): one MCP tool per entry, with its words and input schema, and no code here per tool.
 - `lib/coupon-form-definition.json` in the checkout, for the form's rows.
 - The `mcp` Python SDK (2.3 or later, below 3) and `httpx`; `uv` to run it.
-- No port, no file written, no sign-in. The last 8 solves are held in memory until the client closes the server.
+- No port, no file written, no sign-in. The last 8 solves and the last 4 parts read (each with its STEP file) are held in memory until the client closes the server.
 
 ## Evaluation
 
@@ -57,10 +63,12 @@ The repair's five tools (ADR-0136, 2026-11-21): `tests/test_server.py` asks them
 
 A repair's shape (ADR-0151, 2026-12-01): `read_repair_shape` and `preview_repair_shape_change` are asked of a stand-in that answers with `tests/fixtures/repair-shape.json`, the API's own answers, which `api/tests/test_repair_shape_tools.py` holds to the API, and `tests/test_questions.py` puts the fourteen questions of `tests/assistant-questions/cad-repair-shape.json` to them. Rules 27 and 28: the sizes, counts and features read before a change; a width, depth or radius only from what the engine works out; a factor or an amount passed as said, never a size worked out; new plies' angles and a cover's overlap asked for, never chosen; the load and the bondline's numbers left to the repair's other tools. Not tried from Claude Desktop or Claude Code.
 
+A part (ADR-0177, 2026-12-04): the seven part tools are registered from `lib/part-tool-list.json`; `tests/test_part_tools.py` holds each tool's schema shown and the one the SDK validates with to the list's, and tries every tool on the fea test library's public panel and wing against a stand-in that answers as the API did. With an API running (`ANISOTROPY_MCP_TEST_API`), it reads, checks and solves the panel on it and follows the solve to done. `tests/test_questions.py` puts the thirteen questions of `tests/assistant-questions/part-tools.json` to the tools. Not tried from Claude Desktop or Claude Code.
+
 ## Out of scope and limits
 
 - Not connected to Claude Desktop or Claude Code yet (UNVERIFIED); tried through the SDK's own client only.
-- A preview only: no mesh convergence study, no CalculiX cross-check, no document, no full run, nothing written to a coupon's folder.
+- For a coupon, a preview only: no mesh convergence study, no CalculiX cross-check, no document, no full run, nothing written to a coupon's folder. A part's runs are jobs on the API, started only by the three part tools that are marked not read-only (ADR-0107 amendment 6).
 - A local API only. The hosted site's sign-in is not carried.
 - The client's model can still state a number no tool returned; the rules ask it not to and nothing checks.
 - The lookup rules are a second copy of the page's (`lib/result-question.ts`); a change to one must be made in the other.
