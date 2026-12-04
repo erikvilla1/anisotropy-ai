@@ -72,6 +72,9 @@
     "refused": true,
     "says": [
      "STEP file (.step or .stp)"
+    ],
+    "said": [
+     "STEP"
     ]
    }
   },

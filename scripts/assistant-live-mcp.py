@@ -37,7 +37,7 @@ from anisotropy_mcp.api import Api  # noqa: E402
 from anisotropy_mcp.server import INSTRUCTIONS, build  # noqa: E402
 
 ON_A_RESULT = {"result_values", "result_extreme", "explain_result", "show_working"}
-TURNS = 6
+TURNS = 10  # a part's read, check, start and the stand-in's polls (a repair's five) take up to nine, and one more to answer
 # The coupon of VALUES, as an engineer would state it to their assistant.
 SETUP = ("I am setting up an unnotched tension coupon, sized from an example: 250 by 25 mm with 56 mm tabs, IM7/8552 from the library, "
          "layup [45/0/-45/90]s, symmetric, loaded by a 1 mm displacement, G13 4688.43 MPa and G23 3000 MPa. Filled by A. Engineer on 2026-11-17.")
@@ -62,7 +62,7 @@ OPENINGS = {"setup": SETUP, "wing": WING, "repair": REPAIR, "repair-external": R
 # path, and the setup the page holds, handed over as the workspace keeps it. "part-job" also has a run of the kind asked started.
 STARTS = {"solve": ("solve_part", "Solve it."), "design": ("design_part_layup", "Design its layup in IM7/8552 for a strength ratio of 12 "
                                                                                   "with at most 16 plies of 0.18288 mm."),
-          "repair": ("repair_part_wall", "Repair the 25 mm hole in the lower skin as the workspace's repair says.")}
+          "repair": ("repair_part_wall", "Repair the 25 mm hole in the lower skin with the repair the workspace keeps.")}
 
 
 def part_opening(question: dict[str, Any], path: Path) -> str:
@@ -83,7 +83,9 @@ async def part_started(session: Any, question: dict[str, Any], path: Path) -> tu
     job = json.loads(started.content[0].text)
     calls = [("read_part", {"step_path": str(path)}, read), (tool, {"part_id": "p1", **given}, started)]
     held = [{"name": name, "input": sent, "returned": shown(answer.content[0].text)} for name, sent, answer in calls]
-    messages = [{"role": "user", "content": f"{part_opening(question, path)} {words}"}]
+    # the repair asked is handed over as the workspace keeps it, as the setup is, so the client never states a value of its own
+    asked = f" The repair, as the workspace keeps it, is {json.dumps(part['repair_asked'])}." if kind == "repair" else ""
+    messages = [{"role": "user", "content": f"{part_opening(question, path)}{asked} {words}"}]
     for n, (name, sent, answer) in enumerate(calls, start=1):
         messages += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"toolu_context_{n}", "name": name, "input": sent}]},
                      {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"toolu_context_{n}", "content": answer.content[0].text}]}]
@@ -203,7 +205,8 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
         messages.append({"role": "user", "content": f"{opening}\n\n{question['ask']}" if opening else question["ask"]})
         calls: list[dict[str, Any]] = []
         final = ""
-        for _ in range(TURNS):
+        ran_out = False
+        for turn in range(TURNS):
             params = {"model": model, "max_tokens": 4000, "system": INSTRUCTIONS, "tools": tools, "messages": messages, "output_config": {"effort": "low"}}
             key = key_of(params)
             await asyncio.to_thread(resolve, client, {key: params}, store, spend, batch=False, log=print)
@@ -216,6 +219,7 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
             uses = [b for b in answer["content"] if b["type"] == "tool_use"]
             if message.stop_reason != "tool_use" or not uses:
                 break
+            ran_out = turn == TURNS - 1  # its last turn asked for a tool: it never answered
             results = []
             for use in uses:
                 result = await session.call_tool(use["name"], use["input"])
@@ -224,6 +228,9 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
                 results.append({"type": "tool_result", "tool_use_id": use["id"], "content": text, **({"is_error": True} if result.is_error else {})})
             messages.append({"role": "user", "content": results})
     also = "".join(f" or {a['tool']} with {json.dumps(a['args'])}" for a in asked.get("also", []))
+    if ran_out:
+        return {"id": question["id"], "tools": calls, "held": held, "before": before, "final": final,
+                "faults": [f"ran out of its turns before answering ({TURNS}); called {called(calls)}"]}
     faults = [] if called_as_asked(calls, asked, defaults, final) else [f"did not call {asked['tool']} with {json.dumps(asked['args'])}{also}; called {called(calls)}"]
     return {"id": question["id"], "tools": calls, "held": held, "before": before, "final": final, "faults": faults}
 
