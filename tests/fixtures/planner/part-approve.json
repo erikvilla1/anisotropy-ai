@@ -10,7 +10,7 @@
     "n": 1,
     "role": "Setup",
     "tool": "layup",
-    "line": "Lay up W1 to W9 with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the span (y); W5 to W9 stand across it, so each takes its own length (R1, R2)",
+    "line": "Lay up all 9 walls (W1 to W9) with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the span (y); W5 to W9 stand across it, so each takes its own length",
     "quote": "Put IM7/8552 [45/-45/0/90]s on every wall",
     "regions": [
      "W1",
@@ -35,6 +35,14 @@
       -45.0,
       45.0
      ],
+     "effect": {
+      "made": [
+       "R1",
+       "R2"
+      ],
+      "changed": [],
+      "emptied": []
+     },
      "regions": [
       {
        "walls": [
@@ -75,7 +83,7 @@
     "n": 2,
     "role": "Setup",
     "tool": "hold",
-    "line": "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4 (S1)",
+    "line": "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4",
     "quote": "clamp the root at y = 0",
     "regions": [
      "W1",
@@ -103,7 +111,14 @@
       }
      ],
      "holds": "clamped",
-     "action": "hold"
+     "action": "hold",
+     "effect": {
+      "made": [
+       "S1"
+      ],
+      "changed": [],
+      "emptied": []
+     }
     },
     "question": null,
     "state": "done",
@@ -113,7 +128,7 @@
     "n": 3,
     "role": "Setup",
     "tool": "pressure",
-    "line": "A pressure of 0.5 kPa on W2, pushing on its side A toward side B (L1)",
+    "line": "A pressure of 0.5 kPa on the lower skin (W2), pushing on its side A (the outer side) toward side B",
     "quote": "put 0.5 kPa on the lower skin pushing on its outer side",
     "regions": [
      "W2"
@@ -123,6 +138,13 @@
       "W2"
      ],
      "action": "pressure",
+     "effect": {
+      "made": [
+       "L1"
+      ],
+      "changed": [],
+      "emptied": []
+     },
      "pushes_on": "side_a",
      "pressure_kPa": 0.5
     },
@@ -146,7 +168,7 @@
     "n": 5,
     "role": "Solver",
     "tool": "solve",
-    "line": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
+    "line": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or mesh study",
     "quote": "run the static check",
     "regions": [],
     "change": null,
@@ -156,9 +178,9 @@
    }
   ],
   "done": [
-   "Lay up W1 to W9 with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the span (y); W5 to W9 stand across it, so each takes its own length (R1, R2)",
-   "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4 (S1)",
-   "A pressure of 0.5 kPa on W2, pushing on its side A toward side B (L1)"
+   "Lay up all 9 walls (W1 to W9) with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the span (y); W5 to W9 stand across it, so each takes its own length",
+   "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4",
+   "A pressure of 0.5 kPa on the lower skin (W2), pushing on its side A (the outer side) toward side B"
   ],
   "base": "dab50b441225d358bda92ba75bf577bb8269269b9fc869f546ef48569cec82c9",
   "question": null,

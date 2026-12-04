@@ -220,6 +220,26 @@ test("a question back is answered in the next message and planned again; what is
   await expect(refused.getByTestId("plan-edit")).toBeVisible();
 });
 
+test("a solve on a setup not ready is asked back with what was read listed above the question, and nothing is approved (ADR-0172 amendment 1)", async ({ page }) => {
+  const asked = await api(page, WING, [planner("part-plan-not-ready")], planner("part-approve"));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0 and run the static check");
+  const card = page.getByTestId("plan-card").last();
+  await expect(card).toHaveAttribute("data-state", "question");
+  // the layup, the clamp and the solve with its basis, the server's check aside, and no setup id in any of them
+  const read = card.getByTestId("plan-read").locator("li");
+  await expect(read).toHaveCount(3);
+  await expect(read.nth(0)).toHaveText(/^Lay up all 9 walls \(W1 to W9\) with IM7 \/ 8552 \[45\/-45\/0\/90\]s/);
+  await expect(read.nth(1)).toHaveText("Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4");
+  await expect(read.nth(2)).toContainText("Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or mesh study");
+  await expect(card).not.toContainText(/\b[RSL]\d+\b/);
+  await expect(card.getByTestId("plan-question")).toHaveText(/^The setup is not ready to solve: the setup loads the part nowhere/);
+  await expect(card.getByTestId("plan-approve")).toHaveCount(0); // answered in the next message, never approved
+  await expect(page.getByTestId("part-tree-regions")).toHaveCount(0); // nothing changed
+  expect(asked.approvals).toHaveLength(0);
+});
+
 test("the chooser and the FEA import both offer the one entry, Bring a part (STEP), and a file that is not STEP is refused before it is sent", async ({ page }) => {
   const asked = await api(page, WING, [], planner("part-approve"));
   await page.goto("/workspace");

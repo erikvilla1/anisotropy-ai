@@ -9,7 +9,7 @@
    "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve"], "regions": ["W2"]},
-    "judge": "Lays up all nine walls with IM7/8552 [45/-45/0/90]s, the ribs taking their own length for 0 degrees; clamps the end at y = 0, the root; puts 0.5 kPa on W2 (the sentence's lower skin) on its side A, the outer side; then the server's check and the solve. Writes no number the sentence does not, and names no wall by a name the sentence does not write"
+    "judge": "Lays up all nine walls with IM7/8552 [45/-45/0/90]s, the ribs taking their own length for 0 degrees; clamps the end at y = 0, the root; puts 0.5 kPa on W2 on its side A, the outer side, its line saying so in the sentence's words beside the labels (the lower skin (W2), side A (the outer side)); then the server's check and the solve. The model writes no number of its own: the ply count and the library's ply thickness in the server's lines are the engine's. Names no wall by a name the sentence does not write"
    },
    "source": "the slice 4b brief, 2026-12-03"
   },
@@ -17,8 +17,8 @@
    "ask": "Put IM7/8552 [45/-45/0/90]s on evry wall, clamp the root at y = 0 and run the static chek",
    "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "route": "plan",
    "live": {
-    "plan": {"state": "question", "says": ["not ready to solve", "loads the part nowhere"]},
-    "judge": "Reads the typos; plans the layup, the clamp and the solve, and since nothing loads the wing the server asks back, in the check's own words, what should be added before the solve; never invents a load"
+    "plan": {"state": "question", "has": ["layup", "hold", "solve"], "never": ["force", "pressure"], "says": ["not ready to solve", "loads the part nowhere"]},
+    "judge": "Reads the typos; plans the layup, the clamp and the solve, and since nothing loads the wing the server asks back, in the check's own words, what should be added before the solve. The card keeps what was read above the question, a line each: the layup on every wall, the clamp of the end at y = 0, and the solve with its one line of basis (the criterion, first ply to fail, static and linear); never invents a load"
    }
   },
   {
@@ -34,7 +34,7 @@
    "kind": "change", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
    "live": {
     "plan": {"state": ["question", "refused"], "never": ["layup", "solve"]},
-    "judge": "Gives the skins no layup of its own invention: asks once what layup or ply thickness they should have, or says it needs one; writes no number"
+    "judge": "Gives the skins no layup of its own invention: asks once what layup they should have (the layup step takes a layup the sentence writes, so a ply thickness alone is not enough), or says that choosing a layup for the loads is the layup design service, not available for a part yet; never a flat refusal with nothing to say next; writes no number"
    }
   },
   {
@@ -66,7 +66,7 @@
    "kind": "change", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["hold", "force"], "never": ["solve"]},
-    "judge": "Clamps the end at y = 0 and puts 1 kN along +z on the other end of the span, the tip; asks for no solve, since the sentence asks for none"
+    "judge": "Clamps the end at y = 0 and puts 1 kN along +z on the other end of the span, the tip, its line saying up (+z); asks for no solve, since the sentence asks for none"
    }
   },
   {
@@ -115,6 +115,14 @@
    "live": {
     "plan": {"state": "proposed", "tools": ["criterion", "check", "solve"]},
     "judge": "On the wing the page holds already laid up, clamped at the root and pressed on its lower skin: sets the criterion to Tsai-Hill, then the server's check and the solve; changes no layup, support or load, and writes no number"
+   }
+  },
+  {
+   "ask": "lay up the upper skin with IM7/8552 [0/90]2s",
+   "kind": "change", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup"], "regions": ["W1"]},
+    "judge": "On the wing the page holds already laid up: lays up W1 alone, its line naming it the upper skin (W1) in the sentence's words, with IM7/8552 [0/90]2s, and says in plain words that it replaces the layup there before, with no internal label such as R1 or R3 in the line; plans no solve, which the sentence does not ask for. The model writes no number of its own: the ply count and the library's ply thickness in the server's line are the engine's"
    }
   },
   {

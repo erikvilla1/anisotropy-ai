@@ -36,7 +36,7 @@ ANSWERS: dict[str, dict | None] = {
         plan(step("layup", "Put IM7/8552 [45/-45/0/90]s on evry wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"), ROOT,
              step("solve", "run the static chek")),
     "clamp the root and solve": None,
-    "make the skins a bit thicker": plan(question="What layup, or what ply thickness, should the skins have?",
+    "make the skins a bit thicker": plan(question="What layup should the skins have?",
                                          unread=[{"quote": "make the skins a bit thicker", "reason": "no_value"}]),
     "can you design the layup for this wing?": plan(service="layup_design"),
     "can it repair a dent in the upper skin": plan(service="repair"),
@@ -60,6 +60,8 @@ ANSWERS: dict[str, dict | None] = {
     "use Tsai-Hill": plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), service=None),
     "what's the weather tomorrow": plan(service=None, unread=[{"quote": "what's the weather tomorrow", "reason": "not_offered"}]),
     "use Tsai-Hill and solve it again": plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), step("solve", "solve it again")),
+    "lay up the upper skin with IM7/8552 [0/90]2s": plan(step("layup", "lay up the upper skin with IM7/8552 [0/90]2s", walls=["W1"],
+                                                           material="im7-8552", layup="[0/90]2s"), service=None),
     "solve it": plan(step("solve", "solve it")),
 }
 

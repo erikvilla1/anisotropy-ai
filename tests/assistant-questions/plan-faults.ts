@@ -18,7 +18,7 @@ export type PlanWant = {
   state: string | string[];
   /** Its steps' tools in order, the server's check, run and qa among them. */
   tools?: string[];
-  /** Tools it holds somewhere, and tools it never holds. */
+  /** Tools it holds somewhere (a proposed plan, or a question that keeps the steps read), and tools it never holds. */
   has?: string[];
   never?: string[];
   /** Rows its changes set, by key, the value as written, and rows it never sets (the API's answer holds them; the card does not). A row
@@ -67,16 +67,18 @@ export function planHeading(plan: PlanSeen): string {
 }
 
 /** What the contract says of any plan seen before approval: the order of its steps, its roles and states, and a reason or a question
- * where it has no steps. */
+ * where it has no steps. A part's question asked back on a setup not ready keeps the steps read (ADR-0171 amendment 1): they keep the
+ * order and the states of a proposed plan's. */
 export function contractFaults(plan: PlanSeen): string[] {
   const out: string[] = [];
   const tools = plan.steps.map((s) => s.tool);
   if (!(UNAPPROVED as readonly string[]).includes(plan.state)) out.push(`the plan is ${plan.state}, though nobody approved it`);
+  const read = plan.state === "question" && plan.kind === "part" && plan.steps.length > 0;
   if (plan.state !== "proposed") {
-    if (plan.steps.length) out.push(`the ${plan.state} plan shows ${plan.steps.length} steps`);
+    if (plan.steps.length && !read) out.push(`the ${plan.state} plan shows ${plan.steps.length} steps`);
     if (plan.state === "question" && !/\?\s*$/.test(plan.question ?? "")) out.push("the question back is no question");
     if (plan.state === "refused" && !(plan.reason ?? "").trim()) out.push("a refused plan gives no reason");
-    return out;
+    if (!read) return out;
   }
   if (!plan.steps.length) out.push("a proposed plan with no step");
   if (plan.steps.length > MAX_PLAN_STEPS) out.push(`${plan.steps.length} steps; a plan has at most ${MAX_PLAN_STEPS}`);
@@ -119,7 +121,8 @@ export function planFaults(want: PlanWant | undefined, plan: PlanSeen | null, he
   if (!states.includes(plan.state)) out.push(`the plan is ${plan.state}, expected ${states.join(" or ")}`);
   const tools = plan.steps.map((s) => s.tool);
   if (want.tools && plan.state === "proposed" && tools.join(" ") !== want.tools.join(" ")) out.push(`steps ${tools.join(", ")}, expected ${want.tools.join(", ")}`);
-  for (const t of want.has ?? []) if (plan.state === "proposed" && !tools.includes(t)) out.push(`no ${t} step`);
+  // a question with the steps read holds them too (a part's, asked on a setup not ready); one with none is held to nothing here
+  for (const t of want.has ?? []) if ((plan.state === "proposed" || (plan.state === "question" && plan.steps.length)) && !tools.includes(t)) out.push(`no ${t} step`);
   for (const t of want.never ?? []) if (tools.includes(t)) out.push(`a ${t} step`);
   if (want.rows && plan.state === "proposed" && plan.steps.some((s) => s.change !== undefined)) {
     const rows = Object.fromEntries(plan.steps.filter((s) => s.change?.action === "row").map((s) => [String(s.change!.key), String(s.change!.value)]));
