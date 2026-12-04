@@ -35,6 +35,13 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_PYTHON_PREFERENCE=only-managed UV_LI
 RUN uv python install 3.12 && useradd --create-home --uid 1001 app && mkdir /app && chown app:app /app
 WORKDIR /app
 
+# The reference search's embedding model (ADR-0178): its pinned files, fetched here by revision and checksum into a fixed folder, so a
+# running container never downloads them; with ANISOTROPY_EMBEDDING_REQUIRED=1 the API does not start without them.
+ENV ANISOTROPY_EMBEDDING_DIR=/opt/anisotropy/embedding ANISOTROPY_EMBEDDING_REQUIRED=1
+COPY --chown=app:app api/embedding-model.json api/
+COPY --chown=app:app scripts/fetch-embedding-model.py scripts/
+RUN uv run --no-project python scripts/fetch-embedding-model.py
+
 # The dependencies first, so a code change does not install them again: the three lockfiles, and the engine, which the
 # api and fea projects depend on by path.
 COPY --chown=app:app engine/ engine/
