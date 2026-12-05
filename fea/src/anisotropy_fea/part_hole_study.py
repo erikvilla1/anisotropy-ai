@@ -5,11 +5,13 @@ How closely a hole's elements read the stress beside it depends on how sharply t
 elements round a hole is right for every laminate. A flat sheet loaded in its plane, solved as one layer of laminate theory
 (`part_solve.membrane_axis`, amendment 4), is solved with `ROUND_A_HOLE` elements round every hole, then with `RATIO` times as many,
 and so on, the element size elsewhere kept as the first solve's. The answer refined is the lowest strength ratio of the walls with a
-hole, the number the part's answer states. From the last three the error left in the last is estimated as the coupon's is
-(`hole_study.estimate`: Celik et al.'s grid convergence index, with the order the series itself shows, times `hole_study.SAFETY`): the
-answer has settled when the three move one way, the steps shrinking as the mesh does, and the estimate is under `hole_study.SETTLED`
-of the last. Unlike the coupon's O-grid, a part's mesh round a hole is laid freely, and its series wobbles: the order the estimate is
-made with is never above the elements' own (`FORMAL_ORDER`). The answer is then the last solve's.
+hole, the number the part's answer states. From the last three the error left in the last is estimated by the coupon's own rule, one
+rule in one place (`hole_study.estimate`: Celik et al.'s grid convergence index for uneven steps, with the order and factor of safety
+of Roache's published rule, `hole_study.order_and_safety`): the answer has settled when the three move one way, the steps shrinking as
+the mesh does, and the estimate is under `hole_study.SETTLED` of the last. The rule's formal order of 2 is the part's elements' too:
+eight-node elements' stress, at their points and carried out to their corners, closes at second order as the element shrinks. The
+rings round a hole are laid in layers (`part_solve`, the ring's boundary layer), so the series moves one way; a step that shrinks by
+chance shows an order the elements do not have, and the rule never takes it. The answer is then the last solve's.
 
 Where the next count would pass the solve's ceiling on elements first, the study solves the three that end at the largest count that
 fits; if those have not settled either, or the part cannot be meshed finer, the answer is not known from this mesh and the series is
@@ -28,14 +30,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import hole_study
-from .part_solve import HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused, Solved, _and, expected_elements, most_elements_for, solve
+from .part_solve import GROWN_SPARE, HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused, Solved, _and, expected_elements, most_elements_for, solve
 
 RATIO = hole_study.RATIO  # each step of the series: the elements round a hole times this, to the nearest whole element
 STUDY_MOST = 30_000  # the study's ceiling where the solve states none: the hosted job's (`part_job.MOST_ELEMENTS`)
 SETTLE_STAGE = "settle"  # the stage a job is told while the study refines the mesh round the holes
-FORMAL_ORDER = 2.0  # the order the stress read at a hole's edge closes at as its elements shrink: eight-node elements' stress, at their
-# points and taken out to their corners, is second order. On a free mesh a step can shrink by chance: [0/90]2s on a plate of our own
-# read 1.142 at 144 round and 1.136 at 216, an order of 5.3 whose estimate, 0.1 %, said settled 2.7 % above the closed form (ADR-0169 am. 5)
 
 
 def applies(solved: Solved) -> bool:
@@ -106,8 +105,8 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
                               "ratio": found[0], "wall": found[1], "seconds": round(seconds, 2)}
         return entries[count]
 
-    def fits(count: int) -> bool:
-        return expected_elements(part_map, size, count) <= most
+    def fits(count: int) -> bool:  # with the spare a grown size keeps: a mesh holds a few percent more elements than its estimate
+        return expected_elements(part_map, size, count) * GROWN_SPARE <= most
 
     series: list[dict] = []
     count = ROUND_A_HOLE
@@ -145,18 +144,9 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
 
 
 def estimate_of(series: list[dict]) -> dict | None:
-    """The estimate on the last three of a series (`hole_study.estimate`), its sizes one over the elements round a hole asked for, with
-    the order it is made with no higher than the elements' own (`FORMAL_ORDER`): a free mesh's wobble can shrink one step by chance and
-    show an order the elements do not have, whose estimate is too small (Roache 1998; Oberkampf and Roy 2010, section 8.6: where the
-    observed order passes the formal one, the formal one is used). `order` stays the order the series shows; `order_used` is the one
-    the error left is worked out with."""
-    found = hole_study.estimate([e["ratio"] for e in series], [1.0 / e["round"] for e in series])
-    if found is None or found.get("order") is None or found["order"] <= FORMAL_ORDER:
-        return None if found is None else {**found, "order_used": found.get("order")}
-    a2, a3 = series[-2]["ratio"], series[-1]["ratio"]
-    r21 = series[-1]["round"] / series[-2]["round"]
-    left = hole_study.SAFETY * abs(a3 - a2) / (r21**FORMAL_ORDER - 1.0) / (abs(a3) or 1.0)
-    return {**found, "left": float(left), "order_used": FORMAL_ORDER}
+    """The estimate on the last three of a series (`hole_study.estimate`, the coupon's rule), its sizes one over the elements round a
+    hole asked for."""
+    return hole_study.estimate([e["ratio"] for e in series], [1.0 / e["round"] for e in series])
 
 
 def largest_fitting(fits: Callable[[int], bool], start: int) -> int:
@@ -197,5 +187,5 @@ def study_check(chosen: list[dict], found: dict | None, series: list[dict], limi
                    if fails else "so it is not known from this mesh"))
     return {"name": HOLE_CHECK, "passed": settled, "walls": [] if settled else walls, "says": says,
             "series": chosen, "solves": series if series is not chosen else None, "estimate": found, "settled": settled,
-            "mark": hole_study.SETTLED, "ratio": RATIO, "safety": hole_study.SAFETY, "most": most, "at_the_limit": limit,
+            "mark": hole_study.SETTLED, "ratio": RATIO, "safety": None if found is None else found.get("safety"), "most": most, "at_the_limit": limit,
             "fails_all_the_same": bool(fails and not settled), "seconds": round(seconds, 1)}

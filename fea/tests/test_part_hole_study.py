@@ -75,8 +75,9 @@ def test_a_series_that_has_not_settled_at_the_ceiling_is_not_known_with_the_thre
     solve_at, asked = stand_in(lambda n: 1.2 + 0.5 / math.sqrt(n))
     solved = part_hole_study.settle("part.step", PART_MAP, {}, most_elements=most, solve_at=solve_at)
     check = the_check(solved)
-    finest = part_hole_study.largest_fitting(lambda n: expected_elements(PART_MAP, SIZE, n) <= most, 324)
-    assert expected_elements(PART_MAP, SIZE, finest) <= most < expected_elements(PART_MAP, SIZE, finest + 1)
+    spare = part_hole_study.GROWN_SPARE
+    finest = part_hole_study.largest_fitting(lambda n: expected_elements(PART_MAP, SIZE, n) * spare <= most, 324)
+    assert expected_elements(PART_MAP, SIZE, finest) * spare <= most < expected_elements(PART_MAP, SIZE, finest + 1) * spare
     assert not check["passed"] and not check["settled"] and check["at_the_limit"] and check["walls"] == ["W1"]
     assert [e["round"] for e in check["series"]] == [round(finest / 2.25), round(finest / 1.5), finest]
     assert [e["round"] for e in check["solves"]] == [64, 96, 144, 216, 324]
