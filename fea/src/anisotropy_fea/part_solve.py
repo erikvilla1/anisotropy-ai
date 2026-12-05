@@ -176,10 +176,25 @@ MESH_CHECK = "mesh at small features"
 RING_GROWTH = 0.1  # beside a hole, elements of the hole's own size (`ring_edge`) grow by this share of their distance from it to the
 # solve's size, so a hole takes its elements round it however coarse the rest; at 0.2 the hole's edge read up to half a percent either
 # side at 64 round, as the mesher laid the quads, at 0.1 within a quarter (ADR-0169 amendment 4)
+RING_LAYERS = 6  # next to a hole, its elements are laid in this many layers of quadrilaterals along it (Gmsh's boundary layer, `_ring_fields`),
+# the first as deep as the ring's elements are long and each RING_GROWTH deeper than the one before, as the coupon's rows round its hole
+# are laid (ADR-0030 amendment 10). Laid freely instead, the quads at a hole differ from mesh to mesh, and the stress read at its edge
+# wobbled 0.3 to 0.6 % between one count round it and the next, enough to keep a refined series from settling; [0/90]2s on a plate of
+# our own read 8.8 % above Lekhnitskii's closed form at 64 round laid freely and 3.0 % in layers (ADR-0169 amendment 5)
+RING_SAMPLES = 400  # the distance from a hole's curves is measured to at least this many points along each (`_ring_fields`)
+SAMPLES_AN_ELEMENT = 4  # and to this many to each of its elements: with 400 alone a ring of 1,641 elements round a 10 mm hole was
+# meshed with 1,492, the size between the points being larger than the ring's (ADR-0169 amendment 5)
 # A sheet loaded in its plane (`membrane_axis`, ADR-0169 amendment 4).
 FLAT_SHARE = 1e-9  # a part is flat when its elements' normals, and its nodes' places across its plane, agree to this share
 PLANE_MOVES = 1e-6  # a sheet solved in its plane may move across it by at most this share of its largest movement in it (`plane_check`)
 PLANE_CHECK = "loaded in its plane"
+# The stress at a part's holes (ADR-0169 amendment 5, `hole_peaks` and `part_hole_study`). How closely a hole's elements read the stress
+# beside it depends on how sharply the laminate's stress peaks there: Lekhnitskii's peak for a hole in an infinite plate of it, over the
+# far stress, is 3 for a laminate stiff alike every way in its plane and 5.458 for [0/90]2s of IM7/8552 pulled along a fibre.
+HOLE_CHECK = "stress at holes"
+PEAK_MEASURED = 3.4538  # the sharpest peak `ROUND_A_HOLE` elements round a hole are measured to read within 1 % of a refined mesh, read at
+# the hole's edge on plates of our own (ADR-0169 amendment 5); past it a strength ratio read beside a hole of one mesh can read high
+PEAK_STEP_DEG = 1  # a laminate's peak is the largest over the directions it may be pulled along in its plane, in steps of this
 # A ceiling on a solve's elements (`solve`'s `most_elements`) is stated for laminates of CEILING_PLIES plies or fewer; a part of more
 # plies takes fewer, as many as CalculiX's estimated memory allows at the ceiling's 8 plies. CalculiX holds the memory of a composite
 # shell solve, a + b plies + c plies^2 an element (`calculix.TWIN_MEMORY_FIT`, fitted to coupons for ADR-0064 amendment 5), and the
@@ -263,6 +278,7 @@ class PartModel:
     centre: np.ndarray = field(default_factory=lambda: np.zeros(3))
     holes: list[dict] = field(default_factory=list)  # each map hole as meshed: its wall, id, shape, span, elements round it and nodes on it
     round_a_hole: int = 64  # the elements round a round hole the mesh was made with (`ring_edge`; ROUND_A_HOLE unless a study refined it)
+    layered: bool = False  # whether the elements next to its holes lie in layers along them (`RING_LAYERS`)
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -423,7 +439,16 @@ def ring_elements(part_map: dict, element_size_mm: float, round_a_hole: int = RO
             r = (h0 - e) / g
             extra += ((perimeter - 2 * math.pi * e / g) * (1 / e - 1 / h0) + 2 * math.pi / g * math.log(h0 / e)) / g
             extra -= (perimeter * r + math.pi * r**2) / h0**2
+            layers = ring_layers(e, h0)  # the layers hold P / e elements each, where the band they fill held its free share
+            outer = e * (1 + g) ** layers
+            extra += perimeter / e * layers - ((perimeter - 2 * math.pi * e / g) * (1 / e - 1 / outer) + 2 * math.pi / g * math.log(outer / e)) / g
     return extra
+
+
+def ring_layers(edge: float, size_mm: float) -> int:
+    """How many layers of quadrilaterals lie along a hole whose ring's elements are `edge` long, in a mesh of `size_mm`: `RING_LAYERS`,
+    fewer where the layers would grow past the solve's size."""
+    return max(0, min(RING_LAYERS, math.floor(math.log(size_mm / edge) / math.log(1.0 + RING_GROWTH) + 1e-9)))
 
 
 def most_elements_for(most: int, plies, weights=None) -> int:
@@ -844,7 +869,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     rings = {curve: ring_edge(hole, round_a_hole) for wall in walls.values() for hole in wall.get("holes") or []
              for curve in _hole_curves(model, hole, curve_points, near) if ring_edge(hole, round_a_hole) < element_size_mm}
     model.setCurrent("part-solved")
-    _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole))
+    layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole))
 
     node_tags, coords, _ = model.mesh.getNodes()
     index = {int(tag): k for k, tag in enumerate(node_tags)}
@@ -938,7 +963,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
-                     centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole))
+                     centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered))
 
 
 def _holes_meshed(model, walls: dict, curve_points: dict, lines: dict, nodes_mm: np.ndarray, near: float) -> list[dict]:
@@ -984,7 +1009,7 @@ def _distance(model, dim: int, tag: int, point: np.ndarray) -> float:
     return float(np.linalg.norm(np.asarray(reached, dtype=float) - point))
 
 
-def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_extra: float = 0.0) -> None:
+def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_extra: float = 0.0) -> bool:
     """Quadrilaterals of about `size_mm`, the first of `MESHINGS` that makes them well: frontal-Delaunay for quadrilaterals with
     full-quad Blossom recombination, then with plain Blossom; then frontal-Delaunay with Blossom, which meshes a closed surface such as
     a tube's that the first two cannot (the first refuses one, the second leaves a few elements wrapped round it); last, the wing's way
@@ -992,7 +1017,9 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     shapes them less well. A mesh is taken when it holds only quadrilaterals, none turned inside out or nearly flat (Gmsh's minimum
     scaled Jacobian above `LEAST_QUALITY`), and about as many as the area holds at that size (`COUNT_WITHIN`) with the rings' (`ring_extra`).
     `rings`, the cut model's curves along a hole each with its hole's element size (`ring_edge`, smaller than `size_mm`), are meshed at
-    that size, the elements beside them growing by `RING_GROWTH` of their distance to `size_mm` (ADR-0169 amendment 4)."""
+    that size, the elements beside them growing by `RING_GROWTH` of their distance to `size_mm` (ADR-0169 amendment 4), the first of them
+    in layers along the hole (`RING_LAYERS`, amendment 5); where no way meshes the layers well, the rings are meshed freely. Answers
+    whether the rings were laid in layers."""
     option, mesh = gmsh.option, gmsh.model.mesh
     option.setNumber("Mesh.MeshSizeFromPoints", 0)
     option.setNumber("Mesh.MeshSizeFromCurvature", 0)
@@ -1003,10 +1030,11 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     finest = min([size_mm, *rings.values()])
     extend = option.getNumber("Mesh.MeshSizeExtendFromBoundary")
     try:
-        for algorithm, recombination, subdivision in MESHINGS:
+        for layered, (algorithm, recombination, subdivision) in [(layered, way) for layered in ((True, False) if rings else (False,))
+                                                                 for way in MESHINGS]:
             mesh.clear()
             coarse = 2.0 if subdivision else 1.0
-            fields = _ring_fields(gmsh, coarse * size_mm, {curve: coarse * edge for curve, edge in rings.items()})
+            fields = _ring_fields(gmsh, coarse * size_mm, {curve: coarse * edge for curve, edge in rings.items()}, layered)
             option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0 if fields else extend)
             option.setNumber("Mesh.Algorithm", algorithm)
             option.setNumber("Mesh.MeshSizeMin", coarse * finest)
@@ -1026,24 +1054,29 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
                 continue
             quality = np.asarray(mesh.getElementQualities(list(tags[0]), "minSICN"), dtype=float)
             if quality.min() > LEAST_QUALITY and COUNT_WITHIN[0] <= len(tags[0]) / expected <= COUNT_WITHIN[1]:
-                return
+                return layered
     finally:
         option.setNumber("Mesh.MeshSizeExtendFromBoundary", extend)
     raise PartSolveRefused(f"The part's surfaces could not be meshed with well-shaped quadrilaterals of {size_mm:g} mm: try another "
                            "element size")
 
 
-def _ring_fields(gmsh, size_mm: float, rings: dict[int, float]) -> list[int]:
+def _ring_fields(gmsh, size_mm: float, rings: dict[int, float], layered: bool = False) -> list[int]:
     """The background size round the rings' curves (`_generate`): for each hole's element size, the distance from its curves, the size
-    growing from it by `RING_GROWTH` of that distance to `size_mm`, and the least of them. Answers the fields' tags, to be removed."""
+    growing from it by `RING_GROWTH` of that distance to `size_mm`, and the least of them. The distance is measured to points along each
+    curve, at least `RING_SAMPLES` and `SAMPLES_AN_ELEMENT` to each of its elements, so the size between them is the ring's own. With
+    `layered`, the curves' first elements lie in `ring_layers` layers of quadrilaterals along them, as deep as they are long and each
+    deeper by `RING_GROWTH`: a boundary layer, which reaches as far as the growing size would. Answers the fields' tags, to be removed."""
     if not rings:
         return []
     field = gmsh.model.mesh.field
     tags, thresholds = [], []
     for edge in sorted(set(rings.values())):
+        curves = sorted(curve for curve, e in rings.items() if e == edge)
+        longest = max(float(gmsh.model.occ.getMass(1, curve)) for curve in curves)
         distance = field.add("Distance")
-        field.setNumbers(distance, "CurvesList", sorted(curve for curve, e in rings.items() if e == edge))
-        field.setNumber(distance, "Sampling", 400)
+        field.setNumbers(distance, "CurvesList", curves)
+        field.setNumber(distance, "Sampling", max(RING_SAMPLES, math.ceil(SAMPLES_AN_ELEMENT * longest / edge)))
         threshold = field.add("Threshold")
         field.setNumber(threshold, "InField", distance)
         field.setNumber(threshold, "SizeMin", edge)
@@ -1055,7 +1088,20 @@ def _ring_fields(gmsh, size_mm: float, rings: dict[int, float]) -> list[int]:
     least = field.add("Min")
     field.setNumbers(least, "FieldsList", thresholds)
     field.setAsBackgroundMesh(least)
-    return [*tags, least]
+    tags.append(least)
+    for edge in sorted(set(rings.values())) if layered else []:
+        layers = ring_layers(edge, size_mm)
+        if layers == 0:
+            continue
+        layer = field.add("BoundaryLayer")
+        field.setNumbers(layer, "CurvesList", sorted(curve for curve, e in rings.items() if e == edge))
+        field.setNumber(layer, "Size", edge)
+        field.setNumber(layer, "Ratio", 1.0 + RING_GROWTH)
+        field.setNumber(layer, "Thickness", edge * ((1.0 + RING_GROWTH) ** layers - 1.0) / RING_GROWTH * (1.0 + 1e-6))
+        field.setNumber(layer, "Quads", 1)
+        field.setAsBoundaryLayer(layer)
+        tags.append(layer)
+    return tags
 
 
 def orientation_groups(normals: np.ndarray, region_of: np.ndarray, wall_of: np.ndarray, regions: tuple[Region, ...],
@@ -1693,6 +1739,9 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     checks.append(small_features(model, part_map, walls_out))
     if axis is not None:
         checks.append(plane_check(u, axis))
+    peaks = hole_peaks(model, setup, walls_out)
+    if peaks is not None:
+        checks.append(peaks)
     probed = probe_places(model, setup) if probes is None else probes
     nodes = mesh.elements.shape[0]
     answer = {
@@ -1767,6 +1816,61 @@ def small_features(model: PartModel, part_map: dict, walls_out: list[dict]) -> d
             "says": (f"the mesh is too coarse at {len(short)} small feature{'' if len(short) == 1 else 's'} to trust the stress beside "
                      f"{'it' if len(short) == 1 else 'them'}: {listed}. A mesh this coarse misreads the stress beside such a feature, mostly "
                      f"low, so the strength ratio of {_and(walls)} can read high, on the unsafe side; a finer mesh there is needed to read it")}
+
+
+def laminate_peak(region: Region) -> tuple[float, float]:
+    """The sharpest the stress of the region's laminate peaks beside a round hole, over the far stress, and the direction of the pull
+    that makes it, in degrees from the region's 0 degree direction: Lekhnitskii's peak for an infinite plate (`fields.hole_peak`,
+    fea/docs/theory.md Section 7), the largest over pulls along every direction in its plane in steps of `PEAK_STEP_DEG`. The
+    largest, since the load beside a hole of a part has no one direction known ahead: a pressure bends the wall, a curve turns it."""
+    from .fields import hole_peak
+    from .part_setup import engine_plies
+
+    best = (0.0, 0.0)
+    for along in range(0, 180, PEAK_STEP_DEG):  # the laminate turned so that the pull along `along` lies along its x axis
+        peak = hole_peak(engine_plies([(p.lamina, p.angle_deg - along, p.thickness_m / MM) for p in region.plies]), along=0)
+        if peak > best[0] + 1e-12:
+            best = (peak, float(along))
+    return best
+
+
+def hole_peaks(model: PartModel, setup: Setup, walls_out: list[dict]) -> dict | None:
+    """Whether one mesh reads the stress beside the part's holes (ADR-0169 amendment 5): every wall with a hole, its laminate's peak
+    (`laminate_peak`) against the sharpest its `model.round_a_hole` elements round a hole are measured for (`PEAK_MEASURED`, at
+    `ROUND_A_HOLE`). A wall past it is named (`walls`): a peak that sharp is read low, so its strength ratio can read high, and its
+    answer is not known from this mesh, unless a ply fails all the same (`fails_all_the_same`): the part's lowest ratio is under 1, and a
+    peak read low reads a ratio high, so the true one is lower still. None for a part with no hole. A study that refines the holes' rings until the answer settles
+    (`part_hole_study`) puts its own check of this name in place of this one."""
+    holed = sorted({hole["wall"] for hole in model.holes}, key=lambda w: (len(w), w))
+    if not holed:
+        return None
+    region_of = {wall: setup.regions[int(model.region_of[np.nonzero(model.wall_of == wall)[0][0]])] for wall in holed}
+    found = {}
+    for wall in holed:
+        region = region_of[wall]
+        if region.id not in found:
+            found[region.id] = laminate_peak(region)
+    peaks = [{"wall": wall, "peak": round(found[region_of[wall].id][0], 4), "along_degrees": found[region_of[wall].id][1]} for wall in holed]
+    measured = model.round_a_hole == ROUND_A_HOLE
+    past = [entry["wall"] for entry in peaks if not measured or entry["peak"] > PEAK_MEASURED]
+    sharpest = max(peaks, key=lambda entry: entry["peak"])
+    rated = [wall["lowest_strength_ratio"] for wall in walls_out if wall.get("lowest_strength_ratio") is not None]
+    fails = bool(rated) and min(rated) < 1.0
+    if not past:
+        return {"name": HOLE_CHECK, "passed": True, "walls": [], "peaks": peaks, "measured_to": PEAK_MEASURED,
+                "says": (f"beside its holes the laminate of {_and(holed)} peaks at {sharpest['peak']:.4g} times the far stress at most, "
+                         f"within the {PEAK_MEASURED:.4g} that {ROUND_A_HOLE} elements round a hole are measured to read within 1 %")}
+    if not measured:
+        return {"name": HOLE_CHECK, "passed": False, "walls": past, "peaks": peaks, "measured_to": None, "fails_all_the_same": fails,
+                "says": (f"{model.round_a_hole} elements round a hole are not measured for the stress beside it, so the strength ratio "
+                         f"of {_and(past)} is not known from this mesh")}
+    worst = max((entry for entry in peaks if entry["wall"] in past), key=lambda entry: entry["peak"])
+    return {"name": HOLE_CHECK, "passed": False, "walls": past, "peaks": peaks, "measured_to": PEAK_MEASURED, "fails_all_the_same": fails,
+            "says": (f"beside its holes the laminate of {_and(past)} peaks at {worst['peak']:.4g} times the far stress, pulled at "
+                     f"{worst['along_degrees']:g} degrees to its 0 degree direction, past the {PEAK_MEASURED:.4g} that {ROUND_A_HOLE} "
+                     f"elements round a hole are measured to read within 1 %: a peak this sharp is read low, so the strength ratio of "
+                     f"{_and(past)} can read high, and it is not known from this mesh"
+                     + (", though a ply fails all the same" if fails else ""))}
 
 
 def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed, element: np.ndarray, point: np.ndarray,

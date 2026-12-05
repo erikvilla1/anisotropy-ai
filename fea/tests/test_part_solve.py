@@ -41,14 +41,18 @@ from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_setup import engine_plies
 from anisotropy_fea import part_solve
+from anisotropy_fea import part_hole_study
 from anisotropy_fea.part_solve import (
+    HOLE_CHECK,
     MESH_CHECK,
+    PEAK_MEASURED,
     PLANE_CHECK,
     SCHEMA,
     PartSolveRefused,
     build_model,
     default_element_size,
     hole_edge_faces,
+    laminate_peak,
     read_setup,
     solve,
 )
@@ -680,6 +684,108 @@ def test_the_holes_edge_closes_on_kirsch_as_the_ring_is_refined_and_the_points_i
         points.append(float(solved.points.ratio.min()) / reference - 1.0)
     assert abs(edge[0]) < 0.005 and all(abs(e) < 0.002 for e in edge[1:]), edge
     assert all(p > e for p, e in zip(points, edge)) and points == sorted(points, reverse=True), points
+
+
+def lekhnitskii_lowest(angles: list[float], far_Pa: float) -> float:
+    """The closed form for any laminate stiff in its plane: the lowest ply strength ratio, maximum stress, round an open hole in an
+    infinite plate pulled along x at `far_Pa`. Round the hole's edge the stress runs along it, Lekhnitskii's
+    sigma_theta = s (E_theta / Ex) (-k cos^2 theta + (1 + n) sin^2 theta), with k = sqrt(Ex / Ey) and n = sqrt(2 (k - nu_xy) + Ex / Gxy)
+    from the laminate's in-plane moduli (Lekhnitskii 1968; Kirsch's for a laminate stiff alike every way), and every ply there has the
+    laminate's strain under that force per width, by the engine's laminate theory."""
+    plies = engine_laminate(angles)
+    thickness = len(angles) * PLY_MM * 1e-3
+    compliance = np.column_stack([midplane_response(plies, Loads(**{name: 1.0}))[0] for name in ("Nx", "Ny", "Nxy")])
+    a = compliance * thickness
+    ex, ey, gxy, nxy = 1 / a[0, 0], 1 / a[1, 1], 1 / a[2, 2], -a[0, 1] / a[0, 0]
+    k = math.sqrt(ex / ey)
+    n = math.sqrt(2 * (k - nxy) + ex / gxy)
+    theta = np.radians(np.arange(0.0, 180.0, 0.02))
+    sin, cos = np.sin(theta), np.cos(theta)
+    e_theta = 1 / (sin**4 / ex + (1 / gxy - 2 * nxy / ex) * sin**2 * cos**2 + cos**4 / ey)
+    sigma = far_Pa * (e_theta / ex) * (-k * cos**2 + (1 + n) * sin**2)
+    along = np.column_stack([-sin, cos])
+    force = (sigma * thickness)[:, None] * np.column_stack([along[:, 0] ** 2, along[:, 1] ** 2, along[:, 0] * along[:, 1]])
+    strain = force @ compliance.T
+    lowest = math.inf
+    for angle in set(angles):
+        stress = strain @ transformed_reduced_stiffness(lamina(), angle).T @ stress_transformation(angle).T
+        lowest = min(lowest, float(scaled_strength_ratios("max_stress", lamina(), stress, None, with_modes=False)[0].min()))
+    return lowest
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_flat_sheets_rings_are_refined_until_its_answer_settles_on_lekhnitskiis_closed_form(open_hole):
+    """ADR-0169 amendment 5. [0/90]2s of IM7/8552 pulled along a fibre peaks beside a hole at 5.458 times the far stress, past the
+    3.454 that 64 elements round a hole are measured for: on the plate of our own, 64 round read its lowest ratio 8.8 % above
+    Lekhnitskii's closed form, on the unsafe side. The study refines the ring by 1.5 a step until the last three move one way and the
+    error left in the last is estimated under 0.5 %; the settled answer is within 0.5 % of the closed form, and the series and the
+    estimate are the check's."""
+    path, mapped, quasi = open_hole
+    stated = copy.deepcopy(quasi)
+    for ply, angle in zip(stated["regions"][0]["plies"], CROSS_PLY, strict=True):
+        ply["angle_degrees"] = float(angle)
+    reference = lekhnitskii_lowest(CROSS_PLY, 100e6)
+    stages = []
+    solved = part_hole_study.settle(path, mapped, stated, most_elements=30_000, on_stage=stages.append)
+    check = solved.answer["checks"][-1]
+    assert check["name"] == HOLE_CHECK and check["passed"] and check["settled"] and not check["at_the_limit"], check["says"]
+    series = check["series"]
+    assert series[0]["round"] == 64 and series[0]["ratio"] / reference > 1.05
+    assert [e["round"] for e in series][:4] == [64, 96, 144, 216]
+    assert series[-3]["ratio"] > series[-2]["ratio"] > series[-1]["ratio"]
+    assert check["estimate"]["left"] < 0.005 and solved.model.round_a_hole == series[-1]["round"]
+    assert solved.answer["walls"][0]["lowest_strength_ratio"] == series[-1]["ratio"]
+    assert solved.answer["walls"][0]["lowest_strength_ratio"] / reference == pytest.approx(1.0, abs=0.005)
+    assert all(abs(e["elements_round"] - e["round"]) <= 0.01 * e["round"] + 2 for e in series), "the ring is meshed with the count asked"
+    assert stages == ["check", "mesh", "solve", "read", "settle"]
+    balanced(solved.answer)
+    assert check["says"].startswith("refined round the holes until the answer settled: the lowest strength ratio of W1 read ")
+
+
+def test_a_laminates_peak_beside_a_hole_is_the_sharpest_over_every_direction_it_may_be_pulled():
+    """Lekhnitskii's peak over the far stress: 3 every way for a quasi-isotropic laminate, 5.458 for [0/90]2s pulled along a fibre,
+    and the same for [+-45]2s pulled at 45 degrees, its fibres' way, though 1.897 along its 0 degree direction."""
+    def region(angles):
+        return part_solve.Region(id="R1", walls=("W1",), zero=np.array([1.0, 0.0, 0.0]),
+                                 plies=tuple(part_solve.Ply(MATERIAL, lamina(), float(a), PLY_MM * 1e-3) for a in angles))
+
+    assert laminate_peak(region(QUASI))[0] == pytest.approx(3.0, abs=1e-4)
+    assert laminate_peak(region(CROSS_PLY)) == pytest.approx((5.458, 0.0), abs=1e-3)
+    assert laminate_peak(region([45, -45, 45, -45, -45, 45, -45, 45])) == pytest.approx((5.458, 45.0), abs=1e-3)
+    assert 3.0 < PEAK_MEASURED < 5.458
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_wall_solved_as_shells_whose_laminate_peaks_past_what_its_ring_is_measured_for_is_not_known_from_one_mesh(tmp_path):
+    """ADR-0169 amendment 5. A plate with a 10 mm hole under a pressure is solved as shells, which the study does not refine
+    (amendment 4: the shells read differently on elements much smaller than the laminate's thickness). Its quasi-isotropic laminate
+    peaks at 3, within what 64 elements round a hole are measured to read within 1 %: the check passes. Of [0/90]2s it peaks at 5.458:
+    the check names the wall, and the job's one line says its holes' stress is not known from this mesh."""
+    def plate(occ) -> None:
+        occ.cut([(2, occ.addRectangle(0, 0, 0, 100, 50))], [(2, occ.addDisk(50, 25, 0, 5, 5))])
+
+    path = Drawn(tmp_path).write(plate, "pressed-hole.step")
+    mapped = read_part_map(path)
+    edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+    pressed = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 10.0, "pushes_on": "side_a"}]
+    for angles, passed in ((QUASI, True), (CROSS_PLY, False)):
+        solved = part_hole_study.settle(path, mapped, setup(["W1"], angles, clamped(("W1", edges[0]["id"]), ("W1", edges[-1]["id"])), pressed))
+        answer = solved.answer
+        assert answer["mesh"]["element"] == "S8R" and solved.model.round_a_hole == 64
+        (check,) = [c for c in answer["checks"] if c["name"] == HOLE_CHECK]
+        assert check["passed"] is passed and "series" not in check
+        (peak,) = check["peaks"]
+        assert peak["wall"] == "W1" and peak["peak"] == pytest.approx(3.0 if passed else 5.458, abs=1e-3)
+        if passed:
+            assert check["walls"] == [] and "not known" not in headline(answer)
+        else:
+            assert check["walls"] == ["W1"] and not check["fails_all_the_same"]
+            assert check["says"] == ("beside its holes the laminate of W1 peaks at 5.458 times the far stress, pulled at 0 degrees to its 0 "
+                                     "degree direction, past the 3.454 that 64 elements round a hole are measured to read within 1 %: a peak "
+                                     "this sharp is read low, so the strength ratio of W1 can read high, and it is not known from this mesh")
+            assert headline(answer).endswith("; the stress at the holes of wall W1 is not known from this mesh")
 
 
 @needs_gmsh

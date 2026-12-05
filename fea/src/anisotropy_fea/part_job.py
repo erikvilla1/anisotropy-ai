@@ -13,7 +13,9 @@ machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in wor
 
 A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size, fewer for laminates of more than 8 plies
 (`part_solve.most_elements_for`), is refused before it is meshed, in the solve's own words (give a larger element size), and one whose
-mesh holds more is refused before CalculiX is started. Nothing here computes a result: `part_solve` does.
+mesh holds more is refused before CalculiX is started. A flat sheet loaded in its plane with a hole is then solved again with its
+holes' rings refined until its answer settles (`part_hole_study.settle`, ADR-0169 amendment 5: the `settle` stage), within the same
+ceiling. Nothing here computes a result: `part_solve` and the study do.
 """
 
 from __future__ import annotations
@@ -25,10 +27,12 @@ import traceback
 from pathlib import Path
 
 from .calculix import CalculixError
-from .part_solve import MESH_CHECK, PartSolveRefused, solve
+from .part_hole_study import SETTLE_STAGE, settle
+from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
 from .wing_shape import ShapeError
 
-STAGES = ("check", "mesh", "solve", "read")  # what `part_solve.solve` tells as it goes (`on_stage`)
+STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE)  # what `part_solve.solve` tells as it goes (`on_stage`), then the study of a
+# flat sheet's holes (`part_hole_study.settle`, ADR-0169 amendment 5), which a part solved as shells never reaches
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
@@ -70,10 +74,14 @@ def headline(answer: dict) -> str:
     lowest = min(rated, key=lambda wall: wall["lowest_strength_ratio"])
     coarse = next((check for check in answer.get("checks") or [] if check.get("name") == MESH_CHECK and not check.get("passed")), None)
     walls = coarse.get("walls") or [] if coarse else []
+    holes = next((check for check in answer.get("checks") or [] if check.get("name") == HOLE_CHECK and not check.get("passed")), None)
+    unsettled = holes.get("walls") or [] if holes else []
     return (f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} ({lowest['criterion']}) on wall {lowest['id']}, "
             f"ply {lowest['ply']}; {displaced}"
             + (f"; the mesh is too coarse beside a small feature, so the strength ratio of wall{'s' if len(walls) > 1 else ''} "
-               f"{', '.join(walls)} can read high" if coarse else ""))
+               f"{', '.join(walls)} can read high" if coarse else "")
+            + (f"; the stress at the holes of wall{'s' if len(unsettled) > 1 else ''} {', '.join(unsettled)} is not known from this mesh"
+               if holes else ""))
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -118,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     progress(None)
     try:
         step, part_map, setup, size = read_request(args.request)
-        solved = solve(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+        solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
     except PartSolveRefused as error:  # the solve's own sentence: what the request, the setup or the part does not allow
         return end("refused", str(error))
     except CalculixError as error:  # `solver_refusal` keeps only a solver that is not there as this error
@@ -134,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     report = args.out / REPORT
     _write(report, answer)
     summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
-               "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"]}
+               "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"], "round_a_hole": solved.model.round_a_hole}
     return end("done", headline(answer), {OUTPUT_KEY: str(report.resolve())}, summary)
 
 
