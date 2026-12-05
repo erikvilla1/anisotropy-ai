@@ -1512,8 +1512,8 @@ def test_a_pull_along_the_panels_shorter_side_makes_that_side_the_coupons_length
     (plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["all"], material="im7-8552", layup="[0/90]2s"), step("coupon", "pull it"),
           service=None), "Lay up IM7/8552 [0/90]2s and pull it", "open-hole-panel-surface", "the coupon step is the plan's only step"),
     (plan(step("coupon", "pull it"), service=None), "pull it and read the stress at the holes", "skin-panel-surface",
-     "step 1: coupon is not a tool on offer here; the tools are layup, hold, force, pressure, criterion, free, unload, solve, design, repair, "
-     "answer"),
+     "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, "
+     "probe, solve, design, repair, answer"),
     (plan(step("coupon", "pull it hard"), service=None), "pull it and read the stress at the hole", "open-hole-panel-surface",
      "step 1: "),
 ])
