@@ -63,7 +63,7 @@ What is read back:
   slice 2's check do (`max_stress`); without one it is maximum stress, the engine's default (`failure.first_ply_failure`) and the example wing's. Tsai-Wu is refused, as slice 2
   refuses it: it needs the interaction term f12*, which a setup has no place to state yet. Maximum strain needs strain limits, which
   the library does not state. A ply whose material states no strengths has no strength ratio: its walls are answered with none, and
-  `strength_ratios_missing` says why (ADR-0169 amendment 3).
+  `strength_ratios_missing` says why (ADR-0169 amendment 4).
 - A ply's material is the library's, or one the setup states by its constants (`materials`, ADR-0168 amendment 2), made into the
   engine's ply as slice 2's check makes it (`part_setup.own_material`).
 - Reactions. A support's reaction is the force the elements' stresses need at its nodes, less the loads put straight onto those
@@ -1250,7 +1250,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     engine_criterion = setup.criterion
     for key, lamina in laminae.items():
         chosen = material_of == key
-        if chosen.any() and lamina.strengths is not None:  # a ply with no strengths has no ratio (ADR-0169 amendment 3)
+        if chosen.any() and lamina.strengths is not None:  # a ply with no strengths has no ratio (ADR-0169 amendment 4)
             ratio[chosen], _ = scaled_strength_ratios(engine_criterion, lamina, local[chosen], None, with_modes=False)
     unrated = sorted({key for key, lamina in laminae.items() if lamina.strengths is None and (material_of == key).any()})
     walls_out = []

@@ -186,7 +186,7 @@ def test_a_strip_drawn_as_two_surfaces_in_one_plane_is_solved_as_two_walls_and_b
 @needs_ccx
 def test_a_material_the_setup_states_by_its_constants_bends_the_strip_as_the_librarys_and_without_strengths_gives_no_strength_ratio(parts):
     """A ply material of the setup's own (ADR-0168 amendment 2) is solved as the library's of the same constants: the same displacements
-    to rounding. Stated with no strengths, the strip is still solved (ADR-0169 amendment 3): its wall has no strength ratio, and the
+    to rounding. Stated with no strengths, the strip is still solved (ADR-0169 amendment 4): its wall has no strength ratio, and the
     answer says why."""
     path, mapped = part(parts, "strip")
     stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W1", "E2")))
