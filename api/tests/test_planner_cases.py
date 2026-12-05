@@ -113,11 +113,29 @@ def test_cases_must_be_the_sentences_words_and_hold_those_planned_before():
 
 
 def test_one_case_is_none_and_another_cases_words_are_not_said_unread():
-    single = of_case(PLAN_A, CASE_A, (CASE_A,))
-    checked = planner.check_plan(single, SENTENCE, COUPON)
+    one = "A coupon of IM7/8552 is pulled by a force. Layup a. [0/45/90]s pulled with 10 kN: run it and tell me which ply fails first."
+    single = of_case(PLAN_A, CASE_A, ("a. [0/45/90]s pulled with 10 kN",))
+    checked = planner.check_plan(single, one, COUPON)
     assert checked.ok and (checked.cases, checked.case) == ([], None)
     unread = {**PLAN_A, "unread": [{"quote": CASE_B, "reason": "not_offered"}]}
     assert planner.check_plan(unread, SENTENCE, COUPON).unread == []
+
+
+def test_a_sentence_of_several_layups_asked_of_each_with_no_cases_listed_is_planned_again():
+    """The real-model check of 2026-12-05: the model planned the first layup of a sentence of two, asked "for each", and listed no
+    cases, so the second would never have been planned. Two layups written whole and an "each" are cases; one layup changed into
+    another is not."""
+    reason = ("the sentence writes 2 layups ([0/45/90]s, [45/-45]s) and asks the same of each: list the words that state each case under "
+              "cases, in the sentence's order, and plan the first alone")
+    unlisted = {**PLAN_A, "cases": [], "case": None}
+    assert planner.check_plan(unlisted, SENTENCE, COUPON).reasons == [reason]
+    assert planner.check_plan(of_case(PLAN_A, CASE_A, (CASE_A,)), SENTENCE, COUPON).reasons == [reason]
+    assert planner.check_plan(PLAN_A, SENTENCE, COUPON).ok
+    change = "change the layup from [0/90]s to [0/45/90]s and run it"
+    assert planner.check_plan(plan(step("layup", "to [0/45/90]s", value="[0/45/90]s"), step("run", "run it")), change, COUPON).ok
+    both = "run [0/45/90]s and [45/-45]s, both pulled with 10 kN"
+    assert planner.unlisted_cases_reason(both, []) is not None and planner.unlisted_cases_reason(both, ["[0/45/90]s", "[45/-45]s"]) is None
+    assert planner.unlisted_cases_reason("run each of them with [0/45/90]s", []) is None  # one layup is one case
 
 
 def test_the_model_is_shown_the_cases_done_and_asked_for_the_cases():
@@ -125,6 +143,7 @@ def test_the_model_is_shown_the_cases_done_and_asked_for_the_cases():
     assert view["cases_done"] == [CASE_A]
     schema = planner.plan_schema(COUPON)
     assert schema["properties"]["cases"] == {"type": "array", "items": {"type": "string"}}
+    assert list(schema["properties"])[:2] == ["cases", "case"]  # said before any step is written
     assert "layup" in schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
 
 

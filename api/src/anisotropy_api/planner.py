@@ -253,10 +253,11 @@ def plan_schema(content: dict[str, Any]) -> dict[str, Any]:
             "required": ["tool", "args", "quote"], "additionalProperties": False}
     unread = {"type": "object", "properties": {"quote": text, "reason": {"type": "string", "enum": list(UNREAD_REASONS)}},
               "required": ["quote", "reason"], "additionalProperties": False}
+    # the cases first, so the model says whether the sentence states several before it writes a step (ADR-0144 amendment 5)
     return {"type": "object",
-            "properties": {"steps": {"type": "array", "items": step}, "question": _nullable(text), "unread": {"type": "array", "items": unread},
-                           "cases": {"type": "array", "items": text}, "case": _nullable(text)},
-            "required": ["steps", "question", "unread", "cases", "case"], "additionalProperties": False}
+            "properties": {"cases": {"type": "array", "items": text}, "case": _nullable(text), "steps": {"type": "array", "items": step},
+                           "question": _nullable(text), "unread": {"type": "array", "items": unread}},
+            "required": ["cases", "case", "steps", "question", "unread"], "additionalProperties": False}
 
 
 # ----------------------------------------------------------------------------------------------- the checks before a plan is kept
@@ -675,6 +676,26 @@ def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[lis
     return cases, left[0], reasons
 
 
+# words that ask the same of each of several things (ADR-0144 amendment 5): with two layups or more written whole, the sentence states cases
+EACH_WORDS = re.compile(r"\b(?:each|every|both|respectively|in turn|one (?:at a time|after (?:the )?other))\b", re.IGNORECASE)
+
+
+def unlisted_cases_reason(sentence: str, listed: list[str]) -> str | None:
+    """A sentence that writes two layups or more whole and asks the same of each, planned with fewer than two cases listed: the model is
+    asked again to list them and plan the first. A sentence that changes one layup into another ("from [0/90]2s to [45/-45]2s") names
+    no "each", so it is planned as one case; cases listed but not the sentence's words are `read_cases`' to refuse."""
+    if len(listed) >= 2 or not EACH_WORDS.search(sentence):
+        return None
+    written: list[str] = []
+    for found in setup_tools.LAYUP_WRITTEN.finditer(sentence):
+        if setup_tools.layup_parts(found.group(0)) and _plain(found.group(0)) not in {_plain(w) for w in written}:
+            written.append(found.group(0).strip())
+    if len(written) < 2:
+        return None
+    return (f"the sentence writes {len(written)} layups ({', '.join(written)}) and asks the same of each: list the words that state each "
+            "case under cases, in the sentence's order, and plan the first alone")
+
+
 def own_words(sentence: str, cases: list[str], case: str | None) -> str:
     """The sentence as one case's plan reads it: the other cases' words blanked, so a step takes a value that differs between the cases
     from its own case's words, or from words every case shares (ADR-0144 amendment 5)."""
@@ -712,6 +733,10 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         return out
     out.cases, out.case, case_reasons = read_cases(raw, sentence, list(cases_done or []))
     out.reasons += case_reasons
+    given = raw.get("cases")
+    unlisted = unlisted_cases_reason(sentence, [c for c in given if isinstance(c, str) and c.strip()] if isinstance(given, list) else [])
+    if unlisted:
+        out.reasons.append(unlisted)
     own = own_words(sentence, out.cases, out.case)
     if own != sentence:  # another case's words are its own plan's, not words this plan leaves unread
         out.unread = [u for u in out.unread if _plain(u["quote"]) in _plain(own)]
