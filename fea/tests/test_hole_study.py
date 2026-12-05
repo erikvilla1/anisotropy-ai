@@ -4,6 +4,8 @@ that did not, and the [0/90]2s coupon the default rows read 7 % strong, settled 
 
 from __future__ import annotations
 
+import math
+
 import json
 import sys
 from pathlib import Path
@@ -58,10 +60,28 @@ def spec_of(values: dict, folder: Path):
 
 # ------------------------------------------------------------------------------------------------------------- the estimate
 
-def test_the_error_left_is_richardsons_with_the_order_the_series_shows_times_a_factor_of_safety():
-    found = hs.estimate([1.10, 1.04, 1.016])  # steps of 1.5: -0.06 and -0.024, ratio 0.4, error left 0.024 x 0.4 / 0.6 = 0.016
-    assert found["monotone"] and found["ratio"] == pytest.approx(0.4) and 1.5 ** found["order"] == pytest.approx(2.5)
-    assert found["left"] == pytest.approx(hs.SAFETY * 0.016 / 1.016)
+def test_the_error_left_is_the_grid_convergence_index_with_the_order_and_factor_of_safety_the_published_rule_takes():
+    """ADR-0030 amendment 13: where the order the series shows is within a tenth of the formal order 2, the estimate takes the formal
+    order and 1.25; otherwise 3, the order held between 0.5 and 2 (Roy 2010)."""
+    found = hs.estimate([1.10, 1.04, 1.04 - 0.06 / 2.25])  # steps of 1.5 shrinking by 1.5^2: order 2
+    assert found["monotone"] and found["order"] == pytest.approx(2.0) and (found["order_used"], found["safety"]) == (2.0, 1.25)
+    assert found["left"] == pytest.approx(1.25 * (0.06 / 2.25) / (1.5**2 - 1) / (1.04 - 0.06 / 2.25))
+    found = hs.estimate([1.10, 1.04, 1.01])  # ratio 0.5: order ln 2 / ln 1.5 = 1.71, not within a tenth of 2
+    assert found["order"] == pytest.approx(math.log(2) / math.log(1.5)) and found["order_used"] == found["order"] and found["safety"] == 3.0
+    assert found["left"] == pytest.approx(3.0 * 0.03 / (2.0 - 1.0) / 1.01)
+    slow = hs.estimate([1.10, 1.09, 1.0815])  # ratio 0.85: order 0.40, held at 0.5
+    assert slow["order"] < 0.5 and slow["order_used"] == 0.5 and slow["safety"] == 3.0
+
+
+def test_a_series_whose_last_step_shrinks_by_chance_shows_an_order_its_elements_do_not_have_and_does_not_settle_on_it():
+    """A free mesh's wobble shrank one step of a part's series: an order of 5.3, and an estimate of 0.1 % that called the answer settled
+    2.7 % from the closed form (ADR-0169 amendment 5). Planted here, steps of -0.05 then -0.006: order 5.2. Taken as the series shows it,
+    times 1.5, it would settle; held to 2 with the factor of 3 it does not."""
+    found = hs.estimate([1.10, 1.05, 1.044])
+    assert found["order"] > 5.0 and (found["order_used"], found["safety"]) == (2.0, 3.0)
+    assert found["left"] == pytest.approx(3.0 * 0.006 / (1.5**2 - 1) / 1.044) and not hs.settled(found)
+    as_shown = 1.5 * 0.006 / (1.5 ** found["order"] - 1) / 1.044
+    assert as_shown < hs.SETTLED, "the old factor on the order as shown would have settled it"
     assert hs.estimate([1.0, 1.0]) is None  # three answers or no estimate
     assert hs.estimate([1.0, 1.0, 1.0])["left"] == 0.0 and hs.settled(hs.estimate([1.0, 1.0, 1.0]))  # the rows do not move it
     # a series that turns back, or whose steps grow, holds no estimate, so it never settles
@@ -129,27 +149,29 @@ def test_the_rows_are_refined_until_the_answer_settles_and_the_last_rows_are_the
     solve, asked = converging(0.44, 0.01)  # 4 % high on the rows as built, 32 nodes round the hole
     study = hs.settle(spec, solve)
     assert study["applies"] and study["settled"] and not study["at_the_limit"]
-    assert asked == [(32, 6), (48, 9), (72, 14), (112, 20), (160, 30)]  # as built, then 1.5 times as many each step
+    assert asked == [(32, 6), (48, 9), (72, 14), (112, 20)]  # as built, then 1.5 times as many each step
     assert study["series"] == study["solves"] and study["estimate"]["left"] < hs.SETTLED
-    assert study["rows"] == {"nodes": 160, "rings": 30, "elements": study["series"][-1]["elements"], "growth": study["series"][-1]["growth"]}
+    assert study["rows"] == {"nodes": 112, "rings": 20, "elements": study["series"][-1]["elements"], "growth": study["series"][-1]["growth"]}
     # the estimate is on the safe side of the error the last rows still have
     assert study["estimate"]["left"] > abs(study["series"][-1]["factor"] - 0.44) / study["series"][-1]["factor"]
     # the rule watched: each three meshes in a row against the step the next made, both covered
-    assert [(w["meshes"][0]["nodes"], w["next"]["nodes"]) for w in study["watch"]] == [(32, 112), (48, 160)]
-    assert all(w["covered"] and w["one_way"] for w in study["watch"]) and study["safety"] == hs.SAFETY
+    assert [(w["meshes"][0]["nodes"], w["next"]["nodes"]) for w in study["watch"]] == [(32, 112)]
+    assert all(w["covered"] and w["one_way"] for w in study["watch"]) and study["safety"] == hs.SAFETY  # the series' order is 2: 1.25
 
 
 def test_the_rule_is_watched_by_the_step_a_fourth_mesh_makes():
-    """ADR-0030 amendment 13: the factor of safety is measured, not derived, so a run with four meshes or more says whether the estimate
-    the first three made covered the step the fourth made, which is the least the third's error can be when the series moves one way."""
+    """ADR-0030 amendment 13: the factor of safety is a published rule's, not measured on our coupons, so a run with four meshes or more
+    says whether the estimate the first three made covered the step the fourth made, which is the least the third's error can be when
+    the series moves one way."""
     def series(*factors):
         return [{"nodes": n, "rings": r, "factor": f} for (n, r), f in zip(((64, 12), (96, 18), (144, 27), (216, 40)), factors)]
 
-    # the cross-ply coupon's first four meshes (CASES): the first three estimated 2.3 %, the fourth stepped 0.65 %
+    # the cross-ply coupon's first four meshes (CASES): the first three estimated 1.7 % (order 1.80, within a tenth of 2: the formal order
+    # and 1.25), the fourth stepped 0.65 %
     (cross,) = hs.watch(series(0.275749, 0.266698, 0.262343, 0.260626))
     assert cross["meshes"] == [{"nodes": 64, "rings": 12}, {"nodes": 96, "rings": 18}, {"nodes": 144, "rings": 27}]
     assert cross["next"] == {"nodes": 216, "rings": 40} and cross["covered"] and cross["one_way"]
-    assert cross["estimate"] == pytest.approx(0.02309, abs=5e-5) and cross["step"] == pytest.approx(0.001717 / 0.262343)
+    assert cross["estimate"] == pytest.approx(0.01660, abs=5e-5) and cross["step"] == pytest.approx(0.001717 / 0.262343)
     # a fourth mesh that steps further than the three estimated: not covered
     (short,) = hs.watch(series(1.0, 0.99, 0.985, 0.95))
     assert short["covered"] is False and short["step"] > short["estimate"]
@@ -252,10 +274,12 @@ CROSS = [0, 90, 0, 90, 90, 0, 90, 0]
 # library's strengths, maximum stress and Tsai-Hill, solved by our kernel alone on 2026-12-05. `solves`: R on each mesh the rule asked
 # for, in its order (nodes round the hole, rings). `best`: the best value of finer solves, at 2.25 and 3.375 times the last rows where
 # they fit 160,000 elements, extrapolated where both ran; for [0/90]2s the lowest of three finer solves, which scatter by 0.01 %.
+# [0/15/0/-15]s at 216 nodes and 40 rings solved on 2026-12-05 for the published factor of safety, which asks for it.
 CASES = {
     "[45/0/-45/90]s, 5 mm hole": (QUASI, 5.0, {(64, 12): 0.504019, (96, 18): 0.501720, (144, 27): 0.500798}, 0.500137),
     "[90]8, 5 mm hole": ([90] * 8, 5.0, {(64, 12): 0.566865, (96, 18): 0.565140, (144, 27): 0.564451}, 0.563984),
-    "[0/15/0/-15]s, 5 mm hole": ([0, 15, 0, -15, -15, 0, 15, 0], 5.0, {(64, 12): 0.282788, (96, 18): 0.271466, (144, 27): 0.268717}, 0.267598),
+    "[0/15/0/-15]s, 5 mm hole": ([0, 15, 0, -15, -15, 0, 15, 0], 5.0, {(64, 12): 0.282788, (96, 18): 0.271466, (144, 27): 0.268717,
+                                                                      (216, 40): 0.268266}, 0.267598),
     "[0/90]2s, 5 mm hole": (CROSS, 5.0, {(64, 12): 0.275749, (96, 18): 0.266698, (144, 27): 0.262343, (216, 40): 0.260626, (136, 26): 0.262718,
                                          (208, 39): 0.260702, (312, 58): 0.260228}, 0.260014),
     "[0]8, 5 mm hole": ([0] * 8, 5.0, {(64, 12): 0.206389, (96, 18): 0.189334, (144, 27): 0.179395, (216, 40): 0.176206, (136, 26): 0.181082,
@@ -275,18 +299,22 @@ def case_spec(angles: list[float], hole: float, folder: Path, ply: float = 0.182
 
 @pytest.mark.parametrize("case", CASES)
 def test_on_every_case_it_was_checked_on_the_rule_asks_for_the_same_meshes_and_its_estimate_covers_the_error_left(case, tmp_path):
-    """The rule run on the answers each mesh gave, with nothing solved: it asks for the meshes it asked for, settles, and its estimate is
-    over the error its answer has against the best value of finer solves (the factor of safety of 1.25 left two cases under it)."""
+    """The rule run on the answers each mesh gave, with nothing solved: it asks for the meshes it asked for, and its estimate is over the
+    error its answer has against the best value of finer solves. Every case settles but [0]8: on the three ending at the largest rows
+    the limit allows its series shows an order of 4.3, and held to 2 with the factor of 3 its estimate is 1.2 %, so it is "Not known
+    yet" though its answer is 0.025 % from the best value: the rule careful, not wrong. (A factor of 1.5 on the order as shown, the
+    rule as first proposed, settled all eight, but with the order held to 2 it left [0/15/0/-15]s under its own error.)"""
     angles, hole, solves, best = CASES[case]
     spec = case_spec(angles, hole, tmp_path)
     study = hs.settle(spec, lambda level: solves[(level.mesh.hole.circumferential, level.mesh.hole.radial_layers)])
     assert [(e["nodes"], e["rings"]) for e in study["solves"]] == list(solves)
-    assert study["settled"] and study["at_the_limit"] == (len(solves) == 7)
+    assert study["settled"] == (case != "[0]8, 5 mm hole") and study["at_the_limit"] == (len(solves) == 7)
     last = study["series"][-1]["factor"]
-    assert abs(last - best) / best < study["estimate"]["left"] < hs.SETTLED
+    assert abs(last - best) / best < study["estimate"]["left"]
+    assert (study["estimate"]["left"] < hs.SETTLED) == study["settled"]
     assert (study["solves"][0]["factor"] - best) / best > 0  # the rows as built read every one of them strong
     # the rule watched: where the series from the rows as built ran to four meshes, the estimate the first three made covered the fourth's step
-    assert len(study["watch"]) == (1 if len(solves) == 7 else 0) and all(w["covered"] for w in study["watch"])
+    assert len(study["watch"]) == (1 if len(solves) >= 4 else 0) and all(w["covered"] for w in study["watch"])
 
 
 @needs_gmsh

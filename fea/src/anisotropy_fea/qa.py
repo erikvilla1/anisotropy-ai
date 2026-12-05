@@ -196,8 +196,8 @@ def hole_check(hole: dict[str, Any] | None) -> dict[str, Any] | None:
 def watch_check(hole: dict[str, Any] | None) -> dict[str, Any] | None:
     """The settle rule watched on this run (ADR-0030 amendment 13): where the series refined from the rows as built had four meshes or
     more, each estimate three meshes in a row made of the error left in the third, against the step the next mesh made. Pass when every
-    estimate covered its step; warn when one fell under it, since the factor of safety is measured on the amendment's coupons and not
-    derived. None for a run with fewer than four meshes in that series."""
+    estimate covered its step; warn when one fell under it, since a published factor of safety is still checked on each laminate it is
+    used on. None for a run with fewer than four meshes in that series."""
     if not hole or not hole.get("applies") or not hole.get("watch"):
         return None
     layer, check_id, basis = HOLE_WATCH

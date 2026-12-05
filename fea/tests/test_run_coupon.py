@@ -422,7 +422,7 @@ def test_a_second_solver_that_fails_leaves_the_result_standing_with_its_check_op
     monkeypatch.setattr(tool, "script", script)
     monkeypatch.setattr(tool, "package", package)
     monkeypatch.setattr(tool, "outcome_line", lambda folder: pytest.fail("the result line read a record"))
-    monkeypatch.setattr(tool, "write_qa", lambda path, checklist, record, study, not_run=None: seen.update(qa=not_run))
+    monkeypatch.setattr(tool, "write_qa", lambda path, checklist, record, study, not_run=None, hole=None: seen.update(qa=not_run))
     record = paths.verification(DESIGNATION) / f"{DESIGNATION}-calculix.toml"
     record.parent.mkdir(parents=True)
     record.write_text("an earlier attempt's record", encoding="utf-8")
