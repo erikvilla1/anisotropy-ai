@@ -1227,7 +1227,7 @@
      "key": "control",
      "label": "Loading type",
      "kind": "list",
-     "help": "displacement: the top grip moves by the value, a length; force: a total force pulls or pushes the top grip. Bending takes displacement: the loading nose travels by the value",
+     "help": "displacement: the top grip moves by the value, a length; force: a total force pulls or pushes the top grip. In bending, displacement: the loading nose travels down by the value; force: the nose pushes down with the value in all, spread evenly across the width",
      "required": true,
      "default": null,
      "words": [
@@ -1242,7 +1242,7 @@
      "key": "value",
      "label": "Value (mm or N)",
      "kind": "number",
-     "help": "the amount as a positive number, e.g. 1 mm or 10000 N; for compression we push, for the other tests we pull; in bending the nose pushes down by this travel",
+     "help": "the amount as a positive number, e.g. 1 mm or 10000 N; for compression we push, for the other tests we pull; in bending the nose pushes down by this travel or with this force",
      "required": true,
      "default": null,
      "words": [],
@@ -1438,7 +1438,7 @@
   "Material: either pick one from the sheet Library materials, or give your own constants with their source. Not both. G13 and G23 are needed in both cases, for the shell section of the Abaqus model; take them from your Abaqus material, or estimate them as the sheet Definitions says and write in the notes that they are estimates. If the library material has no strength in a column, we predict no failure; if it has no ply thickness, give one. A plastic, or any material alike in every direction, is Material kind = isotropic: give its thickness, E and nu, and its name and source on the Own material rows, and leave the plies, the ply material, G13 and G23 blank.",
   "Failure criterion: all reports every criterion the material's strengths allow, maximum stress and Tsai-Hill, and Tsai-Wu too when you give its interaction term f12*; or pick one criterion, or none.",
   "Mesh: give an element size and we divide the coupon so that a row of nodes sits on each tab line; or, when you already have an Abaqus model, give its mesh (elements across the width, the partition lines from the bottom, and the rows per segment) so that ours matches it node for node.",
-  "Dog-bone: for a dumbbell specimen, such as ASTM D638's, give the narrow section's width and length and the fillet radius (and Type IV's outer radius); Width and Length are then the overall sizes at the ends. Unnotched tension only; leave the rows blank for a straight strip. Open hole: the hole rows are read only for open-hole tension and for a plate with a hole. Bending: the span, overhang and loading span rows are read only for the two bending tests, which rest on two support lines instead of grips. Loading: give the amount; for compression we apply it as a push, and in bending the nose pushes down by it. A plate lists its supports and loads over named regions instead; it is stated from the workspace.",
+  "Dog-bone: for a dumbbell specimen, such as ASTM D638's, give the narrow section's width and length and the fillet radius (and Type IV's outer radius); Width and Length are then the overall sizes at the ends. Unnotched tension only; leave the rows blank for a straight strip. Open hole: the hole rows are read only for open-hole tension and for a plate with a hole. Bending: the span, overhang and loading span rows are read only for the two bending tests, which rest on two support lines instead of grips. Loading: give the amount; for compression we apply it as a push, and in bending the nose pushes down by it, a travel or a force. A plate lists its supports and loads over named regions instead; it is stated from the workspace.",
   "Where we read results: at the centre of the coupon and just past the bottom tab; on an open-hole coupon, beside and above the hole and halfway to the tab. You do not enter these points: we place them from the geometry.",
   "Standard: pick the test standard the specimen follows from the list, or none for your own design. With a standard picked we check the coupon against each of its clauses a model can meet, list every deviation with its clause, and list the clauses of the procedure (specimens, conditioning, speed, alignment, failure mode) as the laboratory's. ASTM D3039 also needs the strain measurement; ASTM C1869 needs its specimen, A, B or other; ASTM D638 needs its type, I to V. A deviation never stops the run, and we never say a model conforms to a test standard.",
   "Names: if you give the names of your Abaqus part, instance, material, layup and section set, our deck opens in Abaqus/CAE with them.",
@@ -1505,7 +1505,7 @@
     },
     {
      "term": "Three-point bending",
-     "meaning": "A strip resting on two support lines, pushed down at midspan by a loading nose that moves by the value you give. It gives the flexural stiffness and strength; the outer plies carry most of the stress, the bottom ones in tension.",
+     "meaning": "A strip resting on two support lines, pushed down at midspan by a loading nose that moves by the value you give, or pushes with it as a force. It gives the flexural stiffness and strength; the outer plies carry most of the stress, the bottom ones in tension.",
      "example": "ASTM D7264 procedure A (not in our Standard list yet)."
     },
     {
@@ -1753,7 +1753,8 @@
  "enabled": {
   "tests": [
    "unnotched tension",
-   "open-hole tension"
+   "open-hole tension",
+   "three-point bending"
   ],
   "standards": [
    "ASTM D3039/D3039M-17"
@@ -1762,9 +1763,9 @@
    "plies"
   ],
   "dogbone": false,
-  "not_available": "not offered yet. This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon under no standard.",
+  "not_available": "not offered yet. This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon and the three-point bending coupon under no standard.",
   "not_offered": "not offered yet",
-  "offered": "This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon under no standard.",
+  "offered": "This workspace runs the unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon and the three-point bending coupon under no standard.",
   "symmetric_only": true,
   "unsymmetric": "This layup is not symmetric. Use a layup that reads the same from both faces, such as [0/45/-45/90]s.",
   "switch": "ANISOTROPY_ALL_TESTS"

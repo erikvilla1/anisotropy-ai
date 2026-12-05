@@ -544,10 +544,16 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
             else:
                 notes.note("constraints", "pass", f"both support lines held along z ({supports[0].size} and {supports[1].size} nodes); the centre node of each "
                            "pins the in-plane motion without restraining the coupon's stretch or contraction; no rigid-body motion is left")
-            amount = from_si(loading.value, "length", units)
             noses = ", ".join(model.nose_sets)
-            notes.note("load", "pass", f"the loading nose{'s' if len(model.nose_sets) > 1 else ''} ({noses}) moved {abs(amount):g} {lab['length']} "
-                       f"{'down onto' if amount < 0 else 'up from'} the coupon along z; the supports carry the reaction")
+            nose = f"the loading nose{'s' if len(model.nose_sets) > 1 else ''} ({noses})"
+            if loading.control == "displacement":
+                amount = from_si(loading.value, "length", units)
+                notes.note("load", "pass", f"{nose} moved {abs(amount):g} {lab['length']} {'down onto' if amount < 0 else 'up from'} the coupon along z; "
+                           "the supports carry the reaction")
+            else:  # a force on the nose line(s), spread evenly across the width (ADR-0089 amendment 10)
+                amount = from_si(loading.value, "force", units)
+                notes.note("load", "pass", f"{nose} pushed {'down onto' if amount < 0 else 'up from'} the coupon by {abs(amount):g} {lab['force']} in all, "
+                           "spread evenly across the width; the supports carry the reaction")
         else:
             # constraints: both grips present, the held one removing every in-plane rigid-body motion
             bottom, top = sets.get("Grip-Bottom"), sets.get("Grip-Top")

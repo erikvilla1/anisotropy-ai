@@ -584,6 +584,99 @@ def isotropic_only(deck: Deck) -> bool:
                                   and material.elastic is not None and material.elastic.kind == "ISOTROPIC" for section in sections)
 
 
+def _lines_y(deck: Deck, mesh: Any, names: tuple[str, ...]) -> list[float] | None:
+    """The y of each named node line of a bending coupon, SI, or None when the deck lacks one."""
+    ys = []
+    for name in names:
+        if name not in deck.nsets or not deck.nsets[name]:
+            return None
+        ys.append(float(np.mean([mesh.xy[mesh.node(key)][1] for key in deck.nsets[name]])))
+    return ys
+
+
+def _grid(values: np.ndarray, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """Values at points laid out on a rectangular grid (a structured mesh's nodes or element centroids): the sorted distinct x and y and
+    the values as (rows, columns, ...); None when the points are not such a grid."""
+    xs, ys = np.unique(np.round(points[:, 0], 12)), np.unique(np.round(points[:, 1], 12))
+    if xs.size * ys.size != points.shape[0]:
+        return None
+    col = np.searchsorted(xs, np.round(points[:, 0], 12))
+    row = np.searchsorted(ys, np.round(points[:, 1], 12))
+    grid = np.full((ys.size, xs.size, *values.shape[1:]), np.nan)
+    grid[row, col] = values
+    return (xs, ys, grid) if not np.isnan(grid).any() else None
+
+
+def _across(xs: np.ndarray, row: np.ndarray, x: float) -> np.ndarray:
+    """A row's value at x, linear between the two columns either side of it (the one column at x when one sits there)."""
+    j = int(np.clip(np.searchsorted(xs, x), 1, xs.size - 1)) if xs.size > 1 else 0
+    if xs.size == 1:
+        return row[0]
+    t = (x - xs[j - 1]) / (xs[j] - xs[j - 1])
+    return (1.0 - t) * row[j - 1] + t * row[j]
+
+
+def _along(ys: np.ndarray, rows: np.ndarray, y: float, kink: bool) -> np.ndarray | None:
+    """The value at y along the length from rows of values already read across the width. Away from a line load the value is read linearly
+    between the rows either side of y. On a loaded line (`kink`) the bending moment turns, so each side's value is carried to the line
+    straight from its own two nearest rows and the two are averaged: exact where the moment is linear on each side, as it is in a strip
+    pushed along a line. None when a side has fewer than two rows."""
+    if not kink:
+        j = int(np.clip(np.searchsorted(ys, y), 1, ys.size - 1))
+        t = (y - ys[j - 1]) / (ys[j] - ys[j - 1])
+        return (1.0 - t) * rows[j - 1] + t * rows[j]
+    below, above = np.flatnonzero(ys < y), np.flatnonzero(ys > y)
+    if below.size < 2 or above.size < 2:
+        return None
+    sides = []
+    for a, b in ((below[-1], below[-2]), (above[0], above[1])):
+        sides.append(rows[a] + (y - ys[a]) * (rows[a] - rows[b]) / (ys[a] - ys[b]))
+    return 0.5 * (sides[0] + sides[1])
+
+
+def flexure_readings(deck: Deck, solution: Solution, stress_12: np.ndarray, angles: np.ndarray, units: str) -> dict[str, Any] | None:
+    """A bending coupon's readings on its centre line, halfway across the width (ADR-0089 amendment 10), the values a flexure test reports:
+    under the loading nose (between the two noses, at mid-span, in four-point bending) the deflection and the stresses of the two outer
+    faces, the bottom face of the bottom ply and the top face of the top ply, each in the ply's fibre axes. The deflection is the nodes'
+    w carried to the point; a stress is read from the element centroids, across the width between the columns either side of the line and
+    along the length as `_along` reads it, so it is the value on the line itself and not half an element away. None for anything but a
+    shell solve of a bending coupon on a structured mesh."""
+    if not isinstance(solution, ShellSolution) or stress_12.ndim != 4:
+        return None
+    mesh = solution.mesh
+    supports = _lines_y(deck, mesh, ("Support-Left", "Support-Right"))
+    noses = _lines_y(deck, mesh, ("Nose",)) or _lines_y(deck, mesh, ("Nose-1", "Nose-2"))
+    if supports is None or noses is None:
+        return None
+    corners = mesh.connectivity[:, :4]
+    centroids = mesh.xy[corners].mean(axis=1)
+    x = 0.5 * (float(mesh.xy[:, 0].min()) + float(mesh.xy[:, 0].max()))
+    nodes = _grid(solution.displacement[:corners.max() + 1, 2], mesh.xy[:corners.max() + 1]) if mesh.node_count == corners.max() + 1 else None
+    if nodes is None:  # second-order elements: the corner nodes alone make the grid
+        used = np.unique(corners)
+        nodes = _grid(solution.displacement[used, 2], mesh.xy[used])
+    outer = np.stack([stress_12[:, 0, 0, :], stress_12[:, -1, 1, :]], axis=1)  # (ne, 2 faces, 3): bottom of ply 1, top of the top ply
+    cells = _grid(outer, centroids)
+    if nodes is None or cells is None:
+        return None
+    one = len(noses) == 1
+    at = noses[0] if one else 0.5 * (noses[0] + noses[1])
+    xs, ys, w = nodes
+    deflection = _along(ys, np.array([_across(xs, row, x) for row in w]), at, kink=False)
+    cx, cy, values = cells
+    faces = _along(cy, np.array([_across(cx, row, x) for row in values]), at, kink=one)
+    if faces is None:
+        return None
+    faces = np.where(np.abs(faces) <= 1e-9 * float(np.abs(faces).max()), 0.0, faces)  # round-off on a line of symmetry reads as the zero it is
+    length = lambda v: float(from_si(v, "length", units))  # noqa: E731
+    stress = lambda v: float(from_si(v, "stress", units))  # noqa: E731
+    plies = stress_12.shape[1]
+    face = lambda k, ply: {"ply": ply, "angle": float(angles[ply - 1]), **{name: stress(faces[k, i]) for i, name in enumerate(STRESS_NAMES)}}  # noqa: E731
+    return {"x": length(x), "y": length(at), "place": "under the loading nose" if one else "at mid-span, between the loading noses",
+            "supports": [length(y) for y in supports], "noses": [length(y) for y in noses], "deflection": length(float(deflection)),
+            "bottom": face(0, 1), "top": face(1, plies)}
+
+
 def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, ...] | None = None, quality: QualityField | None = None,
                coupon: dict[str, Any] | None = None, method: MethodInputs | None = None) -> dict[str, Any]:
     """The solved deck as the viewer reads it. `criteria` names the first-ply-failure criteria to report (default: every one the deck
@@ -768,6 +861,9 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     summary["ply_extremes"] = ply_extremes(stress_12, mises, np.asarray(inside if inside else range(ne), dtype=int), angles, shell,
                                            lambda e: element_name(mesh.element_keys[e]), lambda e: length(centroids[e]).tolist(), stress)
     summary["ply_extremes"]["basis"] = "gauge" if inside else "whole"
+    flexure = flexure_readings(deck, solution, stress_12, angles, units)
+    if flexure is not None:  # a bending coupon's readings on its centre line (ADR-0089 amendment 10)
+        summary["flexure"] = flexure
     # the working behind the answer (ADR-0103): for the first ply to fail by each criterion, each step's formula with the values put in
     worked = working_of(solution, field, summary, units, edges)
     if worked is not None:

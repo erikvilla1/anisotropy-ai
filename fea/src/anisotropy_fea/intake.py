@@ -292,9 +292,10 @@ BLOCKS: tuple[tuple[str, tuple[Field, ...]], ...] = (
     )),
     ("Loading: the bottom grip is held, the top grip moves; in bending, the supports hold and the nose moves", (
         Field("control", "Loading type", "list", "displacement: the top grip moves by the value, a length; force: a total force pulls or pushes "
-              "the top grip. Bending takes displacement: the loading nose travels by the value", required=True, words=CONTROLS),
+              "the top grip. In bending, displacement: the loading nose travels down by the value; force: the nose pushes down with the value in "
+              "all, spread evenly across the width", required=True, words=CONTROLS),
         Field("value", "Value (mm or N)", "number", "the amount as a positive number, e.g. 1 mm or 10000 N; for compression we push, for the other "
-              "tests we pull; in bending the nose pushes down by this travel", required=True, above=0),
+              "tests we pull; in bending the nose pushes down by this travel or with this force", required=True, above=0),
     )),
     ("Mesh: an element size, or your Abaqus mesh", (
         Field("element_size", "Element size (mm)", "number", "the size of the small pieces (elements) the coupon is divided into for the calculation, "
@@ -371,7 +372,7 @@ HOW_TO = (
     "radius); Width and Length are then the overall sizes at the ends. Unnotched tension only; leave the rows blank for a straight strip. "
     "Open hole: the hole rows are read only for open-hole tension and for a plate with a hole. Bending: the span, overhang and loading span rows are read "
     "only for the two bending tests, which rest on two support lines instead of grips. Loading: give the amount; for compression we apply it as a push, "
-    "and in bending the nose pushes down by it. A plate lists its supports and loads over named regions instead; it is stated from the workspace.",
+    "and in bending the nose pushes down by it, a travel or a force. A plate lists its supports and loads over named regions instead; it is stated from the workspace.",
     "Where we read results: at the centre of the coupon and just past the bottom tab; on an open-hole coupon, beside and above the hole and halfway "
     "to the tab. You do not enter these points: we place them from the geometry.",
     "Standard: pick the test standard the specimen follows from the list, or none for your own design. With a standard picked we check the "
@@ -411,7 +412,8 @@ GLOSSARY: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
          "Each support says which directions it holds (and a travel, if it moves); each load is a force along a direction spread over its region, or a "
          "pressure on an area. Stated from the workspace, which draws the regions; the Excel form has no rows for them.",
          "A square plate simply supported on its four edges under a pressure."),
-        ("Three-point bending", "A strip resting on two support lines, pushed down at midspan by a loading nose that moves by the value you give. It "
+        ("Three-point bending", "A strip resting on two support lines, pushed down at midspan by a loading nose that moves by the value you give, or "
+         "pushes with it as a force. It "
          "gives the flexural stiffness and strength; the outer plies carry most of the stress, the bottom ones in tension.",
          "ASTM D7264 procedure A (not in our Standard list yet)."),
         ("Four-point bending", "A strip on two support lines, pushed down by two loading noses centred on the span. Between the noses the moment "
@@ -1373,8 +1375,6 @@ def check_form(form: FormInput) -> Values:
     else:
         control = word("control")
         value = number("value")
-    if bending and control == "force":
-        problems.append("Loading type: bending takes displacement (the travel of the loading nose); force control is not built")
 
     element_size = number("element_size")
     mesh_nx = number("mesh_nx", whole=True)
@@ -1997,7 +1997,8 @@ def spec_data(values: Values, designation: Designation, grips_kind: str, form_na
         load_words = f"{len(loads)} load{'s' if len(loads) != 1 else ''}" + (f", {values.tab_length:g} {mm} tabs" if values.tab_length else "")
     elif bending:
         grip_words = f"{values.span:g} {mm} span" + (f", {values.load_span:g} {mm} loading span" if kind == "four_point_bending" else "")
-        load_words = f"nose{'s' if kind == 'four_point_bending' else ''} pushed down {values.value:g} {mm}"
+        load_words = (f"nose{'s' if kind == 'four_point_bending' else ''} pushed down {values.value:g} {mm}" if values.control == "displacement"
+                      else f"nose{'s' if kind == 'four_point_bending' else ''} pushed down with {values.value:g} {N}")
     else:
         grip_words = (f"{'coupled' if grips_kind == 'coupling' else 'nodal'} grips on {values.tab_length:g} {mm} tabs" if values.region == "tabs"
                       else f"{'coupled' if grips_kind == 'coupling' else 'nodal'} grips on the end lines")
