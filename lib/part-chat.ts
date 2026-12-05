@@ -59,7 +59,7 @@ export function partReferenceAnswer(sections: ReferenceSection[] | null): PartRe
     also: rest.map((s) => `See also: ${s.document}, ${s.title}`), hint: null };
 }
 
-/** What the part's chat carries to the coupon's chat when a plan opens the part as the open-hole coupon (ADR-0171 amendment 5, ADR-0172
+/** What the part's chat carries to the coupon's chat when a plan opens the part as the open-hole coupon (ADR-0171 amendment 6, ADR-0172
  * amendment 7): the coupon in the server's words (the sizes the part map gives), then the engineer's own messages on this part, in their
  * order, so nothing they said stays behind. It is also what set the coupon up, so the coupon's chat shows it once, as the message its assistant reads.
  * Past the length of one message (`MAX_MESSAGE`) the earliest messages are left out whole, never the last one's end. Null when the step

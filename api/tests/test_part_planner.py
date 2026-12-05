@@ -1449,7 +1449,7 @@ COUPON_PLAN = plan(step("coupon", "Pull the panel along its length"), service=No
 
 
 def test_a_flat_panel_with_one_round_hole_at_its_middle_is_offered_as_the_open_hole_coupon_with_its_sizes():
-    """ADR-0171 amendment 5: the part map alone says it, and the model is shown the panel's sizes, never a name."""
+    """ADR-0171 amendment 6: the part map alone says it, and the model is shown the panel's sizes, never a name."""
     panel = offer("open-hole-panel-surface").panel
     assert panel == pp.Panel("W1", (((1.0, 0.0, 0.0), 300.0), ((0.0, 1.0, 0.0), 60.0)), 10.0)
     assert "coupon" in pp.part_schema(offer("open-hole-panel-surface"))["properties"]["steps"]["items"]["properties"]["tool"]["enum"]

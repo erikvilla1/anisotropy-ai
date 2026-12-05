@@ -506,7 +506,7 @@ def _direction_words(vector: tuple[float, float, float]) -> str:
     return _axis_of(vector) or "(" + ", ".join(f"{v:.2f}".rstrip("0").rstrip(".") for v in vector) + ")"
 
 
-# A part offered as the open-hole coupon (ADR-0089 amendment 9, ADR-0171 amendment 5): one flat wall drawn at its mid-surface, joined to
+# A part offered as the open-hole coupon (ADR-0089 amendment 9, ADR-0171 amendment 6): one flat wall drawn at its mid-surface, joined to
 # nothing, whose outline is a rectangle (its four edges two pairs of its sides, its area the rectangle's less its one round hole) with
 # that hole at its middle. The coupon is worked on the FEA page, whose assistant reads the rest of the engineer's words.
 PANEL_SHARE = 1e-4  # how far the wall's area, and each edge's length, may lie from the rectangle's, as a share of it
@@ -576,7 +576,7 @@ def open_hole_panel(part_map: dict[str, Any]) -> Panel | None:
 
 
 def coupon_change(length: float, width: float, hole: float) -> dict[str, Any]:
-    """What the coupon step carries to the FEA page (ADR-0171 amendment 5): the coupon's test and sizes from the part map, and the
+    """What the coupon step carries to the FEA page (ADR-0171 amendment 6): the coupon's test and sizes from the part map, and the
     sentence the coupon's assistant is given first, ahead of the engineer's own words, in the server's words."""
     return {"action": "coupon", "test": "open-hole tension", "length_mm": length, "width_mm": width, "hole_diameter_mm": hole,
             "says": (f"An open-hole tension coupon {_mm(length)} mm long and {_mm(width)} mm wide, with a {_mm(hole)} mm diameter hole at its "
@@ -2836,7 +2836,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
 
 
 def _coupon_plan(out: Checked, steps: list, sentence: str, offer: Offer) -> Checked:
-    """A plan that opens the part as an open-hole coupon (ADR-0171 amendment 5): its one step, on a part that is one, pulled along one of
+    """A plan that opens the part as an open-hole coupon (ADR-0171 amendment 6): its one step, on a part that is one, pulled along one of
     its sides. Nothing of the part's setup changes and nothing is solved here; the words the model did not read go with the rest of the
     message to the coupon's own assistant, so none is listed as not read."""
     if len(steps) != 1:

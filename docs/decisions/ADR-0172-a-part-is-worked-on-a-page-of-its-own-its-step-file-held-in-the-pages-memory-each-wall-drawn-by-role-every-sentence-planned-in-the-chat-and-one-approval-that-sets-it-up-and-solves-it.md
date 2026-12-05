@@ -205,7 +205,7 @@
 
 ## Amendment 7, 2026-12-04 (a part opened as the open-hole coupon goes to the FEA page with every message said on it; not yet confirmed by the founder)
 
-**Context.** The part planner may plan a flat panel with one round hole as the open-hole coupon ([ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) amendment 5). The coupon is worked on the FEA page, which a page opens with a hand-off in the browser's session storage ([ADR-0124](ADR-0124-the-workspace-has-three-sections-fea-cad-and-laminate-fea-opens-blank-and-the-chat-sets-it-up-for-the-work-asked-for.md)).
+**Context.** The part planner may plan a flat panel with one round hole as the open-hole coupon ([ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) amendment 6). The coupon is worked on the FEA page, which a page opens with a hand-off in the browser's session storage ([ADR-0124](ADR-0124-the-workspace-has-three-sections-fea-cad-and-laminate-fea-opens-blank-and-the-chat-sets-it-up-for-the-work-asked-for.md)).
 
 **Options.**
 1. Carry the last message only. Rejected: an engineer who states the problem over several messages would lose the earlier ones.

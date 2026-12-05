@@ -124,7 +124,7 @@ ANSWERS: dict[str, dict | None] = {
     # a question back names the end by where the file puts it (ADR-0171 amendment 2): 200 here is the sentence's too, mm the file's
     "clamp the end at x = 0 and put 200 N down on the end at x = 200":
         plan(question="Which way is down for the 200 N on the end at x = 200 mm: -y or -z?", service=None),
-    # a panel with one round hole (ADR-0171 amendment 5): its hole asked of, it is opened as the open-hole coupon, the rest left to the
+    # a panel with one round hole (ADR-0171 amendment 6): its hole asked of, it is opened as the open-hole coupon, the rest left to the
     # coupon's assistant; a static check that asks nothing of the hole is planned on the part as before
     "Pull this panel along its length to 50 MPa and give me the stress concentration factor at the hole":
         plan(step("coupon", "Pull this panel along its length"), service=None),

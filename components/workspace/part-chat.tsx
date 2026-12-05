@@ -126,7 +126,7 @@ export function PartChat() {
     adopt(approved.plan, approved.setup, approved.check);
     updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approved.plan, left: JSON.stringify(approved.setup) }));
     if (approved.plan.state === "stopped") return;
-    // the part opened as the open-hole coupon (ADR-0171 amendment 5, ADR-0172 amendment 7): the coupon's chat on the FEA page takes it,
+    // the part opened as the open-hole coupon (ADR-0171 amendment 6, ADR-0172 amendment 7): the coupon's chat on the FEA page takes it,
     // with every message planned here, in its order; the part's setup is left as it was
     const couponStep = approved.plan.steps.find((s) => s.tool === "coupon");
     if (couponStep) {

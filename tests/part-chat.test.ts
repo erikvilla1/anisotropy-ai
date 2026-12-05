@@ -64,7 +64,7 @@ test("a section that names a tool of ours is left out and the next one shown; a 
   }
 });
 
-test("a part opened as the open-hole coupon carries the coupon's sizes and every message said on the part to the coupon's chat (ADR-0171 amendment 5, ADR-0172 amendment 7)", () => {
+test("a part opened as the open-hole coupon carries the coupon's sizes and every message said on the part to the coupon's chat (ADR-0171 amendment 6, ADR-0172 amendment 7)", () => {
   // the API's own answer: tests/fixtures/planner/part-plan-coupon.json, written by api/tests/test_part_plans_api.py
   const plan = readPlanOutput(JSON.parse(readFileSync("tests/fixtures/planner/part-plan-coupon.json", "utf8")));
   const [step] = plan.steps;

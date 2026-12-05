@@ -226,7 +226,7 @@ def test_a_plan_of_changes_alone_is_done_at_its_approval_and_its_setup_may_stay_
 
 @needs_test_database
 def test_a_panel_with_one_hole_opened_as_the_open_hole_coupon_is_approved_with_nothing_changed_and_reported_by_the_page(parts_api, monkeypatch):
-    """ADR-0171 amendment 5: the plan's one step opens the coupon on the FEA page, which the page carries; the part's setup is left as it
+    """ADR-0171 amendment 6: the plan's one step opens the coupon on the FEA page, which the page carries; the part's setup is left as it
     was, and the step is reported done once the page has handed the message on."""
     scripted(monkeypatch, COUPON_PLAN)
     client = parts_api.client
