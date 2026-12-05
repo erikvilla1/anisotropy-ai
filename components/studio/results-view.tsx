@@ -99,7 +99,7 @@ export function SummaryPanel({ fields, onShow }: { fields: Fields; onShow: (elem
       </dl>
       {s.ply_peaks ? (
         <>
-          <ValidationTable s={s} cx={cx} lab={lab} />
+          <ValidationTable s={s} cx={cx} lab={lab} plate={fields.coupon.kind === "plate"} />
           <PeaksTable s={s} cx={cx} lab={lab} criterion={s.earliest ?? ""} onShow={onShow} />
         </>
       ) : <OlderPeaks fields={fields} onShow={onShow} />}
@@ -177,11 +177,15 @@ const three = (v: (number | null | undefined)[] | undefined, marks?: (boolean | 
   v ? settled(v).map((x, i) => `${x === null || x === undefined ? DASH : printed(x)}${marks && marks[i] === false ? " ✕" : ""}`).join(" / ") : DASH;
 
 /** The validation table (ADR-0066): one row per quantity, one column per source, every cell the same quantity read the same way: the
- *  reaction, the gauge-centre strain and every ply's σ₁ / σ₂ / τ₁₂ in its fibre axes at the gauge-centre element. */
-function ValidationTable({ s, cx, lab }: { s: Fields["summary"]; cx: CalculixBeside | null; lab: Fields["labels"] }) {
+ *  reaction, the gauge-centre strain and every ply's σ₁ / σ₂ / τ₁₂ in its fibre axes at the gauge-centre element. A shell's plies have
+ *  two faces each, so its rows are each ply's bottom and top face; a plate has no gauge section, so its rows are read at the element the
+ *  reference solver was compared at, and the strain row, which a plate's comparison does not hold, is left out. */
+function ValidationTable({ s, cx, lab, plate }: { s: Fields["summary"]; cx: CalculixBeside | null; lab: Fields["labels"]; plate: boolean }) {
   const clt = s.clt ?? null;
   const gaugeElement = cx?.gauge_element?.split(".").pop();
-  const plies = Math.max(clt?.plies.length ?? 0, cx?.gauge.length ?? 0);
+  const faces = (cx?.gauge ?? []).some((g) => g.face);
+  const plies = faces ? cx?.gauge.length ?? 0 : Math.max(clt?.plies.length ?? 0, cx?.gauge.length ?? 0);
+  const strain = clt?.strain || cx?.gauge_strain;
   if (!clt && !cx) return null;
   return (
     <>
@@ -194,21 +198,22 @@ function ValidationTable({ s, cx, lab }: { s: Fields["summary"]; cx: CalculixBes
           <tbody>
             <tr data-row="reaction"><th scope="row">Reaction ({lab.force})</th><td>input</td><td>{printed(Math.abs(s.reaction.value))}</td>
               <td>{cx?.reaction ? `${printed(Math.abs(cx.reaction.calculix))} (${cx.reaction.difference})` : DASH}</td></tr>
-            <tr data-row="strain"><th scope="row">Gauge εx / εy / γxy</th><td>{three(clt?.strain)}</td><td>{three(cx?.gauge_strain?.ours)}</td>
-              <td>{three(cx?.gauge_strain?.calculix, cx?.gauge_strain?.agrees)}</td></tr>
-            <tr className="studio-table-group"><th scope="colgroup" colSpan={4}>Ply stress σ₁ / σ₂ / τ₁₂ ({lab.stress}), gauge centre</th></tr>
+            {strain || !plate ? (
+              <tr data-row="strain"><th scope="row">Gauge εx / εy / γxy</th><td>{three(clt?.strain)}</td><td>{three(cx?.gauge_strain?.ours)}</td>
+                <td>{three(cx?.gauge_strain?.calculix, cx?.gauge_strain?.agrees)}</td></tr>) : null}
+            <tr className="studio-table-group"><th scope="colgroup" colSpan={4}>Ply stress σ₁ / σ₂ / τ₁₂ ({lab.stress}), {plate ? (gaugeElement ? `element ${gaugeElement}` : "compared element") : "gauge centre"}</th></tr>
             {Array.from({ length: plies }, (_, k) => {
-              const c = clt?.plies[k], g = cx?.gauge[k];
-              const angle = c?.angle ?? (g ? s.ply_peaks?.[k]?.angle : undefined);
+              const g = cx?.gauge[k], ply = faces && g ? g.ply : k + 1, c = clt?.plies[ply - 1];
+              const angle = c?.angle ?? (g ? s.ply_peaks?.[ply - 1]?.angle : undefined);
               return (
-                <tr key={k} data-ply={k + 1}><th scope="row">Ply {k + 1}{angle !== undefined ? ` · ${angle}°` : ""}</th>
+                <tr key={k} data-ply={ply} data-face={faces && g?.face ? g.face : undefined}><th scope="row">Ply {ply}{angle !== undefined ? ` · ${angle}°` : ""}{faces && g?.face ? `, ${g.face} face` : ""}</th>
                   <td>{three(c?.stress_12)}</td><td>{three(g?.ours)}</td><td>{three(g?.calculix, g?.agrees)}</td></tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <p className="studio-muted">Fibre axes; plies from the bottom face; angles from the load axis.{clt ? ` Laminate theory: Ny = reaction / width = ${printed(clt.Ny)} ${lab.force}/${lab.length}.` : ""}
+      <p className="studio-muted">Fibre axes; plies from the bottom face; angles from the {plate ? "plate's length axis" : "load axis"}.{clt ? ` Laminate theory: Ny = reaction / width = ${printed(clt.Ny)} ${lab.force}/${lab.length}.` : ""}
         {gaugeElement ? ` FEA at the centroid of element ${gaugeElement}; reference solver at its integration-point mean.` : ""}
         {cx ? ` ✕ marks a value outside ${printed(100 * cx.tolerance)} %.` : " The reference solver runs with the full analysis."}</p>
     </>
@@ -239,10 +244,12 @@ function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; c
                 <tr key={p.ply} data-ply={p.ply}>
                   <th scope="row">{p.ply} · {p.angle}°</th>
                   <td><span className="studio-num">{three([p.S11.value, p.S22.value, p.S12.value])}</span> at element {p.S11.label.split(".").pop()}{p.S11.face ? `, ${p.S11.face} face` : ""}{peakWhere(p.S11)}
+                    {elsewhere(p.S11.label, [["σ₂", p.S22.label], ["τ₁₂", p.S12.label]], "element")}
                     {" "}<button type="button" className="studio-text-button" onClick={() => onShow(p.S11.element, p.ply, criterion, p.S11.face)}>Show</button></td>
                   {/* one definition in both columns, each component at its largest magnitude with its sign (ADR-0066); a record written
                       before the reference solver's side had it shows a dash, never a different quantity in the same row */}
-                  <td>{f && typeof f.s1_max_abs === "number" ? <><span className="studio-num">{three([f.s1_max_abs, f.s2_max_abs, f.t12_max_abs])}</span> at node {f.s1_max_abs_node}{xyz(f.s1_max_abs_xyz)}</> : DASH}</td>
+                  <td>{f && typeof f.s1_max_abs === "number" ? <><span className="studio-num">{three([f.s1_max_abs, f.s2_max_abs, f.t12_max_abs])}</span> at node {f.s1_max_abs_node}{xyz(f.s1_max_abs_xyz)}
+                    {elsewhere(String(f.s1_max_abs_node), [["σ₂", f.s2_max_abs_node === undefined ? undefined : String(f.s2_max_abs_node)], ["τ₁₂", f.t12_max_abs_node === undefined ? undefined : String(f.t12_max_abs_node)]], "node")}</> : DASH}</td>
                 </tr>
               );
             })}
@@ -250,9 +257,19 @@ function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; c
         </table>
       </div>
       <p className="studio-muted">{note ? `${note} ` : ""}
-        The reference solver reports values extrapolated to corner nodes, so its peaks sit above the element centroids.</p>
+        Each component is its own largest value, read where it is largest; a shear stress as large at mirrored places, such as a plate&apos;s
+        corners, can show either sign there. The reference solver reports values extrapolated to corner nodes, so its peaks sit above the
+        element centroids.</p>
     </details>
   );
+}
+
+/** Where the other components of a peak row are largest, when that is not where σ₁ is: each column reads every component at its own
+ *  largest magnitude, so a τ₁₂ beside a σ₁ can sit at another element (a plate's corner) and the two solvers can pick mirrored ones. */
+function elsewhere(first: string, others: [string, string | undefined][], what: "element" | "node"): string {
+  const name = (label: string) => label.split(".").pop();
+  const moved = others.filter(([, label]) => label !== undefined && name(label) !== name(first));
+  return moved.length ? `; ${moved.map(([symbol, label]) => `${symbol} at ${what} ${name(label as string)}`).join(", ")}` : "";
 }
 
 /** The largest |change| of a triple's components, the one its row reports (the components are read against the triple's largest value). */
@@ -356,7 +373,7 @@ function OlderPeaks({ fields, onShow }: { fields: Fields; onShow: (element: numb
               <thead><tr><th scope="col">Ply</th><th scope="col">σ₁ ({lab.stress})</th><th scope="col">σ₂ ({lab.stress})</th><th scope="col">τ₁₂ ({lab.stress})</th></tr></thead>
               <tbody>
                 {cx.gauge.map((g) => (
-                  <tr key={g.ply} data-ply={g.ply}><th scope="row">{g.ply} · {fields.mesh.angles[g.ply - 1]}°</th>
+                  <tr key={`${g.ply}${g.face ?? ""}`} data-ply={g.ply}><th scope="row">{g.ply} · {fields.mesh.angles[g.ply - 1]}°{g.face ? `, ${g.face} face` : ""}</th>
                     {[0, 1, 2].map((i) => <td key={i}>{g.ours[i] === null ? "–" : printed(g.ours[i] as number)} / {g.calculix[i] === null ? "–" : printed(g.calculix[i] as number)}{g.agrees[i] === false ? " ✕" : ""}</td>)}
                   </tr>
                 ))}

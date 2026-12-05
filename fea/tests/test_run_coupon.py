@@ -103,7 +103,7 @@ def test_a_filled_form_goes_to_its_package_in_one_command(tool, tmp_path, capsys
     page = (folder / "README.md").read_text(encoding="utf-8")
     row = next(line for line in page.splitlines() if line.startswith("| 02 |"))
     assert "run_coupon.py" in row and "run by A. Engineer" in row and "package written" in row
-    count = re.search(r"(\d+) of (\d+) recorded values agree with CalculiX", row)
+    count = re.search(r"(\d+) of (\d+) recorded values agree with the second solver", row)
     assert count and count[1] == count[2]  # the gauge probes only: every recorded value agrees
     assert NO_RECORD_YET not in page  # the result block now reads the record
 
@@ -551,7 +551,7 @@ def test_every_gripped_coupon_runs_under_a_force(tool, tmp_path, kind):
     path = tmp_path / "values.json"
     path.write_text(json.dumps(values), encoding="utf-8")
     outcome = tool.run(str(path), "A. Engineer", pdf=False, theory=False)
-    count = re.search(r"(\d+) of (\d+) recorded values agree with CalculiX; our reaction ([+-]\d+\.\d+) % from CalculiX's", outcome.result)
+    count = re.search(r"(\d+) of (\d+) recorded values agree with the second solver; our reaction ([+-]\d+\.\d+) % from the second solver's", outcome.result)
     assert count and abs(float(count[3])) < 3.0, outcome.result
     name, out = outcome.coupon, outcome.attempt / "run"
     _, rows, _ = record_rows(paths.verification(name) / f"{name}-calculix.toml")
