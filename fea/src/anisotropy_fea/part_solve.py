@@ -93,6 +93,7 @@ never states a path or the kernel's words.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import shutil
 import tempfile
@@ -1038,7 +1039,7 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     expected = area / size_mm**2 + ring_extra
     rings = rings or {}
     finest = min([size_mm, *rings.values()])
-    extend, smoothing = option.getNumber("Mesh.MeshSizeExtendFromBoundary"), option.getNumber("Mesh.Smoothing")
+    extend = option.getNumber("Mesh.MeshSizeExtendFromBoundary")
     try:
         for layered, (algorithm, recombination, subdivision) in [(layered, way) for layered in ((True, False) if rings else (False,))
                                                                  for way in MESHINGS]:
@@ -1046,9 +1047,6 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
             coarse = 2.0 if subdivision else 1.0
             fields = _ring_fields(gmsh, coarse * size_mm, {curve: coarse * edge for curve, edge in rings.items()}, layered)
             option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0 if fields else extend)
-            # The layers' nodes are smoothed in the order the mesher holds them, which changes from run to run: unsmoothed, a ring in
-            # layers is the same mesh every time (ADR-0169 amendment 6), where smoothed its answer moved by about a part in 100,000.
-            option.setNumber("Mesh.Smoothing", 0 if layered else smoothing)
             option.setNumber("Mesh.Algorithm", algorithm)
             option.setNumber("Mesh.MeshSizeMin", coarse * finest)
             option.setNumber("Mesh.MeshSizeMax", coarse * size_mm)
@@ -1070,7 +1068,6 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
                 return layered
     finally:
         option.setNumber("Mesh.MeshSizeExtendFromBoundary", extend)
-        option.setNumber("Mesh.Smoothing", smoothing)
     raise PartSolveRefused(f"The part's surfaces could not be meshed with well-shaped quadrilaterals of {size_mm:g} mm: try another "
                            "element size")
 
@@ -1763,7 +1760,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "state": "solved",
         "mesh": {"elements": int(nodes), "nodes": int(mesh.nodes.shape[0]), "element_size_mm": model.element_size_mm,
                  "element": "S8R" if axis is None else "CPS8R",
-                 "element_size_from": "the request" if model.size_rule is None else model.size_rule},
+                 "element_size_from": "the request" if model.size_rule is None else model.size_rule, "digest": mesh_digest(mesh)},
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
@@ -1846,6 +1843,15 @@ def laminate_peak(region: Region) -> tuple[float, float]:
         if peak > best[0] + 1e-12:
             best = (peak, float(along))
     return best
+
+
+def mesh_digest(mesh) -> str:
+    """The mesh an answer came from, as the first 16 hex digits of the SHA-256 of its nodes' coordinates and its elements' nodes, as
+    solved (ADR-0169 amendment 6). Two answers with one digest came from the same mesh; a ring laid in layers is smoothed by the mesher
+    in an order that changes from run to run, so a repeat can give another digest and an answer about a part in 100,000 apart."""
+    nodes = np.ascontiguousarray(mesh.nodes, dtype="<f8")
+    elements = np.ascontiguousarray(mesh.elements, dtype="<i8")
+    return hashlib.sha256(nodes.tobytes() + elements.tobytes()).hexdigest()[:16]
 
 
 def hole_peaks(model: PartModel, setup: Setup, walls_out: list[dict]) -> dict | None:

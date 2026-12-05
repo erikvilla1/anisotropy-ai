@@ -11,7 +11,9 @@ of the form reported for Roache's index, `hole_study.order_and_safety`): the ans
 the mesh does, and the estimate is under `hole_study.SETTLED` of the last. The rule's formal order of 2 is the part's elements' too:
 eight-node elements' stress, at their points and carried out to their corners, closes at second order as the element shrinks. The
 rings round a hole are laid in layers (`part_solve`, the ring's boundary layer), so the series moves one way; a step that shrinks by
-chance shows an order the elements do not have, and the rule never takes it. The answer is then the last solve's.
+chance shows an order the elements do not have, and the rule never takes it. The answer is then the last solve's. A series that
+turns back twice in a row moves within the mesh's own noise (`swinging`), and one not settled in `MOST_MESHES` meshes is not refined
+further: either is not known from this mesh, its series shown.
 
 Where the next count would pass the solve's ceiling on elements first, the study solves the three that end at the largest count that
 fits; if those have not settled either, or the part cannot be meshed finer, the answer is not known from this mesh and the series is
@@ -36,8 +38,12 @@ RATIO = hole_study.RATIO  # each step of the series: the elements round a hole t
 STUDY_MOST = 30_000  # the study's ceiling where the solve states none: the hosted job's (`part_job.MOST_ELEMENTS`)
 SETTLE_STAGE = "settle"  # the stage a job is told while the study refines the mesh round the holes
 SWINGS = 2  # reversals in a row after which a series is taken to swing up and down: the study stops there, not known (ADR-0169
-# amendment 6). Fixed before any part was run on it: [0/30/0/-30]s on a plate of our own swung by 0.03 % from 216 round on and would
-# otherwise have refined to the ceiling, about 78 s and 26,000 elements, to the same end
+# amendment 6). Fixed before the study's evidence was measured with it: [0/30/0/-30]s on a plate of our own swings by 0.3 % at 216
+# round, where it had refined to the ceiling, about 78 s and 26,000 elements, to the same end
+MOST_MESHES = 6  # the most meshes the study solves below the ceiling, 64 to 486 round: a series not settled by then is not known
+# (ADR-0169 amendment 6). A cost limit, set after the amendment's 16 studies were seen, not evidence of accuracy: it can only end in
+# not known, never in a false settled. Every one of them that settled did so within 5; one that crept by a part in 10,000 at a time,
+# one way and back, ran to the ceiling instead, 15 solves and 185 s, to the same end
 
 
 def applies(solved: Solved) -> bool:
@@ -121,7 +127,7 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
 
     series: list[dict] = []
     count = ROUND_A_HOLE
-    chosen, limit = None, False
+    chosen, limit, capped = None, False, False
     while True:
         made = entry(count)
         if made is None:
@@ -134,6 +140,9 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
             break
         if swinging(series):
             chosen = series
+            break
+        if len(series) >= MOST_MESHES:
+            chosen, capped = series, True
             break
         following = rounds(count * RATIO)
         if not fits(following):
@@ -157,7 +166,7 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
         chosen = last if len(last) == 3 else series
     found = estimate_of(chosen)
     answered = solved[chosen[-1]["round"]]
-    check = study_check(chosen, found, series, limit, most, bool(refused), answered, time.perf_counter() - began)
+    check = study_check(chosen, found, series, limit, most, bool(refused), answered, time.perf_counter() - began, capped)
     answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != HOLE_CHECK] + [check]
     return answered
 
@@ -193,7 +202,7 @@ def largest_fitting(fits: Callable[[int], bool], start: int) -> int:
 
 
 def study_check(chosen: list[dict], found: dict | None, series: list[dict], limit: bool, most: int, refused: bool, answered: Solved,
-                seconds: float) -> dict:
+                seconds: float, capped: bool = False) -> dict:
     """The check of the stress at the part's holes as the study leaves it, in the part-result's words."""
     settled = hole_study.settled(found)
     walls = holed_walls(answered)
@@ -219,12 +228,16 @@ def study_check(chosen: list[dict], found: dict | None, series: list[dict], limi
     else:
         why = (f"refined round the holes as far as {most:,} elements allow" if limit and not refused
                else "refined round the holes until the part could not be meshed finer" if refused
+               else f"refined round the holes in {len(series)} meshes, the most the study solves" if capped
                else "refined round the holes")
-        says = (f"{why}, {of} has not settled: it read {read} elements round each hole, and {estimated}, "
+        then = "and" if left is None else "so"
+        near = ratios[-3:]
+        within = (f", within {100 * (max(near) - min(near)) / (abs(near[-1]) or 1.0):.2g} % of each other" if capped else "")
+        says = (f"{why}, {of} has not settled: it read {read} elements round each hole{within}, and {estimated}, "
                 + ("" if left is None else f"past the {100 * hole_study.SETTLED:g} % taken as settled, ")
-                + ("so whether it holds is not known from this mesh, though a ply fails all the same: every finer mesh read it lower"
-                   if fails else "so it is not known from this mesh"))
+                + (f"{then} whether it holds is not known from this mesh, though a ply fails all the same: every finer mesh read it lower"
+                   if fails else f"{then} it is not known from this mesh"))
     return {"name": HOLE_CHECK, "passed": settled, "walls": [] if settled else walls, "says": says,
             "series": chosen, "solves": series if series is not chosen else None, "estimate": found, "settled": settled,
             "mark": hole_study.SETTLED, "ratio": RATIO, "safety": None if found is None else found.get("safety"), "most": most, "at_the_limit": limit,
-            "swung": swung, "fails_all_the_same": bool(fails and not settled), "seconds": round(seconds, 1)}
+            "swung": swung, "capped": capped, "fails_all_the_same": bool(fails and not settled), "seconds": round(seconds, 1)}

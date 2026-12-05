@@ -168,7 +168,7 @@ def test_a_strip_clamped_at_one_end_and_bent_by_a_force_at_the_other_deflects_as
     assert support["force_N"] == pytest.approx([0.0, 0.0, -force], abs=1e-6)
     assert support["moment_N_mm"] == pytest.approx([0.0, force * LENGTH, 0.0], abs=1e-4)
     assert answer["mesh"] == {"elements": 160, "nodes": answer["mesh"]["nodes"], "element_size_mm": 5.0, "element": "S8R",
-                              "element_size_from": "the request"}
+                              "element_size_from": "the request", "digest": answer["mesh"]["digest"]}
     assert answer["solver"]["name"] == "CalculiX" and answer["solver"]["version"]
 
 
@@ -656,8 +656,9 @@ def open_hole(tmp_path_factory):
 def test_a_sheet_loaded_in_its_plane_is_one_layer_of_its_laminate_and_reads_kirschs_stress_at_its_holes_edge(open_hole):
     """A quasi-isotropic plate 1500 x 250 with a 10 mm hole, clamped at one end and pulled at 100 MPa at the other: flat, loaded in its
     plane and its plies the same from either side, so it is solved as one plane-stress layer of its laminate, and every balance holds.
-    At its default size, 64 elements round the hole, its lowest ratio is read at the hole's edge, 0.14 % above Kirsch's closed form by
-    laminate theory on its width; read only at the integration points, a fifth of an element inside the edge, it is 4.3 % high."""
+    At its default size, 64 elements round the hole in layers, its lowest ratio is read at the hole's edge, 0.28 % below Kirsch's closed
+    form by laminate theory on its width; read only at the integration points, a fifth of an element inside the edge, it is 2.2 % high
+    (ADR-0169 amendment 6; on the ring laid freely, amendment 5, 0.14 % above and 4.3 % high)."""
     path, mapped, stated = open_hole
     solved = solve(path, mapped, stated)
     answer = solved.answer
@@ -673,9 +674,23 @@ def test_a_sheet_loaded_in_its_plane_is_one_layer_of_its_laminate_and_reads_kirs
 
 @needs_gmsh
 @needs_ccx
+def test_an_answer_names_the_mesh_it_came_from_and_a_repeat_reads_within_a_part_in_10000(open_hole):
+    """ADR-0169 amendment 6, known limit: the mesher smooths a ring laid in layers in an order that changes from run to run, so a repeat
+    of the same solve can be another mesh, its answer about a part in 100,000 apart. The answer names its mesh by a digest, and a repeat
+    is compared within a stated tolerance, never to the bit."""
+    path, mapped, stated = open_hole
+    first, again = (solve(path, mapped, stated).answer for _ in range(2))
+    for answer in (first, again):
+        digest = answer["mesh"]["digest"]
+        assert len(digest) == 16 and set(digest) <= set("0123456789abcdef"), digest
+    assert again["walls"][0]["lowest_strength_ratio"] == pytest.approx(first["walls"][0]["lowest_strength_ratio"], rel=1e-4)
+
+
+@needs_gmsh
+@needs_ccx
 def test_the_holes_edge_closes_on_kirsch_as_the_ring_is_refined_and_the_points_inside_it_close_from_above(open_hole, monkeypatch):
-    """The same plate at 64, 128, 256 and 512 elements round its hole: read at the hole's edge it is 0.14, 0.06, 0.01 and -0.01 % from
-    the closed form, read only at the integration points 4.3, 2.2, 1.1 and 0.4 % above it (2026-12-04)."""
+    """The same plate at 64, 128, 256 and 512 elements round its hole in layers: read at the hole's edge it is -0.28, -0.07, -0.03 and
+    -0.03 % from the closed form, read only at the integration points 2.2, 1.1, 0.57 and 0.28 % above it (2026-12-05)."""
     path, mapped, stated = open_hole
     reference = kirsch_lowest(QUASI, 100e6, OPEN_HOLE[2] / OPEN_HOLE[1])
     edge, points = [], []

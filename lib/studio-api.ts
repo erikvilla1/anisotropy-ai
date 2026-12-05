@@ -1497,7 +1497,8 @@ export type PartResultProbe = { id: string; name: string | null; wall: string; a
  * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
   schema: string; state: string;
-  mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string };
+  /** `digest` names the mesh the answer came from (ADR-0169 amendment 6): a repeat on another mesh can read a part in 100,000 apart. */
+  mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string; digest?: string };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
@@ -1512,11 +1513,11 @@ export type PartResultCheck = { name: string; passed: boolean; says: string; wal
   /** The stress at the part's holes (`stress at holes`, ADR-0169 amendment 6): on one mesh, each holed wall's laminate peak against
    * the sharpest its elements round a hole are measured for; after the study that refines a flat sheet's rings, the series it solved
    * (each count round a hole, the elements, the lowest ratio of the walls with a hole), the estimate of the error left in the last and
-   * whether it settled. Either way `fails_all_the_same` says a ply fails however the stress at the holes is read. */
+   * whether it settled, or stopped where the answer swung up and down (`swung`) or at the most meshes it solves (`capped`). Either way `fails_all_the_same` says a ply fails however the stress at the holes is read. */
   peaks?: { wall: string; peak: number; along_degrees: number }[]; measured_to?: number | null;
   series?: { round: number; elements_round: number; elements: number; ratio: number; wall: string; seconds: number }[];
   estimate?: { ratio: number | null; order: number | null; left: number | null; monotone: boolean } | null;
-  settled?: boolean; at_the_limit?: boolean; fails_all_the_same?: boolean; mark?: number };
+  settled?: boolean; at_the_limit?: boolean; swung?: boolean; capped?: boolean; fails_all_the_same?: boolean; mark?: number };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
 /** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read), its result once done, why it was
  * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */

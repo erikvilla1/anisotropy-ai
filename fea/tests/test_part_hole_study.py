@@ -76,6 +76,19 @@ def test_a_series_that_swings_up_and_down_stops_there_not_known_with_the_meshes_
     assert not part_hole_study.swinging([{"ratio": r} for r in (1.0, 0.99, 0.99, 0.995)]), "a still step turns nothing"
 
 
+def test_a_series_that_neither_settles_nor_swings_stops_at_the_most_meshes_the_study_solves_not_known():
+    """ADR-0169 amendment 6: an answer that creeps one way with steps that grow, as a mesh's noise can at a part in 10,000, never
+    settles and never swings; the study stops at `MOST_MESHES`, well within the ceiling, and the answer is not known from this mesh."""
+    solve_at, asked = stand_in(lambda n: 1.2 + 1e-4 * n / 64)
+    check = the_check(part_hole_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
+    assert asked == [64, 96, 144, 216, 324, 486] and len(asked) == part_hole_study.MOST_MESHES
+    assert check["capped"] and not check["swung"] and not check["settled"] and not check["at_the_limit"] and check["walls"] == ["W1"]
+    assert check["says"].startswith("refined round the holes in 6 meshes, the most the study solves, the lowest strength ratio of W1 "
+                                    "has not settled: it read 1.2 at 216, 1.201 at 324, 1.201 at 486 elements round each hole, within "
+                                    "0.035 % of each other, and the three do not move one way with shrinking steps, so the error left cannot be estimated, ")
+    assert check["says"].endswith(", and it is not known from this mesh")
+
+
 def test_a_series_that_has_not_settled_at_the_ceiling_is_not_known_with_the_three_that_end_at_the_largest_count_that_fits():
     """1.2 + 0.5/sqrt(n) closes too slowly to settle within the ceiling: the study solves the three ending at the largest count that
     fits, and the answer is not known from this mesh. Its check names the wall and lists the three."""

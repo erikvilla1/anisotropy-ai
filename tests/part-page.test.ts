@@ -142,8 +142,8 @@ test("the stress at the holes: a study that settled is said with its series; one
   const known = holeStress(settled)!;
   assert.equal(known.known, true);
   assert.deepEqual(known.series.map((e) => e.round), [64, 96, 144, 216, 324]);
-  assert.match(known.line, /^Refined round the holes until the answer settled: the lowest strength ratio of W1 read 6\.12 at 144, 6\.087 at 216, 6\.071 at 324 elements round each hole, and the error left in the last is estimated at 0\.26 %, under the 0\.5 % taken as settled\.$/);
-  assert.equal(known.estimate, "0.26 %");
+  assert.match(known.line, /^Refined round the holes until the answer settled: the lowest strength ratio of W1 read 6\.12 at 144, 6\.087 at 216, 6\.071 at 324 elements round each hole, and the error left in the last is estimated at 0\.25 %, under the 0\.5 % taken as settled\.$/);
+  assert.equal(known.estimate, "0.25 %");
   assert.equal(partVerdict(settled, map).lead, "Holds.");
   assert.equal(resultWords(settled, map).walls[0].unknown, false);
 
