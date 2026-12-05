@@ -71,9 +71,10 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
         f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} (max_stress) on wall W1, ply {lowest['ply']}; the largest "
         f"displacement is {written['displacement']['largest_mm']:.4g} mm on wall W1")
     assert outcome["summary"] == {"elements": 40, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
-                                  "seconds": written["seconds"]}
+                                  "seconds": written["seconds"], "round_a_hole": 64}
     progress = read(tmp_path / "progress.json")
-    assert progress["stage"] is None and progress["done"] == list(STAGES) == ["check", "mesh", "solve", "read"]
+    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle"]
+    assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read"], "a part solved as shells is not refined"
     assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s"}
 
 
@@ -251,7 +252,7 @@ def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp
     def stops(*_args, **_kwargs):
         raise fault
 
-    monkeypatch.setattr(part_job, "solve", stops)
+    monkeypatch.setattr(part_job, "settle", stops)
     assert main(arguments(tmp_path, file)) == 2
     outcome = read(tmp_path / "outcome.json")
     assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"]
