@@ -5,8 +5,8 @@ A hole's peak is read at its edge (ADR-0085 amendment 2), and how closely depend
 So no fixed count of rows is right for every laminate. The coupon is solved by our kernel alone with its rows as built, then with
 every row `RATIO` times as many (nodes round the hole and rings, the rings' growth eased so the rings keep their span), and so on.
 From the last three answers the error left in the last is estimated by the grid convergence index (Richardson's extrapolation with the
-order the series itself shows, for the uneven steps whole rows make, held to the elements' own and times a factor of safety, both by
-a published rule): the answer has settled when the three move one way, the steps shrinking as the mesh does, and the estimate is
+order the series itself shows, for the uneven steps whole rows make, held to the elements' own and times a factor of safety, by a rule
+of the form reported for Roache's grid convergence index, `order_and_safety`): the answer has settled when the three move one way, the steps shrinking as the mesh does, and the estimate is
 under `SETTLED` of the last.
 The run then uses the last rows.
 
@@ -38,8 +38,9 @@ FORMAL_ORDER = 2.0  # the order the answer read at the hole's edge closes at as 
 # is second order on the O-grid's even rows, and carried to the edge by a quadratic (ADR-0085 amendment 2)
 ORDER_AGREES = 0.1  # the order a series shows agrees with the formal order when within this share of it
 SAFETY = 1.25  # then the estimate is the grid convergence index with the formal order and this factor of safety; otherwise
-SAFETY_UNSURE = 3.0  # with this factor, and the order the series shows held between LEAST_ORDER and the formal order (Roy 2010, as the
-LEAST_ORDER = 0.5  # rule below states it; ADR-0030 amendment 13). It replaces a factor of 1.5 measured on the amendment's eight coupons:
+SAFETY_UNSURE = 3.0  # with this factor, and the order the series shows held between LEAST_ORDER and the formal order: the form reported
+LEAST_ORDER = 0.5  # for Roache's index, the window and the floor our reading of a secondary account, not yet checked against the source
+# (ADR-0030 amendment 13). It stands on the amendment's regression cases and the watch row. It replaces a factor of 1.5 measured on them:
 # a ninth, a part's free mesh, showed an order of 5.3 on a lucky step and "settled" 2.7 % from the closed form, and with the order held
 # to 2 the [0/15/0/-15]s coupon's estimate fell under its own error
 STILL = 1e-9  # a step below this fraction of the answer is no step: the answer does not depend on the hole's rows there
@@ -156,8 +157,8 @@ def sizes(series: list[dict[str, Any]]) -> list[float]:
 def watch(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The rule watched on a run (ADR-0030 amendment 13): for every four meshes in a row of the series refined by `RATIO`, the error left
     in the third answer as the first three estimated it, against the step the fourth made, as a fraction of the third. Where the series
-    moves one way the third's error is at least that step, so an estimate under it was too small. The factor of safety is a published
-    rule's (`order_and_safety`), and this shows on every run with four meshes or more whether it holds on our coupons. Empty for fewer
+    moves one way the third's error is at least that step, so an estimate under it was too small. The order and factor of safety
+    (`order_and_safety`) stand on the amendment's cases, and this shows on every run with four meshes or more whether they hold. Empty for fewer
     than four."""
     found = []
     for k in range(3, len(series)):

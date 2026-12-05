@@ -60,9 +60,9 @@ def spec_of(values: dict, folder: Path):
 
 # ------------------------------------------------------------------------------------------------------------- the estimate
 
-def test_the_error_left_is_the_grid_convergence_index_with_the_order_and_factor_of_safety_the_published_rule_takes():
+def test_the_error_left_is_the_grid_convergence_index_with_the_formal_order_and_1_25_where_the_series_confirms_it_and_3_where_not():
     """ADR-0030 amendment 13: where the order the series shows is within a tenth of the formal order 2, the estimate takes the formal
-    order and 1.25; otherwise 3, the order held between 0.5 and 2 (Roy 2010)."""
+    order and 1.25; otherwise 3, the order held between 0.5 and 2 (the form reported for Roache's index)."""
     found = hs.estimate([1.10, 1.04, 1.04 - 0.06 / 2.25])  # steps of 1.5 shrinking by 1.5^2: order 2
     assert found["monotone"] and found["order"] == pytest.approx(2.0) and (found["order_used"], found["safety"]) == (2.0, 1.25)
     assert found["left"] == pytest.approx(1.25 * (0.06 / 2.25) / (1.5**2 - 1) / (1.04 - 0.06 / 2.25))
@@ -160,7 +160,7 @@ def test_the_rows_are_refined_until_the_answer_settles_and_the_last_rows_are_the
 
 
 def test_the_rule_is_watched_by_the_step_a_fourth_mesh_makes():
-    """ADR-0030 amendment 13: the factor of safety is a published rule's, not measured on our coupons, so a run with four meshes or more
+    """ADR-0030 amendment 13: the rule's order and factor of safety stand on the amendment's cases, so a run with four meshes or more
     says whether the estimate the first three made covered the step the fourth made, which is the least the third's error can be when
     the series moves one way."""
     def series(*factors):
@@ -274,7 +274,7 @@ CROSS = [0, 90, 0, 90, 90, 0, 90, 0]
 # library's strengths, maximum stress and Tsai-Hill, solved by our kernel alone on 2026-12-05. `solves`: R on each mesh the rule asked
 # for, in its order (nodes round the hole, rings). `best`: the best value of finer solves, at 2.25 and 3.375 times the last rows where
 # they fit 160,000 elements, extrapolated where both ran; for [0/90]2s the lowest of three finer solves, which scatter by 0.01 %.
-# [0/15/0/-15]s at 216 nodes and 40 rings solved on 2026-12-05 for the published factor of safety, which asks for it.
+# [0/15/0/-15]s at 216 nodes and 40 rings solved on 2026-12-05 for the factor of 3, which asks for it.
 CASES = {
     "[45/0/-45/90]s, 5 mm hole": (QUASI, 5.0, {(64, 12): 0.504019, (96, 18): 0.501720, (144, 27): 0.500798}, 0.500137),
     "[90]8, 5 mm hole": ([90] * 8, 5.0, {(64, 12): 0.566865, (96, 18): 0.565140, (144, 27): 0.564451}, 0.563984),
