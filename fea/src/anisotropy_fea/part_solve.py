@@ -51,11 +51,14 @@ How it is built (`solve_part`):
   one, never a name: every element lies in one plane across an axis of the drawing, every load is a force in that plane, and every
   region's plies read the same from either side. The one brick through the laminate that CalculiX makes of a composite shell lets plies
   at an angle other than 0 and 90 shear against each other through the thickness beside a hole or a free edge, which laminate theory
-  does not, and its ply stresses there depart from laminate theory's by about a tenth. Such a sheet is solved instead as one plane-
+  does not, and its ply stresses there depart from laminate theory's by a tenth or more. Such a sheet is solved instead as one plane-
   stress layer of its laminate's in-plane stiffness A / t (`write_plane_deck`), and each ply's stress is laminate theory's from that
   layer's strain (`plane_faces`). Holding the brick's plies straight with a stiff normal instead (`write_calculix.STIFF_NORMAL`, the
   coupon twin's) is a penalty: elements much thinner than the laminate part the plies again, and a factor large enough to stop that
-  leaves CalculiX's solve a residual beyond the checks' roundoff on a long sheet's coarse elements.
+  leaves CalculiX's solve a residual beyond the checks' roundoff on a long sheet's coarse elements. A part still solved as shells says
+  so for each wall where it can happen (`edge_plies`, ADR-0169 amendment 7): one with a ply at other than 0 and 90 degrees and a hole or
+  an edge that meets no other wall and no support holds. The sentence says what is known, that each ply's stress beside them can differ
+  from laminate theory, and no direction: the parts measured are no proof of a side.
 
 What is read back:
 
@@ -201,6 +204,8 @@ PEAK_MEASURED = 4.2655  # the sharpest peak `ROUND_A_HOLE` elements round a hole
 # 0.28 % low at 64 (ADR-0169 amendment 6). [0/90]2s, 5.458, read 2.5 % high. Past it a strength ratio beside a hole of one mesh can read
 # high. The 3.4538 first measured on a ring laid freely is withdrawn, not adjusted: that ring is not the one the mesher lays
 PEAK_STEP_DEG = 1  # a laminate's peak is the largest over the directions it may be pulled along in its plane, in steps of this
+# The plies beside a hole or a free edge of a wall solved as shells (`edge_plies`, ADR-0169 amendment 7).
+SQUARE_PLY_DEG = 1e-6  # a ply within this of 0 or 90 degrees (or of -90, 180, ...) is one of them; any other lies at an angle
 # A ceiling on a solve's elements (`solve`'s `most_elements`) is stated for laminates of CEILING_PLIES plies or fewer; a part of more
 # plies takes fewer, as many as CalculiX's estimated memory allows at the ceiling's 8 plies. CalculiX holds the memory of a composite
 # shell solve, a + b plies + c plies^2 an element (`calculix.TWIN_MEMORY_FIT`, fitted to coupons for ADR-0064 amendment 5), and the
@@ -1790,6 +1795,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
             "no strength ratio",
+        "edge_plies": edge_plies(model, setup, part_map) if axis is None else None,
         "supports": supports_out,
         "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(applied.points.get(load_id))}
                   for load_id, force in applied.by_load.items()],
@@ -1869,6 +1875,41 @@ def laminate_peak(region: Region) -> tuple[float, float]:
         if peak > best[0] + 1e-12:
             best = (peak, float(along))
     return best
+
+
+def edge_plies(model: PartModel, setup: Setup, part_map: dict) -> dict | None:
+    """The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory
+    (ADR-0169 amendment 7, fea/docs/theory.md Section 15.11): a wall whose laminate has a ply at other than 0 and 90 degrees, with a
+    hole, or an edge that meets no other wall and that no support holds. CalculiX solves a shell as one brick through the laminate's
+    thickness, and there such plies move against each other through it, which laminate theory does not let them do. Answers the walls
+    (`walls`), those with a hole and those with a free edge apart, and a sentence (`says`); None when no wall is one. Never asked of a
+    sheet solved as one layer in its plane: its plies take the layer's strain, laminate theory's own model of such a sheet. The
+    sentence names no direction: the parts measured are no proof of a side."""
+    held = {pair for support in setup.supports for pair in support.on}
+    holed = {hole["wall"] for hole in model.holes}
+    holes, edges, free = [], [], 0
+    for wall in part_map["walls"]:
+        region = setup.regions[int(model.region_of[np.nonzero(model.wall_of == wall["id"])[0][0]])]
+        if all(min(ply.angle_deg % 90.0, 90.0 - ply.angle_deg % 90.0) <= SQUARE_PLY_DEG for ply in region.plies):
+            continue
+        if wall["id"] in holed:
+            holes.append(wall["id"])
+        loose = [edge for edge in wall["edges"] if not edge["meets"] and (wall["id"], edge["id"]) not in held]
+        if loose:
+            edges.append(wall["id"])
+            free += len(loose)
+    walls = sorted(set(holes) | set(edges), key=lambda w: (len(w), w))
+    if not walls:
+        return None
+    count = sum(1 for hole in model.holes if hole["wall"] in holes)
+    one = len(walls) == 1  # one wall: "its holes and free edges"; more: each named
+    named = [f"{kind}{'' if n == 1 else 's'}" + ("" if one else f" of {_and(which)}")
+             for kind, n, which in (("hole", count, holes), ("free edge", free, edges)) if which]
+    places = "its " + " and ".join(named) if one else " and ".join(f"the {words}" for words in named)
+    return {"walls": walls, "holes": holes, "free_edges": edges,
+            "says": (f"{_and(walls)} {'has' if one else 'have'} plies at angles other than 0 and 90 degrees, and beside {places} each "
+                     "ply's stress comes from a shell model that lets those plies move against each other through the thickness: it can "
+                     "differ from laminate theory by a tenth or more")}
 
 
 def mesh_digest(mesh) -> str:

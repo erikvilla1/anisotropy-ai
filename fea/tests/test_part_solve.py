@@ -49,8 +49,13 @@ from anisotropy_fea.part_solve import (
     PLANE_CHECK,
     SCHEMA,
     PartSolveRefused,
+    Ply,
+    Region,
+    Setup,
+    Support,
     build_model,
     default_element_size,
+    edge_plies,
     hole_edge_faces,
     laminate_peak,
     read_setup,
@@ -829,6 +834,66 @@ def test_a_wall_solved_as_shells_whose_laminate_peaks_past_what_its_ring_is_meas
             assert headline(answer).endswith("; the stress at the holes of wall W1 is not known from this mesh")
 
 
+def test_only_plies_at_an_angle_beside_a_hole_or_an_edge_free_of_walls_and_supports_make_a_wall_whose_ply_stresses_can_differ():
+    """ADR-0169 amendment 7, the rule on its own: a wall is named when its laminate has a ply at other than 0 and 90 degrees (-90 and
+    180 are 90 and 0) and it has a hole, or an edge that meets no other wall and no support holds."""
+    from types import SimpleNamespace
+
+    def region(name, walls, angles):
+        return Region(name, walls, tuple(Ply(MATERIAL, lamina(), float(a), PLY_MM * 1e-3) for a in angles), np.array([1.0, 0.0, 0.0]))
+
+    regions = (region("R1", ("W1",), [0, 90, -90, 180, 180, -90, 90, 0]), region("R2", ("W2", "W3"), QUASI))
+    model = SimpleNamespace(wall_of=np.array(["W1", "W2", "W3"]), region_of=np.array([0, 1, 1]), holes=[{"wall": "W1", "hole": "H1"}])
+    mapped = {"walls": [{"id": "W1", "edges": [{"id": "E1", "meets": []}]},
+                        {"id": "W2", "edges": [{"id": "E1", "meets": ["W3"]}, {"id": "E2", "meets": []}]},
+                        {"id": "W3", "edges": [{"id": "E1", "meets": ["W2"]}, {"id": "E2", "meets": []}, {"id": "E3", "meets": []}]}]}
+    held = Support("S1", (("W2", "E2"),), "clamped")
+    said = edge_plies(model, Setup(regions, (held,), (), "max_stress"), mapped)
+    assert said == {"walls": ["W3"], "holes": [], "free_edges": ["W3"],
+                    "says": ("W3 has plies at angles other than 0 and 90 degrees, and beside its free edges each ply's stress comes "
+                             "from a shell model that lets those plies move against each other through the thickness: it can differ "
+                             "from laminate theory by a tenth or more")}
+    every = Support("S1", (("W2", "E2"), ("W3", "E2"), ("W3", "E3")), "pinned")
+    assert edge_plies(model, Setup(regions, (every,), (), "max_stress"), mapped) is None
+    model.holes = [{"wall": "W1", "hole": "H1"}, {"wall": "W2", "hole": "H1"}, {"wall": "W2", "hole": "H2"}]
+    said = edge_plies(model, Setup(regions, (held,), (), "max_stress"), mapped)
+    assert said["walls"] == ["W2", "W3"] and said["holes"] == ["W2"] and said["free_edges"] == ["W3"]
+    assert said["says"].startswith("W2 and W3 have plies at angles other than 0 and 90 degrees, and beside the holes of W2 and the free "
+                                   "edges of W3 each ply's stress")
+    model.holes = []
+    said = edge_plies(model, Setup(regions, (), (), "max_stress"), mapped)
+    assert said["walls"] == ["W2", "W3"] and said["holes"] == [] and said["free_edges"] == ["W2", "W3"]
+    assert said["says"].startswith("W2 and W3 have plies at angles other than 0 and 90 degrees, and beside the free edges of W2 and W3 each")
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_wall_solved_as_shells_with_plies_at_an_angle_says_beside_its_hole_and_free_edges_its_ply_stresses_can_differ(tmp_path):
+    """ADR-0169 amendment 7. A plate with a 10 mm hole under a pressure is solved as shells. Quasi-isotropic, clamped at its two ends:
+    the answer names the wall, its hole and its free long sides. Clamped all round: its hole alone. Of [0/90]2s: nothing, its plies
+    being at 0 and 90 degrees only. The sentence says it can differ, never which way, and the verdict is left as it is."""
+    def plate(occ) -> None:
+        occ.cut([(2, occ.addRectangle(0, 0, 0, 100, 50))], [(2, occ.addDisk(50, 25, 0, 5, 5))])
+
+    path = Drawn(tmp_path).write(plate, "pressed-hole.step")
+    mapped = read_part_map(path)
+    outer = [edge for edge in mapped["walls"][0]["edges"] if edge["length_mm"] > 40]
+    ends = sorted(outer, key=lambda edge: edge["centre_mm"][0])
+    pressed = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 10.0, "pushes_on": "side_a"}]
+    for angles, held, said in ((QUASI, (ends[0], ends[-1]), "its hole and free edges"), (QUASI, outer, "its hole"),
+                               (CROSS_PLY, (ends[0], ends[-1]), None)):
+        answer = solve(path, mapped, setup(["W1"], angles, clamped(*(("W1", edge["id"]) for edge in held)), pressed)).answer
+        assert answer["mesh"]["element"] == "S8R"
+        balanced(answer)
+        if said is None:
+            assert answer["edge_plies"] is None
+            continue
+        assert answer["edge_plies"]["walls"] == ["W1"]
+        assert answer["edge_plies"]["says"] == (f"W1 has plies at angles other than 0 and 90 degrees, and beside {said} each ply's stress "
+                                                "comes from a shell model that lets those plies move against each other through the "
+                                                "thickness: it can differ from laminate theory by a tenth or more")
+
+
 @needs_gmsh
 @needs_ccx
 @pytest.mark.parametrize("angles, load, element", [
@@ -845,6 +910,8 @@ def test_the_model_decides_when_a_part_is_a_sheet_loaded_in_its_plane(parts, ang
     answer = solve(path, mapped, setup(["W1"], angles, clamped(("W1", "E4")), [load]), element_size_mm=5.0).answer
     balanced(answer)
     assert answer["mesh"]["element"] == element
+    # amendment 7: solved as shells, plies at an angle and the strip's free edges, the answer says so; as one layer, never
+    assert (answer["edge_plies"] is not None) == (element == "S8R" and angles == QUASI)
 
 
 @needs_gmsh

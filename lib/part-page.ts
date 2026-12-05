@@ -179,6 +179,9 @@ export type ResultWords = {
   /** The stress at the holes (ADR-0169 amendment 6): its sentence, whether it is known, and the series the study solved; null when the
    * part has no hole or the result was solved before the check. */
   holes: HoleStress | null;
+  /** Said when walls solved as shells have plies at angles other than 0 and 90 degrees beside a hole or a free edge, where each ply's
+   * stress can differ from laminate theory (ADR-0169 amendment 7); null when none has. It names no direction and leaves the verdict. */
+  edges: { line: string; walls: string[] } | null;
   basis: string;
 };
 
@@ -212,6 +215,14 @@ export function holeStress(result: PartResult): HoleStress | null {
   };
 }
 
+/** The walls beside whose holes and free edges each ply's stress can differ from laminate theory, and the answer's sentence: a part
+ * solved as shells whose laminate there has plies at angles other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is
+ * one, or the result was made before the answer said it. */
+export function edgePlies(result: PartResult): { line: string; walls: string[] } | null {
+  const said = result.edge_plies;
+  return said ? { line: `${capital(said.says)}.`, walls: said.walls } : null;
+}
+
 /** Whether the answer is not known from this result's holes: the check did not pass and no ply fails all the same. */
 const holesUnknown = (holes: HoleStress | null): holes is HoleStress => holes !== null && !holes.known && !holes.failsAllTheSame;
 
@@ -242,6 +253,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
       : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },
     mesh,
     holes,
+    edges: edgePlies(result),
     basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
   };
 }
@@ -327,7 +339,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
   const coarse = words.mesh;
   const holes = holesUnknown(words.holes) ? words.holes : null;
-  const said = [...(holes ? [holes.line] : []), ...(coarse ? [coarse.line] : [])];
+  const said = [...(holes ? [holes.line] : []), ...(coarse ? [coarse.line] : []), ...(words.edges ? [words.edges.line] : [])];
   if (/\b(holds?|fails?|safe|survives?|breaks?|ok)\b/.test(q) && lowest) {
     const r = lowest.lowest_strength_ratio ?? 0;
     const heading = holes ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`

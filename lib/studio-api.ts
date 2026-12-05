@@ -1506,6 +1506,9 @@ export type PartResult = {
   walls: PartResultWall[];
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
   strength_ratios_missing?: string | null;
+  /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those
+   * with a ply at other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is one, or the part was solved as one layer. */
+  edge_plies?: { walls: string[]; holes: string[]; free_edges: string[]; says: string } | null;
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];

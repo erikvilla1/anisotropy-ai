@@ -193,6 +193,7 @@ export function PartStage() {
             {words.holes && !words.holes.known ? (
               <p className="cv-answer-note studio-alert" role="status" data-testid="part-holes" data-walls={words.holes.walls.join(" ")}>{words.holes.line}</p>
             ) : null}
+            {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
           </section>
         ) : (
@@ -232,6 +233,7 @@ export function PartStage() {
               </p>
             ))}
             {words.mesh ? <p className="studio-muted" data-testid="part-mesh-details">{words.mesh.line}</p> : null}
+            {words.edges ? <p className="studio-muted" data-testid="part-edge-plies-details">{words.edges.line}</p> : null}
           </section>
           {words.holes ? (
             <section className="studio-panel" data-testid="part-holes-details">
