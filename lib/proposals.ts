@@ -21,7 +21,7 @@ const HIDDEN = new Set(["filled_by", "date", "notes", "size_from", "team_model",
 const hidden = (key: string) => HIDDEN.has(key) || key.startsWith("name_") || key.startsWith("mesh_") || /^ply_\d+$/.test(key);
 
 /** Why nothing was proposed for a part of the message, in the page's words (ADR-0088 amendment 1). The model names the reason and
- * quotes the engineer; it phrases nothing here. The same words on every page, so no example of one page's rows (amendment 4). */
+ * quotes the engineer; it phrases nothing here. The same words on every page, so no example of one page's rows (amendment 6). */
 const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   not_offered: "not something you can set here yet",
   no_value: "says what to change but not what to set it to; say that too",
