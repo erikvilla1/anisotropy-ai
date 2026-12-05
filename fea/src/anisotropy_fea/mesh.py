@@ -13,7 +13,9 @@ from functools import cached_property
 
 import numpy as np
 
-from anisotropy_engine.laminate import Ply, abd_matrices
+from anisotropy_engine.laminate import Ply, abd_matrices, ply_interfaces
+from anisotropy_engine.response import abd_compliance
+from anisotropy_engine.rotation import transformed_reduced_stiffness
 
 from .model import Deck, ElementKey, Material, NodeKey, ShellSection, expanded_layers, fibre_angles, is_symmetric_layup, section_plies
 
@@ -90,14 +92,21 @@ def stated_angles(section: ShellSection) -> tuple[float, ...]:
     return tuple(layer.angle_deg for layer in expanded_layers(section))
 
 
-SHEAR_CORRECTION = 5.0 / 6.0  # the shear correction factor of the flat shell (ADR-0053); shell.py states the choice
+GAUSS_3 = ((-np.sqrt(0.6), 5.0 / 9.0), (0.0, 8.0 / 9.0), (np.sqrt(0.6), 5.0 / 9.0))  # exact for the quartic integrand of a ply
+
+
+def ply_shear_moduli(moduli: tuple[float, float], angle_deg: float) -> np.ndarray:
+    """A ply's transverse shear stiffness (2, 2) for [gamma_xz, gamma_yz] in the laminate axes from its G13 and G23 and its fibre angle from
+    global x: Q55 = G13 c^2 + G23 s^2, Q44 = G13 s^2 + G23 c^2, Q45 = (G13 - G23) c s."""
+    G13, G23 = moduli
+    c, s = np.cos(np.radians(angle_deg)), np.sin(np.radians(angle_deg))
+    return np.array([[G13 * c * c + G23 * s * s, (G13 - G23) * c * s], [(G13 - G23) * c * s, G13 * s * s + G23 * c * c]])
 
 
 def layer_shear_stiffness(section: ShellSection, materials: dict[str, Material], name: str) -> list[tuple[float, np.ndarray]]:
-    """Each ply's thickness and its transverse shear stiffness (2, 2) for [gamma_xz, gamma_yz] in the laminate axes, bottom first:
-    Q55 = G13 c^2 + G23 s^2, Q44 = G13 s^2 + G23 c^2, Q45 = (G13 - G23) c s, with c and s the cosine and sine of the ply's fibre angle from
-    global x (the stated angle plus the section's rotation, ADR-0065). An isotropic material takes G13 = G23 = G; a lamina must state G13
-    and G23."""
+    """Each ply's thickness and its transverse shear stiffness (2, 2) for [gamma_xz, gamma_yz] in the laminate axes, bottom first
+    (`ply_shear_moduli`), with the ply's fibre angle from global x (the stated angle plus the section's rotation, ADR-0065). An isotropic
+    material takes G13 = G23 = G; a lamina must state G13 and G23."""
     out = []
     for layer, angle in zip(expanded_layers(section), fibre_angles(section)):
         material = materials[layer.material]
@@ -111,21 +120,81 @@ def layer_shear_stiffness(section: ShellSection, materials: dict[str, Material],
                 raise KernelError(f"section {name!r}: material {material.name!r} states no G13 and G23; a shell needs both (*Elastic, type=LAMINA with "
                                   "all five constants)")
             G13, G23 = e.G13, e.G23
-        c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
-        Q55 = G13 * c * c + G23 * s * s
-        Q44 = G13 * s * s + G23 * c * c
-        Q45 = (G13 - G23) * c * s
-        out.append((layer.thickness, np.array([[Q55, Q45], [Q45, Q44]])))
+        out.append((layer.thickness, ply_shear_moduli((G13, G23), angle)))
     return out
 
 
-def transverse_shear_stiffness(section: ShellSection, materials: dict[str, Material], name: str, correction: float = SHEAR_CORRECTION) -> np.ndarray:
-    """H (2, 2) for [gamma_xz, gamma_yz]: the correction factor times the sum over the plies of thickness times the ply's transverse
-    shear stiffness rotated to the laminate axes (`layer_shear_stiffness`)."""
-    H = np.zeros((2, 2))
-    for thickness, stiffness in layer_shear_stiffness(section, materials, name):
-        H += thickness * stiffness
-    return correction * H
+def shear_through_thickness(plies: list[Ply]) -> np.ndarray:
+    """T (plies + 1, 2, 2): the transverse shear stresses [tau_xz, tau_yz] at each ply interface, bottom face first, per unit of the shear
+    forces [Q_x, Q_y], so tau = T Q. From the equilibrium of the plies through the thickness, d tau_xz/dz = -(d sigma_x/dx + d tau_xy/dy)
+    and d tau_yz/dz = -(d tau_xy/dx + d sigma_y/dy), with the in-plane stress of each ply Qbar(z) (b + z d) times the moments' gradient
+    and the plate taken to bend cylindrically about each axis: d M/dx = (Q_x, 0, 0) and d M/dy = (0, Q_y, 0), the in-plane forces
+    constant (Rolfes and Rohwer 1997; the estimate Abaqus and Nastran print for a composite shell). Integrated up from the free bottom
+    face; the top face comes back to zero, since the integral of Qbar (b + z d) through the laminate is A b + B d = 0, and the stress
+    integrates to Q, since the integral of z Qbar (b + z d) is B b + D d = I. Both free faces are set to exactly zero."""
+    T = np.zeros((len(plies) + 1, 2, 2))
+    for k, (_, _, F) in enumerate(_shear_profile(plies)):
+        T[k + 1] = _shear_of(F(1.0))
+    scale = float(np.abs(T).max())
+    if np.abs(T[-1]).max() > 1e-8 * max(scale, 1e-300):
+        raise KernelError(f"the shear stress through the thickness does not return to zero on the top face ({np.abs(T[-1]).max():.3g} against "
+                          f"{scale:.3g}): the laminate's compliance is not the inverse of its stiffness")
+    T[0] = T[-1] = 0.0
+    return T
+
+
+def _shear_of(F: np.ndarray) -> np.ndarray:
+    """[tau_xz, tau_yz] per unit [Q_x, Q_y] from F, the integral of Qbar (b + z d) up to a height (`shear_through_thickness`)."""
+    return -np.array([[F[0, 0], F[2, 1]], [F[2, 0], F[1, 1]]])
+
+
+def _shear_profile(plies: list[Ply]):
+    """Per ply, bottom first: its bottom and top z and F(t), the integral of Qbar (b + z d) from the bottom face up to the height
+    z = z_k + t (z_k+1 - z_k) inside the ply, t from 0 to 1."""
+    z = ply_interfaces(plies)
+    _, b, d = abd_compliance(plies)
+    below = np.zeros((3, 3))
+    out = []
+    for k, ply in enumerate(plies):
+        q_bar = transformed_reduced_stiffness(ply.material, ply.angle_deg)
+        z0, z1 = float(z[k]), float(z[k + 1])
+
+        def F(t: float, below=below, q_bar=q_bar, z0=z0, z1=z1) -> np.ndarray:
+            zz = z0 + t * (z1 - z0)
+            return below + q_bar @ (b * (zz - z0) + d * (zz**2 - z0**2) / 2.0)
+
+        out.append((z0, z1, F))
+        below = F(1.0)
+    return out
+
+
+def shear_stiffness_of_plies(plies: list[Ply], moduli: list[np.ndarray]) -> np.ndarray:
+    """H (2, 2) for [gamma_xz, gamma_yz] from the plies' equilibrium (ADR-0053 amendment 3): the shear force Q sets the shear through the
+    thickness tau(z) = T(z) Q (`shear_through_thickness`, quadratic inside each ply), and H is the stiffness whose shear energy per unit area,
+    Q^T H^-1 Q / 2, equals that of the plies, the integral of tau^T C(z)^-1 tau / 2 through the thickness, with C the ply's shear stiffness in
+    the laminate axes (`ply_shear_moduli`): H^-1 = the integral of T(z)^T C(z)^-1 T(z) dz. A homogeneous plate gives 5/6 G h; this is
+    the common rule for a composite shell's transverse shear stiffness. `moduli` holds each ply's C, bottom first."""
+    compliance = np.zeros((2, 2))
+    for (z0, z1, F), C in zip(_shear_profile(plies), moduli):
+        S = np.linalg.inv(C)
+        for xi, weight in GAUSS_3:
+            T = _shear_of(F(0.5 * (1.0 + xi)))
+            compliance += weight * 0.5 * (z1 - z0) * (T.T @ S @ T)
+    H = np.linalg.inv(compliance)
+    return 0.5 * (H + H.T)
+
+
+def transverse_shear_stiffness(section: ShellSection, materials: dict[str, Material], name: str) -> np.ndarray:
+    """H (2, 2) for [gamma_xz, gamma_yz] in the laminate axes: the section's own *Transverse Shear Stiffness when the deck states it, turned
+    from the section's local axes (direction 1 at `rotation_deg` from global x) to global, H = R^T K R; else from the plies' equilibrium
+    (`shear_stiffness_of_plies`)."""
+    if section.transverse_shear is not None:
+        k11, k22, k12 = section.transverse_shear
+        c, s = np.cos(np.radians(section.rotation_deg)), np.sin(np.radians(section.rotation_deg))
+        R = np.array([[c, s], [-s, c]])
+        return R.T @ np.array([[k11, k12], [k12, k22]]) @ R
+    plies = section_plies(section, materials)
+    return shear_stiffness_of_plies(plies, [stiffness for _, stiffness in layer_shear_stiffness(section, materials, name)])
 
 
 def shell_section_stiffness(section: ShellSection, materials: dict[str, Material], name: str) -> Section:

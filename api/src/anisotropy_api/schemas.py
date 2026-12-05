@@ -506,7 +506,8 @@ class JobAnswer(Contract):
     """A done run's answer in a few values (ADR-0109), as the fea package wrote it: on the gauge section or the whole model, by the
     criterion that governs, whether a ply fails at the applied loading, the factor on that loading at first-ply failure, and the ply.
     `followed` marks a plate solved with nonlinear geometry (ADR-0142): its factor is one over the failure index at the applied loading
-    and no multiple of it."""
+    and no multiple of it. `not_known` marks an open-hole coupon whose laminate's peak beside the hole is past what its mesh is measured
+    for (ADR-0030 amendment 12): no ply fails as read, but whether it holds is not known from that mesh."""
 
     basis: Literal["gauge", "whole"]
     criterion: str
@@ -516,6 +517,7 @@ class JobAnswer(Contract):
     angle: float
     face: str | None = None
     followed: bool = False
+    not_known: bool = False
 
 
 class QACheckOutput(Contract):
@@ -1045,7 +1047,8 @@ class ProposalResponse(Contract):
     loads: list[LoadProposal] = []
 
 
-ResultQuantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12"]
+ResultQuantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
+                         "S13", "S23"]
 
 
 class OfferedPly(Contract):
@@ -1059,7 +1062,7 @@ class ResultQuestionRequest(Contract):
     The model sees these and never a result, a file, a name or a note (R-11)."""
 
     message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
-    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=12)]
+    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=14)]
     plies: Annotated[list[OfferedPly], Field(min_length=1, max_length=200)]
     gauge: bool
     picked: bool

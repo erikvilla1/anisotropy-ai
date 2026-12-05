@@ -82,9 +82,11 @@ def test_the_sentences_own_numbers_still_stand_bare_and_by_any_word():
 
 
 def test_a_coupons_question_back_may_name_its_rows_by_their_units_and_the_forms_ply_rows():
-    shown = rows_shown(planner.plan_view("x", COUPON)["rows"])
-    assert {(D("250"), "mm"), (D("25"), "mm"), (D("16"), "ply")} <= shown
-    for question in ["The form holds 16 plies a half: which plies should it keep?", "Should the width stay 25 mm?"]:
+    rows = planner.plan_view("x", COUPON)["rows"]
+    plies = sum(1 for row in rows if row.get("kind") == "angle")  # the form's ply rows, however many it holds (ADR-0046)
+    shown = rows_shown(rows)
+    assert plies > 0 and {(D("250"), "mm"), (D("25"), "mm"), (D(plies), "ply")} <= shown
+    for question in [f"The form holds {plies} plies a half: which plies should it keep?", "Should the width stay 25 mm?"]:
         out = planner.check_plan({"steps": [], "question": question, "unread": []}, "make it a bit wider", COUPON)
         assert out.ok and out.question == question, out.reasons
     for question, stray in [("Should the width be 30 mm?", "30"), ("Should the force be 25 kN?", "25")]:

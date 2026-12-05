@@ -211,7 +211,8 @@ class Load(Record):
 
 class Loading(Record):
     control: Literal["displacement", "force"]
-    value: float  # displacement: length at the moving grip (negative = compression); force: total force; bending: nose displacement (dof 3)
+    value: float  # displacement: length at the moving grip (negative = compression); force: total force; bending: the nose's travel along z, or
+    # the total force along z on the nose line(s) (negative = down onto the coupon; ADR-0089 amendment 10)
     # force control on nodal grips only (ADR-0030 amendment 7): true ties the top grip's nodes to move together along the coupon, the force on
     # their reference node, as a gripped tab does and as a coupled grip is; false spreads the force along the grip as a uniform traction
     rigid_grip: bool = False
@@ -458,7 +459,6 @@ def validate_spec(spec: CouponSpec) -> None:
         need(g.span is not None and g.overhang is not None, "bending kinds need geometry.span and geometry.overhang")
         need(g.tab_length is None, "bending kinds take no geometry.tab_length")
         need(spec.grips is None, "bending kinds take no [grips] table: the supports and noses are the constraints")
-        need(spec.loading.control == "displacement", "bending kinds take loading.control = \"displacement\" (force control is a planned extension)")
         need(g.overhang >= 0, "geometry.overhang must be zero or positive")
         need(math.isclose(g.length, g.span + 2 * g.overhang, rel_tol=1e-9), f"geometry.length ({g.length:g}) must equal span + 2 overhang ({g.span + 2 * g.overhang:g}); it is checked, not derived")
         need((g.load_span is not None) == (kind == "four_point_bending"), "geometry.load_span is required for four_point_bending and refused otherwise")

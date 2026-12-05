@@ -149,3 +149,22 @@ test("a plate's failure card says the plate holds or fails, never the coupon, an
   assert.match(failureLines(coupon, print).loading, /\. The coupon (?:holds|fails)\.$/);
   assert.ok(coupon.answer.rows.every((row) => row.held === null));
 });
+
+test("past the peak beside a hole its mesh is measured for, a coupon that reads as holding is not known to hold: no Yes or No, and why (ADR-0030 amendment 12)", () => {
+  const peaked = (fails: boolean) => ({ ...fields, summary: { ...fields.summary, hole_peak: { peak: 5.4583, measured_to: 4.2194, beyond: true },
+    fpf_gauge: { ...fields.summary.fpf_gauge!, tsai_hill: { ...fields.summary.fpf_gauge!.tsai_hill, fails } } } }) as Fields;
+  const found = failureAnswer(peaked(false), "which ply fails first?")!;
+  assert.notEqual(found.answer.holePeak, null);
+  const lines = failureLines(found, print);
+  assert.match(lines.loading, /^At [0-9.]+ × the applied load \(.+\)\. The coupon reads as holding, but whether it holds is not known from this mesh\.$/);
+  assert.equal(lines.notKnown, "Beside the hole this laminate's stress peaks at 5.458 times the far stress, past the 4.219 the mesh round the hole is measured for: a peak this sharp is read low, so R can read high.");
+  assert.equal(failureVerdict("does it fail?", found), "Not known from this mesh");
+  assert.equal(failureVerdict("does the coupon hold?", found), "Not known from this mesh");
+  // a ply that fails at the applied loading fails all the same, and an ordinary coupon still holds
+  const failing = failureAnswer(peaked(true), "which ply fails first?")!;
+  assert.equal(failureLines(failing, print).notKnown, null);
+  assert.equal(failureVerdict("does it fail?", failing), "Yes, it fails");
+  const plain = failureAnswer(fields, "which ply fails first?")!;
+  assert.equal(failureLines(plain, print).notKnown, null);
+  assert.equal(failureVerdict("does it fail?", plain), "No, the coupon holds");
+});

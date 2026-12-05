@@ -203,7 +203,7 @@ _LABEL_UNIT = re.compile(r"\(([^()\s]+)\)\s*$")
 
 def rows_shown(rows: list[dict[str, Any]]) -> Shown:
     """A form's own numbers as its rows show them to a model (ADR-0139 amendment 1): each row's number with the one unit its label names
-    ("Width (mm)" at 25 is 25 mm; "Value (mm or N)" names no one unit), and how many ply rows the form holds (16 plies), the most a
+    ("Width (mm)" at 25 is 25 mm; "Value (mm or N)" names no one unit), and how many ply rows the form holds ("20 plies"), the most a
     layup may have on it."""
     out: set[tuple[Decimal, str]] = set()
     for row in rows:
@@ -825,7 +825,8 @@ def make_plan(assistant: Any, sentence: str, content: dict[str, Any], calls: lis
 # ----------------------------------------------------------------------------------------------- the values a run takes
 
 TENSION_INPUT = "tension"
-LEFT_AT_DEFAULT = ("element_size",)
+BENDING_TEST = "three-point bending"  # offered on the same screen since ADR-0089 amendment 10
+LEFT_AT_DEFAULT = ("element_size", "overhang")  # a bending coupon's overhang is worked out from its length and span (ADR-0089 amendment 10)
 OWN_MATERIAL_KEYS = ("own_name", "own_E1", "own_E2", "own_G12", "own_nu12", "own_F1t", "own_F1c", "own_F2t", "own_F2c", "own_F6", "own_source",
                      "ply_thickness", "G13", "G23")
 LIBRARY_TOO = ("ply_thickness", "G13", "G23")
@@ -856,15 +857,21 @@ def tension_values(form: dict[str, str]) -> dict[str, Any]:
     """The values the tension screen sends (`tensionValues`): its own rows only, numbers parsed, blanks left out, and `"input":
     "tension"` so the fea package chooses the rest; the default units unsaid, a library material without the own constants, an own
     material without a library id, and the element size left to the package while it is the blank form's. An open-hole coupon (ADR-0089
-    amendment 9) sends its test and its hole too."""
+    amendment 9) sends its test and its hole too; a three-point bending coupon (amendment 10) its test, span and overhang, and neither its
+    tabs nor a standard."""
     definition = setup_tools.form_definition()
     values: dict[str, Any] = {"form_version": definition["form_version"], "input": TENSION_INPUT}
     units = setup_tools.units_of(form)
     if units != definition["units"]:
         values["units"] = units
     own = not (form.get("library") or "").strip()
-    open_hole = (form.get("test") or "").strip() == setup_tools.OPEN_HOLE_TEST
-    for key in [*tension_keys(), *(("test", "hole_diameter") if open_hole else ())]:
+    test = (form.get("test") or "").strip()
+    keys = tension_keys()
+    if test == setup_tools.OPEN_HOLE_TEST:
+        keys += ["test", "hole_diameter"]
+    elif test == BENDING_TEST:
+        keys = [key for key in keys if key not in ("tab_length", "standard")] + ["test", "span", "overhang"]
+    for key in keys:
         if (key == "library") if own else (key in OWN_MATERIAL_KEYS and key not in LIBRARY_TOO):
             continue
         if key == "standard" and not (form.get("test") or "").strip():
