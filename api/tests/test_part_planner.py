@@ -1160,8 +1160,11 @@ REFUSALS = [
      "Lay up IM7/8552 [0/90]2s on all walls", "skin-panel-surface", None),
     ("a support whose kind the sentence does not say", with_args(plan(PANEL_PLAN["steps"][1]), 1, holds="pinned"), "clamp the end at x = 0",
      "skin-panel-surface", ["step 1: the sentence does not say the edges are pinned; a support is set only as the sentence names it"]),
+    ("a simple support read as a pin", plan(step("hold", "simply support the end at x = 0", edges=["end-x-low"], holds="pinned")),
+     "simply support the end at x = 0",
+     "skin-panel-surface", ["step 1: the sentence does not say the edges are pinned; a support is set only as the sentence names it"]),
     ("a support of no kind", with_args(plan(PANEL_PLAN["steps"][1]), 1, holds=None), "clamp the end at x = 0", "skin-panel-surface",
-     ["step 1: a support is clamped or pinned, and this one names neither"]),
+     ["step 1: a support is clamped, pinned or simply supported, and this one names none of them"]),
     ("a support on no edge", with_args(plan(PANEL_PLAN["steps"][1]), 1, edges=None), "clamp the end at x = 0", "skin-panel-surface",
      ["step 1: a support names the edge groups it goes on"]),
     ("a force with no unit", with_args(plan(PANEL_PLAN["steps"][2]), 1, unit=None), "pull the end at x = 200 with 2 kN", "skin-panel-surface",
@@ -1287,6 +1290,16 @@ def test_every_reason_a_plan_is_refused(what, raw, sentence, name, reasons):
     else:
         assert all(reason.startswith("step ") or reason.startswith("the sentence asks") or reason.startswith("the plan")
                    for reason in out.reasons), out.reasons
+
+
+def test_a_simple_support_is_its_own_hold_never_a_pin():
+    out = checked(plan(step("hold", "simply support the end at x = 0", edges=["end-x-low"], holds="simply supported")),
+                  "simply support the end at x = 0")
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"].startswith("Simply support the end at x = 0")
+    assert out.steps[0]["change"]["holds"] == "simply supported"
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["supports"] == [{"id": "S1", "on": out.steps[0]["change"]["on"], "holds": "simply supported"}]
 
 
 def test_the_reasons_of_the_refusals_written_by_the_planners_own_words():

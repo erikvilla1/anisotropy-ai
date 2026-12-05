@@ -10,7 +10,9 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
 - `regions`: each gives its walls one layup. Its plies are listed from side A to side B, each a material of the engine's library
   (with an optional dataset) or of the setup's own `materials` (by its id), an angle and a thickness; `zero_degrees` is a direction in the part's axes whose projection on a wall is
   the wall's 0 degree fibre direction, and a positive angle turns from it about the normal out of side A. A wall is in one region;
-- `supports` on edges, `clamped` (every translation and rotation held) or `pinned` (the translations held);
+- `supports` on edges, `clamped` (every translation and rotation held), `pinned` (the translations held) or `simply supported` (the
+  displacement out of the wall's plane and along the edge held through the laminate's thickness, the edge free to turn about its own line
+  and to slide across it in the wall's plane);
 - `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, or a
   `pressure` on walls, pushing from the side `pushes_on` names toward the other;
 - `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1);
@@ -75,7 +77,7 @@ MAP_SCHEMA = "anisotropy.part-map.v1"  # the map this reads (`part_map.SCHEMA`);
 # The engine's own default (`failure.first_ply_failure`) and the example wing's choice (engine/examples/example-wing.toml).
 DEFAULT_CRITERION = "max_stress"
 CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
-HOLDS = ("clamped", "pinned")
+HOLDS = ("clamped", "pinned", "simply supported")
 EDGE_FORCE, POINT_FORCE, PRESSURE = "edge force", "point force", "pressure"
 LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE)
 SIDES = ("side_a", "side_b")
@@ -888,7 +890,7 @@ def _read_support(entry, n: int) -> _Support:
     ident = _first_id(entry, f"The setup's support {n}", _SUPPORT_ID, "S1")
     support = _object(entry, ident, ("id", "on", "holds"))
     if support["holds"] not in HOLDS:
-        raise PartSetupRefused(f"{ident} holds its edges clamped or pinned")
+        raise PartSetupRefused(f"{ident} holds its edges clamped, pinned or simply supported")
     return _Support(id=ident, holds=support["holds"], on=_pairs(support["on"], ident))
 
 
