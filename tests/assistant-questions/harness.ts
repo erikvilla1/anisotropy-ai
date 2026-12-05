@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading } from "../../lib/studio-api";
-import { ASKING, asksUnread, modelAsksResults, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
+import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
 import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS } from "../../lib/studio-api";
@@ -121,7 +121,7 @@ export type Expected = {
 export type Live = {
   /** A question of the results, read into the typed request (ADR-0100). */
   request?: { kind: "values" | "extreme" | "failure" | "place" | "none"; quantities?: string[]; plies?: number[]; element?: number | null; sense?: string | null;
-    /** For `place` (ADR-0180 amendment 1): the place and quantity in the fea package's words, as the API's guard writes them. */
+    /** For `place` (ADR-0181 amendment 1): the place and quantity in the fea package's words, as the API's guard writes them. */
     place?: Record<string, unknown>; quantity?: string };
   /** Rows of the setup the model proposes, by key, value as written (ADR-0088). */
   proposals?: Record<string, string>;
@@ -297,7 +297,7 @@ const PLATE_RESULTS = { fields: clamped("fields.json") as Fields, facts: !!clamp
 const followed = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-followed/${name}`, "utf8"));
 const PLATE_LINEAR = { fields: followed("linear-fields.json") as Fields, facts: !!followed("linear-explanation.json").facts, explanation: followed("linear-explanation.json") };
 const PLATE_FOLLOWED = { fields: followed("fields.json") as Fields, facts: !!followed("explanation.json").facts, explanation: followed("explanation.json") };
-/** An open-hole coupon's results (page "hole-results", ADR-0180 amendment 1): a public IM7/8552 [0/90]s coupon, 150 by 36 mm with a 6 mm
+/** An open-hole coupon's results (page "hole-results", ADR-0181 amendment 1): a public IM7/8552 [0/90]s coupon, 150 by 36 mm with a 6 mm
  * hole, solved by the product (`tests/fixtures/studio-open-hole/fields.json.gz`, written by fea/tests/test_places.py), with no fact
  * sheet. A value at a place of it is the API's reader's, which no check here calls: its questions are held to the reading. */
 const HOLE_RESULTS = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-open-hole/fields.json.gz")).toString("utf8")) as Fields, facts: false,
@@ -407,7 +407,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       // as workingMessage in coupon-chat.tsx: one step asked by its quantity is headed by its title (ADR-0103 amendment 1)
       return said("working", found.step ? found.step.title : `Working: ${found.name}`, [`on ${found.basis}`], { criterion: found.criterion, step: found.step?.id ?? "all" });
     }
-    // as askPlace in coupon-chat.tsx: the model reads the place first, and the API's reader answers it (ADR-0180 amendment 1)
+    // as askPlace in coupon-chat.tsx: the model reads the place first, and the API's reader answers it (ADR-0181 amendment 1)
     case "place": return said("place", "Read at the place by the model", [], { asksResults: true });
     case "suggest": { // as suggestFor in coupon-chat.tsx: the card of the API's answer for the setup on the page (ADR-0152)
       if (!s.fields) return said("none", NO_RESULT_YET.heading, [NO_RESULT_YET.line]);
@@ -641,9 +641,10 @@ function expected(e: Expected, answer: Said): string[] {
 function rules(question: Question, answer: Said): string[] {
   const out: string[] = [];
   const text = [answer.heading, ...answer.lines].join("\n");
-  // a question is never a row of the setup: "what is ASTM D3039?" or "how did you get 16740 N?" changes nothing (criterion 1, ADR-0100)
+  // a question is never a row of the setup: "what is ASTM D3039?" or "how did you get 16740 N?" changes nothing (criterion 1, ADR-0100); a
+  // point read ("how far does this point move?") adds a place to read the answer at and changes no model (ADR-0171 amendment 3)
   const changes = answer.kind === "rows" || answer.kind === "preview" || (answer.kind === "proposal" && Object.keys((answer.data.proposals ?? {}) as object).length > 0)
-    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer"].includes(s.tool)));
+    || (answer.kind === "plan" && ((answer.data.plan as PlanSeen | undefined)?.steps ?? []).some((s) => !["check", "run", "solve", "qa", "answer", "probe"].includes(s.tool)));
   if (changes && question.kind !== "change" && question.kind !== "command") out.push(`a question changed the setup: ${answer.lines.join(", ")}`);
   // every answer, whatever was asked (criterion 8 and ADR-0091): short, and in the product's own words
   const banned = bannedIn(text);
@@ -784,7 +785,7 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
       const lines = [...answer.proposals.map((p) => ({ label: p.label.replace(/ \([^)]*\)$/, ""), value: p.value, unit: p.unit ?? "" })), ...plateLines(answer)]
         .map((l) => `${l.label}: ${l.value}${l.unit ? ` ${l.unit}` : ""}`);
       // as the proposal card shows them: the ask for a change to try, said as answered once the rows are applied (ADR-0152 amendment 1)
-      const unread = asksSuggestion(text) ? suggestionOnApply(unreadLines(answer.unread)) : unreadLines(answer.unread);
+      const unread = resultOnceSolved(asksSuggestion(text) ? suggestionOnApply(unreadLines(answer.unread)) : unreadLines(answer.unread), askedOfResult(text));
       return said("proposal", "Read from your message", [...lines, ...(answer.question ? [answer.question] : []), ...unread.map((u) => `“${u.quote}”: ${u.words}`)],
         { proposals: Object.fromEntries(answer.proposals.map((p) => [p.key, p.value])), supports: answer.supports.map((x) => x.region), loads: answer.loads.map((x) => x.region) });
     }

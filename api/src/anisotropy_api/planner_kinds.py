@@ -28,14 +28,15 @@ from typing import Any
 from pydantic import ValidationError
 
 from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, preview_change as preview_repair_change, repair_from_dict, solve_needs, sweep_repair
-from anisotropy_engine.repair.changes import QUANTITIES
+from anisotropy_engine.library import list_datasets
+from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
 from . import setup_tools
 from .assistant import REPAIR_PLAN_SYSTEM, WING_PLAN_SYSTEM
-from .planner import (MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, no_step_reason, said_back,
-                      plan_with, stray_numbers)
+from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
+                      no_step_reason, said_back, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, _plain, _squash, numbers_written
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
@@ -66,10 +67,11 @@ def _schema(tools: list[str], properties: dict[str, Any]) -> dict[str, Any]:
             "required": ["steps", "question", "unread"], "additionalProperties": False}
 
 
-def _opened(raw: dict[str, Any], sentence: str, places: str = "") -> tuple[Checked, list | None]:
+def _opened(raw: dict[str, Any], sentence: str, places: str = "", shown: Shown = NONE_SHOWN) -> tuple[Checked, list | None]:
     """The words not read, and a question asked back, which stands alone with no step, or no step at all; the steps to check otherwise
     (None when the answer is settled here), as a coupon's plan is read. `places` is the words of the places on offer (a part's ends,
-    ADR-0171 amendment 2): a question may write a number they write, to say which place it asks of, beside the sentence's own."""
+    ADR-0171 amendment 2): a question may write a number they write, to say which place it asks of, beside the sentence's own. `shown`
+    is the numbers the view showed the model: a question may write one by the word the view names it by (ADR-0139 amendment 1)."""
     out = Checked()
     steps = raw.get("steps")
     steps = steps if isinstance(steps, list) else []
@@ -78,10 +80,10 @@ def _opened(raw: dict[str, Any], sentence: str, places: str = "") -> tuple[Check
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
         allowed = f"{sentence} {places}" if places else sentence
-        reason = asked_back_reason(question, allowed)  # as a coupon's: a question, deciding nothing (ADR-0144, step 4)
+        reason = asked_back_reason(question, allowed, shown)  # as a coupon's: a question, deciding nothing (ADR-0144, step 4)
         if reason:
             out.reasons.append(reason)
-            out.said = said_back(question, allowed)
+            out.said = said_back(question, allowed, shown)
         else:
             out.question = question.strip()
         return out, None
@@ -247,7 +249,7 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
     sentence; every part one the wing has; every number the sentence's; the changes first, then the hand calculation and the check, each
     once, then the answers; at most `MAX_STEPS` steps; and every change previewed by the engine on the wing as the changes before it
     leave it, every one or none. The steps kept carry the engine's own sentence as their line and its `PlyChange` as their change."""
-    out, steps = _opened(raw, sentence)
+    out, steps = _opened(raw, sentence, shown=shown_numbers(wing_view(sentence, wing)))
     if steps is None:
         return out
     parts = wing_parts(wing)
@@ -343,11 +345,11 @@ def changed_wing(wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str,
 
 # ===================================================================================================== a repair (ADR-0135, ADR-0136)
 
-REPAIR_CHANGES = ("set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps")
+REPAIR_CHANGES = ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps")
 REPAIR_TOOLS = (*REPAIR_CHANGES, "sweep", "use_pick", "solve", "bond", "answer")
 REPAIR_RUNS = ("sweep", "solve", "bond")
 REPAIR_REPORTED = ("answer",)  # the server carries the rest at the approval
-REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question")
+REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "stated")
 SET_QUANTITIES = tuple(QUANTITIES)
 SWEPT = ("step_length", "bondline", "cover_overlap", "patch_overlap", "steps")
 STEPS_WORDS = "the number of steps"
@@ -365,6 +367,15 @@ REPAIR_UNITS = {
 _UNIT_AFTER = re.compile(r"\s*(kn/mm|kn/m|n/mm|n/m|lbf?s?/in(?:ch)?|kips?/in|pli|millimet(?:er|re)s?|mm|cm|inch(?:es)?|in|\"|m|psi|ksi|msi|mpa|gpa)(?![a-z/])")
 
 REPAIR_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
+    "describe": ("State the repair, or any part of it, as the sentence describes it in values (ADR-0136 amendment 2): its units, whether "
+                 "the patch is flush or bonded on top, the material and plies of the laminate, of the patch and of the cover plies, the "
+                 "steps (how many, the plies in each, their lengths), the hole, the panel, the adhesive and the load. A value the sentence "
+                 "leaves out is kept as the repair holds it; a material stated is a new one, and one typed by its constants states its "
+                 "ply thickness with them.",
+                 {"stated": "one entry for each value: its path on offer, the value as the sentence writes it (a number, a count in digits "
+                            "or a word, a choice by its name on offer, a library material's name as written, or a typed material's name), "
+                            "and the unit written beside a number, or an empty string; a list (a layup's angles, the steps' lengths) is one "
+                            "entry for each item, in order"}),
     "set": ("Set one quantity of the repair to a value: the step length, the bondline's thickness, the load per unit width, the damage's "
             "diameter, the cover plies' overlap or the patch's overlap.",
             {"quantity": "the quantity, by name", "value": "the value as the sentence writes it", "unit": "the unit written beside it, or null"}),
@@ -391,6 +402,59 @@ REPAIR_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "answer": ("Answer a question about the result of the sweep, the solve or the bond, from the result's own values, after it.",
                {"question": "the engineer's question about the result, in one short sentence"}),
 }
+
+
+# What each path of a description is, in the model's words (the engine's `STATED_PATHS`): the paths are shown with these.
+TABLE_PATH_WORDS = {"parent": "the laminate's", "patch": "the patch's", "cover": "the cover plies'"}
+KEY_PATH_WORDS = {
+    "library": "material from the library, by its name as written", "name": "typed material's name, as written",
+    "isotropic": "material, isotropic \"in its plane\" or \"in every direction\"", "E": "Young's modulus, for a ply isotropic in its plane",
+    "nu": "Poisson's ratio, for a ply isotropic in its plane", "E1": "modulus along the fibres", "E2": "modulus across the fibres",
+    "G12": "in-plane shear modulus", "nu12": "major Poisson's ratio", "ply_thickness": "ply thickness, one ply's thickness as written for its plies (\"plies ... thick\")", "E3": "modulus through the thickness",
+    "G13": "shear modulus G13", "G23": "shear modulus G23", "nu13": "Poisson's ratio nu13", "nu23": "Poisson's ratio nu23",
+    "layup": "plies' angles, one entry for each ply (the laminate's from its bottom face, the patch's deepest first, the cover's lowest first)",
+    "plies": "number of plies, for plies isotropic in their plane, whose angle changes nothing",
+}
+PATH_WORDS = {
+    "units": "the unit system the repair is stated in from now on: " + ", ".join(CHOICES["units"]),
+    "kind": "flush (the patch's plies in the stepped cut) or external (a patch bonded on top over the hole)",
+    **{f"{table}.{key}": f"{TABLE_PATH_WORDS[table]} {words}" for table in ("parent", "patch", "cover") for key, words in KEY_PATH_WORDS.items()},
+    "damage.diameter": "the deepest cut's diameter (the hole's, for a patch bonded on top)", "steps.count": "the number of steps",
+    "steps.plies": "the plies each step removes", "steps.length": "a step's length: one entry when every step is as long, else one for each "
+    "ledge, the steps less one, from the widest step inward", "cover.overlap": "how far the cover plies reach past the widest cut",
+    "patch.overlap": "how far a patch bonded on top reaches past the hole's edge", "patch.shape": "round or strip",
+    "adhesive.shear_modulus": "the adhesive's shear modulus (a new adhesive)", "adhesive.thickness": "the bondline's thickness",
+    "adhesive.shear_strength": "the adhesive's shear strength or allowable shear stress", "adhesive.poisson": "the adhesive's Poisson's ratio",
+    "adhesive.peel_strength": "the adhesive's peel strength", "panel.length": "the panel's length along the load",
+    "panel.width": "the panel's width", "applied.load": "the load per unit width",
+}
+
+
+_MISSING = re.compile(r"\[(\w+)\] is missing: (\w+(?:, \w+)*)")
+
+
+def in_words(reason: str) -> str:
+    """The reader's "[patch] is missing: ply_thickness" as the offer's words, "the patch's ply thickness is not stated": the reason is
+    shown to the engineer, who never sees a key (chat-answer criterion 8), and to the model, which reads the paths by these words."""
+    def said(match: re.Match) -> str:
+        table, keys = match.group(1), match.group(2).split(", ")
+        words = [(PATH_WORDS.get(f"{table}.{key}") or f"the {table}'s {key.replace('_', ' ')}").split(",")[0].split(" (")[0] for key in keys]
+        listed = words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+        return f"{listed} {'is' if len(words) == 1 else 'are'} not stated"
+    worded = _MISSING.sub(said, reason)
+    return worded[:1].upper() + worded[1:] if worded != reason else reason
+
+
+def _library_id(written: str) -> str | None:
+    """A library material as the sentence names it ("IM7/8552"), by its id or its name with every mark and space taken out."""
+    said = re.sub(r"[^a-z0-9]", "", written.lower())
+    if not said:
+        return None
+    for dataset in list_datasets():
+        for name in (dataset.get("material_id"), dataset.get("name")):
+            if isinstance(name, str) and re.sub(r"[^a-z0-9]", "", name.lower()) == said:
+                return dataset["material_id"]
+    return None
 
 
 def repair_digest(repair: dict[str, Any]) -> str:
@@ -426,20 +490,38 @@ def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None
         "sentence": ask,
         "repair": {"units": repair.get("units"), "patch": "bonded on top" if repair.get("kind") == "external" else "flush",
                    "steps": steps.get("count"), "plies_per_step": steps.get("plies", 1), "patch_plies_listed": isinstance(patch.get("layup"), list),
-                   "quantities": quantities},
+                   "quantities": quantities, "materials": _materials_held(repair)},
+        "paths": [{"path": path, "is": PATH_WORDS[path]} for path in STATED_PATHS],
         "tools": [{"name": name, "does": REPAIR_TOOL_WORDS[name][0], "takes": dict(REPAIR_TOOL_WORDS[name][1])} for name in REPAIR_TOOLS]}
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
 
 
+def _materials_held(repair: dict[str, Any]) -> dict[str, Any]:
+    """What the repair's laminate, patch and cover plies are made of now, by the library's id or as typed, and their plies: never a
+    typed material's name (R-11)."""
+    held: dict[str, Any] = {}
+    for table in ("parent", "patch", "cover"):
+        stated = repair.get(table)
+        if not isinstance(stated, dict):
+            held[table] = None
+            continue
+        material = f"the library's {stated['library']}" if "library" in stated else "typed" if "E1" in stated else "the laminate's"
+        layup = stated.get("layup")
+        held[table] = {"material": material, "plies": len(layup) if isinstance(layup, list) else None}
+    return held
+
+
 def repair_schema() -> dict[str, Any]:
     text = {"type": "string"}
+    entry = {"type": "object", "properties": {"path": {"type": "string", "enum": list(STATED_PATHS)}, "value": text, "unit": text},
+             "required": ["path", "value", "unit"], "additionalProperties": False}
     return _schema(list(REPAIR_TOOLS), {
         "quantity": _nullable({"type": "string", "enum": [*SET_QUANTITIES, "steps"]}), "value": _nullable(text), "unit": _nullable(text),
         "count": _nullable(text), "angles": _nullable({"type": "array", "items": text}), "start": _nullable(text), "end": _nullable(text),
         "load": _nullable(text), "load_unit": _nullable(text), "cut_faces": _nullable({"type": "string", "enum": list(CUT_FACES)}),
-        "question": _nullable(text)})
+        "question": _nullable(text), "stated": {"type": "array", "items": entry}})
 
 
 def _unit(unit: Any, sentence: str) -> tuple[str | None, str | None]:
@@ -478,9 +560,69 @@ def _no_unit(value: Decimal, unit: str | None, sentence: str) -> str | None:
     return None
 
 
+def _described(entries: Any, sentence: str) -> tuple[RepairChange | None, list[str]]:
+    """A description in the engine's form (`RepairChange` of `Stated` values): every path on offer, every number and count the
+    sentence's with its unit as written, every name words of the sentence, a library material one the library holds; or why not."""
+    if not isinstance(entries, list) or not entries:
+        return None, ["a description states at least one value"]
+    stated, reasons = [], []
+    for n, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            reasons.append(f"its value {n} is not a path and a value")
+            continue
+        path, written, unit = entry.get("path"), str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        if path not in STATED_PATHS:
+            reasons.append(f"{path!r} is not a path a description states")
+            continue
+        kind = STATED_PATHS[path]
+        if kind in ("choice", "library", "words"):
+            if unit is not None:
+                reasons.append(f"{path} is stated in words, and takes no unit")
+            elif kind == "choice" and written not in CHOICES[path]:
+                reasons.append(f"{path} is one of {', '.join(CHOICES[path])}, not {written!r}")
+            elif kind != "choice" and (not written or _squash(written) not in _squash(sentence)):
+                reasons.append(f"{path} {written!r} is not words the sentence writes")
+            elif kind == "library" and _library_id(written) is None:
+                reasons.append(f"{written} is not a material in the library; a material not in it is typed by its constants")
+            else:
+                stated.append({"path": path, "text": _library_id(written) if kind == "library" else written})
+            continue
+        if kind == "count":
+            count, reason = _count(written, sentence, path)
+            if reason or unit is not None:
+                reasons.append(reason or f"{path} is a count, and takes no unit")
+            else:
+                stated.append({"path": path, "value": float(count)})
+            continue
+        value, reason = _number(written, sentence, path)
+        if reason:
+            reasons.append(reason)
+            continue
+        if kind in ("ratio", "angle"):
+            if unit is not None and not (kind == "angle" and unit.lower() in ("°", "deg", "degree", "degrees")):
+                reasons.append(f"{path} takes no unit")
+            else:
+                stated.append({"path": path, "value": float(value)})
+            continue
+        converted, unit_reason = _unit(unit, sentence)
+        missing = None if unit_reason else _no_unit(value, converted, sentence)
+        if unit_reason or missing:
+            reasons.append(unit_reason or missing)
+            continue
+        stated.append({"path": path, "value": float(value), "unit": converted})
+    if reasons:
+        return None, reasons
+    try:
+        return RepairChange(action="describe", stated=tuple(Stated(**entry) for entry in stated)), []
+    except ValidationError as exc:
+        return None, [_first_error(exc)]
+
+
 def _repair_change(tool: str, args: dict[str, Any], sentence: str) -> tuple[RepairChange | None, list[str]]:
     """A step's change in the engine's form (`RepairChange`), every number the sentence's; or why it cannot be made one."""
     reasons = []
+    if tool == "describe":
+        return _described(args.get("stated"), sentence)
     if tool == "set":
         quantity = args.get("quantity")
         if quantity not in SET_QUANTITIES:
@@ -584,7 +726,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     right after a sweep that names a load and with no value of its own (the pick is the sweep's); then the solve and the bond, each once;
     then the answers; at most `MAX_STEPS` steps. Then everything previewed by the engine in order, every one or none: each change, the
     sweep worked by hand, its pick (a sweep with none refuses the plan with its own answer), and what a solve or a bond still needs."""
-    out, steps = _opened(raw, sentence)
+    out, steps = _opened(raw, sentence, shown=shown_numbers(repair_view(sentence, repair)))
     if steps is None:
         return out
     planned: list[tuple[int, str, Any, str, str | None]] = []  # (step, tool, its change, its sweep or its cut faces, its quote, its question)
@@ -602,6 +744,9 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
         if tool not in REPAIR_TOOLS:
             refuse(f"{tool!r} is not a tool on offer here; the tools are {', '.join(REPAIR_TOOLS)}")
             continue
+        if tool != "describe" and args.get("stated"):
+            refuse("only a description states values; this step's are an empty list")
+            continue
         quote_reason = _quote_reason(step.get("quote"), sentence)
         if quote_reason:
             refuse(quote_reason)
@@ -611,8 +756,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             reason = _question_reason(args.get("question"), sentence)
             if reason:
                 refuse(reason)
-            elif not ran:
-                refuse("an answer reads the result of the sweep, the solve or the bond, so it comes after one of them")
+            elif not ran and not planned:
+                refuse("an answer reads the result of a change worked by hand, the sweep, the solve or the bond, so it comes after one of them")
             else:
                 planned.append((index, tool, None, quote, args["question"].strip()))
             continue
@@ -672,7 +817,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
         try:
             if tool in REPAIR_CHANGES:
                 preview = preview_repair_change(data, typed)  # the engine's change, read and worked by hand before and after
-                role = "Setup" if typed.quantity == "load" else "Geometry"
+                role = "Setup" if typed.quantity == "load" or typed.action == "describe" else "Geometry"
                 kept.append(_step(0, role, tool, preview["words"], quote=quote, change=typed.model_dump(mode="json")))
                 data = preview["repair"]
             elif tool == "sweep":
@@ -699,7 +844,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             else:
                 kept.append(_step(0, "Report", tool, answer_line(asked), quote=quote, question=asked))
         except REFUSALS as exc:
-            out.reasons.append(f"step {index}: {str(exc) or exc.__class__.__name__}")
+            out.reasons.append(f"step {index}: {in_words(str(exc)) or exc.__class__.__name__}")
             return out
     for n, step in enumerate(kept, start=1):
         step["n"] = n

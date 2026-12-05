@@ -116,7 +116,7 @@ def key_code(key: str) -> str:
 
 def key_text(row: ComparisonRow) -> str:
     """A compared number named for a reader: where, the ply (1 = bottom) when there is one, and the component."""
-    return escape(row.name) + (f", ply {row.ply}" if row.ply is not None else "") + f", {MATH.get(row.component_name, escape(row.component_name))}"
+    return escape(row.name) + (f", ply {row.ply}" + (f" {row.face}" if row.face else "") if row.ply is not None else "") + f", {MATH.get(row.component_name, escape(row.component_name))}"
 
 
 def truncated(rows: list[ComparisonRow], full_tables: bool) -> bool:
@@ -816,7 +816,7 @@ def comparison_table(rows: list[ComparisonRow], units: str, size: str = r"\scrip
     for row in rows:
         kind = GROUP_KIND.get(row.group)
         unit = escape(labels[kind]) if kind else "--"
-        where = escape(row.name) + (f", ply {row.ply}" if row.ply is not None else "")
+        where = escape(row.name) + (f", ply {row.ply}" + (f" {row.face}" if row.face else "") if row.ply is not None else "")
         body.append(rf"{where} & {MATH[row.component_name]} ({unit}) & {compact(row.reference)} & {compact(row.kernel)} & {compact(row.difference, 3)} & "
                     rf"{percent(row.relative, 2)} & {row.of_allowed:.2f} & " + (r"\textcolor{passgreen}{yes}" if row.agrees else r"\textcolor{red}{\textbf{no}}") + r" \\")
     return long_table(["Where", "Component (unit)", "Reference", "Kernel", "Kernel $-$ ref.", "Rel. to ref.", "Of allowed", "Agrees"], body,

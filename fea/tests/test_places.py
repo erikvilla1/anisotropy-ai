@@ -1,4 +1,4 @@
-"""A stored result's value at a place named in words (ADR-0180): a point, a height through the laminate, a line, a hole's edge and the
+"""A stored result's value at a place named in words (ADR-0181): a point, a height through the laminate, a line, a hole's edge and the
 concentration factor at a hole, read from the result as written and never solved again.
 
 The points are checked on a small mesh whose fields are made here, so every answer is known by hand: a displacement that is linear in x
@@ -128,7 +128,7 @@ def test_a_place_not_written_as_one_is_refused_in_words_not_by_a_trace():
 
 
 def test_the_studio_tool_reads_a_place_as_the_api_asks_it(tmp_path):
-    """The API asks `studio_tool.py place` (ADR-0180): the answers on stdout, a refusal in words, an unreadable file stopped with the reason."""
+    """The API asks `studio_tool.py place` (ADR-0181): the answers on stdout, a refusal in words, an unreadable file stopped with the reason."""
     path = tmp_path / "fields.json"
     path.write_text(json.dumps(small()))
     tool = Path(__file__).parents[1] / "tools" / "studio_tool.py"
@@ -199,7 +199,7 @@ def test_the_edge_and_the_line_out_from_a_hole_agree_with_each_other_and_with_th
 
 @needs_gmsh
 def test_the_stress_along_and_across_the_load_is_the_models_own_component_by_the_axis_it_is_pulled_along(hole_result):
-    """ADR-0180 amendment 1: the coupon is pulled along y, so the stress along the load is σy and across it σx, at the same elements."""
+    """ADR-0181 amendment 1: the coupon is pulled along y, so the stress along the load is σy and across it σx, at the same elements."""
     fields, _ = hole_result
     place = {"from_hole": {"angle_deg": 90}, "radii": [1, 1.5, 3]}
     assert value_at(fields, place, "laminate_sigma_load") == value_at(fields, place, "laminate_sigma_y")
@@ -239,7 +239,7 @@ def test_the_pages_fixture_is_what_the_reader_answers_today_on_the_public_open_h
     made = {name: {"answers": [], "refused": None, **body} for name, body in made.items()}
     if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
         PAGE_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-        PAGE_FIXTURE.write_text(json.dumps({"about": "The places reader's answers (ADR-0180), as POST /v1/coupon-jobs/{job_id}/at returns them, "
+        PAGE_FIXTURE.write_text(json.dumps({"about": "The places reader's answers (ADR-0181), as POST /v1/coupon-jobs/{job_id}/at returns them, "
                                                      "on the public orthotropic open-hole coupon of fea/tests/test_places.py; written by its fixture "
                                                      "test", **made}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     pinned = json.loads(PAGE_FIXTURE.read_text(encoding="utf-8"))

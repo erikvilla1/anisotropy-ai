@@ -83,7 +83,7 @@ STATES = ("running", "done", "stopped", "refused")  # what the tool and this pro
 LOG_TAIL = 40  # lines of the job's console a status shows
 MAX_QA_BYTES = 3_000_000  # a QA file larger than the record could keep (200 checks of 3 x 4000 characters) is not read (ADR-0137)
 CHECK_TIMEOUT_S = 120.0  # a check is one `uv run` start and a model build; a Gmsh mesh takes longest
-# A place read on a stored result (ADR-0180): one `uv run` start, the fields file read (tens of megabytes for a fine mesh round a
+# A place read on a stored result (ADR-0181): one `uv run` start, the fields file read (tens of megabytes for a fine mesh round a
 # hole) and a few seconds for a hole's edge
 PLACE_TIMEOUT_S = 60.0
 PROGRESS = "progress.json"
@@ -365,7 +365,9 @@ def answer_of_outcome(outcome: dict | None) -> dict | None:
     """A done run's answer in a few values, as its tool wrote it into the outcome (ADR-0109): the basis, the criterion that governs,
     whether a ply fails at the applied loading, the factor, and the ply with its angle and face. Kept only in that shape, since the row
     and the list of past analyses hold it as it is; None for anything else, a factor that is not finite included (no stress, no answer).
-    A plate solved with nonlinear geometry says so (`followed`, ADR-0142): its factor is no multiple of the load, and the list words it so."""
+    A plate solved with nonlinear geometry says so (`followed`, ADR-0142): its factor is no multiple of the load, and the list words it so.
+    An open-hole coupon whose laminate's peak beside the hole is past what its mesh is measured for says so (`not_known`, ADR-0030
+    amendment 12): no ply fails as read, but the factor can read high, so the list says it is not known yet."""
     answer = (outcome or {}).get("answer")
     if not isinstance(answer, dict) or (outcome or {}).get("status") != "done":
         return None
@@ -375,7 +377,8 @@ def answer_of_outcome(outcome: dict | None) -> dict | None:
             return None
         kept = {"basis": answer["basis"], "criterion": str(answer["criterion"]), "fails": answer["fails"], "factor": factor,
                 "ply": int(answer["ply"]), "angle": float(answer["angle"]), "face": None if face is None else str(face)}
-        return {**kept, "followed": True} if answer.get("followed") is True else kept
+        return {**kept, **({"followed": True} if answer.get("followed") is True else {}),
+                **({"not_known": True} if answer.get("not_known") is True and not answer["fails"] else {})}
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -1455,7 +1458,7 @@ class CouponJobs:
             shutil.rmtree(folder, ignore_errors=True)
 
     def place(self, job: Job, place: dict, quantity: str, timeout_s: float | None = None) -> dict:
-        """A job's result read at a place named in words (ADR-0180): its fields file, as the run wrote it, asked of the studio tool's
+        """A job's result read at a place named in words (ADR-0181): its fields file, as the run wrote it, asked of the studio tool's
         `place`, which prints {"answers": [...]} or {"refused": reason}. Nothing is solved again. KeyError while the job has no fields
         yet, FileNotFoundError when they are gone, JobRefused when the tool fails, CheckTimedOut when it outlasts the time allowed."""
         fields = self.output_file(job, "fields")

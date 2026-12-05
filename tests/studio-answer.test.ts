@@ -148,3 +148,24 @@ test("each criterion's row of a plate carries its own first failure's sentence, 
   assert.ok(coupon.some((p) => peakWhere(p.S11) === ", grip edge") && coupon.every((p) => [", grip edge", ""].includes(peakWhere(p.S11))));
   assert.match(peaksNote(coupon)!, /^At a grip's free edge/);
 });
+
+test("an open-hole coupon whose laminate peaks beside the hole past what its mesh is measured for is not known yet where no ply fails; a ply that fails still fails (ADR-0030 amendment 12)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const fields = fixture("studio");
+  const earliest = fields.summary.verdict!.earliest, table = fields.summary.fpf_gauge!;
+  const peaked = (fails: boolean, beyond: boolean) => ({ ...fields, summary: { ...fields.summary, verdict: { ...fields.summary.verdict!, fails },
+    fpf_gauge: { ...table, [earliest]: { ...table[earliest], fails } }, hole_peak: { peak: 5.4583, measured_to: 4.2194, beyond } } }) as Fields;
+  assert.equal(answerOf(fields)!.holePeak, null); // no hole peak written: as before
+  assert.equal(answerOf(peaked(false, false))!.holePeak, null); // within what the mesh is measured for
+  assert.deepEqual(answerOf(peaked(false, true))!.holePeak, { peak: 5.4583, measured_to: 4.2194 });
+  const unknown = answerStat(peaked(false, true), print)!;
+  assert.equal(unknown.verdict, "Not known yet");
+  assert.equal(unknown.notKnown, "Beside the hole this laminate's stress peaks at 5.458 times the far stress, past the 4.219 the mesh round the hole is measured for: a peak this sharp is read low, so R can read high.");
+  assert.equal(unknown.measure, `R = ${print(fields.summary.verdict!.factor)}`); // the package's factor is still shown, with why it is not the answer
+  const within = answerStat(peaked(false, false), print)!;
+  assert.equal(within.verdict, "Holds");
+  assert.equal(within.notKnown, null);
+  const fails = answerStat(peaked(true, true), print)!;
+  assert.equal(fails.verdict, "Fails");
+  assert.equal(fails.notKnown, null);
+});

@@ -5,7 +5,7 @@ import { asksPlace, hasHole, placeShown } from "../lib/place-answer";
 import { readPlaceReading } from "../lib/studio-api";
 import { bannedIn } from "../lib/studio-copy";
 
-// A value at a place named in words (ADR-0180 amendment 1). The readings are the fea package's reader's own answers on the public
+// A value at a place named in words (ADR-0181 amendment 1). The readings are the fea package's reader's own answers on the public
 // open-hole coupon (tests/fixtures/places/open-hole-answers.json, written by fea/tests/test_places.py), as the API returns them.
 const READ: Record<string, unknown> = JSON.parse(readFileSync("tests/fixtures/places/open-hole-answers.json", "utf8"));
 const shown = (name: string) => placeShown(readPlaceReading(READ[name]));

@@ -1,7 +1,7 @@
 {
   "feature": "result-places",
   "title": "A value at a place named in words: a hole's concentration factor, its edge, the line out from it, a point, a line",
-  "records": ["ADR-0180", "ADR-0180 amendment 1", "ADR-0100"],
+  "records": ["ADR-0181", "ADR-0181 amendment 1", "ADR-0100"],
   "watches": ["lib/place-answer.ts", "fea/src/anisotropy_fea/places.py"],
   "questions": [
     {"ask": "what is the stress concentration factor at the hole?", "kind": "value", "style": "plain", "page": "hole-results", "route": "place", "offline": "unread",

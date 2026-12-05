@@ -1140,6 +1140,9 @@ PART_RESULT = "part_result"  # the key the solve's tool lists its part-result un
 PART_SOLVE_STOPPED = "The solve stopped before it finished. Try again in a minute; if it keeps stopping, contact us."
 PART_SOLVE_UNREAD = "The solve's result could not be read right now. Try again in a minute."
 PART_SOLVE_NOT_STARTED = "The solve could not be started right now. Try again in a minute."
+PART_MODEL_KEYS = {"abaqus": "abaqus_model", "ansys": "ansys_model"}  # the part job's model files among its outputs (ADR-0180)
+PART_MODEL_NAMES = {"abaqus": "part-abaqus.inp", "ansys": "part-ansys.cdb"}  # as `anisotropy_fea.part_files` names them
+PART_MODEL_GONE = "This solve kept no model file. Solve the part again to get one."
 PART_SOLVE_TOO_LARGE = (f"A part's solve takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of at most "
                         f"{PART_SETUP_LIMIT_BYTES} bytes")
 NO_SUCH_RESULTS = "These results are no longer available. Run the analysis again from your project."  # as for any job not the requester's
@@ -1362,6 +1365,32 @@ def part_solve(job_id: uuid.UUID, request: Request) -> PartSolveOutput:
     if job.folder is None and job.state == "stopped":
         jobs.forget_inputs(job)
     return _part_solve_output(jobs, job)
+
+
+@app.get(PART_SOLVES + "/{job_id}/model", response_model=None,
+         responses={200: {"content": {"text/plain": {}}, "description": "The model file"}})
+def part_solve_model(job_id: uuid.UUID, request: Request, program: ModelProgram) -> Response:
+    """A done solve's model as a file another program reads (ADR-0180): `program=abaqus` the Abaqus input file of the mesh, plies,
+    supports and loads CalculiX solved, `program=ansys` the Mechanical APDL input file of the same model, as the job wrote them beside its
+    part-result (`anisotropy_fea.part_files`). The answer is the file, named in `Content-Disposition`, from the job's folder or the store,
+    never as a link to the store. Nothing is solved here. 422 for `step`: a part's shape is the file it came from. 403 for the Ansys file
+    where it is not offered (`_ansys_model`, ADR-0129), 409 while the solve has not ended done, 404 when it kept no such file (a solve of
+    before ADR-0180, or one whose file could not be written); the cause goes to the log."""
+    if program not in PART_MODEL_KEYS:
+        raise HTTPException(status_code=422, detail="A part's model is offered as an Abaqus or an Ansys file; its shape is the STEP file it came from.")
+    if program == "ansys" and not _ansys_model(request):
+        raise HTTPException(status_code=403, detail="The Ansys model is not offered yet.")
+    jobs = _coupon_jobs(request)
+    job = _part_solve_job(request, jobs, job_id)
+    if job.state != "done":
+        raise HTTPException(status_code=409, detail="The model file is written once the solve is done.")
+    try:
+        path = jobs.output_file(job, PART_MODEL_KEYS[program])
+        content = path.read_bytes()
+    except (KeyError, OSError, PermissionError) as exc:
+        print(f"part solve {job_id}: no {program} model file: {exc}", flush=True)
+        raise HTTPException(status_code=404, detail=PART_MODEL_GONE) from exc
+    return Response(content, media_type="text/plain", headers={"Content-Disposition": f'attachment; filename="{PART_MODEL_NAMES[program]}"'})
 
 
 # ----------------------------------------------------------------------------- a part's layup design, as a job (ADR-0174)
@@ -2937,7 +2966,7 @@ def _job_json(jobs: CouponJobs, job: Job, key: str, what: str) -> dict:
 
 @app.post(COUPON_JOBS + "/{job_id}/at", response_model=PlaceResponse)
 def coupon_job_at(job_id: uuid.UUID, asked: PlaceRequest, request: Request) -> PlaceResponse:
-    """A job's result read at a place named in words (ADR-0180): a point, a height through the laminate, points along a line or out
+    """A job's result read at a place named in words (ADR-0181): a point, a height through the laminate, points along a line or out
     from a hole, a hole's edge or the concentration factor at a hole, each value with the elements it was read from and how. The fields
     the run wrote are read by the fea package's one rule (`anisotropy_fea.places`); nothing is solved again. A place or quantity the
     result cannot answer is `refused` with the reason, 200 all the same; 409 while the job has written no fields, 404 for a job that is

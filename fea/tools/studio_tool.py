@@ -55,7 +55,7 @@ part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and t
 `serve`. `part-solve` solves a part's surfaces in CalculiX (ADR-0169) from a request {"step": <the STEP file's name, in the
 request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
 `refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. `place`
-reads a stored result's fields file (a run's, as the job wrote it) at a place named in words (ADR-0180, `places.answer`) and prints
+reads a stored result's fields file (a run's, as the job wrote it) at a place named in words (ADR-0181, `places.answer`) and prints
 {"answers": [...]} or {"refused": reason}; nothing is solved again, and a file or place that cannot be read exits 1 with the reason.
 Nothing here computes a result: the modules named do.
 """
@@ -756,7 +756,7 @@ def main() -> None:
     p = commands.add_parser("wing-shape", help="a wing's shape built from its description (JSON), nothing meshed or written: wing-shape.json")
     p.add_argument("wing", type=Path)
     p.add_argument("--out", type=Path, required=True)
-    p = commands.add_parser("place", help="a stored result's value at a place named in words (ADR-0180), as JSON; nothing is solved")
+    p = commands.add_parser("place", help="a stored result's value at a place named in words (ADR-0181), as JSON; nothing is solved")
     p.add_argument("fields", type=Path, help="the result's fields file, as a run wrote it (or gzipped)")
     p.add_argument("--place", required=True, help="the place, as JSON (anisotropy_fea.places.value_at)")
     p.add_argument("--quantity", required=True, help="the quantity's name, e.g. U2, laminate_sigma_y, S11 or tangential")
@@ -766,7 +766,7 @@ def main() -> None:
 
 
 def read_place(fields: Path, place: str, quantity: str) -> dict:
-    """`place`: the result at `fields` read at `place` (JSON) for `quantity` (ADR-0180); a file or a place that cannot be read stops the
+    """`place`: the result at `fields` read at `place` (JSON) for `quantity` (ADR-0181); a file or a place that cannot be read stops the
     tool with the reason."""
     try:
         found, asked = read_fields(str(fields)), json.loads(place)

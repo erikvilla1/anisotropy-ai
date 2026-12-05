@@ -160,9 +160,12 @@ test("each plan the part bank expects keeps a part's contract: the server's chec
     const want = question.live!.plan!;
     const states = [want.state].flat();
     if (!states.includes("proposed")) continue;
-    assert.ok(want.tools, `${question.ask}: a proposed plan names its steps`);
-    // the plan the bank describes, as the API would answer it: its steps in order, its regions on the steps that change the setup
-    const steps = want.tools!.map((tool) => ({ tool, role: role(tool), state: "planned", change: role(tool) === "Setup" ? { action: tool } : null,
+    const listed = want.tools ?? want.has;
+    assert.ok(listed, `${question.ask}: a proposed plan names its steps, in order (tools) or as the steps it must have (has)`);
+    // the plan the bank describes, as the API would answer it: its steps in order, its regions on the steps that change the setup; the
+    // steps it must have in the bank's order, the server's check before the solve as the API adds it
+    const order = want.tools ?? listed.flatMap((tool) => (["solve", "design", "repair"].includes(tool) && !listed.includes("check") ? ["check", tool] : [tool]));
+    const steps = order.map((tool) => ({ tool, role: role(tool), state: "planned", change: role(tool) === "Setup" ? { action: tool } : null,
       regions: role(tool) === "Setup" || tool === "design" ? want.regions ?? [] : [] }));
     const seen: PlanSeen = { kind: "part", state: "proposed", steps, question: null, reason: null, unread: [] };
     assert.deepEqual(planFaults(want, seen), [], question.ask);

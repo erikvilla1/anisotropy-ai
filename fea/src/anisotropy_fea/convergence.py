@@ -170,6 +170,10 @@ def settled_of(changes: dict[str, Any]) -> dict[str, bool]:
             "fpf_gauge": all(_last_settled(s) for s in changes["fpf_gauge"].values())}
 
 
+# why a model other than a gripped in-plane coupon has no study, as the page, the QA record and the plan's checks say it after "not studied, "
+NOT_COVERED = "these values come from one mesh; the automatic mesh study refines gripped in-plane coupons only"
+
+
 def not_studied(reason: str, factors: tuple[int, ...] = FACTORS, cap: int = CAP, units: str | None = None) -> dict[str, Any]:
     return {"studied": False, "reason": reason, "units": units, "factors": list(factors), "cap": cap, "settled_below": SETTLED, "meshes": [], "left_out": []}
 
@@ -178,7 +182,7 @@ def convergence_study(spec: CouponSpec, factors: tuple[int, ...] = FACTORS, cap:
     """The study: one mesh per factor, the finest left out past `cap` elements, the changes between meshes and the settled flags.
     A coupon the study does not cover gets `studied: false` with the reason, never an error, so a run reports the rest."""
     if spec.kind not in IN_PLANE_KINDS:
-        return not_studied(f"the study covers gripped in-plane coupons; {spec.kind.replace('_', ' ')} is a later step", factors, cap, spec.units)
+        return not_studied(NOT_COVERED, factors, cap, spec.units)
     if len(factors) < 2 or list(factors) != sorted(set(factors)):
         raise ConvergenceError(f"the factors are two or more distinct whole numbers in rising order, not {list(factors)}")
     meshes: list[dict[str, Any]] = []

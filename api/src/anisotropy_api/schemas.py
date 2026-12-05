@@ -506,7 +506,8 @@ class JobAnswer(Contract):
     """A done run's answer in a few values (ADR-0109), as the fea package wrote it: on the gauge section or the whole model, by the
     criterion that governs, whether a ply fails at the applied loading, the factor on that loading at first-ply failure, and the ply.
     `followed` marks a plate solved with nonlinear geometry (ADR-0142): its factor is one over the failure index at the applied loading
-    and no multiple of it."""
+    and no multiple of it. `not_known` marks an open-hole coupon whose laminate's peak beside the hole is past what its mesh is measured
+    for (ADR-0030 amendment 12): no ply fails as read, but whether it holds is not known from that mesh."""
 
     basis: Literal["gauge", "whole"]
     criterion: str
@@ -516,6 +517,7 @@ class JobAnswer(Contract):
     angle: float
     face: str | None = None
     followed: bool = False
+    not_known: bool = False
 
 
 class QACheckOutput(Contract):
@@ -752,7 +754,7 @@ class ExplainResponse(Contract):
     facts: dict[str, Any]
 
 
-# The kinds of place a stored result is read at (ADR-0180), as `anisotropy_fea.places.value_at` takes them, and the keys beside them.
+# The kinds of place a stored result is read at (ADR-0181), as `anisotropy_fea.places.value_at` takes them, and the keys beside them.
 PLACE_KINDS = ("point", "line", "from_hole", "hole_edge", "concentration")
 PLACE_KEYS = frozenset({*PLACE_KINDS, "through", "at", "radii", "angles_deg"})
 MAX_PLACE_CHARACTERS = 4000  # a place written out as JSON: a few points, a list of distances or angles
@@ -760,7 +762,7 @@ MAX_PLACE_POINTS = 64  # distances along a line, radii out from a hole or angles
 
 
 class PlaceRequest(Contract):
-    """A place on a coupon job's result and the quantity to read there (ADR-0180), as `anisotropy_fea.places.value_at` takes them. The
+    """A place on a coupon job's result and the quantity to read there (ADR-0181), as `anisotropy_fea.places.value_at` takes them. The
     place is one of a point (`point`: [x, y], "centre", {"node": label}, {"element": label} or {"middle_of": set}), points along a line
     (`line` with `at`), points out from a hole (`from_hole` with `radii`), its edge (`hole_edge` with `angles_deg`) or the concentration
     factor at it (`concentration`), with a height through the laminate (`through`) where the quantity is a ply's. The fea package reads
@@ -794,7 +796,7 @@ class PlaceElement(Contract):
 
 
 class PlaceAnswer(Contract):
-    """One value read at a place (ADR-0180): the quantity and its words, the value (None at an interface of two plies, whose two faces
+    """One value read at a place (ADR-0181): the quantity and its words, the value (None at an interface of two plies, whose two faces
     are `values`), its unit, the place in words, the elements it was read from, how far off the model a point lies (`off`), the ply
     and face, the axes, the method in words, the elements' or faces' own values when the value is their mean, and the frame x and y
     are in."""
@@ -814,7 +816,7 @@ class PlaceAnswer(Contract):
 
 
 class PlaceResponse(Contract):
-    """A coupon job's result read at a place (ADR-0180): the answers in the order the place lists its points, or the reason the result
+    """A coupon job's result read at a place (ADR-0181): the answers in the order the place lists its points, or the reason the result
     cannot answer (`refused`) with no answers. Nothing is solved again."""
 
     job_id: str
@@ -1116,7 +1118,8 @@ class ProposalResponse(Contract):
     loads: list[LoadProposal] = []
 
 
-ResultQuantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12"]
+ResultQuantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
+                         "S13", "S23"]
 
 
 class OfferedPly(Contract):
@@ -1130,11 +1133,11 @@ class ResultQuestionRequest(Contract):
     The model sees these and never a result, a file, a name or a note (R-11)."""
 
     message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
-    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=12)]
+    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=14)]
     plies: Annotated[list[OfferedPly], Field(min_length=1, max_length=200)]
     gauge: bool
     picked: bool
-    hole: bool = False  # the model has one hole, so a value may be asked on its edge, out from it, or its concentration (ADR-0180 amendment 1)
+    hole: bool = False  # the model has one hole, so a value may be asked on its edge, out from it, or its concentration (ADR-0181 amendment 1)
 
     @model_validator(mode="after")
     def _in_order(self) -> Self:
@@ -1149,7 +1152,7 @@ class ResultRequest(Contract):
     """What a message asks of the results, as the guard kept it: names from the offer and whole numbers, no value of a result. `values`
     reads the quantities at an element (its number, or the clicked one when `here`); `extreme` finds where they are largest, smallest or
     largest in magnitude over a region. Empty `plies` is every ply. `failure` (ADR-0100 amendment 1) asks which ply fails first or whether
-    the coupon fails: it names nothing, and the page answers with the first-ply failure the package wrote. `place` (ADR-0180 amendment 1)
+    the coupon fails: it names nothing, and the page answers with the first-ply failure the package wrote. `place` (ADR-0181 amendment 1)
     asks for a value at a place named in words: `place` and `quantity` are the fea package's own (`anisotropy_fea.places`), which the page
     sends to `POST /v1/coupon-jobs/{job_id}/at`."""
 

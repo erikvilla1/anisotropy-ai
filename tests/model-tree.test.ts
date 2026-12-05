@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { IMPORTED_TABS, MODEL_TREE, TAB_OF_STEP, builtFor, fromCadRows, importedLines, listLine, loadLine, meshLine, plateMissing, sizeLine, tabOfKey, tabState, tabToFix } from "../lib/model-tree";
 import { blankForm, type Checklist } from "../lib/studio-form";
-import { SHOWN_BUILT, TENSION_KEYS } from "../lib/tension-screen";
+import { SHOWN_BUILT, SUPPORT_KEYS, TENSION_KEYS } from "../lib/tension-screen";
 import { bannedIn } from "../lib/studio-copy";
 
 const checklist = (items: [string, Checklist["items"][number]["state"]][]): Checklist => ({
@@ -15,7 +15,7 @@ test("the tree's tabs are in the order a model is set up, each row of the tensio
   assert.deepEqual(MODEL_TREE.map((t) => t.title), ["Test", "Geometry", "Material", "Layup", "Analysis step", "Boundary conditions", "Loads", "Mesh",
     "Solve", "Results"]);
   const keys = MODEL_TREE.flatMap((t) => t.keys);
-  assert.deepEqual([...keys].sort(), [...TENSION_KEYS].sort(), "every row the screen sends, and only those, once");
+  assert.deepEqual([...keys].sort(), [...TENSION_KEYS, ...SUPPORT_KEYS].sort(), "every row the screen sends, a bending coupon's supports too, and only those, once");
   const built = MODEL_TREE.flatMap((t) => t.built);
   assert.deepEqual([...built].sort(), [...SHOWN_BUILT].sort(), "every choice the software shows, once");
   // the words of finite element analysis, no program's own (ADR-0091)
@@ -54,6 +54,12 @@ test("each closed tab says its values in one line, from the rows given or the so
   assert.equal(loadLine(form, { value: "1" }, "displacement"), "1 mm pull");
   assert.equal(loadLine({ ...form, control: "force", value: "10000" }, {}, null), "10000 N pull");
   assert.equal(loadLine(form, {}, null), null);
+  // a bending strip: pushed at its nose, its span in place of tabs (ADR-0089 amendment 10)
+  const bent = { ...form, test: "three-point bending", tab_length: "56" };
+  assert.equal(loadLine({ ...bent, control: "force", value: "100" }, {}, null), "100 N push at the nose");
+  assert.equal(sizeLine({ ...bent, length: "80", width: "12" }, { span: "64" }), "80 × 12 mm, span 64 mm");
+  assert.equal(tabOfKey("span"), "conditions");
+  assert.deepEqual(fromCadRows({ ...bent, length: "80", width: "12" }, {}).map((r) => r.key), ["length", "width"]);
   assert.equal(meshLine(form, { element_size: "2" }, 1500), "2 mm elements, 1500 in all");
   assert.equal(meshLine({ ...form, units: "in-psi", element_size: "0.08" }, {}, null), "0.08 in elements");
   assert.equal(meshLine(form, {}, null), null);

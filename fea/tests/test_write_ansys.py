@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from anisotropy_fea import paths
-from anisotropy_fea.femodel import BoundaryDefinition, FEModel, build_model
+from anisotropy_fea.femodel import BoundaryDefinition, FEModel, build_model, section_shear_stiffness
 from anisotropy_fea.spec import load_spec, parse_spec, to_si
 from anisotropy_fea.write_ansys import EFFECTIVE_ZERO, NOT_CHECKED, AnsysWriterError, component_name, write_ansys
 
@@ -34,7 +34,7 @@ def read_back(text: str) -> dict:
     """The file as plain data, in the file's own units: every command this reader does not know is an error, so nothing is written unread."""
     lines = text.splitlines()
     data: dict = {"comments": [], "nodes": {}, "elements": {}, "components": {}, "mp": {}, "tbdata": {}, "layers": [], "d": [], "f": [], "sfe": [],
-                  "cp": [], "keyopt": {}, "commands": [], "selected": None}
+                  "cp": [], "keyopt": {}, "commands": [], "selected": None, "seccontrol": None}
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -84,6 +84,9 @@ def read_back(text: str) -> dict:
                 data["tbdata"][int(rest[0]) + k] = float(value)
         elif head == "SECDATA":
             data["layers"].append((float(rest[0]), int(rest[1]), float(rest[2]), int(rest[3])))
+        elif head == "SECCONTROL":
+            assert data["seccontrol"] is None and data["layers"], "one SECCONTROL, after the section's layers"
+            data["seccontrol"] = [float(value) for value in rest]
         elif head == "D":
             data["d"].append((rest[0], DOF[rest[1]], float(rest[2])))
         elif head == "F":
@@ -129,6 +132,8 @@ def test_the_file_reads_back_as_the_model_it_was_written_from():
     assert back["layers"] == [(pytest.approx(ply.thickness_m * 1e3, rel=1e-9), 1, ply.angle_deg, 3) for ply in model.section.plies]
     assert [layer[2] for layer in back["layers"]] == [45, 0, -45, 90, 90, -45, 0, 45]  # the whole stack, bottom first, not the listed half
     assert back["keyopt"] == {1: 0, 3: 0, 8: 2}
+    H = section_shear_stiffness(model)  # the shell's transverse shear stiffness, stated in the element system (1 along +y) in N/mm
+    assert back["seccontrol"] == pytest.approx([H[1, 1] / 1e3, H[0, 0] / 1e3, -H[0, 1] / 1e3], rel=1e-9, abs=1e-9 * float(H.max()) / 1e3)
     for line in ("/PREP7", "/UNITS,MPA", "ET,1,181", "LOCAL,11,0,0.,0.,0.,90.", "CSYS,0", "TB,FCLI,1,1,20,1", "SECTYPE,1,SHELL", "SECOFFSET,MID", "/SOLU",
                  "ANTYPE,STATIC", "NLGEOM,OFF", "SOLVE", "/POST1", "SET,LAST", "PRRSOL", "PRNSOL,U,COMP"):
         assert line in back["commands"], line

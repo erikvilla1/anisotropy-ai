@@ -325,7 +325,7 @@ def _map(gmsh, names: bool, most_triangles: int | None = None) -> tuple[dict, di
     mapped["axes"] = _axes(gmsh)
     drawn = None
     if most_triangles is not None:  # each solid wall's side A and every surface, as the file draws them
-        drawn = _tessellate(gmsh, [tag for wall in mapped["walls"] for tag in wall["side_a"]["faces"]] + [t for tags in sheets for t in tags],
+        drawn = _tessellate(gmsh, [tag for faces_drawn in _drawn_sides(mapped).values() for tag in faces_drawn] + [t for tags in sheets for t in tags],
                             most_triangles)
     _write_sheets(gmsh, mapped, sheets, named)  # last: it cuts the surfaces where they meet
     describe(mapped)  # what each wall does and what the part is, from the map alone (part_roles.py)
@@ -632,13 +632,14 @@ def _write(gmsh, faces: dict[int, _Face], faces_of: dict[int, list[int]], walls:
         a, b = _outer_first(wall, faces)
         wall.a, wall.b = a, b
         edges = sorted(_edges_of(wall, faces, by_curve))
-        holes, sides = _holes(gmsh, wall, edges, faces, by_curve)
+        holes, sides = _holes(gmsh, wall, edges, faces, by_curve, _own_side(wall, shared), _mid_shift(wall, faces, shared))
         explained.update(wall.a + wall.b + edges)
         thickness = np.asarray(wall.thickness)
         mean = float(thickness.mean())
         constant = float(thickness.max() - thickness.min()) <= SAME_THICKNESS * float(thickness.max()) + SIZE_TOLERANCE_MM
-        outline = _outline(gmsh, wall.a, faces)
-        spans, along = _runs(outline) if _bent(wall, faces) else _rectangle_along(gmsh, outline, wall.a, faces)
+        own = _own_side(wall, shared)
+        outline = _outline(gmsh, own, faces)
+        spans, along = _runs(outline) if _bent(wall, faces) else _rectangle_along(gmsh, outline, own, faces)
         written_walls.append({
             "id": wall_ids[id(wall)],
             "body": body_ids[wall.body],
@@ -651,7 +652,7 @@ def _write(gmsh, faces: dict[int, _Face], faces_of: dict[int, list[int]], walls:
             "area_mm2": _mm(_area(wall, faces, shared)),
             "size_mm": [_mm(float(spans[0])), _mm(float(spans[1]))],
             "along": _direction(along),
-            "centre_mm": _point((_centre(wall.a, faces) + _centre(wall.b, faces)) / 2),
+            "centre_mm": _point(_wall_centre(wall, faces, shared)),
             "normal": _normal(wall, faces),
             "side_a": {"faces": wall.a, "is": "outer" if _bent(wall, faces) else "upward"},
             "side_b": {"faces": wall.b},
@@ -706,6 +707,34 @@ def _centre(tags: list[int], faces: dict[int, _Face]) -> np.ndarray:
     return np.average(np.asarray([faces[t].centre for t in tags]), axis=0, weights=weights)
 
 
+def _own_side(wall: _Wall, shared: frozenset[int] = frozenset()) -> list[int]:
+    """The side a wall's size, centre and edges are measured on: side A, unless a face of side A is one another wall shares (the one
+    face across a step in thickness, as `_area` reads it) and side B's are its own; then side B, which is this wall's alone."""
+    if shared & set(wall.a) and not shared & set(wall.b):
+        return wall.b
+    return wall.a
+
+
+def _mid_shift(wall: _Wall, faces: dict[int, _Face], shared: frozenset[int] = frozenset()) -> np.ndarray | None:
+    """From a flat wall's own side to its mid-surface, when its other side is a face another wall shares: half its thickness into the
+    material (a face's normals point out of it). None otherwise: the mean of the two sides is the mid-surface then."""
+    own = _own_side(wall, shared)
+    other = wall.b if own is wall.a else wall.a
+    if _bent(wall, faces) or not shared & set(other) or shared & set(own):
+        return None
+    normal = np.mean(np.vstack([faces[t].normals for t in own if len(faces[t].normals)]), axis=0)
+    return -normal / np.linalg.norm(normal) * float(np.mean(wall.thickness)) / 2
+
+
+def _wall_centre(wall: _Wall, faces: dict[int, _Face], shared: frozenset[int] = frozenset()) -> np.ndarray:
+    """A wall's centre at its mid-surface: the mean of its two sides' centres; or, when one side is a face other walls share (a step
+    in thickness), the centre of its own side moved half its thickness into the material, since the shared face runs past it."""
+    shift = _mid_shift(wall, faces, shared)
+    if shift is None:
+        return (_centre(wall.a, faces) + _centre(wall.b, faces)) / 2
+    return _centre(_own_side(wall, shared), faces) + shift
+
+
 def _bent(wall: _Wall, faces: dict[int, _Face]) -> bool:
     return any(faces[t].kind != "Plane" for t in wall.a + wall.b)
 
@@ -753,12 +782,16 @@ def _normal(wall: _Wall, faces: dict[int, _Face]) -> list[float] | None:
     return [round(float(v), 9) + 0.0 for v in normal / np.linalg.norm(normal)]
 
 
-def _holes(gmsh, wall: _Wall, edges: list[int], faces: dict[int, _Face], by_curve: dict[int, set[int]]) -> tuple[list[dict], list[dict]]:
-    """A wall's through-thickness faces split into its holes (their faces meet side A on an inner loop of its outline) and its edges.
-    A hole made of several faces is one hole; a round one is stated by its diameter, any other by its extents."""
+def _holes(gmsh, wall: _Wall, edges: list[int], faces: dict[int, _Face], by_curve: dict[int, set[int]], own: list[int] | None = None,
+           shift: np.ndarray | None = None) -> tuple[list[dict], list[dict]]:
+    """A wall's through-thickness faces split into its holes (their faces meet its own side, `_own_side`, on an inner loop of its
+    outline) and its edges. A hole made of several faces is one hole; a round one is stated by its diameter, any other by its extents.
+    An edge's length is where its face meets the own side; its centre is its face's, or, on a wall one of whose sides other walls
+    share (`shift`, `_mid_shift`), the middle of that meeting moved to the mid-surface, since the edge's face may run past the wall."""
     model = gmsh.model
+    own = wall.a if own is None else own
     inner: set[int] = set()
-    for tag in wall.a:
+    for tag in own:
         _, loops = model.occ.getCurveLoops(tag)
         loops = [{abs(int(c)) for c in loop} for loop in loops]
         if len(loops) > 1:
@@ -766,7 +799,7 @@ def _holes(gmsh, wall: _Wall, edges: list[int], faces: dict[int, _Face], by_curv
             for loop in loops:
                 if loop is not outer:
                     inner.update(loop)
-    side_a = set(wall.a)
+    side_a = set(own)
     hole_faces = [tag for tag in edges if any(curve in inner and by_curve[curve] & side_a for curve in faces[tag].curves)]
     groups: list[set[int]] = []
     for tag in hole_faces:
@@ -791,8 +824,9 @@ def _holes(gmsh, wall: _Wall, edges: list[int], faces: dict[int, _Face], by_curv
     for n, tag in enumerate(sorted(t for t in edges if t not in in_holes), start=1):
         shared = [curve for curve in faces[tag].curves if by_curve[curve] & side_a]
         face = faces[tag]
+        centre = face.centre if shift is None or not shared else _curve_points(gmsh, shared).mean(axis=0) + shift
         sides.append({"id": f"E{n}", "face": tag, "length_mm": _mm(sum(float(model.occ.getMass(1, c)) for c in shared)),
-                      "centre_mm": _point(face.centre),
+                      "centre_mm": _point(centre),
                       "facing": None if face.kind != "Plane" or not len(face.normals) else [round(float(v), 9) + 0.0 for v in face.normals[0]]})
     return holes, sides
 
@@ -845,11 +879,27 @@ def _joins(gmsh, walls: list[_Wall], wall_ids: dict[int, str], faces: dict[int, 
     def key(one: _Wall, two: _Wall) -> tuple[str, str]:
         return tuple(sorted((wall_ids[id(one)], wall_ids[id(two)]), key=lambda w: int(w[1:])))  # type: ignore[return-value]
 
+    def other_side(wall: _Wall, face: int) -> list[int]:
+        return wall.b if face in wall.a else wall.a
+
+    def beside(tags: list[int]) -> set[int]:
+        return {other for tag in tags for curve in faces[tag].curves for other in by_curve[curve]} - set(tags)
+
+    def meet(one: list[int], two: list[int], face: int) -> bool:
+        """Whether the other sides of two walls on one face meet: a face of each along a curve, or both along a face between them
+        that does not reach the common face (a step's riser; a face along the whole part, which reaches it, does not count)."""
+        curves_one = {curve for tag in one for curve in faces[tag].curves}
+        curves_two = {curve for tag in two for curve in faces[tag].curves}
+        if curves_one & curves_two:
+            return True
+        return any(face not in beside([between]) for between in beside(one) & beside(two) - {face})
+
     found: dict[tuple[str, str], tuple[float, str]] = {}
-    for walls_on_face in owners.values():  # two walls with one face in common: a step in thickness, that face their common side
+    for face, walls_on_face in owners.items():  # two walls with one face in common whose other sides meet: a step in thickness
         for i, one in enumerate(walls_on_face):
             for two in walls_on_face[i + 1:]:
-                found[key(one, two)] = (0.0, "step")
+                if meet(other_side(one, face), other_side(two, face), face):
+                    found[key(one, two)] = (0.0, "step")
     for curve, tags in by_curve.items():
         meeting = sorted(tags)
         for i, first in enumerate(meeting):
@@ -1367,18 +1417,32 @@ def _grid(gmsh, tag: int, n: int = DRAWING_GRID) -> tuple[np.ndarray, np.ndarray
     return points, np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
 
 
+def _drawn_sides(mapped: dict) -> dict[str, list[int]]:
+    """The faces each solid wall is drawn on: side A, or side B where a face of side A is one another wall shares and side B's are its
+    own (a step in thickness under one face, `_own_side`), since the shared face runs past the wall."""
+    solid = [wall for wall in mapped["walls"] if wall["drawn_as"] == "solid"]
+    counted: dict[int, int] = defaultdict(int)
+    for wall in solid:
+        for tag in wall["side_a"]["faces"] + wall["side_b"]["faces"]:
+            counted[tag] += 1
+    shared = frozenset(tag for tag, n in counted.items() if n > 1)
+    return {wall["id"]: _own_side(_Wall(0, wall["side_a"]["faces"], wall["side_b"]["faces"], []), shared) for wall in solid}
+
+
 def _drawing(mapped: dict, drawn: _Drawn, solid_faces: dict[int, _Face], most: int) -> dict:
-    """The drawing as it is answered beside the map: each wall's side A as `positions` (x, y, z after each other, mm, to 0.01 mm) and
-    `triangles` (three indices into them each), its faces' shared points written once; and each wall's edges as lines of points, one
-    line a curve of the edge: a surface's edge is its curves, a solid wall's edge the curves its face shares with side A. At most
+    """The drawing as it is answered beside the map: each wall's side A (or its own side, `_drawn_sides`) as `positions` (x, y, z after
+    each other, mm, to 0.01 mm) and `triangles` (three indices into them each), its faces' shared points written once; and each wall's
+    edges as lines of points, one line a curve of the edge: a surface's edge is its curves, a solid wall's edge the curves its face
+    shares with the side drawn. At most
     `most` triangles in all: where even the coarsest mesh holds more, the walls past the cap are listed with no triangles and the
     drawing says it is not `complete`, so the read is never refused for its drawing."""
     walls, edges = [], []
     total, complete = 0, True
+    sides = _drawn_sides(mapped)
     for wall in mapped["walls"]:
         index: dict[tuple[float, float, float], int] = {}
         triangles: list[int] = []
-        for tag in wall["side_a"]["faces"]:
+        for tag in sides.get(wall["id"], wall["side_a"]["faces"]):
             points, faces_triangles = drawn.faces.get(tag, (np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)))
             local = [index.setdefault(_drawn_point(point), len(index)) for point in points]
             for a, b, c in faces_triangles:
@@ -1392,7 +1456,7 @@ def _drawing(mapped: dict, drawn: _Drawn, solid_faces: dict[int, _Face], most: i
         if wall["drawn_as"] == "mid-surface":
             lines = [(edge["id"], curve) for edge in wall["edges"] for curve in edge["curves"]]
         else:
-            side = set().union(*(solid_faces[tag].curves for tag in wall["side_a"]["faces"]))
+            side = set().union(*(solid_faces[tag].curves for tag in sides[wall["id"]]))
             lines = [(edge["id"], curve) for edge in wall["edges"] for curve in sorted(solid_faces[edge["face"]].curves & side)]
         for edge, curve in lines:
             if curve in drawn.lines:

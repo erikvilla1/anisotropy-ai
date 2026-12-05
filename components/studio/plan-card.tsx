@@ -110,7 +110,7 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
       })
       .catch(() => given(fallback()));
     // a question of a value at a place ("the stress concentration factor at the hole") is read as a place and answered by the API's reader
-    // from the run's stored result (ADR-0180 amendment 1); anything else, or a place not read, is answered in words as before
+    // from the run's stored result (ADR-0181 amendment 1); anything else, or a place not read, is answered in words as before
     const runId = flow.job;
     if (!apiBaseUrl || !runId || !asksPlace(question)) { void inWords(); return; }
     readResultRequest(apiBaseUrl, resultOffer(results, question, null))

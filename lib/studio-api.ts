@@ -121,7 +121,7 @@ export type Fields = {
   mesh: { nodes: number[][]; quads: number[][]; node_labels: string[]; element_labels: string[]; node_sets: Record<string, number[]>;
     element_sets: Record<string, number[]>; node_count: number; element_count: number; plies: number; angles: number[];
     faces?: string[] | null; translations?: number;
-    /** Each ply's thickness from the bottom face, in the result's length unit (ADR-0180): where a height through the laminate falls;
+    /** Each ply's thickness from the bottom face, in the result's length unit (ADR-0181): where a height through the laminate falls;
      * null for a model of several sections, absent on a result solved before it. */
     ply_thickness?: number[] | null;
     /** The elements the gauge section is read at (ADR-0108), null for a model without one; absent on a result solved before it. */
@@ -135,7 +135,9 @@ export type Fields = {
     touching_held?: number[]; at_held_corners?: number[] };
   nodal: { displacement: number[][]; magnitude: number[]; reaction: number[][]; rotation?: number[][]; moment_reaction?: number[][];
     averages: { strain: (number | null)[][]; section_force: (number | null)[][]; laminate_stress?: (number | null)[][]; ply_stress_12: Faced<(number | null)[]>[][]; ply_mises: Faced<number | null>[][];
-      failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][] };
+      failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][];
+      /** Each ply's S13 and S23 on its two faces, a shell's alone (ADR-0053 amendment 2); absent from a job solved before them. */
+      ply_transverse_shear_12?: (number | null)[][][][] };
     averages_note: string };
   element: { strain: number[][]; section_force: number[][]; centroids: number[][];
     /** The stress of the whole laminate, the section force over its thickness, in the model's axes x, y and xy (ADR-0111 amendment 7);
@@ -146,6 +148,10 @@ export type Fields = {
       stress_12: Faced<number[]>[][]; stress_xy: Faced<number[]>[][]; strain_12: Faced<number[]>[][]; mises: Faced<number>[][];
       /** Tresca, the three principal stresses and the pressure of each ply (ADR-0066 amendment 2); absent from a job solved before them. */
       invariants?: Record<string, Faced<number>[][]>;
+      /** A shell's shear stress through the thickness on both faces of every ply (ADR-0053 amendment 2), from the shear forces by the
+       * plies' equilibrium: [S13, S23] in the ply's fibre axes, and [τxz, τyz] in the model's axes; absent from a membrane solve and from a
+       * job solved before them. */
+      transverse_shear_12?: number[][][][]; transverse_shear_xy?: number[][][][];
     };
     failure: Record<string, { ratio: Faced<number | null>[][]; index: Faced<number>[][]; mode: Faced<number>[][]; worst_ply: number[]; worst_face?: string[];
       element_index: number[] }>; modes: string[] };
@@ -162,6 +168,9 @@ export type Fields = {
     gauge_centre?: { element: number; label: string; xy: number[]; basis: string } | null;
     /** The answer (ADR-0085): its basis, earliest criterion and verdict, and the largest ply stresses on that basis; absent on older jobs. */
     verdict?: Verdict | null; ply_extremes?: PlyExtremes;
+    /** An open-hole coupon's laminate peak beside the hole over the far stress (Lekhnitskii's, along the pull), the largest its hole mesh is
+     * measured for, and whether it is past that, where the answer is not known from this mesh (ADR-0030 amendment 12); absent otherwise. */
+    hole_peak?: { peak: number; measured_to: number; beyond: boolean } | null;
     /** present when the plate was solved with nonlinear geometry (ADR-0142) */
     followed?: Followed | null;
     /** A plate's largest displacement out of its plane against its thickness, `ratio` the one over the other, and whether that is past
@@ -228,7 +237,9 @@ export type CalculixBeside = {
   differs_brief?: string | null;
   reaction: { calculix: number; ours: number; difference: string; agrees: boolean } | null;
   gauge_element: string | null;
-  gauge: { ply: number; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];
+  /** Each ply's σ₁ / σ₂ / τ₁₂ at `gauge_element`, ours and the reference solver's; a shell's ply twice, its bottom face then its top (`face`),
+   *  absent on a membrane's and on a run written before it. */
+  gauge: { ply: number; face?: string | null; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];
   /** The gauge element's mean strain [eps_x, eps_y, gamma_xy], ours and CalculiX's (ADR-0066); absent on a record without the strain group. */
   gauge_strain?: { ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] };
   /** CalculiX's strain at the strain measurement and its chord modulus, beside ours on the same twin (ADR-0072); absent without one. */
@@ -1146,14 +1157,14 @@ export async function proposeRows(apiBase: string, request: ProposalRequest, sig
 /** What a message may name of the results (ADR-0100): the probe table's quantities, the plies with their angles, whether the model has a
  * gauge section, and whether an element is clicked. No value of a result goes with it. */
 export type ResultOffer = { message: string; quantities: string[]; plies: { ply: number; angle: number }[]; gauge: boolean; picked: boolean;
-  /** The model has one hole, so a value may be asked on its edge, out from it, or its concentration factor (ADR-0180 amendment 1). */
+  /** The model has one hole, so a value may be asked on its edge, out from it, or its concentration factor (ADR-0181 amendment 1). */
   hole?: boolean };
 /** What a message asks of the results, as the API's guard kept it: names from the offer and whole numbers, never a value. */
 export type ResultRequest = {
   /** `failure` asks which ply fails first or whether the coupon fails (ADR-0100 amendment 1): it names no quantity and no place. */
   kind: "values" | "extreme" | "failure" | "place"; quantities: string[]; plies: number[]; element: number | null; here: boolean;
   sense: "largest" | "smallest" | "magnitude" | null; region: "default" | "gauge" | "whole";
-  /** `place` (ADR-0180 amendment 1): the place and quantity in the fea package's own words, which the API's reader answers
+  /** `place` (ADR-0181 amendment 1): the place and quantity in the fea package's own words, which the API's reader answers
    * (`readPlace`); null for the other kinds. */
   place?: Record<string, unknown> | null; quantity?: string | null;
 };
@@ -1181,7 +1192,7 @@ export async function readResultRequest(apiBase: string, offer: ResultOffer, sig
   return readResultReading(payload);
 }
 
-/** One value read at a place of a stored result (ADR-0180): the quantity in words, the value (null at an interface of two plies, whose two
+/** One value read at a place of a stored result (ADR-0181): the quantity in words, the value (null at an interface of two plies, whose two
  * faces are `values`), its unit, the place in words, the elements it was read from, how it was read, and the frame x and y are in. */
 export type PlaceAnswer = { quantity: string; words: string; value: number | null; unit: string; place: string;
   elements: { element: string; centroid: number[]; centroid_from_point?: number | null }[]; method: string; frame: string;
@@ -1198,7 +1209,7 @@ export function readPlaceReading(payload: unknown): PlaceReading {
   return { ...(payload as unknown as PlaceReading), refused: (payload.refused as string | null | undefined) ?? null };
 }
 
-/** A run's stored result read at a place named in words (ADR-0180): the fea package's reader, asked through the API, so the chat, the
+/** A run's stored result read at a place named in words (ADR-0181): the fea package's reader, asked through the API, so the chat, the
  * planner and the MCP server give the same digits. Nothing is solved again. */
 export async function readPlace(apiBase: string, jobId: string, place: Record<string, unknown>, quantity: string, signal?: AbortSignal): Promise<PlaceReading> {
   const payload = await call(`${base(apiBase)}/v1/coupon-jobs/${encodeURIComponent(jobId)}/at`, { method: "POST", headers,
@@ -1485,27 +1496,45 @@ export type PartPly = { material: string; angle_degrees: number; thickness_mm: n
 export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
 export type PartEdgeRef = { wall: string; edge: string };
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
-export type PartLoad = { id: string; is: string; on: (string | PartEdgeRef)[]; pressure_kPa?: number; pushes_on?: string; force_N?: number[] } & Record<string, unknown>;
-/** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, and the criterion when
- * one is stated. */
-export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; criterion?: string } & Record<string, unknown>;
+/** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
+export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string;
+  force_N?: number[] } & Record<string, unknown>;
+/** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
+export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
+/** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, the points read when it
+ * names some, and the criterion when one is stated. */
+/** A ply material the setup states by its constants, in MPa (ADR-0168 amendment 2); a ply names it by its id. */
+export type PartMaterial = { id: string; name: string; E1_MPa: number; E2_MPa: number; G12_MPa: number; nu12: number;
+  strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
+export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[];
+  materials?: PartMaterial[]; criterion?: string } & Record<string, unknown>;
 export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
 /** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
 export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
   criterion_stated: boolean } & Record<string, unknown>;
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
   at_mm: number[] | null; criterion: string; mode: string | null; region: string };
-/** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each wall's lowest strength
- * ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
+/** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
+ * and its displacement. */
+export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
+/** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each point read, each wall's lowest
+ * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
   schema: string; state: string;
   mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
+  /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
+  strength_ratios_missing?: string | null;
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
-  loads: { id: string; force_N: number[] }[];
-  checks: { name: string; passed: boolean; says: string }[];
+  loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
+  probes?: PartResultProbe[];
+  checks: PartResultCheck[];
 };
+/** A check on a part's answer: its name, whether it passed and what it says. The mesh check (`mesh at small features`, ADR-0169
+ * amendment 3) also lists each small feature the mesh is too coarse beside and the walls whose strength ratio that leaves untrusted. */
+export type PartResultCheck = { name: string; passed: boolean; says: string; walls?: string[];
+  features?: { wall: string; feature: string; elements: number; needed: number; beside_lowest: boolean | null }[] };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
 /** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read), its result once done, why it was
  * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
@@ -1777,6 +1806,17 @@ export async function startPartRepair(apiBase: string, file: Blob, partMap: Part
 export async function readPartRepairState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartRepairJob> {
   return readPartRepairJob(await call(`${base(apiBase)}/v1/part-repairs/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the repair",
     "This repair is no longer kept. Start it again."));
+}
+
+/** A done part solve's model as a file for the engineer's own program (ADR-0180): the Abaqus or the Ansys input file of the mesh, plies,
+ * supports and loads the solve took, as its job wrote them beside the part-result. Saved under the part's own name when the page has it. */
+export async function partModelFile(apiBase: string, job: string, program: ModelProgram, partName?: string | null, signal?: AbortSignal): Promise<{ name: string; text: string }> {
+  const response = await send(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/model?program=${program}`, { method: "GET", headers, signal });
+  const text = await response.text();
+  if (!response.ok) answered(response, text, "the model file", "This solve kept no model file. Solve the part again to get one.");
+  if (!text) throw unreadable("the model file: empty");
+  const stem = (partName ?? "").replace(/\.(step|stp)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
 }
 
 /** A part's solve as it stands now. */

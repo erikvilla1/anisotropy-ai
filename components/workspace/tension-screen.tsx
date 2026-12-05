@@ -12,8 +12,8 @@ import { fieldByKey, FOLLOWED_KEY, FOLLOWED_WORDS, followedRow, followsShape, fo
 import { plateValues, type PlateLists } from "@/lib/studio-plate";
 import { canBecomePlate, ownWords, plateFromCoupon } from "@/lib/plate-edits";
 import {
-  builtLines, D3039, isOpenHole, isOwnMaterial, libraryValueLines, LOAD_KEYS, MESH_KEYS, needsPlyThickness, OPEN_HOLE_TEST, ownFromLibrary, OWN_MATERIAL_KEYS,
-  TENSION_HINTS, TENSION_LABELS,
+  BENDING_TEST, builtLines, D3039, hintsOf, isOpenHole, isOwnMaterial, isThreePoint, libraryValueLines, LOAD_KEYS, MESH_KEYS, needsPlyThickness, OPEN_HOLE_TEST,
+  ownFromLibrary, OWN_MATERIAL_KEYS, SUPPORT_KEYS, TENSION_HINTS, TENSION_LABELS,
   plateTreeValues, tensionMissing, tensionReady, TRANSVERSE_HINTS, TRANSVERSE_KEYS, valuesInUse, tensionValues, underD3039, type BuiltLine, type ValueLine,
 } from "@/lib/tension-screen";
 import { FieldGrid } from "@/components/studio/coupon-form";
@@ -51,6 +51,9 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const isPlate = form.test === PLATE_TEST;
   const openHole = isOpenHole(form); // the coupon with a centre hole, offered since ADR-0089 amendment 9
   const openHoleOffered = ENABLED.tests.includes(OPEN_HOLE_TEST);
+  const bending = isThreePoint(form); // a strip on two supports pushed at mid-span, offered since ADR-0089 amendment 10
+  const bendingOffered = ENABLED.tests.includes(BENDING_TEST);
+  const hints = hintsOf(form);
 
   useEffect(() => { setLayup(layupNotation(form)); }, [form.ply_1, form.symmetric]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -61,10 +64,12 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const usualSize = String(fieldByKey.element_size?.defaults?.[unitsOf(form)] ?? fieldByKey.element_size?.default ?? "");
   // what came across from the test when the button carried a coupon over, said in the step until another kind is picked (the chat says it in its card)
   const [kept, setKept] = useState("");
-  // an open-hole coupon has no standard here (ASTM D5766 is not among ours yet): its size and hole are the engineer's, set in CAD
-  const pickKind = (kind: "tension" | "open-hole" | "plate") => { setKept(""); edit(kind === "plate"
+  // an open-hole coupon has no standard here (ASTM D5766 is not among ours yet): its size and hole are the engineer's, set in CAD; nor has
+  // a bending coupon (ASTM D7264 is not among ours yet): its size is set in CAD, its supports here
+  const pickKind = (kind: "tension" | "open-hole" | "bending" | "plate") => { setKept(""); edit(kind === "plate"
     ? { ...withTest(form, PLATE_TEST).form, ...(form.element_size === usualSize ? { element_size: "" } : {}) }
-    : kind === "open-hole" ? { test: OPEN_HOLE_TEST, standard: NO_STANDARD } : { test: TENSION, standard: D3039 }); };
+    : kind === "open-hole" ? { test: OPEN_HOLE_TEST, standard: NO_STANDARD } : kind === "bending" ? { test: BENDING_TEST, standard: NO_STANDARD }
+      : { test: TENSION, standard: D3039 }); };
   /** Boundary conditions of the engineer's own, from a tension coupon (ADR-0089 amendment 8): the coupon becomes a plate held and loaded
    * as the test holds and loads it, from the model the setup built (checked first when it was not yet), ready to be changed. */
   async function ownConditions() {
@@ -175,18 +180,19 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
       </div>
 
       <StepPanel id="test" title="Test" step={1} state={state("test")} open={false}
-        note={isPlate ? "Plate, held and loaded where you say" : openHole ? "Open-hole tension, no standard"
+        note={isPlate ? "Plate, held and loaded where you say" : openHole ? "Open-hole tension, no standard" : bending ? "Three-point bending, no standard"
           : `Unnotched tension, ${underD3039(form) ? "ASTM D3039" : "no standard"}`}>
         {/* a plate, held and loaded on any edge or face, where it is offered: everyone's since ADR-0089 amendment 8; an open-hole coupon,
-            everyone's since amendment 9 */}
-        {plates || openHoleOffered ? (
+            everyone's since amendment 9; a three-point bending coupon, since amendment 10 */}
+        {plates || openHoleOffered || bendingOffered ? (
           <fieldset className="ws-question" data-testid="tree-kind" disabled={busy}>
             <legend>What are you analysing?</legend>
             <div className="ws-choices" role="radiogroup" aria-label="Model">
               {([["tension", "Tension coupon", "Held by its grips and pulled, as in the test machine", true],
                 ["open-hole", "Open-hole tension", "The same coupon with a hole at its centre", openHoleOffered],
+                ["bending", "Three-point bending", "A strip on two supports, pushed down at mid-span", bendingOffered],
                 ["plate", "Plate", "Held and loaded on any edge or face you choose", plates]] as const).filter(([, , , shown]) => shown).map(([kind, title, detail]) => {
-                const on = kind === "plate" ? isPlate : kind === "open-hole" ? openHole : !isPlate && !openHole;
+                const on = kind === "plate" ? isPlate : kind === "open-hole" ? openHole : kind === "bending" ? bending : !isPlate && !openHole && !bending;
                 return (
                   <label key={kind} className="ws-choice" data-checked={on}>
                     <input type="radio" name="tree-kind" value={kind} checked={on} aria-label={title} onChange={() => pickKind(kind)} />
@@ -200,7 +206,9 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
         ) : null}
         {openHole ? <p className="studio-hint" data-testid="open-hole-standard">No standard: ASTM D5766 isn&apos;t in our list yet, so the coupon is built
           to the size and hole you give in CAD.</p> : null}
-        {isPlate || openHole ? null : <fieldset className="ws-question" data-testid="tension-standard" disabled={busy}>
+        {bending ? <p className="studio-hint" data-testid="bending-standard">No standard: ASTM D7264 isn&apos;t in our list yet, so the strip is built
+          to the size you give in CAD, on the supports you place under Boundary conditions.</p> : null}
+        {isPlate || openHole || bending ? null : <fieldset className="ws-question" data-testid="tension-standard" disabled={busy}>
           <legend>Which standard?</legend>
           <div className="ws-choices" role="radiogroup" aria-label="Standard">
             {[[D3039, "ASTM D3039", "Specimen size from Table 2; extensometer at mid-length"],
@@ -249,7 +257,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
         {own ? (
           <div data-testid="own-material">
             <p className="studio-hint">Your material&apos;s constants and their source. G13 and G23 are optional.</p>
-            <FieldGrid form={form} keys={OWN_MATERIAL_KEYS} errors={errors} disabled={busy} hints={TENSION_HINTS} labels={TENSION_LABELS}
+            <FieldGrid form={form} keys={OWN_MATERIAL_KEYS} errors={errors} disabled={busy} hints={hints} labels={TENSION_LABELS}
               onChange={(key, value) => edit({ [key]: value })} />
           </div>
         ) : needsPlyThickness(form) ? (
@@ -271,7 +279,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
             <button type="submit" className="studio-text-button" disabled={busy}>Use</button>
           </span>
           {layupError ? <span className="chat-error" role="alert">{layupError}</span> : null}
-          <span className="studio-hint">{isPlate ? "0° runs along the plate's length, y." : "0° runs along the load."}</span>
+          <span className="studio-hint">{isPlate ? "0° runs along the plate's length, y." : bending ? "0° runs along the strip, from support to support." : "0° runs along the load."}</span>
         </form>
         {warned("layup")}
       </StepPanel>
@@ -292,7 +300,8 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
 
       <StepPanel id="conditions" title="Boundary conditions" step={6} state={isPlate && !plate.supports.length ? "missing" : state("conditions")} open={false}
         onToggle={lights("conditions")}
-        note={isPlate ? listLine(plate.supports) ?? "none yet" : applied ? `${applied.conditions.length} on the grips` : "on the grips"}>
+        note={isPlate ? listLine(plate.supports) ?? "none yet" : bending ? (applied ? `${applied.conditions.length} on the supports` : "on two supports")
+          : applied ? `${applied.conditions.length} on the grips` : "on the grips"}>
         {applied ? (
           <ul className="ws-tree-lines" data-testid="tree-conditions">{applied.conditions.map((c) => <li key={c.set}>{c.words}</li>)}</ul>
         ) : isPlate ? null : <p className="studio-hint">Drawn on the model and listed here once it is built.</p>}
@@ -302,6 +311,13 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
             <p className="studio-hint" data-testid="tree-plate-how">Click an edge or the face on the model, or say it: “fix the left edge”, “XSYMM on the bottom edge”. Or add one here.</p>
             <PlatePanel form={form} lists={plate} errors={errors} disabled={busy} onChange={editPlate} part="supports" />
           </>
+        ) : bending ? (
+          <div data-testid="bending-supports">
+            <p className="studio-hint">The strip rests on two support lines across its width, a span apart; the loading nose pushes it down at
+              mid-span, as in a three-point bending fixture.</p>
+            <FieldGrid form={form} keys={SUPPORT_KEYS} errors={errors} disabled={busy} hints={hints} placeholders={inUse}
+              onChange={(key, value) => edit({ [key]: value })} />
+          </div>
         ) : (
           <>
             <p className="studio-hint">A tension test holds the coupon by its grips: the bottom one fixed, the top one moving along the coupon.</p>
@@ -319,7 +335,8 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
 
       <StepPanel id="loads" title="Loads" step={7} state={isPlate && plateMissing(plate).includes("a load") ? "missing" : state("loads")} open={false}
         onToggle={lights("loads")}
-        note={isPlate ? listLine(plate.loads) ?? "none yet" : loadLine(form, loadsInUse, chosenControl ?? pull?.control ?? null) ?? "a pull at the top grip"}>
+        note={isPlate ? listLine(plate.loads) ?? "none yet" : loadLine(form, bending ? inUse : loadsInUse, chosenControl ?? (bending ? null : pull?.control) ?? null)
+          ?? (bending ? "a push at the nose" : "a pull at the top grip")}>
         {applied ? (
           <ul className="ws-tree-lines" data-testid="tree-loads">{applied.loads.map((l) => <li key={`${l.set}-${l.direction}`}>{l.words}</li>)}</ul>
         ) : null}
@@ -331,7 +348,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
         ) : (
           <>
             <p className="studio-hint">Leave a field blank to use the default.</p>
-            <FieldGrid form={form} keys={LOAD_KEYS} errors={errors} disabled={busy} hints={TENSION_HINTS}
+            <FieldGrid form={form} keys={LOAD_KEYS} errors={errors} disabled={busy} hints={hints}
               placeholders={chosenControl ? { ...inUse, control: chosenControl } : inUse}
               onChange={(key, value) => edit({ [key]: value })} />
           </>
@@ -369,7 +386,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 const NOT_MATERIAL = ["the layup", "a boundary condition", "a load"];
-const missingMaterial = (missing: string[]): boolean => missing.some((m) => !NOT_MATERIAL.includes(m) && !/length|width/i.test(m));
+const missingMaterial = (missing: string[]): boolean => missing.some((m) => !NOT_MATERIAL.includes(m) && !/length|width|span/i.test(m));
 
 /** The chosen library material's numbers under the choice (ADR-0111 amendment 4), as the founder's mockup shows them: the stiffness on the
  * left, the strengths on the right, in the coupon's units, as the engine wrote them in the form's definition, so they show the moment the

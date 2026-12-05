@@ -40,14 +40,18 @@ from .spec import test_name as test_word
 from .units import UNIT_LABEL, UNIT_SYSTEMS, deck_units_of, unit_factors, units_words
 from .units import from_si as value_from_si, to_si as value_to_si
 
-FORM_VERSION = "0.9"  # 0.9: a plastic, one isotropic material with no plies, and the dog-bone's rows (ADR-0075)
+FORM_VERSION = "0.10"  # 0.10: twenty ply rows, so a symmetric stack of 40 plies is entered as printed (ADR-0046 amendment 11)
+# 0.9: a plastic, one isotropic material with no plies, and the dog-bone's rows (ADR-0075)
 # 0.8: the Standard row is a list of the standards we check, with the Specimen, tab and strain rows (ADR-0072)
 # 0.7: the ply rows count their angles from the coupon's length axis (ADR-0065); a 0.6 file is refused, never reinterpreted. A 0.7 file is read
 # as it is: no row changed its meaning in 0.8, the new rows are blank, and a Standard row that names no standard of the list is refused by row.
-# A 0.8 file is read as it is too: every 0.9 row is new, and blank means a laminate of plies cut as a straight strip.
-READ_VERSIONS = ("0.7", "0.8", FORM_VERSION)
+# A 0.8 file is read as it is too: every 0.9 row is new, and blank means a laminate of plies cut as a straight strip. A 0.9 file is
+# read as it is: its sixteen ply rows mean what they meant, and the four new ones are blank.
+PLIES = 20  # rows offered for the ply angles: 40 plies mirrored, the most the second solver's memory was measured on (calculix.FITTED_PLIES)
+READ_VERSIONS = ("0.7", "0.8", "0.9", FORM_VERSION)
 ROWS_ADDED = {"0.8": ("specimen", "tab_thickness", "tab_bevel", "tab_material", "strain_device", "strain_length"),
-              "0.9": ("narrow_width", "narrow_length", "radius", "outer_radius", "material_kind", "thickness", "own_E", "own_nu")}  # a form of an older version lacks them
+              "0.9": ("narrow_width", "narrow_length", "radius", "outer_radius", "material_kind", "thickness", "own_E", "own_nu"),
+              "0.10": tuple(f"ply_{i}" for i in range(17, PLIES + 1))}  # a form of an older version lacks them
 INPUT, HOWTO, DEFINITIONS, LIBRARY, RECORD = "Coupon", "How to fill it in", "Definitions", "Library materials", "Record"
 UNITS = "mm-MPa"  # the system the rows are in unless the Units row says another, the one the labels are written in, and the library sheet's
 TEST_ORDER = ("unnotched_tension", "compression", "open_hole_tension", "shear_pm45", "three_point_bending", "four_point_bending", "plate")  # as the form lists them
@@ -66,7 +70,6 @@ MATERIAL_KINDS = ("plies", "isotropic")  # a laminate of plies, or one isotropic
 DOGBONE_KEYS = ("narrow_width", "narrow_length", "radius", "outer_radius")
 ISOTROPIC_KEYS = ("thickness", "own_E", "own_nu")
 PLY_MATERIAL_KEYS = ("library", "own_E1", "own_E2", "own_G12", "own_nu12", "own_F1t", "own_F1c", "own_F2t", "own_F2c", "own_F6", "G13", "G23", "f12_star")
-PLIES = 16  # rows offered for the ply angles
 HOLE_DEFAULTS = {"circumferential": 32, "radial_layers": 6, "ring_ratio": 2.0, "growth": 1.2}  # the public open-hole check's O-grid
 # The fewest hole rows a model is built with, as a multiple of the defaults: 64 nodes around a hole and 12 rings, the fewest of those
 # measured whose element at the peak beside a hole matches the closed form at its centroid within 1 % of the far-field stress
@@ -255,8 +258,9 @@ BLOCKS: tuple[tuple[str, tuple[Field, ...]], ...] = (
         for i in range(1, PLIES + 1)) + (
         Field("symmetric", "Symmetric", "list", "yes: the plies listed are the lower half and are mirrored, so 0, 45, -45, 90 becomes 8 plies; "
               "no: the plies listed are the whole stack; required for plies", words=YES_NO),
-        Field("ply_thickness", "Ply thickness (mm)", "number", "the cured thickness of one ply, e.g. 0.127; leave blank only when the library "
-              "material gives one (its Ply thickness column on the sheet Library materials)", above=0),
+        Field("ply_thickness", "Ply thickness (mm)", "number", "the cured thickness of one ply, e.g. 0.127; or, when the plies differ, one per ply "
+              "row from the bottom, separated by commas, e.g. 0.1, 0.1, 0.4; leave blank only when the library material gives one (its Ply "
+              "thickness column on the sheet Library materials)", above=0),
     )),
     ("Material: pick one from our library, or give your own constants", (
         Field("library", "Library material", "list", LIBRARY_HELP),
@@ -288,9 +292,10 @@ BLOCKS: tuple[tuple[str, tuple[Field, ...]], ...] = (
     )),
     ("Loading: the bottom grip is held, the top grip moves; in bending, the supports hold and the nose moves", (
         Field("control", "Loading type", "list", "displacement: the top grip moves by the value, a length; force: a total force pulls or pushes "
-              "the top grip. Bending takes displacement: the loading nose travels by the value", required=True, words=CONTROLS),
+              "the top grip. In bending, displacement: the loading nose travels down by the value; force: the nose pushes down with the value in "
+              "all, spread evenly across the width", required=True, words=CONTROLS),
         Field("value", "Value (mm or N)", "number", "the amount as a positive number, e.g. 1 mm or 10000 N; for compression we push, for the other "
-              "tests we pull; in bending the nose pushes down by this travel", required=True, above=0),
+              "tests we pull; in bending the nose pushes down by this travel or with this force", required=True, above=0),
     )),
     ("Mesh: an element size, or your Abaqus mesh", (
         Field("element_size", "Element size (mm)", "number", "the size of the small pieces (elements) the coupon is divided into for the calculation, "
@@ -367,7 +372,7 @@ HOW_TO = (
     "radius); Width and Length are then the overall sizes at the ends. Unnotched tension only; leave the rows blank for a straight strip. "
     "Open hole: the hole rows are read only for open-hole tension and for a plate with a hole. Bending: the span, overhang and loading span rows are read "
     "only for the two bending tests, which rest on two support lines instead of grips. Loading: give the amount; for compression we apply it as a push, "
-    "and in bending the nose pushes down by it. A plate lists its supports and loads over named regions instead; it is stated from the workspace.",
+    "and in bending the nose pushes down by it, a travel or a force. A plate lists its supports and loads over named regions instead; it is stated from the workspace.",
     "Where we read results: at the centre of the coupon and just past the bottom tab; on an open-hole coupon, beside and above the hole and halfway "
     "to the tab. You do not enter these points: we place them from the geometry.",
     "Standard: pick the test standard the specimen follows from the list, or none for your own design. With a standard picked we check the "
@@ -407,7 +412,8 @@ GLOSSARY: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
          "Each support says which directions it holds (and a travel, if it moves); each load is a force along a direction spread over its region, or a "
          "pressure on an area. Stated from the workspace, which draws the regions; the Excel form has no rows for them.",
          "A square plate simply supported on its four edges under a pressure."),
-        ("Three-point bending", "A strip resting on two support lines, pushed down at midspan by a loading nose that moves by the value you give. It "
+        ("Three-point bending", "A strip resting on two support lines, pushed down at midspan by a loading nose that moves by the value you give, or "
+         "pushes with it as a force. It "
          "gives the flexural stiffness and strength; the outer plies carry most of the stress, the bottom ones in tension.",
          "ASTM D7264 procedure A (not in our Standard list yet)."),
         ("Four-point bending", "A strip on two support lines, pushed down by two loading noses centred on the span. Between the noses the moment "
@@ -893,7 +899,9 @@ def values_of_spec(spec: CouponSpec) -> dict[str, Any]:
                       own_name=spec.names.material if spec.names is not None else None)
     else:
         values.update(angles=[int(a) if float(a).is_integer() else a for a in spec.layup.angles], symmetric="yes" if spec.layup.symmetric else "no",
-                      ply_thickness=None if spec.layup.ply_thickness == "library" else back(spec.layup.ply_thickness, L))
+                      ply_thickness=None if spec.layup.ply_thickness == "library"
+                      else [back(t, L) for t in spec.layup.ply_thickness] if isinstance(spec.layup.ply_thickness, list)
+                      else back(spec.layup.ply_thickness, L))
     if isotropic:
         pass
     elif mat.library is not None:
@@ -982,7 +990,7 @@ class Values:
     hole: dict[str, float | int]
     angles: list[float]
     symmetric: bool
-    ply_thickness: float | None
+    ply_thickness: float | list[float] | None  # one for every ply, or one per listed ply when they differ (ADR-0046 amendment 10)
     library: str | None
     own: dict[str, Any] | None  # name, E1, E2, G12, nu12, strengths (dict or None), source
     G13: float
@@ -1026,6 +1034,37 @@ class Values:
         if self.isotropic is not None:
             return ()
         return tuple(float(a) for a in (self.angles + self.angles[::-1] if self.symmetric else self.angles))
+
+
+# A row of thicknesses, one per ply row (ADR-0046 amendment 10): split at a semicolon, a slash or a comma followed by a space, so "0,127" stays one number
+# written with a decimal comma, as a lone number on the row always has been read
+THICKNESS_SPLIT = re.compile(r"\s*[;/]\s*|,\s+")
+
+
+def ply_thicknesses(raw: Any, label: str, plies: int, problems: list[str]) -> float | list[float] | None:
+    """The Ply thickness row: one number for every ply, or one per ply row when the plies differ, bottom first (ADR-0046 amendment 10). A list whose
+    numbers are all equal is that one number. Each must be a finite number above zero, and a list must have one per ply row given."""
+    if raw is None:
+        return None
+    text = forms.text_of(raw).strip() if isinstance(raw, str) else None
+    parts = [p for p in THICKNESS_SPLIT.split(text) if p] if text is not None else [raw]
+    values: list[float] = []
+    for part in parts:
+        try:
+            value = float(str(part).replace(",", ".")) if isinstance(part, str) else float(part)
+        except (TypeError, ValueError, OverflowError):
+            problems.append(f"{label}: a number in mm is needed for each ply, not {forms.text_of(part)!r}")
+            return None
+        if not math.isfinite(value) or not value > 0:
+            problems.append(f"{label}: a ply's thickness is a finite number greater than 0, not {forms.text_of(part)!r}")
+            return None
+        values.append(value)
+    if len(values) == 1:
+        return values[0]
+    if plies and len(values) != plies:
+        problems.append(f"{label}: {len(values)} thicknesses for {plies} ply rows; give one per ply row, bottom first, or one for every ply")
+        return None
+    return values[0] if all(v == values[0] for v in values) else values
 
 
 def check_form(form: FormInput) -> Values:
@@ -1267,10 +1306,12 @@ def check_form(form: FormInput) -> Values:
     if isotropic is None and not forms.text_of(cells.get("symmetric")):
         problems.append(f"{L('symmetric')}: required; one of {', '.join(YES_NO)}")
     symmetric = word("symmetric") == "yes"
-    ply_thickness = number("ply_thickness")
+    ply_thickness = ply_thicknesses(cells.get("ply_thickness"), L("ply_thickness"), len(angles), problems)
     if kind == "unnotched_tension" and isotropic is None and angles and forms.text_of(cells.get("symmetric")):
         every_ply = angles + angles[::-1] if symmetric else angles  # bottom first, as the spec expands it
-        if not enabled.is_layup_enabled(every_ply, offer_all):  # one workflow first: a layup that only stretches (ADR-0089 amendment 4)
+        each = ply_thickness if isinstance(ply_thickness, list) else None  # plies that differ in thickness mirror theirs too (ADR-0046 amendment 10)
+        every_thickness = None if each is None else each + each[::-1] if symmetric else each
+        if not enabled.is_layup_enabled(every_ply, offer_all, every_thickness):  # one workflow first: a layup that only stretches (ADR-0089 amendment 4)
             problems.append(f"{L('symmetric')}: {enabled.UNSYMMETRIC}")
 
     library = forms.text_of(cells.get("library")) or None
@@ -1334,8 +1375,6 @@ def check_form(form: FormInput) -> Values:
     else:
         control = word("control")
         value = number("value")
-    if bending and control == "force":
-        problems.append("Loading type: bending takes displacement (the travel of the loading nose); force control is not built")
 
     element_size = number("element_size")
     mesh_nx = number("mesh_nx", whole=True)
@@ -1958,7 +1997,8 @@ def spec_data(values: Values, designation: Designation, grips_kind: str, form_na
         load_words = f"{len(loads)} load{'s' if len(loads) != 1 else ''}" + (f", {values.tab_length:g} {mm} tabs" if values.tab_length else "")
     elif bending:
         grip_words = f"{values.span:g} {mm} span" + (f", {values.load_span:g} {mm} loading span" if kind == "four_point_bending" else "")
-        load_words = f"nose{'s' if kind == 'four_point_bending' else ''} pushed down {values.value:g} {mm}"
+        load_words = (f"nose{'s' if kind == 'four_point_bending' else ''} pushed down {values.value:g} {mm}" if values.control == "displacement"
+                      else f"nose{'s' if kind == 'four_point_bending' else ''} pushed down with {values.value:g} {N}")
     else:
         grip_words = (f"{'coupled' if grips_kind == 'coupling' else 'nodal'} grips on {values.tab_length:g} {mm} tabs" if values.region == "tabs"
                       else f"{'coupled' if grips_kind == 'coupling' else 'nodal'} grips on the end lines")

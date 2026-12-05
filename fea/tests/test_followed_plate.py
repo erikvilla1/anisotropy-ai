@@ -319,10 +319,10 @@ def test_a_linear_plate_says_how_far_it_leaves_its_plane_against_its_thickness(t
         data = field_data(frame.deck, solve_deck(frame.deck), frame.units, coupon=coupon)
         told = data["summary"]["deflection"]
         assert told["thickness"] == pytest.approx(8 * 0.18288) and told["value"] == pytest.approx(abs(data["summary"]["max_displacement"]["components"][2]))
-        assert told["ratio"] == pytest.approx(told["value"] / told["thickness"]) == pytest.approx(share * 2.483, rel=1e-3)
+        assert told["ratio"] == pytest.approx(told["value"] / told["thickness"]) == pytest.approx(share * 2.487, rel=1e-3)
         assert told["past_linear"] is past is (told["ratio"] > FOLLOW_FROM)
         words = " ".join(explanation(data["summary"], data["coupon"], frame.units, data["labels"])["sentences"])
-        assert ("That is 2.483 times the plate's thickness of 1.463 mm." in words) is past
+        assert ("That is 2.487 times the plate's thickness of 1.463 mm." in words) is past
         assert ("nonlinear geometry, in the Analysis step, follows the shape" in words) is past
 
 

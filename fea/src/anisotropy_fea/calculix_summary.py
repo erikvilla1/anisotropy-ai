@@ -84,11 +84,13 @@ def calculix_summary(record_path: Path, units: str, extensometer: tuple[tuple[st
     gauge = [r for r in rows if r.group == GAUGE_GROUP]
     if gauge:
         element = gauge[0].name
-        plies: dict[int, dict] = {}
+        plies: dict[tuple[int, int], dict] = {}
         for r in gauge:
             if r.name != element or r.ply is None:
                 continue
-            entry = plies.setdefault(r.ply, {"ply": r.ply, "ours": [None, None, None], "calculix": [None, None, None], "agrees": [None, None, None]})
+            side = {None: 0, "bottom": 0, "top": 1}.get(r.face, 2)  # a shell ply's two faces, bottom first (ADR-0053)
+            entry = plies.setdefault((r.ply, side), {"ply": r.ply, "face": r.face, "ours": [None, None, None], "calculix": [None, None, None],
+                                                     "agrees": [None, None, None]})
             entry["ours"][r.component] = convert(r.kernel, "stress", record_units, units)
             entry["calculix"][r.component] = convert(r.reference, "stress", record_units, units)
             entry["agrees"][r.component] = r.agrees

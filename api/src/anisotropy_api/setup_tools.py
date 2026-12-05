@@ -61,6 +61,8 @@ DOGBONE_TEST = "unnotched tension"
 # Rows a change may not make: the test and the unit system change what every other row means, and the page changes them itself.
 FIXED_ROWS = frozenset({"test", "units"})
 NUMBER = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$", re.IGNORECASE)
+# The Ply thickness row's split into one thickness per ply row (ADR-0046 amendment 10), as intake.THICKNESS_SPLIT reads it
+THICKNESS_SPLIT = re.compile(r"\s*[;/]\s*|,\s+")
 ANGLE_UNITS = {"rad": Decimal(1), "radian": Decimal(1), "radians": Decimal(1),
                "deg": None, "degs": None, "degree": None, "degrees": None, "°": None}  # None: degrees, times pi/180
 ABAQUS_NAMES: list[tuple[frozenset[int], str]] = [(frozenset({1, 2, 3}), "pinned"), (frozenset({1, 5, 6}), "XSYMM"),
@@ -430,6 +432,20 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
         if f.get("required"):
             return f"{f['label']} is required and cannot be left blank"
         new = ""
+    elif key == "ply_thickness" and len(parts := [p for p in THICKNESS_SPLIT.split(text) if p]) > 1:
+        # one thickness per ply row when the plies differ, bottom first (ADR-0046 amendment 10); the form's check matches the count to the rows
+        each = []
+        for part in parts:
+            number = _decimal(part)
+            if number is None:
+                return f"{part!r} is not a number: give one thickness per ply row, bottom first, split by commas"
+            converted = _converted(number, change.get("unit"), labels["length"])
+            if isinstance(converted, str):
+                return converted
+            if converted <= 0:
+                return f"{part} is not a ply's thickness: each is a number greater than 0"
+            each.append(_written(converted))
+        new = ", ".join(each)
     elif f["kind"] in ("number", "whole", "angle"):
         number = _decimal(text)
         if number is None:

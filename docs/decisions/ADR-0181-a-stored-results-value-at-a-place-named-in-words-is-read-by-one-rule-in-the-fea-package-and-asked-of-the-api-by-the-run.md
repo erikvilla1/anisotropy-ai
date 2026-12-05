@@ -1,4 +1,4 @@
-# ADR-0180: A stored result's value at a place named in words is read by one rule in the fea package, and asked of the API by the run
+# ADR-0181: A stored result's value at a place named in words is read by one rule in the fea package, and asked of the API by the run
 
 - Status: Proposed; the chat and a plan's answer step read a question at a place through the model since amendment 1
 - Date: 2026-12-04

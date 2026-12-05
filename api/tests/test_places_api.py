@@ -1,4 +1,4 @@
-"""A coupon job's result read at a place named in words (ADR-0180): POST /v1/coupon-jobs/{id}/at hands the fields the run wrote, the
+"""A coupon job's result read at a place named in words (ADR-0181): POST /v1/coupon-jobs/{id}/at hands the fields the run wrote, the
 place and the quantity to fea/tools/studio_tool.py place, and answers with what it read or the reason it cannot. Stand-ins play the run
 and the tool here, so these tests need neither the fea environment nor CalculiX; fea/tests/test_places.py runs the reader and the tool."""
 

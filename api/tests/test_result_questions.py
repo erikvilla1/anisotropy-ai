@@ -55,6 +55,15 @@ def test_the_schema_holds_names_on_offer_and_whole_numbers_only():
     assert [name for name, p in properties.items() if p.get("type") == "string" and "enum" not in p] == []
 
 
+def test_a_shells_shear_through_the_thickness_is_offered_in_words_and_kept_when_read():
+    """S13 and S23 (ADR-0053 amendment 2): offered with words that say they are between the plies and in the ply's own axes, and a
+    reading of "interlaminar shear" as both is kept, in the offer's order; the page offers them only for a shell solved since."""
+    words = {q["key"]: q["words"] for q in view_of("interlaminar shear at element 12")["quantities"]}
+    assert "through the thickness" in words["S13"] and "τ₁₃" in words["S13"] and "τ₂₃" in words["S23"]
+    reading = kept("interlaminar shear at element 12", answer(kind="values", quantities=("S23", "S13"), element=12, sense=None))
+    assert reading.request["quantities"] == ["S13", "S23"] and reading.request["element"] == 12
+
+
 # --------------------------------------------------------------------------------------------- the guard
 
 def test_a_reading_inside_the_offer_is_kept_in_the_offers_order():
@@ -249,7 +258,7 @@ def test_a_reading_is_recorded_with_the_model_that_read_it(recording, monkeypatc
     assert run["response"]["request"]["quantities"] == ["S11"]
 
 
-# --------------------------------------------------------------------------------------------- a value at a place (ADR-0180 amendment 1)
+# --------------------------------------------------------------------------------------------- a value at a place (ADR-0181 amendment 1)
 
 def place(at, quantity="stress_along_load", x=None, y=None, to_x=None, to_y=None, distances=(), radii=(), edge=False, direction=None, angles=(),
           ply=None, face=None):

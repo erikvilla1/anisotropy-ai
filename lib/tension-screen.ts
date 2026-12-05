@@ -27,8 +27,16 @@ export const SIZE_KEYS = ["length", "width", "tab_length"];
 /** The same screen's coupon with a centre hole, offered since ADR-0089 amendment 9: under no standard, its size and hole set in CAD. */
 export { OPEN_HOLE_TEST };
 export const isOpenHole = (form: StudioForm): boolean => (form.test ?? "").trim() === OPEN_HOLE_TEST;
-/** The coupon's sizes: the three of the tension coupon, and an open-hole coupon's hole. */
-export const sizeKeysOf = (form: StudioForm): string[] => (isOpenHole(form) ? [...SIZE_KEYS, "hole_diameter"] : SIZE_KEYS);
+/** The same screen's strip on two supports, pushed down at mid-span by a force or a set travel, offered since ADR-0089 amendment 10:
+ * under no standard (ASTM D7264 is not among ours yet), its length and width set in CAD, its supports under Boundary conditions. */
+export const BENDING_TEST = "three-point bending";
+export const isThreePoint = (form: StudioForm): boolean => (form.test ?? "").trim() === BENDING_TEST;
+/** Where a bending coupon's supports stand: the span between the two support lines, and how far the strip reaches past each. */
+export const SUPPORT_KEYS = ["span", "overhang"];
+/** The coupon's sizes: the three of the tension coupon, an open-hole coupon's hole too, and a bending coupon's length and width (no tabs:
+ * its supports and nose hold and load it). */
+export const sizeKeysOf = (form: StudioForm): string[] =>
+  (isOpenHole(form) ? [...SIZE_KEYS, "hole_diameter"] : isThreePoint(form) ? ["length", "width"] : SIZE_KEYS);
 export const MESH_KEYS = ["element_size"];
 /** The screen's own hints under its inputs (audit fea-run-6): the form's help is written for the Excel form and names the team's tools, so
  * the product view says what a value is in its own words. A row not listed here keeps the first sentence of its help. */
@@ -44,7 +52,7 @@ export const TENSION_HINTS: Record<string, string> = {
   own_F2c: "Strength across the fibres in compression, as a positive number.",
   own_F6: "In-plane shear strength.",
   own_source: "Where these numbers come from: a datasheet and its date, or a test report.",
-  ply_thickness: "The cured thickness of one ply, e.g. 0.127.",
+  ply_thickness: "The cured thickness of one ply, e.g. 0.127; or, when the plies differ, one per ply row, bottom first, e.g. 0.1, 0.1, 0.4.",
   G13: "Out-of-plane shear modulus, fibre-thickness plane. Optional: G12 is used if blank.",
   G23: "Out-of-plane shear modulus across the fibres. Optional.",
   control: "Displacement or force at the top grip.",
@@ -53,7 +61,18 @@ export const TENSION_HINTS: Record<string, string> = {
   width: "Across the coupon, e.g. 25.",
   tab_length: "How much of each end the grip holds, e.g. 56.",
   element_size: "Smaller is finer and slower, e.g. 2.",
+  span: "Between the two support lines, e.g. 64.",
+  overhang: "How far the strip reaches past each support. Leave blank to centre the supports on the strip.",
 };
+/** The same hints where a bending coupon's differ: its load is at the loading nose, not a grip (ADR-0089 amendment 10). */
+export const BENDING_HINTS: Record<string, string> = {
+  ...TENSION_HINTS,
+  control: "Displacement or force at the loading nose, pushing down.",
+  value: "A positive number, e.g. 1 mm or 100 N.",
+  length: "The whole strip, end to end, e.g. 80.",
+};
+/** The hints for the coupon on the screen. */
+export const hintsOf = (form: StudioForm): Record<string, string> => (isThreePoint(form) ? BENDING_HINTS : TENSION_HINTS);
 /** The screen's own labels where the form's label is a code (audit fea-run-6). */
 export const TENSION_LABELS: Record<string, string> = { own_nu12: "Own material: ν₁₂" };
 /** A row's label on the screen: its own, else the form's in the coupon's units. */
@@ -68,9 +87,12 @@ export function fixRowWords(field: FieldDefinition, units: string, allTests: boo
   };
 }
 
-/** Every row the screen may send: nothing else of an older project's rows goes with it. An open-hole coupon sends its test and its hole too. */
+/** Every row the screen may send: nothing else of an older project's rows goes with it. An open-hole coupon sends its test and its hole too;
+ * a bending coupon its test and its supports, and neither tabs nor a standard (the package chooses none, ADR-0089 amendment 10). */
 export const TENSION_KEYS = ["library", ...PLY_KEYS, "symmetric", "standard", "filled_by", ...OWN_MATERIAL_KEYS, ...LOAD_KEYS, ...SIZE_KEYS, ...MESH_KEYS];
 const OPEN_HOLE_KEYS = ["test", "hole_diameter"];
+const BENDING_SENT = [...TENSION_KEYS.filter((key) => key !== "tab_length" && key !== "standard"), "test", ...SUPPORT_KEYS];
+const sentKeys = (form: StudioForm): string[] => (isOpenHole(form) ? [...TENSION_KEYS, ...OPEN_HOLE_KEYS] : isThreePoint(form) ? BENDING_SENT : TENSION_KEYS);
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 const filled = (form: StudioForm, key: string): boolean => Boolean((form[key] ?? "").trim());
@@ -85,10 +107,13 @@ export function needsPlyThickness(form: StudioForm): boolean {
   return picked !== undefined && picked.thickness === null;
 }
 /** Whether the standard is D3039 or none. A form that names no test yet is a new one: D3039, whatever the blank form's Standard row says;
- * the screen's two choices write the test with the standard, so a choice of none is kept. */
-export const underD3039 = (form: StudioForm): boolean => !(form.test ?? "").trim() || (form.standard ?? "").trim() !== NO_STANDARD;
-/** Rows whose blank-form default is left to the software when unchanged, so the choice and its reason appear under How we built it. */
-const LEFT_AT_DEFAULT = ["element_size"];
+ * the screen's two choices write the test with the standard, so a choice of none is kept. A bending coupon is under none: D3039 is a
+ * tension standard. */
+export const underD3039 = (form: StudioForm): boolean =>
+  !(form.test ?? "").trim() || (!isThreePoint(form) && (form.standard ?? "").trim() !== NO_STANDARD);
+/** Rows whose blank-form default is left to the software when unchanged, so the choice and its reason appear under How we built it: the
+ * element size, and a bending coupon's overhang, which the package then works out from its length and span (ADR-0089 amendment 10). */
+const LEFT_AT_DEFAULT = ["element_size", "overhang"];
 
 /** What is still missing before the screen can build: the material, the layup, and with no standard the size. Empty when ready. */
 export function tensionMissing(form: StudioForm): string[] {
@@ -99,6 +124,7 @@ export function tensionMissing(form: StudioForm): string[] {
   } else if (needsPlyThickness(form) && !filled(form, "ply_thickness")) missing.push(fieldByKey.ply_thickness?.label ?? "ply_thickness");
   if (!filled(form, "ply_1") || !filled(form, "symmetric")) missing.push("the layup");
   if (!underD3039(form)) for (const key of sizeKeysOf(form)) if (!filled(form, key)) missing.push(fieldByKey[key]?.label ?? key);
+  if (isThreePoint(form) && !filled(form, "span")) missing.push(fieldByKey.span?.label ?? "span");
   return missing;
 }
 export const tensionReady = (form: StudioForm): boolean => tensionMissing(form).length === 0;
@@ -122,7 +148,7 @@ export function tensionValues(form: StudioForm): StudioValues {
   // so the package's choice of it, with its reason, stays under How we built it
   if (units !== DEFAULT_UNITS) values.units = units;
   const own = isOwnMaterial(form);
-  for (const key of isOpenHole(form) ? [...TENSION_KEYS, ...OPEN_HOLE_KEYS] : TENSION_KEYS) {
+  for (const key of sentKeys(form)) {
     if (own ? key === "library" : OWN_MATERIAL_KEYS.includes(key) && !LIBRARY_TOO.includes(key)) continue;
     if (key === "standard" && !(form.test ?? "").trim()) continue; // a new form: the package chooses D3039
     const text = (form[key] ?? "").trim();
@@ -159,7 +185,7 @@ export type BuiltLine = { key: string; label: string; value: string; reason: str
 
 /** The rows "Model settings" shows: the engineering choices (audit fea-run-15). Who set the coupon up, the day, where its size is recorded
  * from and the grip region are the record's bookkeeping, kept in the checklist and the package, not shown here. */
-export const SHOWN_BUILT = ["test", "units", "standard", "width", "length", "tab_length", "strain_device", "strain_length", "grips", "control", "value",
+export const SHOWN_BUILT = ["test", "units", "standard", "width", "length", "tab_length", "overhang", "strain_device", "strain_length", "grips", "control", "value",
   "element_size", "G13", "G23", "criteria"];
 /** The package's values in words, not codes (audit fea-run-12): "nodal" grips hold every node of each tab, which an engineer calls clamped. */
 const VALUE_WORDS: Record<string, Record<string, string>> = {

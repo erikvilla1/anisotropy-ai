@@ -88,7 +88,8 @@ from anisotropy_fea.model import to_si  # noqa: E402
 from anisotropy_fea.recovery import deck_f12_star, strength_ratios  # noqa: E402
 from anisotropy_fea.report import (comparison_rows, element_centroids, fpf_place, laminate_check,  # noqa: E402
                                    model_facts, plate_without_grips, solve_record, summarize)
-from anisotropy_fea.spec import BENDING_KINDS, PLATE_KINDS, TEST_CODES, coupon_card, full_angles, load_spec, spec_material, spec_ply_thickness  # noqa: E402
+from anisotropy_fea.spec import (BENDING_KINDS, PLATE_KINDS, TEST_CODES, coupon_card, full_angles, load_spec, spec_material,  # noqa: E402
+                                 spec_ply_thicknesses, uniform_ply_thickness)
 from anisotropy_fea.units import deck_units_of, from_si, units_words  # noqa: E402
 from anisotropy_fea.calculix_summary import calculix_test_method, extensometer_of  # noqa: E402
 from anisotropy_fea.standards.conformance import LEVEL_WORDS, conformance  # noqa: E402
@@ -303,7 +304,7 @@ def material_section(spec, units: str, spec_path: Path) -> str:
                "was given or how it was chosen), and the source gives no page for them."),
         escape(team.SYMBOLS),
         rf"What the record does not give: {escape('; '.join(lib.not_provided) or 'nothing listed')}. "
-        + escape(f"The ply thickness, {from_si(spec_ply_thickness(spec), 'length', units):g} {documents.UNIT_LABEL[units]['length']}, is "
+        + escape(f"{ply_thickness_words(spec, units)}, {'is' if uniform_ply_thickness(spec) is not None else 'are'} "
                  + ("the library record's." if spec.layup.ply_thickness == "library" else team.stated_in_spec(spec_path, "ply_thickness") + ".")),
     ])
 
@@ -566,13 +567,13 @@ def finite_element_physics(spec, deck, solution, units: str) -> str:
             r"Its transverse shear strain is interpolated from the midpoints of its edges (the MITC4 element), so a thin plate does not lock.",
             r"\textbf{Its stiffness.} The laminate law joins stretching, bending and transverse shear:"
             r"\begin{equation*}\begin{bmatrix}\mathbf{N}\\ \mathbf{M}\end{bmatrix} = \begin{bmatrix}\mathbf{A} & \mathbf{B}\\ \mathbf{B} & \mathbf{D}\end{bmatrix}"
-            r"\begin{bmatrix}\boldsymbol{\varepsilon}^0\\ \boldsymbol{\kappa}\end{bmatrix},\qquad \mathbf{Q} = k\,\mathbf{H}\,\boldsymbol{\gamma},"
+            r"\begin{bmatrix}\boldsymbol{\varepsilon}^0\\ \boldsymbol{\kappa}\end{bmatrix},\qquad \mathbf{Q} = \mathbf{H}\,\boldsymbol{\gamma},"
             r"\qquad \mathbf{D} = \tfrac13\sum_{k=1}^{N}\bar{\mathbf{Q}}_k\,(z_k^3 - z_{k-1}^3),\end{equation*}"
-            r"with $\mathbf{H}$ the transverse shear stiffness from each ply's $G_{13}$ and $G_{23}$ and $k = 5/6$. The element's stiffness is the "
+            r"with $\mathbf{H}$ the transverse shear stiffness from the plies' equilibrium, $\mathbf{H}^{-1} = \int \mathbf{T}^{\mathsf{T}}\mathbf{C}^{-1}\mathbf{T}\,dz$, where $\mathbf{T}(z)$ is the shear stress through the thickness per unit shear force when the laminate bends and $\mathbf{C}$ each ply's $G_{13}$ and $G_{23}$ turned to the coupon's axes; one material gets $\tfrac56 Gh$. The element's stiffness is the "
             r"work of these forces over its area, integrated with $2\times2$ Gauss points:"
             r"\begin{equation*}\mathbf{k}_e = \int_{-1}^{1}\!\!\int_{-1}^{1}\Bigl(\begin{bmatrix}\mathbf{B}_m\\ \mathbf{B}_b\end{bmatrix}^{\mathsf{T}}"
             r"\begin{bmatrix}\mathbf{A} & \mathbf{B}\\ \mathbf{B} & \mathbf{D}\end{bmatrix}\begin{bmatrix}\mathbf{B}_m\\ \mathbf{B}_b\end{bmatrix}"
-            r" + k\,\mathbf{B}_s^{\mathsf{T}}\mathbf{H}\,\mathbf{B}_s\Bigr)\det\mathbf{J}\;d\xi\,d\eta.\end{equation*}",
+            r" + \mathbf{B}_s^{\mathsf{T}}\mathbf{H}\,\mathbf{B}_s\Bigr)\det\mathbf{J}\;d\xi\,d\eta.\end{equation*}",
         ]
     body += [
         r"\textbf{Equilibrium.} The element stiffnesses are added at the nodes they share into the coupon's stiffness $\mathbf{K}$, and the "
@@ -643,6 +644,17 @@ def engine_chapter(src: Sources, spec, deck, units: str, committed: Path) -> str
     ])
 
 
+def ply_thickness_words(spec, units: str) -> str:
+    """The ply thickness in words, in the coupon's units: "The ply thickness, 0.183 mm", or each ply's, bottom first, where they differ
+    (ADR-0046 amendment 10): "The ply thicknesses, bottom first, 0.1, 0.4, 0.1 mm"."""
+    unit = documents.UNIT_LABEL[units]["length"]
+    one = uniform_ply_thickness(spec)
+    if one is not None:
+        return f"The ply thickness, {from_si(one, 'length', units):g} {unit}"
+    each = ", ".join(f"{from_si(t, 'length', units):g}" for t in spec_ply_thicknesses(spec))
+    return f"The ply thicknesses, bottom first, {each} {unit}"
+
+
 def model_inputs(spec) -> list[tuple[str, str]]:
     """The coupon's inputs as a reader reads them, in its stated units: the rows of the model's table in Chapter 3, plain text."""
     units = spec.units
@@ -671,9 +683,11 @@ def model_inputs(spec) -> list[tuple[str, str]]:
                  + (f"; around the hole {m.hole.circumferential} nodes and {m.hole.radial_layers} rings" if m.hole is not None else "")))
     if spec.layup is not None:
         angles = full_angles(spec)
+        one = uniform_ply_thickness(spec)  # the plies may each have their own (ADR-0046 amendment 10)
+        each = ", ".join(f"{from_si(t, 'length', units):g}" for t in spec_ply_thicknesses(spec))
+        thickness = f"ply thickness {L(one)}" if one is not None else f"ply thicknesses, bottom first, {each} {lab['length']}"
         rows.append(("Layup", f"[{'/'.join(f'{a:g}' for a in spec.layup.angles)}]{'s' if spec.layup.symmetric else ''}: "
-                              f"{len(angles)} plies, bottom first {', '.join(f'{a:g}' for a in angles)} degrees from the length; "
-                              f"ply thickness {L(spec_ply_thickness(spec))}"))
+                              f"{len(angles)} plies, bottom first {', '.join(f'{a:g}' for a in angles)} degrees from the length; {thickness}"))
     material = spec_material(spec)
     if spec.material.library is not None:
         rows.append(("Material", f"{material.name}, library record {spec.material.library}"

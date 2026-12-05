@@ -3,7 +3,9 @@ and the folder back from the store into a new container. A dictionary stands in 
 S3-compatible store (a local MinIO, or R2) runs only when TEST_S3_ENDPOINT, TEST_S3_BUCKET, TEST_S3_ACCESS_KEY_ID and
 TEST_S3_SECRET_ACCESS_KEY are set."""
 
+import gzip
 import hashlib
+import json
 import os
 import urllib.request
 import uuid
@@ -50,6 +52,8 @@ def test_a_jobs_files_go_by_key_and_the_zip_stands_for_the_package_folder(tmp_pa
                       "fields": "coupons/IM7-UNT-L1/attempt-02/files/fields/IM7-UNT-L1-fields.json",
                       "package": "coupons/IM7-UNT-L1/attempt-02/package.zip"}
     assert store.objects[stored["fields"]] == (b'{"a": 1}', "application/json", None)
+    # the JSON the page fetches is stored gzipped, the files a browser saves as they are (ADR-0050 amendment 4)
+    assert store.encodings == {stored["fields"]: "gzip"}
     assert store.objects[stored["document"]][1:] == ("application/pdf", 'attachment; filename="IM7-UNT-L1.pdf"')
     assert store.objects[stored["package"]] == (b"PK\x03\x04", "application/zip", 'attachment; filename="2026-10-30_IM7-UNT-L1.zip"')
 
@@ -191,6 +195,71 @@ def test_a_download_name_is_letters_digits_and_a_few_marks_with_the_files_suffix
     for bad in ("report.zip", "../x.pdf", "a b.pdf", 'a"b.pdf', ".pdf", "r;x.pdf"):
         with pytest.raises(ValueError):
             storage.download_name(bad, ".pdf")
+
+
+def test_a_json_file_fetched_gzipped_is_given_back_as_json_and_nothing_else_is_touched(tmp_path):
+    """ADR-0050 amendment 4: a store hands a gzipped JSON file back as stored or decoded, as it pleases; the disk then holds the JSON."""
+    text = b'{"reaction": 1.0, "elements": [1, 2, 3]}'
+    packed = tmp_path / "fields.json"
+    packed.write_bytes(gzip.compress(text))
+    storage.ungzip_in_place(packed)
+    assert packed.read_bytes() == text and list(tmp_path.iterdir()) == [packed]
+    storage.ungzip_in_place(packed)  # already plain: left as it is
+    assert packed.read_bytes() == text
+    bundle = tmp_path / "bundle.zip"  # a file of another kind that happens to begin as gzip does is never opened
+    bundle.write_bytes(gzip.compress(b"not ours to open"))
+    storage.ungzip_in_place(bundle)
+    assert bundle.read_bytes()[:2] == storage.GZIP_MAGIC
+    assert storage.encoding_of(Path("a/IM7-OHT-L1-fields.json")) == "gzip"
+    assert storage.encoding_of(Path("a/report.pdf")) is None and storage.encoding_of(Path("a/deck.inp")) is None
+
+
+@pytest.fixture
+def s3_server():
+    """moto's S3 server on a free port of this machine, with a bucket: the S3 API as R2 speaks it, for the store's own round trip."""
+    import socket
+
+    import boto3
+    from moto.server import ThreadedMotoServer
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = ThreadedMotoServer(ip_address="127.0.0.1", port=port, verbose=False)
+    server.start()
+    try:
+        endpoint = f"http://127.0.0.1:{port}"
+        boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1", aws_access_key_id="test-only",
+                     aws_secret_access_key="test-only").create_bucket(Bucket="anisotropy-test")
+        yield StorageSettings("anisotropy-test", endpoint, "test-only", "test-only")
+    finally:
+        server.stop()
+
+
+def test_a_jobs_fields_are_stored_gzipped_and_a_link_serves_them_to_a_browser_that_asks_for_gzip(tmp_path, s3_server):
+    """ADR-0050 amendment 4: the fields go to the store compressed, with `Content-Encoding: gzip`, under their own key and content type;
+    the link a browser follows serves them compressed with that header, which a browser opens itself, and `get` gives back the JSON."""
+    client = storage.R2Store(s3_server)
+    fields = tmp_path / "IM7-OHT-L1-fields.json"
+    text = json.dumps({"elements": [{"id": n, "stress": [n * 1.5, -n * 0.25, 0.0]} for n in range(20_000)]}).encode("utf-8")
+    fields.write_bytes(text)
+    key = storage.store_file(client, "IM7-OHT-L1", "attempt-01", "fields", fields)
+    held = client.client.get_object(Bucket=client.bucket, Key=key)
+    assert held["ContentEncoding"] == "gzip" and held["ContentType"] == "application/json"
+    body = held["Body"].read()
+    assert body[:2] == storage.GZIP_MAGIC and len(body) < len(text) / 4 and gzip.decompress(body) == text
+    back = tmp_path / "back" / fields.name
+    client.get(key, back)
+    assert back.read_bytes() == text and list(back.parent.iterdir()) == [back]
+    request = urllib.request.Request(client.link(key, seconds=60), headers={"Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        assert response.headers.get("Content-Encoding") == "gzip" and response.headers.get("Content-Type", "").startswith("application/json")
+        assert gzip.decompress(response.read()) == text
+    pdf = tmp_path / "IM7-OHT-L1.pdf"  # a file a browser saves is stored as it is
+    pdf.write_bytes(b"%PDF-1.7 " + b"x" * 1000)
+    document = storage.store_file(client, "IM7-OHT-L1", "attempt-01", "document", pdf)
+    held = client.client.get_object(Bucket=client.bucket, Key=document)
+    assert "ContentEncoding" not in held and held["Body"].read() == pdf.read_bytes()
 
 
 @needs_live_store

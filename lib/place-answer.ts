@@ -1,5 +1,5 @@
 /**
- * A value at a place named in words (ADR-0180 amendment 1): whether a result has a hole to ask about, whether a question names a place
+ * A value at a place named in words (ADR-0181 amendment 1): whether a result has a hole to ask about, whether a question names a place
  * (so the page asks the model to read it as one), and the answer the chat shows from the API's reader, the fea package's own
  * (`anisotropy_fea.places`). Nothing here computes a value: every number is the reader's, printed as the page prints a result. Pure, so
  * `tests/place-answer.test.ts` holds the words.

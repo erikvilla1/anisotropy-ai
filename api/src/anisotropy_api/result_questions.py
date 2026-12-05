@@ -15,7 +15,7 @@ The guard:
 - an element is a whole number the message writes: an element is only ever named by its number, or by a click ("here");
 - an extreme names its end, and its region is one on offer;
 - a question back may hold only numbers the message holds;
-- "place" (ADR-0180 amendment 1) asks for a value at a place named in words: a point, points along a line, points out from a hole, points
+- "place" (ADR-0181 amendment 1) asks for a value at a place named in words: a point, points along a line, points out from a hole, points
   on a hole's edge, or a hole's stress concentration factor. Every coordinate, distance, multiple of the radius and angle is a number the
   message writes; a hole's place only on a model with a hole; a ply's quantity with a ply the laminate holds, the laminate's without one.
   The guard writes the place in the fea package's own words (`anisotropy_fea.places`), and the API's reader answers it from the run's
@@ -44,6 +44,8 @@ QUANTITIES: dict[str, str] = {
     "E11": "ply strain along the fibres, ε₁",
     "E22": "ply strain across the fibres, ε₂",
     "E12": "ply engineering shear strain, γ₁₂",
+    "S13": "ply shear stress through the thickness along the fibres, τ₁₃ (a shell's, between the plies; τxz on a 0° ply)",
+    "S23": "ply shear stress through the thickness across the fibres, τ₂₃ (a shell's, between the plies; τyz on a 0° ply)",
 }
 REGIONS: dict[str, str] = {
     "default": "no region named: the gauge section where the model has one, else the whole model",
@@ -53,7 +55,7 @@ REGIONS: dict[str, str] = {
 KINDS = ("values", "extreme", "failure", "place", "none")
 SENSES = ("largest", "smallest", "magnitude")
 MAX_PLIES = 200
-# A place in words (ADR-0180 amendment 1), each kind as the model reads it; the hole's three only on a model with a hole.
+# A place in words (ADR-0181 amendment 1), each kind as the model reads it; the hole's three only on a model with a hole.
 PLACES: dict[str, str] = {
     "point": "one point, at the x and y the message writes, in the model's millimetres",
     "line": "points along a straight line from (x, y) to (to_x, to_y), at the distances from its start the message writes",
@@ -167,7 +169,7 @@ def question_guard(raw: dict[str, Any], message: str, view: dict[str, Any]) -> K
     if kind not in KINDS:
         kept.dropped.append(f"{kind!r} is not a kind of request")
         return kept
-    if kind == "place":  # a value at a place named in words (ADR-0180 amendment 1), read by the API's reader from the stored result
+    if kind == "place":  # a value at a place named in words (ADR-0181 amendment 1), read by the API's reader from the stored result
         place, reason = place_read(raw.get("place"), written, view)
         if place is None:
             kept.dropped.append(reason or "the place is not one on offer")

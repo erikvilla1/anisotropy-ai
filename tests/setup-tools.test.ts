@@ -22,8 +22,8 @@ test("a plate's values are what the page writes, rows and lists alike", () => {
 });
 
 test("a coupon's values are what the page sends for a run, which the planner's run sends too (ADR-0144)", () => {
-  // `api/tests/test_planner.py` holds `planner.run_values` to the same cases
-  assert.equal(FIXTURE.coupons.length, 3);
+  // `api/tests/test_planner.py` holds `planner.run_values` to the same cases; the fourth, a three-point bending coupon (ADR-0089 amendment 10)
+  assert.equal(FIXTURE.coupons.length, 4);
   for (const c of FIXTURE.coupons) assert.deepEqual(workspaceValues(c.form, NO_LISTS, false), c.values, c.name);
 });
 

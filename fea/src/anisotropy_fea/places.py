@@ -1,4 +1,4 @@
-"""A stored result's value at a place named in words (ADR-0180): a point of the model, a height through the laminate, points along a
+"""A stored result's value at a place named in words (ADR-0181): a point of the model, a height through the laminate, points along a
 line or out from a hole, the edge of a hole, and the concentration factor at a hole.
 
 It reads a coupon's or a plate's result as `fields.field_data` writes it and solves nothing again, so the page, the API, the planner and
@@ -77,7 +77,7 @@ QUANTITIES: dict[str, Quantity] = {q.name: q for q in (
     _q("tau_yz", "ply transverse shear stress on a face normal to y", "stress", "ply", ("ply", "transverse_shear_xy"), 1, MODEL),
 )}
 HOOP = "tangential"  # the stress along a hole's edge, from the laminate stress (or a ply's stress in the model's axes) turned to the edge
-# The laminate's stress named by the load's direction (ADR-0180 amendment 1): along the pull and across it, read as the model's own x or y
+# The laminate's stress named by the load's direction (ADR-0181 amendment 1): along the pull and across it, read as the model's own x or y
 # by the axis the plate is pulled along, so a question in an engineer's words ("the stress along the load") needs no axis.
 BY_LOAD = {"laminate_sigma_load": ("laminate_sigma_x", "laminate_sigma_y"), "laminate_sigma_across_load": ("laminate_sigma_y", "laminate_sigma_x")}
 
