@@ -35,6 +35,9 @@ from .part_solve import GROWN_SPARE, HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused,
 RATIO = hole_study.RATIO  # each step of the series: the elements round a hole times this, to the nearest whole element
 STUDY_MOST = 30_000  # the study's ceiling where the solve states none: the hosted job's (`part_job.MOST_ELEMENTS`)
 SETTLE_STAGE = "settle"  # the stage a job is told while the study refines the mesh round the holes
+SWINGS = 2  # reversals in a row after which a series is taken to swing up and down: the study stops there, not known (ADR-0169
+# amendment 6). Fixed before any part was run on it: [0/30/0/-30]s on a plate of our own swung by 0.03 % from 216 round on and would
+# otherwise have refined to the ceiling, about 78 s and 26,000 elements, to the same end
 
 
 def applies(solved: Solved) -> bool:
@@ -129,6 +132,9 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
         if hole_study.settled(found):
             chosen = series
             break
+        if swinging(series):
+            chosen = series
+            break
         following = rounds(count * RATIO)
         if not fits(following):
             limit = True
@@ -162,6 +168,19 @@ def estimate_of(series: list[dict]) -> dict | None:
     return hole_study.estimate([e["ratio"] for e in series], [1.0 / e["round"] for e in series])
 
 
+def swinging(series: list[dict]) -> bool:
+    """Whether the last `SWINGS` + 1 steps of a series each turned back on the one before: the answer moves up and down, so no three
+    in a row move one way and the rule cannot estimate it, however small the steps. A step of no size (`hole_study.STILL` of the
+    answer) turns nothing."""
+    ratios = [e["ratio"] for e in series[-(SWINGS + 2):]]
+    if len(ratios) < SWINGS + 2:
+        return False
+    steps = [b - a for a, b in zip(ratios, ratios[1:])]
+    if any(abs(step) <= hole_study.STILL * (abs(ratios[-1]) or 1.0) for step in steps):
+        return False
+    return all(a * b < 0.0 for a, b in zip(steps, steps[1:]))
+
+
 def largest_fitting(fits: Callable[[int], bool], start: int) -> int:
     """The largest count round a hole from `start` up that keeps the part within the ceiling (`fits` grows false as it rises)."""
     low, high = start, start * 2
@@ -182,7 +201,10 @@ def study_check(chosen: list[dict], found: dict | None, series: list[dict], limi
     falling = len(ratios) > 1 and all(b < a for a, b in zip(ratios, ratios[1:]))
     overall = min((w["lowest_strength_ratio"] for w in answered.answer["walls"] if w.get("lowest_strength_ratio") is not None), default=None)
     fails = overall is not None and overall < 1.0 and (overall < ratios[-1] or falling)
-    read = ", ".join(f"{e['ratio']:.4g} at {e['round']}" for e in chosen[-3:])
+    swung = not settled and swinging(chosen)
+    read = ", ".join(f"{e['ratio']:.4g} at {e['round']}" for e in chosen[-(SWINGS + 2 if swung else 3):])
+    tail = ratios[-(SWINGS + 2):]
+    spread = (max(tail) - min(tail)) / (abs(tail[-1]) or 1.0)
     left = None if found is None else found.get("left")
     estimated = ("the three do not move one way with shrinking steps, so the error left cannot be estimated" if left is None
                  else f"the error left in the last is estimated at {100 * left:.2g} %")
@@ -190,6 +212,10 @@ def study_check(chosen: list[dict], found: dict | None, series: list[dict], limi
     if settled:
         says = (f"refined round the holes until the answer settled: {of} read {read} elements round each hole, and {estimated}, "
                 f"under the {100 * hole_study.SETTLED:g} % taken as settled")
+    elif swung:
+        says = (f"refined round the holes until the answer stopped moving one way: {of} read {read} elements round each hole, up and "
+                f"down by {100 * spread:.2g} % at most, so the error left cannot be estimated, "
+                + ("and whether it holds is not known from this mesh, though a ply fails all the same" if fails else "and it is not known from this mesh"))
     else:
         why = (f"refined round the holes as far as {most:,} elements allow" if limit and not refused
                else "refined round the holes until the part could not be meshed finer" if refused
@@ -201,4 +227,4 @@ def study_check(chosen: list[dict], found: dict | None, series: list[dict], limi
     return {"name": HOLE_CHECK, "passed": settled, "walls": [] if settled else walls, "says": says,
             "series": chosen, "solves": series if series is not chosen else None, "estimate": found, "settled": settled,
             "mark": hole_study.SETTLED, "ratio": RATIO, "safety": None if found is None else found.get("safety"), "most": most, "at_the_limit": limit,
-            "fails_all_the_same": bool(fails and not settled), "seconds": round(seconds, 1)}
+            "swung": swung, "fails_all_the_same": bool(fails and not settled), "seconds": round(seconds, 1)}

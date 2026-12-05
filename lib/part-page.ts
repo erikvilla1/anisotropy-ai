@@ -271,11 +271,15 @@ export function solvedLine(result: PartResult): string {
   const d = result.displacement;
   const ratio = lowest && lowest.lowest_strength_ratio !== null ? `lowest strength ratio ${ratioText(lowest.lowest_strength_ratio)} on ${lowest.id}, ply ${lowest.ply}; ` : "";
   const coarse = coarseMesh(result);
-  const holes = holeStress(result);
+  const unknown = unknownPast(holeStress(result), coarse);
   return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
     + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "")
-    + (holesUnknown(holes) ? `; the stress at the holes of ${wallList(holes.walls)} is not known from this mesh` : "");
+    + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "");
 }
+
+/** The walls whose stress at the holes is not known, past those the mesh check already names: a wall is named once in a line. */
+const unknownPast = (holes: HoleStress | null, coarse: { walls: string[] } | null): string[] =>
+  (holesUnknown(holes) ? holes.walls.filter((w) => !(coarse?.walls ?? []).includes(w)) : []);
 
 /** The verdict on the project card: the lowest strength ratio, and whether a ply fails under the loads stated. */
 export function partVerdict(result: PartResult, map: PartMap): CardVerdict {

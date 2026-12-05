@@ -1038,7 +1038,7 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     expected = area / size_mm**2 + ring_extra
     rings = rings or {}
     finest = min([size_mm, *rings.values()])
-    extend = option.getNumber("Mesh.MeshSizeExtendFromBoundary")
+    extend, smoothing = option.getNumber("Mesh.MeshSizeExtendFromBoundary"), option.getNumber("Mesh.Smoothing")
     try:
         for layered, (algorithm, recombination, subdivision) in [(layered, way) for layered in ((True, False) if rings else (False,))
                                                                  for way in MESHINGS]:
@@ -1046,6 +1046,9 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
             coarse = 2.0 if subdivision else 1.0
             fields = _ring_fields(gmsh, coarse * size_mm, {curve: coarse * edge for curve, edge in rings.items()}, layered)
             option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0 if fields else extend)
+            # The layers' nodes are smoothed in the order the mesher holds them, which changes from run to run: unsmoothed, a ring in
+            # layers is the same mesh every time (ADR-0169 amendment 6), where smoothed its answer moved by about a part in 100,000.
+            option.setNumber("Mesh.Smoothing", 0 if layered else smoothing)
             option.setNumber("Mesh.Algorithm", algorithm)
             option.setNumber("Mesh.MeshSizeMin", coarse * finest)
             option.setNumber("Mesh.MeshSizeMax", coarse * size_mm)
@@ -1067,6 +1070,7 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
                 return layered
     finally:
         option.setNumber("Mesh.MeshSizeExtendFromBoundary", extend)
+        option.setNumber("Mesh.Smoothing", smoothing)
     raise PartSolveRefused(f"The part's surfaces could not be meshed with well-shaped quadrilaterals of {size_mm:g} mm: try another "
                            "element size")
 

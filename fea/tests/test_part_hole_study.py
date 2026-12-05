@@ -61,14 +61,19 @@ def test_a_series_that_closes_on_its_answer_one_way_stops_once_the_error_left_is
     assert [c["name"] for c in solved.answer["checks"]] == ["equilibrium", HOLE_CHECK], "the one mesh's check is replaced"
 
 
-def test_a_series_that_wobbles_is_refined_until_its_last_three_move_one_way():
-    """A mesh's own wobble, half a percent up at one count, keeps the three it lies in from moving one way: the study refines past
-    it, and never takes a wobbling three as settled."""
+def test_a_series_that_swings_up_and_down_stops_there_not_known_with_the_meshes_that_show_it():
+    """ADR-0169 amendment 6: an answer that turned back twice in a row moves up and down, so no three in a row move one way and the
+    rule cannot estimate it: the study stops there rather than refine to the ceiling, says so in words, and the answer is not known
+    from this mesh, the four meshes that swing shown."""
     solve_at, asked = stand_in(lambda n: 1.2 + 40.0 / n**2 + (5e-3 if n == 144 else 0.0))
     check = the_check(part_hole_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
-    assert check["settled"] and asked == [64, 96, 144, 216, 324]
-    ratios = [e["ratio"] for e in check["series"]][-3:]
-    assert ratios[0] > ratios[1] > ratios[2]
+    assert asked == [64, 96, 144, 216], "down, up, down: two reversals in a row"
+    assert check["swung"] and not check["settled"] and not check["passed"] and not check["at_the_limit"] and check["walls"] == ["W1"]
+    assert check["says"].startswith("refined round the holes until the answer stopped moving one way: the lowest strength ratio of W1 "
+                                    "read 1.21 at 64, 1.204 at 96, 1.207 at 144, 1.201 at 216 elements round each hole, up and down by ")
+    assert check["says"].endswith("% at most, so the error left cannot be estimated, and it is not known from this mesh")
+    assert not part_hole_study.swinging([{"ratio": r} for r in (1.0, 0.99, 0.995, 0.996)]), "one reversal is not a swing"
+    assert not part_hole_study.swinging([{"ratio": r} for r in (1.0, 0.99, 0.99, 0.995)]), "a still step turns nothing"
 
 
 def test_a_series_that_has_not_settled_at_the_ceiling_is_not_known_with_the_three_that_end_at_the_largest_count_that_fits():
