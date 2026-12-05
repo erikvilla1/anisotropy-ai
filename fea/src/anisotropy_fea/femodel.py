@@ -209,6 +209,19 @@ def plate_sets(mesh: Mesh2D, spec: CouponSpec) -> Mesh2D:
     return mesh
 
 
+def section_shear_stiffness(model: "FEModel") -> np.ndarray:
+    """The section's transverse shear stiffness H (2, 2) for [gamma_xz, gamma_yz] in global axes, SI, by the rule the kernel applies to a
+    section that states none (`mesh.shear_stiffness_of_plies`, ADR-0053 amendment 3): the decks write it, so the files state the
+    shell we solve. An isotropic material takes G13 = G23 = G."""
+    from .mesh import ply_shear_moduli, shear_stiffness_of_plies  # the kernel's own rule; mesh imports nothing from here
+    from .spec import spec_plies
+
+    plies = spec_plies(model.spec)
+    m = model.material
+    moduli = (m.G12, m.G12) if m.isotropic else (m.G13, m.G23)
+    return shear_stiffness_of_plies(plies, [ply_shear_moduli(moduli, ply.angle_deg) for ply in plies])
+
+
 def laminate_section(spec: CouponSpec) -> tuple[MaterialDefinition, SectionDefinition]:
     """The model's material and its one section from the spec, with no mesh: the plies in order, each with its own thickness (ADR-0046 amendment 10).
     The model takes them from here, and so does the shape a CAD program opens (`coupon_shape`, ADR-0146), which needs no mesh."""

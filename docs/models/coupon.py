@@ -567,13 +567,13 @@ def finite_element_physics(spec, deck, solution, units: str) -> str:
             r"Its transverse shear strain is interpolated from the midpoints of its edges (the MITC4 element), so a thin plate does not lock.",
             r"\textbf{Its stiffness.} The laminate law joins stretching, bending and transverse shear:"
             r"\begin{equation*}\begin{bmatrix}\mathbf{N}\\ \mathbf{M}\end{bmatrix} = \begin{bmatrix}\mathbf{A} & \mathbf{B}\\ \mathbf{B} & \mathbf{D}\end{bmatrix}"
-            r"\begin{bmatrix}\boldsymbol{\varepsilon}^0\\ \boldsymbol{\kappa}\end{bmatrix},\qquad \mathbf{Q} = k\,\mathbf{H}\,\boldsymbol{\gamma},"
+            r"\begin{bmatrix}\boldsymbol{\varepsilon}^0\\ \boldsymbol{\kappa}\end{bmatrix},\qquad \mathbf{Q} = \mathbf{H}\,\boldsymbol{\gamma},"
             r"\qquad \mathbf{D} = \tfrac13\sum_{k=1}^{N}\bar{\mathbf{Q}}_k\,(z_k^3 - z_{k-1}^3),\end{equation*}"
-            r"with $\mathbf{H}$ the transverse shear stiffness from each ply's $G_{13}$ and $G_{23}$ and $k = 5/6$. The element's stiffness is the "
+            r"with $\mathbf{H}$ the transverse shear stiffness from the plies' equilibrium, $\mathbf{H}^{-1} = \int \mathbf{T}^{\mathsf{T}}\mathbf{C}^{-1}\mathbf{T}\,dz$, where $\mathbf{T}(z)$ is the shear stress through the thickness per unit shear force when the laminate bends and $\mathbf{C}$ each ply's $G_{13}$ and $G_{23}$ turned to the coupon's axes; one material gets $\tfrac56 Gh$. The element's stiffness is the "
             r"work of these forces over its area, integrated with $2\times2$ Gauss points:"
             r"\begin{equation*}\mathbf{k}_e = \int_{-1}^{1}\!\!\int_{-1}^{1}\Bigl(\begin{bmatrix}\mathbf{B}_m\\ \mathbf{B}_b\end{bmatrix}^{\mathsf{T}}"
             r"\begin{bmatrix}\mathbf{A} & \mathbf{B}\\ \mathbf{B} & \mathbf{D}\end{bmatrix}\begin{bmatrix}\mathbf{B}_m\\ \mathbf{B}_b\end{bmatrix}"
-            r" + k\,\mathbf{B}_s^{\mathsf{T}}\mathbf{H}\,\mathbf{B}_s\Bigr)\det\mathbf{J}\;d\xi\,d\eta.\end{equation*}",
+            r" + \mathbf{B}_s^{\mathsf{T}}\mathbf{H}\,\mathbf{B}_s\Bigr)\det\mathbf{J}\;d\xi\,d\eta.\end{equation*}",
         ]
     body += [
         r"\textbf{Equilibrium.} The element stiffnesses are added at the nodes they share into the coupon's stiffness $\mathbf{K}$, and the "

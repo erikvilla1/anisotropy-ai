@@ -67,7 +67,7 @@ def test_on_the_cross_ply_plate_the_shear_at_an_edge_is_the_navier_solutions_and
     e = int(np.flatnonzero((centroids[:, 0] < a / n) & (np.abs(centroids[:, 1] - a / 2) < 0.6 * a / n))[0])
     section = mesh.sections[mesh.element_section[e]]
     assert [ply.angle_deg for ply in section.plies] == [0.0, 90.0, 90.0, 0.0]  # [90, 0]s from the length axis y: 0 along x
-    # the Navier solution with transverse shear (H with the 5/6 the shell takes) under q0 sin sin pushing toward +z
+    # the Navier solution with transverse shear (H as the shell takes it, from the plies) under q0 sin sin pushing toward +z
     A, B, D = abd_matrices(section.plies)
     H, p, q, q0 = section.H, math.pi / a, math.pi / a, 0.01e6
     M = np.array([[H[0, 0] * p * p + H[1, 1] * q * q, H[0, 0] * p, H[1, 1] * q],

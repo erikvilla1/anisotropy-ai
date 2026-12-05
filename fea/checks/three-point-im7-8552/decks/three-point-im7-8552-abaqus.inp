@@ -436,6 +436,9 @@
 0.18288, 3, IM7-8552, 0., Ply-2
 0.18288, 3, IM7-8552, -45., Ply-3
 0.18288, 3, IM7-8552, 90., Ply-4
+** The shell's transverse shear stiffness as we solve it (from the plies' equilibrium, ADR-0053 amendment 3), in Ori-1's axes (1 along +y, 2 along -x), force per length: stated so that the file describes the shell we solved.
+*Transverse Shear Stiffness
+3615.874178, 4350.278105, 197.139613
 *End Part
 *Assembly, name=Assembly
 *Instance, name=Coupon-1, part=Coupon

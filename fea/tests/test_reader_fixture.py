@@ -138,5 +138,5 @@ def test_the_supported_keyword_list_is_what_the_readme_documents():
     assert SUPPORTED_KEYWORDS == (
         "assembly", "boundary", "cload", "coupling", "dload", "dsload", "elastic", "element", "elset", "end assembly", "end instance", "end part",
         "end step", "fail stress", "heading", "instance", "kinematic", "material", "node", "nset", "orientation", "part",
-        "shell section", "static", "step", "surface",
+        "shell section", "static", "step", "surface", "transverse shear stiffness",
     )
