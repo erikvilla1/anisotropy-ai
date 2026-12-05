@@ -5,8 +5,9 @@ A hole's peak is read at its edge (ADR-0085 amendment 2), and how closely depend
 So no fixed count of rows is right for every laminate. The coupon is solved by our kernel alone with its rows as built, then with
 every row `RATIO` times as many (nodes round the hole and rings, the rings' growth eased so the rings keep their span), and so on.
 From the last three answers the error left in the last is estimated by the grid convergence index (Richardson's extrapolation with the
-order the series itself shows, for the uneven steps whole rows make, times a factor of safety): the answer has settled when the
-three move one way, the steps shrinking as the mesh does, and the estimate is under `SETTLED` of the last.
+order the series itself shows, for the uneven steps whole rows make, held to the elements' own and times a factor of safety, both by
+a published rule): the answer has settled when the three move one way, the steps shrinking as the mesh does, and the estimate is
+under `SETTLED` of the last.
 The run then uses the last rows.
 
 Where the next rows would pass the kernel's element limit before the answer settles, the study solves the series of three that ends
@@ -33,8 +34,14 @@ from .write_abaqus import write_abaqus
 
 RATIO = 1.5  # each step of the series: the rows times this, to the nearest whole rows
 SETTLED = 0.005  # the estimated error left at which the answer has settled, as a fraction of the last answer
-SAFETY = 1.5  # the estimate is Richardson's times this: Roache's 1.25 for a study of three meshes left two of the coupons it was checked
-#  on under the error of their finer solves, so it is widened until it covers them all (ADR-0030 amendment 13: the most one needed was 1.35)
+FORMAL_ORDER = 2.0  # the order the answer read at the hole's edge closes at as the rows shrink: the strain at a bilinear element's centre
+# is second order on the O-grid's even rows, and carried to the edge by a quadratic (ADR-0085 amendment 2)
+ORDER_AGREES = 0.1  # the order a series shows agrees with the formal order when within this share of it
+SAFETY = 1.25  # then the estimate is the grid convergence index with the formal order and this factor of safety; otherwise
+SAFETY_UNSURE = 3.0  # with this factor, and the order the series shows held between LEAST_ORDER and the formal order (Roy 2010, as the
+LEAST_ORDER = 0.5  # rule below states it; ADR-0030 amendment 13). It replaces a factor of 1.5 measured on the amendment's eight coupons:
+# a ninth, a part's free mesh, showed an order of 5.3 on a lucky step and "settled" 2.7 % from the closed form, and with the order held
+# to 2 the [0/15/0/-15]s coupon's estimate fell under its own error
 STILL = 1e-9  # a step below this fraction of the answer is no step: the answer does not depend on the hole's rows there
 FEWEST_NODES = 8  # the fewest nodes round a hole the spec takes; a series never goes below them
 ORDER_ITERATIONS = 200  # the most steps of the fixed point that finds the order a series shows
@@ -93,8 +100,8 @@ def estimate(answers: list[float], sizes: list[float] | None = None) -> dict[str
     """The estimate of the error left in the last of the last three answers, by the grid convergence index of Celik et al. (2008), which
     allows the uneven steps that whole rows make: with the sizes h1 > h2 > h3 of the three meshes (`size`; steps of `RATIO` when not
     given), the steps d1 = a2 - a1 and d2 = a3 - a2 and the refinement ratios r32 = h1 / h2 and r21 = h2 / h3, the order p the series
-    shows solves p = |ln|d1 / d2| + ln((r21^p - 1) / (r32^p - 1))| / ln r21, and the error left is |d2| / (r21^p - 1) times `SAFETY`, as a
-    fraction of |a3|. With even steps (r21 = r32 = r) that is Richardson's |d2| q / (1 - q) with q = d2 / d1. `monotone` when the three
+    shows solves p = |ln|d1 / d2| + ln((r21^p - 1) / (r32^p - 1))| / ln r21, and the error left is Fs |d2| / (r21^q - 1) as a fraction of
+    |a3|, with the order q and the factor of safety Fs that `order_and_safety` takes from p (`order` is p, `order_used` q, `safety` Fs). `monotone` when the three
     move one way and the order is positive (the steps shrink as the mesh does), the only case the estimate holds for. Two steps of no
     size (below `STILL`) are a settled answer: the hole's rows do not move it. None for fewer than three answers."""
     if len(answers) < 3:
@@ -113,8 +120,19 @@ def estimate(answers: list[float], sizes: list[float] | None = None) -> dict[str
     order = observed_order(d1, d2, h1 / h2, h2 / h3) if ratio > 0.0 else None
     if order is None:
         return {"ratio": float(ratio), "order": None, "left": None, "monotone": False}
-    left = SAFETY * abs(d2) / ((h2 / h3) ** order - 1.0) / scale
-    return {"ratio": float(ratio), "order": float(order), "left": float(left), "monotone": True}
+    used, safety = order_and_safety(order)
+    left = safety * abs(d2) / ((h2 / h3) ** used - 1.0) / scale
+    return {"ratio": float(ratio), "order": float(order), "order_used": float(used), "safety": float(safety), "left": float(left),
+            "monotone": True}
+
+
+def order_and_safety(order: float) -> tuple[float, float]:
+    """The order the estimate is made with and its factor of safety, from the order a series shows: where it agrees with the formal
+    order within `ORDER_AGREES`, the formal order and `SAFETY`; otherwise that order held between `LEAST_ORDER` and the formal order,
+    and `SAFETY_UNSURE`. A series whose steps shrink faster by chance shows a higher order and would make an estimate too small."""
+    if abs(order - FORMAL_ORDER) <= ORDER_AGREES * FORMAL_ORDER:
+        return FORMAL_ORDER, SAFETY
+    return min(max(LEAST_ORDER, order), FORMAL_ORDER), SAFETY_UNSURE
 
 
 def observed_order(d1: float, d2: float, r32: float, r21: float) -> float | None:
@@ -138,8 +156,9 @@ def sizes(series: list[dict[str, Any]]) -> list[float]:
 def watch(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The rule watched on a run (ADR-0030 amendment 13): for every four meshes in a row of the series refined by `RATIO`, the error left
     in the third answer as the first three estimated it, against the step the fourth made, as a fraction of the third. Where the series
-    moves one way the third's error is at least that step, so an estimate under it was too small. `SAFETY` is measured on the amendment's
-    coupons, not derived, and this shows on every run with four meshes or more whether it still holds. Empty for fewer than four."""
+    moves one way the third's error is at least that step, so an estimate under it was too small. The factor of safety is a published
+    rule's (`order_and_safety`), and this shows on every run with four meshes or more whether it holds on our coupons. Empty for fewer
+    than four."""
     found = []
     for k in range(3, len(series)):
         three, fourth = series[k - 3:k], series[k]
@@ -209,7 +228,7 @@ def settle(spec: CouponSpec, solve: Callable[[CouponSpec], float | None] = answe
     def result(chosen: list[dict[str, Any]], found: dict[str, Any] | None, finest: bool) -> dict[str, Any]:
         # the watch is on the series refined by RATIO from the rows as built (`series`); the series at the limit is three meshes
         return {"applies": True, "solves": order, "series": chosen, "estimate": found, "settled": settled(found), "mark": SETTLED,
-                "ratio": RATIO, "safety": SAFETY, "most": most, "at_the_limit": finest, "watch": watch(series),
+                "ratio": RATIO, "safety": None if found is None else found.get("safety"), "most": most, "at_the_limit": finest, "watch": watch(series),
                 "rows": {key: chosen[-1][key] for key in ("nodes", "rings", "elements", "growth")}}
 
     if not fits(spec, most):
