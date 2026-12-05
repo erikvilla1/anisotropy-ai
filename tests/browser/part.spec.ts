@@ -229,6 +229,31 @@ test("an answer step is given from the result and reported; a refused solve is s
   expect(asked.steps[2].body.note).toBe("W1 (Skin panel) has the lowest strength ratio, 9.44.");
 });
 
+test("a result whose mesh is too coarse beside a hole says so on the card and in the answer: not Holds, and its wall's ratio can read high (ADR-0169 amendment 3)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the skin panel's solve as recorded, with the mesh check the fea package answers for it (tests/fixtures/part-page/skin-panel-mesh-check.json)
+  const check = JSON.parse(readFileSync("tests/fixtures/part-page/skin-panel-mesh-check.json", "utf8")).check;
+  const last = PANEL.polls.at(-1) as { result: PartResult };
+  const polls = [...PANEL.polls.slice(0, -1), { ...last, result: { ...last.result, checks: [...last.result.checks, check] } }];
+  await api(page, PANEL, [planner("part-plan-answered")], planner("part-approve-answered"), polls);
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "1");
+  await say(page, "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio");
+  await page.getByTestId("plan-approve").click();
+  const answer = page.getByTestId("plan-answer");
+  await expect(answer.getByTestId("plan-answer-heading")).toHaveText("W1 (Skin panel) has the lowest strength ratio, 9.44.", { timeout: 30_000 });
+  await answer.locator("summary").click();
+  await expect(answer).toContainText("The mesh is too coarse at 2 small features to trust the stress beside them");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Not known yet. Lowest strength ratio 9.44, on W1 (Skin panel), but the mesh is too coarse beside a small feature to trust the stress there: the strength ratio of W1 can read high.");
+  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "none");
+  const mesh = page.getByTestId("part-mesh");
+  await expect(mesh).toHaveAttribute("data-walls", "W1");
+  await expect(mesh).toContainText("hole H2 of W1 (16 mm across) has 18 elements round it, where reading the stress beside it takes 64, and W1's lowest strength ratio lies beside it");
+  await expect(page.getByTestId("part-balance")).toHaveAttribute("data-passed", "true");
+  expect(errors).toEqual([]);
+});
+
 test("a solve the API refuses as too large says its sentence in the chat, reports the solve failed with its job, and skips the answer", async ({ page }) => {
   const approval = planner("part-approve-answered");
   const refusal = "This part is too large to solve here: within the 30,000 elements of 8 plies a solve here takes, the element size would be 41 mm, "

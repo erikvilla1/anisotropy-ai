@@ -34,7 +34,7 @@ import re
 from .femodel import FEModel
 from .spec import follows_shape
 from .units import deck_units_of, from_si
-from .write_abaqus import SECTION_POINTS, number
+from .write_abaqus import SECTION_POINTS, local_shear_stiffness, number
 
 EXTENSION = ".cdb"  # read by /INPUT or CDREAD,DB in Mechanical APDL, and as an archive by Workbench's External Model
 ORIENTATION_SYSTEM = 11  # the local coordinate system whose x is the coupon's length axis; 11 is the first number a user may give
@@ -211,6 +211,10 @@ def write_ansys(model: FEModel, units: str | None = None) -> str:
     for ply in section.plies:
         out.append(f"SECDATA,{number(length(ply.thickness_m))},1,{number(ply.angle_deg)},{SECTION_POINTS}")
     out.append("SECOFFSET,MID")
+    k11, k22, k12 = local_shear_stiffness(model)
+    out += _comment("The shell's transverse shear stiffness as we solve it (from the plies' equilibrium, ADR-0053 amendment 3), in the element "
+                    "system (x along +y, y along -x), force per length: stated so that the file describes the shell we solved.")
+    out.append("SECCONTROL," + ",".join(number(from_si(v, "force_per_length", units)) for v in (k11, k22, k12)))
 
     onto = lambda target: component_name("N", ties.get(target, target))  # noqa: E731  what holds a reference point holds its grip's nodes
     out += _comment("Supports and prescribed movements.")

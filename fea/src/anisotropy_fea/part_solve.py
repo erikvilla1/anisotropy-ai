@@ -154,6 +154,19 @@ COUNT_WITHIN = (0.5, 2.0)  # a mesh holds between these shares of the elements i
 # frontal-Delaunay put 137 elements on a tube that holds 1005 at 5 mm, some wrapped round it (2026-12-03), and frontal-Delaunay with
 # Blossom 1180
 SOLVER_THREADS = 4
+# The mesh beside a part's small features (ADR-0169 amendment 3, `small_features`). The mesh is one size everywhere, so a hole, a tight
+# curve or a narrow wall gets the solve's element however small it is, and a stress that rises over a short length beside it is read
+# low where that element is too large for it: the strength ratio there reads high, on the unsafe side, and the answer said nothing.
+ROUND_A_HOLE = 64  # elements round a round hole, at least: the fewest the open-hole coupon's mesh study measured to read the element at
+# the peak beside a hole within 1 % of the far-field stress (`intake`'s hole rows, ADR-0030 amendment 10). The stress beside a hole
+# rises over a length set by its narrowest span, so a hole of another shape takes elements no longer than a round hole of its
+# narrowest span does: pi times that span over ROUND_A_HOLE.
+TURN_A_CURVE_DEG = 360.0 / 32  # the most of a curved wall's turn one element spans, at its tightest radius (a fillet's, a bend's, a
+# tube's): its shells have straight edges (`wing_model.quadratic`), so each cuts the curve's corner by more as it spans more of it. A
+# tube 40 mm across under an inside pressure, solved here, read its hoop ply's stress away from its ends 6.5 % above that of 96
+# elements round at 16 round, 0.9 % at 24 and 0.1 % at 32 (2026-12-04, ADR-0169 amendment 3)
+FEATURE_REACH = 2  # a wall's lowest strength ratio lies beside a feature when within this many elements of its edge
+MESH_CHECK = "mesh at small features"
 # A ceiling on a solve's elements (`solve`'s `most_elements`) is stated for laminates of CEILING_PLIES plies or fewer; a part of more
 # plies takes fewer, as many as CalculiX's estimated memory allows at the ceiling's 8 plies. CalculiX holds the memory of a composite
 # shell solve, a + b plies + c plies^2 an element (`calculix.TWIN_MEMORY_FIT`, fitted to coupons for ADR-0064 amendment 5), and the
@@ -235,6 +248,7 @@ class PartModel:
     element_size_mm: float
     size_rule: str | None  # how the default size was found; None when the request gave it
     centre: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    holes: list[dict] = field(default_factory=list)  # each map hole as meshed: its wall, id, shape, span and elements round it
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -857,6 +871,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         if not found or abs(total - float(edge["length_mm"])) > 0.01 * float(edge["length_mm"]):
             raise PartSolveRefused(f"Edge {ident} of wall {wall} could not be followed through the mesh")
         edge_curves[(wall, ident)] = found
+    holes = _holes_meshed(model, walls, curve_points, lines, nodes_mm, near)
     model.setCurrent("part-solved")
 
     used = np.unique(quads)
@@ -887,7 +902,29 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
-                     centre=mesh.nodes.mean(axis=0))
+                     centre=mesh.nodes.mean(axis=0), holes=holes)
+
+
+def _holes_meshed(model, walls: dict, curve_points: dict, lines: dict, nodes_mm: np.ndarray, near: float) -> list[dict]:
+    """Every hole of the map as the mesh holds it: the cut model's curves that lie along the hole's own curves (as a loaded edge's are
+    found), and the element edges on them. The drawn model is current. A curve is tried only when it lies within the hole's reach of
+    its centre, so a part with many curves is not measured curve by curve against every hole."""
+    found_holes = []
+    for wall in walls.values():
+        for hole in wall.get("holes") or []:
+            centre = np.asarray(hole["centre_mm"], dtype=float)
+            across = float(hole["diameter_mm"]) if hole.get("is") == "round" else float(min(hole["size_mm"]))
+            reach = (float(hole["diameter_mm"]) if hole.get("is") == "round" else float(max(hole["size_mm"]))) + near
+            found = [curve for curve, points in curve_points.items()
+                     if (np.linalg.norm(points - centre, axis=1) <= reach).all()
+                     and any(all(_distance(model, 1, original, p) <= near for p in points) for original in hole["curves"])]
+            if not found:  # no curve of the cut model lies along it: it is not measured, rather than said to have no elements
+                continue
+            segments = np.vstack([lines[c] for c in found])
+            found_holes.append({"wall": wall["id"], "hole": hole["id"], "is": hole.get("is"), "across_mm": across,
+                                "half_mm": (reach - near) / 2, "centre_mm": centre, "elements": int(len(segments)),
+                                "perimeter_mm": float(np.linalg.norm(nodes_mm[segments[:, 1]] - nodes_mm[segments[:, 0]], axis=1).sum())})
+    return found_holes
 
 
 def _distance(model, dim: int, tag: int, point: np.ndarray) -> float:
@@ -1273,6 +1310,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     first = int(np.nonzero((mesh.elements == worst).any(axis=1))[0][0])
 
     supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6])
+    checks.append(small_features(model, part_map, walls_out))
     probed = probe_places(model, setup) if probes is None else probes
     nodes = mesh.elements.shape[0]
     answer = {
@@ -1295,6 +1333,60 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "checks": checks,
     }
     return answer, u, Points(element, ply, places, heights, local, ratio, under)
+
+
+def small_features(model: PartModel, part_map: dict, walls_out: list[dict]) -> dict:
+    """Whether the mesh is fine enough beside the part's small features to trust the stress there (ADR-0169 amendment 3): every hole
+    with elements along its edge no longer than a round hole of its narrowest span takes (`ROUND_A_HOLE` round it), every curved wall
+    with elements spanning no more than `TURN_A_CURVE_DEG` of its turn at its tightest radius, and every wall `FEWEST_ACROSS` elements
+    across or more. The check names each feature that falls short, how many elements it has and how many it takes, and the walls whose
+    strength ratio it leaves untrusted (`walls`), saying where a wall's lowest ratio lies beside it. A rule on the mesh alone: it holds
+    for any part, and needs no answer to compare with."""
+    size = model.element_size_mm
+    short, untrusted = [], []
+    lowest = {wall["id"]: wall for wall in walls_out}
+    for hole in model.holes:
+        across, n = hole["across_mm"], hole["elements"]
+        longest = math.pi * across / ROUND_A_HOLE  # the longest element its edge takes
+        needed = math.ceil(round(hole["perimeter_mm"] / longest, 6)) if hole["perimeter_mm"] > 0 else ROUND_A_HOLE
+        if n >= needed:
+            continue
+        shape = f"{across:g} mm across" if hole["is"] == "round" else f"{across:g} mm at its narrowest"
+        at = lowest.get(hole["wall"], {}).get("at_mm")
+        beside = at is not None and float(np.linalg.norm(np.asarray(at, dtype=float) - hole["centre_mm"])) <= hole["half_mm"] + FEATURE_REACH * size
+        short.append((f"hole {hole['hole']} of {hole['wall']} ({shape}) has {n} element{'' if n == 1 else 's'} round it, where reading the "
+                      f"stress beside it takes {needed}" + (f", and {hole['wall']}'s lowest strength ratio lies beside it" if beside else ""),
+                      {"wall": hole["wall"], "feature": f"hole {hole['hole']}", "elements": n, "needed": needed, "beside_lowest": beside}))
+        untrusted.append(hole["wall"])
+    for wall in part_map["walls"]:
+        radius = (wall.get("shape") or {}).get("radius_mm")
+        if radius and float(min(radius)) > 0:
+            tightest = float(min(radius))
+            turn = math.degrees(size / tightest)
+            needed = math.ceil(round(360.0 / TURN_A_CURVE_DEG, 6))
+            per_turn = 2 * math.pi * tightest / size
+            if round(per_turn, 2) < needed:  # to the hundredth it is said to: a radius the map reads 19.999 mm is not short of 32
+                short.append((f"{wall['id']} curves at a {tightest:g} mm radius, and its {size:g} mm elements span {turn:.0f} degrees of "
+                              f"its turn each, {per_turn:.2g} to a full turn where following the stress round a curve takes {needed}",
+                              {"wall": wall["id"], "feature": "curve", "elements": round(per_turn, 2), "needed": needed, "beside_lowest": None}))
+                untrusted.append(wall["id"])
+        narrowest = float(wall["size_mm"][1])
+        if narrowest / size < FEWEST_ACROSS:
+            short.append((f"{wall['id']} is {narrowest / size:.2g} elements across its {narrowest:g} mm, and bending across a wall takes "
+                          f"{FEWEST_ACROSS}", {"wall": wall["id"], "feature": "width", "elements": round(narrowest / size, 2),
+                                               "needed": FEWEST_ACROSS, "beside_lowest": None}))
+            untrusted.append(wall["id"])
+    if not short:
+        return {"name": MESH_CHECK, "passed": True, "features": [], "walls": [],
+                "says": (f"at {size:g} mm every hole has the elements round it that reading the stress beside it takes, every curve "
+                         "is followed closely enough, and every wall is wide enough for its elements")}
+    said = [words for words, _ in short]
+    listed = "; ".join(said[:3]) + (f"; and {len(said) - 3} more" if len(said) > 3 else "")
+    walls = sorted(set(untrusted), key=lambda w: (len(w), w))
+    return {"name": MESH_CHECK, "passed": False, "features": [entry for _, entry in short], "walls": walls,
+            "says": (f"the mesh is too coarse at {len(short)} small feature{'' if len(short) == 1 else 's'} to trust the stress beside "
+                     f"{'it' if len(short) == 1 else 'them'}: {listed}. A mesh this coarse misreads the stress beside such a feature, mostly "
+                     f"low, so the strength ratio of {_and(walls)} can read high, on the unsafe side; a finer mesh there is needed to read it")}
 
 
 def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed, element: np.ndarray, point: np.ndarray,

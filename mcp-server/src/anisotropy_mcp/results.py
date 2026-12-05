@@ -12,18 +12,22 @@ from __future__ import annotations
 import math
 from typing import Any
 
-# The probe table's columns by their common names, in its order: stresses in the ply's fibre axes, the invariants, the strains.
-COLUMNS = ("S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12")
+# The probe table's columns by their common names, in its order: stresses in the ply's fibre axes, the invariants, the strains, and a
+# shell's shear stress through the thickness in the ply's fibre axes (ADR-0053 amendment 2).
+COLUMNS = ("S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
+           "S13", "S23")
 WORDS = {
     "S11": "stress along the fibres", "S22": "stress across the fibres", "S12": "in-plane shear stress", "Mises": "Mises stress",
     "Tresca": "Tresca stress", "Max. Principal": "largest principal stress", "Mid. Principal": "middle principal stress",
     "Min. Principal": "smallest principal stress", "Pressure": "pressure", "E11": "strain along the fibres",
     "E22": "strain across the fibres", "E12": "engineering shear strain",
+    "S13": "shear stress through the thickness along the fibres", "S23": "shear stress through the thickness across the fibres",
 }
+THROUGH = ("S13", "S23")  # a shell's alone, written since ADR-0053 amendment 2
 STRAINS = ("E11", "E22", "E12")
 INVARIANTS = {"Tresca": "tresca", "Max. Principal": "max_principal", "Mid. Principal": "mid_principal", "Min. Principal": "min_principal",
               "Pressure": "pressure"}
-UNSIGNED = frozenset({"S12", "E12", "Mises", "Tresca"})  # no sign to speak of: the extreme is the largest magnitude, whatever is asked
+UNSIGNED = frozenset({"S12", "E12", "Mises", "Tresca", "S13", "S23"})  # no sign to speak of: the extreme is the largest magnitude, whatever is asked
 SENSES = ("largest", "smallest", "magnitude")
 NOTE = "Element centroids, no averaging, each ply in its own fibre axes."
 
@@ -59,6 +63,9 @@ def value_of(fields: dict, column: str, element: int, ply: int, face: int) -> fl
         found = on_face(fields, per_ply["strain_12"][element][ply - 1], face)[STRAINS.index(column)]
     elif column == "Mises":
         found = on_face(fields, per_ply["mises"][element][ply - 1], face)
+    elif column in THROUGH:
+        table = per_ply.get("transverse_shear_12")
+        found = None if table is None else on_face(fields, table[element][ply - 1], face)[THROUGH.index(column)]
     else:
         table = (per_ply.get("invariants") or {}).get(INVARIANTS[column])
         found = None if table is None else on_face(fields, table[element][ply - 1], face)
@@ -124,11 +131,23 @@ def asked_plies(fields: dict, plies: list[int] | None) -> list[int]:
     return sorted(set(plies)) if plies else list(range(1, count + 1))
 
 
-def asked_columns(quantities: list[str] | None) -> list[str]:
+def asked_columns(quantities: list[str] | None, fields: dict | None = None) -> list[str]:
     unknown = [q for q in quantities or [] if q not in COLUMNS]
     if unknown:
         raise NotInResult(f"No quantity {', '.join(repr(q) for q in unknown)}. The quantities are: {', '.join(COLUMNS)}.")
+    missing = through_missing(fields) if fields is not None else None
+    if missing and quantities and all(q in THROUGH for q in quantities):
+        raise NotInResult(missing)  # the shear through the thickness alone, of results that hold none: why, not a column of nulls
     return [c for c in COLUMNS if c in quantities] if quantities else list(COLUMNS)
+
+
+def through_missing(fields: dict) -> str | None:
+    """Why these results hold no shear stress through the thickness (ADR-0053 amendment 2), or None when they hold it."""
+    if fields["element"]["ply"].get("transverse_shear_12") is not None:
+        return None
+    return ("These results were solved before the shear stress through the thickness was written. Run the analysis again to read S13 and S23."
+            if has_faces(fields) else
+            "This is a membrane result: its plies carry in-plane stress only, so the shear stress through the thickness (S13, S23) is not modelled.")
 
 
 def element_index(fields: dict, element: int) -> int:
@@ -159,7 +178,7 @@ def failure_at(fields: dict, element: int, ply: int, face: int) -> dict:
 def values_at(fields: dict, element: int, plies: list[int] | None = None, quantities: list[str] | None = None) -> dict:
     """The quantities asked for at one element, a row per ply (and per face where the package wrote faces)."""
     rows_of = asked_plies(fields, plies)
-    columns = asked_columns(quantities)
+    columns = asked_columns(quantities, fields)
     at = element_index(fields, element)
     faces = fields["mesh"]["faces"] if has_faces(fields) else [None]
     rows = []
@@ -204,7 +223,7 @@ def extremes(fields: dict, quantities: list[str], sense: str = "magnitude", regi
     if sense not in SENSES:
         raise NotInResult(f"No sense {sense!r}. Ask for largest (with its sign, the most tensile), smallest (the most compressive) or magnitude.")
     rows_of = asked_plies(fields, plies)
-    columns = asked_columns(quantities)
+    columns = asked_columns(quantities, fields)
     members, words = region_of(fields, region)
     faces = fields["mesh"]["faces"] if has_faces(fields) else [None]
     labels = fields["mesh"]["element_labels"]
@@ -253,7 +272,9 @@ def offer(fields: dict) -> dict:
     """What can be asked of these results: the quantities they hold, the plies and their angles, the regions and how the elements are numbered."""
     labels = fields["mesh"]["element_labels"]
     numbers = [int(n) for n in map(number_of, labels) if n.isdigit()]
-    held = [c for c in COLUMNS if c not in INVARIANTS or (fields["element"]["ply"].get("invariants") or {}).get(INVARIANTS[c]) is not None]
+    per_ply = fields["element"]["ply"]
+    held = [c for c in COLUMNS if (c not in INVARIANTS or (per_ply.get("invariants") or {}).get(INVARIANTS[c]) is not None)
+            and (c not in THROUGH or per_ply.get("transverse_shear_12") is not None)]
     return {"quantities": held, "plies": plies_of(fields), "faces": fields["mesh"].get("faces") or None, "elements": len(labels),
             "element_numbers": [min(numbers), max(numbers)] if numbers else None, "regions": list(fields["mesh"].get("element_sets", {})),
             "gauge_section": gauge_section(fields) is not None, "units": fields.get("labels", {})}

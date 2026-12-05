@@ -580,7 +580,7 @@ test("the tension screen takes the material and the layup, builds the model, say
   await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, 250 mm long");
   await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
   await expect(page.getByTestId("chat-not-available").last()).toContainText("Unnotched compression is not offered yet. This workspace runs the "
-    + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon under no standard."); // no tool, no open validation
+    + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon and the three-point bending coupon under no standard."); // no tool, no open validation
   // a layup that bends as it is pulled is refused on the page, before Run analysis, in the setup check's words (audit repository-2)
   await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]");
   await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
@@ -1129,12 +1129,12 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
-  test("where the API offers no plate, the tree offers the tension coupon and the open-hole coupon, and no plate (ADR-0089 amendments 7 and 9)", async ({ page }) => {
+  test("where the API offers no plate, the tree offers the tension coupon, the open-hole coupon and three-point bending, and no plate (ADR-0089 amendments 7, 9 and 10)", async ({ page }) => {
     const calls = { checks: [] as unknown[], solves: [] as unknown[] };
     await mockApi(page, calls, { allTests: false });
     await page.goto("/workspace/fea?for=coupon");
     await expect(page.getByTestId("tension-screen")).toBeVisible();
-    await expect(page.getByTestId("tree-kind").locator(".ws-choice-title")).toHaveText(["Tension coupon", "Open-hole tension"]);
+    await expect(page.getByTestId("tree-kind").locator(".ws-choice-title")).toHaveText(["Tension coupon", "Open-hole tension", "Three-point bending"]);
     await expect(page.getByTestId("own-conditions")).toHaveCount(0);
     await expect(page.getByTestId("chat-spec")).toHaveCount(0); // the tree says the setup: no summary strip above the model (ADR-0111)
   });
@@ -1158,6 +1158,43 @@ test.describe("the model tree", () => {
     await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Unnotched tension, ASTM D3039");
     await expect(page.getByTestId("open-hole-standard")).toHaveCount(0);
     await expect(screen).not.toContainText("Hole diameter");
+    expect(browserErrors).toEqual([]);
+  });
+
+  test("a three-point bending coupon is picked on the tree, its span under Boundary conditions and its nose pushed by a force, and the run is sent its test and supports (ADR-0089 amendment 10)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false }); // the product's view
+    // a strip as CAD sends it, of a library material and a layup already given
+    await page.addInitScript(() => {
+      if (window.sessionStorage.getItem("seeded")) return;
+      window.sessionStorage.setItem("seeded", "yes");
+      const now = new Date().toISOString();
+      window.localStorage.setItem("anisotropy.projects.v1", JSON.stringify([{ id: "local-bending", kind: "fea", name: "Strip",
+        form: { units: "mm-MPa", test: "unnotched tension", standard: "none", length: "80", width: "12", tab_length: "0", library: "im7-8552",
+          ply_1: "0", ply_2: "90", symmetric: "yes" },
+        plate: { supports: [], loads: [], regions: [] }, specimens: [], analysis: "coupon", created: now, updated: now }]));
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const screen = page.getByTestId("tension-screen");
+    await page.getByTestId("panel-test").locator("summary").click();
+    await screen.getByRole("radio", { name: "Three-point bending", exact: true }).check();
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Three-point bending, no standard");
+    await expect(page.getByTestId("bending-standard")).toContainText("ASTM D7264 isn't in our list yet");
+    await expect(page.getByTestId("tension-standard")).toHaveCount(0);
+    await expect(page.getByTestId("tension-missing")).toContainText("Support span (mm)");
+    await page.getByTestId("panel-conditions").locator("summary").click();
+    await page.getByTestId("bending-supports").getByLabel("Support span (mm)", { exact: true }).fill("64");
+    await page.getByTestId("panel-loads").locator("summary").click();
+    await page.getByTestId("panel-loads").getByLabel("Loading type", { exact: true }).selectOption("force");
+    await page.getByTestId("panel-loads").getByLabel("Value (mm or N)", { exact: true }).fill("100");
+    await expect(page.getByTestId("panel-loads").locator(".ws-panel-note")).toHaveText("100 N push at the nose");
+    await page.getByTestId("build-button").click();
+    await expect.poll(() => calls.checks.length).toBeGreaterThan(0);
+    const sent = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+    expect([sent.input, sent.test, sent.span, sent.control, sent.value, sent.tab_length, sent.standard, sent.overhang])
+      .toEqual(["tension", "three-point bending", 64, "force", 100, undefined, undefined, undefined]);
     expect(browserErrors).toEqual([]);
   });
 

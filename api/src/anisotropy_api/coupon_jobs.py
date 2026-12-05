@@ -362,7 +362,9 @@ def answer_of_outcome(outcome: dict | None) -> dict | None:
     """A done run's answer in a few values, as its tool wrote it into the outcome (ADR-0109): the basis, the criterion that governs,
     whether a ply fails at the applied loading, the factor, and the ply with its angle and face. Kept only in that shape, since the row
     and the list of past analyses hold it as it is; None for anything else, a factor that is not finite included (no stress, no answer).
-    A plate solved with nonlinear geometry says so (`followed`, ADR-0142): its factor is no multiple of the load, and the list words it so."""
+    A plate solved with nonlinear geometry says so (`followed`, ADR-0142): its factor is no multiple of the load, and the list words it so.
+    An open-hole coupon whose laminate's peak beside the hole is past what its mesh is measured for says so (`not_known`, ADR-0030
+    amendment 12): no ply fails as read, but the factor can read high, so the list says it is not known yet."""
     answer = (outcome or {}).get("answer")
     if not isinstance(answer, dict) or (outcome or {}).get("status") != "done":
         return None
@@ -372,7 +374,8 @@ def answer_of_outcome(outcome: dict | None) -> dict | None:
             return None
         kept = {"basis": answer["basis"], "criterion": str(answer["criterion"]), "fails": answer["fails"], "factor": factor,
                 "ply": int(answer["ply"]), "angle": float(answer["angle"]), "face": None if face is None else str(face)}
-        return {**kept, "followed": True} if answer.get("followed") is True else kept
+        return {**kept, **({"followed": True} if answer.get("followed") is True else {}),
+                **({"not_known": True} if answer.get("not_known") is True and not answer["fails"] else {})}
     except (KeyError, TypeError, ValueError):
         return None
 

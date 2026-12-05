@@ -14,10 +14,12 @@ import { customerText } from "./studio-copy";
 
 export const ENABLED: EnabledList = formDefinition.enabled;
 
-/** The rows only the hidden tests and materials use: a bending span, a dog-bone, one isotropic material, the rows that choose them, and a
- * hole while open-hole tension waits (it is offered since ADR-0089 amendment 9). With the list closed they are neither shown nor offered to
- * a message. The Specimen row stays out too: D3039 names classes of laminate, not specimens. */
-export const HIDDEN_ROW_KEYS: readonly string[] = [...(ENABLED.tests.includes("open-hole tension") ? [] : HOLE_KEYS), ...BENDING_KEYS, ...DOGBONE_KEYS,
+/** The rows only the hidden tests and materials use: a four-point bending coupon's loading span, a dog-bone, one isotropic material, the
+ * rows that choose them, a hole while open-hole tension waits (it is offered since ADR-0089 amendment 9) and a support span and overhang
+ * while three-point bending waits (offered since amendment 10). With the list closed they are neither shown nor offered to a message. The
+ * Specimen row stays out too: D3039 names classes of laminate, not specimens. */
+export const HIDDEN_ROW_KEYS: readonly string[] = [...(ENABLED.tests.includes("open-hole tension") ? [] : HOLE_KEYS),
+  ...BENDING_KEYS.filter((key) => key === "load_span" || !ENABLED.tests.includes("three-point bending")), ...DOGBONE_KEYS,
   ...ISOTROPIC_KEYS, "material_kind", "specimen"];
 
 /** Whether the Test row's word is offered. */

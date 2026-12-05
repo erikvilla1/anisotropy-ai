@@ -28,15 +28,15 @@ from pathlib import Path
 
 from .calculix import CalculixError
 from .part_files import write_files
-from .part_solve import PartSolveRefused, solve
+from .part_solve import MESH_CHECK, PartSolveRefused, solve
 from .wing_shape import ShapeError
 
 STAGES = ("check", "mesh", "solve", "read")  # what `part_solve.solve` tells as it goes (`on_stage`)
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
-# (`part_solve.most_elements_for`: 23,455 of 16 plies, 13,407 of 32, 5,280 of 64). A solver container has 8 GiB (standard-3,
-# ANISOTROPY_SOLVER_MEMORY_GIB in wrangler.jsonc), holds the API's own process beside the job, and runs one job, which the queue stops
+# (`part_solve.most_elements_for`: 23,460 of 16 plies, 12,993 of 32, 4,853 of 64; ADR-0064 amendment 6). A solver container has
+# 8 GiB (standard-3, ANISOTROPY_SOLVER_MEMORY_GIB in wrangler.jsonc), holds the API's own process beside the job, and runs one job, which the queue stops
 # after 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS). Measured on a 200 mm square plate, pinned, under a pressure (ADR-0170):
 # 8 plies took 4.5 GiB and 108 s at 25,600 elements, 6.4 GiB and 163 s at 35,344, 7.2 GiB and 180 s at 40,000; 32 plies 9.8 GiB at
 # 25,600. The memory runs out long before the time. 30,000 of 8 plies come to about 5.4 GiB, leaving 2.6 GiB; 35,000 would leave 1.6,
@@ -64,15 +64,20 @@ def read_request(path: Path) -> tuple[Path, dict, dict, object]:
 
 def headline(answer: dict) -> str:
     """The part-result in one line, for the outcome and the run record: the lowest strength ratio and its wall, and the largest
-    displacement."""
+    displacement; and, when the mesh is too coarse beside a small feature, the walls whose ratio can read high (ADR-0169
+    amendment 3)."""
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     if not rated:
         missing = answer.get("strength_ratios_missing")
         return f"Solved: {displaced}; {missing}" if missing else f"Solved: {displaced}; no ply is stressed"
     lowest = min(rated, key=lambda wall: wall["lowest_strength_ratio"])
+    coarse = next((check for check in answer.get("checks") or [] if check.get("name") == MESH_CHECK and not check.get("passed")), None)
+    walls = coarse.get("walls") or [] if coarse else []
     return (f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} ({lowest['criterion']}) on wall {lowest['id']}, "
-            f"ply {lowest['ply']}; {displaced}")
+            f"ply {lowest['ply']}; {displaced}"
+            + (f"; the mesh is too coarse beside a small feature, so the strength ratio of wall{'s' if len(walls) > 1 else ''} "
+               f"{', '.join(walls)} can read high" if coarse else ""))
 
 
 def _write(path: Path, payload: dict) -> None:
