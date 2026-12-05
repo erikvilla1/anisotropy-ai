@@ -10,12 +10,16 @@ value is in the repository, and the runner compares the transcript with the priv
 `tests/benchmark-statements/<id>/`:
 
 - `statement.md`: the problem as the customer writes it. A line `---` alone splits it into messages, sent in order. The chat's box
-  takes 2,000 characters and the planner reads 1,000 of one message (`PlanRequest.ask`), so a part longer than 1,000 is split where a
-  customer would send the next message; the run refuses one over 2,000 before it starts, and its summary names any over 1,000.
-- At most one STEP file (`.step` or `.stp`) of plain geometry: the run starts on the part page and drops it there, then waits for the
-  walls to be read before it writes.
-- `run.json` (optional): `{"page": "/workspace/fea"}` to start on another page of the workspace. Without a STEP file the run starts on
-  `/workspace/fea`.
+  and the planner (`PlanRequest.ask`) both take 6,000 characters of one message (`MAX_MESSAGE`, ADR-0144 amendment 4), so a statement
+  that fits is one message, as a customer pastes it, and only a longer one is split where a customer would send the next message;
+  the run refuses a message over 6,000 before it starts.
+- At most one STEP file (`.step` or `.stp`) of plain geometry: the run starts on the part page, where the start box's "Bring a part
+  (STEP)" link takes a customer, and drops it there, then waits for the walls to be read before it writes.
+- Without a STEP file the run starts where a customer with no file starts on the site, the workspace's start box (`/workspace`): each
+  message is typed there until one opens a page (that page's chat answers it, and the rest are sent there), a question the box asks back
+  under it is answered by the next message, and the run stops, saying why, when the box makes no first draft or asks which section
+  should take it.
+- `run.json` (optional): `{"page": "/workspace/fea"}` to start on another page of the workspace instead.
 
 Only the statement and its STEP file live here, and they are public. Their source, reference values, pass marks, examiner notes,
 results, comparisons and anything from a licensed run never go in this repository or in a workflow's log or artifact.

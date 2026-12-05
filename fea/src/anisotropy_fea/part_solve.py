@@ -38,7 +38,11 @@ How it is built (`solve_part`):
 - Supports hold an edge's nodes: clamped, all six freedoms; pinned, the three translations. A node on two supports' edges is held as the
   stronger and its reaction counted with the first support that lists it.
 - Loads. An edge force is spread evenly over the listed edges' total length, as the consistent nodal forces of a uniform line load on
-  each quadratic element edge (1/6, 4/6, 1/6 of the edge's share). A pressure goes on as the consistent nodal forces of a uniform
+  each quadratic element edge (1/6, 4/6, 1/6 of the edge's share). A point force goes on the element of its wall that holds its point,
+  as each of the element's eight nodes' shape function there times the force (`place_on_wall`): the forces add up to the force, and
+  their moment about any point is the force's at its point, since the element maps its nodes' places the same way. A point of the wall
+  lies on the element's mid-surface within half the wall's laminate thickness and `POINT_REACH` of the element size (a curved wall's
+  straight-edged elements stand off the surface drawn); a point farther from every element of its wall is refused. A pressure goes on as the consistent nodal forces of a uniform
   pressure on each element's mid-surface, pushing toward side B when it pushes on side A. Every load is written to CalculiX as these
   nodal forces (`*CLOAD`), so the load solved is the load the answer states: CalculiX's own shell pressure (`*DLOAD` P) put 422.40 N
   on the example wing whose lower skin's 0.5 kPa makes 422.75 N over its mid-surface, and the answer balanced neither (ADR-0169).
@@ -58,7 +62,10 @@ What is read back:
   names with a hyphen or an underscore (`max-stress` or `max_stress`, `tsai-hill`, ...), and the result names it as the engine and
   slice 2's check do (`max_stress`); without one it is maximum stress, the engine's default (`failure.first_ply_failure`) and the example wing's. Tsai-Wu is refused, as slice 2
   refuses it: it needs the interaction term f12*, which a setup has no place to state yet. Maximum strain needs strain limits, which
-  the library does not state.
+  the library does not state. A ply whose material states no strengths has no strength ratio: its walls are answered with none, and
+  `strength_ratios_missing` says why (ADR-0169 amendment 4).
+- A ply's material is the library's, or one the setup states by its constants (`materials`, ADR-0168 amendment 2), made into the
+  engine's ply as slice 2's check makes it (`part_setup.own_material`).
 - Reactions. A support's reaction is the force the elements' stresses need at its nodes, less the loads put straight onto those
   nodes, which never pass through the elements. CalculiX expands each S8R shell into a twenty-node brick through the laminate's thickness and holds a
   clamped node's turning through the brick's nodes above and below it, and it prints no reaction moment of a composite shell's node.
@@ -69,6 +76,9 @@ What is read back:
   elements, 0.9 % at 2.5 mm) while these do to a part in a hundred million, so these are stated and the difference is a check.
 - Checks on every answer: the supports' forces balance the applied loads; their moments balance the loads' moments; and the forces
   the elements put on the supports agree with CalculiX's printed reactions, or the check says by how much they differ and why.
+
+- Probes. A setup's probes are points of walls, placed as a point force is; each one's displacement is its element's nodal
+  displacements times the shape functions there, and the answer states where it was read and how far the stated point lies from it.
 
 Units: the map, the setup and the result are in millimetres, newtons, kilopascals and degrees; the model is built in SI (metres,
 pascals, ADR-0002) and the deck written in millimetres, newtons and megapascals. A refusal (`PartSolveRefused`) is a plain sentence that
@@ -131,6 +141,9 @@ PRINTED_DIGITS = 1e-6  # CalculiX prints seven digits; the checks allow this sha
 REACTION_AGREES = 1e-5  # a node's expanded forces, worked out here, agree with CalculiX's printed reaction to this share of their size
 CRITERIA = ("max_stress", "max_strain", "tsai_hill", "tsai_wu")  # the engine's names; a setup may write them with a hyphen
 DEFAULT_CRITERION = "max_stress"
+PLACE_STEPS = 50  # Gauss-Newton steps that find a point's place in an element: a flat element takes two or three
+POINT_REACH = 0.1  # a point stated on a wall may lie this share of the element size off its mesh, besides half the laminate's thickness:
+# a curved wall's straight-edged element stands up to h^2 / 8R off the surface drawn, under a tenth of h where the radius R is 1.25 h or more
 PROBLEMS_SAID = 3  # a setup that is not ready is refused naming this many of its problems, and how many more the check lists
 HOLDS = {"pinned": 3, "clamped": 6}  # the freedoms a support holds
 SIDES = ("side_a", "side_b")
@@ -141,6 +154,19 @@ COUNT_WITHIN = (0.5, 2.0)  # a mesh holds between these shares of the elements i
 # frontal-Delaunay put 137 elements on a tube that holds 1005 at 5 mm, some wrapped round it (2026-12-03), and frontal-Delaunay with
 # Blossom 1180
 SOLVER_THREADS = 4
+# The mesh beside a part's small features (ADR-0169 amendment 3, `small_features`). The mesh is one size everywhere, so a hole, a tight
+# curve or a narrow wall gets the solve's element however small it is, and a stress that rises over a short length beside it is read
+# low where that element is too large for it: the strength ratio there reads high, on the unsafe side, and the answer said nothing.
+ROUND_A_HOLE = 64  # elements round a round hole, at least: the fewest the open-hole coupon's mesh study measured to read the element at
+# the peak beside a hole within 1 % of the far-field stress (`intake`'s hole rows, ADR-0030 amendment 10). The stress beside a hole
+# rises over a length set by its narrowest span, so a hole of another shape takes elements no longer than a round hole of its
+# narrowest span does: pi times that span over ROUND_A_HOLE.
+TURN_A_CURVE_DEG = 360.0 / 32  # the most of a curved wall's turn one element spans, at its tightest radius (a fillet's, a bend's, a
+# tube's): its shells have straight edges (`wing_model.quadratic`), so each cuts the curve's corner by more as it spans more of it. A
+# tube 40 mm across under an inside pressure, solved here, read its hoop ply's stress away from its ends 6.5 % above that of 96
+# elements round at 16 round, 0.9 % at 24 and 0.1 % at 32 (2026-12-04, ADR-0169 amendment 3)
+FEATURE_REACH = 2  # a wall's lowest strength ratio lies beside a feature when within this many elements of its edge
+MESH_CHECK = "mesh at small features"
 # A ceiling on a solve's elements (`solve`'s `most_elements`) is stated for laminates of CEILING_PLIES plies or fewer; a part of more
 # plies takes fewer, as many as CalculiX's estimated memory allows at the ceiling's 8 plies. CalculiX holds the memory of a composite
 # shell solve, a + b plies + c plies^2 an element (`calculix.TWIN_MEMORY_FIT`, fitted to coupons for ADR-0064 amendment 5), and the
@@ -155,7 +181,7 @@ class PartSolveRefused(ShapeError):
 
 @dataclass(frozen=True)
 class Ply:
-    material: str  # the library id, and the dataset when one is named: "im7-8552" or "im7-8552/dataset"
+    material: str  # the library id, and the dataset when one is named: "im7-8552" or "im7-8552/dataset"; or the setup's own id, "M1"
     lamina: Lamina
     angle_deg: float
     thickness_m: float
@@ -183,11 +209,20 @@ class Support:
 @dataclass(frozen=True)
 class Load:
     id: str
-    kind: str  # "edge force" or "pressure"
-    on: tuple  # (wall, edge) pairs for an edge force, wall ids for a pressure
+    kind: str  # "edge force", "point force" or "pressure"
+    on: tuple  # (wall, edge) pairs for an edge force, wall ids for a pressure, the one wall of a point force
     force_N: np.ndarray | None = None
     pressure_Pa: float | None = None
     pushes_on: str | None = None
+    at_m: np.ndarray | None = None  # a point force's point
+
+
+@dataclass(frozen=True)
+class Probe:
+    id: str
+    name: str | None
+    wall: str
+    at_m: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -196,6 +231,7 @@ class Setup:
     supports: tuple[Support, ...]
     loads: tuple[Load, ...]
     criterion: str  # the engine's name: "max_stress", ...
+    probes: tuple[Probe, ...] = ()
 
 
 @dataclass
@@ -212,6 +248,7 @@ class PartModel:
     element_size_mm: float
     size_rule: str | None  # how the default size was found; None when the request gave it
     centre: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    holes: list[dict] = field(default_factory=list)  # each map hole as meshed: its wall, id, shape, span and elements round it
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -297,6 +334,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
     forces = applied_forces(model, stated)
+    probes = probe_places(model, stated)
     deck = write_deck(model, stated, forces)
     owned = workdir is None
     folder = Path(tempfile.mkdtemp(prefix="part-")) if owned else Path(workdir)
@@ -309,7 +347,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         except CalculixError as exc:
             raise solver_refusal(exc) from exc
         stage("read")
-        answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map)
+        answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map, probes)
     finally:
         if owned:
             shutil.rmtree(folder, ignore_errors=True)
@@ -450,9 +488,21 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     (`setup_ready`) pass the setup first, so a fault here is one only the solve meets."""
     from anisotropy_engine.library import find_dataset, library_material
 
+    from anisotropy_fea.part_setup import MATERIAL_ID, PartSetupRefused, own_material, read_material
+
     walls = surface_walls(part_map)
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
         raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
+    own: dict[str, Lamina] = {}
+    for k, stated in enumerate(setup.get("materials") or [], start=1):
+        try:
+            material = read_material(stated, k)
+        except PartSetupRefused as refused:
+            raise PartSolveRefused(str(refused)) from None
+        made = own_material(material)
+        if isinstance(made, str):
+            raise PartSolveRefused(f"Material {material.id} ({material.name}) cannot be a ply: {made}")
+        own[material.id] = made.lamina
 
     regions, owner = [], {}
     for k, region in enumerate(_listed(setup, "regions")):
@@ -476,6 +526,16 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 raise PartSolveRefused(f"{where} is not a ply")
             material = _text(ply.get("material"), f"{where}'s material")
             dataset = ply.get("dataset")
+            if MATERIAL_ID.fullmatch(material):
+                if material not in own or dataset is not None:
+                    raise PartSolveRefused(f"{where}: {material} is not a material the setup states" if material not in own else
+                                           f"{where}: {material} is the setup's own material, which has no dataset")
+                angle = _number(ply.get("angle_degrees"), f"{where}'s angle")
+                thickness = _number(ply.get("thickness_mm"), f"{where}'s thickness")
+                if thickness <= 0:
+                    raise PartSolveRefused(f"{where}'s thickness must be more than zero")
+                plies.append(Ply(material, own[material], angle, thickness * MM))
+                continue
             try:
                 record = find_dataset(material, dataset)
             except ValueError:
@@ -538,6 +598,15 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             raise PartSolveRefused(f"Two loads are called {ident}")
         seen.add(ident)
         kind, on = load.get("is"), load.get("on")
+        if kind == "point force":
+            wall = load.get("wall")
+            if not isinstance(wall, str) or wall not in walls:
+                raise PartSolveRefused(f"Load {ident} is on wall {wall}, which the part map does not have")
+            force = _point_m(load.get("force_N"), f"Load {ident}'s force_N", 1.0)
+            if not np.linalg.norm(force) > 0:
+                raise PartSolveRefused(f"Load {ident}'s force is zero")
+            loads.append(Load(ident, kind, (wall,), force_N=force, at_m=_point_m(load.get("at_mm"), f"Load {ident}'s at_mm")))
+            continue
         if not isinstance(on, list) or not on:
             raise PartSolveRefused(f"Load {ident} is put on nothing")
         if kind == "edge force":
@@ -564,9 +633,18 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 raise PartSolveRefused(f"Load {ident} pushes on side_a or side_b")
             loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"]))
         else:
-            raise PartSolveRefused(f"Load {ident} is an edge force or a pressure, not {kind!r}")
+            raise PartSolveRefused(f"Load {ident} is an edge force, a point force or a pressure, not {kind!r}")
     if not loads:
         raise PartSolveRefused("The setup puts no load on the part")
+    probes = []
+    for k, probe in enumerate(setup.get("probes") or []):
+        ident = _text(probe.get("id") if isinstance(probe, dict) else None, f"probe {k + 1}'s id")
+        wall = probe.get("wall")
+        if not isinstance(wall, str) or wall not in walls:
+            raise PartSolveRefused(f"Probe {ident} is on wall {wall}, which the part map does not have")
+        probes.append(Probe(ident, probe.get("name"), wall, _point_m(probe.get("at_mm"), f"Probe {ident}'s at_mm")))
+    if len({probe.id for probe in probes}) != len(probes):
+        raise PartSolveRefused("Two probes have one id")
 
     criterion = setup.get("criterion")
     criterion = DEFAULT_CRITERION if criterion is None else criterion.replace("-", "_") if isinstance(criterion, str) else criterion
@@ -580,10 +658,14 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if criterion == "max_strain" and ply.lamina.strain_limits is None:
                 raise PartSolveRefused(f"Region {region.id}'s ply {n}: maximum strain needs each ply's strain limits, which the library "
                                        f"does not state for {ply.material}: choose max-stress or tsai-hill")
-            if criterion != "max_strain" and ply.lamina.strengths is None:
-                raise PartSolveRefused(f"Region {region.id}'s ply {n}: the library gives {ply.material} no strengths, so its strength "
-                                       "ratios cannot be worked out")
-    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion)
+    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes))
+
+
+def _point_m(value, what: str, unit: float = MM) -> np.ndarray:
+    """Three numbers, x, y and z, times `unit`: a point stated in millimetres, in metres."""
+    if not isinstance(value, list) or len(value) != 3:
+        raise PartSolveRefused(f"{what} is three numbers, along x, y and z")
+    return np.array([_number(v, what) for v in value]) * unit
 
 
 def _listed(setup: dict, key: str) -> list:
@@ -789,6 +871,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         if not found or abs(total - float(edge["length_mm"])) > 0.01 * float(edge["length_mm"]):
             raise PartSolveRefused(f"Edge {ident} of wall {wall} could not be followed through the mesh")
         edge_curves[(wall, ident)] = found
+    holes = _holes_meshed(model, walls, curve_points, lines, nodes_mm, near)
     model.setCurrent("part-solved")
 
     used = np.unique(quads)
@@ -819,7 +902,29 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
-                     centre=mesh.nodes.mean(axis=0))
+                     centre=mesh.nodes.mean(axis=0), holes=holes)
+
+
+def _holes_meshed(model, walls: dict, curve_points: dict, lines: dict, nodes_mm: np.ndarray, near: float) -> list[dict]:
+    """Every hole of the map as the mesh holds it: the cut model's curves that lie along the hole's own curves (as a loaded edge's are
+    found), and the element edges on them. The drawn model is current. A curve is tried only when it lies within the hole's reach of
+    its centre, so a part with many curves is not measured curve by curve against every hole."""
+    found_holes = []
+    for wall in walls.values():
+        for hole in wall.get("holes") or []:
+            centre = np.asarray(hole["centre_mm"], dtype=float)
+            across = float(hole["diameter_mm"]) if hole.get("is") == "round" else float(min(hole["size_mm"]))
+            reach = (float(hole["diameter_mm"]) if hole.get("is") == "round" else float(max(hole["size_mm"]))) + near
+            found = [curve for curve, points in curve_points.items()
+                     if (np.linalg.norm(points - centre, axis=1) <= reach).all()
+                     and any(all(_distance(model, 1, original, p) <= near for p in points) for original in hole["curves"])]
+            if not found:  # no curve of the cut model lies along it: it is not measured, rather than said to have no elements
+                continue
+            segments = np.vstack([lines[c] for c in found])
+            found_holes.append({"wall": wall["id"], "hole": hole["id"], "is": hole.get("is"), "across_mm": across,
+                                "half_mm": (reach - near) / 2, "centre_mm": centre, "elements": int(len(segments)),
+                                "perimeter_mm": float(np.linalg.norm(nodes_mm[segments[:, 1]] - nodes_mm[segments[:, 0]], axis=1).sum())})
+    return found_holes
 
 
 def _distance(model, dim: int, tag: int, point: np.ndarray) -> float:
@@ -901,20 +1006,44 @@ def orientation_groups(normals: np.ndarray, region_of: np.ndarray, wall_of: np.n
 # ------------------------------------------------------------------------------------------------------------------------- the loads
 
 @dataclass(frozen=True)
+class Placed:
+    """A point stated on a wall, on its mesh: the element that holds it, the place in the element (xi, eta, each from -1 to 1), the
+    point of the element's mid-surface there (m) and how far the point stated lies from it (m)."""
+
+    element: int
+    xi: float
+    eta: float
+    point: np.ndarray
+    off_m: float
+
+    @property
+    def shape(self) -> np.ndarray:
+        return serendipity(self.xi, self.eta)[0]
+
+
+@dataclass(frozen=True)
 class Applied:
     nodal: np.ndarray  # (n, 3) N: every load as nodal forces, the pressure's consistent ones included; the deck's *CLOAD
     by_load: dict[str, np.ndarray]  # load id -> its total force, N
+    points: dict[str, Placed] = field(default_factory=dict)  # a point force's id -> where it went on
 
 
 def applied_forces(model: PartModel, setup: Setup) -> Applied:
     """Each load as nodal forces: an edge force as the consistent forces of a uniform line load over its edges' whole length (1/6,
-    4/6 and 1/6 of each element edge's share); a pressure as its consistent forces over each element (three by three Gauss points
-    of the eight shape functions), on the side `pushes_on` names."""
+    4/6 and 1/6 of each element edge's share); a point force as each node of the element that holds its point getting its shape
+    function there times the force (`place_on_wall`); a pressure as its consistent forces over each element (three by three Gauss
+    points of the eight shape functions), on the side `pushes_on` names."""
     mesh = model.mesh
     nodal = np.zeros(mesh.nodes.shape)
     by_load = {}
+    points = {}
     for load in setup.loads:
-        if load.kind == "edge force":
+        if load.kind == "point force":
+            placed = _placed(model, setup, load.on[0], load.at_m, f"Load {load.id}'s point")
+            np.add.at(nodal, mesh.elements[placed.element], placed.shape[:, None] * load.force_N[None, :])
+            by_load[load.id] = load.force_N.copy()
+            points[load.id] = placed
+        elif load.kind == "edge force":
             segments = np.vstack([model.edge_lines[pair] for pair in load.on])
             lengths = np.linalg.norm(mesh.nodes[segments[:, 2]] - mesh.nodes[segments[:, 0]], axis=1)
             share = load.force_N[None, :] * (lengths / lengths.sum())[:, None]
@@ -929,7 +1058,55 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             signed[on] = -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
             nodal += consistent_pressure(mesh, signed)
             by_load[load.id] = nodal.sum(axis=0) - before
-    return Applied(nodal, by_load)
+    return Applied(nodal, by_load, points)
+
+
+def probe_places(model: PartModel, setup: Setup) -> dict[str, Placed]:
+    """Each probe's place on its wall's mesh, found before the solve runs so that a point off its wall is refused first."""
+    return {probe.id: _placed(model, setup, probe.wall, probe.at_m, f"Probe {probe.id}'s point") for probe in setup.probes}
+
+
+def _placed(model: PartModel, setup: Setup, wall: str, point_m: np.ndarray, what: str) -> Placed:
+    """`place_on_wall` within the wall's reach (half its laminate's thickness and `POINT_REACH` of the element size), refused past it."""
+    region = next(region for region in setup.regions if wall in region.walls)
+    reach = region.thickness_m / 2 + POINT_REACH * model.element_size_mm * MM
+    placed = place_on_wall(model, wall, point_m, reach)
+    if placed is None or placed.off_m > reach:
+        shown = ", ".join(f"{v / MM:.6g}" for v in point_m)
+        nodes = model.mesh.nodes[np.unique(model.mesh.elements[model.wall_of == wall])]
+        off = placed.off_m if placed is not None else float(np.linalg.norm(nodes - point_m, axis=1).min())
+        raise PartSolveRefused(f"{what} ({shown}) mm is not on wall {wall}: it lies {off / MM:.4g} mm from the wall's mesh, and a point of "
+                               f"a wall lies within {reach / MM:.3g} mm of its mid-surface here (half its laminate's thickness and a "
+                               "tenth of an element): state a point of the wall")
+    return placed
+
+
+def place_on_wall(model: PartModel, wall: str, point_m: np.ndarray, reach_m: float) -> Placed | None:
+    """The place on the wall's elements nearest the point: among the elements whose box, grown by `reach_m`, holds the point, the one
+    whose mid-surface comes nearest it, at the place in it (xi, eta) found by Gauss-Newton steps on the eight-node map
+    x(xi, eta) = sum of N_a(xi, eta) X_a, kept within the element. None when no element's box holds the point."""
+    mesh = model.mesh
+    chosen = np.nonzero(model.wall_of == wall)[0]
+    corners = mesh.nodes[mesh.elements[chosen]]  # (k, 8, 3)
+    near = chosen[np.all((corners.min(axis=1) - reach_m <= point_m) & (point_m <= corners.max(axis=1) + reach_m), axis=1)]
+    best: Placed | None = None
+    for element in near.tolist():
+        X = mesh.nodes[mesh.elements[element]]
+        xi = eta = 0.0
+        for _ in range(PLACE_STEPS):
+            n, dxi, deta = serendipity(xi, eta)
+            J = np.column_stack((dxi @ X, deta @ X))
+            step = np.linalg.lstsq(J, point_m - n @ X, rcond=None)[0]
+            moved = float(np.clip(xi + step[0], -1.0, 1.0)), float(np.clip(eta + step[1], -1.0, 1.0))
+            settled = abs(moved[0] - xi) + abs(moved[1] - eta) < 1e-12
+            xi, eta = moved
+            if settled:
+                break
+        at = serendipity(xi, eta)[0] @ X
+        off = float(np.linalg.norm(point_m - at))
+        if best is None or off < best.off_m:
+            best = Placed(int(element), xi, eta, at, off)
+    return best
 
 
 def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
@@ -1082,8 +1259,11 @@ def ply_faces(model: PartModel, setup: Setup, element: np.ndarray, point: np.nda
     return element_f, ply, place, height, local, which_f
 
 
-def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part_map: dict) -> tuple[dict, np.ndarray, Points]:
-    """The part-result from CalculiX's printed answer (see the module), every node's displacement (m) and every ply face."""
+def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part_map: dict, probes: dict[str, Placed] | None = None
+                ) -> tuple[dict, np.ndarray, Points]:
+    """The part-result from CalculiX's printed answer (see the module), every node's displacement (m) and every ply face. Each probe's
+    displacement is its element's nodal displacements times the shape functions at its place (`probes`, or `probe_places` when not
+    given)."""
     mesh = model.mesh
     printed = parse_dat(dat)
     moved = printed.displacements("NALL")
@@ -1107,8 +1287,9 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     engine_criterion = setup.criterion
     for key, lamina in laminae.items():
         chosen = material_of == key
-        if chosen.any():
+        if chosen.any() and lamina.strengths is not None:  # a ply with no strengths has no ratio (ADR-0169 amendment 4)
             ratio[chosen], _ = scaled_strength_ratios(engine_criterion, lamina, local[chosen], None, with_modes=False)
+    unrated = sorted({key for key, lamina in laminae.items() if lamina.strengths is None and (material_of == key).any()})
     walls_out = []
     for wall in part_map["walls"]:
         chosen = np.nonzero(model.wall_of[element] == wall["id"])[0]
@@ -1129,6 +1310,8 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     first = int(np.nonzero((mesh.elements == worst).any(axis=1))[0][0])
 
     supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6])
+    checks.append(small_features(model, part_map, walls_out))
+    probed = probe_places(model, setup) if probes is None else probes
     nodes = mesh.elements.shape[0]
     answer = {
         "schema": SCHEMA,
@@ -1138,11 +1321,72 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
+        "strength_ratios_missing": None if not unrated else
+            f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
+            "no strength ratio",
         "supports": supports_out,
-        "loads": [{"id": load_id, "force_N": [_round(v) for v in force]} for load_id, force in applied.by_load.items()],
+        "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(applied.points.get(load_id))}
+                  for load_id, force in applied.by_load.items()],
+        "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probed[probe.id]),
+                    "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]])}
+                   for probe in setup.probes],
         "checks": checks,
     }
     return answer, u, Points(element, ply, places, heights, local, ratio, under)
+
+
+def small_features(model: PartModel, part_map: dict, walls_out: list[dict]) -> dict:
+    """Whether the mesh is fine enough beside the part's small features to trust the stress there (ADR-0169 amendment 3): every hole
+    with elements along its edge no longer than a round hole of its narrowest span takes (`ROUND_A_HOLE` round it), every curved wall
+    with elements spanning no more than `TURN_A_CURVE_DEG` of its turn at its tightest radius, and every wall `FEWEST_ACROSS` elements
+    across or more. The check names each feature that falls short, how many elements it has and how many it takes, and the walls whose
+    strength ratio it leaves untrusted (`walls`), saying where a wall's lowest ratio lies beside it. A rule on the mesh alone: it holds
+    for any part, and needs no answer to compare with."""
+    size = model.element_size_mm
+    short, untrusted = [], []
+    lowest = {wall["id"]: wall for wall in walls_out}
+    for hole in model.holes:
+        across, n = hole["across_mm"], hole["elements"]
+        longest = math.pi * across / ROUND_A_HOLE  # the longest element its edge takes
+        needed = math.ceil(round(hole["perimeter_mm"] / longest, 6)) if hole["perimeter_mm"] > 0 else ROUND_A_HOLE
+        if n >= needed:
+            continue
+        shape = f"{across:g} mm across" if hole["is"] == "round" else f"{across:g} mm at its narrowest"
+        at = lowest.get(hole["wall"], {}).get("at_mm")
+        beside = at is not None and float(np.linalg.norm(np.asarray(at, dtype=float) - hole["centre_mm"])) <= hole["half_mm"] + FEATURE_REACH * size
+        short.append((f"hole {hole['hole']} of {hole['wall']} ({shape}) has {n} element{'' if n == 1 else 's'} round it, where reading the "
+                      f"stress beside it takes {needed}" + (f", and {hole['wall']}'s lowest strength ratio lies beside it" if beside else ""),
+                      {"wall": hole["wall"], "feature": f"hole {hole['hole']}", "elements": n, "needed": needed, "beside_lowest": beside}))
+        untrusted.append(hole["wall"])
+    for wall in part_map["walls"]:
+        radius = (wall.get("shape") or {}).get("radius_mm")
+        if radius and float(min(radius)) > 0:
+            tightest = float(min(radius))
+            turn = math.degrees(size / tightest)
+            needed = math.ceil(round(360.0 / TURN_A_CURVE_DEG, 6))
+            per_turn = 2 * math.pi * tightest / size
+            if round(per_turn, 2) < needed:  # to the hundredth it is said to: a radius the map reads 19.999 mm is not short of 32
+                short.append((f"{wall['id']} curves at a {tightest:g} mm radius, and its {size:g} mm elements span {turn:.0f} degrees of "
+                              f"its turn each, {per_turn:.2g} to a full turn where following the stress round a curve takes {needed}",
+                              {"wall": wall["id"], "feature": "curve", "elements": round(per_turn, 2), "needed": needed, "beside_lowest": None}))
+                untrusted.append(wall["id"])
+        narrowest = float(wall["size_mm"][1])
+        if narrowest / size < FEWEST_ACROSS:
+            short.append((f"{wall['id']} is {narrowest / size:.2g} elements across its {narrowest:g} mm, and bending across a wall takes "
+                          f"{FEWEST_ACROSS}", {"wall": wall["id"], "feature": "width", "elements": round(narrowest / size, 2),
+                                               "needed": FEWEST_ACROSS, "beside_lowest": None}))
+            untrusted.append(wall["id"])
+    if not short:
+        return {"name": MESH_CHECK, "passed": True, "features": [], "walls": [],
+                "says": (f"at {size:g} mm every hole has the elements round it that reading the stress beside it takes, every curve "
+                         "is followed closely enough, and every wall is wide enough for its elements")}
+    said = [words for words, _ in short]
+    listed = "; ".join(said[:3]) + (f"; and {len(said) - 3} more" if len(said) > 3 else "")
+    walls = sorted(set(untrusted), key=lambda w: (len(w), w))
+    return {"name": MESH_CHECK, "passed": False, "features": [entry for _, entry in short], "walls": walls,
+            "says": (f"the mesh is too coarse at {len(short)} small feature{'' if len(short) == 1 else 's'} to trust the stress beside "
+                     f"{'it' if len(short) == 1 else 'them'}: {listed}. A mesh this coarse misreads the stress beside such a feature, mostly "
+                     f"low, so the strength ratio of {_and(walls)} can read high, on the unsafe side; a finer mesh there is needed to read it")}
 
 
 def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed, element: np.ndarray, point: np.ndarray,
@@ -1324,6 +1568,12 @@ def expanded_node_forces(model: PartModel, setup: Setup, held: np.ndarray, eleme
 
 def _round(value: float) -> float:
     return float(f"{float(value):.6g}") + 0.0
+
+
+def _where(placed: Placed | None) -> dict:
+    """Where a point force went on, or a probe was read: the point of its element's mid-surface (mm), and how far the point stated
+    lies from it (mm); nothing for a load that has no point."""
+    return {} if placed is None else {"at_mm": _mm_point(placed.point), "off_mm": round(placed.off_m / MM, 6) + 0.0}
 
 
 def _mm_point(point: np.ndarray) -> list[float]:

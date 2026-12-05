@@ -124,6 +124,18 @@ def test_the_calculix_summary_reads_the_public_record_in_the_fields_units():
     assert inches["gauge"][1]["calculix"][0] == pytest.approx(1180.85 / 6.894757293168e-3, rel=1e-4)  # MPa to psi
 
 
+def test_the_calculix_summary_keeps_both_faces_of_a_shells_ply():
+    # a plate's record compares each ply's bottom and top face ("1:bottom", "1:top"): both reach the page's verification table, in order
+    from anisotropy_fea.calculix_summary import calculix_summary
+
+    record = Path(__file__).resolve().parents[1] / "checks" / "plate-pressure-isotropic" / "records" / "plate-pressure-isotropic-calculix.toml"
+    beside = calculix_summary(record, "mm-MPa")
+    assert beside["gauge_element"] == "Coupon-1.137" and [(g["ply"], g["face"]) for g in beside["gauge"]] == [(1, "bottom"), (1, "top")]
+    bottom, top = beside["gauge"]
+    assert bottom["calculix"][0] == pytest.approx(-28.478205, rel=1e-6) and top["calculix"][0] == pytest.approx(28.478205, rel=1e-6)
+    assert all(bottom["agrees"]) and all(top["agrees"])
+
+
 # Two bricks of one element in a two-ply laminate (0.5 mm plies, so the interfaces are at -0.5, 0 and 0.5), the plies unconnected: nodes 1-4
 # belong to the bottom brick (z from -0.5 to 0), nodes 5-8 to the top one. The bottom ply is a stated 0-degree ply (fibres along y, so its
 # sigma_1 is SYY), the top a stated 90-degree ply (fibres along x). The stress block gives every node the same global state but node 4.

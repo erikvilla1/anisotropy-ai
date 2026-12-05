@@ -349,6 +349,14 @@ def _two_thicknesses(setup):
     setup["regions"][0]["plies"][0]["thickness_mm"] = 0.2
 
 
+def _own_material(setup):
+    """Every ply of R1 of a material the setup states by its constants (ADR-0168 amendment 2): the engine's repair takes the library's."""
+    setup["materials"] = [{"id": "M1", "name": "Our tape", "E1_MPa": 160000, "E2_MPa": 9000, "G12_MPa": 5000, "nu12": 0.3}]
+    for ply in setup["regions"][0]["plies"]:
+        ply["material"] = "M1"
+        ply.pop("dataset", None)
+
+
 @pytest.mark.parametrize(("change", "words"), [
     ({"wall": "W12"}, "The repair's wall W12 is not a wall of the part map"),
     ({"colour": "red"}, "The repair has 'colour', which it does not take"),
@@ -394,6 +402,8 @@ def test_a_repair_that_is_not_one_is_refused_in_a_plain_sentence(wing_setup, cha
 @pytest.mark.parametrize(("change", "words"), [
     (_two_materials, "Region R1, which holds the lower skin (W2), has plies of 2 materials: the engine's repair cuts a laminate of one ply material"),
     (_two_thicknesses, "Region R1, which holds the lower skin (W2), has plies of 2 thicknesses"),
+    (_own_material, "Region R1, which holds the lower skin (W2), is of M1, a material the setup states by its constants: the engine's "
+                    "repair cuts a laminate of a library ply material"),
     (lambda setup: setup["regions"][0]["walls"].remove("W2"), "The lower skin (W2) is in no region of the setup"),
 ])
 def test_a_wall_whose_region_is_not_one_laminate_of_one_ply_is_refused(wing_setup, change, words):

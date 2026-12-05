@@ -166,6 +166,15 @@ def stepped_plate(occ) -> None:
     occ.fuse([(3, thin)], [(3, thick)])
 
 
+def stepped_strip(occ) -> None:
+    """A strip 90 mm long and 40 wide, flat on top and stepped underneath: 2 mm thick over its first 30 mm, 4 over the next 30 and 6
+    over the last, so its one top face runs over all three steps (a laminate dropping plies on one face)."""
+    first = occ.addBox(0, 0, 4, 90, 40, 2)
+    second = occ.addBox(30, 0, 2, 60, 40, 2)
+    third = occ.addBox(60, 0, 0, 30, 40, 2)
+    occ.fuse([(3, first)], [(3, second), (3, third)])
+
+
 def filleted_bracket(occ) -> None:
     """The angle bracket with its corner rounded as a press brake bends it: 6 mm inside radius, 4 mm thick, so the bend is a curved
     wall between two flat legs, smooth on both sides."""
@@ -306,8 +315,12 @@ LIBRARY: tuple[Part, ...] = (
         bodies=1, walls=(Wall(4, "flat", size=(200, 100), role="skin"), Wall(4, "flat", size=(100, 40), role="stiffener")),
         joins=(("corner", 90.0),), volume=200 * 100 * 4 + 4 * 100 * 40, kind="stiffened panel")),
     Part("stepped-plate", stepped_plate, Facts(
-        bodies=1, walls=(Wall(2, "flat", role="plate"), Wall(4, "flat", role="plate")), joins=(("step", 0.0),), faces_not_read=1,
-        volume=100 * 50 * 2 + 50 * 50 * 2, kind="stepped plate")),
+        bodies=1, walls=(Wall(2, "flat", size=(50, 50), area=50 * 50, role="plate"), Wall(4, "flat", size=(50, 50), area=50 * 50, role="plate")),
+        joins=(("step", 0.0),), faces_not_read=1, volume=100 * 50 * 2 + 50 * 50 * 2, kind="stepped plate")),
+    Part("stepped-strip", stepped_strip, Facts(
+        bodies=1, walls=(Wall(2, "flat", size=(40, 30), area=40 * 30, role="plate"), Wall(4, "flat", size=(40, 30), area=40 * 30, role="plate"),
+                         Wall(6, "flat", size=(40, 30), area=40 * 30, role="plate")),
+        joins=(("step", 0.0), ("step", 0.0)), faces_not_read=2, volume=40 * 30 * (2 + 4 + 6), kind="stepped plate")),
     Part("filleted-bracket", filleted_bracket, Facts(
         bodies=1, walls=(Wall(4, "flat", role="leg"), Wall(4, "curved one way", role="bend"), Wall(4, "flat", role="leg")),
         joins=(("smooth", 0.0), ("smooth", 0.0)),

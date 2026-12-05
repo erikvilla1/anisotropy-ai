@@ -71,6 +71,23 @@ def test_a_coupons_value_takes_its_unit_by_the_loading_type():
     assert not inches.ok and "US units" in inches.refused[0]["reason"]
 
 
+def test_the_ply_thickness_row_takes_one_thickness_or_one_per_ply_row():
+    """Plies that differ in thickness are given one per ply row, bottom first (ADR-0046 amendment 10): each converted to the model's unit
+    as a lone number is, and written as the form's check reads them; a word or a thickness of 0 is refused by its own text."""
+    each = tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.1, 0.1; 0.1 / 0.4"}])
+    assert each.ok and each.content["form"]["ply_thickness"] == "0.1, 0.1, 0.1, 0.4"
+    assert each.done == ["Ply thickness (mm): blank → 0.1, 0.1, 0.1, 0.4"]
+    metres = tools.change_setup(with_form(PLATE, units="m-Pa"), [{"action": "row", "key": "ply_thickness", "value": "0.1, 0.4", "unit": "mm"}])
+    assert metres.ok and metres.content["form"]["ply_thickness"] == "0.0001, 0.0004"
+    one = tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.127"}])
+    assert one.ok and one.content["form"]["ply_thickness"] == "0.127"
+    assert tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.1, thick"}]).refused == [
+        {"change": 1, "reason": "'thick' is not a number: give one thickness per ply row, bottom first, split by commas"}]
+    assert "greater than 0" in tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.1, 0"}]).refused[0]["reason"]
+    inches = tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.005, 0.01", "unit": "in"}])
+    assert not inches.ok and "US units" in inches.refused[0]["reason"]
+
+
 def test_a_coupons_values_are_not_a_plates():
     with pytest.raises(ValueError, match="a plate's values"):
         tools.plate_values(COUPON)

@@ -216,6 +216,7 @@ class _Parser:
         self.steps: list[Step] = []
         self.step: _StepBuilder | None = None
         self.ignored: list[str] = []
+        self.previous: str | None = None  # the keyword before this one: *Transverse Shear Stiffness belongs to the *Shell Section just above
 
     def run(self) -> Deck:
         for block in self.blocks:
@@ -232,6 +233,7 @@ class _Parser:
                 raise DeckError(f"line {block.line}: *{block.name} is not supported by anisotropy_fea 0.1; "
                                 "see fea/README.md for the supported subset")
             handler(self, block)
+            self.previous = block.name
         if self.part is not None:
             raise DeckError(f"line {self.part.line}: *Part {self.part.name!r} has no *End Part")
         if self.in_assembly:
@@ -527,6 +529,25 @@ class _Parser:
             section_integration=block.params.get("section integration"),
             line=block.line,
         ))
+
+    def transverse_shear_stiffness_(self, block: KeywordBlock) -> None:
+        """K11, K22 and K12 of the *Shell Section just above, in its local axes (1, 2), a force per length; Abaqus's fourth value, the
+        slenderness compensation factor, changes nothing in our kernel and is refused unless it is Abaqus's default."""
+        self._params(block, ())
+        if self.part is None or self.previous != "shell section" or not self.part.sections:
+            raise DeckError(f"line {block.line}: *Transverse Shear Stiffness must follow its *Shell Section's lines directly")
+        if len(block.data) != 1 or not 2 <= len(block.data[0]) <= 4:
+            raise DeckError(f"line {block.line}: *Transverse Shear Stiffness takes one line `K11, K22[, K12[, slenderness factor]]`")
+        tokens, line = block.data[0], block.data_lines[0]
+        values = [self._float(t, line, "transverse shear stiffness") for t in tokens]
+        if len(values) == 4 and values[3] != 0.25:
+            raise DeckError(f"line {line}: a slenderness compensation factor of {values[3]:g} is not supported; leave it out or write 0.25")
+        k11, k22 = values[0], values[1]
+        k12 = values[2] if len(values) >= 3 else 0.0
+        if k11 <= 0.0 or k22 <= 0.0 or k12 * k12 >= k11 * k22:
+            raise DeckError(f"line {line}: a transverse shear stiffness must be positive definite (K11 > 0, K22 > 0, K12^2 < K11 K22)")
+        section = self.part.sections[-1]
+        self.part.sections[-1] = section.model_copy(update={"transverse_shear": (k11, k22, k12)})
 
     def assembly_(self, block: KeywordBlock) -> None:
         self._params(block, ("name",))
@@ -941,6 +962,7 @@ HANDLERS = {
     "elset": _Parser.elset_,
     "orientation": _Parser.orientation_,
     "shell section": _Parser.shell_section_,
+    "transverse shear stiffness": _Parser.transverse_shear_stiffness_,
     "assembly": _Parser.assembly_,
     "end assembly": _Parser.end_assembly_,
     "instance": _Parser.instance_,

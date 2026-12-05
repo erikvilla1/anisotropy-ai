@@ -436,12 +436,26 @@ const BONDS = /\bfollow (?:the |its )?bond\b|\b(?:until|till|where|when) (?:it|t
 /** The sweep's pick taken as the repair: "use it", "apply the pick". */
 const USES = /^(?:please\s+)?(?:use|apply|take|keep)(?: it| that| this| the pick| its pick| that one)?$/;
 
+/** A value written with its unit ("0.2 mm", "20 GPa", "4,500 psi", "300 N/mm"), and the words of a material's constants. */
+const VALUE_WITH_UNIT = /(?<![\w.])\d+(?:[.,]\d+)*\s*(?:mm|cm|in(?:ch(?:es)?)?|m|gpa|mpa|kpa|msi|ksi|psi|n\/mm|kn\/m|n\/m|lbf?s?\/in(?:ch)?|pli)(?![\w/])/g;
+const MATERIAL_CONSTANTS = /\b(?:poisson'?s?(?: ratio)?|(?:young'?s|shear|elastic) modulus|moduli|isotropic|ply thickness|e1|e2|g12|nu12)\b/;
+
+/** Whether a sentence describes the repair in values (ADR-0136 amendment 2): a material's constants with a number, or three values or
+ * more each with its unit ("glass-epoxy plies 0.2 mm thick, E 20 GPa, three steps of 10 mm"). The planner states it in one step, the
+ * values it leaves out kept; a question is no description. */
+export function describesRepair(message: string): boolean {
+  const text = plain(message);
+  if (isQuestion(text)) return false;
+  return (text.match(VALUE_WITH_UNIT)?.length ?? 0) >= 3 || (MATERIAL_CONSTANTS.test(text) && /\d/.test(text));
+}
+
 /** Whether a sentence asks for a change or a sweep and, in the same breath, another step: the sweep's pick used, the solve of the slice,
  * the bond followed until it lets go, or an answer ("find the smallest repair that stays elastic at 300 N/mm, then solve it", "add a
- * step and follow the bond"). The API plans it where a model reads (ADR-0144, step 5). A single change, a sweep alone and a command
- * alone stay with the page's patterns, and a question is never a plan. */
+ * step and follow the bond"), or describes the repair in values (`describesRepair`). The API plans it where a model reads (ADR-0144,
+ * step 5). A single change, a sweep alone and a command alone stay with the page's patterns, and a question is never a plan. */
 export function asksRepairPlan(message: string, kind: RepairKind = "flush"): boolean {
   if (isQuestion(plain(message))) return false;
+  if (describesRepair(message)) return true;
   const text = plain(message).replace(/[?!.]+$/, "").trim();
   const asks = new Set(clauses(text, REPAIR_STEP_VERBS).map((part) => {
     if (USES.test(part)) return "use";

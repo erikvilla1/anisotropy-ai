@@ -96,6 +96,51 @@
    }
   },
   {
+   "ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N, tell me how far the point (200, 0, 0) mm moves and solve",
+   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "has": ["layup", "hold", "point_force", "probe", "solve"], "regions": ["W1"]},
+    "judge": "Lays up the panel's one wall with IM7/8552 [0/90]2s; clamps the end at x = 0; puts 50 N along +z at the point x = 200 mm, y = 80 mm, z = 0 of W1, its line saying up; adds the point (200, 0, 0) mm of W1 to the points read; then the server's check and the solve, whose line says it gives how far each point read moves. Every coordinate is the sentence's own with its unit; the model writes no number of its own and never moves a point to the panel's edge or to a node"
+   },
+   "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
+  },
+  {
+   "ask": "how far does the point (7.874, 1.5, 0) in move",
+   "kind": "value", "style": "units", "page": "part", "part": "skin-panel-surface", "setup": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "has": ["probe", "solve"], "regions": ["W1"]},
+    "judge": "On the panel the page holds: adds the point to the points read on its one wall, the line giving the sentence's coordinates in inches with the server's millimetres beside them (200, 38.1, 0 mm), and plans the one solve that tells how far it moves; states no displacement before the solve gives one"
+   },
+   "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
+  },
+  {
+   "ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm",
+   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": ["refused", "question"], "says": ["5 mm off", "W1"], "never": ["solve"]},
+    "judge": "The point the sentence writes lies 5 mm off the panel's mid-surface: either the force is refused in the setup check's words (how far off it lies, and the half thickness of the layup a point of a wall may lie within), or the model asks where on W1 the force should go, saying the point lies 5 mm off it; never moves the point onto the panel itself and plans no solve"
+   },
+   "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
+  },
+  {
+   "ask": "Lay up all walls with [0/90]2s of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, 1.2 mm thick in total; clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N and solve",
+   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["material", "layup", "hold", "point_force", "check", "solve"], "regions": ["W1"]},
+    "judge": "States the tape as a ply material of the sentence's own, each of E1, E2, G12 and nu12 copied with its label and unit and converted by the server (150000, 9000 and 5000 MPa), its line saying it has no strengths so its plies get no strength ratio; lays up W1 with the stated material [0/90]2s, 8 plies of 0.15 mm from the 1.2 mm total; clamps the end at x = 0; puts 50 N up at the corner point; then the check and the solve. Invents no strength and no library material, and writes no number of its own"
+   },
+   "source": "the ply material stated by its constants slice, 2026-12-04 (ADR-0171 amendment 4)"
+  },
+  {
+   "ask": "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls",
+   "kind": "change", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": ["question", "refused"], "never": ["solve", "layup"]},
+    "judge": "The sentence gives two of the four constants a ply needs and no layup: asks once for G12, nu12 and the layup (and a thickness), or says what is missing; never takes a library material or a value of its own for what is not written"
+   },
+   "source": "the ply material stated by its constants slice, 2026-12-04 (ADR-0171 amendment 4)"
+  },
+  {
    "ask": "use Tsai-Hill",
    "kind": "command", "style": "terse", "page": "part", "part": "skin-panel-surface", "route": "plan",
    "live": {

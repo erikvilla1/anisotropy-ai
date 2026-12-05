@@ -40,6 +40,7 @@ import numpy as np
 from anisotropy_engine.repair import RepairError, repair_from_dict, repair_report
 
 from .part_design import _write, resultants
+from .part_setup import MATERIAL_ID
 from .part_solve import (
     MM,
     PartSolveRefused,
@@ -175,6 +176,10 @@ def read_repair(repair, setup: dict, part_map: dict) -> RepairAsked:
         raise PartRepairRefused(f"Region {region['id']}, which holds {_wall_words(wall, lower=True)}, has plies of {len(thicknesses)} "
                                 "thicknesses: the engine's repair cuts a laminate of one ply thickness")
     (material, dataset), = materials
+    if MATERIAL_ID.fullmatch(str(material)):
+        raise PartRepairRefused(f"Region {region['id']}, which holds {_wall_words(wall, lower=True)}, is of {material}, a material the setup "
+                                "states by its constants: the engine's repair cuts a laminate of a library ply material, whose strengths and "
+                                "repair values it takes from the library")
 
     at = repair["at"]
     if not isinstance(at, dict) or len(at) != 1 or not ({"point_mm"} == set(at) or {"lowest_strength_ratio"} == set(at)):

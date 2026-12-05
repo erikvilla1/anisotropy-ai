@@ -2,6 +2,7 @@
 machine: the redirect of ADR-0145 that sends a request without Access's cookie to the early-access page, Access's answer to the
 service token, and the API's refusals of a job. No request leaves the machine."""
 
+import gzip
 import importlib.util
 import json
 import sys
@@ -23,12 +24,13 @@ DAY_CAP = ("You have started 20 analyses today, the most allowed per day. You ca
            "for a higher limit.")
 HOME = b"<!DOCTYPE html><html><body>home</body></html>"
 PUBLIC = b"<!DOCTYPE html><html><body>early access</body></html>"
+FIELDS = json.dumps({"summary": {"reaction_N": 16210.0}, "elements": list(range(200))}).encode("utf-8")
 
 
 class Site:
     """What the stand-in does, and what it was asked."""
 
-    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0, other=None, exception=False):
+    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0, other=None, exception=False, store="r2"):
         self.rule, self.cookie, self.public, self.refusals = rule, cookie, public, list(refusals)
         # the rule's exception for the token's header, matched on the name as sent, in lower case, as Cloudflare does over HTTP/1.1
         self.exception = exception
@@ -38,6 +40,11 @@ class Site:
         self.asked: list[tuple[str, str, bool]] = []  # method, path, whether Access's cookie came with it
         self.jobs = 0
         self.sent: list[dict] = []  # the values of each coupon job asked for
+        # how the store's link serves the job's fields, stored gzipped (ADR-0050 amendment 4): "r2" decodes them for a client that does
+        # not ask for gzip, "moto" sends the stored bytes always, "bare" sends them with no Content-Encoding, None means no store: the
+        # API serves the file itself
+        self.store = store
+        self.store_asked: list[tuple[str | None, bool]] = []  # each fetch of the link: its Accept-Encoding, whether a site header came
 
 
 def _handler(site: Site):
@@ -64,6 +71,13 @@ def _handler(site: Site):
             site.names.update(self.headers.keys())
             if self.path == "/early-access":  # Access's bypass: public
                 return self._answer(site.public, PUBLIC)
+            if self.path.startswith("/store/"):  # the store's link: another host in truth, outside Access
+                accept = self.headers.get("Accept-Encoding")
+                site.store_asked.append((accept, bool(self.headers.get("CF-Access-Client-Id")) or "CF_Authorization" in (self.headers.get("Cookie") or "")))
+                packed = gzip.compress(FIELDS)
+                if site.store == "r2" and "gzip" not in (accept or ""):
+                    return self._answer(200, FIELDS, "application/json")
+                return self._answer(200, packed, "application/json", [] if site.store == "bare" else [("Content-Encoding", "gzip")])
             api = self.path.startswith("/api/")
             excepted = site.exception and "cf-access-client-id" in self.headers.keys()
             if site.rule and not session and not api and not excepted:  # the redirect rule runs before Access and reads the cookie only
@@ -88,6 +102,10 @@ def _handler(site: Site):
                     return self._json(429, {"detail": site.refusals.pop(0)}, given)
                 site.jobs += 1
                 return self._json(202, {"job_id": "j1", "state": "queued", "stage": None}, given)
+            if self.path == "/api/v1/coupon-jobs/j1/files/fields":
+                if site.store is None:
+                    return self._answer(200, FIELDS, "application/json", given)
+                return self._answer(307, extra=[*given, ("location", f"http://{self.headers['Host']}/store/fields.json?X-Amz-Signature=x")])
             if self.path == "/api/v1/coupon-jobs/j1":
                 return self._json(200, {"job_id": "j1", "state": "done", "stage": None, "result": {"fpf": 1.0}}, given)
             return self._answer(404)
@@ -136,6 +154,21 @@ def test_a_site_with_no_redirect_is_checked_as_before(run):
     assert [(method, path) for method, path, _ in site.asked[:2]] == [("GET", "/"), ("GET", "/api/version")]
     assert "The home page answers" in out and "One public coupon job ran through the queue" in out
     assert "early-access" not in out
+
+
+def test_the_job_s_fields_read_as_json_through_the_store_s_link_however_the_store_sends_them(run):
+    """ADR-0050 amendment 4: the fields are stored gzipped. R2 decodes them for a client that asks for no encoding and sends them as
+    stored to one that asks for gzip; moto sends them as stored always. Either reads as JSON, and the link gets no header of the site."""
+    code, out, site = run(Site())
+    assert code == 0, out
+    assert [accept for accept, _ in site.store_asked] == ["identity", "gzip"] and not any(sent for _, sent in site.store_asked)
+    assert "The job's fields read as JSON through the store's link" in out and "gzipped asked for gzip" in out
+    code, out, _ = run(Site(store="moto"))
+    assert code == 0, out
+    code, out, _ = run(Site(store=None))  # no store: the API serves the file
+    assert code == 0 and "from the API itself" in out, out
+    code, out, _ = run(Site(store="bare"))  # gzip with no Content-Encoding: what a browser could not read
+    assert code == 1 and "not JSON" in out, out
 
 
 def test_the_coupon_job_is_sent_with_no_material_code_so_the_machine_names_the_material(run):

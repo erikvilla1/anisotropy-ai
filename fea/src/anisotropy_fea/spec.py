@@ -126,7 +126,9 @@ class Layup(Record):
     angles: list[float]  # bottom-first (ADR-0004); the lower half when symmetric; counted from the axis `angles_from` names
     angles_from: Literal["length"]  # the coupon's length axis, global y (ADR-0065); required, so an older spec is refused, never reinterpreted
     symmetric: bool
-    ply_thickness: PositiveFloat | Literal["library"]
+    # one thickness for every ply, "library" for the library record's, or one per listed ply, bottom-first and in step with `angles`
+    # (the lower half when symmetric), for a stack whose plies differ (ADR-0046 amendment 10)
+    ply_thickness: PositiveFloat | Literal["library"] | list[PositiveFloat]
 
 
 class Transverse(Record):
@@ -209,7 +211,8 @@ class Load(Record):
 
 class Loading(Record):
     control: Literal["displacement", "force"]
-    value: float  # displacement: length at the moving grip (negative = compression); force: total force; bending: nose displacement (dof 3)
+    value: float  # displacement: length at the moving grip (negative = compression); force: total force; bending: the nose's travel along z, or
+    # the total force along z on the nose line(s) (negative = down onto the coupon; ADR-0089 amendment 10)
     # force control on nodal grips only (ADR-0030 amendment 7): true ties the top grip's nodes to move together along the coupon, the force on
     # their reference node, as a gripped tab does and as a coupled grip is; false spreads the force along the grip as a uniform traction
     rigid_grip: bool = False
@@ -456,7 +459,6 @@ def validate_spec(spec: CouponSpec) -> None:
         need(g.span is not None and g.overhang is not None, "bending kinds need geometry.span and geometry.overhang")
         need(g.tab_length is None, "bending kinds take no geometry.tab_length")
         need(spec.grips is None, "bending kinds take no [grips] table: the supports and noses are the constraints")
-        need(spec.loading.control == "displacement", "bending kinds take loading.control = \"displacement\" (force control is a planned extension)")
         need(g.overhang >= 0, "geometry.overhang must be zero or positive")
         need(math.isclose(g.length, g.span + 2 * g.overhang, rel_tol=1e-9), f"geometry.length ({g.length:g}) must equal span + 2 overhang ({g.span + 2 * g.overhang:g}); it is checked, not derived")
         need((g.load_span is not None) == (kind == "four_point_bending"), "geometry.load_span is required for four_point_bending and refused otherwise")
@@ -553,6 +555,10 @@ def validate_spec(spec: CouponSpec) -> None:
         need(g.thickness is None, "geometry.thickness belongs to an isotropic material; a laminate's thickness follows from its plies")
         need(mat.transverse is not None, "material needs a [material.transverse] table: the out-of-plane constants every deck writes for a ply")
         need(len(spec.layup.angles) >= 1, "layup.angles must list at least one ply")
+        if isinstance(spec.layup.ply_thickness, list):
+            need(len(spec.layup.ply_thickness) == len(spec.layup.angles),
+                 f"layup.ply_thickness lists {len(spec.layup.ply_thickness)} thicknesses and layup.angles {len(spec.layup.angles)} plies: "
+                 "give one thickness per listed ply, bottom first, or one number for every ply")
     if kind == "shear_pm45" and not isotropic:
         angles = full_angles(spec)
         need(all(abs(abs(a) - 45.0) < 1e-9 for a in angles), "shear_pm45 needs every ply at +45 or -45 degrees")
@@ -816,7 +822,8 @@ def to_si(spec: CouponSpec) -> CouponSpec:
     m = spec.mesh.model_copy(update={"element_size": scale(spec.mesh.element_size, L),
                                      "y_partitions": None if spec.mesh.y_partitions is None else [p * L for p in spec.mesh.y_partitions]})
     layup = None if spec.layup is None else spec.layup.model_copy(
-        update={"ply_thickness": spec.layup.ply_thickness if spec.layup.ply_thickness == "library" else spec.layup.ply_thickness * L})
+        update={"ply_thickness": spec.layup.ply_thickness if spec.layup.ply_thickness == "library"
+                else [t * L for t in spec.layup.ply_thickness] if isinstance(spec.layup.ply_thickness, list) else spec.layup.ply_thickness * L})
     t = spec.material.transverse
     transverse = None if t is None else t.model_copy(update={"G13": t.G13 * S, "G23": t.G23 * S, "E3": scale(t.E3, S)})
     mat = spec.material.model_copy(update={"E": scale(spec.material.E, S), "E1": scale(spec.material.E1, S), "E2": scale(spec.material.E2, S), "G12": scale(spec.material.G12, S),
@@ -909,10 +916,36 @@ def spec_material(spec: CouponSpec) -> MaterialDefinition:
                               strengths=strengths, f12_star=mat.f12_star, source=source, rights=rights, citation_lines=citations)
 
 
+def spec_ply_thicknesses(spec: CouponSpec) -> list[float]:
+    """Every ply's thickness, bottom-first, a symmetric layup's mirrored as its angles are (`full_angles`); for an isotropic material, the
+    coupon's thickness, its one layer (ADR-0075). A layup may give one thickness per listed ply (ADR-0046 amendment 10)."""
+    if spec.layup is not None and isinstance(spec.layup.ply_thickness, list):
+        listed = [float(t) for t in spec.layup.ply_thickness]
+        return listed + listed[::-1] if spec.layup.symmetric else listed
+    return [spec_ply_thickness(spec)] * len(full_angles(spec))
+
+
+def uniform_ply_thickness(spec: CouponSpec) -> float | None:
+    """The one thickness every ply has, or None when the plies differ (ADR-0046 amendment 10)."""
+    thicknesses = spec_ply_thicknesses(spec)
+    return thicknesses[0] if all(t == thicknesses[0] for t in thicknesses) else None
+
+
+def laminate_thickness(spec: CouponSpec) -> float:
+    """The laminate's thickness: the sum of its plies', or an isotropic coupon's own."""
+    return float(sum(spec_ply_thicknesses(spec)))
+
+
 def spec_ply_thickness(spec: CouponSpec) -> float:
-    """The thickness of one ply; for an isotropic material, the coupon's thickness, its one layer (ADR-0075)."""
+    """The thickness of one ply; for an isotropic material, the coupon's thickness, its one layer (ADR-0075). A layup whose plies differ
+    has no one ply thickness and is refused here: ask `spec_ply_thicknesses` for them (ADR-0046 amendment 10)."""
     if spec.layup is None:
         return float(spec.geometry.thickness)
+    if isinstance(spec.layup.ply_thickness, list):
+        listed = {float(t) for t in spec.layup.ply_thickness}
+        if len(listed) == 1:
+            return listed.pop()
+        raise SpecError("the plies of this layup differ in thickness: there is no one ply thickness (spec_ply_thicknesses gives each)")
     if spec.layup.ply_thickness != "library":
         return float(spec.layup.ply_thickness)
     mat = spec.material
@@ -942,7 +975,12 @@ def coupon_card(spec: CouponSpec) -> list[tuple[str, str]]:
     g = spec.geometry
     plies = len(full_angles(spec))
     library_thickness = spec.layup is not None and spec.layup.ply_thickness == "library"
-    thickness = spec_ply_thickness(spec) / (metres if library_thickness else factor)  # a library thickness is always SI
+    scale = metres if library_thickness else factor  # a library thickness is always SI
+    each = [t / scale for t in spec_ply_thicknesses(spec)]
+    thickness = each[0]
+    listed = each[: len(spec.layup.angles)] if spec.layup is not None else each
+    of = (f"{thickness:g} {unit}" if all(t == thickness for t in each)
+          else "/".join(f"{t:g}" for t in listed) + f" {unit}" + (" mirrored" if spec.layup is not None and spec.layup.symmetric else ""))
     mat = spec.material
     if mat.library is not None:
         material = f"{library_material(mat.library, mat.dataset).name} (library record {mat.library}, dataset {mat.dataset})"
@@ -968,7 +1006,7 @@ def coupon_card(spec: CouponSpec) -> list[tuple[str, str]]:
         ("Test", TEST_CODES[spec.kind][1]),
         ("Material", material),
         ("Layup", f"none: one isotropic material, {thickness:g} {unit} thick" if spec.layup is None
-         else f"{layup_text(spec)}, {plies} plies of {thickness:g} {unit}, {plies * thickness:g} {unit} thick"),
+         else f"{layup_text(spec)}, {plies} plies of {of}, {sum(each):g} {unit} thick"),
         ("Size", size),
         ("Size from", c.size_from),
         ("Standard", c.standard),
@@ -986,5 +1024,4 @@ def coupon_card(spec: CouponSpec) -> list[tuple[str, str]]:
 def spec_plies(spec: CouponSpec) -> list[Ply]:
     """The engine plies, bottom-first, symmetric layups expanded, SI; each ply's angle is its fibre angle from x (ADR-0065)."""
     material = spec_material(spec).lamina
-    thickness = spec_ply_thickness(spec)
-    return [Ply(material=material, angle_deg=angle, thickness_m=thickness) for angle in fibre_angles(spec)]
+    return [Ply(material=material, angle_deg=angle, thickness_m=thickness) for angle, thickness in zip(fibre_angles(spec), spec_ply_thicknesses(spec))]

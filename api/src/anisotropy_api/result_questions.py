@@ -39,6 +39,8 @@ QUANTITIES: dict[str, str] = {
     "E11": "ply strain along the fibres, ε₁",
     "E22": "ply strain across the fibres, ε₂",
     "E12": "ply engineering shear strain, γ₁₂",
+    "S13": "ply shear stress through the thickness along the fibres, τ₁₃ (a shell's, between the plies; τxz on a 0° ply)",
+    "S23": "ply shear stress through the thickness across the fibres, τ₂₃ (a shell's, between the plies; τyz on a 0° ply)",
 }
 REGIONS: dict[str, str] = {
     "default": "no region named: the gauge section where the model has one, else the whole model",

@@ -3,12 +3,14 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { MAX_MESSAGE } from "../../lib/studio-api";
 
 /** What the chat's message box takes (`maxLength` of every chat's textarea) and what the planner reads of one message
- * (`PlanRequest.ask` in api/src/anisotropy_api/schemas.py). A longer message is cut by the page or refused by the API, as a
- * customer's would be, so a statement is split into messages no longer than the box takes. */
-export const BOX_LIMIT = 2000;
-export const PLAN_LIMIT = 1000;
+ * (`PlanRequest.ask` in api/src/anisotropy_api/schemas.py): both `MAX_MESSAGE` since ADR-0144 amendment 4. A longer message is cut by
+ * the page or refused by the API, as a customer's would be, so a statement longer than that is split into messages; one that fits
+ * is sent whole, as a customer pastes it. */
+export const BOX_LIMIT = MAX_MESSAGE;
+export const PLAN_LIMIT = MAX_MESSAGE;
 
 /** A line alone between two messages of a statement. */
 export const SPLIT = /^\s*---\s*$/m;
@@ -18,7 +20,7 @@ export type Statement = {
   id: string;
   /** the messages in the order a customer sends them: the statement's parts, then the runner's answers */
   messages: string[];
-  /** where the customer starts: the part page when a STEP file comes with the statement, the FEA start otherwise */
+  /** where the customer starts: the part page when a STEP file comes with the statement, the workspace's start box otherwise */
   page: string;
   /** the STEP file the customer drops on the part page */
   step: { name: string; bytes: Buffer } | null;
@@ -27,8 +29,9 @@ export type Statement = {
 };
 
 /** A statement's folder (tests/benchmark-statements/<id>/): `statement.md`, its messages split by a line `---`; at most one STEP
- * file; and `run.json` when the customer starts on another page (`{"page": "/workspace/fea"}`). The runner's answers to questions
- * back follow the statement's messages. A message longer than the box takes is refused here, before anything is started. */
+ * file; and `run.json` when the customer starts on another page than the start box (`{"page": "/workspace/fea"}`). The runner's
+ * answers to questions back follow the statement's messages. A message longer than the box takes is refused here, before anything is
+ * started. */
 export function readStatement(folder: string, replies: readonly string[] = []): Statement {
   const text = readFileSync(join(folder, "statement.md"), "utf-8").replace(/\r\n/g, "\n");
   const parts = text.split(SPLIT).map((part) => part.trim()).filter(Boolean);
@@ -40,7 +43,8 @@ export function readStatement(folder: string, replies: readonly string[] = []): 
   if (settings.page !== undefined && (typeof settings.page !== "string" || !settings.page.startsWith("/workspace"))) {
     throw new Error(`${folder}/run.json: page is a path of the workspace, such as /workspace/fea`);
   }
-  const page = typeof settings.page === "string" ? settings.page : step ? "/workspace/part" : "/workspace/fea";
+  // where a customer starts on the site: the part page (the start box's "Bring a part" link) with a STEP file, else the start box
+  const page = typeof settings.page === "string" ? settings.page : step ? "/workspace/part" : "/workspace";
   const messages = [...parts, ...replies.map((reply) => reply.trim()).filter(Boolean)];
   messages.forEach((message, i) => {
     if ([...message].length > BOX_LIMIT) {
@@ -80,9 +84,9 @@ export type ChatItem = { who: "customer" | "assistant"; text: string; folded: st
 export type PlanCard = { stage: string; heading: string; steps: { tool: string; role: string; state: string; line: string }[];
   question: string | null; reason: string | null };
 
-/** One turn of the run: the STEP file dropped (its name in `sent`), a message sent or an approval pressed, and what the chat and the
- * page showed once it stood still. */
-export type Turn = { n: number; kind: "file" | "message" | "approve"; sent: string; seconds: number; timedOut: boolean; page: string; chat: ChatItem[];
+/** One turn of the run: the STEP file dropped (its name in `sent`), a message typed into the workspace's start box or sent in a chat, or
+ * an approval pressed, and what the chat (or, on the start page, what is said under its box) and the page showed once it stood still. */
+export type Turn = { n: number; kind: "file" | "start" | "message" | "approve"; sent: string; seconds: number; timedOut: boolean; page: string; chat: ChatItem[];
   outside: string; screenshot: string | null };
 
 export type Transcript = { statement: string; commit: string; started: string; ended: string; stop: string; turns: Turn[] };
@@ -92,9 +96,9 @@ export function markdown(t: Transcript): string {
   const out = [`# ${t.statement}`, "", `Commit ${t.commit}; started ${t.started}, ended ${t.ended}. Stopped: ${t.stop}.`, ""];
   let before: ChatItem[] = [];
   for (const turn of t.turns) {
-    const what = { file: `File dropped: ${turn.sent}`, message: "Message sent", approve: "Approve pressed" }[turn.kind];
+    const what = { file: `File dropped: ${turn.sent}`, start: "Typed in the start box", message: "Message sent", approve: "Approve pressed" }[turn.kind];
     out.push(`## ${turn.n}. ${what} (${turn.seconds.toFixed(0)} s${turn.timedOut ? ", timed out" : ""}, ${turn.page})`, "");
-    if (turn.kind === "message") out.push(...turn.sent.split("\n").map((line) => `> ${line}`), "");
+    if (turn.kind === "message" || turn.kind === "start") out.push(...turn.sent.split("\n").map((line) => `> ${line}`), "");
     // what the chat shows that it did not show after the turn before: new messages, and a plan card that has moved on since
     const changed = turn.chat.filter((item, i) => JSON.stringify(item) !== JSON.stringify(before[i]));
     before = turn.chat;

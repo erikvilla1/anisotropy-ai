@@ -5,7 +5,7 @@ import "../studio.css";
 // The page it goes to, by its own title and description (app/workspace/fea/view/page.tsx).
 export const metadata: Metadata = {
   title: "Viewer",
-  description: "3D results of one solved coupon.",
+  description: "3D results of one solved model.",
 };
 
 /** An old viewer link keeps its job: it goes to `/workspace/fea/view` with the same query (ADR-0062); on the hosted site the Worker

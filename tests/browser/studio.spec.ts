@@ -74,10 +74,16 @@ const TENSION_BUILT = [
 ];
 
 /** The API, played from the public fixtures: the check, the solve, a job that runs then ends, its files, and the coupons. */
+/** The public plate's CalculiX record beside the kernel (fea/checks/plate-pressure-isotropic, `calculix_summary` in mm-MPa): the one ply's
+ *  two faces at the centre element, as a shell's comparison holds them. */
+const PLATE_CALCULIX = { record: "plate-pressure-isotropic-calculix.toml", units: "mm-MPa", tolerance: 0.03, agree: "13 of 13", differs: null, differs_brief: null,
+  reaction: null, gauge_element: "Coupon-1.137", frd: null,
+  gauge: [{"ply": 1, "face": "bottom", "ours": [-28.46797644362712, -28.467976443628366, -0.14300961343284457], "calculix": [-28.478205255666314, -28.478205255666314, -0.14227554610702475], "agrees": [true, true, true]}, {"ply": 1, "face": "top", "ours": [28.46797644362712, 28.467976443628366, 0.14300961343284457], "calculix": [28.478205255666314, 28.478205255666314, 0.14227554610702475], "agrees": [true, true, true]}] };
+
 async function mockApi(page: Page, calls: { checks: unknown[]; solves: unknown[]; fieldsReads?: number; tows?: unknown[]; lives?: unknown[]; wakes?: number;
     reports?: number; reportReads?: string[]; suggestions?: unknown[] },
   options: { missFirstFieldsRead?: boolean; live?: boolean; allTests?: boolean; plates?: boolean; ansysModel?: boolean; writer?: "template" | "model"; jobs?: (poll: number) => unknown;
-    report?: () => { status: number; body: unknown }; suggestion?: () => { status: number; body: unknown } } = {}) {
+    report?: () => { status: number; body: unknown }; suggestion?: () => { status: number; body: unknown }; plateCalculix?: Record<string, unknown> } = {}) {
   let polls = 0;
   calls.fieldsReads = 0;
   let dir = "studio"; // the public tension coupon, or the public bending coupon once a check asks for it
@@ -181,6 +187,10 @@ async function mockApi(page: Page, calls: { checks: unknown[]; solves: unknown[]
     if (path.endsWith("/files/fields")) {
       calls.fieldsReads = (calls.fieldsReads ?? 0) + 1;
       if (options.missFirstFieldsRead && calls.fieldsReads === 1) return json(route, { detail: "the container did not answer" }, 503); // the first read misses, as the hosted Worker did live on 2026-11-07; the page tries again
+      if (options.plateCalculix && dir === "studio-plate") { // the plate's second solver beside ours, as a job that ran it writes it
+        const fields = fixture("fields", dir);
+        return json(route, { ...fields, summary: { ...fields.summary, calculix: options.plateCalculix } });
+      }
       return json(route, fixture("fields", dir));
     }
     if (path.endsWith("/files/explanation")) return json(route, fixture("explanation", dir));
@@ -347,7 +357,7 @@ test("a three-point bending coupon shows its supports, its deflection and the fa
   await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 }); // 15 s was passed twice on CI runners that ran every test of this file at half speed
   await expect(page.getByTestId("summary-reaction")).toContainText("pressing the coupon down");
   await expect(page.getByTestId("summary")).toContainText("the deflection w");
-  await expect(page.getByTestId("convergence-not-studied")).toContainText("three point bending is a later step");  // ADR-0068: a bending coupon says so
+  await expect(page.getByTestId("convergence-not-studied")).toContainText("the automatic mesh study refines gripped in-plane coupons only");  // ADR-0068: a bending coupon says so
   await expect(page.getByTestId("fpf-table")).toContainText("bottom face");
   await expect(page.getByTestId("answer")).toHaveAttribute("data-basis", "whole"); // no gauge section: the whole model answers (ADR-0085)
   await expect(page.getByTestId("answer-table")).toContainText("bottom face");
@@ -367,7 +377,7 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
-  await mockApi(page, calls, { allTests: true });
+  await mockApi(page, calls, { allTests: true, plateCalculix: PLATE_CALCULIX });
   await page.goto("/workspace/fea?for=coupon");
   await page.getByRole("button", { name: "Load example" }).click();
   await pickTest(page, "plate");
@@ -396,6 +406,14 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   await page.getByTestId("solve-button").click();
   await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 }); // 15 s was passed on a CI runner that ran every test of this file at half speed (10.2 min for the suite), as for the bending coupon above
   await expect(page.getByTestId("summary-reaction")).toContainText("holding the plate down");
+  // the second solver beside ours on a shell: each ply's bottom and top face at the compared element, no gauge and no empty strain row
+  const table = page.getByTestId("validation-table");
+  await expect(table).toContainText("Ply stress σ₁ / σ₂ / τ₁₂ (MPa), element 137");
+  await expect(table.locator("tr[data-face='bottom']")).toContainText("Ply 1 · 0°, bottom face");
+  await expect(table.locator("tr[data-face='top']")).toContainText("28.48");
+  await expect(table.locator("tr[data-row='strain']")).toHaveCount(0);
+  await expect(page.getByTestId("summary")).toContainText("angles from the plate's length axis");
+  await expect(page.getByTestId("convergence-not-studied")).toContainText("these values come from one mesh");
   await openView(page);
   await page.getByLabel("Field", { exact: true }).selectOption("u_z");
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");
@@ -580,7 +598,7 @@ test("the tension screen takes the material and the layup, builds the model, say
   await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, 250 mm long");
   await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
   await expect(page.getByTestId("chat-not-available").last()).toContainText("Unnotched compression is not offered yet. This workspace runs the "
-    + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon under no standard."); // no tool, no open validation
+    + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon and the three-point bending coupon under no standard."); // no tool, no open validation
   // a layup that bends as it is pulled is refused on the page, before Run analysis, in the setup check's words (audit repository-2)
   await page.getByLabel("Layup, bottom ply first", { exact: true }).fill("[45/0/-45/90]");
   await page.getByLabel("Layup, bottom ply first", { exact: true }).press("Enter");
@@ -1129,12 +1147,12 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
-  test("where the API offers no plate, the tree offers the tension coupon and the open-hole coupon, and no plate (ADR-0089 amendments 7 and 9)", async ({ page }) => {
+  test("where the API offers no plate, the tree offers the tension coupon, the open-hole coupon and three-point bending, and no plate (ADR-0089 amendments 7, 9 and 10)", async ({ page }) => {
     const calls = { checks: [] as unknown[], solves: [] as unknown[] };
     await mockApi(page, calls, { allTests: false });
     await page.goto("/workspace/fea?for=coupon");
     await expect(page.getByTestId("tension-screen")).toBeVisible();
-    await expect(page.getByTestId("tree-kind").locator(".ws-choice-title")).toHaveText(["Tension coupon", "Open-hole tension"]);
+    await expect(page.getByTestId("tree-kind").locator(".ws-choice-title")).toHaveText(["Tension coupon", "Open-hole tension", "Three-point bending"]);
     await expect(page.getByTestId("own-conditions")).toHaveCount(0);
     await expect(page.getByTestId("chat-spec")).toHaveCount(0); // the tree says the setup: no summary strip above the model (ADR-0111)
   });
@@ -1158,6 +1176,43 @@ test.describe("the model tree", () => {
     await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Unnotched tension, ASTM D3039");
     await expect(page.getByTestId("open-hole-standard")).toHaveCount(0);
     await expect(screen).not.toContainText("Hole diameter");
+    expect(browserErrors).toEqual([]);
+  });
+
+  test("a three-point bending coupon is picked on the tree, its span under Boundary conditions and its nose pushed by a force, and the run is sent its test and supports (ADR-0089 amendment 10)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false }); // the product's view
+    // a strip as CAD sends it, of a library material and a layup already given
+    await page.addInitScript(() => {
+      if (window.sessionStorage.getItem("seeded")) return;
+      window.sessionStorage.setItem("seeded", "yes");
+      const now = new Date().toISOString();
+      window.localStorage.setItem("anisotropy.projects.v1", JSON.stringify([{ id: "local-bending", kind: "fea", name: "Strip",
+        form: { units: "mm-MPa", test: "unnotched tension", standard: "none", length: "80", width: "12", tab_length: "0", library: "im7-8552",
+          ply_1: "0", ply_2: "90", symmetric: "yes" },
+        plate: { supports: [], loads: [], regions: [] }, specimens: [], analysis: "coupon", created: now, updated: now }]));
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const screen = page.getByTestId("tension-screen");
+    await page.getByTestId("panel-test").locator("summary").click();
+    await screen.getByRole("radio", { name: "Three-point bending", exact: true }).check();
+    await expect(page.getByTestId("panel-test").locator(".ws-panel-note")).toHaveText("Three-point bending, no standard");
+    await expect(page.getByTestId("bending-standard")).toContainText("ASTM D7264 isn't in our list yet");
+    await expect(page.getByTestId("tension-standard")).toHaveCount(0);
+    await expect(page.getByTestId("tension-missing")).toContainText("Support span (mm)");
+    await page.getByTestId("panel-conditions").locator("summary").click();
+    await page.getByTestId("bending-supports").getByLabel("Support span (mm)", { exact: true }).fill("64");
+    await page.getByTestId("panel-loads").locator("summary").click();
+    await page.getByTestId("panel-loads").getByLabel("Loading type", { exact: true }).selectOption("force");
+    await page.getByTestId("panel-loads").getByLabel("Value (mm or N)", { exact: true }).fill("100");
+    await expect(page.getByTestId("panel-loads").locator(".ws-panel-note")).toHaveText("100 N push at the nose");
+    await page.getByTestId("build-button").click();
+    await expect.poll(() => calls.checks.length).toBeGreaterThan(0);
+    const sent = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+    expect([sent.input, sent.test, sent.span, sent.control, sent.value, sent.tab_length, sent.standard, sent.overhang])
+      .toEqual(["tension", "three-point bending", 64, "force", 100, undefined, undefined, undefined]);
     expect(browserErrors).toEqual([]);
   });
 
