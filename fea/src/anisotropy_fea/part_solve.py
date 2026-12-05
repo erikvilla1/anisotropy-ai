@@ -262,6 +262,7 @@ class PartModel:
     size_rule: str | None  # how the default size was found; None when the request gave it
     centre: np.ndarray = field(default_factory=lambda: np.zeros(3))
     holes: list[dict] = field(default_factory=list)  # each map hole as meshed: its wall, id, shape, span, elements round it and nodes on it
+    round_a_hole: int = 64  # the elements round a round hole the mesh was made with (`ring_edge`; ROUND_A_HOLE unless a study refined it)
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -305,7 +306,7 @@ class Solved:
 
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
-          model: PartModel | None = None) -> Solved:
+          model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result. With `most_elements`, a part
     whose surfaces take more elements than that at the element size is refused, a ceiling stated for `CEILING_PLIES` plies and lowered
     for more (`most_elements_for`): before it is meshed, by its area at that size (`expected_elements`) and each wall's plies over its
@@ -314,7 +315,9 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     is told each stage as it begins: `check` (the map and the setup), `mesh`, `solve` (CalculiX) and `read` (the answer from what
     CalculiX printed). `model`, a mesh `build_model` made of this map for a setup with the same regions on the same walls, the same
     0 degree directions, supports and loads, is solved again with this setup's plies instead of meshing the part again (ADR-0173: a
-    layup design solves one mesh round after round); its element size is the solve's."""
+    layup design solves one mesh round after round); its element size is the solve's. `round_a_hole`, the elements round a round hole
+    (`ROUND_A_HOLE` when not given), is what the study of the holes' rings refines (`part_hole_study`); `size_rule` says where a size the
+    study passes on came from."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -326,7 +329,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     if element_size_mm is not None and (isinstance(element_size_mm, bool) or not isinstance(element_size_mm, (int, float))
                                         or not math.isfinite(element_size_mm) or element_size_mm <= 0):
         raise PartSolveRefused("The element size must be a positive number of millimetres")
-    size_rule = None
+    round_a_hole = ROUND_A_HOLE if round_a_hole is None else int(round_a_hole)
     if most_elements is not None:
         plies_of = {wall: len(region.plies) for region in stated.regions for wall in region.walls}
         plies = [plies_of[wall["id"]] for wall in part_map["walls"]]
@@ -334,13 +337,13 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         lowered = plies if most < most_elements else None
         if element_size_mm is None:  # the rule's size, made larger when the ceiling would refuse it (ADR-0169 amendment 1)
             element_size_mm, size_rule = size_within_ceiling(part_map, most, lowered)
-        expected = expected_elements(part_map, element_size_mm)
+        expected = expected_elements(part_map, element_size_mm, round_a_hole)
         if expected > most:
             raise too_many_elements(expected, most, element_size_mm, about=True, plies=lowered)
     began = time.perf_counter()
     stage("mesh")
     if model is None:
-        model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule)
+        model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole)
     if most_elements is not None:
         count, plies = int(model.mesh.elements.shape[0]), np.array([len(region.plies) for region in stated.regions])[model.region_of]
         most = most_elements_for(most_elements, plies)
@@ -386,21 +389,22 @@ def _same_mesh(model: PartModel, setup: Setup) -> None:
         raise ValueError("The mesh was made for supports and loads on other edges")
 
 
-def expected_elements(part_map: dict, element_size_mm: float) -> int:
+def expected_elements(part_map: dict, element_size_mm: float, round_a_hole: int = ROUND_A_HOLE) -> int:
     """About how many elements the map's surfaces take at that size: their area over the square of the size, and the elements the
     rings round their holes add (`ring_elements`), as `_generate` counts the elements a mesh should hold."""
     area = sum(float(wall["area_mm2"]) for wall in part_map["walls"])
-    return math.ceil(area / element_size_mm**2 + ring_elements(part_map, element_size_mm))
+    return math.ceil(area / element_size_mm**2 + ring_elements(part_map, element_size_mm, round_a_hole))
 
 
-def ring_edge(hole: dict) -> float:
-    """The element size along a hole of the map, mm: pi times its narrowest span over `ROUND_A_HOLE`, so a round hole has that many
-    elements round it and a hole of another shape elements no longer (ADR-0169 amendments 3 and 4)."""
+def ring_edge(hole: dict, round_a_hole: int = ROUND_A_HOLE) -> float:
+    """The element size along a hole of the map, mm: pi times its narrowest span over `round_a_hole` (`ROUND_A_HOLE` unless the study of
+    the holes' rings refines it), so a round hole has that many elements round it and a hole of another shape elements no longer
+    (ADR-0169 amendments 3 and 4)."""
     across = float(hole["diameter_mm"]) if hole.get("is") == "round" else float(min(hole["size_mm"]))
-    return math.pi * across / ROUND_A_HOLE
+    return math.pi * across / round_a_hole
 
 
-def ring_elements(part_map: dict, element_size_mm: float) -> float:
+def ring_elements(part_map: dict, element_size_mm: float, round_a_hole: int = ROUND_A_HOLE) -> float:
     """About how many more elements the map's holes take than their area at the solve's size: round each hole, elements of its own
     size (`ring_edge`) growing by `RING_GROWTH` of their distance from it, h = e + g s, out to the solve's size h0. A band of length
     P + 2 pi s at distance s holds 1/h^2 elements per unit area where the rest holds 1/h0^2, so the hole of perimeter P adds
@@ -412,7 +416,7 @@ def ring_elements(part_map: dict, element_size_mm: float) -> float:
     h0, g, extra = float(element_size_mm), RING_GROWTH, 0.0
     for wall in part_map["walls"]:
         for hole in wall.get("holes") or []:
-            e = ring_edge(hole)
+            e = ring_edge(hole, round_a_hole)
             if e >= h0:
                 continue
             perimeter = math.pi * float(hole["diameter_mm"]) if hole.get("is") == "round" else 2.0 * sum(float(v) for v in hole["size_mm"])
@@ -730,9 +734,11 @@ def default_element_size(part_map: dict) -> tuple[float, str]:
                   f"wall ({narrowest:.6g} mm), to two figures")
 
 
-def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None, size_rule: str | None = None) -> PartModel:
+def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None, size_rule: str | None = None,
+                round_a_hole: int = ROUND_A_HOLE) -> PartModel:
     """Read the file again, check it against the map, cut the surfaces where they meet, mesh them and orient every element. Without a
-    size, the rule's (`default_element_size`); `size_rule` says where a size given here came from, None for the request."""
+    size, the rule's (`default_element_size`); `size_rule` says where a size given here came from, None for the request. Every hole
+    gets `round_a_hole` elements round it, or as long as a round hole of its narrowest span gets (`ring_edge`)."""
     data = step_path.read_bytes()
     if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(HEADER):
         raise PartSolveRefused("This is not a STEP file: a STEP file begins with ISO-10303-21;")
@@ -770,7 +776,7 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
         gmsh.model.setCurrent("part-as-drawn")
         _check_against_map(gmsh, part_map)
         try:
-            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule)
+            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule, round_a_hole)
         except PartSolveRefused:
             raise
         except Exception as exc:  # none of the kernel's words reach a refusal
@@ -817,7 +823,7 @@ def _agrees(measured: float, mapped: float) -> bool:
     return abs(measured - mapped) <= AREA_SHARE * abs(mapped) + MAP_ROUNDING
 
 
-def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_rule: str | None) -> PartModel:
+def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_rule: str | None, round_a_hole: int = ROUND_A_HOLE) -> PartModel:
     model, occ = gmsh.model, gmsh.model.occ
     walls = {wall["id"]: wall for wall in part_map["walls"]}
     face_of = {wall["side_a"]["faces"][0]: wall["id"] for wall in walls.values()}
@@ -835,10 +841,10 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         lo, hi = model.getParametrizationBounds(1, curve)
         curve_points[curve] = np.asarray(model.getValue(1, curve, [lo[0], (lo[0] + hi[0]) / 2, hi[0]]), dtype=float).reshape(3, 3)
     model.setCurrent("part-as-drawn")
-    rings = {curve: ring_edge(hole) for wall in walls.values() for hole in wall.get("holes") or []
-             for curve in _hole_curves(model, hole, curve_points, near) if ring_edge(hole) < element_size_mm}
+    rings = {curve: ring_edge(hole, round_a_hole) for wall in walls.values() for hole in wall.get("holes") or []
+             for curve in _hole_curves(model, hole, curve_points, near) if ring_edge(hole, round_a_hole) < element_size_mm}
     model.setCurrent("part-solved")
-    _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm))
+    _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole))
 
     node_tags, coords, _ = model.mesh.getNodes()
     index = {int(tag): k for k, tag in enumerate(node_tags)}
@@ -932,7 +938,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
-                     centre=mesh.nodes.mean(axis=0), holes=holes)
+                     centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole))
 
 
 def _holes_meshed(model, walls: dict, curve_points: dict, lines: dict, nodes_mm: np.ndarray, near: float) -> list[dict]:

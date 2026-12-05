@@ -545,7 +545,7 @@ def test_a_hole_with_too_few_elements_round_it_is_named_with_the_wall_whose_rati
         stated = setup(["W1"], CROSS_PLY, clamped(("W1", edges[0]["id"])), pulled((2000, 0, 0), ("W1", edges[-1]["id"])))
         with monkeypatch.context() as patched:
             if name != "ringed panel":
-                patched.setattr(part_solve, "ring_edge", lambda hole: math.inf)  # no ring: every hole meshed at the solve's size
+                patched.setattr(part_solve, "ring_edge", lambda hole, *_: math.inf)  # no ring: every hole meshed at the solve's size
             solved = solve(path, mapped, stated, element_size_mm=size)
         answer = solved.answer
         check = mesh_check(answer)
@@ -674,8 +674,7 @@ def test_the_holes_edge_closes_on_kirsch_as_the_ring_is_refined_and_the_points_i
     reference = kirsch_lowest(QUASI, 100e6, OPEN_HOLE[2] / OPEN_HOLE[1])
     edge, points = [], []
     for round_it in (64, 128, 256, 512):
-        monkeypatch.setattr(part_solve, "ring_edge", lambda hole, n=round_it: math.pi * OPEN_HOLE[2] / n)
-        solved = solve(path, mapped, stated)
+        solved = solve(path, mapped, stated, round_a_hole=round_it)
         assert solved.answer["walls"][0]["at_hole_edge"] == "H1"
         edge.append(solved.answer["walls"][0]["lowest_strength_ratio"] / reference - 1.0)
         points.append(float(solved.points.ratio.min()) / reference - 1.0)
