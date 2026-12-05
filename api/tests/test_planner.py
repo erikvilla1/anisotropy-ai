@@ -114,7 +114,7 @@ def test_the_schema_names_only_the_tools_regions_and_rows_on_offer():
     regions = item["properties"]["args"]["properties"]["region"]["anyOf"][0]["enum"]
     assert regions == ["Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right", "Face"]
     assert item["properties"]["args"]["required"] == list(planner.ARGS) and item["properties"]["args"]["additionalProperties"] is False
-    assert schema["required"] == ["steps", "question", "unread", "cases", "case"] and schema["additionalProperties"] is False
+    assert schema["required"] == ["cases", "case", "steps", "question", "unread"] and schema["additionalProperties"] is False
     assert "minimum" not in json.dumps(schema) and "maxItems" not in json.dumps(schema)  # structured outputs take neither
     assert planner.plan_schema(COUPON)["properties"]["steps"]["items"]["properties"]["args"]["properties"]["region"] == {"type": "null"}
 

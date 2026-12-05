@@ -4,8 +4,8 @@
 
 /** The roles a step may take, as the card shows them. */
 export const PLAN_ROLES = ["Geometry", "Setup", "Solver", "QA", "Report"] as const;
-/** A plan's steps at most, the server's check and qa among them. */
-export const MAX_PLAN_STEPS = 12;
+/** A plan's steps at most, the server's check and qa among them (`planner.MAX_STEPS`, ADR-0144 amendment 5). */
+export const MAX_PLAN_STEPS = 24;
 /** What a plan may be before anyone approves it; the robot and the real-model run never do. */
 export const UNAPPROVED = ["proposed", "question", "refused", "capped", "unavailable"] as const;
 /** The steps the server adds around the run, and the steps that change nothing. */
