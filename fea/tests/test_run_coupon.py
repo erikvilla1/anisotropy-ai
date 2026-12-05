@@ -572,6 +572,30 @@ def test_every_gripped_coupon_runs_under_a_force(tool, tmp_path, kind):
     assert all(all(ply["agrees"]) for ply in summary["calculix"]["gauge"])
 
 
+@needs_ccx
+def test_the_twins_stiff_normal_holds_beside_a_hole_whose_elements_are_a_twentieth_of_the_laminates_thickness(tool, tmp_path):
+    """The twin's stiff normal (ADR-0030 amendment 11) is a penalty: on a part's shells, elements far thinner than the laminate parted
+    its plies again and left CalculiX's balances past their mark (ADR-0169 amendment 5). The coupon's twin is sound where its elements
+    are thinnest against its laminate: an open hole of 32 plies, [45/0/-45/90]4s, 5.85 mm thick, whose 64 elements round its 6 mm hole
+    are 0.29 mm long, a twentieth of the thickness. Every recorded value agrees, our reaction is within 0.1 % of CalculiX's, and
+    CalculiX's two grips carry one force within a part in a million (2026-12-05: 201 of 201, +0.02 %, 0; 8 and 16 plies the same)."""
+    pytest.importorskip("gmsh")
+    from test_intake import OHT_FILL
+
+    from anisotropy_fea.calculix import parse_dat
+
+    path = tmp_path / "values.json"
+    path.write_text(json.dumps({"form_version": "0.9", **OHT_FILL, "angles": [45, 0, -45, 90] * 4}), encoding="utf-8")
+    outcome = tool.run(str(path), "A. Engineer", pdf=False, theory=False)
+    count = re.search(r"(\d+) of (\d+) recorded values agree with the second solver; our reaction ([+-]\d+\.\d+) % from the second solver's", outcome.result)
+    assert count and count[1] == count[2] and abs(float(count[3])) < 0.1, outcome.result
+    name, out = outcome.coupon, outcome.attempt / "run"
+    assert "** Stiff normal (ADR-0030 amendment 11):" in (out / "calculix" / f"{name}-nodal-ccx.inp").read_text(encoding="utf-8")
+    printed = parse_dat((out / "calculix" / f"{name}-nodal-ccx.dat").read_text(encoding="utf-8"))
+    top, bottom = printed.total_force("Grip-Top"), printed.total_force("Grip-Bottom")
+    assert top[1] > 0 and abs(top[1] + bottom[1]) <= 1e-6 * top[1], (top, bottom)
+
+
 # --- a plate with nonlinear geometry (ADR-0142, step 2) -------------------------------------------------
 
 
