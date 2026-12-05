@@ -71,7 +71,10 @@ What is read back:
   names with a hyphen or an underscore (`max-stress` or `max_stress`, `tsai-hill`, ...), and the result names it as the engine and
   slice 2's check do (`max_stress`); without one it is maximum stress, the engine's default (`failure.first_ply_failure`) and the example wing's. Tsai-Wu is refused, as slice 2
   refuses it: it needs the interaction term f12*, which a setup has no place to state yet. Maximum strain needs strain limits, which
-  the library does not state.
+  the library does not state. A ply whose material states no strengths has no strength ratio: its walls are answered with none, and
+  `strength_ratios_missing` says why (ADR-0169 amendment 4).
+- A ply's material is the library's, or one the setup states by its constants (`materials`, ADR-0168 amendment 2), made into the
+  engine's ply as slice 2's check makes it (`part_setup.own_material`).
 - Reactions. A support's reaction is the force the elements' stresses need at its nodes, less the loads put straight onto those
   nodes, which never pass through the elements. CalculiX expands each S8R shell into a twenty-node brick through the laminate's thickness and holds a
   clamped node's turning through the brick's nodes above and below it, and it prints no reaction moment of a composite shell's node.
@@ -220,7 +223,7 @@ class PartTooLarge(PartSolveRefused):
 
 @dataclass(frozen=True)
 class Ply:
-    material: str  # the library id, and the dataset when one is named: "im7-8552" or "im7-8552/dataset"
+    material: str  # the library id, and the dataset when one is named: "im7-8552" or "im7-8552/dataset"; or the setup's own id, "M1"
     lamina: Lamina
     angle_deg: float
     thickness_m: float
@@ -571,9 +574,21 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     (`setup_ready`) pass the setup first, so a fault here is one only the solve meets."""
     from anisotropy_engine.library import find_dataset, library_material
 
+    from anisotropy_fea.part_setup import MATERIAL_ID, PartSetupRefused, own_material, read_material
+
     walls = surface_walls(part_map)
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
         raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
+    own: dict[str, Lamina] = {}
+    for k, stated in enumerate(setup.get("materials") or [], start=1):
+        try:
+            material = read_material(stated, k)
+        except PartSetupRefused as refused:
+            raise PartSolveRefused(str(refused)) from None
+        made = own_material(material)
+        if isinstance(made, str):
+            raise PartSolveRefused(f"Material {material.id} ({material.name}) cannot be a ply: {made}")
+        own[material.id] = made.lamina
 
     regions, owner = [], {}
     for k, region in enumerate(_listed(setup, "regions")):
@@ -597,6 +612,16 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 raise PartSolveRefused(f"{where} is not a ply")
             material = _text(ply.get("material"), f"{where}'s material")
             dataset = ply.get("dataset")
+            if MATERIAL_ID.fullmatch(material):
+                if material not in own or dataset is not None:
+                    raise PartSolveRefused(f"{where}: {material} is not a material the setup states" if material not in own else
+                                           f"{where}: {material} is the setup's own material, which has no dataset")
+                angle = _number(ply.get("angle_degrees"), f"{where}'s angle")
+                thickness = _number(ply.get("thickness_mm"), f"{where}'s thickness")
+                if thickness <= 0:
+                    raise PartSolveRefused(f"{where}'s thickness must be more than zero")
+                plies.append(Ply(material, own[material], angle, thickness * MM))
+                continue
             try:
                 record = find_dataset(material, dataset)
             except ValueError:
@@ -719,9 +744,6 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if criterion == "max_strain" and ply.lamina.strain_limits is None:
                 raise PartSolveRefused(f"Region {region.id}'s ply {n}: maximum strain needs each ply's strain limits, which the library "
                                        f"does not state for {ply.material}: choose max-stress or tsai-hill")
-            if criterion != "max_strain" and ply.lamina.strengths is None:
-                raise PartSolveRefused(f"Region {region.id}'s ply {n}: the library gives {ply.material} no strengths, so its strength "
-                                       "ratios cannot be worked out")
     return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes))
 
 
@@ -1670,7 +1692,7 @@ def _ratios(model: PartModel, setup: Setup, element: np.ndarray, ply: np.ndarray
         material_of[chosen] = np.array([region.plies[p].material for p in ply[chosen]], dtype=object)
     for key, lamina in {p.material: p.lamina for region in setup.regions for p in region.plies}.items():
         chosen = material_of == key
-        if chosen.any():
+        if chosen.any() and lamina.strengths is not None:  # a ply with no strengths has no ratio (ADR-0169 amendment 4)
             ratio[chosen], _ = scaled_strength_ratios(setup.criterion, lamina, local[chosen], None, with_modes=False)
     return ratio, material_of
 
@@ -1711,6 +1733,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     e_ratio, e_material = _ratios(model, setup, e_element, e_ply, e_local)
     laminae = {p.material: p.lamina for region in setup.regions for p in region.plies}
     engine_criterion = setup.criterion
+    unrated = sorted({key for key, lamina in laminae.items() if lamina.strengths is None and (material_of == key).any()})
     walls_out = []
     for wall in part_map["walls"]:
         region = setup.regions[model.region_of[np.nonzero(model.wall_of == wall["id"])[0][0]]]
@@ -1764,6 +1787,9 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
+        "strength_ratios_missing": None if not unrated else
+            f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
+            "no strength ratio",
         "supports": supports_out,
         "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(applied.points.get(load_id))}
                   for load_id, force in applied.by_load.items()],

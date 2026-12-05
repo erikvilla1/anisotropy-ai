@@ -197,6 +197,30 @@ def test_a_strip_drawn_as_two_surfaces_in_one_plane_is_solved_as_two_walls_and_b
 
 @needs_gmsh
 @needs_ccx
+def test_a_material_the_setup_states_by_its_constants_bends_the_strip_as_the_librarys_and_without_strengths_gives_no_strength_ratio(parts):
+    """A ply material of the setup's own (ADR-0168 amendment 2) is solved as the library's of the same constants: the same displacements
+    to rounding. Stated with no strengths, the strip is still solved (ADR-0169 amendment 4): its wall has no strength ratio, and the
+    answer says why."""
+    path, mapped = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W1", "E2")))
+    library = solve(path, mapped, stated, element_size_mm=10.0)
+    mine = copy.deepcopy(stated)
+    own = lamina()
+    mine["materials"] = [{"id": "M1", "name": "Our tape", "E1_MPa": own.E1 / 1e6, "E2_MPa": own.E2 / 1e6, "G12_MPa": own.G12 / 1e6,
+                          "nu12": own.nu12}]
+    for ply in mine["regions"][0]["plies"]:
+        ply["material"] = "M1"
+    solved = solve(path, mapped, mine, element_size_mm=10.0)
+    balanced(solved.answer)
+    assert solved.displacements == pytest.approx(library.displacements, rel=1e-6, abs=1e-15)
+    (wall,) = solved.answer["walls"]
+    assert wall["lowest_strength_ratio"] is None and wall["ply"] is None and wall["mode"] is None
+    assert solved.answer["strength_ratios_missing"] == "M1 states no strengths, so its plies have no strength ratio"
+    assert library.answer["strength_ratios_missing"] is None and library.answer["walls"][0]["lowest_strength_ratio"] is not None
+
+
+@needs_gmsh
+@needs_ccx
 def test_a_point_force_between_nodes_bends_a_strip_as_a_cantilever_loaded_there_and_probes_read_its_displacement(parts):
     """A point force goes on the element that holds its point, each node getting its shape function there times the force (ADR-0169
     amendment 2): the forces add up to the force and their moment is the force's at its point, and the strip, clamped at x = 0 and

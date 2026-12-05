@@ -178,8 +178,9 @@ def test_the_answers_schema_offers_only_the_parts_ids_and_asks_for_the_service()
     assert args["properties"]["edges"]["anyOf"][0]["items"]["enum"] == list(wing.groups)
     assert schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == list(pp.TOOLS)
     assert args["properties"]["quantities"] == {"type": "array", "items": {
-        "type": "object", "properties": {"what": {"type": "string", "enum": list(pp.REPAIR_QUANTITIES)}, "text": {"type": "string"}},
-        "required": ["what", "text"], "additionalProperties": False}}, "a repair's values: one plain array, every key required"
+        "type": "object", "properties": {"what": {"type": "string", "enum": list(pp.QUANTITIES)}, "text": {"type": "string"}},
+        "required": ["what", "text"], "additionalProperties": False}}, "a repair's and a material's values: one plain array, every key required"
+    assert args["properties"]["material"]["anyOf"][0]["enum"][-1] == "stated", "the material the sentence states by its constants"
 
 
 def complexity(schema: dict) -> tuple[int, int]:
@@ -463,6 +464,101 @@ def test_a_point_off_its_walls_plane_is_refused_in_the_checks_words_on_its_step(
     assert not out.ok
     assert out.reasons == ["step 3: L1's point (200, 80, 5) mm lies 5 mm off the plane of W1: a point of a wall lies on its mid-surface, "
                            "or within half its layup's thickness (0.7315 mm) of it"]
+
+
+MATERIAL_ASK = ("Lay up all walls with [0/90]2s of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, 1.2 mm thick in total; "
+                "clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N and solve")
+TAPE = [{"what": "name", "text": "our tape"}, {"what": "E1", "text": "E1 = 150 GPa"}, {"what": "E2", "text": "E2 = 9 GPa"},
+        {"what": "G12", "text": "G12 = 5 GPa"}, {"what": "nu12", "text": "nu12 = 0.3"}]
+MATERIAL_PLAN = plan(step("material", "of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3", quantities=TAPE),
+                     step("layup", "Lay up all walls with [0/90]2s of our tape", walls=["all"], material="stated", layup="[0/90]2s",
+                          quantities=[{"what": "total_thickness", "text": "1.2 mm thick in total"}]),
+                     step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                     step("point_force", "push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N", walls=["W1"],
+                          at=["200 mm", "80 mm", "0"], value="50", unit="N", direction="+z"),
+                     step("solve", "solve"))
+
+
+def test_a_ply_material_the_sentence_states_by_its_constants_is_its_own_and_its_layup_takes_it_with_the_total_thickness():
+    """A material step (ADR-0171 amendment 4): each constant copied with its label and unit, converted by the server's table; a layup of
+    the stated material after it, its plies the total thickness over their count. Without strengths the line says no strength ratio."""
+    out = checked(MATERIAL_PLAN, MATERIAL_ASK)
+    assert out.ok and out.question is None, out.reasons
+    assert [s["tool"] for s in out.steps] == ["material", "layup", "hold", "point_force", "check", "solve"]
+    material, layup = out.steps[0], out.steps[1]
+    assert material["line"] == ("The ply material the sentence states, our tape: E1 = 150 GPa (150000 MPa), E2 = 9 GPa (9000 MPa), "
+                                "G12 = 5 GPa (5000 MPa), nu12 = 0.3; no strengths, so its plies get no strength ratio")
+    assert material["change"] == {"action": "material", "material": {"name": "our tape", "E1_MPa": 150000.0, "E2_MPa": 9000.0,
+                                                                      "G12_MPa": 5000.0, "nu12": 0.3},
+                                  "effect": {"made": ["M1"], "emptied": [], "changed": []}}
+    assert layup["line"].startswith("Lay up W1 with the stated material, our tape, [0/90]2s: 8 plies of 0.15 mm (1.2 mm in total over 8 "
+                                    "plies) from side A")
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["materials"] == [{"id": "M1", "name": "our tape", "E1_MPa": 150000.0, "E2_MPa": 9000.0, "G12_MPa": 5000.0, "nu12": 0.3}]
+    assert {(p["material"], p["thickness_mm"]) for p in setup["regions"][0]["plies"]} == {("M1", 0.15)}
+    assert pp.part_view("solve it again", offer("skin-panel-surface", setup))["setup"]["materials"] == [{"id": "M1", "strengths": False}]
+
+
+def test_a_material_in_msi_with_its_strengths_and_density_is_converted_by_the_tables():
+    ask = ("our tape: E11 = 22 Msi, E22 = 1.3 Msi, G12 = 0.7 Msi, nu12 = 0.28, F1t = 300 ksi, F1c = 200 ksi, F2t = 9 ksi, F2c = 30 ksi, "
+           "F6 = 14 ksi, density 0.057 lb/in^3")
+    quantities = [{"what": "name", "text": "our tape"}, {"what": "E1", "text": "E11 = 22 Msi"}, {"what": "E2", "text": "E22 = 1.3 Msi"},
+                  {"what": "G12", "text": "G12 = 0.7 Msi"}, {"what": "nu12", "text": "nu12 = 0.28"},
+                  *({"what": key, "text": f"{key} = {value} ksi"} for key, value in
+                    (("F1t", 300), ("F1c", 200), ("F2t", 9), ("F2c", 30), ("F6", 14))),
+                  {"what": "density", "text": "density 0.057 lb/in^3"}]
+    out = checked(plan(step("material", ask, quantities=quantities), service=None), ask)
+    assert out.ok, out.reasons
+    stated = out.steps[0]["change"]["material"]
+    assert stated["E1_MPa"] == pytest.approx(22 * 6894.757293168, rel=1e-12) and stated["nu12"] == 0.28
+    assert stated["strengths_MPa"]["F6"] == pytest.approx(14 * 6.894757293168, rel=1e-12)
+    assert stated["density_kg_m3"] == pytest.approx(0.057 * 27679.9047102, rel=1e-9)
+    assert out.steps[0]["line"].startswith("The ply material the sentence states, our tape: E1 = 22 Msi (151685 MPa), E2 = 1.3 Msi")
+    assert "no strength ratio" not in out.steps[0]["line"]
+
+
+@pytest.mark.parametrize(("what", "n", "changed", "reason"), [
+    ("a modulus with no label", 1, {"quantities": [*TAPE[:1], {"what": "E1", "text": "150 GPa"}, *TAPE[2:]]},
+     "step 1: its copy of E1 has no label that says it is E1: a constant is copied with its label, as the sentence writes it"),
+    ("one constant given as another", 1, {"quantities": [*TAPE[:2], {"what": "E2", "text": "E1 = 150 GPa"}, *TAPE[3:]]},
+     "step 1: its copy of E2 has no label that says it is E2: a constant is copied with its label, as the sentence writes it"),
+    ("a value not in the sentence", 1, {"quantities": [*TAPE[:1], {"what": "E1", "text": "E1 = 160 GPa"}, *TAPE[2:]]},
+     "step 1: its copy of E1 is not words of the sentence: a value is copied as the sentence writes it"),
+    ("no nu12", 1, {"quantities": TAPE[:4]},
+     "step 1: a ply material stated by its constants gives E1, E2, G12 and nu12 as the sentence writes them, and the step gives no nu12"),
+    ("two values in one copy", 1, {"quantities": [*TAPE[:1], {"what": "E1", "text": "E1 = 150 GPa, E2 = 9 GPa"}, *TAPE[2:]]},
+     "step 1: its copy of E1 holds more than one value: copy one label and its value"),
+    ("a layup of the stated material before it is stated", 2, {"material": "stated", "quantities": []}, None),
+    ("a total thickness and a ply thickness", 2, {"value": "1.2", "unit": "mm"},
+     "step 2: a layup gives its ply thickness or its total thickness, not both"),
+    ("a total thickness the words do not call a total", 2, {"quantities": [{"what": "total_thickness", "text": "1.2 mm"}]},
+     "step 2: its copy of the layup's total thickness does not say it is the total (thick, total or overall)"),
+    ("the stated material with no thickness", 2, {"quantities": []},
+     "step 2: the sentence gives no ply thickness for the stated material, which has none of its own: it is set only as the sentence "
+     "writes it, a ply's thickness or the layup's total"),
+])
+def test_a_material_or_its_layup_that_is_not_the_sentences_is_refused(what, n, changed, reason):
+    raw = with_args(MATERIAL_PLAN, n, **changed)
+    if what.startswith("a layup of the stated material before"):
+        raw["steps"] = raw["steps"][1:]
+        reason = "step 1: a layup of the stated material comes after the material step that states it"
+    out = checked(raw, MATERIAL_ASK)
+    assert not out.ok, what
+    assert reason in out.reasons, (what, out.reasons)
+
+
+def test_a_material_of_the_same_name_replaces_the_setups_and_a_layup_of_the_stated_material_takes_the_setups_only_one():
+    first = {"action": "material", "material": {"name": "our tape", "E1_MPa": 150000.0, "E2_MPa": 9000.0, "G12_MPa": 5000.0, "nu12": 0.3}}
+    again = {"action": "material", "material": {**first["material"], "E2_MPa": 9500.0}}
+    setup, effects = pp.change_part_setup(empty(), [first])
+    setup, effects = pp.change_part_setup(setup, [again])
+    assert setup["materials"] == [{"id": "M1", **again["material"]}] and effects[0] == {"made": [], "emptied": [], "changed": ["M1"]}
+    layup = {"action": "layup", "material": "stated", "thickness_mm": 0.15, "angles": [0.0, 90.0],
+             "regions": [{"walls": ["W1"], "zero_degrees": [1, 0, 0]}]}
+    laid, _ = pp.change_part_setup(setup, [layup])
+    assert {p["material"] for p in laid["regions"][0]["plies"]} == {"M1"}
+    with pytest.raises(pp.ChangeRefused, match="comes after the material step"):
+        pp.change_part_setup(empty(), [layup])
 
 
 def test_a_point_force_replaces_one_at_the_same_point_a_probe_is_kept_once_and_an_unload_of_its_wall_takes_the_force_off():
@@ -990,7 +1086,7 @@ def test_the_repairs_values_are_read_only_where_the_words_tie_them():
 REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
-     ["step 1: check is not a tool on offer here; the tools are layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, design, "
+     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, design, "
       "repair, answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),
