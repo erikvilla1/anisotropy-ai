@@ -9,6 +9,8 @@
     {"ask": "use AS4/8552 with [45/-45]2s", "kind": "change", "style": "plain", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"library": "as4-8552", "ply_1": "45", "ply_2": "-45"}}},
     {"ask": "250 x 25 mm, 56 mm tabs", "kind": "change", "style": "units", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"length": "250", "width": "25", "tab_length": "56"}}, "live": {"proposals": {"length": "250", "width": "25", "tab_length": "56"}}},
     {"ask": "ply thickness 0.125", "kind": "change", "style": "terse", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"ply_thickness": "0.125"}}},
+    {"ask": "every ply is 0.125 mm thick except the third, which is 0.25 mm", "kind": "change", "style": "loose", "page": "setup", "route": "model",
+     "live": {"proposals": {"ply_thickness": "0.125, 0.125, 0.25, 0.125"}, "judge": "One thickness per ply row of the four listed, bottom first, the third 0.25 mm; nothing else is proposed"}},
     {"ask": "10 kN", "kind": "change", "style": "units", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"control": "force", "value": "10000"}}},
     {"ask": "finer mesh", "kind": "change", "style": "terse", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"element_size": "1"}}},
     {"ask": "make the mesh coarser", "kind": "change", "style": "plain", "page": "setup", "route": "model", "answer": {"kind": "rows", "rows": {"element_size": "4"}}},
