@@ -121,6 +121,9 @@ export type Fields = {
   mesh: { nodes: number[][]; quads: number[][]; node_labels: string[]; element_labels: string[]; node_sets: Record<string, number[]>;
     element_sets: Record<string, number[]>; node_count: number; element_count: number; plies: number; angles: number[];
     faces?: string[] | null; translations?: number;
+    /** Each ply's thickness from the bottom face, in the result's length unit (ADR-0181): where a height through the laminate falls;
+     * null for a model of several sections, absent on a result solved before it. */
+    ply_thickness?: number[] | null;
     /** The elements the gauge section is read at (ADR-0108), null for a model without one; absent on a result solved before it. */
     gauge_elements?: number[] | null;
     /** The elements clamped inside a grip (ADR-0063 amendment 4): their strain and stress are the clamp's, drawn as the grip, not by value;
@@ -191,17 +194,25 @@ export type Fields = {
 /** Each ply's peaks; `touches_held` and `at_held_corner` on a plate without grips (ADR-0108 amendments 5 and 6), as on `FirstPlyFailure`. */
 export type PlyPeak = { ply: number; angle: number } & Record<"S11" | "S22" | "S12", { value: number; element: number; label: string; xy: number[]; face: string | null; touches_grip: boolean;
   touches_held?: boolean; at_held_corner?: boolean }>;
-/** One mesh of the convergence study: its size, the solve's seconds, and ADR-0066's quantities on it (ADR-0068). */
-export type ConvergenceMesh = { factor: number; nx: number; ny: number; elements: number; nodes: number; solve_s: number; reaction: number; reaction_set: string;
-  gauge_element: number; gauge_xy: number[]; gauge_strain: number[]; plies: { ply: number; angle: number; stress_12: number[] }[];
-  peaks: { ply: number; angle: number; s1: number; element: number; touches_grip: boolean }[]; fpf: Record<string, number>; fpf_gauge: Record<string, number> };
+/** One mesh of the convergence study: its size, the solve's seconds, and ADR-0066's quantities on it (ADR-0068). An open-hole coupon's
+ * mesh (amendment 1) has its label ("own mesh", "mesh coarser by 1.5"), its hole's nodes and rings, and the hole's own values as the answer reads them. */
+export type ConvergenceMesh = { factor: number; label?: string; nx: number; ny: number; elements: number; nodes: number; solve_s: number; reaction: number; reaction_set: string;
+  gauge_element: number; gauge_probe?: string | null; gauge_xy: number[]; gauge_strain: number[]; plies: { ply: number; angle: number; stress_12: number[] }[];
+  peaks: { ply: number; angle: number; s1: number; element: number; touches_grip: boolean }[]; fpf: Record<string, number>; fpf_gauge: Record<string, number>;
+  hole_nodes?: number; rings?: number; element_size?: number;
+  hole?: { kt: number; edge: { angle: number; value: number }[]; across: { radii: number; value: number }[] } };
 /** The study: `studied` false with the reason when it does not cover the coupon; else the meshes, each quantity's change from the previous mesh
  * (null for the first; a fraction of the finer value, of a triple's largest component) and whether each group settled (last change under `settled_below`). */
 export type Convergence = { studied: boolean; reason?: string; units: string | null; factors: number[]; cap: number; settled_below: number; meshes: ConvergenceMesh[];
-  left_out: { factor: number; elements: number; reason: string }[]; kernel?: string; note?: string;
+  left_out: { factor: number; label?: string; elements: number; reason: string }[]; kernel?: string; note?: string;
+  /** "finer": refinements of the coupon's mesh; "coarser": an open-hole coupon's own mesh and two coarser before it (ADR-0068 amendment 1). */
+  steps?: "finer" | "coarser";
   changes?: { reaction: (number | null)[]; gauge_strain: ((number | null)[] | null)[]; plies: { ply: number; stress_12: ((number | null)[] | null)[] }[];
-    peaks: { ply: number; s1: (number | null)[] }[]; fpf: Record<string, (number | null)[]>; fpf_gauge: Record<string, (number | null)[]> };
-  settled?: Record<"reaction" | "gauge_strain" | "plies" | "peaks" | "fpf" | "fpf_gauge", boolean> };
+    peaks: { ply: number; s1: (number | null)[] }[]; fpf: Record<string, (number | null)[]>; fpf_gauge: Record<string, (number | null)[]>;
+    hole?: { kt: (number | null)[]; edge: ((number | null)[] | null)[]; across?: ((number | null)[] | null)[] } };
+  settled?: Record<"reaction" | "gauge_strain" | "plies" | "peaks" | "fpf" | "fpf_gauge", boolean> & Partial<Record<HoleGroup, boolean>> };
+/** An open-hole coupon's own groups in the mesh study (ADR-0068 amendment 1). */
+export type HoleGroup = "hole_kt" | "hole_edge" | "hole_across";
 /** A test standard's quantities from the solved coupon (ADR-0072), every number in the stated units, written by the package. */
 export type TestMethod = {
   designation: string | null; width: number; thickness: number; area: number; force: number; stress: number;
@@ -1153,12 +1164,17 @@ export async function proposeRows(apiBase: string, request: ProposalRequest, sig
 
 /** What a message may name of the results (ADR-0100): the probe table's quantities, the plies with their angles, whether the model has a
  * gauge section, and whether an element is clicked. No value of a result goes with it. */
-export type ResultOffer = { message: string; quantities: string[]; plies: { ply: number; angle: number }[]; gauge: boolean; picked: boolean };
+export type ResultOffer = { message: string; quantities: string[]; plies: { ply: number; angle: number }[]; gauge: boolean; picked: boolean;
+  /** The model has one hole, so a value may be asked on its edge, out from it, or its concentration factor (ADR-0181 amendment 1). */
+  hole?: boolean };
 /** What a message asks of the results, as the API's guard kept it: names from the offer and whole numbers, never a value. */
 export type ResultRequest = {
   /** `failure` asks which ply fails first or whether the coupon fails (ADR-0100 amendment 1): it names no quantity and no place. */
-  kind: "values" | "extreme" | "failure"; quantities: string[]; plies: number[]; element: number | null; here: boolean;
+  kind: "values" | "extreme" | "failure" | "place"; quantities: string[]; plies: number[]; element: number | null; here: boolean;
   sense: "largest" | "smallest" | "magnitude" | null; region: "default" | "gauge" | "whole";
+  /** `place` (ADR-0181 amendment 1): the place and quantity in the fea package's own words, which the API's reader answers
+   * (`readPlace`); null for the other kinds. */
+  place?: Record<string, unknown> | null; quantity?: string | null;
 };
 export type ResultReading = { run_id: string | null; writer: string; model: string | null; request: ResultRequest | null; question: string | null; dropped: string[]; reason: string | null };
 
@@ -1169,9 +1185,10 @@ export function readResultReading(payload: unknown): ResultReading {
   const r = payload.request;
   if (r !== null) {
     const whole = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-    if (!isObject(r) || (r.kind !== "values" && r.kind !== "extreme" && r.kind !== "failure") || !Array.isArray(r.quantities) || !r.quantities.every(isText) || !Array.isArray(r.plies) || !r.plies.every(whole)
+    if (!isObject(r) || !["values", "extreme", "failure", "place"].includes(r.kind as string) || !Array.isArray(r.quantities) || !r.quantities.every(isText) || !Array.isArray(r.plies) || !r.plies.every(whole)
       || !(r.element === null || whole(r.element)) || typeof r.here !== "boolean" || !(r.sense === null || ["largest", "smallest", "magnitude"].includes(r.sense as string))
-      || !["default", "gauge", "whole"].includes(r.region as string)) throw bad();
+      || !["default", "gauge", "whole"].includes(r.region as string)
+      || (r.kind === "place" && (!isObject(r.place) || !isText(r.quantity)))) throw bad();
   }
   return payload as unknown as ResultReading;
 }
@@ -1181,6 +1198,31 @@ export function readResultReading(payload: unknown): ResultReading {
 export async function readResultRequest(apiBase: string, offer: ResultOffer, signal?: AbortSignal): Promise<ResultReading> {
   const payload = await call(`${base(apiBase)}/v1/workspace/result-questions`, { method: "POST", headers, body: JSON.stringify(offer), signal }, "the reading of the question");
   return readResultReading(payload);
+}
+
+/** One value read at a place of a stored result (ADR-0181): the quantity in words, the value (null at an interface of two plies, whose two
+ * faces are `values`), its unit, the place in words, the elements it was read from, how it was read, and the frame x and y are in. */
+export type PlaceAnswer = { quantity: string; words: string; value: number | null; unit: string; place: string;
+  elements: { element: string; centroid: number[]; centroid_from_point?: number | null }[]; method: string; frame: string;
+  off?: number | null; ply?: string | null; axes?: string | null; values?: Record<string, unknown>[] | null };
+/** A run's result read at a place: the answers in the place's order, or why the result cannot answer it. */
+export type PlaceReading = { job_id: string; quantity: string; answers: PlaceAnswer[]; refused: string | null };
+
+export function readPlaceReading(payload: unknown): PlaceReading {
+  const answer = (a: unknown) => isObject(a) && isText(a.quantity) && isText(a.words) && (a.value === null || finite(a.value)) && isText(a.unit)
+    && isText(a.place) && isText(a.method) && isText(a.frame) && Array.isArray(a.elements)
+    && a.elements.every((e) => isObject(e) && isText(e.element) && Array.isArray(e.centroid));
+  if (!isObject(payload) || !isText(payload.job_id) || !isText(payload.quantity) || !Array.isArray(payload.answers) || !payload.answers.every(answer)
+    || !isTextOrNull(payload.refused ?? null)) throw unreadable("the value at the place");
+  return { ...(payload as unknown as PlaceReading), refused: (payload.refused as string | null | undefined) ?? null };
+}
+
+/** A run's stored result read at a place named in words (ADR-0181): the fea package's reader, asked through the API, so the chat, the
+ * planner and the MCP server give the same digits. Nothing is solved again. */
+export async function readPlace(apiBase: string, jobId: string, place: Record<string, unknown>, quantity: string, signal?: AbortSignal): Promise<PlaceReading> {
+  const payload = await call(`${base(apiBase)}/v1/coupon-jobs/${encodeURIComponent(jobId)}/at`, { method: "POST", headers,
+    body: JSON.stringify({ place, quantity }), signal }, "the value at the place", JOB_GONE);
+  return readPlaceReading(payload);
 }
 
 /** A section of our theory pages, as an answer names it (ADR-0102). */
@@ -1297,6 +1339,9 @@ export type Plan = {
   question: string | null; unread: UnreadPart[]; reason: string | null; writer: string; model: string | null; job: string | null;
   /** the version the approval kept, as the server writes it; read with `readServerVersions` */
   version: unknown; requests_left: number | null; created_at: string; approved_at: string | null;
+  /** a sentence of several cases, planned one case at a time (ADR-0144 amendment 5): the words of each, in the sentence's order, and the
+   * one this plan sets up; [] and null for a sentence of one case */
+  cases: string[]; case: string | null;
 };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
@@ -1337,6 +1382,7 @@ export function readPlanOutput(payload: unknown): Plan {
     reason: textOr(payload.reason), writer: isText(payload.writer) ? payload.writer : "", model: textOr(payload.model), job: textOr(payload.job),
     version: payload.version ?? null, requests_left: wholeNumber(payload.requests_left) ? payload.requests_left : null,
     created_at: isText(payload.created_at) ? payload.created_at : "", approved_at: textOr(payload.approved_at),
+    cases: Array.isArray(payload.cases) ? payload.cases.filter(isText) : [], case: textOr(payload.case),
   };
 }
 
@@ -1369,10 +1415,12 @@ export function readRepairPlanApproval(payload: unknown): RepairPlanApproval {
 
 const plansOf = (apiBase: string, project: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(project)}/plans`;
 
-/** The engineer's sentence planned on the project's setup as the server holds it. A 404, or a 503 that says the API keeps no projects,
- * means there is no planner here (`noPlanner`): the page reads the sentence as before. */
-export async function askPlan(apiBase: string, project: string, ask: string, signal?: AbortSignal): Promise<Plan> {
-  return readPlanOutput(await call(plansOf(apiBase, project), { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the plan"));
+/** The engineer's sentence planned on the project's setup as the server holds it; a sentence of several cases, its next case after
+ * `casesDone` (the words of each case planned before, ADR-0144 amendment 5). A 404, or a 503 that says the API keeps no projects, means
+ * there is no planner here (`noPlanner`): the page reads the sentence as before. */
+export async function askPlan(apiBase: string, project: string, ask: string, signal?: AbortSignal, casesDone: readonly string[] = []): Promise<Plan> {
+  const body = casesDone.length ? { ask, cases_done: casesDone } : { ask };
+  return readPlanOutput(await call(plansOf(apiBase, project), { method: "POST", headers, body: JSON.stringify(body), signal }, "the plan"));
 }
 
 /** A plan as it stands, its steps' states with it. */

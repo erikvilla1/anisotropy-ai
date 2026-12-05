@@ -1222,11 +1222,12 @@ def convergence_section(spec, units: str, study: dict | None = None) -> str:
     def triple(values: list[float]) -> str:  # the triples print as the validation table does: the noise beside the real values as 0 (`settled`)
         return " / ".join(number(v, 5) for v in settled(values))
 
+    far = "hole" in changes  # an open-hole coupon's strain and ply stresses are read at its far-field element (ADR-0068 amendment 1)
     table = [row(f"Reaction force, {escape(labels['force'])}", [number(m["reaction"], 5) for m in meshes], changes["reaction"]),
-             row(f"Gauge centre {documents.MATH['eps_x']} / {documents.MATH['eps_y']} / {documents.MATH['gamma_xy']}",
+             row(f"{'Far field' if far else 'Gauge centre'} {documents.MATH['eps_x']} / {documents.MATH['eps_y']} / {documents.MATH['gamma_xy']}",
                  [triple(m["gauge_strain"]) for m in meshes], [worst_change(c) for c in changes["gauge_strain"]])]
     for k, p in enumerate(meshes[0]["plies"]):
-        table.append(row(f"Ply {p['ply']} ({p['angle']:g}°) {documents.MATH['sigma_1']} / {documents.MATH['sigma_2']} / {documents.MATH['tau_12']} at the gauge centre, "
+        table.append(row(f"Ply {p['ply']} ({p['angle']:g}°) {documents.MATH['sigma_1']} / {documents.MATH['sigma_2']} / {documents.MATH['tau_12']} at the {'far-field element' if far else 'gauge centre'}, "
                          f"{escape(labels['stress'])}", [triple(m["plies"][k]["stress_12"]) for m in meshes], [worst_change(c) for c in changes["plies"][k]["stress_12"]]))
     for k, p in enumerate(meshes[0]["peaks"]):
         table.append(row(rf"Ply {p['ply']} ({p['angle']:g}°) largest $|\sigma_1|$ over the mesh{', clamped edge' if p['touches_grip'] else ''}, {escape(labels['stress'])}",
@@ -1236,26 +1237,65 @@ def convergence_section(spec, units: str, study: dict | None = None) -> str:
     for criterion, steps in changes["fpf_gauge"].items():
         table.append(row(f"First-ply failure $R$, {escape(CRITERION.get(criterion, criterion))}, over the gauge section",
                          [number(m["fpf_gauge"][criterion], 5) for m in meshes], steps))
-    header = ["Quantity", *[rf"{m['factor']}$\times$: {m['nx']} by {m['ny']}, {m['elements']} elements" for m in meshes],
-              rf"Last step (settled under {100 * below:g}\,\%)"]
+    hole = changes.get("hole")
+    if hole is not None:  # an open-hole coupon's own values, as the answer reads them (ADR-0068 amendment 1)
+        table.append(row("Stress concentration factor at the hole", [number(m["hole"]["kt"], 5) for m in meshes], hole["kt"]))
+        for i, p in enumerate(meshes[0]["hole"]["edge"]):
+            table.append(row(f"Tangential stress at the hole's edge, {p['angle']:g}° from the load, {escape(labels['stress'])}",
+                             [number(m["hole"]["edge"][i]["value"], 5) for m in meshes], [None if c is None else c[i] for c in hole["edge"]]))
+        for i, p in enumerate(meshes[0]["hole"]["across"]):
+            table.append(row(f"Stress along the load, {p['radii']:g} hole radii from the centre across the load, {escape(labels['stress'])}",
+                             [number(m["hole"]["across"][i]["value"], 5) for m in meshes], [None if c is None else c[i] for c in hole["across"]]))
+
+    def heading(m: dict) -> str:
+        if "hole_nodes" in m:
+            return escape(f"{m['label'][:1].upper()}{m['label'][1:]}: {m['hole_nodes']} nodes round the hole, {m['rings']} rings, {m['elements']} elements")
+        return rf"{m['factor']}$\times$: {m['nx']} by {m['ny']}, {m['elements']} elements"
+
+    header = ["Quantity", *[heading(m) for m in meshes], rf"Last step (settled under {100 * below:g}\,\%)"]
     gauge = list(dict.fromkeys(m["gauge_element"] for m in meshes))
-    settled_names = [name for key, name in (("reaction", "the reaction"), ("gauge_strain", "the gauge-centre strain"), ("plies", "every ply's gauge stresses")) if flags[key]]
+    settled_names = [name for key, name in (("reaction", "the reaction"), ("gauge_strain", "the far-field strain" if far else "the gauge-centre strain"),
+                                            ("plies", "every ply's far-field stresses" if far else "every ply's gauge stresses")) if flags[key]]
     moving_names = [name for key, name in (("peaks", "the clamped-edge peaks"), ("fpf", "the first-ply-failure factor over the mesh"),
                                            ("fpf_gauge", "the factor over the gauge section")) if not flags[key]]
-    words = (f"Our engine solved the coupon on its own mesh and on refinements that split every element along both axes, and read the same quantities at the "
-             f"gauge-centre element (element {', then '.join(str(e) for e in gauge)}{', the one nearest the probe on each mesh' if len(gauge) > 1 else ''}); a cell's "
-             f"percentage is the change from the previous mesh, a triple's the largest of its components against its largest value.")
+    if hole is not None:
+        settled_names += [name for key, name in (("hole_kt", "the concentration factor"), ("hole_edge", "the stress around the hole's edge"),
+                                                 ("hole_across", "the stress across the width beside the hole")) if flags.get(key)]
+        moving_hole = [name for key, name in (("hole_kt", "the concentration factor"), ("hole_edge", "the stress around the hole's edge"),
+                                              ("hole_across", "the stress across the width beside the hole")) if key in flags and not flags[key]]
+        words = (f"Our engine solved the coupon on its own mesh and on two coarser before it, each with about two thirds of the nodes round the hole "
+                 f"and of its rings and elements 1.5 times larger, so the last step ends on the mesh the answer is read on. The strain and the "
+                 f"ply stresses are read at the far-field element (element {', then '.join(str(e) for e in gauge)}), the hole's values as the answer "
+                 f"reads them; a cell's percentage is the change from the previous mesh, a set's (a triple, the edge, the line across) the largest "
+                 f"of its changes against its largest value.")
+    else:
+        moving_hole = []
+        words = (f"Our engine solved the coupon on its own mesh and on refinements that split every element along both axes, and read the same quantities at the "
+                 f"gauge-centre element (element {', then '.join(str(e) for e in gauge)}{', the one nearest the probe on each mesh' if len(gauge) > 1 else ''}); a cell's "
+                 f"percentage is the change from the previous mesh, a triple's the largest of its components against its largest value.")
     def listed(names: list[str]) -> str:  # "a", "a and b", "a, b and c"
         return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
     if settled_names:
         words += f" Between the two finest meshes, {listed(settled_names)} moved by less than {100 * below:g} %: these are the numbers a finer mesh confirms."
-    if moving_names:
+    if moving_names and hole is None:
         moving = listed(moving_names)
         words += (f" {moving[0].upper() + moving[1:]} still moved by more than {100 * below:g} % at the last refinement: where a gripped tab ends at a free edge "
                   "the elastic solution is singular, so a value read there grows with every refinement and is a trend, not a validation value.")
+    elif hole is not None:
+        if not flags["peaks"]:
+            words += (f" The clamped-edge peaks still moved by more than {100 * below:g} %: where a gripped tab ends at a free edge the elastic solution "
+                      "is singular, so a value read there is a trend, not a validation value.")
+        rest = [name for key, name in (("fpf", "the first-ply-failure factor over the mesh"), ("fpf_gauge", "the factor over the gauge section"))
+                if not flags[key]] + moving_hole
+        if rest:
+            words += (f" {listed(rest)[0].upper() + listed(rest)[1:]} still moved by {100 * below:g} % or more on the last step to the coupon's own "
+                      "mesh: a finer mesh around the hole would move them further.")
     for o in study["left_out"]:
-        words += f" The {o['factor']}x mesh ({o['elements']} elements) was left out: past the study's cap of {study['cap']}."
+        if "label" in o and o["label"].startswith("mesh coarser"):
+            words += f" The {o['label']} was left out: {o['reason']}."
+        else:
+            words += f" The {o['factor']}x mesh ({o['elements']} elements) was left out: past the study's cap of {study['cap']}."
     # every column wraps (a triple breaks at its slashes), so the table fits the page and its last column, the one the words rest on, is
     # never pushed past the margin
     columns = r">{\raggedright\arraybackslash}p{3.3cm}" + r">{\raggedleft\arraybackslash}X" * len(meshes) + r">{\raggedright\arraybackslash}p{1.7cm}"

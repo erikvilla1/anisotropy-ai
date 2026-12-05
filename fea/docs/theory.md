@@ -1050,6 +1050,52 @@ The repair file is the engine's, the repair page's own, in millimetres and megap
 
 The part is not solved again with the repair in it, so the repair's own stiffness neither draws load to the site nor sheds it. The load across the principal direction, the wall's bending at the repair and its shear across the thickness are not in the repair's laminate; the wall is taken flat at the repair; the lap is worked by hand and is elastic. A repair across a joint, on a wall whose region has more than one ply material or thickness, or with a patch of another material, is refused. The engine's repair is then the repair page's: its slice, sweeps and followed bond (Sections 11 to 13) are run there, not here.
 
+## 18. A stored result read at a place (`places.py`)
+
+A result as the solve stored it (`fields.field_data`) is read at a place named in words: a point, a height through the laminate, points along a line or out from a hole, a hole's edge, and the stress concentration factor at a hole (ADR-0181). Nothing is solved again; every value is one the solve stored, interpolated, averaged or extrapolated by the rules below, and says which.
+
+### 18.1 A point in an element
+
+A point $`\mathbf{x}`$ lies in the four-node element whose corners $`\mathbf{x}_i`$ map its natural coordinates $`(\xi, \eta)`$ onto it,
+
+```math
+\mathbf{x} = \sum_{i=1}^{4} N_i(\xi, \eta)\,\mathbf{x}_i , \qquad N_i = \tfrac14 (1 + \xi_i \xi)(1 + \eta_i \eta) ,
+```
+
+solved for $`(\xi, \eta)`$ by Newton's method from the element's middle; the point lies in the element when $`|\xi|, |\eta| \le 1`$ to within $`10^{-7}`$, so a point on a side or a corner lies in every element that shares it. This is computed by `shape` and `Grid.place`. A nodal quantity, a displacement, is interpolated with the same $`N_i`$. An element quantity is stored at the element's centroid, so it is taken as the element's own; at a point several elements share, it is their mean, each listed. A point in no element is answered from the element whose centroid is nearest, with that distance. This is computed by `value_at_point`.
+
+### 18.2 A height through the laminate
+
+The plies' faces lie at heights $`z_0 = -h/2`$ and $`z_k = z_{k-1} + t_k`$ from the mid-plane, $`t_k`$ ply $`k`$'s thickness counted from the bottom and $`h`$ their sum. A height on a face between plies $`k`$ and $`k + 1`$ gives ply $`k`$'s top face and ply $`k + 1`$'s bottom face, both, unless a side is named. A height inside ply $`k`$ of a shell, whose stress varies linearly between its faces, gives
+
+```math
+\sigma(z) = (1 - s)\,\sigma_\text{bottom} + s\,\sigma_\text{top} , \qquad s = \frac{z - z_{k-1}}{t_k} ;
+```
+
+a membrane ply has one value through its thickness. This is computed by `ply_edges` and `through`.
+
+### 18.3 A hole's edge
+
+An element value lies half an element in from a hole's edge, where the stress is lower than at the edge. So for each element on the edge the value is read at the centroids of the elements out along the radius through its centroid, nearest first, and the quadratic through the three of them, in the distance $`r - R`$ from the edge, is taken at $`r = R`$. The tangential stress at a centroid at polar angle $`\phi`$ from $`x`$ is
+
+```math
+\sigma_\theta = \sigma_x \sin^2\phi + \sigma_y \cos^2\phi - 2\,\tau_{xy} \sin\phi \cos\phi ,
+```
+
+from the laminate stress (the mean through the thickness) or from one ply's stress in the model's axes at one face. Each column keeps its angle from the load's axis; a value at another angle is taken in proportion between the two columns either side. This is computed by `edge_columns`.
+
+### 18.4 The stress concentration factor
+
+The far-field stress of a plate pulled in its plane is the force it carries over its gross section,
+
+```math
+S = \frac{|F|}{W\,h} ,
+```
+
+$`F`$ the reaction stored with the result, $`W`$ the plate's width across the pull and $`h`$ its thickness. It is computed by `far_field`. The stress concentration factor is the largest tangential stress on the edge (Section 18.3) over $`S`$. On the open-hole coupon's default mesh it lies within 3 % of Lekhnitskii's closed form (`test_places.py`).
+
+<!-- code: shape, Grid.place, value_at_point, ply_edges, through, edge_columns, far_field -->
+
 ## Checks
 
 Each check below is a test in `fea/tests/`, in the file named after it; the tests run on every change to our code, and their output is not printed here.
