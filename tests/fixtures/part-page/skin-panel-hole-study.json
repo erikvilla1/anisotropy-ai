@@ -1,0 +1,198 @@
+{
+ "settled": {
+  "check": {
+   "name": "stress at holes",
+   "passed": true,
+   "walls": [],
+   "says": "refined round the holes until the answer settled: the lowest strength ratio of W1 read 6.12 at 144, 6.087 at 216, 6.071 at 324 elements round each hole, and the error left in the last is estimated at 0.25 %, under the 0.5 % taken as settled",
+   "series": [
+    {
+     "round": 64,
+     "elements_round": 64,
+     "elements": 4360,
+     "ratio": 6.23114,
+     "wall": "W1",
+     "seconds": 2.88
+    },
+    {
+     "round": 96,
+     "elements_round": 96,
+     "elements": 6016,
+     "ratio": 6.1696,
+     "wall": "W1",
+     "seconds": 4.12
+    },
+    {
+     "round": 144,
+     "elements_round": 144,
+     "elements": 8290,
+     "ratio": 6.12026,
+     "wall": "W1",
+     "seconds": 6.02
+    },
+    {
+     "round": 216,
+     "elements_round": 216,
+     "elements": 11442,
+     "ratio": 6.08673,
+     "wall": "W1",
+     "seconds": 8.49
+    },
+    {
+     "round": 324,
+     "elements_round": 322,
+     "elements": 15900,
+     "ratio": 6.07125,
+     "wall": "W1",
+     "seconds": 12.05
+    }
+   ],
+   "solves": null,
+   "estimate": {
+    "ratio": 0.46167611094542904,
+    "order": 1.9061854568022647,
+    "order_used": 2.0,
+    "safety": 1.25,
+    "left": 0.0025497220506485747,
+    "monotone": true
+   },
+   "settled": true,
+   "mark": 0.005,
+   "ratio": 1.5,
+   "safety": 1.25,
+   "most": 30000,
+   "at_the_limit": false,
+   "swung": false,
+   "capped": false,
+   "fails_all_the_same": false,
+   "seconds": 30.7
+  },
+  "walls": [
+   {
+    "id": "W1",
+    "name": null,
+    "lowest_strength_ratio": 6.07125,
+    "ply": 2,
+    "angle_degrees": 90.0,
+    "at_mm": [
+     150.077901,
+     32.000379,
+     0.36576
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R1",
+    "at_hole_edge": "H2"
+   }
+  ]
+ },
+ "not_settled": {
+  "check": {
+   "name": "stress at holes",
+   "passed": false,
+   "walls": [
+    "W1"
+   ],
+   "says": "refined round the holes as far as 8,000 elements allow, the lowest strength ratio of W1 has not settled: it read 6.231 at 64, 6.182 at 91, 6.165 at 137 elements round each hole, and the error left in the last is estimated at 0.67 %, past the 0.5 % taken as settled, so it is not known from this mesh",
+   "series": [
+    {
+     "round": 64,
+     "elements_round": 64,
+     "elements": 4360,
+     "ratio": 6.2314,
+     "wall": "W1",
+     "seconds": 2.52
+    },
+    {
+     "round": 91,
+     "elements_round": 92,
+     "elements": 5834,
+     "ratio": 6.18227,
+     "wall": "W1",
+     "seconds": 3.82
+    },
+    {
+     "round": 137,
+     "elements_round": 138,
+     "elements": 7994,
+     "ratio": 6.16491,
+     "wall": "W1",
+     "seconds": 5.01
+    }
+   ],
+   "solves": [
+    {
+     "round": 64,
+     "elements_round": 64,
+     "elements": 4360,
+     "ratio": 6.2314,
+     "wall": "W1",
+     "seconds": 2.52
+    },
+    {
+     "round": 96,
+     "elements_round": 96,
+     "elements": 6016,
+     "ratio": 6.16933,
+     "wall": "W1",
+     "seconds": 3.89
+    }
+   ],
+   "estimate": {
+    "ratio": 0.35334825971911415,
+    "order": 3.175926614816138,
+    "order_used": 2.0,
+    "safety": 3.0,
+    "left": 0.006670130650527179,
+    "monotone": true
+   },
+   "settled": false,
+   "mark": 0.005,
+   "ratio": 1.5,
+   "safety": 3.0,
+   "most": 8000,
+   "at_the_limit": true,
+   "swung": false,
+   "capped": false,
+   "fails_all_the_same": false,
+   "seconds": 17.2
+  },
+  "walls": [
+   {
+    "id": "W1",
+    "name": null,
+    "lowest_strength_ratio": 6.16491,
+    "ply": 2,
+    "angle_degrees": 90.0,
+    "at_mm": [
+     150.181748,
+     47.997935,
+     0.36576
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R1",
+    "at_hole_edge": "H2"
+   }
+  ]
+ },
+ "one_mesh": {
+  "check": {
+   "name": "stress at holes",
+   "passed": false,
+   "walls": [
+    "W1"
+   ],
+   "peaks": [
+    {
+     "wall": "W1",
+     "peak": 5.458,
+     "along_degrees": 0.0
+    }
+   ],
+   "measured_to": 4.2655,
+   "fails_all_the_same": false,
+   "says": "beside its holes the laminate of W1 peaks at 5.458 times the far stress, pulled at 0 degrees to its 0 degree direction, past the 4.266 that 64 elements round a hole are measured to read within 1 %: a peak this sharp is read low, so the strength ratio of W1 can read high, and it is not known from this mesh"
+  }
+ }
+}

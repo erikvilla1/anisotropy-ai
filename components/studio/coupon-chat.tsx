@@ -50,7 +50,7 @@ import { runWhen } from "@/lib/run-history";
 import { TOW_TEST } from "@/lib/studio-tow";
 import { ENABLED, hiddenReason, isTestEnabled, isUnsymmetricLayup, understoodWithout, withoutHidden } from "@/lib/enabled-tests";
 import { tensionReady, valuesInUse, workspaceValues } from "@/lib/tension-screen";
-import { ANALYSIS_UNAVAILABLE, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, verificationOf } from "@/lib/studio-copy";
+import { ANALYSIS_UNAVAILABLE, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
 
 const RUN_BY_KEY = "anisotropy.studio.run_by";
 
@@ -81,7 +81,7 @@ type Entry = { stage?: boolean } & (
   // what an element is and where it sits, said from the fields (ADR-0099 amendment 3)
   | { id: number; role: "assistant"; kind: "element"; answer: ElementFacts; from: Fields }
   // a question of why, answered in words from the results' fact sheet and our theory pages (ADR-0102)
-  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; preview: boolean; place: string | null }
+  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; preview: boolean | string; place: string | null }
   // another section asked for while the coupon holds work: one tap to go, the coupon kept (ADR-0124)
   | { id: number; role: "assistant"; kind: "switch"; target: Switchable; carried: string }
   // a plan made by the API from the engineer's sentence (ADR-0144), where it stands, and the words it was made from
@@ -689,7 +689,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
 
   /** A question of why, answered in words (ADR-0102): the API puts the shown result's fact sheet beside the sections of our theory pages
    * the question finds, and keeps a model's answer only when every number in it is the results' or the question's. No row changes. */
-  async function answerWhy(text: string, facts: Record<string, unknown>, preview: boolean) {
+  async function answerWhy(text: string, facts: Record<string, unknown>, preview: boolean | string) {
     add({ role: "user", text });
     setReading(true);
     let answer: ResultAnswer | null = null;
@@ -835,7 +835,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       // a reply to the plan's question is planned again with the sentence it answers
       case "plan": void planFor(text, routed.reply && asked ? `${asked.replace(/[.\s]+$/, "")}. ${text}` : text); return;
       case "working": showWorking(text); return;
-      case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live); return;
+      case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;
       case "why-none":
         add({ role: "user", text }, { role: "assistant", kind: "text", title: "No results to answer from yet",
@@ -1300,7 +1300,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const s = fields.summary, lab = fields.labels;
     const earliest = s.earliest ? s.fpf[s.earliest] : null;
     const stat = answerStat(fields, printed); // the answer the page leads with (ADR-0085); a result written before it keeps the whole model's first failure
-    const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests) : null;
+    const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests, firstMeshOf(s)) : null;
     return (
       <div data-testid="chat-result">
         <h4>Results</h4>
@@ -1316,6 +1316,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           ) : <div><span>First-ply failure</span><strong>–</strong><small>no criterion selected</small></div>}
         </div>
         {stat?.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-not-known">{stat.notKnown}</p> : null}
+        {stat?.hole ? <p className="chat-note" data-testid="chat-result-hole">{stat.hole}</p> : null}
+        {stat?.holeSeries.length ? <details className="chat-details" data-testid="chat-result-hole-series"><summary>Details</summary>
+          <table><thead><tr><th>Nodes round the hole</th><th>Rings</th><th>Elements</th><th>R</th></tr></thead>
+            <tbody>{stat.holeSeries.map((m) => <tr key={`${m.nodes}/${m.rings}`}><td>{m.nodes}</td><td>{m.rings}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimate is made on the last three.</p></details> : null}
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}
@@ -1347,7 +1352,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const sets = answer.sets.map((name) => setWords(name) === name ? `${name} set` : setWords(name).replace(/^the /, "")); // a set with no words of its own is named as a set
     const centre = answer.place === "gauge centre";
     // at the gauge centre the place is already said; the sets it belongs to would say it twice
-    const glance = [...(lines ? lines.facts : centre ? ["gauge centre"] : []), ...(centre ? [] : sets), ...(preview ? ["preview, run the analysis to verify"] : [])];
+    const glance = [...(lines ? lines.facts : centre ? ["gauge centre"] : []), ...(centre ? [] : sets), ...(preview ? [previewNote(from)] : [])];
     const caution = comparisonNote(answer.columns);
     return (
       <div data-testid="chat-values" data-element={answer.label} data-place={answer.place} data-source={preview ? "live" : "run"}>
@@ -1395,7 +1400,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           : <p data-testid="chat-working-where">The first ply to fail in {found.basis}: {found.chain.where}, at {printed(found.chain.factor)} times the applied loading{found.step ? `, by ${found.name}` : ""}.</p>}
         {/* one step asked for: its title is the heading, so the step is not titled again */}
         <WorkingSteps chain={found.step ? { ...found.chain, steps: [found.step] } : found.chain} figures={figures} titled={!found.step} />
-        <p className="chat-note" data-testid="chat-working-note">Inputs are shown to {figures} figures, results to 4.{preview ? " Preview: run the analysis to verify." : ""}</p>
+        <p className="chat-note" data-testid="chat-working-note">Inputs are shown to {figures} figures, results to 4.{preview ? ` ${previewSentence(from)}` : ""}</p>
         {found.step ? <Chips><button type="button" data-testid="chat-working-all" onClick={() => showWorking(`Show the working for ${found.name}`)}>The whole working</button></Chips>
           : found.others.length ? <Chips>{found.others.map((name) => <button key={name} type="button" onClick={() => showWorking(`Show the working for ${name}`)}>Working for {name}</button>)}</Chips> : null}
         {!sameResults(shown.fields, from) ? <p className="chat-note" data-testid="chat-working-stale">The setup has changed since: ask again.</p> : null}
@@ -1473,7 +1478,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {lines.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-failure-not-known">{lines.notKnown}</p> : null}
         {margin ? <p className="chat-note" data-testid="chat-failure-margin">{margin}</p> : null}
         {decides ? <p className="chat-note" data-testid="chat-failure-decides">{decides}</p> : null}
-        <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? " · preview, run the analysis to verify" : ""}</p>
+        <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? ` · ${previewNote(from)}` : ""}</p>
         {found.missing ? <p className="chat-note" data-testid="chat-failure-missing">{found.missing} is not in this result, so the governing criterion is shown.</p> : null}
         <details className="chat-details" data-testid="chat-failure-details"><summary>Details</summary>
           <div className="studio-table-scroll">
@@ -1513,7 +1518,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const region = answer.region.replace(/^the /, "");
     const where = (row: ResultExtremes["blocks"][number]["rows"][number]) => `${row.label}${row.face ? `, ${row.face} face` : ""}`;
     const lines = single ? extremeLines(first, answer.region, resultUnit(from, first.column), printed) : null;
-    const glance = [...(lines ? lines.facts : []), ...(preview ? ["preview, run the analysis to verify"] : [])];
+    const glance = [...(lines ? lines.facts : []), ...(preview ? [previewNote(from)] : [])];
     const extremeCaution = comparisonNote(answer.blocks.map((b) => b.column));
     return (
       <div data-testid="chat-extremes" data-reader={reader} data-source={preview ? "live" : "run"} data-region={answer.region}>
