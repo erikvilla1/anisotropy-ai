@@ -7,7 +7,7 @@ import { explainJob, sameResults, StudioError, type Convergence, type ExplainAns
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, PROBE_COLUMNS, probeCsv, probeTable, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
 import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
-import { customerText, downloadable, setWords, shownSentence } from "@/lib/studio-copy";
+import { customerText, downloadable, previewBanner, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
 import { formatNumber } from "@/lib/number-format";
 import { DEFAULT_PALETTE, isPalette, legendGradient, legendTicks, overlayColors, PALETTES, percentChange, printed, scaleFor, settled, type Palette, type Scale } from "@/lib/studio-colors";
@@ -910,7 +910,7 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
       {live ? (
         <p className="studio-live-banner" data-testid="live-banner">
           <strong>{linearPreview ? "Linear preview" : "Preview"}</strong> ({live.seconds < 10 ? live.seconds.toFixed(1) : Math.round(live.seconds)} s).{" "}
-          {linearPreview ? "Nonlinear geometry is on: Run analysis follows the plate's shape, and its answer will differ from this one." : "Run the analysis to verify it and write the report."}{updating ? " Updating…" : ""}
+          {previewBanner(fields, linearPreview)}{updating ? " Updating…" : ""}
         </p>
       ) : updating ? <p className="studio-live-banner" data-testid="live-banner">Updating…</p> : null}
       <div className="studio-scene-block" onPointerDown={(e) => { pointer.current = { x: e.clientX, y: e.clientY, t: Date.now() }; }}>
