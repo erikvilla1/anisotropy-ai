@@ -1,10 +1,14 @@
 """A whole problem in one message (ADR-0144 amendment 5): a layup written whole is one step, a plan holds up to 24 steps, and a sentence that
 asks the same of several cases is planned one case at a time, each step reading its own case's words and those every case shares."""
 
+import importlib.util
 import json
+from pathlib import Path
 
 from anisotropy_api import planner
 from anisotropy_api import setup_tools as tools
+from anisotropy_api.main import app
+from anisotropy_api.schemas import PlanOutput
 
 from conftest import needs_test_database
 from test_planner import COUPON, PLATE, plan, planning, project, scripted, step  # noqa: F401  (planning is a fixture)
@@ -136,6 +140,21 @@ def test_a_sentence_of_several_layups_asked_of_each_with_no_cases_listed_is_plan
     both = "run [0/45/90]s and [45/-45]s, both pulled with 10 kN"
     assert planner.unlisted_cases_reason(both, []) is not None and planner.unlisted_cases_reason(both, ["[0/45/90]s", "[45/-45]s"]) is None
     assert planner.unlisted_cases_reason("run each of them with [0/45/90]s", []) is None  # one layup is one case
+
+
+def test_the_real_model_check_reads_the_cases_as_the_route_answers_them(monkeypatch):
+    """The real-model check of 2026-12-05 read "lists 0 cases" of a plan the checks had kept, so one with its cases listed: the check's
+    reader of the plans route (`coupon_plans` in scripts/assistant-live.py) left out the two keys the bank's `cases` and `case` are read
+    from. It answers them now, as the route does, and no key the route does not."""
+    spec = importlib.util.spec_from_file_location("assistant_live", Path(__file__).resolve().parents[2] / "scripts" / "assistant-live.py")
+    live = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(live)
+    monkeypatch.setattr(app.state, "assistant", None, raising=False)  # the app has not started here: `scripted` sets it
+    model = scripted(monkeypatch, PLAN_A)
+    answer = live.coupon_plans(app.state.assistant, {"ask": SENTENCE, "content": COUPON})
+    assert (answer["state"], answer["cases"], answer["case"]) == ("proposed", [CASE_A, CASE_B], CASE_A)
+    assert set(answer) <= set(PlanOutput.model_fields)
+    assert len(model.asked) == 1
 
 
 def test_the_model_is_shown_the_cases_done_and_asked_for_the_cases():
