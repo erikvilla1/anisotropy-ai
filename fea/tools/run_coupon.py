@@ -708,11 +708,12 @@ def answer_of_run(fields: Path) -> dict | None:
 
 
 def outcome_line(folder: Path) -> str:
-    """The result's one line, from the CalculiX record: how many recorded values agree, and our reaction against CalculiX's."""
+    """The result's one line, from the CalculiX record: how many recorded values agree, and our reaction against the second solver's.
+    The job's message and result carry it to the API's clients, so the solver is not named (ADR-0091)."""
     rows, _ = record_summary(folder)
     reaction = reaction_difference(rows)  # the moving grip's, or under a force the held grip's (ADR-0030 amendment 7)
-    return f"{sum(r.agrees for r in rows)} of {len(rows)} recorded values agree with CalculiX" + (
-        f"; our reaction {reaction} from CalculiX's" if reaction else "")
+    return f"{sum(r.agrees for r in rows)} of {len(rows)} recorded values agree with the second solver" + (
+        f"; our reaction {reaction} from the second solver's" if reaction else "")
 
 
 def documents_of(name: str, out: Path, spec: Path, pdf: bool, theory: bool, progress: Progress,
