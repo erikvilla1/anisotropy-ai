@@ -92,3 +92,14 @@ test("no planner here is a 404 or an API that keeps no projects; a model changed
   });
   for (const what of ["the plan", "reading the plan", "approving the plan", "reporting the plan's step"]) assert.ok(what in FAILED_WORDS, what);
 });
+
+test("a sentence of several cases asks its next case with the cases done, and a plan reads its cases (ADR-0144 amendment 5)", async () => {
+  const cases = ["a. [0/45/90]s pulled with 10 kN", "b. [45/-45]s pulled with 6 kN"];
+  await answering([{ body: { ...fixture("plan-proposed"), cases, case: cases[1] } }], async (calls) => {
+    const plan = await askPlan("http://api.test", PROJECT, "the problem stated whole", undefined, [cases[0]]);
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), { ask: "the problem stated whole", cases_done: [cases[0]] });
+    assert.deepEqual([plan.cases, plan.case], [cases, cases[1]]);
+  });
+  const one = readPlanOutput(fixture("plan-proposed"));
+  assert.deepEqual([one.cases, one.case], [[], null]);
+});

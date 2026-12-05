@@ -1331,6 +1331,9 @@ export type Plan = {
   question: string | null; unread: UnreadPart[]; reason: string | null; writer: string; model: string | null; job: string | null;
   /** the version the approval kept, as the server writes it; read with `readServerVersions` */
   version: unknown; requests_left: number | null; created_at: string; approved_at: string | null;
+  /** a sentence of several cases, planned one case at a time (ADR-0144 amendment 5): the words of each, in the sentence's order, and the
+   * one this plan sets up; [] and null for a sentence of one case */
+  cases: string[]; case: string | null;
 };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
@@ -1371,6 +1374,7 @@ export function readPlanOutput(payload: unknown): Plan {
     reason: textOr(payload.reason), writer: isText(payload.writer) ? payload.writer : "", model: textOr(payload.model), job: textOr(payload.job),
     version: payload.version ?? null, requests_left: wholeNumber(payload.requests_left) ? payload.requests_left : null,
     created_at: isText(payload.created_at) ? payload.created_at : "", approved_at: textOr(payload.approved_at),
+    cases: Array.isArray(payload.cases) ? payload.cases.filter(isText) : [], case: textOr(payload.case),
   };
 }
 
@@ -1403,10 +1407,12 @@ export function readRepairPlanApproval(payload: unknown): RepairPlanApproval {
 
 const plansOf = (apiBase: string, project: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(project)}/plans`;
 
-/** The engineer's sentence planned on the project's setup as the server holds it. A 404, or a 503 that says the API keeps no projects,
- * means there is no planner here (`noPlanner`): the page reads the sentence as before. */
-export async function askPlan(apiBase: string, project: string, ask: string, signal?: AbortSignal): Promise<Plan> {
-  return readPlanOutput(await call(plansOf(apiBase, project), { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the plan"));
+/** The engineer's sentence planned on the project's setup as the server holds it; a sentence of several cases, its next case after
+ * `casesDone` (the words of each case planned before, ADR-0144 amendment 5). A 404, or a 503 that says the API keeps no projects, means
+ * there is no planner here (`noPlanner`): the page reads the sentence as before. */
+export async function askPlan(apiBase: string, project: string, ask: string, signal?: AbortSignal, casesDone: readonly string[] = []): Promise<Plan> {
+  const body = casesDone.length ? { ask, cases_done: casesDone } : { ask };
+  return readPlanOutput(await call(plansOf(apiBase, project), { method: "POST", headers, body: JSON.stringify(body), signal }, "the plan"));
 }
 
 /** A plan as it stands, its steps' states with it. */
