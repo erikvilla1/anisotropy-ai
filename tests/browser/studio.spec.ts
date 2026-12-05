@@ -1795,7 +1795,8 @@ test("with a model on, a loose question about the results is read into a fixed r
   await expect(loose.getByTestId("chat-extremes-note")).toContainText("130 elements read");
   await expect(page.getByLabel("Field", { exact: true })).toHaveValue("S12");
   expect(offers).toHaveLength(1);
-  expect(Object.keys(offers[0]).sort()).toEqual(["gauge", "message", "picked", "plies", "quantities"]); // the offer: no value of the results
+  expect(Object.keys(offers[0]).sort()).toEqual(["gauge", "hole", "message", "picked", "plies", "quantities"]); // the offer: no value of the results
+  expect(offers[0].hole).toBe(false); // the example coupon has no hole, so no place on one is offered (ADR-0181 amendment 1)
   expect(offers[0].plies).toEqual(fields.mesh.angles.map((angle: number, i: number) => ({ ply: i + 1, angle })));
   expect(offers[0].picked).toBe(true); // the first answer's place is the element read out on the model
 
