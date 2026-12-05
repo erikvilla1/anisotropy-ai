@@ -4,8 +4,11 @@ engine makes of each layup (ADR-0168, slice 2 of the general part agent).
 The part map (`part_map.read_part_map`, ADR-0167) says what a STEP file shows: walls, their edges, their side A. It holds no ply and no
 material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consultant or the agent states on that map:
 
+- `materials`, optional: ply materials of the setup's own, each stated by its elastic constants (ADR-0168 amendment 2): `id` (M1,
+  M2, ...), `name`, `E1_MPa`, `E2_MPa`, `G12_MPa` and `nu12`, and optionally `strengths_MPa` (F1t, F1c, F2t, F2c and F6, all five or
+  none), `density_kg_m3` and `source`, where the values come from;
 - `regions`: each gives its walls one layup. Its plies are listed from side A to side B, each a material of the engine's library
-  (with an optional dataset), an angle and a thickness; `zero_degrees` is a direction in the part's axes whose projection on a wall is
+  (with an optional dataset) or of the setup's own `materials` (by its id), an angle and a thickness; `zero_degrees` is a direction in the part's axes whose projection on a wall is
   the wall's 0 degree fibre direction, and a positive angle turns from it about the normal out of side A. A wall is in one region;
 - `supports` on edges, `clamped` (every translation and rotation held) or `pinned` (the translations held);
 - `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, or a
@@ -19,14 +22,17 @@ each value is converted where it enters the engine and where it leaves (ADR-0002
 
 `check_part_setup` answers `anisotropy.part-setup-check.v1`. A setup that is not one is refused with a plain sentence
 (`PartSetupRefused`): a value of the wrong type, a key no setup has or a key it lacks, a number that is not finite, a list or a word past
-its limit, an id not of its form or given twice. A part map that is not one is refused the same way: the map comes from the page, so its
+its limit, an id not of its form or given twice, strengths that are not all five. A part map that is not one is refused the same way: the map comes from the page, so its
 shape is checked as strictly as the setup's, where this reads it (its schema, its walls' ids, kinds, thicknesses, areas and normals,
 their edges' ids and lengths, its bodies). A setup that is one but is not right for this part yet is answered `incomplete`, with every
 problem found, each with where it is (an id, or `supports`, `loads`, `criterion`) and what it says: a wall in no region, named by its id
-and its name; an id the map does not hold; a material the library does not hold, or one that cannot be a ply (a sandwich core); an
+and its name; an id the map does not hold; a material the library does not hold, or one that cannot be a ply (a sandwich core); a
+material of the setup's own the setup does not state, or one whose constants no ply has (a modulus or a strength not above zero, or
+nu12 past what E1 and E2 allow); an
 angle or a thickness out of range; a solid wall drawn at a thickness its layup does not have; a flat wall the region's 0 degree
 direction stands on; no support, no load, a load that is zero; a point force or a probe off its flat wall's plane by more than half the
-wall's layup thickness; a criterion the engine cannot work for these plies. Nothing is defaulted
+wall's layup thickness; a criterion the engine cannot work for these plies. A ply whose material states no strengths
+stops nothing: the solve gives its walls displacements and no strength ratio, and a note says so. Nothing is defaulted
 but the criterion, as the contract of the slices says, and the answer says when it was (`criterion_stated`). With no problem the setup
 is `ready`, for the solve (slice 3).
 
@@ -57,7 +63,7 @@ from dataclasses import dataclass
 
 from anisotropy_engine.engineering import engineering_constants
 from anisotropy_engine.failure import CRITERIA, check_criterion
-from anisotropy_engine.lamina import Lamina
+from anisotropy_engine.lamina import Lamina, Strengths
 from anisotropy_engine.laminate import Ply
 from anisotropy_engine.library import LibraryMaterial, find_dataset, library_material, list_datasets
 from anisotropy_engine.summary import laminate_summary
@@ -92,6 +98,10 @@ MOST_PLIES = 500  # a region's plies: 0.1 mm plies 50 mm thick
 MOST_SUPPORTS = 200
 MOST_LOADS = 200
 MOST_PROBES = 200
+MOST_MATERIALS = 50
+STRENGTH_KEYS = ("F1t", "F1c", "F2t", "F2c", "F6")
+SOURCE_LONGEST = 300  # characters of where a material's values come from: a datasheet's name and date, or a report's
+OWN_DATASET = "setup"  # the dataset id a material of the setup's own is answered with: no library record holds it
 MOST_LISTED = 4000  # walls of a region, edges or walls of one support or load: no map holds more walls (`part_map.MOST_FACES`)
 MOST_WALLS = 4000
 MOST_EDGES = 4000  # edges of one wall in the map
@@ -110,6 +120,7 @@ _REGION_ID = re.compile(r"R[1-9][0-9]{0,5}")
 _SUPPORT_ID = re.compile(r"S[1-9][0-9]{0,5}")
 _LOAD_ID = re.compile(r"L[1-9][0-9]{0,5}")
 _PROBE_ID = re.compile(r"P[1-9][0-9]{0,5}")
+MATERIAL_ID = re.compile(r"M[1-9][0-9]{0,5}")
 _WALL_ID = re.compile(r"W[1-9][0-9]{0,5}")
 _EDGE_ID = re.compile(r"E[1-9][0-9]{0,5}")
 _BODY_ID = re.compile(r"B[1-9][0-9]{0,5}")
@@ -186,12 +197,28 @@ class _Probe:
 
 
 @dataclass
+class _Material:
+    """A ply material of the setup's own, as stated: moduli and strengths in MPa, density in kg/m^3."""
+
+    id: str
+    name: str
+    E1_MPa: float
+    E2_MPa: float
+    G12_MPa: float
+    nu12: float
+    strengths_MPa: dict[str, float] | None
+    density_kg_m3: float | None
+    source: str | None
+
+
+@dataclass
 class _Setup:
     regions: list[_Region]
     supports: list[_Support]
     loads: list[_Load]
     criterion: str | None  # the engine's name
     probes: list[_Probe]
+    materials: list[_Material]
 
 
 @dataclass
@@ -289,7 +316,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
 
     if not walls:
         problem("walls", "The part map holds no wall, so there is nothing to give a layup to")
-    library = _Library()
+    library = _Library(_own_materials(stated.materials, problem))
     criterion = stated.criterion or DEFAULT_CRITERION
     region_of: dict[str, str] = {}
     layups: dict[str, _Layup | None] = {}
@@ -310,7 +337,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     thickness_of = {wall: layups[region].answer["thickness_mm"] for wall, region in region_of.items() if layups.get(region) is not None}
     _loads(stated.loads, walls, thickness_of, problem)
     _probes(stated.probes, walls, thickness_of, problem)
-    _criterion(criterion, stated.regions, layups, problem)
+    _criterion(criterion, stated.regions, layups, problem, notes)
     for body in bodies:
         if body.kind == "block":
             notes.append({"where": body.id, "says": f"{_named(body)} is a block, with no wall to give a layup to: no region covers it, and "
@@ -397,7 +424,11 @@ def _layup(region: _Region, library: _Library, problem) -> _Layup | None:
     densities = [material.density_kg_per_m3 for material in reversed(materials)]  # in the engine's order, as the plies
     summary = laminate_summary(plies, densities)
     constants = engineering_constants(plies)
-    without = sorted({_material_words(m) for m in materials if m.density_kg_per_m3 is None})
+    without = sorted({_material_words(m) for m in materials if m.density_kg_per_m3 is None and m.dataset_id != OWN_DATASET})
+    unstated = sorted({_material_words(m) for m in materials if m.density_kg_per_m3 is None and m.dataset_id == OWN_DATASET})
+    missing = " and ".join(([f"the library states no density for {_and(without)}"] if without else []) +
+                           ([f"the setup states no density for {_and(unstated)}"] if unstated else [])) or \
+        f"the library states no density for a ply of {region.id}"
     answer = {
         "thickness_mm": summary.total_thickness_m / MILLIMETRE,
         "symmetric": summary.symmetric,
@@ -408,8 +439,7 @@ def _layup(region: _Region, library: _Library, problem) -> _Layup | None:
         "nu_xy": constants.nu_xy,
         "nu_yx": constants.nu_yx,
         "areal_mass_kg_per_m2": summary.areal_mass_kg_per_m2,
-        "areal_mass_missing": None if summary.areal_mass_kg_per_m2 is not None else
-                              f"the library states no density for {_and(without) or 'a ply of ' + region.id}",
+        "areal_mass_missing": None if summary.areal_mass_kg_per_m2 is not None else missing,
     }
     return _Layup(plies=plies, materials=materials, answer=answer, areal_mass_kg_m2=summary.areal_mass_kg_per_m2)
 
@@ -579,9 +609,11 @@ def _edges(owner: str, pairs: list[tuple[str, str]], walls: dict[str, _Wall], pr
 
 # ---------------------------------------------------------------------------------------------------------------- the criterion
 
-def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup | None], problem) -> None:
+def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup | None], problem, notes: list[dict]) -> None:
     """The criterion must be one the engine can work for these plies (`failure.check_criterion`): Tsai-Wu needs an interaction term
-    f12* and maximum strain each ply's strain limits, which a setup has no place for yet; the others need each ply's strengths."""
+    f12* and maximum strain each ply's strain limits, which a setup has no place for yet. The others need each ply's strengths: a region
+    whose plies' material states none is solved all the same, its walls given displacements and no strength ratio, and a note says so
+    (ADR-0168 amendment 2)."""
     word = CRITERION_WORDS[criterion]
     if criterion == "tsai_wu":
         problem("criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet: "
@@ -599,8 +631,9 @@ def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup 
                 refused_by_strain = True
                 continue
             lacking = sorted({_material_words(m) for m in layup.materials if m.lamina.strengths is None})
-            problem(region.id, f"{region.id}: the library states no strengths for {_and(lacking) or 'a ply'}, so {word} gives its plies "
-                               "no strength ratio: choose a material or a dataset that states them")
+            notes.append({"where": region.id, "says": f"{region.id}: {_and(lacking) or 'a ply'} {'states' if len(lacking) <= 1 else 'state'} no "
+                                                      f"strengths, so {word} gives its plies no strength ratio: the solve gives "
+                                                      f"{_its_walls(region)} displacements and no strength ratio"})
     if refused_by_strain:
         problem("criterion", "Maximum strain needs each ply's strain limits, which the library does not state, and a setup has no place "
                              "yet to take them from the strengths: choose max-stress or tsai-hill")
@@ -630,16 +663,66 @@ def _mass_missing(walls: list[dict], regions: list[_Region], layups: dict[str, _
 
 # ---------------------------------------------------------------------------------------------------------------------- the library
 
-class _Library:
-    """The engine's library, asked once per material and dataset in a check."""
+def _own_materials(materials: list[_Material], problem) -> dict[str, LibraryMaterial | str]:
+    """The setup's own materials as the engine's plies (`own_material`), each id's material or, when its constants make no ply, the
+    sentence that says why, which is also a problem of the material's own."""
+    own: dict[str, LibraryMaterial | str] = {}
+    for material in materials:
+        made = own_material(material)
+        if isinstance(made, str):
+            problem(material.id, f"{material.id} ({material.name}): {made}")
+        own[material.id] = made
+    return own
 
-    def __init__(self) -> None:
+
+def own_material(material: _Material) -> LibraryMaterial | str:
+    """A material of the setup's own as the library's ply materials are made (`library.LibraryMaterial`): its lamina from the stated
+    constants in SI, its strengths when stated, no ply thickness of its own (each ply states one), and the source as its citation; or
+    the sentence saying why its constants make no ply."""
+    reasons = [f"{key} is {value:g} MPa, and a modulus is above zero" for key, value in
+               (("E1", material.E1_MPa), ("E2", material.E2_MPa), ("G12", material.G12_MPa)) if not value > 0]
+    if material.strengths_MPa is not None:
+        reasons += [f"{key} is {value:g} MPa, and a strength is above zero, stated as a positive number"
+                    for key, value in material.strengths_MPa.items() if not value > 0]
+    if material.density_kg_m3 is not None and not material.density_kg_m3 > 0:
+        reasons.append(f"its density is {material.density_kg_m3:g} kg/m^3, and a density is above zero")
+    if not reasons and material.nu12 ** 2 >= material.E1_MPa / material.E2_MPa:
+        reasons.append(f"nu12 = {material.nu12:g} with E1 = {material.E1_MPa:g} MPa and E2 = {material.E2_MPa:g} MPa gives no ply: "
+                       "nu12 squared is below E1 / E2")
+    if reasons:
+        return "; ".join(reasons)
+    strengths = None if material.strengths_MPa is None else Strengths(
+        F1t=material.strengths_MPa["F1t"] * MEGAPASCAL, F1c=material.strengths_MPa["F1c"] * MEGAPASCAL,
+        F2t=material.strengths_MPa["F2t"] * MEGAPASCAL, F2c=material.strengths_MPa["F2c"] * MEGAPASCAL,
+        F6=material.strengths_MPa["F6"] * MEGAPASCAL)
+    lamina = Lamina(E1=material.E1_MPa * MEGAPASCAL, E2=material.E2_MPa * MEGAPASCAL, G12=material.G12_MPa * MEGAPASCAL,
+                    nu12=material.nu12, strengths=strengths)
+    return LibraryMaterial(material_id=material.id, name=material.name, dataset_id=OWN_DATASET, dataset="stated in the setup",
+                           record_revision=None, rights="stated by the engineer", citation=material.source or "stated in the setup",
+                           lamina=lamina, ply_thickness_m=None, values=(), not_provided=(), density_kg_per_m3=material.density_kg_m3)
+
+
+class _Library:
+    """The engine's library, asked once per material and dataset in a check, and the setup's own materials (`own`: each id's
+    material, or a sentence saying why its constants make no ply)."""
+
+    def __init__(self, own: dict[str, LibraryMaterial | str] | None = None) -> None:
+        self.own = own or {}
         self.found: dict[tuple[str, str | None], LibraryMaterial | str] = {}
         self.datasets = list_datasets()
 
     def material(self, material_id: str, dataset_id: str | None) -> LibraryMaterial | str:
         """The library's ply material, or a sentence saying why it is none: the library holds no such material or dataset, it is a
-        sandwich core, or the library cannot make a ply of it (its own words)."""
+        sandwich core, or the library cannot make a ply of it (its own words). An id of the form M1 is a material of the setup's own."""
+        if MATERIAL_ID.fullmatch(material_id):
+            if dataset_id is not None:
+                return f"{material_id} is a material of the setup's own, which has no dataset: name no dataset with it"
+            if material_id not in self.own:
+                listed = sorted(self.own, key=lambda ident: int(ident[1:]))
+                return (f"{material_id} is not a material of the setup's own; " +
+                        (f"its materials are {_and(listed)}" if listed else "the setup states none: state it in materials"))
+            found = self.own[material_id]
+            return f"{material_id} cannot be a ply: {found}" if isinstance(found, str) else found
         key = (material_id, dataset_id)
         if key not in self.found:
             self.found[key] = self._material(material_id, dataset_id)
@@ -661,7 +744,13 @@ class _Library:
 
 
 def _material_words(material: LibraryMaterial) -> str:
+    if material.dataset_id == OWN_DATASET:
+        return f"{material.material_id} ({material.name})"
     return f"{material.material_id} ({material.dataset})"
+
+
+def _its_walls(region: _Region) -> str:
+    return f"{'its wall' if len(region.walls) == 1 else 'its walls'} {_and(region.walls)}"
 
 
 # ---------------------------------------------------------------------------------------------------------------- reading the map
@@ -754,14 +843,16 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
-    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes"))
+    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
     supports = [_read_support(entry, n) for n, entry in enumerate(_list(top["supports"], "The setup's supports", MOST_SUPPORTS), start=1)]
     loads = [_read_load(entry, n) for n, entry in enumerate(_list(top["loads"], "The setup's loads", MOST_LOADS), start=1)]
     probes = [_read_probe(entry, n) for n, entry in enumerate(_list(top.get("probes", []), "The setup's probes", MOST_PROBES), start=1)]
-    for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes)):
+    materials = [read_material(entry, n) for n, entry in
+                 enumerate(_list(top.get("materials", []), "The setup's materials", MOST_MATERIALS), start=1)]
+    for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes), ("materials", materials)):
         ids = [item.id for item in items]
         twice = sorted({ident for ident in ids if ids.count(ident) > 1})
         if twice:
@@ -773,7 +864,7 @@ def _read_setup(setup) -> _Setup:
         if not isinstance(word, str) or word not in known:
             raise PartSetupRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
         criterion = known[word]
-    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes)
+    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials)
 
 
 def _read_region(entry, n: int) -> _Region:
@@ -820,6 +911,24 @@ def _read_load(entry, n: int) -> _Load:
     walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]
     return _Load(id=ident, kind=PRESSURE, edges=[], walls=walls, force_N=None, pressure_kPa=_number(load["pressure_kPa"], f"{ident}'s pressure_kPa"),
                  pushes_on=load["pushes_on"])
+
+
+def read_material(entry, n: int) -> _Material:
+    """A ply material of the setup's own (ADR-0168 amendment 2): {"id": "M1", "name", "E1_MPa", "E2_MPa", "G12_MPa", "nu12",
+    "strengths_MPa"?: {"F1t", "F1c", "F2t", "F2c", "F6"}, "density_kg_m3"?, "source"?}. Whether its values make a ply is the check's."""
+    ident = _first_id(entry, f"The setup's material {n}", MATERIAL_ID, "M1")
+    material = _object(entry, ident, ("id", "name", "E1_MPa", "E2_MPa", "G12_MPa", "nu12"), ("strengths_MPa", "density_kg_m3", "source"))
+    strengths = material.get("strengths_MPa")
+    if strengths is not None:
+        stated = _object(strengths, f"{ident}'s strengths_MPa", STRENGTH_KEYS)
+        strengths = {key: _number(stated[key], f"{ident}'s {key}") for key in STRENGTH_KEYS}
+    density = material.get("density_kg_m3")
+    source = material.get("source")
+    return _Material(id=ident, name=_word(material["name"], f"{ident}'s name", NAME_LONGEST),
+                     E1_MPa=_number(material["E1_MPa"], f"{ident}'s E1_MPa"), E2_MPa=_number(material["E2_MPa"], f"{ident}'s E2_MPa"),
+                     G12_MPa=_number(material["G12_MPa"], f"{ident}'s G12_MPa"), nu12=_number(material["nu12"], f"{ident}'s nu12"),
+                     strengths_MPa=strengths, density_kg_m3=None if density is None else _number(density, f"{ident}'s density_kg_m3"),
+                     source=None if source is None else _word(source, f"{ident}'s source", SOURCE_LONGEST))
 
 
 def _read_probe(entry, n: int) -> _Probe:

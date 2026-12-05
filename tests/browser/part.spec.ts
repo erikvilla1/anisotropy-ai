@@ -22,7 +22,7 @@ const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nEN
 
 type Asked = { maps: Record<string, unknown>[]; plans: Record<string, unknown>[]; approvals: Record<string, unknown>[];
   solves: Record<string, unknown>[]; designs: Record<string, unknown>[]; repairs: Record<string, unknown>[]; analyzed: Record<string, unknown>[];
-  steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[] };
+  steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[]; models: (string | null)[] };
 /** A layup's design as the API answers it (ADR-0173), or a repair on a wall (slice 6): polled from its start to its end, or refused at its
  * start (422) with a sentence. */
 type Designing = { polls: Record<string, unknown>[] } | { refused: string };
@@ -32,7 +32,7 @@ type Repairing = Designing & { analyze?: Record<string, unknown> };
  * polled to its end, and the repair page's hand calculation of a repair opened there. */
 async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing,
   repair?: Repairing): Promise<Asked> {
-  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [] };
+  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [], models: [] };
   let polled = 0, designPolled = 0, repairPolled = 0;
   const job = String(polls[0].job_id);
   const designs = design && "polls" in design ? design.polls : null;
@@ -58,6 +58,11 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       return json(polls[0], 202, { Location: `/v1/part-solves/${job}` });
     }
     if (path === `/v1/part-solves/${job}`) { polled = Math.min(polled + 1, polls.length - 1); return json(polls[polled]); }
+    if (path === `/v1/part-solves/${job}/model`) {  // the model solved, as the job wrote it for Abaqus or Ansys (ADR-0180)
+      const program = new URL(request.url()).searchParams.get("program");
+      asked.models.push(program);
+      return route.fulfill({ status: 200, contentType: "text/plain", body: program === "abaqus" ? "*Heading\n A part's surfaces\n" : "/PREP7\n" });
+    }
     if (path === "/v1/part-designs" && request.method() === "POST" && design) {
       asked.designs.push(request.postDataJSON());
       if ("refused" in design) return json({ detail: { problem: design.refused } }, 422);
@@ -196,6 +201,11 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(walls).toHaveCount(9);
   await expect(walls.first()).toHaveAttribute("data-wall", "W2");
   await expect(page.getByTestId("part-basis")).toHaveText("Maximum stress criterion, first ply to fail · 28,464 shell elements of 8.5 mm · static, linear");
+  // the model solved, as a file for the engineer's own Abaqus or Ansys, saved under the part's own name (ADR-0180)
+  const [saved] = await Promise.all([page.waitForEvent("download"), page.getByTestId("part-model-file-abaqus").click()]);
+  expect(saved.suggestedFilename()).toBe("example-wing-abaqus.inp");
+  await expect(page.getByTestId("part-model-file-saved")).toContainText("Saved the Abaqus input file (.inp).");
+  expect(asked.models).toEqual(["abaqus"]);
   // nothing of the solver's own checks is shown: their sentences name the tool
   await expect(page.locator("body")).not.toContainText("CalculiX");
   expect(errors).toEqual([]);
