@@ -9,7 +9,7 @@
 import { clauses } from "./ask-words";
 import { shownSections, withSection } from "./plan-kinds";
 import { sectionProse } from "./studio-copy";
-import type { ReferenceSection } from "./studio-api";
+import { MAX_MESSAGE, type ReferenceSection } from "./studio-api";
 
 /** The part chat's own route: a message answered from our pages. Every other message is planned (`plan`, the coupon chat's name for it). */
 export const PART_ROUTES = ["part-reference"] as const;
@@ -57,4 +57,18 @@ export function partReferenceAnswer(sections: ReferenceSection[] | null): PartRe
   if (given.state === "failed" || !first) return { heading: given.heading ?? "Our pages do not cover that yet", lead: null, from: null, details: [], also: [], hint: PART_REFERENCE_HINT };
   return { heading: given.heading ?? first.title, lead: given.more[0] ?? null, from: given.note, details: sectionProse(first.text).slice(1),
     also: rest.map((s) => `See also: ${s.document}, ${s.title}`), hint: null };
+}
+
+/** What the part's chat carries to the coupon's chat when a plan opens the part as the open-hole coupon (ADR-0171 amendment 6, ADR-0172
+ * amendment 7): the coupon in the server's words (the sizes the part map gives), then the engineer's own messages on this part, in their
+ * order, so nothing they said stays behind. It is also what set the coupon up, so the coupon's chat shows it once, as the message its assistant reads.
+ * Past the length of one message (`MAX_MESSAGE`) the earliest messages are left out whole, never the last one's end. Null when the step
+ * carries no coupon. */
+export function couponHandoff(step: { change: Record<string, unknown> | null }, said: string[]): { setUp: string; prompt: string } | null {
+  const says = step.change?.action === "coupon" && typeof step.change.says === "string" ? step.change.says.trim() : "";
+  if (!says) return null;
+  const parts = [`${says.replace(/[.\s]+$/, "")}.`, ...said.map((s) => s.trim()).filter(Boolean)];
+  while (parts.length > 2 && parts.join("\n\n").length > MAX_MESSAGE) parts.splice(1, 1); // the earliest message out first
+  const prompt = parts.join("\n\n").slice(0, MAX_MESSAGE);
+  return { setUp: prompt, prompt };
 }

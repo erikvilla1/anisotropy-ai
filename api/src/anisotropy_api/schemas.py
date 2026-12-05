@@ -1808,14 +1808,15 @@ class PlanStep(Contract):
     `check` of the setup, the `solve` and the answers; or, in place of the solve, the `design` of the layup (ADR-0174), whose step alone
     carries `design`, the design ADR-0173 reads, as the page sends it to `POST /v1/part-designs`, or a `repair` on one wall (ADR-0176),
     whose step alone carries `repair`, the repair ADR-0175 reads, as the page sends it to `POST /v1/part-repairs`. No other step has either
-    key."""
+    key. A part that is one flat panel with one round hole may be opened as the open-hole coupon instead (`coupon`, ADR-0171 amendment 6):
+    the plan's only step, carried by the page to the FEA page with the engineer's words."""
 
     n: int
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair"]
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon"]
     line: str
     quote: str | None
     regions: list[str]

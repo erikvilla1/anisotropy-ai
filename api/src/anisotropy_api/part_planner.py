@@ -68,11 +68,11 @@ from .proposals import _NUMBER, _plain, _squash, _written, numbers_written, unit
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
 CHANGES = ("material", "layup", "hold", "force", "point_force", "pressure", "criterion", "free", "unload", "probe")
-TOOLS = (*CHANGES, "solve", "design", "repair", "answer")  # what a model may name; `check` is the server's, before the run
+TOOLS = (*CHANGES, "solve", "design", "repair", "answer", "coupon")  # what a model may name; `check` is the server's, before the run
 # a plan's one run: the static check's solve, or in its place the layup design, which ends with its own solve, or a repair on one wall,
 # which begins with one (ADR-0176)
 RUNS = ("solve", "design", "repair")
-REPORTED = (*RUNS, "answer")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
+REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
         "target", "most_plies", "angles", "quantities", "at")
 # never null in the schema (`part_schema`): empty where a step takes none
@@ -346,6 +346,12 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
                               "flush repair's cover plies); leave out what it does not write, and [] for any other tool"}),
     "answer": ("Answer a question about the result of the solve, from the result's own values, after it.",
                {"question": "the engineer's question about the result, in one short sentence"}),
+    "coupon": ("Open the part as an open-hole tension coupon of its own sizes on the FEA page, where a coupon is worked: the stress round "
+               "its hole and across its width, the stress concentration factor and each ply's stresses. Only for a part that shows "
+               "open_hole_coupon, and the plan's only step: the coupon's own assistant there reads the rest of the sentence, its "
+               "material, layup, load and what to read of the result.",
+               {"direction": "the direction of the pull when the sentence names an axis for it, or null when it says the pull is along "
+                             "the panel's length or names no axis"}),
 }
 
 
@@ -434,6 +440,7 @@ class Offer:
     span: int | None  # the global axis a wing's span lies along, when it lies along one
     root_open: bool  # the map says which end is the root is not in the shape
     names: list[tuple[str, list[str]]]  # every wall's and body's name with the walls it names, for `names_in` alone
+    panel: "Panel | None" = None  # the part as an open-hole coupon, when it is one flat rectangular panel with one round hole at its middle
 
 
 def nameless(part_map: Any) -> Any:
@@ -499,6 +506,94 @@ def _direction_words(vector: tuple[float, float, float]) -> str:
     return _axis_of(vector) or "(" + ", ".join(f"{v:.2f}".rstrip("0").rstrip(".") for v in vector) + ")"
 
 
+# A part offered as the open-hole coupon (ADR-0089 amendment 9, ADR-0171 amendment 6): one flat wall drawn at its mid-surface, joined to
+# nothing, whose outline is a rectangle (its four edges two pairs of its sides, its area the rectangle's less its one round hole) with
+# that hole at its middle. The coupon is worked on the FEA page, whose assistant reads the rest of the engineer's words.
+PANEL_SHARE = 1e-4  # how far the wall's area, and each edge's length, may lie from the rectangle's, as a share of it
+PANEL_MIDDLE_SHARE = 1e-3  # how far the hole's centre may lie from the rectangle's middle, as a share of its diagonal
+
+
+@dataclass(frozen=True)
+class Panel:
+    """A part that is an open-hole coupon: its wall, its two sides (each a direction and a length, the wall's `along` first) and the
+    hole's diameter, in millimetres."""
+
+    wall: str
+    sides: tuple[tuple[tuple[float, float, float], float], tuple[tuple[float, float, float], float]]
+    hole_mm: float
+
+    def coupon(self, direction: str | None) -> tuple[float, float] | str:
+        """The coupon's length (along the pull) and width, or why the pull is not along a side: along the side `direction` names (a
+        signed axis of `DIRECTIONS`), or along the longer side when it names none, as a coupon is pulled along its length."""
+        (along, a), (across, b) = self.sides
+        if direction is None:
+            return (a, b) if a >= b else (b, a)
+        axis = tuple(float(k == AXES.index(direction[1])) for k in range(3))
+        aligned = math.cos(math.radians(ALIGNED_DEGREES))
+        if abs(_dot(axis, along)) >= aligned:
+            return a, b
+        if abs(_dot(axis, across)) >= aligned:
+            return b, a
+        return (f"the pull along {direction[1]} is not along a side of the panel; an open-hole coupon is pulled along one of its sides, "
+                f"here {_direction_words(along)} or {_direction_words(across)}")
+
+
+def open_hole_panel(part_map: dict[str, Any]) -> Panel | None:
+    """The part as an open-hole coupon, or None when it is not one flat rectangular panel with one round hole at its middle."""
+    walls = part_map.get("walls") if isinstance(part_map.get("walls"), list) else []
+    bodies = part_map.get("bodies") if isinstance(part_map.get("bodies"), list) else []
+    if len(walls) != 1 or len(bodies) != 1 or not isinstance(walls[0], dict):
+        return None
+    wall = walls[0]
+    shape = wall.get("shape") if isinstance(wall.get("shape"), dict) else {}
+    holes = wall.get("holes") if isinstance(wall.get("holes"), list) else []
+    edges = [e for e in wall.get("edges") or [] if isinstance(e, dict)]
+    if (shape.get("is") != "flat" or wall.get("drawn_as") != "mid-surface" or wall.get("joins") or part_map.get("wall_joins")
+            or len(holes) != 1 or not isinstance(holes[0], dict) or holes[0].get("is") != "round" or len(edges) != 4):
+        return None
+    size = wall.get("size_mm") if isinstance(wall.get("size_mm"), list) else []
+    sides = [_finite(v) for v in size]
+    diameter, area = _finite(holes[0].get("diameter_mm")), _finite(wall.get("area_mm2"))
+    along, normal, centre = _vec(wall.get("along")), _vec(wall.get("normal")), _vec(holes[0].get("centre_mm"))
+    middles = [_vec(e.get("centre_mm")) for e in edges]
+    lengths = [_finite(e.get("length_mm")) for e in edges]
+    if (len(sides) != 2 or None in sides or diameter is None or area is None or along is None or normal is None or centre is None
+            or None in middles or None in lengths):
+        return None
+    a, b = sides
+    along, normal = _unit(along), _unit(normal)
+    if along is None or normal is None or not 0 < diameter < min(a, b):
+        return None
+    if abs(area - (a * b - math.pi * diameter ** 2 / 4)) > PANEL_SHARE * a * b:
+        return None  # an outline other than the rectangle: a notch, a slot, a corner cut
+    if any(abs(x - y) > PANEL_SHARE * max(a, b) for x, y in zip(sorted(lengths), sorted([a, a, b, b]), strict=True)):
+        return None
+    middle = tuple(sum(m[k] for m in middles) / 4 for k in range(3))
+    if math.dist(middle, centre) > PANEL_MIDDLE_SHARE * math.hypot(a, b):
+        return None
+    across = (normal[1] * along[2] - normal[2] * along[1], normal[2] * along[0] - normal[0] * along[2], normal[0] * along[1] - normal[1] * along[0])
+    return Panel(wall=str(wall.get("id")), sides=((along, a), (across, b)), hole_mm=diameter)
+
+
+def coupon_change(length: float, width: float, hole: float) -> dict[str, Any]:
+    """What the coupon step carries to the FEA page (ADR-0171 amendment 6): the coupon's test and sizes from the part map, and the
+    sentence the coupon's assistant is given first, ahead of the engineer's own words, in the server's words."""
+    return {"action": "coupon", "test": "open-hole tension", "length_mm": length, "width_mm": width, "hole_diameter_mm": hole,
+            "says": (f"An open-hole tension coupon {_mm(length)} mm long and {_mm(width)} mm wide, with a {_mm(hole)} mm diameter hole at its "
+                     "centre, pulled along its length, with no tabs and no test standard")}
+
+
+def tools_on_offer(offer: "Offer") -> list[str]:
+    """The tools a plan on this part may name: every one, but the coupon step only on a part that is an open-hole coupon."""
+    return [tool for tool in TOOLS if tool != "coupon" or offer.panel is not None]
+
+
+def coupon_line(length: float, width: float, hole: float) -> str:
+    """The coupon step's line, in the server's words: the coupon the panel opens as, its sizes from the part map."""
+    return (f"Open the panel as an open-hole tension coupon on the FEA page: {_mm(length)} mm long along the pull, {_mm(width)} mm wide, "
+            f"with its {_mm(hole)} mm hole at the centre. The coupon's assistant reads the rest of your message there")
+
+
 def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
     """What the planner reads of a map and a setup that the setup's check has read (so their shape is one): the walls with their edges,
     the edge groups, the directions, the library's ply materials, the names (for matching the sentence's words alone). A value the
@@ -542,7 +637,7 @@ def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
                 names.append((body["name"], own))
     return Offer(part_map=part_map, setup=setup, nameless_map=nameless(part_map), walls=walls, groups=groups, canonical=canonical,
                  directions=_directions(axes, walls, kind.get("is") == "wing", span), materials=ply_materials(), kind=kind, axes=axes,
-                 span=span, root_open=root_open, names=names)
+                 span=span, root_open=root_open, names=names, panel=open_hole_panel(part_map))
 
 
 def _box(part_map: dict[str, Any], edges: list[Edge]) -> tuple[list[float], list[float]] | None:
@@ -849,6 +944,10 @@ def _part_words(sentence: str, offer: Offer) -> dict[str, Any]:
                             "axes": [{"id": f"axis-{n + 1}", "direction": [round(v, 3) for v in axis["direction"]],
                                       "size_mm": None if axis["size_mm"] is None else round(axis["size_mm"], 1)}
                                      for n, axis in enumerate(offer.axes)]}
+    if offer.panel is not None:  # the coupon step's own offer: the panel's sizes as the coupon would take them
+        (_, a), (_, b) = offer.panel.sides
+        part["open_hole_coupon"] = (f"this panel, {_mm(max(a, b))} x {_mm(min(a, b))} mm with one {_mm(offer.panel.hole_mm)} mm hole at its "
+                                    "middle, can be worked as an open-hole tension coupon pulled along one of its sides")
     root = root_of(sentence, offer)
     if offer.root_open and offer.span is not None:
         part["root"] = (f"the sentence puts it at {offer.groups[root[1]].words} ({root[1]})" if root and root[0] == "named"
@@ -875,7 +974,7 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
         "directions": [{"id": ident, "is": d["words"]} for ident, d in offer.directions.items()],
         "materials": [{"id": ident, "name": m["name"], "ply_mm": m["ply_mm"]} for ident, m in offer.materials.items()],
         "setup": _setup_view(offer.setup),
-        "tools": [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in TOOLS],
+        "tools": [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in tools_on_offer(offer)],
     }
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
@@ -888,7 +987,7 @@ def part_schema(offer: Offer) -> dict[str, Any]:
     at most `MOST_UNIONS` parameters whose type is a union (here, every nullable one) and at most 24 optional ones, summed over the
     schema; past either it refuses every request, so the design's arguments are never null: an empty string or list stands for none."""
     text = {"type": "string"}
-    schema = _schema(list(TOOLS), {
+    schema = _schema(tools_on_offer(offer), {
         "walls": _nullable({"type": "array", "items": {"type": "string", "enum": [*offer.walls, "all"]}}),
         "edges": _nullable({"type": "array", "items": {"type": "string", "enum": list(offer.groups)}}) if offer.groups else {"type": "null"},
         "holds": _nullable({"type": "string", "enum": list(HOLDS)}),
@@ -2583,6 +2682,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()), shown_numbers(part_view(sentence, offer)))
     if steps is None:
         return out
+    if offer.panel is not None and any(isinstance(step, dict) and step.get("tool") == "coupon" for step in steps):
+        return _coupon_plan(out, steps, sentence, offer)
     root = root_of(sentence, offer)
     root_group = root[1] if root and root[0] == "named" else None
     planned: list[tuple[int, str, Typed | None, str, str | None]] = []  # (step, tool, its typed change, its quote, its question)
@@ -2600,8 +2701,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             refuse("it is not a step")
             continue
         tool, args = step.get("tool"), step.get("args") if isinstance(step.get("args"), dict) else {}
-        if tool not in TOOLS:
-            refuse(f"{shown(tool, 'the tool given')} is not a tool on offer here; the tools are {', '.join(TOOLS)}")
+        if tool not in tools_on_offer(offer):
+            refuse(f"{shown(tool, 'the tool given')} is not a tool on offer here; the tools are {', '.join(tools_on_offer(offer))}")
             continue
         quote_reason = _quote_reason(step.get("quote"), sentence)
         if quote_reason:
@@ -2731,6 +2832,34 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         # asked back in the check's words, with the steps read kept beside the question so the card lists them above it (ADR-0171
         # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
         out.question = not_ready_question(check)
+    return out
+
+
+def _coupon_plan(out: Checked, steps: list, sentence: str, offer: Offer) -> Checked:
+    """A plan that opens the part as an open-hole coupon (ADR-0171 amendment 6): its one step, on a part that is one, pulled along one of
+    its sides. Nothing of the part's setup changes and nothing is solved here; the words the model did not read go with the rest of the
+    message to the coupon's own assistant, so none is listed as not read."""
+    if len(steps) != 1:
+        out.reasons.append("the coupon step is the plan's only step: the coupon's own assistant reads the rest of the sentence on the FEA page")
+        return out
+    step = steps[0]
+    quote_reason = _quote_reason(step.get("quote"), sentence)
+    if quote_reason:
+        out.reasons.append(f"step 1: {quote_reason}")
+        return out
+    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+    direction = args.get("direction")
+    if direction is not None and direction not in DIRECTIONS:
+        out.reasons.append(f"step 1: {shown(direction, 'the direction given')} is not a direction on offer; they are {', '.join(DIRECTIONS)}")
+        return out
+    sized = offer.panel.coupon(direction)
+    if isinstance(sized, str):
+        out.reasons.append(f"step 1: {sized}")
+        return out
+    length, width = sized
+    out.unread = []
+    out.steps = [_step(1, "Setup", "coupon", coupon_line(length, width, offer.panel.hole_mm), quote=step["quote"].strip(), regions=[offer.panel.wall],
+                       change=coupon_change(length, width, offer.panel.hole_mm))]
     return out
 
 
