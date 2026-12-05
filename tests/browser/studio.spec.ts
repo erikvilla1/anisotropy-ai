@@ -83,7 +83,8 @@ const PLATE_CALCULIX = { record: "plate-pressure-isotropic-calculix.toml", units
 async function mockApi(page: Page, calls: { checks: unknown[]; solves: unknown[]; fieldsReads?: number; tows?: unknown[]; lives?: unknown[]; wakes?: number;
     reports?: number; reportReads?: string[]; suggestions?: unknown[] },
   options: { missFirstFieldsRead?: boolean; live?: boolean; allTests?: boolean; plates?: boolean; ansysModel?: boolean; writer?: "template" | "model"; jobs?: (poll: number) => unknown;
-    report?: () => { status: number; body: unknown }; suggestion?: () => { status: number; body: unknown }; plateCalculix?: Record<string, unknown> } = {}) {
+    report?: () => { status: number; body: unknown }; suggestion?: () => { status: number; body: unknown }; plateCalculix?: Record<string, unknown>;
+    plateThickness?: Record<string, unknown> } = {}) {
   let polls = 0;
   calls.fieldsReads = 0;
   let dir = "studio"; // the public tension coupon, or the public bending coupon once a check asks for it
@@ -189,7 +190,8 @@ async function mockApi(page: Page, calls: { checks: unknown[]; solves: unknown[]
       if (options.missFirstFieldsRead && calls.fieldsReads === 1) return json(route, { detail: "the container did not answer" }, 503); // the first read misses, as the hosted Worker did live on 2026-11-07; the page tries again
       if (options.plateCalculix && dir === "studio-plate") { // the plate's second solver beside ours, as a job that ran it writes it
         const fields = fixture("fields", dir);
-        return json(route, { ...fields, summary: { ...fields.summary, calculix: options.plateCalculix } });
+        return json(route, { ...fields, summary: { ...fields.summary, calculix: options.plateCalculix,
+          ...(options.plateThickness ? { shell_thickness: options.plateThickness } : {}) } });
       }
       return json(route, fixture("fields", dir));
     }
@@ -377,7 +379,8 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
-  await mockApi(page, calls, { allTests: true, plateCalculix: PLATE_CALCULIX });
+  // said thick for a shell, as a laminate whose shear through the thickness stores 65.49 % of its bending energy is (ADR-0053 amendment 4)
+  await mockApi(page, calls, { allTests: true, plateCalculix: PLATE_CALCULIX, plateThickness: { shear_share: 0.6549, limit: 0.05, thick: true } });
   await page.goto("/workspace/fea?for=coupon");
   await page.getByRole("button", { name: "Load example" }).click();
   await pickTest(page, "plate");
@@ -414,6 +417,8 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   await expect(table.locator("tr[data-row='strain']")).toHaveCount(0);
   await expect(page.getByTestId("summary")).toContainText("angles from the plate's length axis");
   await expect(page.getByTestId("convergence-not-studied")).toContainText("these values come from one mesh");
+  await expect(page.getByTestId("job-thick")).toContainText("Thick for a shell: the shear through the laminate's thickness stores 65.49 % as much energy");
+  await expect(page.getByTestId("job-thick")).toContainText("a model with each ply as a solid is the check.");
   await openView(page);
   await page.getByLabel("Field", { exact: true }).selectOption("u_z");
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");
