@@ -2245,7 +2245,7 @@ test("the assistant says which words it could not use and why, in place of “No
   await expect(notUsed.locator("li")).toHaveText([
     /same thing.*each message is read on its own, so say the whole change/,
     /compresion.*not something you can set here yet/,
-    /16 plys.*names no value to enter; state the value itself, for example a layup as \[0\/90\]2s/,
+    /16 plys.*says what to change but not what to set it to; say that too/,
   ]);
   await expect(page.getByText("Not sure what to change")).toHaveCount(0);
   await expect(page.getByTestId("proposal-card")).toHaveCount(0);
