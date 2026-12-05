@@ -568,7 +568,7 @@ def test_a_hole_with_too_few_elements_round_it_is_named_with_the_wall_whose_rati
             assert headline(answer).endswith("; the mesh is too coarse beside a small feature, so the strength ratio of wall W1 can read high")
         else:
             assert check["passed"] and check["features"] == [] and check["walls"] == [], check["says"]
-            assert "mesh" not in headline(answer)
+            assert "too coarse" not in headline(answer)  # its stress at the hole is the hole check's: CROSS_PLY peaks past its bound
 
 
 @needs_gmsh
