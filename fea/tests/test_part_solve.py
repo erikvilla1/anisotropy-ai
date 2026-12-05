@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from part_library import plate_two_holes, product_wing, stiffened_skin_surfaces
+from part_library import plate_two_holes, product_wing, skin_panel_surface, stiffened_skin_surfaces, tube_surface
 from test_plate_step import Drawn
 
 from anisotropy_engine.failure import first_ply_failure
@@ -37,9 +37,11 @@ from anisotropy_engine.response import Loads, abd_compliance, midplane_response
 from anisotropy_engine.rotation import stress_transformation, transformed_reduced_stiffness
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
+from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_setup import engine_plies
 from anisotropy_fea.part_solve import (
+    MESH_CHECK,
     SCHEMA,
     PartSolveRefused,
     build_model,
@@ -124,11 +126,12 @@ def nearest(solved, point_mm) -> int:
 
 
 def balanced(answer: dict) -> None:
-    """Every check on the answer passed: the supports' forces and moments balance the loads', and they agree with CalculiX's own."""
+    """Every balance check on the answer passed: the supports' forces and moments balance the loads', and they agree with CalculiX's
+    own. The mesh check beside small features comes last, and is held by its own tests."""
     assert answer["schema"] == SCHEMA and answer["state"] == "solved"
     names = [check["name"] for check in answer["checks"]]
-    assert names == ["equilibrium", "moment equilibrium", "printed reactions"]
-    for check in answer["checks"]:
+    assert names == ["equilibrium", "moment equilibrium", "printed reactions", MESH_CHECK]
+    for check in answer["checks"][:3]:
         assert check["passed"], check["says"]
 
 
@@ -180,6 +183,30 @@ def test_a_strip_drawn_as_two_surfaces_in_one_plane_is_solved_as_two_walls_and_b
     _, _, d = abd_compliance(engine_laminate(CROSS_PLY))
     beam = force * (LENGTH * 1e-3) ** 3 * d[0, 0] / (3 * WIDTH * 1e-3)
     assert solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))][2] / beam == pytest.approx(1.0, abs=0.005)
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_material_the_setup_states_by_its_constants_bends_the_strip_as_the_librarys_and_without_strengths_gives_no_strength_ratio(parts):
+    """A ply material of the setup's own (ADR-0168 amendment 2) is solved as the library's of the same constants: the same displacements
+    to rounding. Stated with no strengths, the strip is still solved (ADR-0169 amendment 4): its wall has no strength ratio, and the
+    answer says why."""
+    path, mapped = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W1", "E2")))
+    library = solve(path, mapped, stated, element_size_mm=10.0)
+    mine = copy.deepcopy(stated)
+    own = lamina()
+    mine["materials"] = [{"id": "M1", "name": "Our tape", "E1_MPa": own.E1 / 1e6, "E2_MPa": own.E2 / 1e6, "G12_MPa": own.G12 / 1e6,
+                          "nu12": own.nu12}]
+    for ply in mine["regions"][0]["plies"]:
+        ply["material"] = "M1"
+    solved = solve(path, mapped, mine, element_size_mm=10.0)
+    balanced(solved.answer)
+    assert solved.displacements == pytest.approx(library.displacements, rel=1e-6, abs=1e-15)
+    (wall,) = solved.answer["walls"]
+    assert wall["lowest_strength_ratio"] is None and wall["ply"] is None and wall["mode"] is None
+    assert solved.answer["strength_ratios_missing"] == "M1 states no strengths, so its plies have no strength ratio"
+    assert library.answer["strength_ratios_missing"] is None and library.answer["walls"][0]["lowest_strength_ratio"] is not None
 
 
 @needs_gmsh
@@ -515,6 +542,63 @@ def test_a_setup_its_check_does_not_answer_ready_is_refused_with_the_checks_firs
 def test_a_part_its_supports_leave_free_to_turn_is_refused(parts):
     stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4"), holds="pinned"), pulled((0, 0, 1), ("W1", "E2")))
     assert "the supports leave it free to move one way or turn about an edge" in refusal(parts, "strip", stated)
+
+
+def mesh_check(answer: dict) -> dict:
+    (check,) = [check for check in answer["checks"] if check["name"] == MESH_CHECK]
+    return check
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_hole_with_too_few_elements_round_it_is_named_with_the_wall_whose_ratio_can_read_high_and_one_with_enough_passes(tmp_path):
+    """ADR-0169 amendment 3. The skin panel's 10 and 16 mm holes at its default 2.8 mm have 12 and 18 elements round them, where
+    reading the stress beside a hole takes 64; its lowest ratio lies beside the 16 mm hole. A 40 mm hole at 1.9 mm has 66 round it."""
+    drawn = Drawn(tmp_path)
+    for name, draw, size in (("panel", skin_panel_surface, None),
+                             ("wide hole", lambda occ: occ.cut([(2, occ.addRectangle(0, 0, 0, 100, 100))], [(2, occ.addDisk(50, 50, 0, 20, 20))]), 1.9)):
+        path = drawn.write(draw, f"{name.replace(' ', '-')}.step")
+        mapped = read_part_map(path)
+        edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+        stated = setup(["W1"], CROSS_PLY, clamped(("W1", edges[0]["id"])), pulled((2000, 0, 0), ("W1", edges[-1]["id"])))
+        answer = solve(path, mapped, stated, element_size_mm=size).answer
+        check = mesh_check(answer)
+        if name == "panel":
+            assert not check["passed"] and check["walls"] == ["W1"]
+            assert [(f["feature"], f["elements"], f["needed"], f["beside_lowest"]) for f in check["features"]] == [
+                ("hole H1", 12, 64, False), ("hole H2", 18, 64, True)]
+            assert check["says"].startswith("the mesh is too coarse at 2 small features to trust the stress beside them: hole H1 of W1 "
+                                            "(10 mm across) has 12 elements round it, where reading the stress beside it takes 64; ")
+            assert "W1's lowest strength ratio lies beside it" in check["says"] and "can read high, on the unsafe side" in check["says"]
+            assert headline(answer).endswith("; the mesh is too coarse beside a small feature, so the strength ratio of wall W1 can read high")
+        else:
+            assert check["passed"] and check["features"] == [] and check["walls"] == [], check["says"]
+            assert "mesh" not in headline(answer)
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_curve_whose_elements_span_too_much_of_its_turn_and_a_wall_too_narrow_for_its_elements_are_named(tmp_path, parts):
+    """ADR-0169 amendment 3. A tube 40 mm across at 16 elements round spans 22.5 degrees an element, where following the stress round
+    a curve takes 32 to a full turn (its hoop ply's stress read 6.5 % high there, 0.1 % at 32); at 32 round it passes. A strip 20 mm
+    wide at 12 mm elements is 1.7 elements across, where bending across a wall takes 2."""
+    path = Drawn(tmp_path).write(tube_surface, "tube.step")
+    mapped = read_part_map(path)
+    (wall,) = mapped["walls"]
+    stated = setup(["W1"], [0, 90, 90, 0], clamped(("W1", wall["edges"][0]["id"]), holds="pinned"),
+                   [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 1000.0, "pushes_on": "side_b"}])
+    coarse = mesh_check(solve(path, mapped, stated, element_size_mm=round(2 * math.pi * 20 / 16, 4)).answer)
+    assert not coarse["passed"] and coarse["walls"] == ["W1"]
+    assert coarse["features"] == [{"wall": "W1", "feature": "curve", "elements": 16.0, "needed": 32, "beside_lowest": None}]
+    assert ("W1 curves at a 20 mm radius, and its 7.854 mm elements span 23 degrees of its turn each, 16 to a full turn where following "
+            "the stress round a curve takes 32") in coarse["says"]
+    assert mesh_check(solve(path, mapped, stated, element_size_mm=round(2 * math.pi * 20 / 32, 4)).answer)["passed"]
+    strip_path, strip = part(parts, "strip")
+    narrow = mesh_check(solve(strip_path, strip, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((1000, 0, 0), ("W1", "E2"))),
+                              element_size_mm=12.0).answer)
+    assert not narrow["passed"] and narrow["walls"] == ["W1"]
+    assert narrow["features"] == [{"wall": "W1", "feature": "width", "elements": 1.67, "needed": 2, "beside_lowest": None}]
+    assert "W1 is 1.7 elements across its 20 mm, and bending across a wall takes 2" in narrow["says"]
 
 
 def test_the_default_element_size_covers_the_part_with_about_two_thousand_elements_and_four_across_its_narrowest_wall():

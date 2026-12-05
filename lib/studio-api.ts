@@ -246,7 +246,9 @@ export type CalculixBeside = {
   differs_brief?: string | null;
   reaction: { calculix: number; ours: number; difference: string; agrees: boolean } | null;
   gauge_element: string | null;
-  gauge: { ply: number; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];
+  /** Each ply's σ₁ / σ₂ / τ₁₂ at `gauge_element`, ours and the reference solver's; a shell's ply twice, its bottom face then its top (`face`),
+   *  absent on a membrane's and on a run written before it. */
+  gauge: { ply: number; face?: string | null; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];
   /** The gauge element's mean strain [eps_x, eps_y, gamma_xy], ours and CalculiX's (ADR-0066); absent on a record without the strain group. */
   gauge_strain?: { ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] };
   /** CalculiX's strain at the strain measurement and its chord modulus, beside ours on the same twin (ADR-0072); absent without one. */
@@ -1479,8 +1481,11 @@ export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; 
 export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
 /** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, the points read when it
  * names some, and the criterion when one is stated. */
-export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[]; criterion?: string }
-  & Record<string, unknown>;
+/** A ply material the setup states by its constants, in MPa (ADR-0168 amendment 2); a ply names it by its id. */
+export type PartMaterial = { id: string; name: string; E1_MPa: number; E2_MPa: number; G12_MPa: number; nu12: number;
+  strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
+export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[];
+  materials?: PartMaterial[]; criterion?: string } & Record<string, unknown>;
 export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
 /** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
 export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
@@ -1497,11 +1502,17 @@ export type PartResult = {
   mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
+  /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
+  strength_ratios_missing?: string | null;
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
-  checks: { name: string; passed: boolean; says: string }[];
+  checks: PartResultCheck[];
 };
+/** A check on a part's answer: its name, whether it passed and what it says. The mesh check (`mesh at small features`, ADR-0169
+ * amendment 3) also lists each small feature the mesh is too coarse beside and the walls whose strength ratio that leaves untrusted. */
+export type PartResultCheck = { name: string; passed: boolean; says: string; walls?: string[];
+  features?: { wall: string; feature: string; elements: number; needed: number; beside_lowest: boolean | null }[] };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
 /** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read), its result once done, why it was
  * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
@@ -1773,6 +1784,17 @@ export async function startPartRepair(apiBase: string, file: Blob, partMap: Part
 export async function readPartRepairState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartRepairJob> {
   return readPartRepairJob(await call(`${base(apiBase)}/v1/part-repairs/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the repair",
     "This repair is no longer kept. Start it again."));
+}
+
+/** A done part solve's model as a file for the engineer's own program (ADR-0180): the Abaqus or the Ansys input file of the mesh, plies,
+ * supports and loads the solve took, as its job wrote them beside the part-result. Saved under the part's own name when the page has it. */
+export async function partModelFile(apiBase: string, job: string, program: ModelProgram, partName?: string | null, signal?: AbortSignal): Promise<{ name: string; text: string }> {
+  const response = await send(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/model?program=${program}`, { method: "GET", headers, signal });
+  const text = await response.text();
+  if (!response.ok) answered(response, text, "the model file", "This solve kept no model file. Solve the part again to get one.");
+  if (!text) throw unreadable("the model file: empty");
+  const stem = (partName ?? "").replace(/\.(step|stp)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
 }
 
 /** A part's solve as it stands now. */

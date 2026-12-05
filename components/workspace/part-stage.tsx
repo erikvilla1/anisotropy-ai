@@ -15,6 +15,7 @@ import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
 import { PartModel3D } from "./part-model-3d";
+import { PartModelFiles } from "./part-model-files";
 
 const css = (rgb: readonly [number, number, number]) => `rgb(${rgb.join(",")})`;
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -188,6 +189,7 @@ export function PartStage() {
               ))}
             </dl>
             <p className="cv-answer-note" data-testid="part-balance" data-passed={words.balance.passed ? "true" : "false"}>{words.balance.line}</p>
+            {words.mesh ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-mesh" data-walls={words.mesh.walls.join(" ")}>{words.mesh.line}</p> : null}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
           </section>
         ) : (
@@ -215,11 +217,12 @@ export function PartStage() {
                 <tbody>{words.walls.map((w) => (
                   <tr key={w.id} data-wall={w.id} data-lowest={w.lowest ? "true" : undefined}>
                     <th scope="row" className="studio-text-cell">{w.id}{w.name ? ` · ${w.name}` : ""}</th>
-                    <td className="studio-num">{w.ratio}</td><td>{w.ply}</td><td>{w.mode}</td>
+                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined}>{w.ratio}{w.coarse ? " (can read high)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
+            {words.mesh ? <p className="studio-muted" data-testid="part-mesh-details">{words.mesh.line}</p> : null}
           </section>
           <section className="studio-panel">
             <h3>The supports&apos; reactions</h3>
@@ -233,6 +236,7 @@ export function PartStage() {
             </div>
             <p className="studio-muted">{words.balance.line}</p>
           </section>
+          {solve?.state === "done" && result === solve.result ? <PartModelFiles /> : null}
         </Slot>
       ) : null}
       {wall && said ? (

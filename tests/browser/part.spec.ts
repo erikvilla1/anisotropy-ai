@@ -22,7 +22,7 @@ const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nEN
 
 type Asked = { maps: Record<string, unknown>[]; plans: Record<string, unknown>[]; approvals: Record<string, unknown>[];
   solves: Record<string, unknown>[]; designs: Record<string, unknown>[]; repairs: Record<string, unknown>[]; analyzed: Record<string, unknown>[];
-  steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[] };
+  steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[]; models: (string | null)[] };
 /** A layup's design as the API answers it (ADR-0173), or a repair on a wall (slice 6): polled from its start to its end, or refused at its
  * start (422) with a sentence. */
 type Designing = { polls: Record<string, unknown>[] } | { refused: string };
@@ -32,7 +32,7 @@ type Repairing = Designing & { analyze?: Record<string, unknown> };
  * polled to its end, and the repair page's hand calculation of a repair opened there. */
 async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing,
   repair?: Repairing): Promise<Asked> {
-  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [] };
+  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [], models: [] };
   let polled = 0, designPolled = 0, repairPolled = 0;
   const job = String(polls[0].job_id);
   const designs = design && "polls" in design ? design.polls : null;
@@ -58,6 +58,11 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       return json(polls[0], 202, { Location: `/v1/part-solves/${job}` });
     }
     if (path === `/v1/part-solves/${job}`) { polled = Math.min(polled + 1, polls.length - 1); return json(polls[polled]); }
+    if (path === `/v1/part-solves/${job}/model`) {  // the model solved, as the job wrote it for Abaqus or Ansys (ADR-0180)
+      const program = new URL(request.url()).searchParams.get("program");
+      asked.models.push(program);
+      return route.fulfill({ status: 200, contentType: "text/plain", body: program === "abaqus" ? "*Heading\n A part's surfaces\n" : "/PREP7\n" });
+    }
     if (path === "/v1/part-designs" && request.method() === "POST" && design) {
       asked.designs.push(request.postDataJSON());
       if ("refused" in design) return json({ detail: { problem: design.refused } }, 422);
@@ -196,6 +201,11 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(walls).toHaveCount(9);
   await expect(walls.first()).toHaveAttribute("data-wall", "W2");
   await expect(page.getByTestId("part-basis")).toHaveText("Maximum stress criterion, first ply to fail · 28,464 shell elements of 8.5 mm · static, linear");
+  // the model solved, as a file for the engineer's own Abaqus or Ansys, saved under the part's own name (ADR-0180)
+  const [saved] = await Promise.all([page.waitForEvent("download"), page.getByTestId("part-model-file-abaqus").click()]);
+  expect(saved.suggestedFilename()).toBe("example-wing-abaqus.inp");
+  await expect(page.getByTestId("part-model-file-saved")).toContainText("Saved the Abaqus input file (.inp).");
+  expect(asked.models).toEqual(["abaqus"]);
   // nothing of the solver's own checks is shown: their sentences name the tool
   await expect(page.locator("body")).not.toContainText("CalculiX");
   expect(errors).toEqual([]);
@@ -217,6 +227,31 @@ test("an answer step is given from the result and reported; a refused solve is s
   const job = String(PANEL.polls[0].job_id);
   await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 done ${job}`, "6 done -"]);
   expect(asked.steps[2].body.note).toBe("W1 (Skin panel) has the lowest strength ratio, 9.44.");
+});
+
+test("a result whose mesh is too coarse beside a hole says so on the card and in the answer: not Holds, and its wall's ratio can read high (ADR-0169 amendment 3)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the skin panel's solve as recorded, with the mesh check the fea package answers for it (tests/fixtures/part-page/skin-panel-mesh-check.json)
+  const check = JSON.parse(readFileSync("tests/fixtures/part-page/skin-panel-mesh-check.json", "utf8")).check;
+  const last = PANEL.polls.at(-1) as { result: PartResult };
+  const polls = [...PANEL.polls.slice(0, -1), { ...last, result: { ...last.result, checks: [...last.result.checks, check] } }];
+  await api(page, PANEL, [planner("part-plan-answered")], planner("part-approve-answered"), polls);
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "1");
+  await say(page, "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio");
+  await page.getByTestId("plan-approve").click();
+  const answer = page.getByTestId("plan-answer");
+  await expect(answer.getByTestId("plan-answer-heading")).toHaveText("W1 (Skin panel) has the lowest strength ratio, 9.44.", { timeout: 30_000 });
+  await answer.locator("summary").click();
+  await expect(answer).toContainText("The mesh is too coarse at 2 small features to trust the stress beside them");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Not known yet. Lowest strength ratio 9.44, on W1 (Skin panel), but the mesh is too coarse beside a small feature to trust the stress there: the strength ratio of W1 can read high.");
+  await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "none");
+  const mesh = page.getByTestId("part-mesh");
+  await expect(mesh).toHaveAttribute("data-walls", "W1");
+  await expect(mesh).toContainText("hole H2 of W1 (16 mm across) has 18 elements round it, where reading the stress beside it takes 64, and W1's lowest strength ratio lies beside it");
+  await expect(page.getByTestId("part-balance")).toHaveAttribute("data-passed", "true");
+  expect(errors).toEqual([]);
 });
 
 test("a solve the API refuses as too large says its sentence in the chat, reports the solve failed with its job, and skips the answer", async ({ page }) => {

@@ -74,7 +74,8 @@ export function layupWords(plies: readonly { angle_degrees: number }[]): string 
 
 /** The setup as the model tree lists it, read-only: each region's walls and layup, each support, each load and the criterion. */
 export type SetupRows = { regions: { id: string; walls: string; layup: string; detail: string }[]; supports: { id: string; holds: string; on: string }[];
-  loads: { id: string; is: string; on: string }[]; probes: { id: string; on: string }[]; criterion: string };
+  loads: { id: string; is: string; on: string }[]; probes: { id: string; on: string }[]; criterion: string;
+  materials: { id: string; name: string; constants: string }[] };
 
 const edgeList = (on: readonly (string | { wall: string; edge: string })[]): string => {
   const edges = on.map((o) => (typeof o === "string" ? o : `${o.wall} ${o.edge}`));
@@ -90,9 +91,10 @@ function loadWords(load: PartLoad): string {
 }
 
 export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows {
+  const own = new Map((setup.materials ?? []).map((m) => [m.id, m.name] as const)); // the setup's own materials, by their names
   return {
     regions: setup.regions.map((r) => {
-      const materials = [...new Set(r.plies.map((p) => p.material))].map(materialName).join(", ");
+      const materials = [...new Set(r.plies.map((p) => p.material))].map((id) => own.get(id) ?? materialName(id)).join(", ");
       const checked = (Array.isArray(check?.regions) ? check.regions as { id?: unknown; thickness_mm?: unknown }[] : []).find((c) => c.id === r.id);
       const thickness = typeof checked?.thickness_mm === "number" ? `, ${shown(checked.thickness_mm, 4)} mm` : ""; // the check's, never added up here
       return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}` };
@@ -100,6 +102,9 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
     supports: setup.supports.map((s) => ({ id: s.id, holds: capital(s.holds), on: edgeList(s.on) })),
     loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
     probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
+    materials: (setup.materials ?? []).map((m) => ({ id: m.id, name: m.name,
+      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}; `
+        + (m.strengths_MPa ? "strengths stated" : "no strengths, so no strength ratio") })),
     criterion: setup.criterion ? capital(criterionWords(setup.criterion))
       : check?.criterion ? `${capital(criterionWords(check.criterion))} (none stated)` : "None stated yet",
   };
@@ -164,11 +169,23 @@ export type ResultWords = {
   displacement: string;
   probes: { id: string; where: string; moved: string }[];
   lowest: PartResultWall | null;
-  walls: { id: string; name: string; ratio: string; ply: string; mode: string; lowest: boolean }[];
+  walls: { id: string; name: string; ratio: string; ply: string; mode: string; lowest: boolean; coarse: boolean }[];
   supports: { id: string; holds: string; force: string; moment: string }[];
   balance: { passed: boolean; line: string };
+  /** Said when the mesh is too coarse beside a small feature to trust the stress there (ADR-0169 amendment 3); null when it is not. */
+  mesh: { line: string; walls: string[] } | null;
   basis: string;
 };
+
+/** The mesh check's name in the part-result (`part_solve.MESH_CHECK`). */
+export const MESH_CHECK = "mesh at small features";
+
+/** The walls whose strength ratio the mesh leaves untrusted, and the check's sentence, when the mesh is too coarse beside a small
+ * feature (a hole, a tight curve, a narrow wall); null when the check passed or a result made before it has none. */
+export function coarseMesh(result: PartResult): { line: string; walls: string[] } | null {
+  const check = result.checks.find((c) => c.name === MESH_CHECK);
+  return check && !check.passed ? { line: `${capital(check.says)}.`, walls: check.walls ?? [] } : null;
+}
 
 export function resultWords(result: PartResult, map: PartMap): ResultWords {
   const named = new Map(map.walls.map((w) => [w.id, w]));
@@ -178,6 +195,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
   const criterion = result.walls[0]?.criterion ?? null;
   const balanced = result.checks.filter((c) => c.name === "equilibrium" || c.name === "moment equilibrium");
   const passed = balanced.length > 0 && balanced.every((c) => c.passed);
+  const mesh = coarseMesh(result);
   return {
     displacement: `${shown(d.largest_mm, 3)} mm, on ${wallName(named.get(d.wall), d.wall)} at ${at(d.at_mm)}`,
     probes: (result.probes ?? []).map((p) => ({ id: p.id, where: `${p.name ? `${p.name}, ` : ""}${wallName(named.get(p.wall), p.wall)} at ${at(p.at_mm)}`,
@@ -186,12 +204,14 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     walls: sorted.map((w) => ({
       id: w.id, name: named.get(w.id)?.name ?? "", ratio: ratioText(w.lowest_strength_ratio),
       ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", lowest: w === lowest,
+      coarse: mesh?.walls.includes(w.id) ?? false,
     })),
     supports: result.supports.map((s) => ({
       id: s.id, holds: capital(s.holds), force: `(${vectorShown(s.force_N)}) N`, moment: `(${vectorShown(s.moment_N_mm)}) N·mm`,
     })),
     balance: passed ? { passed, line: "The supports' reactions balance the loads, in force and in moment." }
       : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },
+    mesh,
     basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} shell elements of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
   };
 }
@@ -216,15 +236,26 @@ export function solvedLine(result: PartResult): string {
   const lowest = wallsByRatio(result)[0];
   const d = result.displacement;
   const ratio = lowest && lowest.lowest_strength_ratio !== null ? `lowest strength ratio ${ratioText(lowest.lowest_strength_ratio)} on ${lowest.id}, ply ${lowest.ply}; ` : "";
-  return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`;
+  const coarse = coarseMesh(result);
+  return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
+    + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "");
 }
 
 /** The verdict on the project card: the lowest strength ratio, and whether a ply fails under the loads stated. */
 export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
   const lowest = wallsByRatio(result)[0];
-  if (!lowest || lowest.lowest_strength_ratio === null) return { lead: "Solved.", text: "No wall has a strength ratio in this result.", value: null, after: "", tone: "none" };
+  if (!lowest || lowest.lowest_strength_ratio === null) {
+    const why = result.strength_ratios_missing ? ` ${result.strength_ratios_missing.charAt(0).toUpperCase()}${result.strength_ratios_missing.slice(1)}.` : "";
+    return { lead: "Solved.", text: `No wall has a strength ratio in this result.${why}`, value: null, after: "", tone: "none" };
+  }
   const r = lowest.lowest_strength_ratio;
   const where = wallName(map.walls.find((w) => w.id === lowest.id), lowest.id);
+  const coarse = coarseMesh(result);
+  // A ratio read on a mesh too coarse beside a small feature reads high: below 1 a ply still fails, but 1 or more is not known to hold.
+  if (coarse && r >= 1) {
+    return { lead: "Not known yet.", text: "Lowest strength ratio ", value: ratioText(r),
+      after: `, on ${where}, but the mesh is too coarse beside a small feature to trust the stress there: the strength ratio of ${wallList(coarse.walls)} can read high.`, tone: "none" };
+  }
   return r >= 1
     ? { lead: "Holds.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: no ply fails under the loads stated.`, tone: "holds" }
     : { lead: "A ply fails.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: below 1, a ply fails under the loads stated.`, tone: "past" };
@@ -242,13 +273,17 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const where = lowest ? wallName(map.walls.find((w) => w.id === lowest.id), lowest.id) : "";
   const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterionWords(lowest.criterion)}.` : "";
   const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
+  const coarse = words.mesh;
   if (/\b(holds?|fails?|safe|survives?|breaks?|ok)\b/.test(q) && lowest) {
     const r = lowest.lowest_strength_ratio ?? 0;
-    return { state: "done", heading: r >= 1 ? `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.` : `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`,
-      more: [ratioLine, ...more], note: FIRST_PLY };
+    const heading = r < 1 ? `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`
+      : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
+      : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
+    return { state: "done", heading, more: [...(coarse ? [coarse.line] : []), ratioLine, ...more], note: FIRST_PLY };
   }
   if (/(strength|ratio|weak|critical|lowest|most loaded|reserve|margin)/.test(q) && lowest) {
-    return { state: "done", heading: `${where} has the lowest strength ratio, ${ratioText(lowest.lowest_strength_ratio)}.`, more: [ratioLine, ...more], note: FIRST_PLY };
+    return { state: "done", heading: `${where} has the lowest strength ratio, ${ratioText(lowest.lowest_strength_ratio)}.`,
+      more: [...(coarse ? [coarse.line] : []), ratioLine, ...more], note: FIRST_PLY };
   }
   if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;

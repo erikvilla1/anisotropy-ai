@@ -224,7 +224,11 @@ PART_PLAN_SYSTEM = (
     "not write, planning the step anyway: the server asks for it. Give the repair's side only as the sentence says it, and null "
     "otherwise. Whether the repair is strong enough, its margin, its safety factor or its reserve factor is no value of it: copy no "
     "number for it, and plan no answer for it, nor for how the wall's load stands to the adhesive's elastic limit load: the repair's "
-    "own line gives both side by side. The target, the most plies, the angles and the quantities are never null: an empty string or an empty list in "
+    "own line gives both side by side. When the sentence gives a ply material by its constants rather than by a material on offer, "
+    "plan one material step before its layup, copying into quantities each constant it writes with its label and unit exactly as written, "
+    "such as \"E1 = 150 GPa\", and its name, never a constant it does not write; the layup then names the material stated. When it gives "
+    "a layup's total thickness rather than a ply's, copy that into the layup's quantities as total_thickness and leave the ply thickness "
+    "null. The target, the most plies, the angles and the quantities are never null: an empty string or an empty list in "
     "every step that takes none. Otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 
