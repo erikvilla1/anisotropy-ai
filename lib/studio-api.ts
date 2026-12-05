@@ -1084,6 +1084,10 @@ export async function getWingFeCheck(apiBaseUrl: string, jobId: string, signal?:
 export type OfferedRow = {
   key: string; label: string; kind: "number" | "numbers" | "choice" | "notation" | "angle";
   unit?: string; dimension?: string; choices?: { value: string; label: string }[];
+  /** What the row takes beyond one value of its kind, said to the model; the card shows the label alone (ADR-0088 amendment 4). */
+  takes?: string;
+  /** An amount whose direction the test sets: a minus sign read from the words is dropped (ADR-0088 amendment 5). */
+  positive?: true;
 };
 /** A plate's own regions offered to a message, and the place clicked (ADR-0101): `here` names the regions the clicked element belongs to. */
 export type PlateOffer = {

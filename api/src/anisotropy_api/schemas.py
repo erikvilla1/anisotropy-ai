@@ -890,7 +890,8 @@ class OfferedRow(Contract):
     number names the unit it is stated in, and a value written in another unit of the same system is converted to it; a laminate's number
     names the dimension of its units, and the value keeps the unit written (the engine converts, ADR-0060). A pure number names neither. A
     list of numbers (`numbers`, a ply thickness per ply row) is a coupon's number item by item (amendment 4). An angle is in degrees, from
-    -90 to 90 (ADR-0121 amendment 5)."""
+    -90 to 90 (ADR-0121 amendment 5). `takes` says to the model what the row takes beyond one value of its kind; the card shows the label
+    alone (amendment 4). A `positive` row takes an amount whose direction the test sets, a coupon's force or travel (amendment 5)."""
 
     key: Key
     label: ShortText
@@ -898,9 +899,13 @@ class OfferedRow(Contract):
     unit: CouponUnit | None = None
     dimension: Dimension | None = None
     choices: Annotated[list[OfferedChoice], Field(min_length=1, max_length=120)] | None = None
+    takes: ShortText | None = None
+    positive: Literal[True] | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
+        if self.positive and self.kind not in ("number", "numbers"):
+            raise ValueError(f"{self.key}: only a number or a list of numbers takes a positive amount")
         if self.kind == "choice" and not self.choices:
             raise ValueError(f"{self.key}: a choice row lists its choices")
         if self.kind != "choice" and self.choices is not None:

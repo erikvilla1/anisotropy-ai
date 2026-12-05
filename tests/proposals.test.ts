@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blankDraft, type LaminateDraft } from "../lib/laminate-chat";
-import { couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded, unreadLines } from "../lib/proposals";
+import { PLY_THICKNESS_TAKES, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded, proposalLabel, unreadLines } from "../lib/proposals";
 import { readProposalAnswer, type Proposal } from "../lib/studio-api";
 import { blankForm, exampleForm } from "../lib/studio-form";
 
@@ -29,7 +29,12 @@ test("a coupon offers its choices, its numbers in its own system's units, the la
   assert.deepEqual(["length", "own_E1", "force"].map((k) => inches.find((r) => r.key === k)!.unit), ["in", "ksi", "lbf"]);
   // the ply thickness takes one number, or one per ply row when the plies differ (ADR-0046 amendment 10, ADR-0088 amendment 4)
   assert.deepEqual([byKey.ply_thickness.kind, byKey.ply_thickness.unit, inches.find((r) => r.key === "ply_thickness")!.unit], ["numbers", "mm", "in"]);
-  assert.match(byKey.ply_thickness.label, /one per ply row, bottom first, split by commas/);
+  // the card shows the label; what the row takes beyond one number is said to the model alone (ADR-0088 amendment 4)
+  assert.deepEqual([byKey.ply_thickness.label, byKey.ply_thickness.takes], ["Ply thickness (mm)", PLY_THICKNESS_TAKES]);
+  assert.deepEqual([proposalLabel(p("ply_thickness", "0.125", "mm", "Ply thickness (mm)")), proposalLabel(p("ply_thickness", "0.1, 0.1, 0.4", "mm", "Ply thickness (mm)")),
+    proposalLabel(p("force", "100", "N", "Force applied (N)"))], ["Ply thickness", "Ply thickness, each ply row from the bottom", "Force applied"]);
+  // the loading and the ply thickness are amounts: the test sets the direction (ADR-0088 amendment 5); nothing else is offered as one
+  assert.deepEqual(rows.filter((r) => r.positive).map((r) => r.key).sort(), ["displacement", "force", "ply_thickness"]);
   assert.deepEqual(couponRowsFrom([p("ply_thickness", "0.1, 0.1, 0.4", "mm")]).rows, { ply_thickness: "0.1, 0.1, 0.4" });
 });
 

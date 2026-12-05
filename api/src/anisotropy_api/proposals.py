@@ -10,7 +10,9 @@ The guard, per proposal:
 - the unit is one the row takes: for a coupon, a unit of the row's own system, converted to the row's unit; for a laminate, any unit of the
   row's dimension, kept as written (the engine converts, ADR-0060);
 - a choice is one of the row's choices; a notation is written in the quote;
-- a list of numbers (a ply thickness per ply row) is numbers split by commas, each one the quote writes, all in the one unit given.
+- a list of numbers (a ply thickness per ply row) is numbers split by commas, each one the quote writes, all in the one unit given;
+- a positive row (a coupon's force or travel, whose direction the test sets) keeps the amount: a minus sign read from the words ("push it
+  down") is dropped, and one the quote writes drops the proposal (amendment 5).
 A condition must be offered and asked for in the quote; a question may hold only numbers the message holds.
 What the model could not use (amendment 1) is kept as the engineer's own words and a reason by name, nothing the model phrased.
 """
@@ -179,6 +181,10 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
     written = numbers_written(quote)
     if abs(number) not in [abs(n) for n in written] and not (number == 0 and re.search(r"\b(zero|nil|none|nothing)\b", _plain(quote))):
         return f"{value} is not a number the quoted words write"
+    if row.get("positive") and number < 0:  # an amount whose direction the test sets (ADR-0088 amendment 5)
+        if number in written:
+            return f"{value} is negative, and the row takes an amount: the test sets its direction"
+        number, value = -number, _plain(value).lstrip("+-")  # the sign was read from a direction word, which the test already carries
     if kind == "angle":  # a ply's angle: degrees, the only unit, so a written unit is checked and dropped (ADR-0121 amendment 5)
         if unit_text and _squash(unit_text) not in ANGLE_UNITS:
             return f"{unit_text!r} is not degrees"
