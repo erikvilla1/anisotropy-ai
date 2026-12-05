@@ -196,7 +196,7 @@ test("several plies are read at one element, as a comparison asks", () => {
 test("a model is offered what a question may name and never a value; its reading, as the guard kept it, becomes the page's typed question (ADR-0100)", () => {
   const offer = resultOffer(fields, "which ply carries the most load?", indexOf(40));
   assert.deepEqual(Object.keys(offer).sort(), ["gauge", "message", "picked", "plies", "quantities"]);
-  assert.deepEqual(offer.quantities, PROBE_COLUMNS);
+  assert.deepEqual(offer.quantities, PROBE_COLUMNS.filter((c) => c !== "S13" && c !== "S23")); // a membrane coupon: no shear through the thickness
   assert.deepEqual(offer.plies, fields.mesh.angles.map((angle, i) => ({ ply: i + 1, angle })));
   assert.equal(offer.gauge, true);
   assert.equal(offer.picked, true);
@@ -377,4 +377,35 @@ test("a quantity that is no failure measure of a composite ply is given with one
   for (const columns of [["S11", "S22", "S12"], ["E11"], []]) assert.equal(comparisonNote(columns), null);
   assert.deepEqual(bannedIn(note!), []);
   assert.deepEqual(readResultQuestion("von misses in ply 3")!.columns, ["Mises"]); // typed loosely
+});
+
+test("the shear stress through the thickness is read as S13 and S23, in words or by symbol, and offered only where the result holds it (ADR-0053 amendment 2)", () => {
+  assert.deepEqual(readResultQuestion("what is the interlaminar shear stress at element 12"), { kind: "values", element: 12, plies: null, columns: ["S13", "S23"] });
+  assert.deepEqual(readResultQuestion("transverse shear stress at element 3"), { kind: "values", element: 3, plies: null, columns: ["S13", "S23"] });
+  assert.deepEqual(readResultQuestion("τ₁₃ at element 4"), { kind: "values", element: 4, plies: null, columns: ["S13"] });
+  assert.deepEqual(readResultQuestion("tau13 in ply 2 at element 5"), { kind: "values", element: 5, plies: [2], columns: ["S13"] });
+  assert.deepEqual(readResultQuestion("TSHR23 at element 9"), { kind: "values", element: 9, plies: null, columns: ["S23"] });
+  assert.deepEqual(readResultQuestion("τxz at element 7 ply 2"), { kind: "values", element: 7, plies: [2], columns: ["S13", "S23"] }); // the ply's own axes
+  // "transverse" alone is still across the fibres, and tau alone the in-plane shear
+  assert.deepEqual(readResultQuestion("transverse strain at el. 7"), { kind: "values", element: 7, plies: null, columns: ["E22"] });
+  assert.deepEqual(readResultQuestion("what is tau at element 3"), { kind: "values", element: 3, plies: null, columns: ["S12"] });
+  assert.deepEqual(readResultQuestion("where is the interlaminar shear highest"), { kind: "extreme", sense: "largest", plies: null, region: "default", columns: ["S13", "S23"] });
+  assert.equal(RESULT_COLUMNS.S13.symbol, "τ₁₃");
+  assert.deepEqual(resultOffer(fields, "interlaminar shear at element 3", null).quantities.slice(-2), ["E22", "E12"]); // a membrane coupon holds none
+  const shell = JSON.parse(readFileSync("tests/fixtures/studio-plate/fields.json", "utf8")) as Fields;
+  const older = structuredClone(shell); // a shell solved before the stress was written
+  shell.element.ply.transverse_shear_12 = shell.element.strain.map((_, e) => shell.mesh.angles.map((_, k) => [[0, 0], [e + 0.5, -(k + 0.25)]]));
+  assert.deepEqual(resultOffer(shell, "interlaminar shear at element 3", null).quantities.slice(-2), ["S13", "S23"]);
+  // where the results hold it, its extreme is the written value; asked of results that hold none, the page says why, never a column of
+  // blanks nor another field's extreme in its place
+  const top = extremes(answerResultQuestion(shell, readResultQuestion("largest tau13")!, null));
+  assert.equal(top.blocks[0].column, "S13");
+  assert.equal(top.blocks[0].rows[top.blocks[0].best].value, shell.mesh.element_labels.length - 0.5);
+  const why = (f: Fields, ask: string) => { const a = answerResultQuestion(f, readResultQuestion(ask)!, null); return a.kind === "refused" ? a.text : a.kind; };
+  assert.match(why(fields, "interlaminar shear stress at element 123"), /membrane result.*not modelled/);
+  assert.match(why(older, "largest tau13"), /Run the analysis again/);
+  assert.match(why(older, "where is the transverse shear stress highest"), /Run the analysis again/);
+  const mixed = values(answerResultQuestion(fields, readResultQuestion("s11 and tau13 at element 123")!, null)); // beside another quantity it is blank
+  assert.deepEqual(mixed.columns, ["S11", "S13"]);
+  assert.ok(mixed.rows.every((r) => typeof r.values[0] === "number" && r.values[1] === null));
 });

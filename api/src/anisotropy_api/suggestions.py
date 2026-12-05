@@ -22,7 +22,7 @@ The rules, by what fails first and how the part is loaded (`loading_of`):
   whatever the plies or the size: no rule applies, and the answer says so and that a force compares designs.
 - Plies added go in at the middle of the stack under a force, and on the outside under a pressure, where bending strains them most.
 - A change keeps the laminate the engineer stated in shape: a symmetric stack stays symmetric (its rows are the lower half), an angle other
-  than 0° and 90° goes in as a ± pair so a balanced stack stays balanced, the form's 16 ply rows are not exceeded, the stack keeps two
+  than 0° and 90° goes in as a ± pair so a balanced stack stays balanced, the form's ply rows are not exceeded, the stack keeps two
   angles at least, and each of the 0°, ±45° and 90° families that held 10 % of the plies or more still does (the 10 % rule).
 - A change is offered only when its preview raises R by more than 1 % (lowers the failure index, with nonlinear geometry); the largest
   rise is offered, the earlier rule on a tie.
@@ -53,7 +53,7 @@ MODE_CRITERIA = ("max_stress", "max_strain")  # the criteria that name a mode: a
 BASIS_WORDS = {"gauge": "the gauge section", "whole": "the whole model"}
 LOADINGS = ("force", "pressure", "travel")
 END_REGIONS = ("Edge-Bottom", "Edge-Top", "Tab-Bottom", "Tab-Top")  # a plate's ends: a force along y there pulls along its length
-MAX_PLY_ROWS = 16
+MAX_PLY_ROWS = 20  # the form's ply rows (anisotropy_fea.intake.PLIES; api/tests/test_suggestions.py holds it to the form's definition)
 MAX_CANDIDATES = 3
 RISE = Decimal("0.01")  # a change is offered only when its preview raises R by more than this share
 WIDER = Decimal("1.25")

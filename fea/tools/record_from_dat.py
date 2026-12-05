@@ -36,10 +36,12 @@ KNOWN_DIFFERENCES_STIFF_NORMAL = {
                  "are not compared (ADR-0030 amendment 11); drilling rotation removed, values averaged over the element's integration points",
 }
 KNOWN_DIFFERENCES_BENDING = {
-    "kernel": "four-node MITC4 flat shell (ADR-0053), full 2 by 2 integration, first-order shear deformation with the correction factor 5/6, "
+    "kernel": "four-node MITC4 flat shell (ADR-0053), full 2 by 2 integration, first-order shear deformation with the transverse shear "
+              "stiffness from the plies' equilibrium (ADR-0053 amendment 3), "
               "curvature and transverse shear at the element centroid, ply stresses on both faces of every ply from the laminate law",
     "reference": "S8R expanded to a C3D20R brick, reduced integration, three-dimensional constitutive law with E3, nu13, nu23, transverse shear, "
-                 "drilling rotation removed; each ply's face values extrapolated linearly from its two integration levels",
+                 "drilling rotation removed, one brick through the thickness, so its transverse shear is not the plies' equilibrium; "
+                 "each ply's face values extrapolated linearly from its two integration levels",
 }
 
 

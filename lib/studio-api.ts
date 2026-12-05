@@ -132,7 +132,9 @@ export type Fields = {
     touching_held?: number[]; at_held_corners?: number[] };
   nodal: { displacement: number[][]; magnitude: number[]; reaction: number[][]; rotation?: number[][]; moment_reaction?: number[][];
     averages: { strain: (number | null)[][]; section_force: (number | null)[][]; laminate_stress?: (number | null)[][]; ply_stress_12: Faced<(number | null)[]>[][]; ply_mises: Faced<number | null>[][];
-      failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][] };
+      failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][];
+      /** Each ply's S13 and S23 on its two faces, a shell's alone (ADR-0053 amendment 2); absent from a job solved before them. */
+      ply_transverse_shear_12?: (number | null)[][][][] };
     averages_note: string };
   element: { strain: number[][]; section_force: number[][]; centroids: number[][];
     /** The stress of the whole laminate, the section force over its thickness, in the model's axes x, y and xy (ADR-0111 amendment 7);
@@ -143,6 +145,10 @@ export type Fields = {
       stress_12: Faced<number[]>[][]; stress_xy: Faced<number[]>[][]; strain_12: Faced<number[]>[][]; mises: Faced<number>[][];
       /** Tresca, the three principal stresses and the pressure of each ply (ADR-0066 amendment 2); absent from a job solved before them. */
       invariants?: Record<string, Faced<number>[][]>;
+      /** A shell's shear stress through the thickness on both faces of every ply (ADR-0053 amendment 2), from the shear forces by the
+       * plies' equilibrium: [S13, S23] in the ply's fibre axes, and [τxz, τyz] in the model's axes; absent from a membrane solve and from a
+       * job solved before them. */
+      transverse_shear_12?: number[][][][]; transverse_shear_xy?: number[][][][];
     };
     failure: Record<string, { ratio: Faced<number | null>[][]; index: Faced<number>[][]; mode: Faced<number>[][]; worst_ply: number[]; worst_face?: string[];
       element_index: number[] }>; modes: string[] };
@@ -159,6 +165,9 @@ export type Fields = {
     gauge_centre?: { element: number; label: string; xy: number[]; basis: string } | null;
     /** The answer (ADR-0085): its basis, earliest criterion and verdict, and the largest ply stresses on that basis; absent on older jobs. */
     verdict?: Verdict | null; ply_extremes?: PlyExtremes;
+    /** An open-hole coupon's laminate peak beside the hole over the far stress (Lekhnitskii's, along the pull), the largest its hole mesh is
+     * measured for, and whether it is past that, where the answer is not known from this mesh (ADR-0030 amendment 12); absent otherwise. */
+    hole_peak?: { peak: number; measured_to: number; beyond: boolean } | null;
     /** present when the plate was solved with nonlinear geometry (ADR-0142) */
     followed?: Followed | null;
     /** A plate's largest displacement out of its plane against its thickness, `ratio` the one over the other, and whether that is past

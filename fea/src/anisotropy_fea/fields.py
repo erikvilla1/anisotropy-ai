@@ -46,8 +46,8 @@ from .mesh import KernelError
 from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_nodes
 from .quality import QualityField, quality_summary
 from .free_edges import EdgeStates, edge_states
-from .recovery import (FACES, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises, ply_ratio_per_ply,
-                       strength_ratios)
+from .recovery import (FACES, TRANSVERSE_SHEAR, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises,
+                       ply_ratio_per_ply, strength_ratios, transverse_shear_stresses)
 from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes, plate_without_grips
 from .results import ShellSolution, Solution
 from .test_quantities import MethodInputs, method_summary
@@ -388,6 +388,25 @@ def held_in_grips(deck: Deck, solution: Solution) -> np.ndarray:
     return flags
 
 
+# The largest peak beside a hole, over the far stress, the open-hole coupon's default hole mesh is measured for: the Lekhnitskii regression's
+# own case (tests/test_lekhnitskii_hole.py, axis 1 along the pull, 4.21933, to four places up), read 1.9 % under at the product's 2 mm. Not a tuned number:
+# the default rows (64 nodes and 12 rings, ADR-0030 amendment 10) were set at Kirsch's 3, and past the largest peak measured the answer
+# is not known from this mesh (ADR-0030 amendment 12). A [0/90]2s laminate, 5.46, read about 7 % under there.
+HOLE_PEAK_MEASURED = 4.2194
+
+
+def hole_peak(plies, along: int = 1) -> float:
+    """Lekhnitskii's peak stress beside a circular hole in an infinite plate of this laminate pulled along axis `along` of the plies' frame
+    (0 x, 1 y; a coupon is pulled along y), over the far stress: 1 + sqrt(2 (sqrt(Ep/Eq) - nu_pq) + Ep/Gpq) with the laminate's in-plane
+    moduli from its compliance under force per width, p along the pull and q across it. 3 for a laminate stiff alike every way in its plane;
+    an unbalanced laminate's coupling enters through its compliance, the formula being the orthotropic one."""
+    thickness = sum(float(ply.thickness_m) for ply in plies)
+    a = np.column_stack([midplane_response(plies, Loads(**{name: 1.0}))[0] for name in ("Nx", "Ny", "Nxy")]) * thickness
+    p, q = along, 1 - along
+    pull, across, shear, poisson = 1.0 / a[p, p], 1.0 / a[q, q], 1.0 / a[2, 2], -a[p, q] / a[p, p]
+    return 1.0 + math.sqrt(2.0 * (math.sqrt(pull / across) - poisson) + pull / shear)
+
+
 def classical_laminate_check(solution: Solution, applied: dict[str, Any], reaction_si: float, angles: np.ndarray, units: str,
                              deck: Deck | None = None) -> dict[str, Any] | None:
     """Classical laminate theory for a gripped coupon pulled or pushed along its length (ADR-0066): the reaction over the width as N_y with
@@ -516,6 +535,8 @@ def run_answer(summary: dict[str, Any]) -> dict[str, Any] | None:
               "ply": int(first["ply"]), "angle": float(first["angle"]), "face": first["face"]}
     if summary.get("followed"):  # a plate whose shape was followed (ADR-0142): the factor is one over the failure index, no multiple of the load
         answer["followed"] = True
+    if not answer["fails"] and (summary.get("hole_peak") or {}).get("beyond"):  # no ply fails as read, but the peak beside the hole is past
+        answer["not_known"] = True  # what its mesh is measured for, so the factor can read high (ADR-0030 amendment 12)
     return answer
 
 
@@ -561,6 +582,99 @@ def isotropic_only(deck: Deck) -> bool:
     sections = [section for part in deck.parts.values() for section in part.sections]
     return bool(sections) and all(len(section.layers) == 1 and (material := deck.materials.get(section.layers[0].material)) is not None
                                   and material.elastic is not None and material.elastic.kind == "ISOTROPIC" for section in sections)
+
+
+def _lines_y(deck: Deck, mesh: Any, names: tuple[str, ...]) -> list[float] | None:
+    """The y of each named node line of a bending coupon, SI, or None when the deck lacks one."""
+    ys = []
+    for name in names:
+        if name not in deck.nsets or not deck.nsets[name]:
+            return None
+        ys.append(float(np.mean([mesh.xy[mesh.node(key)][1] for key in deck.nsets[name]])))
+    return ys
+
+
+def _grid(values: np.ndarray, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """Values at points laid out on a rectangular grid (a structured mesh's nodes or element centroids): the sorted distinct x and y and
+    the values as (rows, columns, ...); None when the points are not such a grid."""
+    xs, ys = np.unique(np.round(points[:, 0], 12)), np.unique(np.round(points[:, 1], 12))
+    if xs.size * ys.size != points.shape[0]:
+        return None
+    col = np.searchsorted(xs, np.round(points[:, 0], 12))
+    row = np.searchsorted(ys, np.round(points[:, 1], 12))
+    grid = np.full((ys.size, xs.size, *values.shape[1:]), np.nan)
+    grid[row, col] = values
+    return (xs, ys, grid) if not np.isnan(grid).any() else None
+
+
+def _across(xs: np.ndarray, row: np.ndarray, x: float) -> np.ndarray:
+    """A row's value at x, linear between the two columns either side of it (the one column at x when one sits there)."""
+    j = int(np.clip(np.searchsorted(xs, x), 1, xs.size - 1)) if xs.size > 1 else 0
+    if xs.size == 1:
+        return row[0]
+    t = (x - xs[j - 1]) / (xs[j] - xs[j - 1])
+    return (1.0 - t) * row[j - 1] + t * row[j]
+
+
+def _along(ys: np.ndarray, rows: np.ndarray, y: float, kink: bool) -> np.ndarray | None:
+    """The value at y along the length from rows of values already read across the width. Away from a line load the value is read linearly
+    between the rows either side of y. On a loaded line (`kink`) the bending moment turns, so each side's value is carried to the line
+    straight from its own two nearest rows and the two are averaged: exact where the moment is linear on each side, as it is in a strip
+    pushed along a line. None when a side has fewer than two rows."""
+    if not kink:
+        j = int(np.clip(np.searchsorted(ys, y), 1, ys.size - 1))
+        t = (y - ys[j - 1]) / (ys[j] - ys[j - 1])
+        return (1.0 - t) * rows[j - 1] + t * rows[j]
+    below, above = np.flatnonzero(ys < y), np.flatnonzero(ys > y)
+    if below.size < 2 or above.size < 2:
+        return None
+    sides = []
+    for a, b in ((below[-1], below[-2]), (above[0], above[1])):
+        sides.append(rows[a] + (y - ys[a]) * (rows[a] - rows[b]) / (ys[a] - ys[b]))
+    return 0.5 * (sides[0] + sides[1])
+
+
+def flexure_readings(deck: Deck, solution: Solution, stress_12: np.ndarray, angles: np.ndarray, units: str) -> dict[str, Any] | None:
+    """A bending coupon's readings on its centre line, halfway across the width (ADR-0089 amendment 10), the values a flexure test reports:
+    under the loading nose (between the two noses, at mid-span, in four-point bending) the deflection and the stresses of the two outer
+    faces, the bottom face of the bottom ply and the top face of the top ply, each in the ply's fibre axes. The deflection is the nodes'
+    w carried to the point; a stress is read from the element centroids, across the width between the columns either side of the line and
+    along the length as `_along` reads it, so it is the value on the line itself and not half an element away. None for anything but a
+    shell solve of a bending coupon on a structured mesh."""
+    if not isinstance(solution, ShellSolution) or stress_12.ndim != 4:
+        return None
+    mesh = solution.mesh
+    supports = _lines_y(deck, mesh, ("Support-Left", "Support-Right"))
+    noses = _lines_y(deck, mesh, ("Nose",)) or _lines_y(deck, mesh, ("Nose-1", "Nose-2"))
+    if supports is None or noses is None:
+        return None
+    corners = mesh.connectivity[:, :4]
+    centroids = mesh.xy[corners].mean(axis=1)
+    x = 0.5 * (float(mesh.xy[:, 0].min()) + float(mesh.xy[:, 0].max()))
+    nodes = _grid(solution.displacement[:corners.max() + 1, 2], mesh.xy[:corners.max() + 1]) if mesh.node_count == corners.max() + 1 else None
+    if nodes is None:  # second-order elements: the corner nodes alone make the grid
+        used = np.unique(corners)
+        nodes = _grid(solution.displacement[used, 2], mesh.xy[used])
+    outer = np.stack([stress_12[:, 0, 0, :], stress_12[:, -1, 1, :]], axis=1)  # (ne, 2 faces, 3): bottom of ply 1, top of the top ply
+    cells = _grid(outer, centroids)
+    if nodes is None or cells is None:
+        return None
+    one = len(noses) == 1
+    at = noses[0] if one else 0.5 * (noses[0] + noses[1])
+    xs, ys, w = nodes
+    deflection = _along(ys, np.array([_across(xs, row, x) for row in w]), at, kink=False)
+    cx, cy, values = cells
+    faces = _along(cy, np.array([_across(cx, row, x) for row in values]), at, kink=one)
+    if faces is None:
+        return None
+    faces = np.where(np.abs(faces) <= 1e-9 * float(np.abs(faces).max()), 0.0, faces)  # round-off on a line of symmetry reads as the zero it is
+    length = lambda v: float(from_si(v, "length", units))  # noqa: E731
+    stress = lambda v: float(from_si(v, "stress", units))  # noqa: E731
+    plies = stress_12.shape[1]
+    face = lambda k, ply: {"ply": ply, "angle": float(angles[ply - 1]), **{name: stress(faces[k, i]) for i, name in enumerate(STRESS_NAMES)}}  # noqa: E731
+    return {"x": length(x), "y": length(at), "place": "under the loading nose" if one else "at mid-span, between the loading noses",
+            "supports": [length(y) for y in supports], "noses": [length(y) for y in noses], "deflection": length(float(deflection)),
+            "bottom": face(0, 1), "top": face(1, plies)}
 
 
 def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, ...] | None = None, quality: QualityField | None = None,
@@ -739,10 +853,17 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         for entry in table.values():
             entry.update(answer_of(entry["factor"], summary["applied"], summary["reaction"]["value"], lab["force"], every_load))
     summary["verdict"] = verdict_of(summary["fpf"], summary["fpf_gauge"])
+    if method is not None and method.hole_diameter and not method.isotropic and applied.get("dof") == 2 and len(mesh.sections) == 1:
+        # an open-hole coupon: its laminate's peak beside the hole, and whether the default hole mesh is measured for one so sharp
+        peak = hole_peak(mesh.sections[0].plies)
+        summary["hole_peak"] = {"peak": round(peak, 4), "measured_to": HOLE_PEAK_MEASURED, "beyond": bool(peak > HOLE_PEAK_MEASURED)}
     inside = reading["elements"] if reading else []
     summary["ply_extremes"] = ply_extremes(stress_12, mises, np.asarray(inside if inside else range(ne), dtype=int), angles, shell,
                                            lambda e: element_name(mesh.element_keys[e]), lambda e: length(centroids[e]).tolist(), stress)
     summary["ply_extremes"]["basis"] = "gauge" if inside else "whole"
+    flexure = flexure_readings(deck, solution, stress_12, angles, units)
+    if flexure is not None:  # a bending coupon's readings on its centre line (ADR-0089 amendment 10)
+        summary["flexure"] = flexure
     # the working behind the answer (ADR-0103): for the first ply to fail by each criterion, each step's formula with the values put in
     worked = working_of(solution, field, summary, units, edges)
     if worked is not None:
@@ -820,6 +941,16 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
             ranges[name] = both(moment[:, i], moment_average[:, i])
         for i, name in enumerate(("Q_x", "Q_y")):
             ranges[name] = both(shear_force_out[:, i], shear_force_average[:, i])
+        # each ply's shear stress through the thickness on its two faces, from the shear forces by the plies' equilibrium (ADR-0053
+        # amendment 2): in the ply's material axes for the viewer and the probe, and in the laminate axes beside them
+        shear = transverse_shear_stresses(solution)
+        shear_12 = stress(_finite("transverse shear stress", np.stack(shear["12"])))
+        shear_12_average = nodal_averages(corners, n, shear_12, held)
+        element["ply"]["transverse_shear_12"] = rounded(shear_12)
+        element["ply"]["transverse_shear_xy"] = rounded(stress(_finite("transverse shear stress", np.stack(shear["xy"]))))
+        averages["ply_transverse_shear_12"] = rounded(shear_12_average)
+        for i, name in enumerate(TRANSVERSE_SHEAR):
+            ranges[name] = {"element": per_ply_spans(shear_12[free][..., i]), "nodal": per_ply_spans(shear_12_average[..., i])}
     nodal["averages"] = averages
     nodal["averages_note"] = ("display averages: the mean over the elements sharing each node, for smooth contours, leaving out the elements "
                               "clamped inside a grip (mesh.held_elements); the element values are the result")

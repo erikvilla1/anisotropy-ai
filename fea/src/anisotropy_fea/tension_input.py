@@ -10,7 +10,8 @@ checklist, the job's result and the package carry.
     values, built = complete_tension({"input": "tension", "library": "im7-8552", "angles": [45, 0, -45, 90], "symmetric": "yes"})
 
 Only a values file that says `"input": "tension"` is completed; the Excel form and the full panels keep their own strict rules. The same
-screen's open-hole tension coupon (ADR-0089 amendment 9) is completed the same way, under no standard: its size and hole are the engineer's.
+screen's open-hole tension coupon (ADR-0089 amendment 9) is completed the same way, under no standard: its size and hole are the engineer's;
+so is its three-point bending coupon (amendment 10), whose supports and nose take the place of the grips.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ PLATE_LONG, PLATE_SHORT, PLATE_MOST = 50, 12, 20_000  # the element size chosen 
 FOLLOWED_BRICKS = 5_000  # a plate whose shape is followed (ADR-0142): the most solid elements, one per element and ply, CalculiX is given
 TEST = "unnotched tension"
 OPEN_HOLE_TEST = "open-hole tension"  # the same screen's coupon with a centre hole, under no standard (ADR-0089 amendment 9)
+BENDING_TEST = "three-point bending"  # a strip on two supports pushed at mid-span, under no standard (ADR-0089 amendment 10)
+BENDING_ROWS_ACROSS, BENDING_ROWS_ALONG = 8, 30  # a bending coupon's element size: at most the width over this, and the span over that
 UNITS = "mm-MPa"
 D3039 = astm_d3039.DESIGNATION
 GRIP_LENGTH_MM = 56.0  # D3039 Table 2 gives no grip length for a balanced and symmetric laminate; ours, as in fea/checks/d3039-im7-8552
@@ -143,6 +146,65 @@ def _length_words(mm: float, units: str) -> str:
     return f"{_in_units(mm, 'length', units):g} {UNIT_LABEL[units]['length']} ({mm:g} mm)"
 
 
+def _complete_bending(out: dict, built: list[Built], units: str, today: date | None) -> tuple[dict, tuple[Built, ...]]:
+    """The rest of a three-point bending coupon (ADR-0089 amendment 10): under no standard, since ASTM D7264 is not among the workspace's
+    standards yet, so the length, width, span and overhang are the engineer's and the check asks for any left blank; no grips, tabs or strain
+    measurement, which the supports and the nose replace; the nose's travel when no loading is given; an element size that puts at least
+    `BENDING_ROWS_ACROSS` elements across the width and `BENDING_ROWS_ALONG` along the span; G13 and G23 as the tension coupon's are."""
+
+    def choose(key: str, value: Any, reason: str) -> None:
+        if _blank(out.get(key)):
+            out[key] = value
+            built.append(Built(key, value, reason))
+
+    choose("standard", "none", "ASTM D7264, the flexure standard, is not among this workspace's standards yet, so the coupon is built to the "
+           "size you give")
+    choose("filled_by", "workspace", "the coupon was set up in the workspace")
+    choose("date", (today or date.today()).isoformat(), "the day the coupon was set up")
+    choose("size_from", "the dimensions you gave", "a bending coupon's length, width, span and overhang are yours to give")
+    if _blank(out.get("value")):
+        choose("control", "displacement", "the loading nose moves down; the supports hold the strip")
+        choose("value", _in_units(PULL_MM, "length", units), "the model is linear, so R, the loading at first-ply failure, does not depend on it")
+    length, width, span = _number(out.get("length")), _number(out.get("width")), _number(out.get("span"))
+    if length and span and length >= span:  # a strip shorter than its span is left for the check to name by its rows
+        overhang = float(f"{(length - span) / 2:.6g}")
+        choose("overhang", overhang, f"the supports stand centred on the strip, so each end reaches {_length_words_in(overhang, units)} past its "
+               "support: half the length less the span")
+    cap = _in_units(ELEMENT_SIZE_MM, "length", units)
+    sizes = [cap] + ([width / BENDING_ROWS_ACROSS] if width else []) + ([span / BENDING_ROWS_ALONG] if span else [])
+    size = float(f"{min(sizes):.3g}")
+    choose("element_size", size, f"at least {BENDING_ROWS_ACROSS} elements across the width and {BENDING_ROWS_ALONG} along the span, at most "
+           f"{_length_words(ELEMENT_SIZE_MM, units)}; node rows sit on both supports and under the nose")
+    record = _record(out)
+    if record is not None:
+        estimate = transverse_estimates(str(out["library"]).strip())
+        choose("G13", _in_units(estimate.G13, "stress", units), estimate.reasons["G13"])
+        choose("G23", _in_units(estimate.G23, "stress", units), estimate.reasons["G23"])
+    elif not _blank(out.get("own_G12")):
+        choose("G13", out["own_G12"], "not given: G13 = G12, a usual estimate; the shell's shear through the thickness reads it")
+        choose("G23", out["own_G12"], "not given: taken equal to G12; the shell's shear through the thickness reads it")
+    strengths = ("own_F1t", "own_F1c", "own_F2t", "own_F2c", "own_F6")
+    if record is None and any(_blank(out.get(key)) for key in strengths):
+        choose("criteria", "none", "not all five strengths are given, so no first-ply failure criterion can be judged")
+    else:
+        choose("criteria", "all", "all criteria the material's strengths allow")
+    return out, tuple(built)
+
+
+def _length_words_in(value: float, units: str) -> str:
+    """A length already in the coupon's units, in words: "8 mm", "0.25 in"."""
+    return f"{value:g} {UNIT_LABEL[units]['length']}"
+
+
+def _number(value: Any) -> float | None:
+    """A row's value as a positive number, or None (the check refuses it by its row)."""
+    try:
+        number = float(str(value).replace(",", ".")) if isinstance(value, str) else float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
 def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple[Built, ...]]:
     """The values of a tension coupon with every row the engineer was not asked for chosen, and the list of those choices.
 
@@ -162,7 +224,10 @@ def complete_tension(data: dict, today: date | None = None) -> tuple[dict, tuple
 
     choose("test", TEST, "the test this workspace runs")
     open_hole = str(out["test"]).strip() == OPEN_HOLE_TEST
+    bending = str(out["test"]).strip() == BENDING_TEST
     choose("units", UNITS, "results and files use these units")
+    if bending:
+        return _complete_bending(out, built, units, today)
     if open_hole:  # D3039 is the unnotched test's; ASTM D5766, the open-hole one's, is not among our standards yet
         choose("standard", "none", "ASTM D5766, the open-hole tension standard, is not among this workspace's standards yet, so the coupon is "
                "built to the size you give")
@@ -256,7 +321,8 @@ def _followed_most(data: dict) -> int:
     """The most elements chosen for a plate whose shape is followed (ADR-0142): what keeps CalculiX's solid elements, one per element and
     ply, within `FOLLOWED_BRICKS`. The plies are counted as sent; a count that cannot be read leaves the usual limit to the check."""
     angles = data.get("angles")
-    plies = len(angles) if isinstance(angles, list) else sum(1 for i in range(1, 17) if not _blank(data.get(f"ply_{i}")))
+    plies = len(angles) if isinstance(angles, list) else sum(1 for key, value in data.items()
+                                                          if key.startswith("ply_") and key[4:].isdigit() and not _blank(value))
     if str(data.get("symmetric") or "").strip().lower() in ("yes", "true") or data.get("symmetric") is True:
         plies *= 2
     if not _blank(data.get("thickness")) and plies == 0:
