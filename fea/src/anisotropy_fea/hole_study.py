@@ -1,0 +1,267 @@
+"""The rows round an open-hole coupon's hole, refined until the answer settles (ADR-0030 amendment 13).
+
+A hole's peak is read at its edge (ADR-0085 amendment 2), and how closely depends on how sharp the laminate's peak is: the default rows
+(64 nodes and 12 rings at 2 mm, amendment 10) read a quasi-isotropic laminate's factor about 0.8 % high and a [0/90]2s one 7 % high.
+So no fixed count of rows is right for every laminate. The coupon is solved by our kernel alone with its rows as built, then with
+every row `RATIO` times as many (nodes round the hole and rings, the rings' growth eased so the rings keep their span), and so on.
+From the last three answers the error left in the last is estimated by the grid convergence index (Richardson's extrapolation with the
+order the series itself shows, for the uneven steps whole rows make, times a factor of safety): the answer has settled when the
+three move one way, the steps shrinking as the mesh does, and the estimate is under `SETTLED` of the last.
+The run then uses the last rows.
+
+Where the next rows would pass the kernel's element limit before the answer settles, the study solves the series of three that ends
+at the largest rows that fit, the finest mesh the limit allows; if that has not settled either, the answer is not known from this mesh
+and the series is shown, never its last value as the answer. Nothing here judges a laminate by its peak: the series decides.
+"""
+
+from __future__ import annotations
+
+import math
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from .abaqus_reader import read_deck
+from .femodel import build_model
+from .fields import verdict_factor
+from .recovery import deck_f12_star, element_ply_states, strength_ratios
+from .spec import MOST_ELEMENTS, CouponSpec, element_estimate
+from .units import deck_units_of
+from .write_abaqus import write_abaqus
+
+RATIO = 1.5  # each step of the series: the rows times this, to the nearest whole rows
+SETTLED = 0.005  # the estimated error left at which the answer has settled, as a fraction of the last answer
+SAFETY = 1.5  # the estimate is Richardson's times this: Roache's 1.25 for a study of three meshes left two of the coupons it was checked
+#  on under the error of their finer solves, so it is widened until it covers them all (ADR-0030 amendment 13: the most one needed was 1.35)
+STILL = 1e-9  # a step below this fraction of the answer is no step: the answer does not depend on the hole's rows there
+FEWEST_NODES = 8  # the fewest nodes round a hole the spec takes; a series never goes below them
+ORDER_ITERATIONS = 200  # the most steps of the fixed point that finds the order a series shows
+FINEST_STEPS = 400  # how finely the largest rows that fit are searched: the factor in steps of 1/FINEST_STEPS of the rows as built
+
+
+def rows(spec: CouponSpec) -> dict[str, Any]:
+    """The hole's rows of a spec, as the series lists them: nodes round the hole, rings, and the elements of the whole model."""
+    hole = spec.mesh.hole
+    return {"nodes": int(hole.circumferential), "rings": int(hole.radial_layers), "elements": int(element_estimate(spec))}
+
+
+def scaled(spec: CouponSpec, factor: float) -> CouponSpec | None:
+    """The spec with its hole's rows `factor` times as many: the nodes round the hole to the nearest count whose quarter is odd or even as
+    the rows as built have it, the rings to the nearest whole number, and the rings' growth g to g^(rings as built / rings), so the rings keep their span and grading. The rows as
+    built for a factor of 1. None where that leaves fewer than `FEWEST_NODES` nodes or no ring."""
+    hole = spec.mesh.hole
+    if factor == 1.0:
+        return spec
+    quarter = hole.circumferential // 4  # nodes per quarter of the hole, kept odd or even as built: odd puts an element's side, even a node,
+    odd = quarter % 2  # on each axis through the hole, where the peak is read, so a series that mixed them would read two ways
+    nodes = 4 * (2 * round((quarter * factor - odd) / 2) + odd)
+    rings = round(hole.radial_layers * factor)
+    if nodes < FEWEST_NODES or rings < 1:
+        return None
+    growth = float(f"{hole.growth ** (hole.radial_layers / rings):.8g}")
+    changed = hole.model_copy(update={"circumferential": int(nodes), "radial_layers": int(rings), "growth": growth})
+    return spec.model_copy(update={"mesh": spec.mesh.model_copy(update={"hole": changed})})
+
+
+def fits(spec: CouponSpec | None, most: int) -> bool:
+    return spec is not None and element_estimate(spec) <= most
+
+
+def finest_factor(spec: CouponSpec, most: int) -> float | None:
+    """The largest factor on the rows as built whose rows keep the model within `most` elements, searched in steps of
+    1/`FINEST_STEPS`; None when even the rows as built do not fit."""
+    if not fits(spec, most):
+        return None
+    low, high = FINEST_STEPS, 2 * FINEST_STEPS
+    while fits(scaled(spec, high / FINEST_STEPS), most):
+        low, high = high, 2 * high
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if fits(scaled(spec, middle / FINEST_STEPS), most) else (low, middle)
+    return low / FINEST_STEPS
+
+
+def size(nodes: int, rings: int) -> float:
+    """The representative size of the hole's rows: one over the square root of the elements round the hole (nodes round it times rings),
+    as a two-dimensional study measures a mesh by its cells (Celik et al. 2008)."""
+    return 1.0 / math.sqrt(nodes * rings)
+
+
+def estimate(answers: list[float], sizes: list[float] | None = None) -> dict[str, Any] | None:
+    """The estimate of the error left in the last of the last three answers, by the grid convergence index of Celik et al. (2008), which
+    allows the uneven steps that whole rows make: with the sizes h1 > h2 > h3 of the three meshes (`size`; steps of `RATIO` when not
+    given), the steps d1 = a2 - a1 and d2 = a3 - a2 and the refinement ratios r32 = h1 / h2 and r21 = h2 / h3, the order p the series
+    shows solves p = |ln|d1 / d2| + ln((r21^p - 1) / (r32^p - 1))| / ln r21, and the error left is |d2| / (r21^p - 1) times `SAFETY`, as a
+    fraction of |a3|. With even steps (r21 = r32 = r) that is Richardson's |d2| q / (1 - q) with q = d2 / d1. `monotone` when the three
+    move one way and the order is positive (the steps shrink as the mesh does), the only case the estimate holds for. Two steps of no
+    size (below `STILL`) are a settled answer: the hole's rows do not move it. None for fewer than three answers."""
+    if len(answers) < 3:
+        return None
+    a1, a2, a3 = answers[-3:]
+    h1, h2, h3 = (sizes or [RATIO ** -k for k in range(len(answers))])[-3:]
+    scale = abs(a3) or 1.0
+    d1, d2 = a2 - a1, a3 - a2
+    if abs(d1) <= STILL * scale and abs(d2) <= STILL * scale:
+        return {"ratio": 0.0, "order": None, "left": 0.0, "monotone": True}
+    if abs(d1) <= STILL * scale:
+        return {"ratio": None, "order": None, "left": None, "monotone": False}  # a still step, then a moving one
+    ratio = d2 / d1
+    if abs(d2) <= STILL * scale:
+        return {"ratio": float(ratio), "order": None, "left": 0.0, "monotone": True}  # the last step is no step: nothing is left to move
+    order = observed_order(d1, d2, h1 / h2, h2 / h3) if ratio > 0.0 else None
+    if order is None:
+        return {"ratio": float(ratio), "order": None, "left": None, "monotone": False}
+    left = SAFETY * abs(d2) / ((h2 / h3) ** order - 1.0) / scale
+    return {"ratio": float(ratio), "order": float(order), "left": float(left), "monotone": True}
+
+
+def observed_order(d1: float, d2: float, r32: float, r21: float) -> float | None:
+    """The order the series shows (Celik et al. 2008, equations 3 to 5, for steps one way): the fixed point of
+    p = |ln|d1 / d2| + ln((r21^p - 1) / (r32^p - 1))| / ln r21. None where it is not positive or the iteration does not settle."""
+    order = math.log(abs(d1 / d2)) / math.log(r21)
+    for _ in range(ORDER_ITERATIONS):
+        if order <= 0.0:
+            return None
+        following = abs(math.log(abs(d1 / d2)) + math.log((r21 ** order - 1.0) / (r32 ** order - 1.0))) / math.log(r21)
+        if abs(following - order) < 1e-12 * max(1.0, order):
+            return following if following > 0.0 else None
+        order = following
+    return None
+
+
+def sizes(series: list[dict[str, Any]]) -> list[float]:
+    return [size(e["nodes"], e["rings"]) for e in series]
+
+
+def watch(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rule watched on a run (ADR-0030 amendment 13): for every four meshes in a row of the series refined by `RATIO`, the error left
+    in the third answer as the first three estimated it, against the step the fourth made, as a fraction of the third. Where the series
+    moves one way the third's error is at least that step, so an estimate under it was too small. `SAFETY` is measured on the amendment's
+    coupons, not derived, and this shows on every run with four meshes or more whether it still holds. Empty for fewer than four."""
+    found = []
+    for k in range(3, len(series)):
+        three, fourth = series[k - 3:k], series[k]
+        made = estimate([e["factor"] for e in three], sizes(three))
+        third, second = three[-1]["factor"], three[-2]["factor"]
+        step = abs(fourth["factor"] - third) / (abs(third) or 1.0)
+        left = None if made is None else made["left"]
+        found.append({"meshes": [{"nodes": e["nodes"], "rings": e["rings"]} for e in three],
+                      "next": {"nodes": fourth["nodes"], "rings": fourth["rings"]}, "estimate": left, "step": float(step),
+                      "one_way": bool((fourth["factor"] - third) * (third - second) > 0.0), "covered": None if left is None else bool(left >= step)})
+    return found
+
+
+def settled(found: dict[str, Any] | None) -> bool:
+    return bool(found and found["monotone"] and found["left"] is not None and found["left"] < SETTLED)
+
+
+def answer_factor(spec: CouponSpec) -> float | None:
+    """The run's answer on this spec, as the run reads it (`fields.field_data`, by `fields.verdict_factor`): the factor on the applied loading at first-ply failure,
+    on the answer's basis, by the criterion that governs. None where the spec's strengths allow no criterion."""
+    model = build_model(spec)
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "hole-study.inp"
+        path.write_text(write_abaqus(model), encoding="utf-8", newline="\n")
+        deck = read_deck(path, deck_units_of(spec.units))
+    from .kernel import solve_deck  # noqa: E402  (the kernel imports the readers; kept local as build_model.py keeps it)
+
+    solution = solve_deck(deck)
+    field = element_ply_states(solution)
+    available = []
+    for criterion in spec.output.fpf_criteria:
+        try:
+            strength_ratios(solution, criterion, deck_f12_star(deck), field)
+            available.append(criterion)
+        except Exception:  # noqa: BLE001  a criterion the deck's strengths do not allow is left out, as build_model.py leaves it
+            continue
+    if not available:
+        return None
+    return verdict_factor(deck, solution, tuple(available))
+
+
+def applies(spec: CouponSpec) -> bool:
+    """Whether the hole's rows are refined until the answer settles: a coupon meshed by Gmsh round a hole."""
+    return spec.mesh.mesher == "gmsh" and spec.mesh.hole is not None and spec.geometry.hole_diameter is not None
+
+
+def settle(spec: CouponSpec, solve: Callable[[CouponSpec], float | None] = answer_factor, most: int = MOST_ELEMENTS) -> dict[str, Any]:
+    """The coupon's answer as its hole's rows are refined by `RATIO`, from the rows as built, until it settles; where the next rows would
+    pass `most` elements first, the series of three that ends at the largest rows that fit. Returns every solve in the order made (its
+    rows, elements, answer and seconds), the series the estimate is made on, the estimate, whether it settled, the rule watched on the
+    series refined from the rows as built (`watch`), and the rows the run uses: the last of the series the estimate is made on. A spec whose rows as built already pass `most` is left to the setup check that refuses it."""
+    solved: dict[tuple[int, int], dict[str, Any]] = {}
+    order: list[dict[str, Any]] = []
+
+    def answer(level: CouponSpec) -> dict[str, Any] | None:
+        key = (int(level.mesh.hole.circumferential), int(level.mesh.hole.radial_layers))
+        if key not in solved:
+            began = time.perf_counter()
+            factor = solve(level)
+            if factor is None:
+                return None
+            solved[key] = {**rows(level), "growth": float(level.mesh.hole.growth), "factor": factor,
+                           "seconds": round(time.perf_counter() - began, 2)}
+            order.append(solved[key])
+        return solved[key]
+
+    def result(chosen: list[dict[str, Any]], found: dict[str, Any] | None, finest: bool) -> dict[str, Any]:
+        # the watch is on the series refined by RATIO from the rows as built (`series`); the series at the limit is three meshes
+        return {"applies": True, "solves": order, "series": chosen, "estimate": found, "settled": settled(found), "mark": SETTLED,
+                "ratio": RATIO, "safety": SAFETY, "most": most, "at_the_limit": finest, "watch": watch(series),
+                "rows": {key: chosen[-1][key] for key in ("nodes", "rings", "elements", "growth")}}
+
+    if not fits(spec, most):
+        return {"applies": False, "why": f"the rows as built pass {most:,} elements", "solves": [], "series": []}
+    series: list[dict[str, Any]] = []
+    factor = 1.0
+    while True:
+        level = scaled(spec, factor)
+        entry = answer(level)
+        if entry is None:
+            return {"applies": False, "why": "no criterion: no answer to settle", "solves": order, "series": series}
+        series.append(entry)
+        found = estimate([e["factor"] for e in series], sizes(series))
+        if settled(found):
+            return result(series, found, False)
+        following = scaled(spec, factor * RATIO)
+        if not fits(following, most):
+            break
+        factor *= RATIO
+    finest = finest_factor(spec, most)
+    last = []
+    for step in (RATIO**2, RATIO, 1.0):
+        level = scaled(spec, finest / step)
+        if level is None:
+            return result(series, estimate([e["factor"] for e in series], sizes(series)), False)
+        entry = answer(level)
+        if entry is None:
+            return {"applies": False, "why": "no criterion: no answer to settle", "solves": order, "series": series}
+        if not last or (entry["nodes"], entry["rings"]) != (last[-1]["nodes"], last[-1]["rings"]):
+            last.append(entry)
+    found = estimate([e["factor"] for e in last], sizes(last))
+    return result(last, found, True)
+
+
+def with_rows(text: str, chosen: dict[str, Any]) -> str:
+    """A spec's TOML text with its [mesh.hole] rows set to the study's: nodes round the hole, rings and the rings' growth, each line
+    saying so; every other line as it was. Refused when the text has no [mesh.hole] table with those three keys."""
+    lines = text.split("\n")
+    try:
+        start = lines.index("[mesh.hole]")
+    except ValueError:
+        raise ValueError("the spec has no [mesh.hole] table") from None
+    values = {"circumferential": int(chosen["nodes"]), "radial_layers": int(chosen["rings"]), "growth": float(chosen["growth"])}
+    seen = set()
+    for i in range(start + 1, len(lines)):
+        line = lines[i].strip()
+        if line.startswith("["):
+            break
+        key = line.split("=", 1)[0].strip()
+        if key in values:
+            lines[i] = f"{key} = {values[key]!r}  # the rows the answer settled on (ADR-0030 amendment 13)"
+            seen.add(key)
+    if seen != set(values):
+        raise ValueError(f"the spec's [mesh.hole] table lacks {', '.join(sorted(set(values) - seen))}")
+    return "\n".join(lines)

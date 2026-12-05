@@ -58,6 +58,7 @@ export function ResultsTab({ apiBaseUrl }: { apiBaseUrl: string }) {
         {s.followed ? <div data-testid="tree-results-followed"><dt>Nonlinear geometry</dt><dd>{s.followed.fractions.length} load levels; linear {printed(Math.abs(s.followed.linear.largest))} {lab.length}</dd></div> : null}
       </dl>
       {stat?.notKnown ? <p className="studio-hint studio-alert" role="status" data-testid="tree-results-not-known">{stat.notKnown}</p> : null}
+      {stat?.hole ? <p className="studio-hint" data-testid="tree-results-hole">{stat.hole}</p> : null}
       {live ? <p className="studio-hint">From the quick solve. Run analysis checks it with a second solver and writes the report.</p> : null}
       <p className="ws-tree-caption">Show on the model</p>
       {groups.map((g) => (

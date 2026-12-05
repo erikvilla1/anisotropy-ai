@@ -569,6 +569,17 @@ def test_every_gripped_coupon_runs_under_a_force(tool, tmp_path, kind):
     reaction = summary["calculix"]["reaction"]  # the force the coupon carries, in the load's sense: ours is the force stated, CalculiX's what it carries there
     assert reaction["agrees"] and reaction["ours"] == pytest.approx(force, rel=1e-6) and reaction["calculix"] == pytest.approx(force, rel=0.03)
     assert all(all(ply["agrees"]) for ply in summary["calculix"]["gauge"])
+    if kind == "open-hole tension":  # its hole's rows refined until the answer settled, before the decks (ADR-0030 amendment 13)
+        study = json.loads((out / tool.HOLE_STUDY).read_text(encoding="utf-8"))
+        assert study["applies"] and study["solves"][0]["nodes"] == twin_spec.mesh.hole.circumferential  # the twin keeps the rows as built
+        hole = tool.load_spec(paths.ours(name) / f"{name}.toml").mesh.hole
+        assert (hole.circumferential, hole.radial_layers) == (study["rows"]["nodes"], study["rows"]["rings"])  # the answer's mesh is the study's
+        assert summary["hole_study"]["settled"] == study["settled"] and summary["hole_study"]["meshes"] == len(study["solves"])
+        assert summary["verdict"]["factor"] == pytest.approx(study["series"][-1]["factor"], rel=1e-9)
+        qa = json.loads((out / "qa.json").read_text(encoding="utf-8"))
+        assert qa["checks"][-1]["check"] == "FEA-HOLE-SETTLED" and qa["checks"][-1]["verdict"] == ("pass" if study["settled"] else "warn")
+        if len(study["solves"]) > 1:
+            assert "It compared the first mesh round the hole" in next(c for c in qa["checks"] if c["check"] == "FEA-SECOND-SOLVER")["message"]
 
 
 # --- a plate with nonlinear geometry (ADR-0142, step 2) -------------------------------------------------
