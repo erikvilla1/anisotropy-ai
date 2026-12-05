@@ -20,7 +20,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from anisotropy_engine.repair import RepairSweep, sweep_repair
+from anisotropy_engine.repair import RepairChange, RepairSweep, preview_change as preview_repair_change, sweep_repair
+from anisotropy_engine.repair.changes import STATED_PATHS, Stated
 from anisotropy_engine.wing.changes import PlyChange, change_wing, preview_change
 from anisotropy_api import access
 from anisotropy_api import planner_kinds as kinds
@@ -231,6 +232,88 @@ def test_a_repair_number_or_unit_not_in_the_sentence_and_a_solve_that_needs_a_va
     after = plan(*REPAIR_GOOD["steps"], repair_step("sweep", "find the smallest repair", quantity="bondline"))
     assert kinds.check_repair_plan(after, REPAIR_ASK, repair()).reasons == [
         "step 4: a change or a sweep after the solve or the bond would not be in it: they come first"]
+
+
+DESCRIBE_ASK = ("Make the laminate glass-epoxy plies 0.2 mm thick, E = 20 GPa and Poisson's ratio 0.25 in its plane, six plies, cut in "
+                "three steps of 10 mm, with the adhesive's allowable shear stress at 4,500 psi, and what load does it stay elastic to?")
+
+
+def entry(path: str, value: str, unit: str = "") -> dict:
+    return {"path": path, "value": value, "unit": unit}
+
+
+DESCRIBED = [entry("parent.name", "glass-epoxy"), entry("parent.ply_thickness", "0.2", "mm"), entry("parent.E", "20", "GPa"),
+             entry("parent.nu", "0.25"), entry("parent.plies", "six"), entry("steps.count", "three"), entry("steps.length", "10", "mm"),
+             entry("adhesive.shear_strength", "4,500", "psi")]
+DESCRIBE_GOOD = plan(repair_step("describe", "Make the laminate glass-epoxy plies 0.2 mm thick", stated=DESCRIBED),
+                     repair_step("answer", "what load does it stay elastic to?", question="What load does the adhesive stay elastic to?"))
+
+
+def test_a_repair_described_in_words_is_one_step_the_engine_writes_and_an_answer_may_follow_it():
+    checked = kinds.check_repair_plan(DESCRIBE_GOOD, DESCRIBE_ASK, repair())
+    assert checked.ok, checked.reasons
+    describe, answer = checked.steps
+    assert (describe["role"], describe["tool"], answer["role"], answer["tool"]) == ("Setup", "describe", "Report", "answer")
+    assert describe["line"] == (
+        "The laminate: glass-epoxy, isotropic in its plane: E 20 GPa (20,000 MPa), ν 0.25, G12 8,000 MPa worked as E / 2 (1 + ν), 0.2 mm thick; "
+        "six plies at 0°, an isotropic ply's angle changing nothing. Three steps of one ply, each 10 mm wider all round than the one below it. "
+        "The adhesive: shear modulus 1,000 MPa, bondline 0.12 mm, shear strength 4,500 psi (31.03 MPa), Poisson's ratio 0.35, peel strength 40 MPa.")
+    change = RepairChange(**describe["change"])
+    assert change.action == "describe" and change.stated[-1] == Stated(path="adhesive.shear_strength", value=4500.0, unit="psi")
+    left = preview_repair_change(repair(), change)["repair"]
+    assert left["parent"]["layup"] == [0.0] * 6 and left["steps"] == {"count": 3, "length": 10.0}
+    view = kinds.repair_view(DESCRIBE_ASK, repair())
+    assert view["repair"]["materials"] == {"parent": {"material": "the library's im7-8552", "plies": 8}, "patch": None,
+                                           "cover": {"material": "the laminate's", "plies": 1}}
+    assert {p["path"] for p in view["paths"]} == set(STATED_PATHS) and "glass" not in json.dumps(view["repair"])
+
+
+def test_a_description_writes_only_the_sentences_numbers_units_words_and_the_librarys_materials():
+    def reasons(*stated, tool="describe", ask=DESCRIBE_ASK):
+        return kinds.check_repair_plan(plan(repair_step(tool, "Make the laminate glass-epoxy plies 0.2 mm thick", stated=list(stated))), ask,
+                                       repair()).reasons
+    assert reasons(entry("parent.E", "21", "GPa")) == [
+        "step 1: 21 is not a number the sentence writes; a value is copied as written and the tools convert it"]
+    assert reasons(entry("parent.E", "20", "Msi")) == ["step 1: the unit Msi is not written in the sentence"]
+    assert reasons(entry("parent.ply_thickness", "0.2")) == ["step 1: the sentence writes 0.2 mm, and the step gives it with no unit"]
+    assert reasons(entry("parent.name", "carbon")) == ["step 1: parent.name 'carbon' is not words the sentence writes"]
+    assert reasons(entry("kind", "bonded")) == ["step 1: kind is one of flush, external, not 'bonded'"]
+    assert reasons(entry("steps.count", "four")) == ["step 1: its steps.count 'four' is not written in the sentence"]
+    assert reasons(entry("parent.nu", "0.25", "MPa")) == ["step 1: parent.nu takes no unit"]
+    assert reasons(entry("parent.library", "glass-epoxy")) == [
+        "step 1: glass-epoxy is not a material in the library; a material not in it is typed by its constants"]
+    assert reasons(entry("parent.E", "20", "GPa"), tool="set") == ["step 1: only a description states values; this step's are an empty list"]
+    assert reasons() == ["step 1: a description states at least one value"]
+    assert reasons(entry("parent.E", "20", "GPa")) == [
+        "step 1: The laminate: a ply isotropic in its plane needs E and its Poisson's ratio, from which its shear modulus is worked; the "
+        "description gives E alone"], "the engine's own words"
+    library = "Lay up the laminate in IM7/8552 and solve it"
+    assert kinds._library_id("IM7/8552") == "im7-8552"
+    assert kinds.check_repair_plan(plan(repair_step("describe", "Lay up the laminate in IM7/8552", stated=[entry("parent.library", "IM7/8552")])),
+                                   library, repair()).ok
+    lone = plan(repair_step("answer", "what load does it stay elastic to?", question="What load does the adhesive stay elastic to?"))
+    assert kinds.check_repair_plan(lone, DESCRIBE_ASK, repair()).reasons == [
+        "step 1: an answer reads the result of a change worked by hand, the sweep, the solve or the bond, so it comes after one of them"]
+
+
+PATCH_ASK = "The patch is aluminium plies 0.2 mm thick, isotropic, E 70 GPa and Poisson's ratio 0.33"
+
+
+def test_what_the_reader_finds_missing_is_refused_in_the_offers_words_never_a_key():
+    no_thickness = plan(repair_step("describe", "The patch is aluminium plies 0.2 mm thick", stated=[
+        entry("patch.name", "aluminium"), entry("patch.isotropic", "in every direction"), entry("patch.E", "70", "GPa"), entry("patch.nu", "0.33")]))
+    reasons = kinds.check_repair_plan(no_thickness, PATCH_ASK, repair()).reasons
+    assert reasons == ["step 1: The patch's ply thickness is not stated"], "the offer's words for patch.ply_thickness, which the model reads too"
+    stated = plan(repair_step("describe", "The patch is aluminium plies 0.2 mm thick", stated=[
+        entry("patch.name", "aluminium"), entry("patch.isotropic", "in every direction"), entry("patch.E", "70", "GPa"), entry("patch.nu", "0.33"),
+        entry("patch.ply_thickness", "0.2", "mm")]))
+    assert kinds.check_repair_plan(stated, PATCH_ASK, repair()).reasons == [
+        "step 1: The patch's plies must be as thick as the laminate's: each group of patch plies fills the step cut for it (patch 0.2 mm, "
+        "laminate 0.1829 mm)"], "a flush patch's plies fill the cuts: the engine's own words"
+    assert kinds.in_words("[parent] is missing: E2, nu12") == "The laminate's modulus across the fibres and the laminate's major Poisson's ratio are not stated"
+    assert kinds.in_words("[adhesive] is missing: shear_strength") == "The adhesive's shear strength or allowable shear stress is not stated"
+    assert kinds.in_words("The repair has no cover plies") == "The repair has no cover plies", "other reasons as they are"
+    assert "ply thickness" in kinds.REPAIR_TOOL_WORDS["describe"][0] and '"plies ... thick"' in kinds.PATH_WORDS["patch.ply_thickness"]
 
 
 def test_a_repairs_digest_is_the_same_description_through_the_browsers_json():
