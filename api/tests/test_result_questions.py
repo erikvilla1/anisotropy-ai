@@ -134,6 +134,13 @@ def test_a_question_of_failure_is_kept_as_its_kind_alone_whatever_else_the_model
     assert "'failure'" in QUESTION_SYSTEM and "never an 'extreme'" in QUESTION_SYSTEM
 
 
+def test_the_reader_is_told_a_plys_load_is_its_fibre_stress_by_size_and_a_threshold_asks_for_one_quantity():
+    """The real-model check of 2026-12-05: "which ply carries the most load?" was read as the most tensile, and "is ply 2 above 1000
+    MPa?" as all three ply stresses, so the page could not answer yes or no (criterion 1). The instructions say both."""
+    assert "by its size whatever its sign, so its sense is 'magnitude'" in QUESTION_SYSTEM
+    assert "asks for the one quantity it names, or for a stress it does not name, the stress along the fibres" in QUESTION_SYSTEM
+
+
 def test_the_endpoint_returns_a_question_of_failure(monkeypatch):
     stub = StubClient(json.dumps(answer(kind="failure", quantities=(), sense=None)))
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=stub), raising=False)
