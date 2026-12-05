@@ -165,6 +165,9 @@ export type Fields = {
     gauge_centre?: { element: number; label: string; xy: number[]; basis: string } | null;
     /** The answer (ADR-0085): its basis, earliest criterion and verdict, and the largest ply stresses on that basis; absent on older jobs. */
     verdict?: Verdict | null; ply_extremes?: PlyExtremes;
+    /** An open-hole coupon's laminate peak beside the hole over the far stress (Lekhnitskii's, along the pull), the largest its hole mesh is
+     * measured for, and whether it is past that, where the answer is not known from this mesh (ADR-0030 amendment 12); absent otherwise. */
+    hole_peak?: { peak: number; measured_to: number; beyond: boolean } | null;
     /** present when the plate was solved with nonlinear geometry (ADR-0142) */
     followed?: Followed | null;
     /** A plate's largest displacement out of its plane against its thickness, `ratio` the one over the other, and whether that is past

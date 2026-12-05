@@ -25,6 +25,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from anisotropy_fea.explain import fact_sheet, result_sentences
+from anisotropy_fea.fields import HOLE_PEAK_MEASURED, run_answer
 from anisotropy_fea.mesher import gmsh_available
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
@@ -95,3 +97,32 @@ def test_an_orthotropic_open_hole_coupon_is_answered_at_the_holes_edge_within_th
     assert first["mode"] == ("longitudinal tension" if angle == 0.0 else "transverse tension"), beside
     x, y = first["xy"][0] - 50.0, first["xy"][1] - 150.0
     assert 2.49 < math.hypot(x, y) <= 2.5 and math.degrees(math.atan2(abs(y), abs(x))) < 5.0, beside
+    # the laminate's peak beside the hole, the closed form's Kt, within what the hole mesh is measured for: this case sets that bound
+    assert summary["hole_peak"] == {"peak": pytest.approx(result["Kt"], abs=5e-5), "measured_to": HOLE_PEAK_MEASURED, "beyond": False}, beside
+
+
+# A [0/90]2s laminate of IM7/8552 (the library's NCAMP normalized values), entered as its in-plane stiffness A/t on one ply, which gives
+# the laminate's own membrane field: Kt 5.458, past every case the hole mesh was measured on.
+CROSS_PLY = {"E1": 84115.98, "E2": 84115.98, "G12": 4688.435, "nu12": 0.033797}
+
+
+@needs_gmsh
+def test_a_laminate_whose_peak_beside_the_hole_is_past_what_its_mesh_is_measured_for_is_not_known_yet(tmp_path):
+    """ADR-0030 amendment 12. The default hole mesh, 64 nodes and 12 rings, was set at Kirsch's peak of 3 and is measured up to this
+    file's 4.219, where it reads 1.9 % under. A [0/90]2s laminate's peak is 5.458: on the same coupon its stress at the edge read
+    6.95 % under Kt S at the product's mesh (4.1 % at 1.5 mm, 1.2 % at 1 mm, 0.4 % at 0.75 mm; 2026-12-04), so its factor reads about 7 %
+    high, on the unsafe side. The result says so: the summary carries the peak, the run's answer is not known, and the explanation says
+    the laminate reads as holding and why whether it holds is not known from this mesh."""
+    summary = solved({**coupon_values(0.0, CROSS_PLY), "own_F1t": 3000.0}, tmp_path)  # strong enough to read as holding at 1 mm
+    assert summary["hole_peak"] == {"peak": pytest.approx(kt(**pull_constants(**CROSS_PLY, angle=0.0)), abs=5e-5), "measured_to": HOLE_PEAK_MEASURED,
+                                    "beyond": True}
+    assert summary["hole_peak"]["peak"] == pytest.approx(5.458, abs=5e-4)
+    answer = run_answer(summary)
+    assert answer["not_known"] is True and answer["fails"] is False and answer["factor"] > 1
+    (tmp_path / "weak").mkdir()
+    assert "not_known" not in run_answer(solved(coupon_values(0.0, CROSS_PLY), tmp_path / "weak")), "a ply that fails as read fails all the same"
+    facts = fact_sheet(summary, {}, "mm-N-MPa", {"length": "mm", "force": "N", "stress": "MPa"})
+    said = " ".join(result_sentences(facts))
+    assert "the laminate reads as holding at the applied loading" in said and "the laminate holds at the applied loading" not in said
+    assert ("Beside the hole this laminate's stress peaks at 5.458 times the far stress, past the 4.219 the mesh round the hole is measured "
+            "for: a peak this sharp is read low there, so the factor can read high and whether the laminate holds is not known from this mesh") in said

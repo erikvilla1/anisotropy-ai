@@ -1315,6 +1315,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
               <small>{CRITERION_NAMES[s.earliest ?? ""] ?? s.earliest}, ply {earliest.ply} · {earliest.angle}°</small></div>
           ) : <div><span>First-ply failure</span><strong>–</strong><small>no criterion selected</small></div>}
         </div>
+        {stat?.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-not-known">{stat.notKnown}</p> : null}
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}
@@ -1469,6 +1470,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           : <><h4 data-testid="chat-failure-ply">{lines.headline}</h4><p data-testid="chat-failure-loading"><strong>{lines.loading}</strong></p>
             {lines.applied ? <p className="chat-note" data-testid="chat-failure-applied">{lines.applied}</p> : null}</>}
         {row.held ? <p className="chat-note" data-testid="chat-failure-held">{row.held}</p> : null}
+        {lines.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-failure-not-known">{lines.notKnown}</p> : null}
         {margin ? <p className="chat-note" data-testid="chat-failure-margin">{margin}</p> : null}
         {decides ? <p className="chat-note" data-testid="chat-failure-decides">{decides}</p> : null}
         <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? " · preview, run the analysis to verify" : ""}</p>
