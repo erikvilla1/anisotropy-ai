@@ -136,9 +136,12 @@ def test_a_question_of_failure_is_kept_as_its_kind_alone_whatever_else_the_model
 
 def test_the_reader_is_told_a_plys_load_is_its_fibre_stress_by_size_and_a_threshold_asks_for_one_quantity():
     """The real-model check of 2026-12-05: "which ply carries the most load?" was read as the most tensile, and "is ply 2 above 1000
-    MPa?" as all three ply stresses, so the page could not answer yes or no (criterion 1). The instructions say both."""
-    assert "by its size whatever its sign, so its sense is 'magnitude'" in QUESTION_SYSTEM
-    assert "asks for the one quantity it names, or for a stress it does not name, the stress along the fibres" in QUESTION_SYSTEM
+    MPa?" as all three ply stresses, so the page could not answer yes or no (criterion 1). The instructions say both, and that a ply's
+    tension with no direction named is read along and across its fibres."""
+    assert "how much load a ply carries, and only that, is its stress along the fibres, by its size whatever its sign" in QUESTION_SYSTEM
+    assert "asks for the one quantity it names, and when it names no quantity, for the stress along the fibres" in QUESTION_SYSTEM
+    # the re-check: "where does the 90 ply see the most tension" read the fibres' stress alone, compressed in a 90 ply; it is both
+    assert "a ply's tension or compression with no direction named is both S11 and S22, sense 'largest' for tension" in QUESTION_SYSTEM
 
 
 def test_the_endpoint_returns_a_question_of_failure(monkeypatch):
