@@ -247,7 +247,7 @@ def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp
     def stops(*_args, **_kwargs):
         raise fault
 
-    monkeypatch.setattr(part_job, "solve", stops)
+    monkeypatch.setattr(part_job, "settle", stops)
     assert main(arguments(tmp_path, file)) == 2
     outcome = read(tmp_path / "outcome.json")
     assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"]

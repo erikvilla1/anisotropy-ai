@@ -1,13 +1,13 @@
-"""The elements round a part's holes refined until its answer settles (ADR-0169 amendment 5), the open-hole coupon's rule (ADR-0030
+"""The elements round a part's holes refined until its answer settles (ADR-0169 amendment 6), the open-hole coupon's rule (ADR-0030
 amendment 13, `hole_study`) on a part.
 
 How closely a hole's elements read the stress beside it depends on how sharply the laminate's stress peaks there, so no one count of
 elements round a hole is right for every laminate. A flat sheet loaded in its plane, solved as one layer of laminate theory
-(`part_solve.membrane_axis`, amendment 4), is solved with `ROUND_A_HOLE` elements round every hole, then with `RATIO` times as many,
+(`part_solve.membrane_axis`, amendment 5), is solved with `ROUND_A_HOLE` elements round every hole, then with `RATIO` times as many,
 and so on, the element size elsewhere kept as the first solve's. The answer refined is the lowest strength ratio of the walls with a
 hole, the number the part's answer states. From the last three the error left in the last is estimated by the coupon's own rule, one
 rule in one place (`hole_study.estimate`: Celik et al.'s grid convergence index for uneven steps, with the order and factor of safety
-of Roache's published rule, `hole_study.order_and_safety`): the answer has settled when the three move one way, the steps shrinking as
+of the form reported for Roache's index, `hole_study.order_and_safety`): the answer has settled when the three move one way, the steps shrinking as
 the mesh does, and the estimate is under `hole_study.SETTLED` of the last. The rule's formal order of 2 is the part's elements' too:
 eight-node elements' stress, at their points and carried out to their corners, closes at second order as the element shrinks. The
 rings round a hole are laid in layers (`part_solve`, the ring's boundary layer), so the series moves one way; a step that shrinks by
@@ -19,7 +19,7 @@ shown, never its last value as the answer. A ply that fails all the same is said
 reads it lower still.
 
 A part solved as shells is not refined: elements much smaller than the laminate's thickness change what its expanded shells read
-(amendment 4), so its series would not settle on laminate theory's answer. Its walls with a hole keep the one mesh's check
+(amendment 5), so its series would not settle on laminate theory's answer. Its walls with a hole keep the one mesh's check
 (`part_solve.hole_peaks`): past the peak `ROUND_A_HOLE` is measured for, not known from this mesh.
 """
 
@@ -30,7 +30,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import hole_study
-from .part_solve import GROWN_SPARE, HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused, Solved, _and, expected_elements, most_elements_for, solve
+from .part_solve import GROWN_SPARE, HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused, PartTooLarge, Solved, _and, expected_elements, most_elements_for, solve
 
 RATIO = hole_study.RATIO  # each step of the series: the elements round a hole times this, to the nearest whole element
 STUDY_MOST = 30_000  # the study's ceiling where the solve states none: the hosted job's (`part_job.MOST_ELEMENTS`)
@@ -83,6 +83,8 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     solved: dict[int, Solved] = {ROUND_A_HOLE: first}
     entries: dict[int, dict] = {}
     refused: list[int] = []
+    too_large: list[int] = []
+    grown = [GROWN_SPARE]  # how much more a mesh holds than its estimate: the spare, or the most a mesh made here held over its own
 
     def entry(count: int) -> dict | None:
         if count not in entries:
@@ -90,7 +92,11 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
                 started = time.perf_counter()
                 try:
                     solved[count] = run(step_path, part_map, setup, size, workdir, ccx, most_elements, None, round_a_hole=count, size_rule=rule)
-                except PartSolveRefused:  # a finer ring past the ceiling once meshed, or one the mesher cannot make: the study ends there
+                except PartTooLarge as over:  # a finer ring past the ceiling once meshed, though its estimate fitted: the ceiling is below
+                    too_large.append(count)
+                    grown.append(over.elements / expected_elements(part_map, size, count))
+                    return None
+                except PartSolveRefused:  # a ring the mesher cannot make: the study ends there
                     refused.append(count)
                     return None
                 seconds = time.perf_counter() - started
@@ -100,13 +106,15 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
             if found is None:
                 refused.append(count)
                 return None
+            grown.append(int(solved[count].answer["mesh"]["elements"]) / expected_elements(part_map, size, count))
             holes = [hole["elements"] for hole in solved[count].model.holes]
             entries[count] = {"round": count, "elements_round": min(holes), "elements": int(solved[count].answer["mesh"]["elements"]),
                               "ratio": found[0], "wall": found[1], "seconds": round(seconds, 2)}
         return entries[count]
 
-    def fits(count: int) -> bool:  # with the spare a grown size keeps: a mesh holds a few percent more elements than its estimate
-        return expected_elements(part_map, size, count) * GROWN_SPARE <= most
+    def fits(count: int) -> bool:  # a mesh holds a few percent more elements than its estimate: the spare a grown size keeps, or
+        # the most the meshes made so far held over theirs; and below every count whose mesh passed the ceiling
+        return expected_elements(part_map, size, count) * max(grown) <= most and all(count < over for over in too_large)
 
     series: list[dict] = []
     count = ROUND_A_HOLE
@@ -114,7 +122,7 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     while True:
         made = entry(count)
         if made is None:
-            chosen = series
+            chosen, limit = series, bool(too_large) and not refused  # past the ceiling: the three ending at the largest that fits
             break
         series.append(made)
         found = estimate_of(series)
@@ -127,14 +135,19 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
             break
         count = following
     if limit:
-        finest = largest_fitting(fits, count)
         last: list[dict] = []
-        for step in (RATIO**2, RATIO, 1.0):
-            made = entry(max(ROUND_A_HOLE, rounds(finest / step)))
-            if made is None:
+        for _ in range(3):  # a count whose mesh passes the ceiling lowers what fits, and the three are sought again below it
+            over = len(too_large)
+            finest = largest_fitting(fits, series[-1]["round"])
+            last = []
+            for step in (RATIO**2, RATIO, 1.0):
+                made = entry(max(ROUND_A_HOLE, rounds(finest / step)))
+                if made is None:
+                    break
+                if not last or made["round"] != last[-1]["round"]:
+                    last.append(made)
+            if len(last) == 3 or len(too_large) == over:
                 break
-            if not last or made["round"] != last[-1]["round"]:
-                last.append(made)
         chosen = last if len(last) == 3 else series
     found = estimate_of(chosen)
     answered = solved[chosen[-1]["round"]]

@@ -127,7 +127,7 @@ test("a mesh too coarse beside a small feature is said plainly: not Holds, not Y
   for (const line of [words.mesh?.line ?? "", verdict.after, holds.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
 });
 
-test("a ratio read at a hole's edge says so, and a part solved as one layer in its plane says its elements plainly (ADR-0169 amendment 4)", () => {
+test("a ratio read at a hole's edge says so, and a part solved as one layer in its plane says its elements plainly (ADR-0169 amendment 5)", () => {
   const map = mapOf(PANEL);
   const before = resultOf(PANEL);
   assert.equal(resultWords(before, map).walls[0].where, "", "a result read before the hole's edge was read says nothing of it");

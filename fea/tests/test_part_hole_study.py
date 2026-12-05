@@ -1,4 +1,4 @@
-"""The study that refines a flat sheet's rings round its holes until its answer settles (ADR-0169 amendment 5), on stand-ins for the
+"""The study that refines a flat sheet's rings round its holes until its answer settles (ADR-0169 amendment 6), on stand-ins for the
 part's solve: what it solves, when it stops, and what its check says. The solves themselves are `test_part_solve.py`'s."""
 
 from __future__ import annotations
@@ -9,14 +9,14 @@ from types import SimpleNamespace
 import pytest
 
 from anisotropy_fea import hole_study, part_hole_study
-from anisotropy_fea.part_solve import HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused, expected_elements
+from anisotropy_fea.part_solve import HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused, PartTooLarge, expected_elements
 
 PART_MAP = {"walls": [{"id": "W1", "area_mm2": 250.0 * 1500.0 - math.pi * 25.0,
                        "holes": [{"id": "H1", "is": "round", "diameter_mm": 10.0}]}]}
 SIZE = 13.0
 
 
-def stand_in(ratio_at, element="CPS8R", refuse_from=None, plies=8):
+def stand_in(ratio_at, element="CPS8R", refuse_from=None, plies=8, grows=lambda n: 1.0):
     """A solve whose lowest ratio at `n` elements round the hole is `ratio_at(n)`, listing every count it is asked for."""
     asked = []
 
@@ -26,9 +26,12 @@ def stand_in(ratio_at, element="CPS8R", refuse_from=None, plies=8):
         asked.append(n)
         if refuse_from is not None and n >= refuse_from:
             raise PartSolveRefused("The part's surfaces could not be meshed")
+        elements = int(expected_elements(PART_MAP, SIZE, n) * grows(n))
+        if most_elements is not None and elements > most_elements:
+            raise PartTooLarge(f"At 13 mm the part's surfaces take {elements:,} elements", elements)
         model = SimpleNamespace(holes=[{"wall": "W1", "hole": "H1", "elements": n}], element_size_mm=SIZE, size_rule="the rule's",
                                 round_a_hole=n)
-        answer = {"mesh": {"element": element, "elements": expected_elements(PART_MAP, SIZE, n)},
+        answer = {"mesh": {"element": element, "elements": elements},
                   "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(n)}],
                   "checks": [{"name": "equilibrium", "passed": True}, {"name": HOLE_CHECK, "passed": False, "walls": ["W1"]}],
                   "seconds": 1.0}
@@ -106,8 +109,22 @@ def test_a_part_that_cannot_be_meshed_finer_ends_its_study_not_known():
     assert check["says"].startswith("refined round the holes until the part could not be meshed finer, the lowest strength ratio of W1 has not settled")
 
 
+def test_a_ring_whose_mesh_passes_the_ceiling_though_its_estimate_fitted_ends_the_series_at_the_largest_count_below_it():
+    """The elements a mesh holds are estimated before it is made: where a finer ring's mesh passes the ceiling all the same, the study
+    takes the elements the refused mesh held over its estimate, and solves the three that end at the largest count that then fits."""
+    grows = lambda n: 1.0 if n < 300 else 1.3  # noqa: E731  past 300 round, a mesh holds 30 % more than its estimate
+    most = int(expected_elements(PART_MAP, SIZE, 324) * 1.2)  # 324 round fits by its estimate and the spare, and not as meshed
+    solve_at, asked = stand_in(lambda n: 1.2 + 0.5 / math.sqrt(n), grows=grows)
+    check = the_check(part_hole_study.settle("part.step", PART_MAP, {}, most_elements=most, solve_at=solve_at))
+    finest = check["series"][-1]["round"]
+    assert asked[:5] == [64, 96, 144, 216, 324] and asked.count(324) == 1
+    assert check["at_the_limit"] and not check["settled"] and finest < 324  # the overrun is taken for every finer count
+    assert expected_elements(PART_MAP, SIZE, finest) * 1.3 <= most < expected_elements(PART_MAP, SIZE, finest + 1) * 1.3
+    assert check["says"].startswith(f"refined round the holes as far as {check['most']:,} elements allow")
+
+
 def test_a_part_solved_as_shells_or_with_no_hole_is_solved_once():
-    """Shells read differently on elements much smaller than the laminate's thickness (amendment 4): one solve, its one mesh's check."""
+    """Shells read differently on elements much smaller than the laminate's thickness (amendment 5): one solve, its one mesh's check."""
     solve_at, asked = stand_in(lambda n: 1.2, element="S8R")
     solved = part_hole_study.settle("part.step", PART_MAP, {}, solve_at=solve_at)
     assert asked == [64] and the_check(solved) == {"name": HOLE_CHECK, "passed": False, "walls": ["W1"]}

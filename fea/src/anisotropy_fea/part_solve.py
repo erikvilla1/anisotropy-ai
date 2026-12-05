@@ -47,7 +47,7 @@ How it is built (`solve_part`):
   nodal forces (`*CLOAD`), so the load solved is the load the answer states: CalculiX's own shell pressure (`*DLOAD` P) put 422.40 N
   on the example wing whose lower skin's 0.5 kPa makes 422.75 N over its mid-surface, and the answer balanced neither (ADR-0169).
 - The ply's out-of-plane constants follow the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0.
-- A sheet loaded in its plane (`membrane_axis`, ADR-0169 amendment 4) is solved as laminate theory takes it. The model says when it is
+- A sheet loaded in its plane (`membrane_axis`, ADR-0169 amendment 5) is solved as laminate theory takes it. The model says when it is
   one, never a name: every element lies in one plane across an axis of the drawing, every load is a force in that plane, and every
   region's plies read the same from either side. The one brick through the laminate that CalculiX makes of a composite shell lets plies
   at an angle other than 0 and 90 shear against each other through the thickness beside a hole or a free edge, which laminate theory
@@ -175,25 +175,27 @@ FEATURE_REACH = 2  # a wall's lowest strength ratio lies beside a feature when w
 MESH_CHECK = "mesh at small features"
 RING_GROWTH = 0.1  # beside a hole, elements of the hole's own size (`ring_edge`) grow by this share of their distance from it to the
 # solve's size, so a hole takes its elements round it however coarse the rest; at 0.2 the hole's edge read up to half a percent either
-# side at 64 round, as the mesher laid the quads, at 0.1 within a quarter (ADR-0169 amendment 4)
+# side at 64 round, as the mesher laid the quads, at 0.1 within a quarter (ADR-0169 amendment 5)
 RING_LAYERS = 6  # next to a hole, its elements are laid in this many layers of quadrilaterals along it (Gmsh's boundary layer, `_ring_fields`),
 # the first as deep as the ring's elements are long and each RING_GROWTH deeper than the one before, as the coupon's rows round its hole
 # are laid (ADR-0030 amendment 10). Laid freely instead, the quads at a hole differ from mesh to mesh, and the stress read at its edge
 # wobbled 0.3 to 0.6 % between one count round it and the next, enough to keep a refined series from settling; [0/90]2s on a plate of
-# our own read 8.8 % above Lekhnitskii's closed form at 64 round laid freely and 3.0 % in layers (ADR-0169 amendment 5)
+# our own read 8.8 % above Lekhnitskii's closed form at 64 round laid freely and 3.0 % in layers (ADR-0169 amendment 6)
 RING_SAMPLES = 400  # the distance from a hole's curves is measured to at least this many points along each (`_ring_fields`)
 SAMPLES_AN_ELEMENT = 4  # and to this many to each of its elements: with 400 alone a ring of 1,641 elements round a 10 mm hole was
-# meshed with 1,492, the size between the points being larger than the ring's (ADR-0169 amendment 5)
-# A sheet loaded in its plane (`membrane_axis`, ADR-0169 amendment 4).
+# meshed with 1,492, the size between the points being larger than the ring's (ADR-0169 amendment 6)
+# A sheet loaded in its plane (`membrane_axis`, ADR-0169 amendment 5).
 FLAT_SHARE = 1e-9  # a part is flat when its elements' normals, and its nodes' places across its plane, agree to this share
 PLANE_MOVES = 1e-6  # a sheet solved in its plane may move across it by at most this share of its largest movement in it (`plane_check`)
 PLANE_CHECK = "loaded in its plane"
-# The stress at a part's holes (ADR-0169 amendment 5, `hole_peaks` and `part_hole_study`). How closely a hole's elements read the stress
+# The stress at a part's holes (ADR-0169 amendment 6, `hole_peaks` and `part_hole_study`). How closely a hole's elements read the stress
 # beside it depends on how sharply the laminate's stress peaks there: Lekhnitskii's peak for a hole in an infinite plate of it, over the
 # far stress, is 3 for a laminate stiff alike every way in its plane and 5.458 for [0/90]2s of IM7/8552 pulled along a fibre.
 HOLE_CHECK = "stress at holes"
-PEAK_MEASURED = 3.4538  # the sharpest peak `ROUND_A_HOLE` elements round a hole are measured to read within 1 % of a refined mesh, read at
-# the hole's edge on plates of our own (ADR-0169 amendment 5); past it a strength ratio read beside a hole of one mesh can read high
+PEAK_MEASURED = 4.2655  # the sharpest peak `ROUND_A_HOLE` elements round a hole, laid in layers, are measured to read within 1 % of a
+# refined mesh, read at the hole's edge on plates of our own: [0/30/0/-30]s pulled 19 degrees off its 0 plies, where it peaks most, read
+# 0.28 % low at 64 (ADR-0169 amendment 6). [0/90]2s, 5.458, read 2.5 % high. Past it a strength ratio beside a hole of one mesh can read
+# high. The 3.4538 first measured on a ring laid freely is withdrawn, not adjusted: that ring is not the one the mesher lays
 PEAK_STEP_DEG = 1  # a laminate's peak is the largest over the directions it may be pulled along in its plane, in steps of this
 # A ceiling on a solve's elements (`solve`'s `most_elements`) is stated for laminates of CEILING_PLIES plies or fewer; a part of more
 # plies takes fewer, as many as CalculiX's estimated memory allows at the ceiling's 8 plies. CalculiX holds the memory of a composite
@@ -205,6 +207,14 @@ CEILING_PLIES = 8
 
 class PartSolveRefused(ShapeError):
     """The part cannot be solved as mapped and set up; the message says why, in plain words."""
+
+
+class PartTooLarge(PartSolveRefused):
+    """The part's mesh is larger than a solve here takes (`too_many_elements`): `elements`, the count it has or would have."""
+
+    def __init__(self, message: str, elements: int = 0) -> None:
+        super().__init__(message)
+        self.elements = elements
 
 
 @dataclass(frozen=True)
@@ -415,7 +425,7 @@ def expected_elements(part_map: dict, element_size_mm: float, round_a_hole: int 
 def ring_edge(hole: dict, round_a_hole: int = ROUND_A_HOLE) -> float:
     """The element size along a hole of the map, mm: pi times its narrowest span over `round_a_hole` (`ROUND_A_HOLE` unless the study of
     the holes' rings refines it), so a round hole has that many elements round it and a hole of another shape elements no longer
-    (ADR-0169 amendments 3 and 4)."""
+    (ADR-0169 amendments 3 and 5)."""
     across = float(hole["diameter_mm"]) if hole.get("is") == "round" else float(min(hole["size_mm"]))
     return math.pi * across / round_a_hole
 
@@ -471,11 +481,11 @@ def _of_plies(plies) -> str:
     return f" elements of {high} plies" if low == high else f" elements of layups of {low} to {high} plies"
 
 
-def too_many_elements(elements: int, most: int, element_size_mm: float, about: bool = False, plies=None) -> PartSolveRefused:
+def too_many_elements(elements: int, most: int, element_size_mm: float, about: bool = False, plies=None) -> PartTooLarge:
     """The refusal of a part whose mesh is larger than a solve here takes, in the solve's own words for a model too large; `plies`
     (each wall's or element's), given when its laminates lowered the most it takes, are said with it."""
-    return PartSolveRefused(f"At {element_size_mm:g} mm the part's surfaces {'would take about' if about else 'take'} {elements:,} elements, "
-                            f"and a solve here takes at most {most:,}{_of_plies(plies)}: give a larger element size")
+    return PartTooLarge(f"At {element_size_mm:g} mm the part's surfaces {'would take about' if about else 'take'} {elements:,} elements, "
+                            f"and a solve here takes at most {most:,}{_of_plies(plies)}: give a larger element size", elements)
 
 
 def size_within_ceiling(part_map: dict, most: int, plies=None) -> tuple[float, str]:
@@ -1017,8 +1027,8 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     shapes them less well. A mesh is taken when it holds only quadrilaterals, none turned inside out or nearly flat (Gmsh's minimum
     scaled Jacobian above `LEAST_QUALITY`), and about as many as the area holds at that size (`COUNT_WITHIN`) with the rings' (`ring_extra`).
     `rings`, the cut model's curves along a hole each with its hole's element size (`ring_edge`, smaller than `size_mm`), are meshed at
-    that size, the elements beside them growing by `RING_GROWTH` of their distance to `size_mm` (ADR-0169 amendment 4), the first of them
-    in layers along the hole (`RING_LAYERS`, amendment 5); where no way meshes the layers well, the rings are meshed freely. Answers
+    that size, the elements beside them growing by `RING_GROWTH` of their distance to `size_mm` (ADR-0169 amendment 5), the first of them
+    in layers along the hole (`RING_LAYERS`, amendment 6); where no way meshes the layers well, the rings are meshed freely. Answers
     whether the rings were laid in layers."""
     option, mesh = gmsh.option, gmsh.model.mesh
     option.setNumber("Mesh.MeshSizeFromPoints", 0)
@@ -1274,7 +1284,7 @@ def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], n
 
 def membrane_axis(model: PartModel, setup: Setup) -> int | None:
     """The axis of the drawing (0, 1 or 2: x, y or z) across a sheet loaded in its plane, or None when the part is not one (see the
-    module, ADR-0169 amendment 4): every element's normal lies along that axis and every node in one plane across it, every load is a
+    module, ADR-0169 amendment 5): every element's normal lies along that axis and every node in one plane across it, every load is a
     force in that plane (an edge force or a point force; a pressure pushes across it), and every region's plies read the same from
     either side, in material, angle and thickness, so nothing in the sheet bends it. A part flat in a plane at a slant to the drawing's
     axes is not one yet: CalculiX's plane-stress elements lie in its x-y plane, and the deck only turns the drawing's axes onto it."""
@@ -1381,7 +1391,7 @@ def plane_stiffness(region: Region) -> np.ndarray:
 
 
 def write_plane_deck(model: PartModel, setup: Setup, applied: Applied, axis: int) -> str:
-    """The deck of a sheet loaded in its plane (ADR-0169 amendment 4), in mm, N and MPa: the axes turned so that the sheet lies in
+    """The deck of a sheet loaded in its plane (ADR-0169 amendment 5), in mm, N and MPa: the axes turned so that the sheet lies in
     CalculiX's x-y plane (`PLANE_COLUMNS`), its elements plane-stress CPS8R (`plane_written`), each region one material, its laminate's
     in-plane stiffness A / t (`plane_stiffness`) written as an anisotropic material in the region's 0 degree axes (out of the plane: no
     coupling to the in-plane strains, and a modulus and shear moduli of its transverse stiffness and in-plane shear, which a layer
@@ -1389,7 +1399,7 @@ def write_plane_deck(model: PartModel, setup: Setup, applied: Applied, axis: int
     direction, each support holding the plane's two translations, the loads' nodal forces in the plane, and the print requests."""
     mesh, cols = model.mesh, list(PLANE_COLUMNS[axis])
     written = plane_written(model, axis)
-    out = ["*HEADING", "A part's surfaces as a sheet loaded in its plane: written by anisotropy_fea.part_solve (ADR-0169 amendment 4); "
+    out = ["*HEADING", "A part's surfaces as a sheet loaded in its plane: written by anisotropy_fea.part_solve (ADR-0169 amendment 5); "
            "units mm, N, MPa",
            f"** {mesh.elements.shape[0]} CPS8R plane-stress elements at {model.element_size_mm:g} mm: the drawing's axes "
            f"{', '.join('xyz'[c] for c in cols)} written as x, y, z, each region one layer of its laminate's in-plane stiffness",
@@ -1460,7 +1470,7 @@ def _plane_points(model: PartModel, element: np.ndarray, point: np.ndarray, stre
 
 def plane_faces(model: PartModel, setup: Setup, axis: int, element: np.ndarray, point: np.ndarray, stress_global: np.ndarray
                 ) -> tuple[np.ndarray, ...]:
-    """Every ply's faces under each in-plane point of a sheet loaded in its plane (ADR-0169 amendment 4), as `ply_faces` answers them:
+    """Every ply's faces under each in-plane point of a sheet loaded in its plane (ADR-0169 amendment 5), as `ply_faces` answers them:
     the layer's stress there, turned into its region's own axes (x its 0 degree direction), is its strain through the layer's stiffness
     (`plane_stiffness`), the mid-plane strain every ply shares, and each ply's faces' stresses are the engine's from it
     (`response.ply_surface_arrays`, no curvature), in the ply's fibre axes. The points are numbered as the deck wrote the element
@@ -1605,7 +1615,7 @@ TO_CORNERS = np.array([[(1 + s * xi * math.sqrt(3)) * (1 + t * eta * math.sqrt(3
 
 def hole_edge_faces(model: PartModel, element: np.ndarray, ply: np.ndarray, height: np.ndarray, local: np.ndarray, which: np.ndarray,
                     corners_of: np.ndarray | None = None, acted: np.ndarray | None = None) -> tuple[np.ndarray, ...]:
-    """Every ply face's stress at the corners of an element that lie on a hole (ADR-0169 amendment 4), from the faces under its four
+    """Every ply face's stress at the corners of an element that lie on a hole (ADR-0169 amendment 5), from the faces under its four
     in-plane points (`ply_faces`, `plane_faces`): the bilinear fit through the face's stress at the four points, taken to the corner,
     and the two elements' values at a corner they share averaged, as a solver's nodal stress is. The stress beside a hole peaks at its
     edge and falls fast away from it, and the points lie a fifth of an element inside (at 1/sqrt(3) of the half-length from the
@@ -1694,7 +1704,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         corners_of = plane_written(model, axis)[:, :4]
 
     ratio, material_of = _ratios(model, setup, element, ply, local)
-    # The stress at a hole's edge, taken there from the points beside it, read with them (ADR-0169 amendment 4).
+    # The stress at a hole's edge, taken there from the points beside it, read with them (ADR-0169 amendment 5).
     acted = np.nonzero((held_nodes(model, setup)[1] > 0) | (np.abs(applied.nodal).sum(axis=1) > 0))[0]  # held or loaded nodes
     e_element, e_ply, e_places, _, e_local, e_hole = hole_edge_faces(model, element, ply, heights, local, under, corners_of, acted)
     e_ratio, e_material = _ratios(model, setup, e_element, e_ply, e_local)
@@ -1835,7 +1845,7 @@ def laminate_peak(region: Region) -> tuple[float, float]:
 
 
 def hole_peaks(model: PartModel, setup: Setup, walls_out: list[dict]) -> dict | None:
-    """Whether one mesh reads the stress beside the part's holes (ADR-0169 amendment 5): every wall with a hole, its laminate's peak
+    """Whether one mesh reads the stress beside the part's holes (ADR-0169 amendment 6): every wall with a hole, its laminate's peak
     (`laminate_peak`) against the sharpest its `model.round_a_hole` elements round a hole are measured for (`PEAK_MEASURED`, at
     `ROUND_A_HOLE`). A wall past it is named (`walls`): a peak that sharp is read low, so its strength ratio can read high, and its
     answer is not known from this mesh, unless a ply fails all the same (`fails_all_the_same`): the part's lowest ratio is under 1, and a
@@ -1942,7 +1952,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
 
 
 def plane_check(u: np.ndarray, axis: int) -> dict:
-    """The check on a sheet loaded in its plane (ADR-0169 amendment 4): its largest movement across the plane, as a share of its largest
+    """The check on a sheet loaded in its plane (ADR-0169 amendment 5): its largest movement across the plane, as a share of its largest
     movement in it, at most `PLANE_MOVES`. The plane deck has no freedom across the plane, so this is nil by construction: the guard is
     the rule that chose it (`membrane_axis`), and the check says the solve kept to it."""
     across = float(np.abs(u[:, axis]).max())

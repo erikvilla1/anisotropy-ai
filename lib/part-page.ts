@@ -126,7 +126,7 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
   return { walls, edges };
 }
 
-/** The solve's stages in plain words, as the job names them; `settle`, the study of a flat sheet's holes (ADR-0169 amendment 5). */
+/** The solve's stages in plain words, as the job names them; `settle`, the study of a flat sheet's holes (ADR-0169 amendment 6). */
 const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
   settle: "Refining the mesh round the holes until the answer settles" };
 
@@ -171,7 +171,7 @@ export type ResultWords = {
   balance: { passed: boolean; line: string };
   /** Said when the mesh is too coarse beside a small feature to trust the stress there (ADR-0169 amendment 3); null when it is not. */
   mesh: { line: string; walls: string[] } | null;
-  /** The stress at the holes (ADR-0169 amendment 5): its sentence, whether it is known, and the series the study solved; null when the
+  /** The stress at the holes (ADR-0169 amendment 6): its sentence, whether it is known, and the series the study solved; null when the
    * part has no hole or the result was solved before the check. */
   holes: HoleStress | null;
   basis: string;
@@ -241,11 +241,11 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
   };
 }
 
-/** Where a wall's lowest strength ratio was read, when that is at a hole's edge (ADR-0169 amendment 4): the stress there is taken out
+/** Where a wall's lowest strength ratio was read, when that is at a hole's edge (ADR-0169 amendment 5): the stress there is taken out
  * to the hole's edge from the points inside its elements, since a stress beside a hole is highest at its edge. Empty otherwise. */
 export const holeEdge = (wall: PartResultWall): string => (wall.at_hole_edge ? `at the edge of hole ${wall.at_hole_edge}` : "");
 
-/** The elements a part was solved with, in words: shell elements, or, for a flat part loaded only in its plane (ADR-0169 amendment 4),
+/** The elements a part was solved with, in words: shell elements, or, for a flat part loaded only in its plane (ADR-0169 amendment 5),
  * plane-stress elements of the laminate as one layer in its plane. */
 const elementWords = (result: PartResult): string =>
   (result.mesh.element === "CPS8R" ? "plane-stress elements, the laminate as one layer in its plane," : "shell elements");

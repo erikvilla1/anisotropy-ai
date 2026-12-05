@@ -134,12 +134,14 @@ def nearest(solved, point_mm) -> int:
 
 def balanced(answer: dict) -> None:
     """Every balance check on the answer passed: the supports' forces and moments balance the loads', and they agree with CalculiX's
-    own. The mesh check beside small features follows, held by its own tests; a sheet loaded in its plane's check last, and passed."""
+    own. The mesh check beside small features follows, held by its own tests; a sheet loaded in its plane's check next, and passed;
+    the check of the stress at holes last where the part has one, held by its own tests."""
     assert answer["schema"] == SCHEMA and answer["state"] == "solved"
     names = [check["name"] for check in answer["checks"]]
     plane = answer["mesh"]["element"] == "CPS8R"
-    assert names == ["equilibrium", "moment equilibrium", "printed reactions", MESH_CHECK] + ([PLANE_CHECK] if plane else [])
-    for check in answer["checks"][:3] + answer["checks"][4:]:
+    expected = ["equilibrium", "moment equilibrium", "printed reactions", MESH_CHECK] + ([PLANE_CHECK] if plane else [])
+    assert names in (expected, expected + [HOLE_CHECK]), names  # the stress at holes, where the part has one, last: its own tests
+    for check in answer["checks"][:3] + answer["checks"][4:len(expected)]:
         assert check["passed"], check["says"]
 
 
@@ -537,7 +539,7 @@ def mesh_check(answer: dict) -> dict:
 @needs_ccx
 def test_a_hole_with_too_few_elements_round_it_is_named_with_the_wall_whose_ratio_can_read_high_and_one_with_enough_passes(
         tmp_path, monkeypatch):
-    """ADR-0169 amendments 3 and 4. Without the ring round its holes, the skin panel's 10 and 16 mm holes at its default 2.8 mm have
+    """ADR-0169 amendments 3 and 5. Without the ring round its holes, the skin panel's 10 and 16 mm holes at its default 2.8 mm have
     12 and 18 elements round them, where reading the stress beside a hole takes 64; its lowest ratio lies beside the 10 mm hole. With
     the ring each has 64 round it and the check passes. A 40 mm hole at 1.9 mm has 66 round it without one."""
     drawn = Drawn(tmp_path)
@@ -603,7 +605,7 @@ def test_the_default_element_size_covers_the_part_with_about_two_thousand_elemen
     assert size == 3.0  # four across the 12 mm wall
 
 
-# --- a sheet loaded in its plane (ADR-0169 amendment 4) ----------------------------------------------------------------------------
+# --- a sheet loaded in its plane (ADR-0169 amendment 5) ----------------------------------------------------------------------------
 
 QUASI = [45, 0, -45, 90, 90, -45, 0, 45]
 OPEN_HOLE = (1500.0, 250.0, 10.0)  # a plate of our own: its length, its width and its hole's span, mm; the hole three widths from
@@ -716,8 +718,8 @@ def lekhnitskii_lowest(angles: list[float], far_Pa: float) -> float:
 @needs_gmsh
 @needs_ccx
 def test_a_flat_sheets_rings_are_refined_until_its_answer_settles_on_lekhnitskiis_closed_form(open_hole):
-    """ADR-0169 amendment 5. [0/90]2s of IM7/8552 pulled along a fibre peaks beside a hole at 5.458 times the far stress, past the
-    3.454 that 64 elements round a hole are measured for: on the plate of our own, 64 round read its lowest ratio 8.8 % above
+    """ADR-0169 amendment 6. [0/90]2s of IM7/8552 pulled along a fibre peaks beside a hole at 5.458 times the far stress, past the
+    4.266 that 64 elements round a hole are measured for: on the plate of our own, 64 round read its lowest ratio 3.0 % above
     Lekhnitskii's closed form, on the unsafe side. The study refines the ring by 1.5 a step until the last three move one way and the
     error left in the last is estimated under 0.5 %; the settled answer is within 0.5 % of the closed form, and the series and the
     estimate are the check's."""
@@ -731,7 +733,7 @@ def test_a_flat_sheets_rings_are_refined_until_its_answer_settles_on_lekhnitskii
     check = solved.answer["checks"][-1]
     assert check["name"] == HOLE_CHECK and check["passed"] and check["settled"] and not check["at_the_limit"], check["says"]
     series = check["series"]
-    assert series[0]["round"] == 64 and series[0]["ratio"] / reference > 1.05
+    assert series[0]["round"] == 64 and series[0]["ratio"] / reference > 1.01  # past the 1 % the ring is measured to
     assert [e["round"] for e in series][:4] == [64, 96, 144, 216]
     assert series[-3]["ratio"] > series[-2]["ratio"] > series[-1]["ratio"]
     assert check["estimate"]["left"] < 0.005 and solved.model.round_a_hole == series[-1]["round"]
@@ -759,8 +761,8 @@ def test_a_laminates_peak_beside_a_hole_is_the_sharpest_over_every_direction_it_
 @needs_gmsh
 @needs_ccx
 def test_a_wall_solved_as_shells_whose_laminate_peaks_past_what_its_ring_is_measured_for_is_not_known_from_one_mesh(tmp_path):
-    """ADR-0169 amendment 5. A plate with a 10 mm hole under a pressure is solved as shells, which the study does not refine
-    (amendment 4: the shells read differently on elements much smaller than the laminate's thickness). Its quasi-isotropic laminate
+    """ADR-0169 amendment 6. A plate with a 10 mm hole under a pressure is solved as shells, which the study does not refine
+    (amendment 5: the shells read differently on elements much smaller than the laminate's thickness). Its quasi-isotropic laminate
     peaks at 3, within what 64 elements round a hole are measured to read within 1 %: the check passes. Of [0/90]2s it peaks at 5.458:
     the check names the wall, and the job's one line says its holes' stress is not known from this mesh."""
     def plate(occ) -> None:
@@ -783,7 +785,7 @@ def test_a_wall_solved_as_shells_whose_laminate_peaks_past_what_its_ring_is_meas
         else:
             assert check["walls"] == ["W1"] and not check["fails_all_the_same"]
             assert check["says"] == ("beside its holes the laminate of W1 peaks at 5.458 times the far stress, pulled at 0 degrees to its 0 "
-                                     "degree direction, past the 3.454 that 64 elements round a hole are measured to read within 1 %: a peak "
+                                     "degree direction, past the 4.266 that 64 elements round a hole are measured to read within 1 %: a peak "
                                      "this sharp is read low, so the strength ratio of W1 can read high, and it is not known from this mesh")
             assert headline(answer).endswith("; the stress at the holes of wall W1 is not known from this mesh")
 
@@ -798,7 +800,7 @@ def test_a_wall_solved_as_shells_whose_laminate_peaks_past_what_its_ring_is_meas
     (QUASI, {"is": "pressure", "on": ["W1"], "pressure_kPa": 10.0, "pushes_on": "side_a"}, "S8R"),
 ], ids=["quasi-isotropic pulled", "unbalanced pulled", "unsymmetric pulled", "pulled a little across", "pressed"])
 def test_the_model_decides_when_a_part_is_a_sheet_loaded_in_its_plane(parts, angles, load, element):
-    """ADR-0169 amendment 4: flat, every load a force in its plane, every region's plies the same from either side; never a name."""
+    """ADR-0169 amendment 5: flat, every load a force in its plane, every region's plies the same from either side; never a name."""
     path, mapped = part(parts, "strip")
     load = {"id": "L1", "on": [{"wall": "W1", "edge": "E2"}], **load}
     answer = solve(path, mapped, setup(["W1"], angles, clamped(("W1", "E4")), [load]), element_size_mm=5.0).answer
@@ -809,7 +811,7 @@ def test_the_model_decides_when_a_part_is_a_sheet_loaded_in_its_plane(parts, ang
 @needs_gmsh
 @needs_ccx
 def test_two_walls_in_one_plane_with_their_own_layups_carry_one_force_per_width_each_by_its_own_laminate(parts):
-    """ADR-0169 amendment 4. The strip drawn as two surfaces, its half at the clamp an unbalanced [30/0/0/30] of four plies, its other
+    """ADR-0169 amendment 5. The strip drawn as two surfaces, its half at the clamp an unbalanced [30/0/0/30] of four plies, its other
     half quasi-isotropic of eight, pulled: one sheet, each half its own layer and thickness, joined where they meet. Away from the clamp
     and the join, each half's plies carry the force per width by its own laminate, its unbalanced coupling whole (within 1 %)."""
     path, mapped = part(parts, "split strip")
@@ -842,7 +844,7 @@ def test_two_walls_in_one_plane_with_their_own_layups_carry_one_force_per_width_
 @needs_ccx
 @pytest.mark.parametrize("planted, fails", [("force", "equilibrium"), ("couple", "moment equilibrium")])
 def test_the_balances_of_a_sheet_solved_in_its_plane_still_catch_a_planted_imbalance(parts, monkeypatch, planted, fails):
-    """ADR-0169 amendment 4. A force the answer does not know of, a hundredth of the load, put on a node of the deck, unbalances the
+    """ADR-0169 amendment 5. A force the answer does not know of, a hundredth of the load, put on a node of the deck, unbalances the
     forces; two of them equal and opposite across the strip, a couple, leave the forces balanced and unbalance the moments."""
     path, mapped = part(parts, "strip")
     writer = part_solve.write_deck
@@ -865,7 +867,7 @@ def test_the_balances_of_a_sheet_solved_in_its_plane_still_catch_a_planted_imbal
 @needs_gmsh
 @needs_ccx
 def test_the_stress_is_read_at_a_holes_edge_and_never_at_a_supports_corner_or_a_loads_point(parts, tmp_path):
-    """ADR-0169 amendment 4. A strip with no hole, pulled: its lowest ratio lies beside its clamped end, where the clamp holds back its
+    """ADR-0169 amendment 5. A strip with no hole, pulled: its lowest ratio lies beside its clamped end, where the clamp holds back its
     narrowing and a corner's stress grows as the mesh is refined (ADR-0066). No element corner is read there: the answer is the
     integration points' lowest, and no face is taken to an edge. A plate with a hole and a point force pushing on the hole's edge: the
     elements the force acts on are not read at the edge, since a load's point is as singular as a support's corner; the rest of the
@@ -894,9 +896,15 @@ def test_the_stress_is_read_at_a_holes_edge_and_never_at_a_supports_corner_or_a_
     on_hole = set(model.holes[0]["nodes"].tolist())
     pushed_elements = {e for e, quad in enumerate(model.mesh.elements.tolist()) if on_hole & set(quad) and set(quad) & set(loaded.tolist())}
     assert pushed_elements
-    every = hole_edge_faces(model, faces.element, faces.ply, faces.height, faces.stress_12, faces.point)[0]
-    read = hole_edge_faces(model, faces.element, faces.ply, faces.height, faces.stress_12, faces.point, acted=loaded)[0]
-    assert pushed_elements <= set(every.tolist()) and not pushed_elements & set(read.tolist()) and read.size
+    every = hole_edge_faces(model, faces.element, faces.ply, faces.height, faces.stress_12, faces.point)
+    read = hole_edge_faces(model, faces.element, faces.ply, faces.height, faces.stress_12, faces.point, acted=loaded)
+
+    def corners_read(rows) -> set:  # the hole's corners a reading gives a value at (one row a corner and face, whichever element first)
+        return {tuple(np.round(place[:2] * 1e3, 6)) for place in rows[2]}
+
+    pushed_on_hole = {tuple(np.round(model.mesh.nodes[n][:2] * 1e3, 6)) for n in on_hole & set(loaded.tolist())}
+    assert pushed_on_hole and pushed_on_hole <= corners_read(every) and not pushed_on_hole & corners_read(read)
+    assert not pushed_elements & set(read[0].tolist()) and read[0].size
 
 
 # --- the studio tool's command ----------------------------------------------------------------------------------------------------
