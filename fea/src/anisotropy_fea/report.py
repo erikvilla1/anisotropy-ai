@@ -67,6 +67,7 @@ class ComparisonRow:
     reference: float
     kernel: float
     allowed: float  # the largest accepted absolute difference, tolerance and floor applied
+    face: str | None = None  # a shell ply's face, "bottom" or "top", from a "1:bottom" label; None for a membrane's ply and outside the plies
 
     @property
     def difference(self) -> float:
@@ -104,12 +105,20 @@ class GroupSummary:
 
 
 def parse_key(key: str) -> tuple[str, str, int | None, int]:
-    """`group[name][component]` or `group[name][ply][component]` into its parts."""
+    """`group[name][component]` or `group[name][ply][component]` into its parts; a shell ply's `ply:face` label gives its ply too
+    (`face_of` gives the face)."""
     match = KEY.match(key)
     if match is None:
         raise ValueError(f"{key!r} is not a comparison label")
-    ply = match["ply"]
-    return match["group"], match["name"], (int(ply) if ply is not None and ply.isdigit() else None), int(match["component"])
+    ply = (match["ply"] or "").split(":")[0]
+    return match["group"], match["name"], (int(ply) if ply.isdigit() else None), int(match["component"])
+
+
+def face_of(key: str) -> str | None:
+    """The face of a shell ply's label `group[name][1:bottom][component]`, "bottom" or "top"; None for any other label."""
+    match = KEY.match(key)
+    ply = match["ply"] if match is not None else None
+    return ply.split(":", 1)[1] if ply is not None and ":" in ply else None
 
 
 def comparison_rows(record: dict) -> tuple[list[ComparisonRow], list[str]]:
@@ -120,7 +129,8 @@ def comparison_rows(record: dict) -> tuple[list[ComparisonRow], list[str]]:
 
 def rows_from(comparison: Comparison) -> ComparisonRow:
     group, name, ply, component = parse_key(comparison.key)
-    return ComparisonRow(comparison.key, group, name, ply, component, comparison.expected, comparison.engine, comparison.allowed)
+    return ComparisonRow(comparison.key, group, name, ply, component, comparison.expected, comparison.engine, comparison.allowed,
+                         face_of(comparison.key))
 
 
 def summarize(rows: list[ComparisonRow]) -> list[GroupSummary]:
@@ -175,6 +185,7 @@ class Differing:
     plies: tuple[int, ...]  # the plies among them, bottom ply 1; empty outside the ply groups
     worst: ComparisonRow  # the one furthest apart
     of_largest: float  # the largest |difference| among them over the largest value compared in its own group
+    laminate: bool = False  # a laminate value among the plies' (a membrane's strain beside its plies' strains)
 
 
 def differing(rows: list[ComparisonRow]) -> list[Differing]:
@@ -190,7 +201,8 @@ def differing(rows: list[ComparisonRow]) -> list[Differing]:
     for (quantity, name), members in found.items():
         worst = max(members, key=lambda r: abs(r.difference))
         of_largest = max(abs(r.difference) / scale[r.group] if scale[r.group] else math.inf for r in members)
-        out.append(Differing(quantity, worst.group, name, len(members), tuple(sorted({r.ply for r in members if r.ply is not None})), worst, of_largest))
+        plies = tuple(sorted({r.ply for r in members if r.ply is not None}))
+        out.append(Differing(quantity, worst.group, name, len(members), plies, worst, of_largest, bool(plies) and any(r.ply is None for r in members)))
     return out
 
 
@@ -234,7 +246,8 @@ def differing_words(rows: list[ComparisonRow], record_units: str, units: str | N
         theirs, unit = _value(e.worst.reference, e.group, record_units, units)
         ours, _ = _value(e.worst.kernel, e.group, record_units, units)
         plies = f"{len(e.plies)} {'ply' if len(e.plies) == 1 else 'plies'}"
-        among = (f" ({plies} and the laminate)" if e.count > len(e.plies) else f" ({plies})") if e.plies else (f" ({e.count} values)" if e.count > 1 else "")
+        among = ((f" ({plies} and the laminate)" if e.laminate else f" ({e.count} values in {plies})" if e.count > len(e.plies) else f" ({plies})")
+                 if e.plies else (f" ({e.count} values)" if e.count > 1 else ""))
         parts.append(f"the {e.quantity} {_place(e)}{among}, the second solver's {theirs} against our {ours}{' ' + unit if unit else ''} at most, "
                      f"{_share(e.of_largest)} % of the largest value compared beside it")
     count = sum(e.count for e in entries)

@@ -283,6 +283,7 @@ def said_as_marked(data) -> str:
     assert words.count(CORNER_SENTENCE) == sum(f["at_held_corner"] for f in s["fpf"].values()), words
     assert words.count(HELD_EDGE_SENTENCE) == sum(f["touches_held"] and not f["at_held_corner"] for f in s["fpf"].values()), words
     assert "grow" not in words and "held corner" not in words and not any(word in words for word in GRIP_WORDS), words
+    assert ("the supports carry " in words) == (s["reaction"]["set"] == "the supports") and "the supports carries" not in words, words
     return words
 
 

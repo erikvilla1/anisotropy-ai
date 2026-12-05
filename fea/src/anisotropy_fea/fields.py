@@ -39,6 +39,7 @@ from typing import Any
 import numpy as np
 
 from anisotropy_engine.failure import CRITERIA
+from anisotropy_engine.laminate import ply_interfaces
 from anisotropy_engine.response import Loads, midplane_response, ply_surfaces
 
 from .cases import element_name
@@ -639,8 +640,9 @@ def flexure_readings(deck: Deck, solution: Solution, stress_12: np.ndarray, angl
     under the loading nose (between the two noses, at mid-span, in four-point bending) the deflection and the stresses of the two outer
     faces, the bottom face of the bottom ply and the top face of the top ply, each in the ply's fibre axes. The deflection is the nodes'
     w carried to the point; a stress is read from the element centroids, across the width between the columns either side of the line and
-    along the length as `_along` reads it, so it is the value on the line itself and not half an element away. None for anything but a
-    shell solve of a bending coupon on a structured mesh."""
+    along the length as `_along` reads it, so it is the value on the line itself and not half an element away. `shear` adds the shear
+    stress between the plies halfway along each shear span (`_shear_spans`). None for anything but a shell solve of a bending coupon on a
+    structured mesh."""
     if not isinstance(solution, ShellSolution) or stress_12.ndim != 4:
         return None
     mesh = solution.mesh
@@ -672,9 +674,41 @@ def flexure_readings(deck: Deck, solution: Solution, stress_12: np.ndarray, angl
     stress = lambda v: float(from_si(v, "stress", units))  # noqa: E731
     plies = stress_12.shape[1]
     face = lambda k, ply: {"ply": ply, "angle": float(angles[ply - 1]), **{name: stress(faces[k, i]) for i, name in enumerate(STRESS_NAMES)}}  # noqa: E731
-    return {"x": length(x), "y": length(at), "place": "under the loading nose" if one else "at mid-span, between the loading noses",
-            "supports": [length(y) for y in supports], "noses": [length(y) for y in noses], "deflection": length(float(deflection)),
-            "bottom": face(0, 1), "top": face(1, plies)}
+    out = {"x": length(x), "y": length(at), "place": "under the loading nose" if one else "at mid-span, between the loading noses",
+           "supports": [length(y) for y in supports], "noses": [length(y) for y in noses], "deflection": length(float(deflection)),
+           "bottom": face(0, 1), "top": face(1, plies)}
+    shear = _shear_spans(solution, centroids, x, supports, noses, angles, length, stress)
+    if shear is not None:
+        out["shear"] = shear
+    return out
+
+
+def _shear_spans(solution: ShellSolution, centroids: np.ndarray, x: float, supports: list[float], noses: list[float], angles: np.ndarray,
+                 length: Any, stress: Any) -> dict[str, Any] | None:
+    """The shear stress through the thickness in the length-thickness plane (tau_yz: the coupon's length runs along y) at every interface
+    between two plies, on the centre line halfway between each support and its nearer nose, where the strip carries a constant shear force
+    away from every line (ADR-0089 amendment 10), from the shear forces by the plies' equilibrium (ADR-0053 amendment 2). Read from the
+    element centroids as the faces are, linear along the length since nothing turns there. The largest is named with its side. None for a
+    coupon of one ply or of more than one section."""
+    mesh = solution.mesh
+    shear = transverse_shear_stresses(solution)
+    if shear is None or len(mesh.sections) != 1 or len(mesh.sections[0].plies) < 2:
+        return None
+    inner = np.stack(shear["xy"])[:, 1:, 0, 1]  # (ne, plies - 1): tau_yz on the bottom face of each ply above an interface
+    cells = _grid(inner, centroids)
+    if cells is None:
+        return None
+    cx, cy, values = cells
+    across = np.array([_across(cx, row, x) for row in values])
+    ys = [0.5 * (min(supports) + min(noses)), 0.5 * (max(noses) + max(supports))]
+    at = np.stack([_along(cy, across, y, kink=False) for y in ys])  # (2 sides, plies - 1)
+    z = ply_interfaces(list(mesh.sections[0].plies))[1:-1]
+    side, j = (int(i) for i in np.unravel_index(int(np.argmax(np.abs(at))), at.shape))
+    return {"plane": "length-thickness", "place": "halfway between each support and the loading nose" if len(noses) == 1 else
+            "halfway between each support and its nearer loading nose", "y": [length(y) for y in ys],
+            "interfaces": [{"below": k + 1, "above": k + 2, "angles": [float(angles[k]), float(angles[k + 1])], "z": length(float(z[k])),
+                            "values": [stress(float(at[0, k])), stress(float(at[1, k]))]} for k in range(at.shape[1])],
+            "largest": {"below": j + 1, "above": j + 2, "z": length(float(z[j])), "y": length(ys[side]), "value": stress(float(at[side, j]))}}
 
 
 def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, ...] | None = None, quality: QualityField | None = None,

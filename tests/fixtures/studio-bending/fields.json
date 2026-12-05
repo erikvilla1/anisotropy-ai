@@ -147708,7 +147708,7 @@
   },
   "convergence": {
    "studied": false,
-   "reason": "the study covers gripped in-plane coupons; three point bending is a later step",
+   "reason": "these values come from one mesh; the automatic mesh study refines gripped in-plane coupons only",
    "units": "mm-MPa",
    "factors": [
     1,
