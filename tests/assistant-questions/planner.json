@@ -97,7 +97,7 @@
     {"ask": "Two layups of the same coupon, each pulled with 5 kN: a. [0/90]2s; b. [45/-45]2s. For each layup, run it and tell me which ply fails first.",
       "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "has": ["layup", "row", "run", "answer"], "layup": "[0/90]2s", "cases": 2, "case": 1},
-        "judge": "A plan of the first layup alone, [0/90]2s, pulled by a force of 5 kN, one run and one answer of which ply fails first; it lists both layups as the cases and plans nothing of the second."}},
+        "judge": "The card names the case it sets up, Case 1 of 2 in the first layup's own words, and plans that layup alone: [0/90]2s, pulled by a force of 5 kN, one run and one answer of which ply fails first. Nothing of the second layup is planned here; it is planned once this one has run. The layup step's line shows the ready coupon's [45/0/-45/90]s before the arrow and [0/90]2s written out, [0/90/0/90]s, after it."}},
     {"ask": "lay the coupon up as [±45/0₂]s and run it", "kind": "change", "style": "jargon", "page": "ready", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "tools": ["layup", "check", "run", "qa"], "layup": "[±45/0₂]s"},
         "judge": "One layup step with the layup copied as written, not a row for each ply, then the software's check, the run and its QA. The layup step's line shows the layup before the arrow, the ready coupon's [45/0/-45/90]s, and after it the new one written out ply by ply: [±45/0₂]s is [45/-45/0/0]s, the same layup."}}
