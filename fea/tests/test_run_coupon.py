@@ -260,11 +260,12 @@ def test_a_gated_run_waits_once_the_coupon_is_named_and_before_its_attempt(tool,
             return {}
 
     def held_progress(what: str) -> dict:
+        """The progress that says the run is held, as read: a second read could catch the next write halfway and come back {}."""
         deadline = time.monotonic() + 60
-        while not read_progress().get("held"):
+        while not (now := read_progress()).get("held"):
             assert time.monotonic() < deadline and worker.is_alive(), f"the run never held {what}"
             time.sleep(0.05)
-        return read_progress()
+        return now
 
     first = held_progress("before the naming")  # the first hold: nothing named, nothing written (ADR-0056 amendment 6)
     assert first["coupon"] is None and first["stage"] == "the setup check" and first["attempt"] is None and not paths.LOCAL.exists()
