@@ -45,6 +45,7 @@ SETUP = {  # the checklist's items (checks.ITEMS) as checks: layer, id, the reco
 SECOND_SOLVER = ("fea", "FEA-SECOND-SOLVER", "ADR-0030")
 MESH_STUDY = ("fea", "FEA-MESH-CONVERGED", "ADR-0068")
 HOLE_STUDY = ("fea", "FEA-HOLE-SETTLED", "ADR-0030")  # amendment 13: the rows round an open-hole coupon's hole, refined until the answer settles
+HOLE_WATCH = ("fea", "FEA-HOLE-WATCH", "ADR-0030")  # amendment 13: the estimate from three meshes against the step a fourth made
 MESH_WORDS = {"reaction": "the reaction", "gauge_strain": "the strain in the gauge section", "plies": "the plies' shear stress",
               "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section"}
 
@@ -192,12 +193,39 @@ def hole_check(hole: dict[str, Any] | None) -> dict[str, Any] | None:
                  "An engineer should look at it before it is used.", evidence, basis)
 
 
+def watch_check(hole: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The settle rule watched on this run (ADR-0030 amendment 13): where the series refined from the rows as built had four meshes or
+    more, each estimate three meshes in a row made of the error left in the third, against the step the next mesh made. Pass when every
+    estimate covered its step; warn when one fell under it, since the factor of safety is measured on the amendment's coupons and not
+    derived. None for a run with fewer than four meshes in that series."""
+    if not hole or not hole.get("applies") or not hole.get("watch"):
+        return None
+    layer, check_id, basis = HOLE_WATCH
+    windows = hole["watch"]
+    # the windows by the nodes round the hole of each mesh, so the evidence stays a check's few values however long the series
+    evidence = {"windows": [{"nodes": [m["nodes"] for m in w["meshes"]] + [w["next"]["nodes"]], "estimate": w["estimate"], "step": w["step"],
+                             "one_way": w["one_way"], "covered": w["covered"]} for w in windows],
+                "safety": hole.get("safety"), "covered": all(w["covered"] is not False for w in windows)}
+    made = [w for w in windows if w["estimate"] is not None]
+    pairs = "; ".join(f"{100 * w['estimate']:.2g} % against {100 * w['step']:.2g} % (from {w['meshes'][0]['nodes']} nodes round the hole)" for w in made)
+    if not made:
+        return check(layer, check_id, "pass", "Mesh estimate against a further mesh", "The study refined the mesh round the hole "
+                     f"{len(windows) + 3} times from the rows as built, but no three meshes in a row moved one way, so none made an estimate "
+                     "to compare with the next.", evidence, basis)
+    if evidence["covered"]:
+        return check(layer, check_id, "pass", "Mesh estimate against a further mesh", "Each estimate three meshes in a row made of the "
+                     f"error left covered the step the next mesh made: {pairs}.", evidence, basis)
+    return check(layer, check_id, "warn", "Mesh estimate against a further mesh", "An estimate three meshes in a row made of the error "
+                 f"left fell under the step the next mesh made: {pairs}. The rule's factor of safety fell short on this laminate; an "
+                 "engineer should look at the answer before it is used.", evidence, basis)
+
+
 def run_checks(checklist: dict[str, Any] | None, record: Path | None, study: dict[str, Any] | None,
                not_run: str | None = None, hole: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every check of a run that reached its result, in the record's order: the setup, the second solver (`not_run`, why it did not
-    finish), the mesh, and for an open-hole coupon the rows round its hole (`hole`, its study)."""
-    found = hole_check(hole)
-    return [*setup_checks(checklist), second_solver_check(record, not_run, hole), mesh_check(study), *([] if found is None else [found])]
+    finish), the mesh, and for an open-hole coupon the rows round its hole (`hole`, its study) and the study's rule watched."""
+    found = [c for c in (hole_check(hole), watch_check(hole)) if c is not None]
+    return [*setup_checks(checklist), second_solver_check(record, not_run, hole), mesh_check(study), *found]
 
 
 def run_verdict(checks: list[dict[str, Any]]) -> str:

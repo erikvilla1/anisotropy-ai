@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   bannedIn, checkText, CUSTOMER_DOWNLOADS, customerText, downloadable, downloadName, DOWNLOAD_LABELS, downloadsFor, FILE_URL_KEY, heldWords, loadWords, queueAhead,
-  REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
+  previewBanner, previewNote, previewSentence, REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
 } from "../lib/studio-copy";
 
 const fixture = (name: string, dir = "studio") => JSON.parse(readFileSync(`tests/fixtures/${dir}/${name}.json`, "utf8"));
@@ -122,6 +122,21 @@ test("the verification line says verified only when every value agrees, from the
   assert.deepEqual(verificationOf(killed, null, true), { line: "Not checked by a second solver: it was stopped before it finished, most likely because this model needs more memory than its machine has", verified: false });
   assert.deepEqual(verificationOf(killed), { line: "Reference solver check not run: it was stopped before it finished, most likely because this model needs more memory than its machine has", verified: false });
   assert.equal(killed.startsWith(NOT_RUN) && /CalculiX/.test(verificationOf(killed, null, true)!.line), false);
+});
+
+test("a preview says the run verifies it, and an open-hole coupon's that the run first refines the mesh round its hole (ADR-0030 amendment 13)", () => {
+  assert.equal(previewNote({ coupon: { kind: "tension" } }), "preview, run the analysis to verify");
+  assert.equal(previewSentence({ coupon: { kind: "tension" } }), "Preview: run the analysis to verify.");
+  assert.equal(previewNote({}), "preview, run the analysis to verify");
+  // the preview solves the rows round the hole as built; the run refines them until the answer settles, so the preview never reads as
+  // the answer the run gives
+  assert.equal(previewNote({ coupon: { kind: "open_hole_tension" } }), "preview on the first mesh round the hole: the run refines it until the answer settles");
+  assert.equal(previewSentence({ coupon: { kind: "open_hole_tension" } }), "Preview on the first mesh round the hole: the run refines it until the answer settles.");
+  // the banner over the preview's picture
+  assert.equal(previewBanner({ coupon: { kind: "tension" } }, false), "Run the analysis to verify it and write the report.");
+  assert.equal(previewBanner({ coupon: { kind: "open_hole_tension" } }, false),
+    "This is on the first mesh round the hole: Run analysis refines it until the answer settles, then verifies it and writes the report.");
+  assert.match(previewBanner({ coupon: { kind: "tension" } }, true), /^Nonlinear geometry is on: Run analysis follows the plate's shape/);
 });
 
 test("files are offered once the run has ended, never while they are still being written (ADR-0064 amendment 2)", () => {

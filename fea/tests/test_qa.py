@@ -12,7 +12,7 @@ import pytest
 from anisotropy_fea import paths, qa
 from anisotropy_fea.case_pages import record_rows
 from anisotropy_fea.report import ComparisonRow, differing, differing_brief, differing_words
-from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, check, hole_check, mesh_check, qa_record, run_checks, run_verdict,
+from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, check, hole_check, mesh_check, qa_record, run_checks, run_verdict, watch_check,
                                second_solver_check, setup_checks)
 
 RECORD = paths.FEA / "checks" / "d3039-im7-8552" / "records" / "d3039-im7-8552-calculix.toml"  # a public check record
@@ -115,6 +115,36 @@ def test_an_open_hole_coupons_rows_are_a_check_and_the_second_solver_says_it_com
     assert [c["check"] for c in checks[-3:]] == ["FEA-SECOND-SOLVER", "FEA-MESH-CONVERGED", "FEA-HOLE-SETTLED"]
     assert [c["check"] for c in run_checks(None, RECORD, None)][-1] == "FEA-MESH-CONVERGED"
     for found in (passed, warned, compared):
+        assert not any(re.search(rf"\b{word}\b", found["message"]) for word in FORBIDDEN)
+
+
+def window(estimate: float | None, step: float, nodes: int = 64) -> dict:
+    """One window of `hole_study.watch`: three meshes in a row from `nodes` round the hole, and the next."""
+    return {"meshes": [{"nodes": nodes, "rings": 12}, {"nodes": nodes * 3 // 2, "rings": 18}, {"nodes": nodes * 9 // 4, "rings": 27}],
+            "next": {"nodes": nodes * 27 // 8, "rings": 40}, "estimate": estimate, "step": step, "one_way": True,
+            "covered": None if estimate is None else estimate >= step}
+
+
+def test_the_settle_rule_is_watched_on_a_run_with_four_meshes_or_more():
+    """ADR-0030 amendment 13: the factor of safety is measured on the amendment's coupons, not derived, so a run whose study refined the
+    hole's rows four times or more records each estimate three meshes in a row made against the step the next mesh made."""
+    assert watch_check(hole(True)) is None and watch_check(None) is None  # three meshes: nothing to watch
+    covered = watch_check({**hole(True), "safety": 1.5, "watch": [window(0.0231, 0.00654)]})
+    assert covered["check"] == "FEA-HOLE-WATCH" and covered["verdict"] == "pass" and covered["layer"] == "fea"
+    assert covered["message"] == ("Each estimate three meshes in a row made of the error left covered the step the next mesh made: "
+                                  "2.3 % against 0.65 % (from 64 nodes round the hole).")
+    assert covered["evidence"]["covered"] and covered["evidence"]["safety"] == 1.5
+    assert covered["evidence"]["windows"] == [{"nodes": [64, 96, 144, 216], "estimate": 0.0231, "step": 0.00654, "one_way": True, "covered": True}]
+    # a long series from a few nodes round the hole still keeps its evidence to a check's few values (the record refuses over 4,000)
+    long = watch_check({**hole(True), "watch": [window(0.1 / k, 0.01 / k, 8 * k) for k in range(1, 11)]})
+    assert len(json.dumps(long["evidence"])) < 2000
+    short = watch_check({**hole(True), "watch": [window(0.0231, 0.00654), window(0.004, 0.006, 96)]})
+    assert short["verdict"] == "warn" and "fell short on this laminate" in short["message"] and "0.4 % against 0.6 % (from 96" in short["message"]
+    none = watch_check({**hole(True), "watch": [window(None, 0.001)]})
+    assert none["verdict"] == "pass" and "none made an estimate" in none["message"]
+    checks = run_checks(None, RECORD, {"studied": False, "reason": "a stand-in"}, hole={**hole(True), "watch": [window(0.0231, 0.00654)]})
+    assert [c["check"] for c in checks[-2:]] == ["FEA-HOLE-SETTLED", "FEA-HOLE-WATCH"]
+    for found in (covered, short, none):
         assert not any(re.search(rf"\b{word}\b", found["message"]) for word in FORBIDDEN)
 
 

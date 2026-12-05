@@ -135,6 +135,24 @@ def sizes(series: list[dict[str, Any]]) -> list[float]:
     return [size(e["nodes"], e["rings"]) for e in series]
 
 
+def watch(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rule watched on a run (ADR-0030 amendment 13): for every four meshes in a row of the series refined by `RATIO`, the error left
+    in the third answer as the first three estimated it, against the step the fourth made, as a fraction of the third. Where the series
+    moves one way the third's error is at least that step, so an estimate under it was too small. `SAFETY` is measured on the amendment's
+    coupons, not derived, and this shows on every run with four meshes or more whether it still holds. Empty for fewer than four."""
+    found = []
+    for k in range(3, len(series)):
+        three, fourth = series[k - 3:k], series[k]
+        made = estimate([e["factor"] for e in three], sizes(three))
+        third, second = three[-1]["factor"], three[-2]["factor"]
+        step = abs(fourth["factor"] - third) / (abs(third) or 1.0)
+        left = None if made is None else made["left"]
+        found.append({"meshes": [{"nodes": e["nodes"], "rings": e["rings"]} for e in three],
+                      "next": {"nodes": fourth["nodes"], "rings": fourth["rings"]}, "estimate": left, "step": float(step),
+                      "one_way": bool((fourth["factor"] - third) * (third - second) > 0.0), "covered": None if left is None else bool(left >= step)})
+    return found
+
+
 def settled(found: dict[str, Any] | None) -> bool:
     return bool(found and found["monotone"] and found["left"] is not None and found["left"] < SETTLED)
 
@@ -171,8 +189,8 @@ def applies(spec: CouponSpec) -> bool:
 def settle(spec: CouponSpec, solve: Callable[[CouponSpec], float | None] = answer_factor, most: int = MOST_ELEMENTS) -> dict[str, Any]:
     """The coupon's answer as its hole's rows are refined by `RATIO`, from the rows as built, until it settles; where the next rows would
     pass `most` elements first, the series of three that ends at the largest rows that fit. Returns every solve in the order made (its
-    rows, elements, answer and seconds), the series the estimate is made on, the estimate, whether it settled, and the rows the run uses:
-    the last of that series. A spec whose rows as built already pass `most` is left to the setup check that refuses it."""
+    rows, elements, answer and seconds), the series the estimate is made on, the estimate, whether it settled, the rule watched on the
+    series refined from the rows as built (`watch`), and the rows the run uses: the last of the series the estimate is made on. A spec whose rows as built already pass `most` is left to the setup check that refuses it."""
     solved: dict[tuple[int, int], dict[str, Any]] = {}
     order: list[dict[str, Any]] = []
 
@@ -188,9 +206,11 @@ def settle(spec: CouponSpec, solve: Callable[[CouponSpec], float | None] = answe
             order.append(solved[key])
         return solved[key]
 
-    def result(series: list[dict[str, Any]], found: dict[str, Any] | None, finest: bool) -> dict[str, Any]:
-        return {"applies": True, "solves": order, "series": series, "estimate": found, "settled": settled(found), "mark": SETTLED,
-                "ratio": RATIO, "most": most, "at_the_limit": finest, "rows": {key: series[-1][key] for key in ("nodes", "rings", "elements", "growth")}}
+    def result(chosen: list[dict[str, Any]], found: dict[str, Any] | None, finest: bool) -> dict[str, Any]:
+        # the watch is on the series refined by RATIO from the rows as built (`series`); the series at the limit is three meshes
+        return {"applies": True, "solves": order, "series": chosen, "estimate": found, "settled": settled(found), "mark": SETTLED,
+                "ratio": RATIO, "safety": SAFETY, "most": most, "at_the_limit": finest, "watch": watch(series),
+                "rows": {key: chosen[-1][key] for key in ("nodes", "rings", "elements", "growth")}}
 
     if not fits(spec, most):
         return {"applies": False, "why": f"the rows as built pass {most:,} elements", "solves": [], "series": []}

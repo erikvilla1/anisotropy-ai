@@ -444,6 +444,27 @@ export function verificationOf(result: string | null | undefined, beside?: { agr
   return { ...found, line: found.line.replace(/^(Checked by a second solver|A second solver differs|Verified against reference solver|Reference solver check)/, `$1${where}`) };
 }
 
+/** What a preview's answer says of itself (ADR-0086): run the analysis to verify it. An open-hole coupon's preview is on the rows round its
+ * hole as built, and the run refines them until the answer settles before it answers (ADR-0030 amendment 13), so its own words say so. */
+type Couponed = { coupon?: { kind?: string | null } | null } | null | undefined;
+export const PREVIEW_NOTE = "preview, run the analysis to verify";
+export const PREVIEW_HOLE_NOTE = "preview on the first mesh round the hole: the run refines it until the answer settles";
+export function previewNote(fields: Couponed): string {
+  return fields?.coupon?.kind === "open_hole_tension" ? PREVIEW_HOLE_NOTE : PREVIEW_NOTE;
+}
+/** The same as a sentence, as the working's note ends: "Preview: run the analysis to verify." */
+export function previewSentence(fields: Couponed): string {
+  return fields?.coupon?.kind === "open_hole_tension" ? "Preview on the first mesh round the hole: the run refines it until the answer settles." : "Preview: run the analysis to verify.";
+}
+
+/** What the preview's banner says after its time: a linear preview of a plate with nonlinear geometry that the run's answer will differ from
+ * (ADR-0142), an open-hole coupon's preview on the first mesh round its hole (ADR-0030 amendment 13), else that the run verifies it. */
+export function previewBanner(fields: Couponed, linear: boolean): string {
+  if (linear) return "Nonlinear geometry is on: Run analysis follows the plate's shape, and its answer will differ from this one.";
+  if (fields?.coupon?.kind === "open_hole_tension") return "This is on the first mesh round the hole: Run analysis refines it until the answer settles, then verifies it and writes the report.";
+  return "Run the analysis to verify it and write the report.";
+}
+
 /** The study's first mesh, where the run refined an open-hole coupon's hole rows past it (ADR-0030 amendment 13): the nodes round the hole
  * the second solver solved; null otherwise. */
 export const firstMeshOf = (summary: { hole_study?: { first: { nodes: number }; rows: { nodes: number } } | null } | null | undefined): number | null =>

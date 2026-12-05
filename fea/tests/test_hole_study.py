@@ -134,6 +134,29 @@ def test_the_rows_are_refined_until_the_answer_settles_and_the_last_rows_are_the
     assert study["rows"] == {"nodes": 160, "rings": 30, "elements": study["series"][-1]["elements"], "growth": study["series"][-1]["growth"]}
     # the estimate is on the safe side of the error the last rows still have
     assert study["estimate"]["left"] > abs(study["series"][-1]["factor"] - 0.44) / study["series"][-1]["factor"]
+    # the rule watched: each three meshes in a row against the step the next made, both covered
+    assert [(w["meshes"][0]["nodes"], w["next"]["nodes"]) for w in study["watch"]] == [(32, 112), (48, 160)]
+    assert all(w["covered"] and w["one_way"] for w in study["watch"]) and study["safety"] == hs.SAFETY
+
+
+def test_the_rule_is_watched_by_the_step_a_fourth_mesh_makes():
+    """ADR-0030 amendment 13: the factor of safety is measured, not derived, so a run with four meshes or more says whether the estimate
+    the first three made covered the step the fourth made, which is the least the third's error can be when the series moves one way."""
+    def series(*factors):
+        return [{"nodes": n, "rings": r, "factor": f} for (n, r), f in zip(((64, 12), (96, 18), (144, 27), (216, 40)), factors)]
+
+    # the cross-ply coupon's first four meshes (CASES): the first three estimated 2.3 %, the fourth stepped 0.65 %
+    (cross,) = hs.watch(series(0.275749, 0.266698, 0.262343, 0.260626))
+    assert cross["meshes"] == [{"nodes": 64, "rings": 12}, {"nodes": 96, "rings": 18}, {"nodes": 144, "rings": 27}]
+    assert cross["next"] == {"nodes": 216, "rings": 40} and cross["covered"] and cross["one_way"]
+    assert cross["estimate"] == pytest.approx(0.02309, abs=5e-5) and cross["step"] == pytest.approx(0.001717 / 0.262343)
+    # a fourth mesh that steps further than the three estimated: not covered
+    (short,) = hs.watch(series(1.0, 0.99, 0.985, 0.95))
+    assert short["covered"] is False and short["step"] > short["estimate"]
+    # three that move no one way make no estimate to compare
+    (none,) = hs.watch(series(1.0, 0.99, 0.995, 0.994))
+    assert none["estimate"] is None and none["covered"] is None
+    assert hs.watch(series(1.0, 0.99, 0.985)) == []
 
 
 def test_where_the_next_rows_pass_the_limit_the_series_ends_at_the_largest_rows_that_fit():
@@ -262,6 +285,8 @@ def test_on_every_case_it_was_checked_on_the_rule_asks_for_the_same_meshes_and_i
     last = study["series"][-1]["factor"]
     assert abs(last - best) / best < study["estimate"]["left"] < hs.SETTLED
     assert (study["solves"][0]["factor"] - best) / best > 0  # the rows as built read every one of them strong
+    # the rule watched: where the series from the rows as built ran to four meshes, the estimate the first three made covered the fourth's step
+    assert len(study["watch"]) == (1 if len(solves) == 7 else 0) and all(w["covered"] for w in study["watch"])
 
 
 @needs_gmsh
