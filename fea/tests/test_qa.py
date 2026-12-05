@@ -12,8 +12,8 @@ import pytest
 from anisotropy_fea import paths, qa
 from anisotropy_fea.case_pages import record_rows
 from anisotropy_fea.report import ComparisonRow, differing, differing_brief, differing_words
-from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, check, mesh_check, qa_record, run_checks, run_verdict, second_solver_check,
-                               setup_checks)
+from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, check, hole_check, mesh_check, qa_record, run_checks, run_verdict,
+                               second_solver_check, setup_checks)
 
 RECORD = paths.FEA / "checks" / "d3039-im7-8552" / "records" / "d3039-im7-8552-calculix.toml"  # a public check record
 FORBIDDEN = ("CalculiX", "kernel", "engine", "record", "ADR-")  # what a customer never reads in a check's words (ADR-0091)
@@ -82,6 +82,40 @@ def test_a_second_solver_that_did_not_finish_is_a_warning_that_says_why_whatever
     assert not any(re.search(rf"\b{word}\b", result["message"]) for word in FORBIDDEN) and result["basis"] == "ADR-0064"
     checks = run_checks(None, RECORD, {"studied": False, "reason": "a stand-in"}, why)
     assert checks[-2] == result and run_verdict(checks) == "needs engineer"
+
+
+def hole(settled: bool) -> dict:
+    """A study of the rows round an open-hole coupon's hole (ADR-0030 amendment 13), as `hole_study.settle` returns it."""
+    series = [{"nodes": n, "rings": r, "elements": e, "factor": f, "growth": 1.0, "seconds": 4.0}
+              for n, r, e, f in ((64, 12, 10556, 0.5040), (96, 18, 13052, 0.5017), (144, 27, 17516, 0.5008))]
+    return {"applies": True, "solves": series, "series": series, "estimate": {"ratio": 0.4, "order": 2.3, "left": 0.0015 if settled else 0.009,
+            "monotone": True}, "settled": settled, "mark": 0.005, "ratio": 1.5, "most": 40000, "at_the_limit": not settled,
+            "rows": {"nodes": 144, "rings": 27, "elements": 17516, "growth": 1.04}}
+
+
+def test_an_open_hole_coupons_rows_are_a_check_and_the_second_solver_says_it_compared_the_first_mesh():
+    """ADR-0030 amendment 13: the answer is on the rows the study settled on, the second solver on the rows as built. The check of the
+    hole's rows passes when the answer settled and warns when it did not; the second solver's check says which mesh it compared."""
+    passed, warned = hole_check(hole(True)), hole_check(hole(False))
+    assert passed["verdict"] == "pass" and passed["check"] == "FEA-HOLE-SETTLED" and passed["layer"] == "fea"
+    assert passed["message"] == ("The mesh round the hole was refined until the answer settled: 3 meshes, from 64 to 144 nodes round the hole, "
+                                 "the error left estimated at 0.15 %, under 0.5 %.")
+    assert warned["verdict"] == "warn" and "did not settle within 0.5 %" in warned["message"] and "40,000 elements" in warned["message"]
+    assert passed["evidence"]["series"][-1] == {"nodes": 144, "rings": 27, "elements": 17516, "factor": 0.5008}
+    assert hole_check(None) is None and hole_check({"applies": False, "why": "no criterion"}) is None
+    compared = second_solver_check(RECORD, hole=hole(True))
+    plain = second_solver_check(RECORD)
+    assert compared["verdict"] == plain["verdict"] and compared["message"].startswith(plain["message"])
+    assert compared["message"].endswith("It compared the first mesh round the hole (64 nodes, 12 rings), not the finer one the answer is on "
+                                        "(144 nodes, 27 rings); the study of the hole's rows judges that mesh.")
+    assert compared["evidence"]["mesh"] == {"compared": {"nodes": 64, "rings": 12}, "answer": {"nodes": 144, "rings": 27}}
+    same = {**hole(True), "rows": {"nodes": 64, "rings": 12, "elements": 10556, "growth": 1.1}}
+    assert second_solver_check(RECORD, hole=same) == plain  # the answer on the rows as built: nothing to say
+    checks = run_checks(None, RECORD, {"studied": False, "reason": "a stand-in"}, hole=hole(False))
+    assert [c["check"] for c in checks[-3:]] == ["FEA-SECOND-SOLVER", "FEA-MESH-CONVERGED", "FEA-HOLE-SETTLED"]
+    assert [c["check"] for c in run_checks(None, RECORD, None)][-1] == "FEA-MESH-CONVERGED"
+    for found in (passed, warned, compared):
+        assert not any(re.search(rf"\b{word}\b", found["message"]) for word in FORBIDDEN)
 
 
 def test_the_mesh_check_passes_only_when_every_quantity_settled():

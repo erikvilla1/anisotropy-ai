@@ -50,7 +50,7 @@ import { runWhen } from "@/lib/run-history";
 import { TOW_TEST } from "@/lib/studio-tow";
 import { ENABLED, hiddenReason, isTestEnabled, isUnsymmetricLayup, understoodWithout, withoutHidden } from "@/lib/enabled-tests";
 import { tensionReady, valuesInUse, workspaceValues } from "@/lib/tension-screen";
-import { ANALYSIS_UNAVAILABLE, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, verificationOf } from "@/lib/studio-copy";
+import { ANALYSIS_UNAVAILABLE, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, verificationOf, firstMeshOf } from "@/lib/studio-copy";
 
 const RUN_BY_KEY = "anisotropy.studio.run_by";
 
@@ -1300,7 +1300,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const s = fields.summary, lab = fields.labels;
     const earliest = s.earliest ? s.fpf[s.earliest] : null;
     const stat = answerStat(fields, printed); // the answer the page leads with (ADR-0085); a result written before it keeps the whole model's first failure
-    const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests) : null;
+    const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests, firstMeshOf(s)) : null;
     return (
       <div data-testid="chat-result">
         <h4>Results</h4>
@@ -1316,6 +1316,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           ) : <div><span>First-ply failure</span><strong>–</strong><small>no criterion selected</small></div>}
         </div>
         {stat?.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-not-known">{stat.notKnown}</p> : null}
+        {stat?.hole ? <p className="chat-note" data-testid="chat-result-hole">{stat.hole}</p> : null}
+        {stat?.holeSeries.length ? <details className="chat-details" data-testid="chat-result-hole-series"><summary>Details</summary>
+          <table><thead><tr><th>Nodes round the hole</th><th>Rings</th><th>Elements</th><th>R</th></tr></thead>
+            <tbody>{stat.holeSeries.map((m) => <tr key={`${m.nodes}/${m.rings}`}><td>{m.nodes}</td><td>{m.rings}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimate is made on the last three.</p></details> : null}
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}

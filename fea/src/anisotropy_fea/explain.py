@@ -96,10 +96,17 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
         facts[f"max_{name}_element"] = m["label"].rsplit(".", 1)[-1]
         facts[f"max_{name}_face"] = m.get("face")
     # the answer is given on the verdict's basis (ADR-0085): the gauge section when the coupon has one, the whole model otherwise
-    peak = summary.get("hole_peak")
-    if peak:  # an open-hole coupon's laminate peak beside the hole, against the largest its hole mesh is measured for (ADR-0030 amendment 12)
+    peak, study = summary.get("hole_peak"), summary.get("hole_study")
+    if study:  # an open-hole coupon's hole rows refined until its answer settled, or the finest the limit allows (ADR-0030 amendment 13)
+        facts.update({"hole_settled": bool(study["settled"]), "hole_left": None if study["left"] is None else printed(100.0 * float(study["left"])),
+                      "hole_meshes": int(study["meshes"]), "hole_first_nodes": int(study["first"]["nodes"]), "hole_nodes": int(study["rows"]["nodes"]),
+                      "hole_series": [printed(float(entry["factor"])) for entry in study["series"]]})
+    elif peak:  # a quick solve: the laminate's peak beside the hole against the largest its rows are measured for (ADR-0030 amendment 12)
         facts.update({"hole_peak": printed(float(peak["peak"])), "hole_peak_measured": printed(float(peak["measured_to"])),
                       "hole_peak_beyond": bool(peak["beyond"])})
+    from .fields import hole_not_known  # noqa: E402  (fields imports this module's printing through working.py)
+
+    facts["hole_not_known"] = hole_not_known(summary)
     verdict = summary.get("verdict")
     gauge = bool(verdict and verdict["basis"] == "gauge")
     table = summary.get("fpf_gauge", {}) if gauge else summary["fpf"]
@@ -232,7 +239,7 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
     ordered = sorted(facts["criteria"], key=lambda c: facts[f"{c}_factor"])
     L = facts["length_unit"]
     loads = "every applied load" if facts.get("every_load") else "the applied loading"
-    holds = "reads as holding" if facts.get("hole_peak_beyond") else "holds"
+    holds = "reads as holding" if facts.get("hole_not_known") else "holds"
     for criterion in ordered:
         name = CRITERION.get(criterion, criterion)
         factor, ply, angle = facts[f"{criterion}_factor"], facts[f"{criterion}_ply"], facts[f"{criterion}_angle"]
@@ -274,7 +281,17 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
         if facts.get(f"{criterion}_touches_held"):
             text += " " + held_sentence(bool(facts.get(f"{criterion}_at_held_corner")), "That element")
         out.append(text)
-    if facts.get("hole_peak_beyond"):
+    if "hole_settled" in facts:
+        meshes = f"{facts['hole_meshes']} meshes, from {facts['hole_first_nodes']} to {facts['hole_nodes']} nodes round the hole"
+        if facts["hole_settled"]:
+            out.append(f"The mesh round the hole was refined until the answer settled: {meshes}, the error left estimated at "
+                       f"{number(facts['hole_left'])} %.")
+        else:
+            out.append(f"The mesh round the hole was refined to the finest the element limit allows, {meshes}, and the answer did not settle "
+                       f"(the factor on the last meshes {', '.join(number(v) for v in facts['hole_series'])}): "
+                       + ("whether the laminate holds is not known from this mesh." if facts["hole_not_known"] else
+                          "a ply fails at the applied loading, and each finer mesh lowered the factor, so it fails all the same."))
+    elif facts.get("hole_peak_beyond"):
         out.append(f"Beside the hole this laminate's stress peaks at {number(facts['hole_peak'])} times the far stress, past the "
                    f"{number(facts['hole_peak_measured'])} the mesh round the hole is measured for: a peak this sharp is read low there, so the "
                    "factor can read high and whether the laminate holds is not known from this mesh; where a ply fails at the applied loading "

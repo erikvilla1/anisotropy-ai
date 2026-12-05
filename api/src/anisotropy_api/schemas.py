@@ -506,8 +506,8 @@ class JobAnswer(Contract):
     """A done run's answer in a few values (ADR-0109), as the fea package wrote it: on the gauge section or the whole model, by the
     criterion that governs, whether a ply fails at the applied loading, the factor on that loading at first-ply failure, and the ply.
     `followed` marks a plate solved with nonlinear geometry (ADR-0142): its factor is one over the failure index at the applied loading
-    and no multiple of it. `not_known` marks an open-hole coupon whose laminate's peak beside the hole is past what its mesh is measured
-    for (ADR-0030 amendment 12): no ply fails as read, but whether it holds is not known from that mesh."""
+    and no multiple of it. `not_known` marks an open-hole coupon whose answer is not known from its mesh (ADR-0030 amendments 12 and 13):
+    its hole's rows did not settle the answer within the element limit, or its laminate peaks past what its rows are measured for."""
 
     basis: Literal["gauge", "whole"]
     criterion: str

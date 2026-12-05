@@ -30,6 +30,8 @@ test("the pipeline's stages fold into five steps, and a job's state says which i
   // the mesh study runs after the result since ADR-0064 amendment 3, under its own name: the report's step; a run of before keeps its study in solving
   assert.equal(states({ state: "running", stage: "the mesh study" }), "done done done done current");
   assert.equal(states({ state: "running", stage: "the convergence study" }), "done done current waiting waiting");
+  // an open-hole coupon's rows refined until the answer settles (ADR-0030 amendment 13): its outcome is the mesh, so it is meshing
+  assert.equal(states({ state: "running", stage: "the mesh round the hole" }), "done current waiting waiting waiting");
   const missing = { state: "done", stage: "the outputs", documents: "the package was written without its document", outputs: { package: "p" } };
   assert.equal(runSteps(missing as Parameters<typeof runSteps>[0]).map((s) => s.state).join(" "), "done done done done stopped"); // the hosted row's word
 });

@@ -6,7 +6,8 @@ The run's verdict follows from its rows alone: "blocked" when a check blocks, "n
 check passes, "unchecked" when there are none.
 
 This first step writes the checks a run already makes into the record, and changes no run: the setup checklist (ADR-0051), the second
-solver's comparison (ADR-0030) and the mesh study (ADR-0068). A run reaches its result only past the setup check, so of these only a
+solver's comparison (ADR-0030), the mesh study (ADR-0068) and, for an open-hole coupon, the study of the rows round its hole (ADR-0030
+amendment 13). A run reaches its result only past the setup check, so of these only a
 setup item can block, and a run it blocks is refused before its result; the comparison and the study warn. Every number here is read
 from what the run computed; nothing is computed again.
 """
@@ -43,6 +44,7 @@ SETUP = {  # the checklist's items (checks.ITEMS) as checks: layer, id, the reco
 }
 SECOND_SOLVER = ("fea", "FEA-SECOND-SOLVER", "ADR-0030")
 MESH_STUDY = ("fea", "FEA-MESH-CONVERGED", "ADR-0068")
+HOLE_STUDY = ("fea", "FEA-HOLE-SETTLED", "ADR-0030")  # amendment 13: the rows round an open-hole coupon's hole, refined until the answer settles
 MESH_WORDS = {"reaction": "the reaction", "gauge_strain": "the strain in the gauge section", "plies": "the plies' shear stress",
               "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section"}
 
@@ -97,9 +99,29 @@ def setup_checks(checklist: dict[str, Any] | None) -> list[dict[str, Any]]:
     return out
 
 
-def second_solver_check(record: Path | None, not_run: str | None = None) -> dict[str, Any]:
+def second_solver_check(record: Path | None, not_run: str | None = None, hole: dict[str, Any] | None = None) -> dict[str, Any]:
     """Whether every value compared with the second solver agrees within the record's tolerance: pass, or warn with how many do not.
-    `not_run`, why the second solver did not finish: a warning that says so, whatever record is on disk (ADR-0064 amendment 4)."""
+    `not_run`, why the second solver did not finish: a warning that says so, whatever record is on disk (ADR-0064 amendment 4). `hole`, the
+    study of an open-hole coupon's rows (ADR-0030 amendment 13): where the answer is on finer rows than the first, the check says that
+    the second solver compared the first mesh, which shows that the two solve one model alike, not that the answer's mesh is fine enough."""
+    checked = second_solver_words(record, not_run)
+    first, rows = first_and_answer_rows(hole)
+    if first is None or (first["nodes"], first["rings"]) == (rows["nodes"], rows["rings"]):
+        return checked
+    words = (f" It compared the first mesh round the hole ({first['nodes']} nodes, {first['rings']} rings), not the finer one the answer is on "
+             f"({rows['nodes']} nodes, {rows['rings']} rings); the study of the hole's rows judges that mesh.")
+    return {**checked, "message": checked["message"] + words,
+            "evidence": {**checked["evidence"], "mesh": {"compared": {"nodes": first["nodes"], "rings": first["rings"]},
+                                                         "answer": {"nodes": rows["nodes"], "rings": rows["rings"]}}}}
+
+
+def first_and_answer_rows(hole: dict[str, Any] | None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    if not hole or not hole.get("applies") or not hole.get("solves"):
+        return None, {}
+    return hole["solves"][0], hole["rows"]
+
+
+def second_solver_words(record: Path | None, not_run: str | None = None) -> dict[str, Any]:
     layer, check_id, basis = SECOND_SOLVER
     label = "Second solver agrees"
     if not_run is not None:
@@ -150,11 +172,32 @@ def mesh_check(study: dict[str, Any] | None) -> dict[str, Any]:
                  evidence, basis)
 
 
+def hole_check(hole: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Whether the answer settled as the rows round an open-hole coupon's hole were refined (ADR-0030 amendment 13): pass when it did,
+    warn when it did not within the element limit. None for a run with no such study."""
+    if not hole or not hole.get("applies"):
+        return None
+    layer, check_id, basis = HOLE_STUDY
+    solves, rows, found = hole["solves"], hole["rows"], hole.get("estimate") or {}
+    left = found.get("left")
+    evidence = {"settled": bool(hole["settled"]), "left": left, "mark": hole["mark"], "at_the_limit": bool(hole["at_the_limit"]),
+                "most": hole["most"], "meshes": len(solves), "rows": {"nodes": rows["nodes"], "rings": rows["rings"], "elements": rows["elements"]},
+                "series": [{"nodes": e["nodes"], "rings": e["rings"], "elements": e["elements"], "factor": e["factor"]} for e in hole["series"]]}
+    meshes = f"{len(solves)} meshes, from {solves[0]['nodes']} to {rows['nodes']} nodes round the hole"
+    if hole["settled"]:
+        return check(layer, check_id, "pass", "Mesh round the hole settled", f"The mesh round the hole was refined until the answer settled: {meshes}, "
+                     f"the error left estimated at {100 * left:.2g} %, under {100 * hole['mark']:g} %.", evidence, basis)
+    return check(layer, check_id, "warn", "Mesh round the hole settled", f"The mesh round the hole was refined to the finest the element limit "
+                 f"allows ({hole['most']:,} elements), {meshes}, and the answer did not settle within {100 * hole['mark']:g} %. "
+                 "An engineer should look at it before it is used.", evidence, basis)
+
+
 def run_checks(checklist: dict[str, Any] | None, record: Path | None, study: dict[str, Any] | None,
-               not_run: str | None = None) -> list[dict[str, Any]]:
+               not_run: str | None = None, hole: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every check of a run that reached its result, in the record's order: the setup, the second solver (`not_run`, why it did not
-    finish), the mesh."""
-    return [*setup_checks(checklist), second_solver_check(record, not_run), mesh_check(study)]
+    finish), the mesh, and for an open-hole coupon the rows round its hole (`hole`, its study)."""
+    found = hole_check(hole)
+    return [*setup_checks(checklist), second_solver_check(record, not_run, hole), mesh_check(study), *([] if found is None else [found])]
 
 
 def run_verdict(checks: list[dict[str, Any]]) -> str:

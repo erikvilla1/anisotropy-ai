@@ -201,9 +201,25 @@ An open-hole coupon's answer is read beside its hole, where the mesh round the h
 K_t = 1 + \sqrt{2\left(\sqrt{E_p/E_q} - \nu_{pq}\right) + E_p/G_{pq}} ,
 ```
 
-with the laminate's moduli from its in-plane compliance under force per width times its thickness, computed by `hole_peak`. It is 3 for a laminate stiff alike every way in its plane. Where it is past 4.219 and no ply fails at the applied loading, the answer is not known from this mesh: the factor can read high (ADR-0030 amendment 12). A ply that fails still fails, the peak being read low.
+with the laminate's moduli from its in-plane compliance under force per width times its thickness, computed by `hole_peak`. It is 3 for a laminate stiff alike every way in its plane. Where it is past 4.219, no ply fails at the applied loading and the hole's rows were not studied as below (a solve outside a coupon run), the answer is not known from this mesh: the factor can read high (ADR-0030 amendment 12). A ply that fails still fails, the peak being read low.
 
 <!-- code: hole_peak -->
+
+A coupon run does not rely on that bound: it refines the rows round the hole until its answer settles (ADR-0030 amendment 13). Our kernel solves the coupon with its rows as built, then with every row 1.5 times as many, the nodes round the hole kept odd or even per quarter as built (so the peak is read at the same kind of point at every step) and the rings' growth $`g`$ eased to $`g^{n_0/n}`$ (so $`n`$ rings keep the span of the $`n_0`$ built). A mesh's size is $`h = (N_\theta N_r)^{-1/2}`$, with $`N_\theta`$ the nodes round the hole and $`N_r`$ the rings. From the last three answers $`a_1, a_2, a_3`$ on sizes $`h_1 > h_2 > h_3`$, with $`r_{32} = h_1/h_2`$, $`r_{21} = h_2/h_3`$ and the steps $`d_1 = a_2 - a_1`$ and $`d_2 = a_3 - a_2`$ of one sign, the order the series shows solves (Celik et al. 2008, for the uneven steps whole rows make)
+
+```math
+p = \frac{1}{\ln r_{21}} \left| \ln\left|\frac{d_1}{d_2}\right| + \ln\frac{r_{21}^{\,p} - 1}{r_{32}^{\,p} - 1} \right| ,
+```
+
+computed by `observed_order`, and the error left in $`a_3`$ is the grid convergence index
+
+```math
+e = \frac{1.5\,|d_2|}{\left(r_{21}^{\,p} - 1\right)|a_3|} ,
+```
+
+computed by `estimate`. Without its factor of safety it is Richardson's extrapolation; Roache's factor for a study of three meshes is 1.25, and 1.5 is used because 1.25 left two of the coupons it was checked on under the error of their finer solves (ADR-0030 amendment 13). The answer has settled when the steps are of one sign, $`p > 0`$ and $`e`$ is under 0.5 %. Where the next rows would pass the 40,000-element limit, the three meshes are the largest rows that fit and those rows divided by 1.5 and by 2.25. The series is computed by `settle`. A series that does not settle leaves the answer not known from this mesh, unless a ply fails and every finer mesh lowered the factor, which is checked by `hole_not_known`; the answer, the fields and the model files are on the last rows of the series.
+
+<!-- code: settle, observed_order, estimate, hole_not_known -->
 
 The working behind the answer (ADR-0103) is this chain written out for the first ply to fail by maximum stress and by Tsai-Hill, on the answer's basis: the ply's strain in its fibre axes, its stress as $`\boldsymbol{\sigma} = \mathbf{Q}\,\boldsymbol{\varepsilon}`$ with the engine's reduced stiffness, the criterion's ratio, and the loading at first-ply failure. Each step holds its formula, the formula with the values in place and the result; values are put in to six significant figures and results are written to four, so a step repeated by hand meets its result. It is no second calculation of the answer. A chain is written only when the stiffness times the stored strain gives the stored stress and the engine's criterion, called again on that stress, gives the stored factor, each to a relative $`10^{-9}`$; this is checked by `working_of`. A stress that is zero to roundoff is written as zero and sets no limit.
 

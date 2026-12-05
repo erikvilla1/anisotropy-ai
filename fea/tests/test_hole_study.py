@@ -1,0 +1,285 @@
+"""The rows round an open-hole coupon's hole, refined until the answer settles (ADR-0030 amendment 13): the estimate of the error left,
+the series and its limit, the rows written into the spec, what the answer and its sentences say of a study that settled and of one
+that did not, and the [0/90]2s coupon the default rows read 7 % strong, settled on the product's path."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from anisotropy_engine.library import library_material
+
+from anisotropy_fea import hole_study as hs
+from anisotropy_fea.explain import fact_sheet, result_sentences
+from anisotropy_fea.fields import hole_not_known, hole_summary, run_answer
+from anisotropy_fea.mesher import gmsh_available
+from anisotropy_fea.spec import element_estimate, parse_spec
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
+from lekhnitskii_hole import compared, coupon_values  # noqa: E402
+
+needs_gmsh = pytest.mark.skipif(gmsh_available() is None,
+                                reason="Gmsh is not available: from fea/ run `uv sync --extra mesh` (on Linux also apt install libglu1-mesa)")
+
+CROSS_PLY = {"E1": 84115.98, "E2": 84115.98, "G12": 4688.435, "nu12": 0.033797}  # [0/90]2s of IM7/8552 as one ply: its A over its thickness
+SPEC = Path(__file__).parents[1] / "checks" / "open-hole-im7-8552" / "open-hole-im7-8552.toml"
+
+
+LABELS = {"length": "mm", "force": "N", "stress": "MPa"}
+
+
+def summary_of(spec, folder: Path) -> dict:
+    """The run's summary on a spec, as `tools/lekhnitskii_hole.py` reads it: the deck, the solve and the fields."""
+    from anisotropy_fea.abaqus_reader import read_deck
+    from anisotropy_fea.femodel import build_model
+    from anisotropy_fea.fields import field_data
+    from anisotropy_fea.kernel import solve_deck
+    from anisotropy_fea.test_quantities import method_inputs
+    from anisotropy_fea.units import deck_units_of
+    from anisotropy_fea.write_abaqus import write_abaqus
+
+    (folder / "deck.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(folder / "deck.inp", deck_units_of(spec.units))
+    return field_data(deck, solve_deck(deck), spec.units, method=method_inputs(spec))["summary"]
+
+
+def spec_of(values: dict, folder: Path):
+    """The spec the product's path builds from a tension screen's values, as `tools/lekhnitskii_hole.py` solves it."""
+    from anisotropy_fea.intake import FORM_VERSION, check_form, designation_for, read_values, spec_from_values
+    from anisotropy_fea.tension_input import complete_tension
+
+    completed, _ = complete_tension(values)
+    (folder / "values.json").write_text(json.dumps({"form_version": FORM_VERSION, **completed}), encoding="utf-8")
+    checked = check_form(read_values(folder / "values.json"))
+    return spec_from_values(checked, designation_for(checked, folder / "none"), "values.json")
+
+
+# ------------------------------------------------------------------------------------------------------------- the estimate
+
+def test_the_error_left_is_richardsons_with_the_order_the_series_shows_times_a_factor_of_safety():
+    found = hs.estimate([1.10, 1.04, 1.016])  # steps of 1.5: -0.06 and -0.024, ratio 0.4, error left 0.024 x 0.4 / 0.6 = 0.016
+    assert found["monotone"] and found["ratio"] == pytest.approx(0.4) and 1.5 ** found["order"] == pytest.approx(2.5)
+    assert found["left"] == pytest.approx(hs.SAFETY * 0.016 / 1.016)
+    assert hs.estimate([1.0, 1.0]) is None  # three answers or no estimate
+    assert hs.estimate([1.0, 1.0, 1.0])["left"] == 0.0 and hs.settled(hs.estimate([1.0, 1.0, 1.0]))  # the rows do not move it
+    # a series that turns back, or whose steps grow, holds no estimate, so it never settles
+    assert hs.estimate([1.0, 0.98, 0.99])["monotone"] is False and not hs.settled(hs.estimate([1.0, 0.98, 0.99]))
+    assert hs.estimate([1.0, 0.99, 0.97])["monotone"] is False
+    assert hs.estimate([1.0, 1.0, 0.99])["monotone"] is False
+
+
+def test_uneven_steps_are_measured_by_their_own_sizes():
+    """Whole rows make uneven steps (32, 48, 72, 112, 160 nodes round a hole: 1.5, 1.5, 1.56, 1.43). An answer exactly 1 + h^2 is
+    estimated exactly (before the factor of safety) on any three of them, where a ratio of steps taken as even would not be."""
+    rows = [(32, 6), (48, 9), (72, 14), (112, 20), (160, 30)]
+    h = [hs.size(n, r) for n, r in rows]
+    answers = [1.0 + 50.0 * x**2 for x in h]
+    for k in range(3, 6):
+        found = hs.estimate(answers[:k], h[:k])
+        assert found["order"] == pytest.approx(2.0, rel=1e-9)
+        assert found["left"] == pytest.approx(hs.SAFETY * (answers[k - 1] - 1.0) / answers[k - 1], rel=1e-9)
+    assert hs.size(64, 12) == pytest.approx(1.0 / (64 * 12) ** 0.5)
+
+
+def test_a_series_keeps_the_rows_parity_round_the_hole_and_eases_the_rings_growth():
+    spec = parse_spec(SPEC.read_text(encoding="utf-8"), SPEC.name)  # 32 nodes (8 a quarter, even) and 6 rings, growth 1.2
+    finer = hs.scaled(spec, 1.5)
+    assert (finer.mesh.hole.circumferential, finer.mesh.hole.radial_layers) == (48, 9)
+    assert finer.mesh.hole.growth == pytest.approx(1.2 ** (6 / 9), rel=1e-7)  # the rings keep their span
+    assert hs.scaled(spec, 1.0) is spec
+    assert hs.scaled(spec, 0.1) is None  # below the fewest nodes a hole takes
+    def rows(nodes, rings):
+        return spec.model_copy(update={"mesh": spec.mesh.model_copy(update={"hole": spec.mesh.hole.model_copy(
+            update={"circumferential": nodes, "radial_layers": rings})})})
+    assert [hs.scaled(rows(64, 12), f).mesh.hole.circumferential for f in (1.5, 2.25, 3.375, 5.0625)] == [96, 144, 216, 320]  # 16 a quarter: even
+    odd = rows(60, 10)  # 15 a quarter: odd, so an element's side sits on each axis, as it does at every step of its series
+    assert [(hs.scaled(odd, f).mesh.hole.circumferential, hs.scaled(odd, f).mesh.hole.radial_layers) for f in (1.5, 2.25)] == [(92, 15), (132, 22)]
+
+
+def test_the_rows_the_answer_settled_on_are_written_into_the_spec_and_nothing_else_changes():
+    text = SPEC.read_text(encoding="utf-8")
+    written = hs.with_rows(text, {"nodes": 144, "rings": 27, "growth": 1.0413479})
+    hole = parse_spec(written, SPEC.name).mesh.hole
+    assert (hole.circumferential, hole.radial_layers, hole.growth, hole.ring_ratio) == (144, 27, 1.0413479, 2.0)
+    assert [a for a, b in zip(text.split("\n"), written.split("\n")) if a != b] == [
+        line for line in text.split("\n") if line.split("=")[0].strip() in ("circumferential", "radial_layers", "growth") and "=" in line]
+    with pytest.raises(ValueError, match="no \\[mesh.hole\\] table"):
+        hs.with_rows("[mesh]\nmesher = \"gmsh\"\n", {"nodes": 8, "rings": 1, "growth": 1.0})
+
+
+# ------------------------------------------------------------------------------------------------------------- the series
+
+def converging(limit: float, size: float, order: float = 2.0):
+    """A made-up answer that tends to `limit` as the hole's rows grow, by `size` times (h / h of 64 nodes and 12 rings)^order with the
+    study's own measure h of the rows, and the specs solved."""
+    asked = []
+
+    def solve(spec):
+        rows = (spec.mesh.hole.circumferential, spec.mesh.hole.radial_layers)
+        asked.append(rows)
+        return limit * (1.0 + size * (hs.size(*rows) / hs.size(64, 12)) ** order)
+
+    return solve, asked
+
+
+def test_the_rows_are_refined_until_the_answer_settles_and_the_last_rows_are_the_runs():
+    spec = parse_spec(SPEC.read_text(encoding="utf-8"), SPEC.name)
+    solve, asked = converging(0.44, 0.01)  # 4 % high on the rows as built, 32 nodes round the hole
+    study = hs.settle(spec, solve)
+    assert study["applies"] and study["settled"] and not study["at_the_limit"]
+    assert asked == [(32, 6), (48, 9), (72, 14), (112, 20), (160, 30)]  # as built, then 1.5 times as many each step
+    assert study["series"] == study["solves"] and study["estimate"]["left"] < hs.SETTLED
+    assert study["rows"] == {"nodes": 160, "rings": 30, "elements": study["series"][-1]["elements"], "growth": study["series"][-1]["growth"]}
+    # the estimate is on the safe side of the error the last rows still have
+    assert study["estimate"]["left"] > abs(study["series"][-1]["factor"] - 0.44) / study["series"][-1]["factor"]
+
+
+def test_where_the_next_rows_pass_the_limit_the_series_ends_at_the_largest_rows_that_fit():
+    spec = parse_spec(SPEC.read_text(encoding="utf-8"), SPEC.name)
+    most = element_estimate(hs.scaled(spec, 3.0))
+    solve, asked = converging(0.44, 0.7, order=1.0)  # slow: no series of 1.5 settles it within the limit
+    study = hs.settle(spec, solve, most=most)
+    finest = hs.finest_factor(spec, most)
+    assert study["at_the_limit"] and not study["settled"]
+    assert [(e["nodes"], e["rings"]) for e in study["series"]] == [
+        (hs.scaled(spec, finest / s).mesh.hole.circumferential, hs.scaled(spec, finest / s).mesh.hole.radial_layers) for s in (2.25, 1.5, 1.0)]
+    assert study["series"][-1]["elements"] <= most < element_estimate(hs.scaled(spec, finest + 1.0 / hs.FINEST_STEPS))
+    assert len(asked) == len(set(asked))  # no mesh solved twice
+    # rows as built past the limit are left to the setup check, which refuses them
+    assert hs.settle(spec, solve, most=10)["applies"] is False
+
+
+# ------------------------------------------------------------------------------------------------------------- the answer and its words
+
+def summary_with(settled: bool, fails: bool, factors=(0.4706, 0.4533, 0.4445)) -> dict:
+    series = [{"nodes": n, "rings": r, "elements": e, "factor": f} for (n, r, e), f in zip(((64, 12, 10556), (96, 18, 13052), (144, 27, 17516)), factors)]
+    study = {"applies": True, "settled": settled, "estimate": {"left": 0.0012 if settled else 0.0098, "ratio": 0.5, "monotone": True},
+             "mark": hs.SETTLED, "rows": {"nodes": 144, "rings": 27, "elements": 17516, "growth": 1.04}, "solves": series, "series": series,
+             "at_the_limit": not settled, "most": 40000, "ratio": hs.RATIO}
+    return {"verdict": {"basis": "gauge", "earliest": "max_stress", "fails": fails, "factor": factors[-1]},
+            "fpf_gauge": {"max_stress": {"ply": 1, "angle": 0.0, "face": None}},
+            "hole_peak": {"peak": 5.458, "measured_to": 4.2194, "beyond": True}, "hole_study": hole_summary(study)}
+
+
+def test_a_study_that_settled_decides_the_answer_and_one_that_did_not_is_not_known_unless_each_finer_mesh_lowered_a_failing_factor():
+    assert hole_not_known(summary_with(True, False)) is False  # settled: the peak's bound of amendment 12 no longer judges a run
+    assert hole_not_known(summary_with(False, False)) is True
+    assert hole_not_known(summary_with(False, True)) is False  # fails, and R fell at every step: it fails all the same
+    assert hole_not_known(summary_with(False, True, (0.4445, 0.4533, 0.4706))) is True  # R rose with the mesh: a fail is not known either
+    assert "not_known" not in run_answer(summary_with(True, False)) and run_answer(summary_with(False, False))["not_known"] is True
+    # a quick solve has no study: the peak's bound still judges it (amendment 12)
+    quick = {**summary_with(True, False), "hole_study": None}
+    assert hole_not_known(quick) is True and hole_not_known({**quick, "hole_peak": {"peak": 3.0, "measured_to": 4.2194, "beyond": False}}) is False
+    summary = hole_summary({"applies": False, "why": "no criterion"})
+    assert summary is None
+
+
+@needs_gmsh
+def test_a_cross_ply_coupon_the_default_rows_read_7_percent_strong_settles_within_the_limit_and_says_so(tmp_path):
+    """[0/90]2s as one ply on the tool's coupon (100 by 300 mm, 5 mm hole), strength along the pull only, as the Lekhnitskii regression
+    (tests/test_lekhnitskii_hole.py) sets it. The default rows read the stress at the edge 6.95 % under Kt S; the study refines them by
+    1.5 until the next would pass the limit, then solves the series ending at the largest rows that fit, which settles. A finer solve
+    (512 nodes and 96 rings, 80,444 elements, past the limit) reads R 0.43815 (2026-12-05): the settled rows are within the estimate of it."""
+    spec = spec_of(coupon_values(0.0, CROSS_PLY), tmp_path)
+    study = hs.settle(spec)
+    assert study["settled"] and study["at_the_limit"]
+    assert [(e["nodes"], e["rings"]) for e in study["solves"]] == [(64, 12), (96, 18), (144, 27), (216, 40), (136, 26), (208, 39), (312, 58)]
+    last = study["series"][-1]
+    assert last["elements"] <= hs.MOST_ELEMENTS and study["estimate"]["left"] < hs.SETTLED
+    assert abs(last["factor"] - 0.43815) / 0.43815 < study["estimate"]["left"]
+    assert study["solves"][0]["factor"] == pytest.approx(0.470626, rel=1e-4)  # the default rows: 7 % strong
+    # the run's answer on the settled rows, read at the edge against Lekhnitskii's Kt S, and the sentence that says how it was found
+    summary = summary_of(hs.scaled(spec, last["nodes"] / spec.mesh.hole.circumferential), tmp_path)
+    assert summary["verdict"]["factor"] == pytest.approx(last["factor"], rel=1e-9)
+    assert abs(compared(summary, 0.0, CROSS_PLY)["difference"]) < hs.SETTLED
+    summary["hole_study"] = hole_summary(study)
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert ("The mesh round the hole was refined until the answer settled: 7 meshes, from 64 to 312 nodes round the hole, the error left "
+            "estimated at ") in said
+    assert "past the 4.219 the mesh round the hole is measured for" not in said  # the study, not the peak's bound, judges a run
+
+
+@needs_gmsh
+def test_a_study_that_cannot_settle_within_its_limit_leaves_the_answer_not_known_with_its_series(tmp_path):
+    """The same coupon held to 20,000 elements: no series that fits settles, so the answer is not known from this mesh, the factor
+    reads as holding, and the sentence gives the series rather than its last value as the answer."""
+    values = {**coupon_values(0.0, CROSS_PLY), "own_F1t": 3000.0}  # strong enough to hold as read
+    spec = spec_of(values, tmp_path)
+    study = hs.settle(spec, most=20_000)
+    assert study["applies"] and not study["settled"] and study["at_the_limit"]
+    assert all(entry["elements"] <= 20_000 for entry in study["solves"]) and len(study["series"]) == 3
+    summary = summary_of(spec, tmp_path)
+    summary["hole_study"] = hole_summary(study)
+    assert summary["verdict"]["fails"] is False and hole_not_known(summary) and run_answer(summary)["not_known"] is True
+    assert [entry["factor"] for entry in summary["hole_study"]["series"]] == [entry["factor"] for entry in study["series"]]
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert "the laminate reads as holding at the applied loading" in said
+    assert ("The mesh round the hole was refined to the finest the element limit allows, " in said
+            and "and the answer did not settle (the factor on the last meshes " in said
+            and "whether the laminate holds is not known from this mesh." in said)
+
+
+# ------------------------------------------------------------------------------------------------------------- the cases it was checked on
+
+QUASI = [45, 0, -45, 90, 90, -45, 0, 45]
+CROSS = [0, 90, 0, 90, 90, 0, 90, 0]
+# ADR-0030 amendment 13: the tool's coupon (100 by 300 mm, 50 mm tabs, 1 mm pull) with eight plies of IM7/8552 of 0.18288 mm and the
+# library's strengths, maximum stress and Tsai-Hill, solved by our kernel alone on 2026-12-05. `solves`: R on each mesh the rule asked
+# for, in its order (nodes round the hole, rings). `best`: the best value of finer solves, at 2.25 and 3.375 times the last rows where
+# they fit 160,000 elements, extrapolated where both ran; for [0/90]2s the lowest of three finer solves, which scatter by 0.01 %.
+CASES = {
+    "[45/0/-45/90]s, 5 mm hole": (QUASI, 5.0, {(64, 12): 0.504019, (96, 18): 0.501720, (144, 27): 0.500798}, 0.500137),
+    "[90]8, 5 mm hole": ([90] * 8, 5.0, {(64, 12): 0.566865, (96, 18): 0.565140, (144, 27): 0.564451}, 0.563984),
+    "[0/15/0/-15]s, 5 mm hole": ([0, 15, 0, -15, -15, 0, 15, 0], 5.0, {(64, 12): 0.282788, (96, 18): 0.271466, (144, 27): 0.268717}, 0.267598),
+    "[0/90]2s, 5 mm hole": (CROSS, 5.0, {(64, 12): 0.275749, (96, 18): 0.266698, (144, 27): 0.262343, (216, 40): 0.260626, (136, 26): 0.262718,
+                                         (208, 39): 0.260702, (312, 58): 0.260228}, 0.260014),
+    "[0]8, 5 mm hole": ([0] * 8, 5.0, {(64, 12): 0.206389, (96, 18): 0.189334, (144, 27): 0.179395, (216, 40): 0.176206, (136, 26): 0.181082,
+                                       (208, 39): 0.175966, (312, 58): 0.175105}, 0.175061),
+    "[45/0/-45/90]s, 40 mm hole": (QUASI, 40.0, {(160, 30): 0.497569, (240, 45): 0.497140, (360, 68): 0.496957}, 0.496845),
+    "[0/90]2s, 40 mm hole": (CROSS, 40.0, {(160, 30): 0.325500, (240, 45): 0.323689, (360, 68): 0.323256}, 0.323175),
+}
+
+
+def case_spec(angles: list[float], hole: float, folder: Path, ply: float = 0.18288):
+    lamina = library_material("im7-8552").lamina
+    material = {"E1": lamina.E1 / 1e6, "E2": lamina.E2 / 1e6, "G12": lamina.G12 / 1e6, "nu12": lamina.nu12}
+    strengths = {f"own_{key}": getattr(lamina.strengths, key) / 1e6 for key in ("F1t", "F1c", "F2t", "F2c", "F6")}
+    values = {**coupon_values(0.0, material), **strengths, "criteria": "all", "ply_thickness": ply, "angles": angles, "hole_diameter": hole}
+    return spec_of(values, folder)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_on_every_case_it_was_checked_on_the_rule_asks_for_the_same_meshes_and_its_estimate_covers_the_error_left(case, tmp_path):
+    """The rule run on the answers each mesh gave, with nothing solved: it asks for the meshes it asked for, settles, and its estimate is
+    over the error its answer has against the best value of finer solves (the factor of safety of 1.25 left two cases under it)."""
+    angles, hole, solves, best = CASES[case]
+    spec = case_spec(angles, hole, tmp_path)
+    study = hs.settle(spec, lambda level: solves[(level.mesh.hole.circumferential, level.mesh.hole.radial_layers)])
+    assert [(e["nodes"], e["rings"]) for e in study["solves"]] == list(solves)
+    assert study["settled"] and study["at_the_limit"] == (len(solves) == 7)
+    last = study["series"][-1]["factor"]
+    assert abs(last - best) / best < study["estimate"]["left"] < hs.SETTLED
+    assert (study["solves"][0]["factor"] - best) / best > 0  # the rows as built read every one of them strong
+
+
+@needs_gmsh
+@pytest.mark.parametrize("case", CASES)
+def test_the_kernel_still_gives_each_case_its_recorded_answer_on_the_rows_as_built(case, tmp_path):
+    """Ties the recorded series to the kernel as it is: a change that moves the first answer means the cases are solved again."""
+    angles, hole, solves, _ = CASES[case]
+    spec = case_spec(angles, hole, tmp_path)
+    first = next(iter(solves))
+    assert (spec.mesh.hole.circumferential, spec.mesh.hole.radial_layers) == first
+    assert hs.answer_factor(spec) == pytest.approx(solves[first], rel=2e-6)
+
+
+@needs_gmsh
+def test_thin_and_thick_plies_give_the_same_answer_on_this_membrane_coupon(tmp_path):
+    """Plies of 0.035 mm and of 0.35 mm, every ply alike: R does not depend on the plies' thickness, so the cases above hold for them."""
+    answers = []
+    for ply in (0.035, 0.35):
+        (tmp_path / str(ply)).mkdir()
+        answers.append(hs.answer_factor(case_spec(QUASI, 5.0, tmp_path / str(ply), ply=ply)))
+    assert answers == pytest.approx([CASES["[45/0/-45/90]s, 5 mm hole"][2][(64, 12)]] * 2, rel=2e-6)
