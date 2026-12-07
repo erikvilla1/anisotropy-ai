@@ -57,8 +57,16 @@ from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_design import resultants
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.facet_shell import DOFS, FacetShell, facet_ply_faces, facet_strength_ratios, solve_facet
-from anisotropy_fea.part_shell import ELEMENT, SOLVER, edge_faces, free_edge_nodes, section_of, solve_on_our_shell, twin_check
-from anisotropy_fea.part_solve import MESH_CHECK, SCHEMA, PartSolveRefused, solve
+from anisotropy_fea.part_shell import (
+    ELEMENT,
+    SOLVER,
+    edge_faces,
+    free_edge_nodes,
+    second_solver_check,
+    section_of,
+    solve_on_our_shell,
+)
+from anisotropy_fea.part_solve import MESH_CHECK, SCHEMA, SHELL, PartSolveRefused, answering_shell, solve
 
 
 @pytest.fixture(scope="module")
@@ -406,15 +414,16 @@ def test_the_example_wing_on_our_shell_is_calculixs_on_the_same_mesh_and_balance
     ours = solve_on_our_shell(step, mapped, stated, element_size_mm=30.0)
     ours_balanced(ours.answer)
     assert ours.answer["loads"][0]["force_N"][2] == pytest.approx(422.75, abs=0.01)
-    theirs = solve(step, mapped, stated, model=ours.model)
-    twin = twin_check(ours, theirs)
+    twin = second_solver_check(ours, step, mapped, stated)  # CalculiX on our mesh, as the job runs it (ADR-0182 amendment 4)
     assert twin["passed"], twin["says"]
     assert twin["displacement"] < 0.003 and twin["stress_median"] < 0.003 and twin["stress_95th"] < 0.02 and twin["stress_largest"] < 0.1
-    assert twin["elements_away"] == 240 and twin["says"].startswith("on the same mesh our shell's displacements are within 0.20 % of ")
+    assert twin["elements_away"] == 240 and twin["says"].startswith("on the same mesh this answer's displacements are within 0.20 % of a ")
 
 
 @needs_gmsh
-def test_the_studio_tools_part_solve_solves_on_our_shell_when_asked_and_needs_no_calculix(parts, tmp_path):
+@pytest.mark.parametrize("asked", [[], ["--shell", "ours"]], ids=["the part flow's shell", "ours asked for"])
+def test_the_studio_tools_part_solve_solves_on_our_shell_and_needs_no_calculix(parts, tmp_path, asked):
+    """Since the switch the part flow answers a part with no hole from our shell (ADR-0182 amendment 4), with no CalculiX on the path."""
     path, mapped = part(parts, "strip")
     stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
     request = tmp_path / "request.json"
@@ -423,19 +432,49 @@ def test_the_studio_tools_part_solve_solves_on_our_shell_when_asked_and_needs_no
     out = tmp_path / "out"
     alone = {key: value for key, value in os.environ.items() if key != "ANISOTROPY_CCX"}
     alone["PATH"] = str(Path(sys.executable).parent)  # no ccx on the path: our shell needs none
-    done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out), "--shell", "ours"],
+    done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out), *asked],
                           capture_output=True, text=True, timeout=180, env=alone)
     assert done.returncode == 0, done.stderr
     answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
     ours_balanced(answer)
-    assert answer["supports"][0]["force_N"] == pytest.approx([0, 0, -1], abs=1e-12)
+    assert answer["solver"]["name"] == SOLVER and answer["supports"][0]["force_N"] == pytest.approx([0, 0, -1], abs=1e-12)
+
+
+@needs_gmsh
+def test_the_switch_answers_a_part_with_no_hole_from_our_shell_and_one_with_a_hole_from_calculix(parts, tmp_path):
+    """The switch (`part_solve.SHELL`, ADR-0182 amendment 4): our shell answers every part whose map has no hole, and CalculiX a part
+    with a hole, until our rings round a hole are refined until the answer settles (theory Section 20.7); a solve may name its shell."""
+    assert SHELL == "ours"
+    for name in ("strip", "plate", "tee", "tube"):
+        assert answering_shell(parts[name][1]) == "ours", name
+    panel = read_part_map(Drawn(tmp_path).write(skin_panel_surface, "panel.step"))
+    assert [hole["id"] for hole in panel["walls"][0]["holes"]] == ["H1", "H2"] and answering_shell(panel) == "calculix"
+    path, mapped = part(parts, "strip")
+    with pytest.raises(ValueError, match="No shell 'abaqus'"):
+        solve(path, mapped, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2"))), shell="abaqus")
+
+
+@needs_gmsh
+def test_a_twin_calculix_cannot_solve_here_is_said_with_why_and_the_answer_stands(parts, tmp_path):
+    """The job's twin (`second_solver_check`) where CalculiX is not installed: not run, said in words that name no tool or folder, never
+    as a pass; and where the mesh has more elements than CalculiX takes here."""
+    path, mapped = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
+    ours = solve(path, mapped, stated, element_size_mm=10.0)
+    assert ours.answer["solver"]["name"] == SOLVER
+    missing = second_solver_check(ours, path, mapped, stated, ccx=str(tmp_path / "no-ccx-here"))
+    assert missing == {"name": "twin", "passed": False, "run": False, "why": "it is not installed where this ran",
+                       "says": "a second solver could not check this answer: it is not installed where this ran"}
+    assert second_solver_check(ours, path, mapped, stated, most_elements=10)["says"] == (
+        "a second solver could not check this answer: the mesh has more elements than it takes here")
 
 
 @needs_gmsh
 @needs_ccx
 def test_the_studio_tools_twin_solves_one_mesh_on_both_and_writes_the_twin_check(parts, tmp_path):
-    """`part-solve --shell twin` on the plate pinned on its edges under a pressure, at 10 mm: part-result.json is CalculiX's answer, and
-    twin.json holds our shell's answer and the twin check between them, which passes."""
+    """`part-solve --shell twin` on the plate pinned on its edges under a pressure, at 10 mm: part-result.json is our shell's answer with
+    the twin check last among its checks, as the job writes it (ADR-0182 amendment 4), and twin.json holds the check, which passes,
+    and CalculiX's answer on the same mesh."""
     path, mapped = part(parts, "plate")
     edges = [("W1", e["id"]) for e in mapped["walls"][0]["edges"]]
     loads = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 3.0, "pushes_on": "side_a"}]
@@ -448,9 +487,11 @@ def test_the_studio_tools_twin_solves_one_mesh_on_both_and_writes_the_twin_check
                           capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stderr
     answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
-    assert answer["state"] == "solved" and answer["solver"]["name"] == "CalculiX"
+    assert answer["state"] == "solved" and answer["solver"]["name"] == SOLVER
+    *checks, check = answer["checks"]
+    ours_balanced({**answer, "checks": checks})
     twin = json.loads((out / "twin.json").read_text(encoding="utf-8"))
-    ours_balanced(twin["ours"])
-    assert twin["check"]["name"] == "twin" and twin["check"]["passed"], twin["check"]["says"]
-    assert twin["check"]["elements_away"] == 256
-    assert [twin["ours"]["mesh"][key] for key in ("elements", "element_size_mm")] == [answer["mesh"][key] for key in ("elements", "element_size_mm")]
+    assert twin["check"] == check and check["name"] == "twin" and check["passed"], check["says"]
+    assert check["elements_away"] == 256 and "CalculiX" not in check["says"] + check["not_compared"]
+    assert twin["theirs"]["solver"]["name"] == "CalculiX"
+    assert [twin["theirs"]["mesh"][key] for key in ("elements", "element_size_mm")] == [answer["mesh"][key] for key in ("elements", "element_size_mm")]

@@ -20,10 +20,10 @@ repairs", which is of the subject "repair-references" (ADR-0136): `repair_sectio
 
 The sections of any part read from a STEP file (a `##` heading that names a file of the part agent, as `part_solve.py`) are kept out of
 the default search the same way, as the subject "part" (ADR-0102 amendment 7). The sections of our own shell for a part's walls (a
-`##` heading that names `facet_shell.py`, ADR-0182) are the subject "our-shell", which no chat searches: a part's answer still comes
-from CalculiX's shells, and a chat reads them only once it comes from ours. The part's chat searches them with the page "Thin-walled
-parts", which is of the subject "part-references", and with the wing's and the repair's reference pages, since a part's walls are
-laminates and a repair may be cut into one (ADR-0127 amendment 1): `part_sections()`.
+`##` heading that names `facet_shell.py` or `part_shell.py`, ADR-0182) are the subject "our-shell": a part's answer comes from that
+shell since the switch (ADR-0182 amendment 4), so the part's chat searches them, and a coupon's does not. The part's chat searches
+both with the page "Thin-walled parts", which is of the subject "part-references", and with the wing's and the repair's reference
+pages, since a part's walls are laminates and a repair may be cut into one (ADR-0127 amendment 1): `part_sections()`.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ SOURCES: dict[str, tuple[str, Path]] = {  # by id: the name an engineer reads, a
 SUBJECT_OF = {"rules": "references", "tests": "references", "allowables": "references", "repairs": "repair-references", "parts": "part-references"}
 WING_SUBJECTS = ("wing", "references")  # what the wing's chat searches
 REPAIR_SUBJECTS = ("repair", "repair-references")  # what the repair's chat searches
-PART_SUBJECTS = ("part", "part-references", "references", "repair-references")  # what the part's chat searches
+PART_SUBJECTS = ("part", "our-shell", "part-references", "references", "repair-references")  # what the part's chat searches
 HEADING = re.compile(r"^(#{2,3})\s+(.*?)\s*$")
 MARKER = re.compile(r"^<!-- code: .*? -->\n?", re.MULTILINE)  # the line that pairs an equation with its function: the code's, not a reader's
 ALSO = re.compile(r"^<!-- also: (.*?) -->\n?", re.MULTILINE)  # the other words a section is asked by: counted as its title's, never shown
@@ -71,7 +71,7 @@ SAME = {"max": "maximum", "min": "minimum", "tied": "tie", "fiber": "fibre", "si
 K1, B, TITLE_WEIGHT = 1.5, 0.75, 3
 # a heading that names a file of the wing (`wing/`, `wing_model.py`), of the repair (`repair/`, `repair/step_lap.py`, `repair_model.py`) or of
 # the part agent (`part_solve.py`) gives its subject; one that names our own shell for a part's walls (`facet_shell.py`, ADR-0182) gives
-# "our-shell", which no chat searches until a part's answer comes from that shell
+# "our-shell", which the part's chat searches since a part's answer comes from that shell (ADR-0182 amendment 4)
 SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`repair[/_][^`]*`\)\s*$")),
                  ("our-shell", re.compile(r"\(`(?:facet_shell|part_shell)\.py`\)\s*$")),
                  ("part", re.compile(r"\(`part[/_][^`]*`\)\s*$")))

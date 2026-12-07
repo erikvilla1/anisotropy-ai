@@ -1189,7 +1189,7 @@ the last term an unsymmetric laminate's coupling of the modes' stretch to the el
 
 ## 20. A part's walls solved on our own shell (`part_shell.py`)
 
-Section 15's mesh solved by Section 19's shell instead of CalculiX's, and answered in the same part-result. It is the other side of a switch: the part's answer still comes from CalculiX (Section 15), and our shell is run beside it, from the studio tool's `part-solve --shell ours`, until the switch is made (ADR-0182).
+Section 15's mesh solved by Section 19's shell instead of CalculiX's, and answered in the same part-result. Since the switch (Section 20.8, ADR-0182 amendment 4) a part's answer comes from this shell, except a part with a hole, which CalculiX answers (Section 15); CalculiX solves the same mesh as the twin that checks the answer (Section 20.6).
 
 ### 20.1 The mesh and the laminates
 
@@ -1211,7 +1211,7 @@ which is the point Section 15 finds, since an eight-node element with straight e
 
 ### 20.3 The solve and its answer
 
-The shell is solved as Section 19.4 says, computed by `solve_on_our_shell`; a part its supports leave free, or an element too warped for a flat element, is refused in Section 15's plain words, computed by `solve_refusal`. Each middle node of Section 15's mesh moves as the mean of its edge's two corners, as the bilinear element moves along its edge, so whatever reads a part's solve reads this one. Every ply's faces are read at each element's four Gauss points (Section 19.5) and given in Section 15.5's form: the plies counted from side A, a ply's bottom face (side B's) before its top. A wall's lowest strength ratio, its ply, its place and its mode are read as in Section 15.5, at its Gauss points and at its free edges (Section 20.5); a wall nothing stresses has none. The answer is computed by `read_our_answer`.
+The shell is solved as Section 19.4 says, computed by `solve_on_our_shell`, and once meshed and checked by `solve_model`, which the part flow's solve calls when our shell answers; a part its supports leave free, or an element too warped for a flat element, is refused in Section 15's plain words, computed by `solve_refusal`. Each middle node of Section 15's mesh moves as the mean of its edge's two corners, as the bilinear element moves along its edge, so whatever reads a part's solve reads this one. Every ply's faces are read at each element's four Gauss points (Section 19.5) and given in Section 15.5's form: the plies counted from side A, a ply's bottom face (side B's) before its top. A wall's lowest strength ratio, its ply, its place and its mode are read as in Section 15.5, at its Gauss points and at its free edges (Section 20.5); a wall nothing stresses has none. The answer is computed by `read_our_answer`.
 
 A support's force and moment come from the solve itself: the reactions $`\mathbf{K}\mathbf{u} - \mathbf{f}`$ at its held freedoms, the loads put straight onto a held node already taken off,
 
@@ -1221,7 +1221,7 @@ A support's force and moment come from the solve itself: the reactions $`\mathbf
 
 with $`\mathbf{R}_n`$ and $`\mathbf{C}_n`$ the reaction force and couple at node $`n`$ and $`\mathbf{c}`$ the middle of the support's edges. There is no expanded brick to integrate (Section 15.6) and no printed reaction to compare with: the supports balance the loads' forces and their moments about the part's middle to $`10^{-9}`$ of the forces and moments added up, roundoff, or the check says by how much they do not. The reactions are computed by `our_reactions`.
 
-<!-- code: solve_on_our_shell, solve_refusal, read_our_answer, our_reactions -->
+<!-- code: solve_on_our_shell, solve_model, solve_refusal, read_our_answer, our_reactions -->
 
 ### 20.4 Beside CalculiX
 
@@ -1235,9 +1235,11 @@ A wall's stress peaks at its free edges: at a hole's edge, where the load turns 
 
 ### 20.6 The twin check
 
-Our shell and CalculiX's are solved on one mesh (the studio tool's `part-solve --shell twin`) and compared: the largest difference of the nodes' displacements over CalculiX's largest movement, and every ply face's stress at the same Gauss point, the faces matched by element, point, ply and face (computed by `face_keys`), the largest component's difference over CalculiX's largest stress. The stresses are compared away from the features where the two shells differ by design, two elements or more from a node a support holds, a node a force is put on, a node two walls share and a node on a free edge (computed by `near_features`). At a support's corner and a force's point the stress grows with the mesh. CalculiX joins walls through its expanded bricks and ours through rigid links and the drilling penalty. Beside a free edge CalculiX's expanded shell departs from laminate theory where plies lie at an angle (Section 20.7). The check passes when the displacements are within 1 % and the 95th percentile of the stresses within 5 %; it is computed by `twin_check`. On the example wing at 30 mm it reads 0.20 % on the displacements (0.34 % with the bilinear membrane) and 0.22 %, 1.1 % and 6.2 % at the median, the 95th percentile and the largest of 15,360 faces.
+<!-- also: second solver, checked, check, agree, agrees -->
 
-<!-- code: near_features, face_keys, twin_check -->
+Our shell and CalculiX's are solved on one mesh (the part's job, once our answer is written, and the studio tool's `part-solve --shell twin`) and compared: the second solver's check of a part's answer, the largest difference of the nodes' displacements over CalculiX's largest movement, and every ply face's stress at the same Gauss point, the faces matched by element, point, ply and face (computed by `face_keys`), the largest component's difference over CalculiX's largest stress. The stresses are compared away from the features where the two shells differ by design, two elements or more from a node a support holds, a node a force is put on, a node two walls share and a node on a free edge (computed by `near_features`). At a support's corner and a force's point the stress grows with the mesh. CalculiX joins walls through its expanded bricks and ours through rigid links and the drilling penalty. Beside a free edge CalculiX's expanded shell departs from laminate theory where plies lie at an angle (Section 20.7). The check passes when the displacements are within 1 % and the 95th percentile of the stresses within 5 %; it is computed by `twin_check`. Its sentences name no tool: what it found, and where the two are not compared and why, in the words of the edge plies' warning (ADR-0169 amendment 7), so a difference beside a free edge is never read as a fault of the answer. Where every element lies within two of a feature it compares the displacements alone and says so. In the part's job CalculiX solves our answer's mesh and setup, nothing meshed again, and the check joins the answer's checks; where CalculiX cannot solve it there (not installed, out of time, a mesh past its ceiling), the check says it was not run and why, never as a pass, and the answer stands. That is computed by `second_solver_check` and `twin_not_run`. On the example wing at 30 mm it reads 0.20 % on the displacements (0.34 % with the bilinear membrane) and 0.22 %, 1.1 % and 6.2 % at the median, the 95th percentile and the largest of 15,360 faces.
+
+<!-- code: near_features, face_keys, twin_check, second_solver_check, twin_not_run -->
 
 ### 20.7 The mesh our shell needs
 
@@ -1257,7 +1259,7 @@ Measured against closed forms, at the part flow's own rule (Section 15's mesh ch
 - A curve. 32 elements to a full turn read a tube's hoop force 0.48 % low (the polygon's $`\cos(\pi / m)`$) and its bending at a clamp within 0.35 % of the end moment; 16 read 1.9 % and 2 %.
 - A wall bent in its own plane. One element across is enough for its stiffness (within 0.6 %, Section 19.7) and, read at the edge, for its stress (within 0.6 %); two across read a box beam's side walls 0.4 % flexible against 9.6 % with the bilinear membrane.
 
-So the part flow's rule holds for our shell at curves and across walls, and at a hole whose peak is not much sharper than a quasi-isotropic laminate's. A sharper peak needs its hole's rings refined until the answer settles; that study comes with the switch that makes our shell the part's answer (ADR-0182 amendment 3).
+So the part flow's rule holds for our shell at curves and across walls, and at a hole whose peak is not much sharper than a quasi-isotropic laminate's. A sharper peak needs its hole's rings refined until the answer settles, by the open-hole coupon's rule (ADR-0030 amendment 13); until that study runs on our shell, a part with a hole is answered by CalculiX (Section 20.8).
 
 What our shell does not do yet, or has not been measured to do:
 
@@ -1266,6 +1268,28 @@ What our shell does not do yet, or has not been measured to do:
 - A thick laminate: the element is the flat shell's first-order shear deformable one (Section 8), with $`\mathbf{H}`$ from the plies' equilibrium; how far it departs from three-dimensional elasticity as a wall thickens has not been measured on this shell.
 - An unsymmetric laminate where walls meet at an angle: the rigid links and the drilling penalty carry a joint, and $`\mathbf{B}`$ couples stretch and bending on either side of it; a joint of unsymmetric walls has not been checked against a closed form or a finer model.
 - A support's corner, a force's point and a joint between walls: the stress there changes with the mesh in both shells, and no mesh settles it.
+- A moment that changes along a wall (Section 20.8): it is read at each element's middle, about half an element's change of moment high or low.
+
+### 20.8 The switch
+
+<!-- also: which solver answers a part, memory, ceiling, elements a solve takes -->
+
+A part's answer comes from our shell (ADR-0182 amendment 4): the part flow's solve, its job, its layup design and its repair solve the mesh of Section 15 on it, with every check and refusal of Section 15 before the solve. A part whose map has a hole is answered by CalculiX's composite shell, as before, until its hole's rings are refined until the answer settles on our shell (Section 20.7): one rule for that, the open-hole coupon's (ADR-0030 amendment 13), not a second. Which shell answers is computed by `answering_shell`. The job then solves the same mesh in CalculiX as the twin (Section 20.6), so the answer's checks are its balance, its mesh beside small features and the second solver's agreement. The Abaqus and Ansys files of a solved part (ADR-0180) state CalculiX's eight-node model, its loads as that deck's nodal forces, whichever shell answered: our shell puts the loads on the corners alone, which on an eight-node element is another load.
+
+<!-- code: answering_shell -->
+
+The ceiling on a solve's elements stays CalculiX's, 30,000 for 8 plies and fewer for more (Section 15, ADR-0170), so the mesh, and so the answer's places, do not change with the switch and the twin can solve it. Our solve takes less memory, and none more for more plies. On the 200 mm plate pinned under a pressure (ADR-0170's case) on the same container:
+
+| Elements | Plies | Our solve, peak memory | Our solve, time | CalculiX, peak memory (ADR-0170) |
+|---|---|---|---|---|
+| 25,600 | 8 | 3.3 GiB | 34 s | 4.5 GiB |
+| 30,284 | 8 | 3.4 GiB | 22 s | about 5.4 GiB at 30,000 |
+| 25,600 | 32 | 3.5 GiB | 58 s | 9.8 GiB |
+| 62,500 | 8 | 8.0 GiB | 72 s | not run |
+
+A ceiling of its own for our shell, past CalculiX's, would leave the twin unable to solve the mesh; it is a later choice.
+
+The element's own reading of bending. Our four-node shell's curvature is constant along each element of a strip (Section 8), so a moment that changes along a wall is read at each element's middle: the clamped strip's moment at a Gauss point is the beam's at its element's middle within 0.16 %, where CalculiX's eight-node element reads it at the point within 0.22 %. Where the moment is largest at a support, the lowest strength ratio there reads about half an element's change of moment high, on the unsafe side: the [0/90/0/90]s strip clamped and bent read 1.0070, 0.9872 and 0.9768 of the free beam's ratio at its root at 10, 5 and 2.5 mm, against CalculiX's 0.9879, 0.9755 and 0.9699, both falling as the mesh is refined (the clamp also holds the strip's bending across). On the example wing at 30 mm the walls' lowest ratios at the clamped root read 4 % to 7 % higher than CalculiX's (Section 20.4). A recovered moment, fitted across neighbouring elements, would read it at the point; it is not built.
 
 ## Checks
 

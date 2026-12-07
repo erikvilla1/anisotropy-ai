@@ -15,5 +15,8 @@
   {"question": "does it account for a tool drop or hail impact", "subject": "part-references", "section": "parts:when-a-static-check-is-not-enough-fatigue-impact-and-the-environment"},
   {"question": "which way should the 0 degree plies point on the spar web", "subject": "part-references", "section": "parts:choosing-a-part-s-0-direction"},
   {"question": "how do I set the fibre direction on a curved skin", "subject": "part-references", "section": "parts:choosing-a-part-s-0-direction"},
-  {"question": "how are the support reactions worked out from the element forces", "subject": "part", "section": "fea:15-a-part-s-surfaces-solved-in-calculix-15-6-the-supports-reactions"}
+  {"question": "how are the support reactions worked out from the element forces", "subject": "part", "section": "fea:15-a-part-s-surfaces-solved-in-calculix-15-6-the-supports-reactions"},
+  {"question": "how does a second solver check the answer?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check"},
+  {"question": "how is the stress at a free edge read?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-5-the-stress-at-a-free-edge"},
+  {"question": "why does the stress at the root change with the mesh?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-8-the-switch"}
 ]

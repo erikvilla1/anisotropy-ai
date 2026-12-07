@@ -8,14 +8,19 @@ is (ADR-0119), so the API can start it, follow its stage and read its answer whe
 name alone, so a request reaches no other file. The job writes DIR/part-result.json, the part-result (`anisotropy.part-result.v1`),
 with the model it solved beside it as an Abaqus and an Ansys input file (`part_files`, ADR-0180: `abaqus_model` and `ansys_model` among
 the outputs; left out, with the cause on the console, if a file cannot be written), and like the wing's check its progress after every
-stage (`STAGES`: the map and the setup checked, the mesh, CalculiX's solve, the answer read from what it printed) and its outcome at the
-end: `done` with the files, `refused` with the solve's own sentence
+stage (`STAGES`: the map and the setup checked, the mesh, the solve, the answer read, and the second solver's check) and its outcome at
+the end: `done` with the files, `refused` with the solve's own sentence
 (`part_solve.PartSolveRefused`, which never states a path or the kernel's words, a CalculiX failure included), or `stopped` when this
 machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in words that name no folder; the cause goes to the console.
 
+The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), except a part with
+a hole, which CalculiX's composite shell answers. When ours answers, CalculiX solves the same mesh as its twin once the answer is
+written (`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run
+with why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written.
+
 A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size, fewer for laminates of more than 8 plies
 (`part_solve.most_elements_for`), is refused before it is meshed, in the solve's own words (give a larger element size), and one whose
-mesh holds more is refused before CalculiX is started. Nothing here computes a result: `part_solve` does.
+mesh holds more is refused before it is solved. Nothing here computes a result: `part_solve` and `part_shell` do.
 """
 
 from __future__ import annotations
@@ -28,10 +33,11 @@ from pathlib import Path
 
 from .calculix import CalculixError
 from .part_files import write_files
+from .part_shell import SOLVER, second_solver_check, twin_not_run
 from .part_solve import MESH_CHECK, PartSolveRefused, solve
 from .wing_shape import ShapeError
 
-STAGES = ("check", "mesh", "solve", "read")  # what `part_solve.solve` tells as it goes (`on_stage`)
+STAGES = ("check", "mesh", "solve", "read", "twin")  # what `part_solve.solve` tells as it goes (`on_stage`), then the second solver's check
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
@@ -90,7 +96,7 @@ def _write(path: Path, payload: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m anisotropy_fea.part_job",
-                                     description="Solve a part's surfaces in CalculiX from its STEP file, part map and setup, as a job (ADR-0170).")
+                                     description="Solve a part's surfaces from its STEP file, part map and setup, as a job (ADR-0170, ADR-0182).")
     parser.add_argument("request", type=Path, help="request.json: {step, part_map, setup, element_size_mm?}, the STEP file beside it")
     parser.add_argument("--out", type=Path, required=True, help="folder for part-result.json")
     parser.add_argument("--result", type=Path, required=True, help="the outcome, written at the end")
@@ -137,6 +143,14 @@ def main(argv: list[str] | None = None) -> int:
     answer = solved.answer
     report = args.out / REPORT
     _write(report, answer)
+    if answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
+        progress("twin")
+        try:
+            answer["checks"].append(second_solver_check(solved, step, part_map, setup, args.most))
+        except Exception:  # a fault of the twin's own: the answer stands, and the check says it was not run
+            traceback.print_exc()
+            answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
+        _write(report, answer)
     outputs = {OUTPUT_KEY: str(report.resolve())}
     try:  # the model as an Abaqus and an Ansys file (ADR-0180): a solve whose files cannot be written is still a solve
         outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})

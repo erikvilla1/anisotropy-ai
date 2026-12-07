@@ -13,12 +13,16 @@ import subprocess
 import sys
 
 import pytest
+from part_library import skin_panel_surface
 from test_part_solve import CROSS_PLY, clamped, clamped_wing, needs_ccx, needs_gmsh, part, parts, pulled, setup  # noqa: F401  parts is the fixture
+from test_plate_step import Drawn
 
-from anisotropy_fea import part_job, part_solve
+from anisotropy_fea import part_job, part_shell, part_solve
 from anisotropy_fea.calculix import CalculixError
 from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
 from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
+from anisotropy_fea.part_map import read_part_map
+from anisotropy_fea.part_shell import SOLVER
 from anisotropy_fea.part_solve import SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
 
 
@@ -65,7 +69,11 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert (tmp_path / "model" / ANSYS_FILE).read_text(encoding="ascii").count("SECDATA,") == len(CROSS_PLY)
     written = read(tmp_path / "model" / REPORT)
     direct = solve(path, mapped, bent_strip(), element_size_mm=10.0).answer
-    assert written["schema"] == SCHEMA and untimed(written) == untimed(direct)  # the solve's own answer, nothing added or changed
+    assert direct["solver"]["name"] == SOLVER  # our shell answers a part with no hole (ADR-0182 amendment 4)
+    *checks, twin = written["checks"]  # the solve's own answer, and CalculiX's check of it on the same mesh last among its checks
+    assert written["schema"] == SCHEMA and untimed({**written, "checks": checks}) == untimed(direct)
+    assert twin["name"] == "twin" and twin["passed"] and twin["displacement"] < 0.01 and "CalculiX" not in twin["says"] + twin["not_compared"]
+    assert twin["says"].endswith("no ply stress is compared: every element lies within 2 elements of a support, a force, a joint or a free edge")
     lowest = min(written["walls"], key=lambda wall: wall["lowest_strength_ratio"])
     assert outcome["message"] == outcome["result"] == (
         f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} (max_stress) on wall W1, ply {lowest['ply']}; the largest "
@@ -73,8 +81,27 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert outcome["summary"] == {"elements": 40, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
                                   "seconds": written["seconds"]}
     progress = read(tmp_path / "progress.json")
-    assert progress["stage"] is None and progress["done"] == list(STAGES) == ["check", "mesh", "solve", "read"]
-    assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s"}
+    assert progress["stage"] is None and progress["done"] == list(STAGES) == ["check", "mesh", "solve", "read", "twin"]
+    assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "twin_s"}
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_part_with_a_hole_is_answered_by_calculix_with_no_twin(tmp_path):
+    """A part whose map has a hole stays on CalculiX until our shell's rings round a hole are refined until the answer settles
+    (ADR-0182 amendment 4): the skin panel drilled 10 and 16 mm, clamped at one end and pulled at the other, is answered by CalculiX,
+    and the job runs no twin."""
+    folder = tmp_path / "input"
+    folder.mkdir()
+    step = Drawn(folder).write(skin_panel_surface, "part.step")
+    mapped = read_part_map(step)
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((1000, 0, 0), ("W1", "E2")))
+    (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": stated, "element_size_mm": 8.0}),
+                                         encoding="utf-8")
+    assert main(arguments(tmp_path, folder / "request.json")) == 0
+    written = read(tmp_path / "model" / REPORT)
+    assert written["solver"]["name"] == "CalculiX" and "twin" not in [check["name"] for check in written["checks"]]
+    assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read"]
 
 
 @needs_gmsh
@@ -144,18 +171,20 @@ def test_a_mesh_that_holds_more_than_the_ceiling_is_refused_before_calculix(part
 
 
 class Meshed(Exception):
-    """Raised where the solve would put on its loads and start CalculiX, once its mesh has passed the ceiling."""
+    """Raised where the solve would put on its loads and start its shell, ours or CalculiX's, once its mesh has passed the ceiling."""
 
 
 def meshed_models(monkeypatch) -> list:
-    """The models the solve meshes and passes to its loads, which then stop it: a test of the mesh and its ceiling without CalculiX."""
+    """The models the solve meshes and passes to its shell, which then stop it: a test of the mesh and its ceiling without a solve. The
+    shell is ours (`part_shell.solve_model`) or, for a part with a hole, CalculiX's, which starts with its loads."""
     models = []
 
-    def stop(model, _stated):
+    def stop(model, *_):
         models.append(model)
         raise Meshed
 
     monkeypatch.setattr(part_solve, "applied_forces", stop)
+    monkeypatch.setattr(part_shell, "solve_model", stop)
     return models
 
 
