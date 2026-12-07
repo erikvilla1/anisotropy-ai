@@ -64,7 +64,7 @@ class ShellSolution:
 
     def shear_share(self) -> float | None:
         """The energy the shell stores in transverse shear over the energy it stores in bending, each summed over the elements at their
-        centroids: (gamma . Q) A over (kappa . M) A (ADR-0053 amendment 4). Under a load shaped as the plate's first bending mode it is
+        centroids: (gamma . Q) A over (kappa . M) A (ADR-0053 amendment 5). Under a load shaped as the plate's first bending mode it is
         the shear's deflection over the bending's, (pi / L)^2 D / H a direction; it grows as (h / L)^2 and as the plies' in-plane
         stiffness over their transverse shear stiffness, which is where a first-order shell leaves elasticity. None when the shell
         barely bends: bending and shear below a hundredth of the energy, the rest stretching (a plate pulled in its plane)."""

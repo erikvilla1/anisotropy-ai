@@ -12,7 +12,7 @@ import { QALine } from "./qa-line";
 export function JobProgress({ job, brief = false, apiBase, beside = null, thickness = null }: {
   job: JobStatus;
   /** the done run's shell thickness (`fields.summary.shell_thickness`): a thick laminate is said so, and the second solver's warning says
-   *  that both are shell models (ADR-0053 amendment 4) */
+   *  that both are shell models (ADR-0053 amendment 5) */
   thickness?: ShellThickness | null;
   /** the done run's second-solver summary (`fields.summary.calculix`), once its fields are read: the product's line then names the values
    *  that differ (ADR-0137 amendment 1); the development view keeps the job's own line */

@@ -616,7 +616,7 @@ def test_a_plate_with_nonlinear_geometry_is_solved_once_more_with_its_shape_foll
 
 
 def test_the_runs_checks_say_a_shell_thick_for_its_theory_from_the_fields_it_wrote(tool, tmp_path):
-    """ADR-0053 amendment 4: the quality checks read the linear answer's fields; a shell above the limit gets its warning row, a result
+    """ADR-0053 amendment 5: the quality checks read the linear answer's fields; a shell above the limit gets its warning row, a result
     whose fields say nothing of it (a membrane's, or no fields at all) gets none."""
     fields = tmp_path / "fields.json"
     fields.write_text(json.dumps({"summary": {"shell_thickness": {"shear_share": 0.6549, "limit": 0.05, "thick": True}}}), encoding="utf-8")

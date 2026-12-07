@@ -137,7 +137,7 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
         # a linear plate that leaves its plane by more than about half its thickness: said, with the switch that follows its shape (ADR-0142)
         facts.update(deflection_ratio=printed(float(deflection["ratio"])), deflection_thickness=printed(float(deflection["thickness"])))
     thickness = summary.get("shell_thickness")
-    if thickness and thickness["thick"] and not summary.get("followed"):  # thick for a shell's first-order theory (ADR-0053 amendment 4)
+    if thickness and thickness["thick"] and not summary.get("followed"):  # thick for a shell's first-order theory (ADR-0053 amendment 5)
         share = float(thickness["shear_share"])
         facts.update({"shear_share_times": printed(share)} if share >= 1.0 else {"shear_share_percent": printed(100.0 * share)},
                      shear_share_limit_percent=printed(100.0 * float(thickness["limit"])))

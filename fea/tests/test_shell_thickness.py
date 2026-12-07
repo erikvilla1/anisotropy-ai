@@ -1,4 +1,4 @@
-"""How thick a laminate is for a shell (ADR-0053 amendment 4): the share of the bending energy that the shear through the thickness
+"""How thick a laminate is for a shell (ADR-0053 amendment 5): the share of the bending energy that the shear through the thickness
 stores, read from the shell's own result. On a simply supported plate under a sine pressure it is the shear's deflection over the
 bending's, which for one material has a closed form; it grows as the square of the thickness and with the plies' stiffness along the
 fibre over their transverse shear stiffness; a shell that barely bends has none. The summary, the quality check and the explanation say a

@@ -523,7 +523,7 @@ FOLLOW_FROM = 0.5
 following (ADR-0142): the clamped plate of `tests/fixtures/studio-followed/` is 10 % over at a linear deflection of half its thickness."""
 THICK_FROM = 0.05
 """The share of a shell's bending energy stored in transverse shear past which the laminate is thick for the shell's first-order theory
-(ADR-0053 amendment 4): the plies' in-plane stress, which the theory keeps straight through each ply, is then about a percent or more off
+(ADR-0053 amendment 5): the plies' in-plane stress, which the theory keeps straight through each ply, is then about a percent or more off
 on a laminate whose plies are far stiffer along the fibre than in transverse shear, and the error grows with the share."""
 
 
@@ -776,7 +776,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         ratio = float(out_of_plane.max() / thickness)
         summary["deflection"] = {"value": float(length(out_of_plane.max())), "thickness": float(length(thickness)), "ratio": ratio,
                                  "past_linear": ratio > FOLLOW_FROM}
-        share = solution.shear_share()  # how thick the laminate is for a shell, from its own result (ADR-0053 amendment 4)
+        share = solution.shear_share()  # how thick the laminate is for a shell, from its own result (ADR-0053 amendment 5)
         summary["shell_thickness"] = None if share is None else {"shear_share": share, "limit": THICK_FROM, "thick": share > THICK_FROM}
     summary["isotropic"] = isotropic_only(deck)
 

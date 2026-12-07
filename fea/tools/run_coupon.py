@@ -477,7 +477,7 @@ def mesh_study(name: str, out: Path, spec: Path, progress: Progress) -> Path | N
 def write_qa(path: Path, checklist, record: Path | None, study: Path | None, not_run: str | None = None, fields: Path | None = None) -> Path | None:
     """The run's quality checks and its verdict (ADR-0137), from the setup checklist, the CalculiX record and the mesh study the run
     made, or why the second solver's check was not run (ADR-0064 amendment 4), and a shell's thickness from its fields (ADR-0053
-    amendment 4); returns the file, or None when it could not be written. A reading beside the result, never a reason to stop the run."""
+    amendment 5); returns the file, or None when it could not be written. A reading beside the result, never a reason to stop the run."""
     try:
         data = json.loads(study.read_text(encoding="utf-8")) if study is not None else None
         summary = json.loads(fields.read_text(encoding="utf-8")).get("summary", {}) if fields is not None and fields.is_file() else {}

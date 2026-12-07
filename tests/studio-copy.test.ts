@@ -277,7 +277,7 @@ test("what is held and loaded reads in words, one line per set (audit fea-run-16
   for (const words of [heldWords("Grip-Top", [1], ["x"]), loadWords(preview.loaded)]) assert.deepEqual(bannedIn(words), [], words);
 });
 
-test("a laminate thick for a shell is said in one line, with the check that settles it; a thin one says nothing (ADR-0053 amendment 4)", () => {
+test("a laminate thick for a shell is said in one line, with the check that settles it; a thin one says nothing (ADR-0053 amendment 5)", () => {
   // the same words, by the site's one number rule, as the quality check and the explanation (share_words in fea/src/anisotropy_fea/qa.py)
   assert.deepEqual([0.0078, 0.05, 0.1872, 0.6549, 2.4563].map(shareWords), ["0.78 %", "5 %", "18.72 %", "65.49 %", "2.456 times"]);
   assert.equal(thickShellLine(null), null);

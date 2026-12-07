@@ -175,7 +175,7 @@ export type Fields = {
      * its plane and on a result solved before it (ADR-0142). */
     deflection?: { value: number; thickness: number; ratio: number; past_linear: boolean } | null;
     /** A shell's transverse shear energy over its bending energy, and whether that is above the share past which the laminate is thick for
-     *  a shell (ADR-0053 amendment 4); null for a shell that barely bends, absent on a membrane's result and on one solved before it. */
+     *  a shell (ADR-0053 amendment 5); null for a shell that barely bends, absent on a membrane's result and on one solved before it. */
     shell_thickness?: ShellThickness | null;
     /** The working behind the answer (ADR-0103); absent on a result solved before it, and where no criterion is worked. */
     working?: Working | null;

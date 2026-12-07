@@ -379,7 +379,7 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
-  // said thick for a shell, as a laminate whose shear through the thickness stores 65.49 % of its bending energy is (ADR-0053 amendment 4)
+  // said thick for a shell, as a laminate whose shear through the thickness stores 65.49 % of its bending energy is (ADR-0053 amendment 5)
   await mockApi(page, calls, { allTests: true, plateCalculix: PLATE_CALCULIX, plateThickness: { shear_share: 0.6549, limit: 0.05, thick: true } });
   await page.goto("/workspace/fea?for=coupon");
   await page.getByRole("button", { name: "Load example" }).click();

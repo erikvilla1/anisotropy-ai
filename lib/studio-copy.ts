@@ -431,7 +431,7 @@ export function shareWords(share: number): string {
   return share >= 1 ? `${formatNumber(share, { zeros: false })} times` : `${formatNumber(100 * share, { zeros: false })} %`;
 }
 
-/** A shell that is thick for its first-order theory, in one line (ADR-0053 amendment 4); null when it is not, or the result says nothing. */
+/** A shell that is thick for its first-order theory, in one line (ADR-0053 amendment 5); null when it is not, or the result says nothing. */
 export function thickShellLine(thickness: { shear_share: number; limit: number; thick: boolean } | null | undefined): string | null {
   if (!thickness?.thick) return null;
   return `Thick for a shell: the shear through the laminate's thickness stores ${shareWords(thickness.shear_share)} as much energy as its bending `
@@ -442,7 +442,7 @@ export function thickShellLine(thickness: { shear_share: number; limit: number; 
 export const BOTH_SHELLS = "Both are shell models: on a laminate this thick neither is the three-dimensional answer.";
 
 /** The second solver's line as the run shows it: on a thick shell a warning (neither verified nor a note) adds that both are shell models
- * (ADR-0053 amendment 4), so "22 of 53 agree" is not read as a verdict on which is right. */
+ * (ADR-0053 amendment 5), so "22 of 53 agree" is not read as a verdict on which is right. */
 export function checkLineOf(check: Verification, thick: string | null): string {
   return thick && !check.verified && !check.note ? `${check.line} ${BOTH_SHELLS}` : check.line;
 }

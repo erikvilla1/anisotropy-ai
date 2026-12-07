@@ -44,7 +44,7 @@ SETUP = {  # the checklist's items (checks.ITEMS) as checks: layer, id, the reco
 }
 SECOND_SOLVER = ("fea", "FEA-SECOND-SOLVER", "ADR-0030")
 MESH_STUDY = ("fea", "FEA-MESH-CONVERGED", "ADR-0068")
-SHELL_THICKNESS = ("physics", "PHYS-SHELL-THICKNESS", "ADR-0053 amendment 4")
+SHELL_THICKNESS = ("physics", "PHYS-SHELL-THICKNESS", "ADR-0053 amendment 5")
 MESH_WORDS = {"reaction": "the reaction", "gauge_strain": "the strain in the gauge section", "plies": "the plies' shear stress",
               "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section"}
 
@@ -159,7 +159,7 @@ def share_words(share: float) -> str:
 
 
 def shell_thickness_check(thickness: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Whether the laminate is thin enough for the shell's first-order theory (ADR-0053 amendment 4), from the share of the energy its
+    """Whether the laminate is thin enough for the shell's first-order theory (ADR-0053 amendment 5), from the share of the energy its
     result stores in transverse shear against bending (`fields.summary["shell_thickness"]`): pass below the limit, warn above it.
     None for a result that is not a shell's, or a shell that barely bends: no row."""
     if not thickness:
