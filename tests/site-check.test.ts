@@ -383,14 +383,14 @@ test("a plan card is graded by its stage, its steps and roles, and its reason or
   assert.deepEqual(notes({ plan: null }), ["fails: the site made a plan, but no plan card was shown"]);
   assert.deepEqual(notes({ planOutcome: "failed", plan: null }), ["fails: the site's planner answered with an error"]);
   assert.deepEqual(notes({ planOutcome: "not-sent", plan: null }), ["weak: the page did not send it to the planner, though its bank says it plans it"]);
-  // the contract: a run between the setup check and the result's checks, the five roles, every step planned, at most twelve
+  // the contract: a run between the setup check and the result's checks, the five roles, every step planned, at most 24
   const steps = card().steps;
   assert.deepEqual(notes({ plan: card({ steps: steps.filter((s) => s.tool !== "check") }) }).filter((n) => n.includes("between")),
     ["fails: the run is not between the setup check and the result's checks"]);
   assert.ok(notes({ plan: card({ steps: steps.map((s) => (s.tool === "row" ? { ...s, role: "Approver" } : s)) }) }).includes("fails: step row has the role Approver"));
   assert.ok(notes({ plan: card({ steps: steps.map((s) => (s.tool === "run" ? { ...s, state: "done" } : s)) }) }).includes("fails: step run is done before the approval"));
-  const many = [...Array.from({ length: 10 }, () => steps[0]), ...steps.slice(1)];
-  assert.ok(notes({ plan: card({ steps: many }) }).includes("fails: 13 steps; a plan has at most 12"));
+  const many = [...Array.from({ length: 22 }, () => steps[0]), ...steps.slice(1)];
+  assert.ok(notes({ plan: card({ steps: many }) }).includes("fails: 25 steps; a plan has at most 24"));
   // a refusal gives its reason; a question back asks one
   const refused = question({ ...q, live: { plan: { state: "refused", says: ["steel"] } } });
   assert.deepEqual(planChecks(refused, seen({ planOutcome: "planned", plan: card({ stage: "refused", state: "refused", steps: [], reason: "steel is not a material of the library" }) })), []);
