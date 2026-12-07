@@ -161,7 +161,7 @@ TOTAL_WORDS = re.compile(r"\bthick\w*|\btotal\b|\boverall\b")
 # A ply material the sentence states by only some of the four constants a solve needs (ADR-0171 amendment 5): a label with a number just
 # after it is a constant stated; the rest, and the layup and its thickness when the sentence writes neither, are asked back at once.
 VALUE_AFTER = re.compile(r"\s*(?:=|:|is\b|of\b|at\b)?\s*[-+]?(?:\d|\.\d)")
-LAYUP_WRITTEN = re.compile(r"\[[^\]]*\d[^\]]*\]")
+LAYUP_GIVEN = re.compile(r"\[[^\]]*\d[^\]]*\]")  # any layup written, to tell whether to ask for one; read by `layup_parts`
 LENGTH_WRITTEN = re.compile(r"\d\s*(?:mm|in|inch(?:es)?)\b")
 NOT_A_PLY = re.compile(r"\b(?:adhesive|bond\w*|glue\w*)\b")  # an adhesive's shear modulus is not a ply's G12 (a repair, ADR-0176)
 DESIGN_WORDS = re.compile(r"\bdesign\w*|\boptimi[sz]\w*")  # a design chooses the layup (ADR-0174): not asked
@@ -1469,7 +1469,7 @@ def material_question(sentence: str, offer: Offer) -> str | None:
     if not stated or len(stated) == len(MATERIAL_NEEDS):
         return None
     asks = [f"its {_listed([MATERIAL_WORDS[what] for what in MATERIAL_NEEDS if what not in stated])}"]
-    if not LAYUP_WRITTEN.search(plain) and not DESIGN_WORDS.search(plain):
+    if not LAYUP_GIVEN.search(plain) and not DESIGN_WORDS.search(plain):
         asks.append("the layup it is laid up in")
     if not (LENGTH_WRITTEN.search(plain) and TOTAL_WORDS.search(plain)):
         asks.append("its ply thickness (or the layup's total thickness)")

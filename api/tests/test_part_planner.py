@@ -1070,6 +1070,18 @@ def test_an_external_patch_takes_its_layup_its_overlap_and_its_shape_as_written_
         "step 1: its copy of the patch's layup is not words of the sentence")
 
 
+def test_an_external_patch_written_with_its_mirror_or_a_repeat_is_read_whole():
+    """The layups a repair's words write are read by the setup tools' reader, `s` and a repeat count with them: a check that the
+    sentence names any layup at all, with a pattern of its own, once took that reader's name in this module, and a patch written
+    [0/90]s was read as [0/90] and its copy refused."""
+    for layup, angles in (("[0/90]s", [0.0, 90.0, 90.0, 0.0]), ("[0/90]2", [0.0, 90.0, 0.0, 90.0])):
+        sentence = (f"repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with an external patch {layup} "
+                    "overlapping 20 mm past the hole, round, with 4 steps 12.5 mm long, " + ADHESIVE_WORDS)
+        out = repaired(sentence, values=[{"what": "patch_layup", "text": layup}, {"what": "patch_overlap", "text": "20 mm"}])
+        assert out.ok, (layup, out.reasons)
+        assert out.steps[1]["repair"]["patch"]["angles_degrees"] == angles, layup
+
+
 def test_a_flush_repairs_cover_plies_are_taken_only_as_written():
     sentence = REPAIR_ASK.replace("12.5 mm long,", "12.5 mm long with cover plies [45] overlapping 12.5 mm past the widest cut,")
     out = repaired(sentence)
