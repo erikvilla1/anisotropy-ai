@@ -4,7 +4,8 @@
 
 Our kernel solves the spec on its own mesh and on refinements that split every element along both axes, and prints the validation
 quantities of ADR-0066 on every mesh beside the clamped-edge peaks and the first-ply-failure factors: what settles as the mesh is
-refined and what keeps growing. The file is written whatever happens (`studied: false` with the reason when the study does not cover
+refined and what keeps growing. An open-hole coupon is solved on its own mesh and two coarser, with the hole's own values (ADR-0068
+amendment 1). The file is written whatever happens (`studied: false` with the reason when the study does not cover
 the coupon), so a run reports the rest; the exit code is 2 only when the spec cannot be read.
 """
 
@@ -30,8 +31,14 @@ def lines_of(study: dict) -> list[str]:
         return [f"not studied: {study['reason']}"]
     meshes, changes = study["meshes"], study["changes"]
     labels = UNIT_LABEL[study["units"]]
-    out = [f"{len(meshes)} meshes: " + ", ".join(f"{m['factor']}x = {m['nx']} by {m['ny']}, {m['elements']} elements ({m['solve_s']} s)" for m in meshes)
-           + "".join(f"; {o['factor']}x left out: {o['reason']}" for o in study["left_out"])]
+    def size(m: dict) -> str:  # a structured mesh by its counts, an open-hole O-grid by its hole's nodes and rings (ADR-0068 amendment 1)
+        if "hole_nodes" in m:
+            return f"{m['hole_nodes']} nodes round the hole, {m['rings']} rings, element size {m['element_size']:g}"
+        return f"{m['nx']} by {m['ny']}"
+
+    out = [f"{len(meshes)} meshes: " + ", ".join(f"{m.get('label', str(m['factor']) + 'x')} = {size(m)}, {m['elements']} elements ({m['solve_s']} s)"
+                                                 for m in meshes)
+           + "".join(f"; {o.get('label', str(o['factor']) + 'x')} left out: {o['reason']}" for o in study["left_out"])]
 
     def row(name: str, values: list[float], change: list, digits: str = ".6g") -> str:
         cells = [f"{v:{digits}}" + (f" ({percent(c)})" if c is not None else "") for v, c in zip(values, change)]
@@ -50,6 +57,15 @@ def lines_of(study: dict) -> list[str]:
         out.append(row(f"first-ply failure {criterion}, mesh", [m["fpf"][criterion] for m in meshes], changes["fpf"][criterion]))
     for criterion in changes["fpf_gauge"]:
         out.append(row(f"first-ply failure {criterion}, gauge", [m["fpf_gauge"][criterion] for m in meshes], changes["fpf_gauge"][criterion]))
+    if "hole" in changes:  # the hole's own values, as the answer reads them
+        hole = changes["hole"]
+        out.append(row("hole: concentration factor Kt", [m["hole"]["kt"] for m in meshes], hole["kt"]))
+        for i, p in enumerate(meshes[0]["hole"]["edge"]):
+            out.append(row(f"hole edge, {p['angle']:g} deg from the load", [m["hole"]["edge"][i]["value"] for m in meshes],
+                           [None if c is None else c[i] for c in hole["edge"]]))
+        for i, p in enumerate(meshes[0]["hole"]["across"]):
+            out.append(row(f"across the load, {p['radii']:g} hole radii", [m["hole"]["across"][i]["value"] for m in meshes],
+                           [None if c is None else c[i] for c in hole["across"]]))
     settled = study["settled"]
     out.append("settled (last change under " + f"{100 * study['settled_below']:g} %): "
                + ", ".join(f"{name} {'yes' if flag else 'no'}" for name, flag in settled.items()))
