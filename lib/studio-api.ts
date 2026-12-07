@@ -194,17 +194,25 @@ export type Fields = {
 /** Each ply's peaks; `touches_held` and `at_held_corner` on a plate without grips (ADR-0108 amendments 5 and 6), as on `FirstPlyFailure`. */
 export type PlyPeak = { ply: number; angle: number } & Record<"S11" | "S22" | "S12", { value: number; element: number; label: string; xy: number[]; face: string | null; touches_grip: boolean;
   touches_held?: boolean; at_held_corner?: boolean }>;
-/** One mesh of the convergence study: its size, the solve's seconds, and ADR-0066's quantities on it (ADR-0068). */
-export type ConvergenceMesh = { factor: number; nx: number; ny: number; elements: number; nodes: number; solve_s: number; reaction: number; reaction_set: string;
-  gauge_element: number; gauge_xy: number[]; gauge_strain: number[]; plies: { ply: number; angle: number; stress_12: number[] }[];
-  peaks: { ply: number; angle: number; s1: number; element: number; touches_grip: boolean }[]; fpf: Record<string, number>; fpf_gauge: Record<string, number> };
+/** One mesh of the convergence study: its size, the solve's seconds, and ADR-0066's quantities on it (ADR-0068). An open-hole coupon's
+ * mesh (amendment 1) has its label ("own mesh", "mesh coarser by 1.5"), its hole's nodes and rings, and the hole's own values as the answer reads them. */
+export type ConvergenceMesh = { factor: number; label?: string; nx: number; ny: number; elements: number; nodes: number; solve_s: number; reaction: number; reaction_set: string;
+  gauge_element: number; gauge_probe?: string | null; gauge_xy: number[]; gauge_strain: number[]; plies: { ply: number; angle: number; stress_12: number[] }[];
+  peaks: { ply: number; angle: number; s1: number; element: number; touches_grip: boolean }[]; fpf: Record<string, number>; fpf_gauge: Record<string, number>;
+  hole_nodes?: number; rings?: number; element_size?: number;
+  hole?: { kt: number; edge: { angle: number; value: number }[]; across: { radii: number; value: number }[] } };
 /** The study: `studied` false with the reason when it does not cover the coupon; else the meshes, each quantity's change from the previous mesh
  * (null for the first; a fraction of the finer value, of a triple's largest component) and whether each group settled (last change under `settled_below`). */
 export type Convergence = { studied: boolean; reason?: string; units: string | null; factors: number[]; cap: number; settled_below: number; meshes: ConvergenceMesh[];
-  left_out: { factor: number; elements: number; reason: string }[]; kernel?: string; note?: string;
+  left_out: { factor: number; label?: string; elements: number; reason: string }[]; kernel?: string; note?: string;
+  /** "finer": refinements of the coupon's mesh; "coarser": an open-hole coupon's own mesh and two coarser before it (ADR-0068 amendment 1). */
+  steps?: "finer" | "coarser";
   changes?: { reaction: (number | null)[]; gauge_strain: ((number | null)[] | null)[]; plies: { ply: number; stress_12: ((number | null)[] | null)[] }[];
-    peaks: { ply: number; s1: (number | null)[] }[]; fpf: Record<string, (number | null)[]>; fpf_gauge: Record<string, (number | null)[]> };
-  settled?: Record<"reaction" | "gauge_strain" | "plies" | "peaks" | "fpf" | "fpf_gauge", boolean> };
+    peaks: { ply: number; s1: (number | null)[] }[]; fpf: Record<string, (number | null)[]>; fpf_gauge: Record<string, (number | null)[]>;
+    hole?: { kt: (number | null)[]; edge: ((number | null)[] | null)[]; across?: ((number | null)[] | null)[] } };
+  settled?: Record<"reaction" | "gauge_strain" | "plies" | "peaks" | "fpf" | "fpf_gauge", boolean> & Partial<Record<HoleGroup, boolean>> };
+/** An open-hole coupon's own groups in the mesh study (ADR-0068 amendment 1). */
+export type HoleGroup = "hole_kt" | "hole_edge" | "hole_across";
 /** A test standard's quantities from the solved coupon (ADR-0072), every number in the stated units, written by the package. */
 export type TestMethod = {
   designation: string | null; width: number; thickness: number; area: number; force: number; stress: number;
