@@ -3,7 +3,7 @@ units = "mm-MPa"
 spec = "../plate-pressure-isotropic.toml"
 deck_kernel = "../decks/plate-pressure-isotropic-abaqus.inp"
 deck_reference = "../decks/plate-pressure-isotropic-ccx.inp"
-deck_kernel_sha256 = "806cdf5c30c95ae1c2947c4508226062d211b7e313ef2b4f531c23181569fbed"
+deck_kernel_sha256 = "b63dc193a2d8b1bbe92cd32d4d2b0e986b3b8e1fbe1f52574f3a063ebf7c2452"
 deck_reference_sha256 = "df23021a3854a0bc35b52835a22fc0cbc54d94abf1613eb5ff730e1753ea6319"
 
 [solver]
