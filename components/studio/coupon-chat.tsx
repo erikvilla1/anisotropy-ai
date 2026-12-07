@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowUp, Calculator, Check, CircleAlert, FlaskConical, Layers3, MessagesSquare, Play, RotateCcw, Sparkles, SlidersHorizontal, TableProperties } from "lucide-react";
 import { MAX_MESSAGE, allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_REASON, offeredHere, assistantInfo, couponValues, isActive, listCoupons, proposeRows, readPlace, readResultRequest, sameResults, StudioError, type ResultRequest, type AssistantInfo, type CheckAnswer, type ImportedModel, type CouponSummary, type Fields,
   type GeneralAnswer, type JobStatus, type ProposalAnswer, type ResultAnswer, type UnreadPart, approvePlan, askPlan, noPlanner, putProject, readPlan, suggestChange, type Plan } from "@/lib/studio-api";
-import { planDrawing } from "@/lib/plan-steps";
+import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, plyWords, type FailureAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
@@ -1040,8 +1040,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * server first, so the plan is worked out on what the page shows, then the plan comes back as a card and the regions it holds and loads
    * are drawn dashed. Nothing changes until it is approved. With no planner here (no model, or an API that keeps no projects) the
    * sentence is read as before, and the planner is not asked again this session. `said` is the engineer's message, shown as typed;
-   * `ask` is the sentence planned (with the answer to a question back), and `said` is null when a plan is asked again from its card. */
-  async function planFor(said: string | null, ask: string) {
+   * `ask` is the sentence planned (with the answer to a question back), and `said` is null when a plan is asked again from its card or
+   * for the next case of a sentence of several, after the cases in `casesDone` (ADR-0144 amendment 5). */
+  async function planFor(said: string | null, ask: string, casesDone: readonly string[] = []) {
     const [echo] = said ? add({ role: "user", text: said }) : [];
     const usual = () => { // read as before: the echo goes, since the reading that follows says the message again
       plannerOff.current = true;
@@ -1054,7 +1055,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     let plan: Plan;
     try {
       await putProject(apiBaseUrl, id, uploadOf(projectRef.current));
-      plan = await askPlan(apiBaseUrl, id, ask);
+      plan = await askPlan(apiBaseUrl, id, ask, undefined, casesDone);
     } catch (error) {
       setPlanning(false);
       if (noPlanner(error)) { usual(); return; }
@@ -1651,7 +1652,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     else if (entry.kind === "plan") {
       const id = entry.id, said = entry.said;
       content = <PlanCard flow={entry.flow} onFlow={(update) => updateFlow(id, update)} onApprove={() => void approvePlanOf(id)}
-        onEdit={() => editPlan(id, entry.flow.plan.ask)} onPlanAgain={() => void planFor(null, entry.flow.plan.ask)} onUsual={() => send(said, true)} />;
+        onEdit={() => editPlan(id, entry.flow.plan.ask)} onPlanAgain={() => void planFor(null, entry.flow.plan.ask, planCase(entry.flow.plan)?.done.slice(0, -1))}
+        onUsual={() => send(said, true)} onRun={() => { // the next case of a sentence of several, once this one has run (ADR-0144 amendment 5)
+          const of = planCase(entry.flow.plan);
+          if (of?.next) void planFor(null, entry.flow.plan.ask, of.done);
+        }} />;
     }
     else if (entry.kind === "suggestion") {
       const id = entry.id;
