@@ -1050,17 +1050,62 @@ The repair file is the engine's, the repair page's own, in millimetres and megap
 
 The part is not solved again with the repair in it, so the repair's own stiffness neither draws load to the site nor sheds it. The load across the principal direction, the wall's bending at the repair and its shear across the thickness are not in the repair's laminate; the wall is taken flat at the repair; the lap is worked by hand and is elastic. A repair across a joint, on a wall whose region has more than one ply material or thickness, or with a patch of another material, is refused. The engine's repair is then the repair page's: its slice, sweeps and followed bond (Sections 11 to 13) are run there, not here.
 
-## 18. Our shell on walls in space (`facet_shell.py`)
+## 18. A stored result read at a place (`places.py`)
+
+A result as the solve stored it (`fields.field_data`) is read at a place named in words: a point, a height through the laminate, points along a line or out from a hole, a hole's edge, and the stress concentration factor at a hole (ADR-0181). Nothing is solved again; every value is one the solve stored, interpolated, averaged or extrapolated by the rules below, and says which.
+
+### 18.1 A point in an element
+
+A point $`\mathbf{x}`$ lies in the four-node element whose corners $`\mathbf{x}_i`$ map its natural coordinates $`(\xi, \eta)`$ onto it,
+
+```math
+\mathbf{x} = \sum_{i=1}^{4} N_i(\xi, \eta)\,\mathbf{x}_i , \qquad N_i = \tfrac14 (1 + \xi_i \xi)(1 + \eta_i \eta) ,
+```
+
+solved for $`(\xi, \eta)`$ by Newton's method from the element's middle; the point lies in the element when $`|\xi|, |\eta| \le 1`$ to within $`10^{-7}`$, so a point on a side or a corner lies in every element that shares it. This is computed by `shape` and `Grid.place`. A nodal quantity, a displacement, is interpolated with the same $`N_i`$. An element quantity is stored at the element's centroid, so it is taken as the element's own; at a point several elements share, it is their mean, each listed. A point in no element is answered from the element whose centroid is nearest, with that distance. This is computed by `value_at_point`.
+
+### 18.2 A height through the laminate
+
+The plies' faces lie at heights $`z_0 = -h/2`$ and $`z_k = z_{k-1} + t_k`$ from the mid-plane, $`t_k`$ ply $`k`$'s thickness counted from the bottom and $`h`$ their sum. A height on a face between plies $`k`$ and $`k + 1`$ gives ply $`k`$'s top face and ply $`k + 1`$'s bottom face, both, unless a side is named. A height inside ply $`k`$ of a shell, whose stress varies linearly between its faces, gives
+
+```math
+\sigma(z) = (1 - s)\,\sigma_\text{bottom} + s\,\sigma_\text{top} , \qquad s = \frac{z - z_{k-1}}{t_k} ;
+```
+
+a membrane ply has one value through its thickness. This is computed by `ply_edges` and `through`.
+
+### 18.3 A hole's edge
+
+An element value lies half an element in from a hole's edge, where the stress is lower than at the edge. So for each element on the edge the value is read at the centroids of the elements out along the radius through its centroid, nearest first, and the quadratic through the three of them, in the distance $`r - R`$ from the edge, is taken at $`r = R`$. The tangential stress at a centroid at polar angle $`\phi`$ from $`x`$ is
+
+```math
+\sigma_\theta = \sigma_x \sin^2\phi + \sigma_y \cos^2\phi - 2\,\tau_{xy} \sin\phi \cos\phi ,
+```
+
+from the laminate stress (the mean through the thickness) or from one ply's stress in the model's axes at one face. Each column keeps its angle from the load's axis; a value at another angle is taken in proportion between the two columns either side. This is computed by `edge_columns`.
+
+### 18.4 The stress concentration factor
+
+The far-field stress of a plate pulled in its plane is the force it carries over its gross section,
+
+```math
+S = \frac{|F|}{W\,h} ,
+```
+
+$`F`$ the reaction stored with the result, $`W`$ the plate's width across the pull and $`h`$ its thickness. It is computed by `far_field`. The stress concentration factor is the largest tangential stress on the edge (Section 18.3) over $`S`$. On the open-hole coupon's default mesh it lies within 3 % of Lekhnitskii's closed form (`test_places.py`).
+
+<!-- code: shape, Grid.place, value_at_point, ply_edges, through, edge_columns, far_field -->
+## 19. Our shell on walls in space (`facet_shell.py`)
 
 The flat shell of Section 8 solves a plate in the plane z = 0. A part's walls are curved, and they meet at angles. This section sets the same element in each element's own axes, so a curved wall drawn as flat four-node pieces (facets) and walls that meet at an angle are solved on the laminate's own $`\mathbf{A}`$, $`\mathbf{B}`$, $`\mathbf{D}`$ and $`\mathbf{H}`$ (ADR-0182). Every ply shares one mid-surface's strain and curvature, which is laminate theory as the engine states it.
 
-### 18.1 Each element's axes
+### 19.1 Each element's axes
 
 An element's normal $`\mathbf{e}_3`$ lies along the cross product of its diagonals, $`(\mathbf{x}_3 - \mathbf{x}_1) \times (\mathbf{x}_4 - \mathbf{x}_2)`$, so its nodes are listed counterclockwise about it. Its $`\mathbf{e}_1`$ is the laminate's reference direction, the wall's 0 degree direction, projected onto the plane normal to $`\mathbf{e}_3`$, and $`\mathbf{e}_2 = \mathbf{e}_3 \times \mathbf{e}_1`$. The engine states the laminate law in the laminate's axes, so in these axes it applies as it stands. The element's plane passes through the mean of its four corners. A warped element's corners lie at heights $`z_i`$ off it, $`+h, -h, +h, -h`$ for the diagonals' normal, and an element whose corners lie farther off than a tenth of its shorter diagonal is refused. The axes, the corners in them and the heights are computed by `element_frames`, and each element's section is computed by `facet_sections`.
 
 <!-- code: element_frames, facet_sections -->
 
-### 18.2 Six freedoms, the rigid link and the turn
+### 19.2 Six freedoms, the rigid link and the turn
 
 Every node carries six dofs in the global axes, the translations $`u_x, u_y, u_z`$ and the rotations $`\theta_x, \theta_y, \theta_z`$ (Abaqus dofs 1 to 6). An element turns each node's translation and rotation into its own axes with the rotation $`\mathbf{R}`$ whose rows are $`\mathbf{e}_1, \mathbf{e}_2, \mathbf{e}_3`$. It then joins each corner to its point in the plane by a rigid link, $`\mathbf{u}_{\text{plane}} = \mathbf{u} + \boldsymbol{\theta} \times (\mathbf{x}_{\text{plane}} - \mathbf{x})`$, which in the element's axes is
 
@@ -1072,7 +1117,7 @@ MacNeal's correction for a warped four-node element, so a rigid motion of the co
 
 <!-- code: facet_links, plate_to_element -->
 
-### 18.3 The drilling rotation
+### 19.3 The drilling rotation
 
 In a flat plate the rotation about the normal, the drilling rotation, has no stiffness. Where walls meet at an angle it is another wall's bending rotation, so it must be carried. It is tied to the membrane's own in-plane rotation $`\omega = \tfrac12 (\partial v / \partial x - \partial u / \partial y)`$ by the penalty of Hughes and Brezzi (Comput. Methods Appl. Mech. Engrg. 72, 1989, 105-121), the energy
 
@@ -1090,13 +1135,13 @@ with $`\mathbf{k}_{\text{plate}}`$ the flat shell's of Section 8.2 on the corner
 
 <!-- code: drilling_rows_all, element_stiffness_facet -->
 
-### 18.4 Loads, supports and the solve
+### 19.4 Loads, supports and the solve
 
 A uniform force per unit area $`\mathbf{t}`$ on an element becomes the consistent nodal forces $`\mathbf{f}_i = \mathbf{t} \sum_g w_g \det\mathbf{J}_g N_i`$ over its plane, computed by `facet_traction_loads`. A pressure is the traction $`-p\,\mathbf{e}_3`$: positive, it presses on the face the normal points out of, as the flat shell's does, computed by `facet_pressure_loads`. Nodal forces and moments are given in the global axes. A support holds any of a node's six dofs at a value. The global stiffness is assembled in chunks of elements, computed by `assemble_facet`, and each element's dofs are computed by `facet_dofs`. Translations and rotations differ in units by the square of a length, so each free dof is scaled by its own stiffness before the factors are taken, and a pivot that vanishes against the largest means a wall that can move as a rigid body. The reactions are $`\mathbf{K}\mathbf{u} - \mathbf{f}`$ at the held dofs, moments included. The membrane strain, the curvature and the transverse shear strain at any point of every element, in its axes, are the flat shell's rows on $`\mathbf{L}\mathbf{u}_e`$, computed by `facet_states`, and the section forces follow from the laminate law. The solve is computed by `solve_facet`.
 
 <!-- code: facet_traction_loads, facet_pressure_loads, assemble_facet, facet_dofs, facet_states, solve_facet -->
 
-### 18.5 What the facets give up
+### 19.5 What the facets give up
 
 A facet is a chord of the curved wall. A tube of $`m`$ facets round it under a pressure carries the hoop force of the polygon, $`p R \cos(\pi / m)`$, which is 0.12 % below $`p R`$ at 64 facets round and 0.48 % at 32. The bilinear membrane bends in its own plane stiffly, as the flat shell's does, so a web bent in its plane needs several elements across its depth: a box beam's side walls read 0.7 % stiff at 8 across and 0.24 % at 16. This section is the kernel only. The part's walls are not yet solved with it: Section 15's CalculiX shells are still the part's answer.
 
@@ -1129,7 +1174,7 @@ Each check below is a test in `fea/tests/`, in the file named after it; the test
 
 - A repair on any wall of a part (Section 17): an unsymmetric, unbalanced [0/30/-60/90/45] wall stretched and bent in its own axes, its stack turned into its principal load's axes (20.6 degrees off its 0 degree direction) and cut from side A or side B, gives every ply face the engine's laminate theory's stress in its fibre axes and the engine's first-ply failure to 1e-9, while the other side's turn or the other order misses by 15 % or more; a turned ply lies along the same fibre in space; the engine's flush repair cuts the plies of the side cut from and an external patch comes back turned as the wall; the principal loads are the eigenvalues of the running load and the engine's transformation turns the load onto them; the engine's lap gives the same elastic limit load for a load of either sign; the site is the nearest point of the wall's mesh, and a joint is found where another wall shares the wall's nodes; a strip 300 by 60 mm clamped at one end and pulled at the other, its fibres 30 degrees off its length, gives the repair at its middle the bar's running load $`F/b`$ within 1 % (0.13 % on 5 mm elements) at -30 degrees from its 0 degree direction within half a degree, and the engine's elastic limit load of the repair a hand cuts within 0.5 %; pushed, the load is compressive and said so, and the file states its size; a repair across the web of the library's stiffened skin, past a hole's edge or a free edge of its skin panel, or at the clamp of the strip, where the strip is weakest, is refused naming the line, and a point 9 mm off the panel with its distance; a cross-ply plate pinned on its four edges under a pressure is repaired where the solve's ratio is lowest; the job's command writes its stages; a request that is not a repair, or a wall of two materials or thicknesses, is refused in plain words; and on the product's example wing at 30 mm elements the example repair on the lower skin fits, in tension along its span, and beside the front spar is refused naming it (`test_part_repair.py`). The CalculiX runs are skipped where CalculiX is not installed.
 
-- Our shell on walls in space (Section 18): a warped element turned anywhere in space is symmetric with exactly six zero eigenvalues, and the three translations and three rigid rotations give no force; a pressure and a traction add up to their force; a too warped element and a reference direction along the normal are refused; every committed flat shell case solved in the plane gives the flat kernel's displacements, rotations and moments to 1e-9; the Kirsch case's sheet, its bending held, reads the membrane kernel's section forces within 1e-4 (2.3e-5); MacNeal and Harder's Scordelis-Lo roof reads 0.3024 within 1 % at 32 by 32 elements on the quarter (0.995) and their pinched hemisphere 0.094 within 1 % (0.992); a [55/-55]s tube under an inside pressure and its end load carries the polygon's hoop force and the end load over its perimeter to 1e-9, with no shear or moment; a tube clamped at one end bends there as the shear-deformable closed form within 0.5 % of the end moment, isotropic and cross-ply; a box beam reads thin-walled beam theory's deflection and top-wall force within 0.5 % at 160 by 16 and the same to 1e-9 turned in space; a tenth or ten times the drilling penalty moves the roof, the hemisphere and the beam by 0.3 % or less; a shell held nowhere is refused (`test_facet_shell.py`).
+- Our shell on walls in space (Section 19): a warped element turned anywhere in space is symmetric with exactly six zero eigenvalues, and the three translations and three rigid rotations give no force; a pressure and a traction add up to their force; a too warped element and a reference direction along the normal are refused; every committed flat shell case solved in the plane gives the flat kernel's displacements, rotations and moments to 1e-9; the Kirsch case's sheet, its bending held, reads the membrane kernel's section forces within 1e-4 (2.3e-5); MacNeal and Harder's Scordelis-Lo roof reads 0.3024 within 1 % at 32 by 32 elements on the quarter (0.995) and their pinched hemisphere 0.094 within 1 % (0.992); a [55/-55]s tube under an inside pressure and its end load carries the polygon's hoop force and the end load over its perimeter to 1e-9, with no shear or moment; a tube clamped at one end bends there as the shear-deformable closed form within 0.5 % of the end moment, isotropic and cross-ply; a box beam reads thin-walled beam theory's deflection and top-wall force within 0.5 % at 160 by 16 and the same to 1e-9 turned in space; a tenth or ten times the drilling penalty moves the roof, the hemisphere and the beam by 0.3 % or less; a shell held nowhere is refused (`test_facet_shell.py`).
 
 ## Not modeled yet
 

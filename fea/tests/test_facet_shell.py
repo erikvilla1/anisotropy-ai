@@ -1,4 +1,4 @@
-"""Our laminate shell on walls in space (`facet_shell.py`, ADR-0182; fea/docs/theory.md, Section 18): the element alone, the flat
+"""Our laminate shell on walls in space (`facet_shell.py`, ADR-0182; fea/docs/theory.md, Section 19): the element alone, the flat
 kernel's cases in the plane, a sheet pulled in its plane beside a hole, two curved shells of MacNeal and Harder's standard set, a
 laminated tube under pressure, a tube clamped at one end against the shear-deformable closed form, and a box beam against beam
 theory, turned in space."""

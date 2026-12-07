@@ -1,6 +1,6 @@
 """Our laminate shell on walls in space: the flat shell's MITC4 element (`shell.py`, ADR-0053) set in each element's own axes, so that
 curved walls drawn as flat facets and walls that meet at an angle are solved on the laminate's A, B, D and H (ADR-0182). Theory and the
-function that computes each step: `fea/docs/theory.md`, Section 18.
+function that computes each step: `fea/docs/theory.md`, Section 19.
 
 Every node has six degrees of freedom in the global axes: the translations u_x, u_y, u_z and the rotations theta_x, theta_y, theta_z
 about the global axes (Abaqus dofs 1 to 6). Each element works in its own axes:
