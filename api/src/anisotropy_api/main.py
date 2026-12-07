@@ -77,7 +77,7 @@ from .schemas import (
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
     LaminateProblem,
     LaminateSummaryOutput, LibraryMaterialInput, MaterialProvenance, Paired, PairingCode, PairInput, PrescribedCurvatureRequest, PrescribedCurvatureResponse, ProjectInput, ProjectOutput,
-    QACheckOutput, QARecordOutput,
+    PlaceAnswer, PlaceRequest, PlaceResponse, QACheckOutput, QARecordOutput,
     GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
     VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, ProjectShapeChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, ShapeChange,
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
@@ -2016,7 +2016,7 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
-                        created_at=now, updated_at=now)
+                        cases=list(made.cases), case_words=made.case, created_at=now, updated_at=now)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     counted = planner.counted(made.state, made.writer)
@@ -2052,7 +2052,7 @@ def plan_a_request(project_id: uuid.UUID, problem: PlanRequest, actor: Actor, re
             raise HTTPException(status_code=422, detail=f"a {row.kind} project has no model to plan on; the planner reads a model's setup")
         return _plan_and_keep(request, actor, engine, problem.ask, kind=planner.kind_of(content), project_id=row.id,
                               base=setup_tools.content_digest(content),
-                              make=lambda assistant: planner.make_plan(assistant, problem.ask, content, calls), calls=calls)
+                              make=lambda assistant: planner.make_plan(assistant, problem.ask, content, calls, problem.cases_done), calls=calls)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=PLANS)
 
@@ -2962,6 +2962,30 @@ def _job_json(jobs: CouponJobs, job: Job, key: str, what: str) -> dict:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=409, detail=f"the file {key} of coupon job {job.id} is not readable yet: {exc}") from exc
+
+
+@app.post(COUPON_JOBS + "/{job_id}/at", response_model=PlaceResponse)
+def coupon_job_at(job_id: uuid.UUID, asked: PlaceRequest, request: Request) -> PlaceResponse:
+    """A job's result read at a place named in words (ADR-0181): a point, a height through the laminate, points along a line or out
+    from a hole, a hole's edge or the concentration factor at a hole, each value with the elements it was read from and how. The fields
+    the run wrote are read by the fea package's one rule (`anisotropy_fea.places`); nothing is solved again. A place or quantity the
+    result cannot answer is `refused` with the reason, 200 all the same; 409 while the job has written no fields, 404 for a job that is
+    not the requester's (ADR-0104) or whose fields are gone."""
+    jobs = _coupon_jobs(request)
+    job = _known_job(request, jobs, job_id)
+    try:
+        found = jobs.place(job, asked.place, asked.quantity)
+    except KeyError as exc:
+        raise HTTPException(status_code=409, detail=f"coupon job {job_id} has no result to read yet; it has: {exc.args[0]}") from exc
+    except (FileNotFoundError, PermissionError) as exc:
+        print(f"coupon job {job_id}: its fields cannot be read at a place: {exc}", flush=True)
+        raise HTTPException(status_code=404, detail="These results are no longer available. Run the analysis again from your project.") from exc
+    except CheckTimedOut as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except JobRefused as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return PlaceResponse(job_id=str(job_id), quantity=asked.quantity, refused=found.get("refused"),
+                         answers=[PlaceAnswer(**answer) for answer in found.get("answers") or []])
 
 
 @app.post(COUPON_JOBS + "/{job_id}/explain", response_model=ExplainResponse)
@@ -4369,8 +4393,10 @@ def read_result_question(asked: ResultQuestionRequest, actor: Actor, request: Re
     calls: list[ModelCall] = []
 
     def compute() -> ResultQuestionResponse:
-        view = model_view(asked.message, list(asked.quantities), [p.model_dump(mode="json") for p in asked.plies], asked.gauge, asked.picked)
-        reading = _billed(calls, assistant.read_question(view, question_schema([q["key"] for q in view["quantities"]], [r["key"] for r in view["regions"]])))
+        view = model_view(asked.message, list(asked.quantities), [p.model_dump(mode="json") for p in asked.plies], asked.gauge, asked.picked,
+                          asked.hole)
+        reading = _billed(calls, assistant.read_question(view, question_schema([q["key"] for q in view["quantities"]], [r["key"] for r in view["regions"]],
+                                                                               asked.hole)))
         if reading.raw is None:
             return ResultQuestionResponse(run_id=None, writer=reading.writer, model=None, request=None, question=None, dropped=[], reason=reading.reason)
         kept = question_guard(reading.raw, asked.message, view)

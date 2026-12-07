@@ -1,6 +1,6 @@
 # ADR-0088: The model proposes rows from the engineer's words; a source guard keeps only what the message writes, and the engineer ticks what enters
 
-- Status: Proposed; since amendment 2 the page reads the mesh from a message itself: a written element size, and "finer" or "coarser" as half or twice the size held; since amendment 3 each stated ply's angle is a row of its own; since amendment 6 a part that names no value is answered in words that fit every page
+- Status: Proposed; since amendment 2 the page reads the mesh from a message itself: a written element size, and "finer" or "coarser" as half or twice the size held; since amendment 3 each stated ply's angle is a row of its own; since amendment 4 the ply thickness takes one number or one per ply row; since amendment 5 a coupon's force, travel and ply thickness are amounts, so a direction word adds no sign; since amendment 6 a part that names no value is answered in words that fit every page
 - Date: 2026-11-10
 - Decided by: Founder, 2026-11-10 (asked how the chat should read free text, chose "Model proposes, user confirms (Recommended)": the model reads the message and proposes rows and panels, every value appears in a confirm card before it enters the model, and the engine computes every number; the plan of that day, part 6, approved; "ok sounds good continue") | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/proposals.py` (`source_guard`, `unit_named`, `model_view_of_form`), `api/src/anisotropy_api/assistant.py` (`propose`, `PROPOSE_SYSTEM`, `PROPOSAL_SCHEMA`), `api/src/anisotropy_api/main.py` (`POST /v1/workspace/proposals`, `GET /v1/workspace/assistant`), `lib/proposals.ts`, `components/studio/proposal-card.tsx`, `components/studio/coupon-chat.tsx`, `components/studio/laminate-chat.tsx`, [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0048](ADR-0048-the-assistant-drives-tested-jobs-built-after-one-command-per-job-and-an-api-job.md), [ADR-0052](ADR-0052-the-assistant-explains-from-a-fact-sheet-through-one-provider-interface-with-a-number-guard.md), [ADR-0055](ADR-0055-the-studio-opens-on-a-guided-chat-that-fills-the-same-form-rows-and-the-full-form-stays-one-click-away.md), [ADR-0060](ADR-0060-the-chat-solves-laminate-problems-through-the-case-solver-with-every-value-in-its-own-unit.md), [ADR-0061](ADR-0061-a-coupon-is-stated-in-the-unit-system-the-engineer-picks-and-its-decks-stay-in-the-deck-system.md), [ADR-0087](ADR-0087-optional-physics-is-a-condition-the-engineer-calls-up-and-the-first-is-a-temperature-change-in-the-laminate-calculator-which-alone-grows-itself-to-failure.md), risk R-11
@@ -144,6 +144,39 @@
 **Decision.** A coupon offers each stated ply's angle as a row of the kind `angle` (`couponOffer` in `lib/proposals.ts`), labelled "Ply 3 angle, counted from the bottom", with ", its mirror with it" in a symmetric layup. The guard keeps an angle the quoted words write, from -90 to 90, with no unit or a unit of degrees, which it drops (`_row_value` in `api/src/anisotropy_api/proposals.py`); the proposals' instructions say an angle row takes the ply's angle in degrees. With no model, the page reads "change ply 3 to 30 degrees", "ply 2 = -45°" and "ply 3 at 30°" itself (`readPlyAngle` in `lib/studio-chat.ts`), and in a symmetric layup "ply 6" of eight fills the row of ply 3. A number with a length or a force unit after it, a ply the layup does not hold and an angle outside ±90 are not read.
 
 **Evidence.** `tests/proposals.test.ts`, `tests/studio-chat.test.ts` and `api/tests/test_proposals.py` pass (2026-11-20).
+
+## Amendment 4, 2026-12-04 (the ply thickness by talking: one number, or one per ply row when the plies differ)
+
+**Context.** Since [ADR-0046](ADR-0046-coupon-intake-by-an-excel-input-form.md) amendment 10 the Ply thickness row takes one thickness for every ply or one per ply row, bottom first, split by commas. The chat still offered it as one number, so the guard dropped a list as "not a number", and a laminate whose plies differ could be set up only on the form. A laminate stated in words with one ply thicker than the rest showed it.
+
+**Options.**
+1. *A row kind for a list of numbers (chosen).* The model writes one number per item, the guard holds each to the quote and to the row's unit.
+2. Let the model write the list into a text row. Not chosen: the guard could then not check a number against the words or convert its unit.
+3. Leave the list to the form. Not chosen: a customer who states it in words would be asked again.
+
+**Decision.** An offered row may be of the kind `numbers` (`OfferedRow` in `api/src/anisotropy_api/schemas.py`, `lib/studio-api.ts`), a coupon's row with its unit. The coupon offers the Ply thickness as one, labelled "Ply thickness (mm)" (`couponOffer`). What it takes beyond one number goes to the model in the row's `takes`, in the plan's own words (`PLY_THICKNESS_TAKES`, the planner's `ROW_TAKES`): "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas". The card shows the label alone, and a list as "Ply thickness, each ply row from the bottom" (`proposalLabel`). The guard (`_row_value`) splits the value at commas and keeps it only when every item is a number the quoted words write, in the one unit given, each converted to the row's unit as a number is; an empty item or more than 40 items drops it. The proposals' instructions say a numbers row's value is what the row takes, in its order, and that when the message gives one value to some items and another to the rest, each item's is written. Whether the count matches the ply rows stays the setup check's, as on the form.
+
+**Evidence.**
+- `api/tests/test_proposals.py`: a sentence giving every ply one thickness but the fifth is kept as seven thicknesses, one number is kept as before, metres are converted item by item, and a number the words do not write, an empty item or a semicolon are dropped with their reasons.
+- `tests/proposals.test.ts`: the row is offered in mm and in inches with its `takes`, a ticked list fills the Ply thickness row, and the card names a list by its ply rows.
+- The bank `coupon-setup` adds "every ply is 0.125 mm thick except the third, which is 0.25 mm" for the real model.
+- The first real-model check (2026-12-05) kept the right values, but the card showed the model's instruction as the row's name ("Ply thickness: one for every ply, or one per ply row, ...: 0.15 mm"); the judge read it as the answer hedging, and a coupon stated in one sentence went from holds to fails. Hence the short label and `takes`. UNVERIFIED: the re-run.
+
+## Amendment 5, 2026-12-05 (a coupon's force, travel and ply thickness are amounts: a direction word adds no sign)
+
+**Context.** The coupon form takes the loading's value as a positive amount, and the test sets its direction: the grip pulls, a compression coupon is pushed, a bending nose pushes down ([ADR-0046](ADR-0046-coupon-intake-by-an-excel-input-form.md), the Value row, above 0). The proposals' instructions let the model add a minus sign that the words imply ("a cooling or a drop is a negative change"), so a real-model check read "push it down with 100 N" as a force of -100 N, which the setup check then refuses.
+
+**Options.**
+1. *Mark the row positive; the guard keeps the amount (chosen).* A minus the model read from a direction word is dropped, since the test already carries the direction; a minus the quoted words write drops the proposal with its reason. The model is told too.
+2. Only tell the model. Not chosen: a model's reading can roll either way on a re-ask, and the guard is what holds.
+3. Drop every negative value on the row. Not chosen: "push it down with 100 N" states 100, and the engineer would be asked again.
+
+**Decision.** An offered row may be `positive` (`OfferedRow`, only a number or a list of numbers). The coupon offers its force, its displacement and its Ply thickness as positive (`couponOffer`). The guard (`_row_value`) keeps a negative value's amount when the quote writes the number without its minus, and drops the proposal ("is negative, and the row takes an amount: the test sets its direction") when the quote writes the minus. The instructions say a positive row takes an amount whose direction the test sets, so a direction word adds no sign. A row that is not positive keeps the sign the words give, as before (a laminate's loads and temperature change).
+
+**Evidence.**
+- `api/tests/test_proposals.py`: a force pressed down by 2 kN is kept as 2000 N and a nose lowered by 1.5 mm as 1.5 mm; "a force of -2 kN" is dropped with its reason; a row that is not positive keeps "cooled by 150" as -150; only a number or a list of numbers may be positive, and `takes` and `positive` reach the model's view.
+- `tests/proposals.test.ts`: the coupon offers exactly its force, displacement and Ply thickness as positive.
+- UNVERIFIED: the real-model re-run of the bank `three-point-bending`.
 
 ## Amendment 6, 2026-12-05 (the words for a part that names no value fit every page; not yet confirmed by the founder)
 

@@ -14,6 +14,9 @@
     uv run python tools/studio_tool.py wing-shape <wing.json> --out <dir>   # a wing's shape built from its description, nothing meshed or written
     uv run python tools/studio_tool.py part-setup <request.json> --out <dir> # a part's setup checked against its part map (ADR-0168)
     uv run python tools/studio_tool.py part-solve <request.json> --out <dir>  # a part's surfaces solved in CalculiX: part-result.json
+    uv run python tools/studio_tool.py part-solve <request.json> --out <dir> --shell ours  # the same mesh solved on our own shell (ADR-0182)
+    uv run python tools/studio_tool.py part-solve <request.json> --out <dir> --shell twin  # both on one mesh: CalculiX's answer and twin.json
+    uv run python tools/studio_tool.py place <fields.json> --place <JSON> --quantity <name>  # a stored result read at a place: JSON on stdout
 
 `check` judges a values file the way `tools/run_coupon.py` will (`checks.setup_checklist`) and exits 0 whatever it finds: the
 checklist says. `coupons` reads each coupon's spec and case page. `values` is the inverse of the form's reading
@@ -53,8 +56,13 @@ part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and t
 `refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
 `serve`. `part-solve` solves a part's surfaces in CalculiX (ADR-0169) from a request {"step": <the STEP file's name, in the
 request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
-`refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. Nothing
-here computes a result: the modules named do.
+`refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. With
+`--shell ours` the part flow's mesh is solved on our own shell instead (`part_shell`, ADR-0182 amendment 2), the switch's other side:
+the product still answers from CalculiX, and no request of the API asks for this. With `--shell twin` both solve one mesh: part-result.json
+is CalculiX's answer and twin.json holds the twin check between them and our shell's answer (`part_shell.twin_check`, amendment 3). `place`
+reads a stored result's fields file (a run's, as the job wrote it) at a place named in words (ADR-0181, `places.answer`) and prints
+{"answers": [...]} or {"refused": reason}; nothing is solved again, and a file or place that cannot be read exits 1 with the reason.
+Nothing here computes a result: the modules named do.
 """
 
 from __future__ import annotations
@@ -87,6 +95,7 @@ from anisotropy_fea.forms import text_of
 from anisotropy_fea.intake import FIELDS, IntakeError, read_input, values_of_spec
 from anisotropy_fea.kernel import solve_deck
 from anisotropy_fea.mesh import KernelError
+from anisotropy_fea.places import answer as place_answer, read_fields
 from anisotropy_fea.preview import preview_data, shape_data
 from anisotropy_fea.spec import PLATE_KINDS, TEST_CODES, SpecError, layup_text, load_spec
 from anisotropy_fea.test_quantities import method_inputs
@@ -665,13 +674,15 @@ def _count_of(n: int, one: str) -> str:
     return f"{n} {one}" if n == 1 else f"{n} {one}s"
 
 
-def part_solve(request_path: Path, out: Path) -> str:
+def part_solve(request_path: Path, out: Path, shell: str = "calculix") -> str:
     """A part's surfaces solved in CalculiX under a setup (ADR-0169): part-result.json, always. The request is JSON, {"step": the STEP
     file's name, a file in the request's own folder (any other path is refused, so a request reaches no other file), "part_map": the file's part map as `part-map` wrote it under "map",
     "setup": the setup (`anisotropy.part-setup.v1`), and optionally "element_size_mm"}. Returns `solved` (the part-result,
     `anisotropy.part-result.v1`: the largest displacement, each wall's lowest strength ratio, each support's reaction, the checks),
     `refused` (the request, the setup or the part cannot be solved as they stand: the reason says why) or `unavailable` (no Gmsh or no
-    CalculiX here). Nothing is kept or changed."""
+    CalculiX here). Nothing is kept or changed. `shell` "ours" solves the same mesh on our own shell (`part_shell.solve_on_our_shell`,
+    ADR-0182 amendment 2), which needs no CalculiX; "twin" solves it on both, answers CalculiX's and writes twin.json, the twin check
+    between them (`part_shell.twin_check`) and our shell's answer (amendment 3)."""
     from anisotropy_fea.calculix import CalculixError
     from anisotropy_fea.mesher import gmsh_available
     from anisotropy_fea.part_job import read_request
@@ -690,7 +701,20 @@ def part_solve(request_path: Path, out: Path) -> str:
     if gmsh_available() is None:
         return answer("unavailable", problem="Gmsh is not available; from fea/ run `uv sync --extra mesh` (on Linux the wheel also needs libGLU: apt install libglu1-mesa)")
     try:
-        result = solve_part(step, part_map, setup, size)
+        if shell == "ours":
+            from anisotropy_fea.part_shell import solve_on_our_shell
+
+            result = solve_on_our_shell(step, part_map, setup, size).answer
+        elif shell == "twin":
+            from anisotropy_fea.part_shell import solve_on_our_shell, twin_check
+            from anisotropy_fea.part_solve import solve
+
+            theirs = solve(step, part_map, setup, size)
+            ours = solve_on_our_shell(step, part_map, setup, model=theirs.model)
+            write_json(out / "twin.json", {"check": twin_check(ours, theirs), "ours": ours.answer})
+            result = dict(theirs.answer)
+        else:
+            result = solve_part(step, part_map, setup, size)
     except PartSolveRefused as exc:
         return answer("refused", problem=str(exc))
     except (ShapeError, CalculixError) as exc:
@@ -748,13 +772,30 @@ def main() -> None:
     p = commands.add_parser("part-solve", help="a part's surfaces solved in CalculiX from a request {step, part_map, setup}: part-result.json")
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--shell", choices=("calculix", "ours", "twin"), default="calculix",
+                   help="the solver of the part's walls: CalculiX's composite shell (the product's answer), our own shell (ADR-0182), or "
+                        "both on one mesh with the twin check between them (twin.json)")
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
     p = commands.add_parser("wing-shape", help="a wing's shape built from its description (JSON), nothing meshed or written: wing-shape.json")
     p.add_argument("wing", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p = commands.add_parser("place", help="a stored result's value at a place named in words (ADR-0181), as JSON; nothing is solved")
+    p.add_argument("fields", type=Path, help="the result's fields file, as a run wrote it (or gzipped)")
+    p.add_argument("--place", required=True, help="the place, as JSON (anisotropy_fea.places.value_at)")
+    p.add_argument("--quantity", required=True, help="the quantity's name, e.g. U2, laminate_sigma_y, S11 or tangential")
     args = parser.parse_args()
     with enabled.every_test(args.every_test):
         answer_command(args)
+
+
+def read_place(fields: Path, place: str, quantity: str) -> dict:
+    """`place`: the result at `fields` read at `place` (JSON) for `quantity` (ADR-0181); a file or a place that cannot be read stops the
+    tool with the reason."""
+    try:
+        found, asked = read_fields(str(fields)), json.loads(place)
+    except (OSError, ValueError) as exc:
+        sys.exit(f"studio_tool: the result or the place cannot be read: {exc}")
+    return place_answer(found, asked, quantity)
 
 
 def answer_command(args: argparse.Namespace) -> None:
@@ -784,9 +825,11 @@ def answer_command(args: argparse.Namespace) -> None:
             part_setup_check(args.request, args.out)
         elif args.command == "part-solve":
             hold_to(args.limit_s)
-            part_solve(args.request, args.out)
+            part_solve(args.request, args.out, args.shell)
         elif args.command == "wing-shape":
             wing_shape(args.wing, args.out)
+        elif args.command == "place":
+            print(json.dumps(read_place(args.fields, args.place, args.quantity), ensure_ascii=False))
         elif args.command == "tow":
             answer = tow_answer(args.values)
             write_json(args.out / "tow.json", answer)
