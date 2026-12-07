@@ -14343,7 +14343,9 @@
 3, 0.
 *Shell Section, elset=All, composite, orientation=Ori-1, layup=Layup-1
 1., 3, EXPLICIT, 90., Ply-1
-** The shell's transverse shear stiffness as we solve it (from the plies' equilibrium, ADR-0053 amendment 3), in Ori-1's axes (1 along +y, 2 along -x), force per length: stated so that the file describes the shell we solved.
+** The shell's transverse shear stiffness as we solve it, from the plies' equilibrium (ADR-0053 amendment 3), in Ori-1's axes (1 along +y, 2 along -x), force per length: stated so that Abaqus solves the same shell. While it is stated, Abaqus gives no shear
+**   stress between the plies (TSHR13, TSHR23). To get that output, put '** ' in front of the two lines below: Abaqus then computes its own stiffness from the plies. Its documentation calls that stiffness a less accurate approximation for plies not
+**   symmetric about the midsurface, and the assumption behind it a simplifying one for an unbalanced section. Our own shear between the plies is in our result.
 *Transverse Shear Stiffness
 23333.33333, 23333.33333, 0.
 *End Part
