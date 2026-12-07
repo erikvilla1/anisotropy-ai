@@ -761,6 +761,23 @@ test("the report lays the repair out for paper: what is stated, the slice, the h
 });
 
 /** Sends one message in the repair's chat and gives its answer: the last one in the chat. */
+test("words typed in the start box reach the repair's chat through the FEA start: read when they say more than a repair, at the head of its talk when they only ask for one (ADR-0124 amendment 1)", async ({ page }) => {
+  await playRepairs(page);
+  const sentence = "a bonded patch repair of a carbon skin with 4 steps, pulled at 300 N/mm";
+  for (const [typed, read] of [[sentence, true], ["set up a patch repair", false]] as const) {
+    await page.goto("/workspace");
+    const box = page.getByRole("textbox", { name: "What do you want to work on?" });
+    await box.fill(typed);
+    await box.press("Enter");
+    await expect(page).toHaveURL(/\/workspace\/repair\/?$/);
+    const chat = page.getByTestId("repair-chat");
+    await expect(chat.locator(".chat-user").first()).toHaveText(typed); // the words came with it
+    const answer = chat.getByTestId("repair-chat-answer").first();
+    if (read) await expect(answer).not.toHaveAttribute("data-kind", "opened"); // read by the chat as typed there
+    else await expect(answer.getByTestId("repair-chat-heading")).toHaveText("Patch repair"); // the page they opened answers them
+  }
+});
+
 async function ask(page: Page, message: string) {
   const box = page.getByLabel("Message the repair assistant");
   const answers = page.getByTestId("repair-chat-answer");
