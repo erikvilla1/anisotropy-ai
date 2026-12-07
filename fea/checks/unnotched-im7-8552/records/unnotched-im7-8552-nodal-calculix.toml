@@ -3,7 +3,7 @@ units = "mm-MPa"
 spec = "../unnotched-im7-8552-nodal.toml"
 deck_kernel = "../decks/unnotched-im7-8552-nodal-abaqus.inp"
 deck_reference = "../decks/unnotched-im7-8552-nodal-ccx.inp"
-deck_kernel_sha256 = "574681e75f5c0238f1a51cd5fe959d36a271b67f0488d9bfe9d498133d32330a"
+deck_kernel_sha256 = "41a9e9eff2b6e41dafe1d9f20b6ec6a5a9ef45909de4e3ea9e22cc786818011d"
 deck_reference_sha256 = "15b58d2a09da13f7fc2c75e4ee7a21ee1e4c69b36e04a70a78cc3c4fc41b7331"
 
 [solver]

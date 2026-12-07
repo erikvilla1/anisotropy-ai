@@ -90,6 +90,11 @@ def test_the_files_state_the_stiffness_the_kernel_solves_with(tmp_path):
     H = section_shear_stiffness(model)  # SI
     abaqus = write_abaqus(model)
     k = written_stiffness(abaqus, "*TRANSVERSE SHEAR STIFFNESS")
+    # Abaqus gives no TSHR for a section that states it (ADR-0053 amendment 4): the file says so just above, and how to trade it
+    note = " ".join(line.removeprefix("**").strip() for line in abaqus.splitlines()[:abaqus.splitlines().index("*Transverse Shear Stiffness")]
+                    if line.startswith("**"))
+    assert "Abaqus gives no shear stress between the plies (TSHR13, TSHR23)" in note and "put '** ' in front of the two lines below" in note
+    assert "less accurate approximation for plies not symmetric about the midsurface" in note and "slightly" not in note
     assert k == pytest.approx([H[1, 1] / 1e3, H[0, 0] / 1e3, -H[0, 1] / 1e3], rel=1e-9, abs=1e-12)
     ansys = write_ansys(model)
     assert written_stiffness(ansys, "SECCONTROL") == pytest.approx(k, rel=1e-9, abs=1e-12)
