@@ -53,6 +53,7 @@ All from `cd fea && uv run pytest -q tests/test_facet_shell.py` (20 passed, 2026
 - Easier: the part's walls can be solved on laminate theory everywhere, in our own code, in seconds, with reactions and moments from the solve itself. The flat shell's checks carry over.
 - Harder: the four-node membrane bends stiffly in its own plane, so a web bent in its plane needs several elements across its depth (the box beam read 0.7 % stiff at 8 across). The mesh rule beside holes and tight curves has to be measured again for this element. A facet is a chord, so a curved wall's hoop force is cos(pi/m) of the circle's (0.48 % low at 32 round).
 - We now maintain a shell element in space. CalculiX stays the verification twin.
+- The product's AI reads none of this until the switch: the theory's sections that name `facet_shell.py` are the page search's subject "our-shell", which no chat searches (`api/src/anisotropy_api/theory.py`), so a coupon's or a part's question finds what it found before. The switch moves them into the part's search.
 
 ## How we will know it was wrong
 
