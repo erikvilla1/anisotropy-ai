@@ -18,8 +18,9 @@ The repair's sections (a `##` heading that names a file of the repair, as `repai
 search the same way, as the subject "repair" (ADR-0102 amendments 5 and 6). The repair's chat searches them with the page "Bonded
 repairs", which is of the subject "repair-references" (ADR-0136): `repair_sections()`.
 
-The sections of any part read from a STEP file (a `##` heading that names a file of the part agent, as `part_solve.py`) are kept out of
-the default search the same way, as the subject "part" (ADR-0102 amendment 7). The part's chat searches them with the page "Thin-walled
+The sections of any part read from a STEP file (a `##` heading that names a file of the part agent, as `part_solve.py`, or of the shell
+its walls are to be solved on, `facet_shell.py`, ADR-0182) are kept out of the default search the same way, as the subject "part"
+(ADR-0102 amendment 7). The part's chat searches them with the page "Thin-walled
 parts", which is of the subject "part-references", and with the wing's and the repair's reference pages, since a part's walls are
 laminates and a repair may be cut into one (ADR-0127 amendment 1): `part_sections()`.
 """
@@ -68,9 +69,9 @@ also only one two both here ply plies value values""".split())
 SAME = {"max": "maximum", "min": "minimum", "tied": "tie", "fiber": "fibre", "sigma": "σ", "tau": "τ", "epsilon": "ε", "meshe": "mesh"}
 K1, B, TITLE_WEIGHT = 1.5, 0.75, 3
 # a heading that names a file of the wing (`wing/`, `wing_model.py`), of the repair (`repair/`, `repair/step_lap.py`, `repair_model.py`) or of
-# the part agent (`part_solve.py`) gives its subject
+# the part agent (`part_solve.py`, and `facet_shell.py`, the shell its walls are to be solved on, ADR-0182) gives its subject
 SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`repair[/_][^`]*`\)\s*$")),
-                 ("part", re.compile(r"\(`part[/_][^`]*`\)\s*$")))
+                 ("part", re.compile(r"\(`(?:part|facet)[/_][^`]*`\)\s*$")))
 MAX_SECTION_CHARS = 6000  # what one section may hand a model; a longer one is cut at a paragraph
 
 

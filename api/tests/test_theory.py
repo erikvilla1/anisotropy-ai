@@ -96,11 +96,13 @@ def test_the_sections_of_a_part_read_from_a_step_file_are_read_but_kept_out_of_a
     # ADR-0102 amendment 7: the part's solve (ADR-0169) added Section 15 to the finite element page, whose heading names `part_solve.py`,
     # and its layup design (ADR-0173) Section 16, whose heading names `part_design.py`, and a repair on any of its walls (ADR-0175)
     # Section 17, whose heading names `part_repair.py`; no chat answers a question about such a part yet, and "holds" (a support holds
-    # an edge) is a coupon's word too
+    # an edge) is a coupon's word too. ADR-0182: our shell on walls in space, Section 19, whose heading names `facet_shell.py`, is the
+    # shell a part's walls are to be solved on, so it is the part's too, and a coupon's question about a shell does not find it
     part = of_subject("part")
-    assert len(part) == 23 and all(s.source == "fea" and s.id.startswith(("fea:15-a-part-s-surfaces-solved-in-calculix",
+    assert len(part) == 29 and all(s.source == "fea" and s.id.startswith(("fea:15-a-part-s-surfaces-solved-in-calculix",
                                                                           "fea:16-a-part-s-layup-designed-for-its-loads",
-                                                                          "fea:17-a-repair-on-any-wall-of-a-part")) for s in part)
+                                                                          "fea:17-a-repair-on-any-wall-of-a-part",
+                                                                          "fea:19-our-shell-on-walls-in-space")) for s in part)
     assert find("why are the support reactions taken from the elements' forces?", among=part)[0][0].id.endswith("15-6-the-supports-reactions")
     for question in ("explain why the coupon holds", "why is the stress read on a ply's faces?"):
         assert all(s.subject == "" for s, _ in find(question, limit=10)), question
