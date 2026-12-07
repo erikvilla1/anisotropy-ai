@@ -60,7 +60,7 @@ def grip_travel(model: FEModel, reference_set: str, dof: int) -> float:
 
 def tied_grips(model: FEModel) -> tuple[TiedGrip, ...]:
     """The model's couplings as CalculiX can take them: a reference point held in every dof but the one its force acts along. CalculiX
-    expands a composite shell into one brick per ply, holds or moves a shell node through all of them, and ties one (*EQUATION,
+    expands a composite shell into one brick through all its plies, holds or moves a shell node through it, and ties one (*EQUATION,
     *RIGID BODY) by its two faces alone, which leaves the plies between free to lag at the tab line (seen on CalculiX 2.21, 2026-11-17).
     So the grip is written held node by node and moved by the travel our kernel finds for the force: the same grip a displacement
     states, and CalculiX's reaction says what it carries there. A reference point that is moved, turned or free in a second dof is
