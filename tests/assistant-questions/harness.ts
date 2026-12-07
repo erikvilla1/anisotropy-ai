@@ -21,6 +21,7 @@ import { TOW_TEST } from "../../lib/studio-tow";
 import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
 import { couponOffer, plateLines, plateOffer, unreadLines } from "../../lib/proposals";
+import { planCase } from "../../lib/plan-steps";
 import { factsOf, generalLines, headed, readAt, whyLines } from "../../lib/result-why";
 import { emptyPlate, plateValues } from "../../lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "../../lib/plate-edits";
@@ -715,7 +716,9 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
       // the card lists what no step takes beside a proposed or a refused plan (plan-card.tsx), and the judge reads it there too
       const unread = plan.state === "proposed" || plan.state === "refused"
         ? unreadLines((plan.unread ?? []) as ProposalAnswer["unread"]).map((u) => `“${u.quote}”: ${u.words}`) : [];
-      const lines = plan.state === "proposed" ? plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`)
+      // a plan of one case of a sentence's several names that case above its steps, as the card does (plan-card.tsx, ADR-0144 amendment 5)
+      const of = plan.state === "proposed" ? planCase({ cases: plan.cases ?? [], case: plan.case ?? null }) : null;
+      const lines = plan.state === "proposed" ? [...(of ? [`Case ${of.n} of ${of.of}: ${of.words}`] : []), ...plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`)]
         : plan.state === "question" ? [customerText(plan.question) ?? "Which region do you mean?"]
         : [customerText(plan.reason) ?? (plan.state === "capped" ? "Today's plans are used. Messages are read the usual way until midnight UTC."
           : "It could not be done with the steps on offer.")];

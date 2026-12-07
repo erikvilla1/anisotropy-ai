@@ -64,6 +64,7 @@ from .planner import (MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _questio
                       plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
 from .proposals import _NUMBER, _plain, _squash, _written, numbers_written, unit_named
+from .setup_tools import LAYUP_WRITTEN, layup_parts
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
@@ -913,37 +914,15 @@ def part_schema(offer: Offer) -> dict[str, Any]:
 
 # ===================================================================================================== the fixed readers
 
-_LAYUP = re.compile(r"\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])", re.IGNORECASE)
-_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*(-?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
-
-
 def read_layup(text: str) -> list[float] | None:
-    """A layup as an engineer writes it, read by a fixed reader (the page's `parseLayup`, lib/studio-chat.ts): plies between brackets
-    split by slashes, commas or spaces, each an angle with an optional count (45_2, 45₂), ± and ∓ a pair, a repeat after the bracket and
-    s for symmetric, which mirrors the plies. The plies listed from side A, or None when the text is not one whole layup."""
-    written = text.strip()
-    if not written.startswith("["):
-        written = f"[{written}]"
-    match = _LAYUP.fullmatch(written)
-    if not match:
+    """A layup as an engineer writes it, read by the setup's fixed reader (`setup_tools.layup_parts`, as the page's `parseLayup`): the
+    plies listed from side A, mirrored when it is symmetric, or None when the text is not one whole layup."""
+    parts = layup_parts(text)
+    if parts is None:
         return None
-    plies: list[float] = []
-    for raw in (part for part in re.split(r"[/,\s]+", match.group(1)) if part):
-        token = _PLY.match(raw.strip())
-        if not token:
-            return None
-        angle = float(token.group(2))
-        count = int(token.group(3)) if token.group(3) else int("".join(str(ord(c) - 0x2080) for c in token.group(4))) if token.group(4) else 1
-        group = [-angle, angle] if token.group(1) in ("-+", "∓") else [angle, -angle] if token.group(1) else [angle]
-        for _ in range(count):
-            plies.extend(0.0 if a == 0 else a for a in group)
-        if len(plies) > MOST_PLIES:
-            return None
-    repeat = int(match.group(2)) if match.group(2) else 1
-    stack = plies * repeat
-    if match.group(3).lower() == "s":
-        stack = stack + stack[::-1]
-    return stack if stack and len(stack) <= MOST_PLIES else None
+    listed, symmetric = parts
+    stack = listed + listed[::-1] if symmetric else listed
+    return stack if len(stack) <= MOST_PLIES else None
 
 
 def _number_words(value: Decimal) -> str:
@@ -2157,7 +2136,7 @@ def _repair_plies(given: dict[str, str], text: str, tied: dict[str, list[tuple[D
     """An external patch's layup, overlap and shape, each only as written (asked back when not); a flush repair's cover plies, their
     layup and their overlap both, when the words name cover plies. A patch's layup on a flush repair, or cover plies on an external one,
     is not the sentence's repair."""
-    written = [m.group(0) for m in _LAYUP.finditer(text)]
+    written = [m.group(0) for m in LAYUP_WRITTEN.finditer(text)]
     if out.kind == "external":
         if "cover_layup" in given or "cover_overlap" in given:
             out.reasons.append("an external patch has no cover plies: its widest ply is bonded on the wall")
