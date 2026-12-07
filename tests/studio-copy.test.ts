@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   bannedIn, checkText, CUSTOMER_DOWNLOADS, customerText, downloadable, downloadName, DOWNLOAD_LABELS, downloadsFor, FILE_URL_KEY, heldWords, loadWords, queueAhead,
   REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
+  BOTH_SHELLS, checkLineOf, shareWords, thickShellLine,
 } from "../lib/studio-copy";
 
 const fixture = (name: string, dir = "studio") => JSON.parse(readFileSync(`tests/fixtures/${dir}/${name}.json`, "utf8"));
@@ -274,4 +275,31 @@ test("what is held and loaded reads in words, one line per set (audit fea-run-16
   assert.equal(loadWords(preview.loaded), "Top grip: pulled 1 mm along the coupon");
   assert.equal(loadWords({ ...preview.loaded, control: "force", value: 10000, unit: "N" }), "Top grip: pulled by 10000 N along the coupon");
   for (const words of [heldWords("Grip-Top", [1], ["x"]), loadWords(preview.loaded)]) assert.deepEqual(bannedIn(words), [], words);
+});
+
+test("a laminate thick for a shell is said in one line, with the check that settles it; a thin one says nothing (ADR-0053 amendment 5)", () => {
+  // the same words, by the site's one number rule, as the quality check and the explanation (share_words in fea/src/anisotropy_fea/qa.py)
+  assert.deepEqual([0.0078, 0.05, 0.1872, 0.6549, 2.4563].map(shareWords), ["0.78 %", "5 %", "18.72 %", "65.49 %", "2.456 times"]);
+  assert.equal(thickShellLine(null), null);
+  assert.equal(thickShellLine(undefined), null);
+  assert.equal(thickShellLine({ shear_share: 0.0311, limit: 0.05, thick: false }), null);
+  const line = thickShellLine({ shear_share: 2.4563, limit: 0.05, thick: true }) ?? "";
+  assert.equal(line, "Thick for a shell: the shear through the laminate's thickness stores 2.456 times as much energy as its bending (above 5 %), "
+    + "so its ply stresses can be off by several percent; a model with each ply as a solid is the check.");
+  assert.ok(line.endsWith("a model with each ply as a solid is the check."), line);
+  // the second solver's warning beside it says that both are shells, never that the second is nearer
+  for (const words of [line, BOTH_SHELLS]) {
+    assert.deepEqual(bannedIn(words), [], words);
+    assert.doesNotMatch(words, /\b(nearer|closer|more accurate|CalculiX)\b/, words);
+  }
+  assert.match(BOTH_SHELLS, /^Both are shell models/);
+  // the second solver's warning on a thick shell adds it; a verified line, a note and a thin shell's warning stay as they are
+  const warn = verificationOf("22 of 53 recorded values agree with the second solver") ?? { line: "", verified: true };
+  assert.equal(warn.verified, false);
+  assert.equal(checkLineOf(warn, line), `${warn.line} ${BOTH_SHELLS}`);
+  assert.equal(checkLineOf(warn, null), warn.line);
+  const verified = verificationOf("53 of 53 recorded values agree with the second solver") ?? { line: "", verified: false };
+  assert.equal(verified.verified, true);
+  assert.equal(checkLineOf(verified, line), verified.line);
+  assert.equal(checkLineOf({ line: "a note", verified: false, note: true }, line), "a note");
 });

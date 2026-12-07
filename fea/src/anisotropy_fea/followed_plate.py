@@ -50,7 +50,7 @@ from .write_abaqus import write_abaqus
 from .write_calculix import LargeDisplacement, write_calculix
 
 LEVELS = tuple(round(0.1 * i, 1) for i in range(1, 11))  # the fractions of the load the plate is read at
-MOST_BRICKS = 10_000  # solid elements, one per element and ply: 3,200 follow their load in 24 s and print 41 MB, 12,800 in 107 s and 163 MB (2026-11-25)
+MOST_BRICKS = 10_000  # elements times plies (CalculiX's points and .frd bricks grow with both): 3,200 follow their load in 24 s and print 41 MB, 12,800 in 107 s and 163 MB (2026-11-25)
 SOLVE_TIMEOUT_S = 480.0  # inside the hosted job's limit of twelve minutes, with room for the linear steps before it
 JOB = "followed"
 CORNERS = ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))  # an element's corners in its own coordinates, as it lists its nodes
