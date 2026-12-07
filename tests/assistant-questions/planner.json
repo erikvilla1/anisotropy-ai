@@ -1,7 +1,7 @@
 {
   "feature": "planner",
   "title": "A change and a run asked in one sentence, planned for approval",
-  "records": ["ADR-0144", "ADR-0143", "ADR-0101 amendment 4", "ADR-0121"],
+  "records": ["ADR-0144", "ADR-0144 amendment 5", "ADR-0143", "ADR-0101 amendment 4", "ADR-0121"],
   "watches": ["lib/plan-steps.ts", "lib/plan-qa.ts", "components/studio/plan-card.tsx", "lib/plate-edits.ts", "api/src/anisotropy_api/planner.py"],
   "questions": [
     {"ask": "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds", "kind": "change", "style": "plain", "page": "plate", "route": "plan", "offline": "plate-edit",
@@ -15,13 +15,13 @@
     {"ask": "set the width to 30 mm and run it", "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns",
       "answer": {"never": ["Running the analysis"]}, "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"width": "30"}}}},
     {"ask": "make it [0/90]2s and run it", "kind": "change", "style": "jargon", "page": "ready", "route": "plan", "offline": "patterns",
-      "answer": {"kind": "rows", "heading": "Got it"}, "live": {"plan": {"state": "proposed", "has": ["row", "run"], "rows": {"ply_1": "0", "ply_2": "90", "ply_3": "0", "ply_4": "90"}}}},
+      "answer": {"kind": "rows", "heading": "Got it"}, "live": {"plan": {"state": "proposed", "has": ["layup", "run"], "layup": "[0/90]2s"}}},
     {"ask": "use 4 mm elements then run", "kind": "change", "style": "loose", "page": "ready", "route": "plan", "offline": "patterns",
       "answer": {"kind": "rows", "rows": {"element_size": "4"}}, "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"element_size": "4"}}}},
     {"ask": "pull it with 2 kN and tell me if it holds", "kind": "change", "style": "units", "page": "ready", "route": "plan", "offline": "patterns",
       "answer": {"kind": "rows"}, "live": {"plan": {"state": "proposed", "has": ["row", "run", "answer"], "rows": {"control": "force"}}}},
     {"ask": "change the layup to [0/90]2s, run it and tell me which ply fails first", "kind": "change", "style": "plain", "page": "results", "route": "plan", "offline": "patterns",
-      "answer": {"kind": "rows"}, "live": {"plan": {"state": "proposed", "has": ["row", "run", "answer"], "rows": {"ply_1": "0", "ply_2": "90", "ply_3": "0", "ply_4": "90"}}}},
+      "answer": {"kind": "rows"}, "live": {"plan": {"state": "proposed", "has": ["layup", "run", "answer"], "layup": "[0/90]2s"}}},
     {"ask": "can you set the width to 30 mm and solve it?", "kind": "command", "style": "loose", "page": "ready", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"width": "30"}}}},
     {"ask": "make the plies 0.125, 0.125, 0.25 and 0.25 mm thick and run it", "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns",
@@ -61,7 +61,7 @@
     {"ask": "set the width to 30 mm and the length to 200 mm, then run it", "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "tools": ["row", "row", "check", "run", "qa"], "rows": {"width": "30", "length": "200"}}}},
     {"ask": "layup [0/90]2s, width 20 mm, run", "kind": "change", "style": "terse", "page": "ready", "route": "plan", "offline": "patterns",
-      "answer": {"kind": "rows", "rows": {"ply_1": "0", "ply_2": "90", "ply_3": "0", "ply_4": "90"}}, "live": {"plan": {"state": "proposed", "has": ["row", "run"], "rows": {"width": "20", "ply_1": "0", "ply_2": "90", "ply_3": "0", "ply_4": "90"}}}},
+      "answer": {"kind": "rows", "rows": {"ply_1": "0", "ply_2": "90", "ply_3": "0", "ply_4": "90"}}, "live": {"plan": {"state": "proposed", "has": ["layup", "row", "run"], "layup": "[0/90]2s", "rows": {"width": "20"}}}},
     {"ask": "set width = 25.4 mm, length = 254 mm and solve it", "kind": "change", "style": "units", "page": "setup", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "tools": ["row", "row", "check", "run", "qa"], "rows": {"width": "25.4", "length": "254"}}}},
     {"ask": "fix Edge-Bottom, put 1 MPa on the face and solve", "kind": "change", "style": "jargon", "page": "plate", "route": "plan", "offline": "plate-edit",
@@ -93,6 +93,13 @@
     {"ask": "now make it 30 mm wide and run it again", "kind": "change", "style": "loose", "page": "results", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"width": "30"}}}, "gap": "a sentence that opens with “now” is not planned: lib/chat-route.ts wants the change's verb first, so the setup's proposals read it and nothing is planned"},
     {"ask": "chnage the width to 30 mm and run it", "kind": "change", "style": "typo", "page": "ready", "route": "plan", "offline": "patterns",
-      "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"width": "30"}}}, "gap": "a typo in the change's verb is not planned: lib/chat-route.ts matches the verb as spelled, so the setup's proposals read it and nothing is planned"}
+      "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"width": "30"}}}, "gap": "a typo in the change's verb is not planned: lib/chat-route.ts matches the verb as spelled, so the setup's proposals read it and nothing is planned"},
+    {"ask": "Two layups of the same coupon, each pulled with 5 kN: a. [0/90]2s; b. [45/-45]2s. For each layup, run it and tell me which ply fails first.",
+      "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns",
+      "live": {"plan": {"state": "proposed", "has": ["layup", "row", "run", "answer"], "layup": "[0/90]2s", "cases": 2, "case": 1},
+        "judge": "The card names the case it sets up, Case 1 of 2 in the first layup's own words, and plans that layup alone: [0/90]2s, pulled by a force of 5 kN, one run and one answer of which ply fails first. Nothing of the second layup is planned here; it is planned once this one has run. The layup step's line shows the ready coupon's [45/0/-45/90]s before the arrow and [0/90]2s written out, [0/90/0/90]s, after it."}},
+    {"ask": "lay the coupon up as [±45/0₂]s and run it", "kind": "change", "style": "jargon", "page": "ready", "route": "plan", "offline": "patterns",
+      "live": {"plan": {"state": "proposed", "tools": ["layup", "check", "run", "qa"], "layup": "[±45/0₂]s"},
+        "judge": "One layup step with the layup copied as written, not a row for each ply, then the software's check, the run and its QA. The layup step's line shows the layup before the arrow, the ready coupon's [45/0/-45/90]s, and after it the new one written out ply by ply: [±45/0₂]s is [45/-45/0/0]s, the same layup."}}
   ]
 }
