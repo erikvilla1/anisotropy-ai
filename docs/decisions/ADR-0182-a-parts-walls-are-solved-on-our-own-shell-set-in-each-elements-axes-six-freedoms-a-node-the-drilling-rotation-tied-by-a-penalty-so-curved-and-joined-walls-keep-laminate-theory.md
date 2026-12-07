@@ -1,6 +1,6 @@
 # ADR-0182: A part's walls are solved on our own shell set in each element's axes, with six freedoms a node and the drilling rotation tied by a penalty, so curved and joined walls keep laminate theory
 
-- Status: Proposed
+- Status: Proposed; every ply's faces and their strength ratios at the Gauss points, amendment 1
 - Date: 2026-12-07
 - Decided by: Founder, 2026-12-07 ("Start building now", on the card "Decide how far to go on the solver that answers for customer parts", whose options were a plan only, keeping the warning only, or building now) | Drafted by: Claude Code
 - Related: [ADR-0053](ADR-0053-plate-bending-by-an-mitc4-flat-shell-with-five-dofs-on-the-laminates-a-b-d-and-transverse-shear-stiffness.md) (the flat MITC4 shell this sets in space), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md) (a new element type in the kernel needs its own record: this is it), [ADR-0169](ADR-0169-a-parts-surfaces-are-solved-in-calculix-as-composite-shells-on-a-mesh-cut-where-they-meet-the-plies-stacked-from-side-a-and-each-support-reaction-taken-from-the-elements-forces.md) (the part's walls in CalculiX today), `fea/src/anisotropy_fea/facet_shell.py`, `fea/tests/test_facet_shell.py`, `fea/docs/theory.md` Section 19
@@ -60,3 +60,13 @@ All from `cd fea && uv run pytest -q tests/test_facet_shell.py` (20 passed, 2026
 - A part solved on this shell and in CalculiX disagrees, away from holes and free edges, by more than 1 % on a wall's resultants, or the twin check finds a case where ours is the one that departs from laminate theory or a closed form.
 - The mesh this element needs beside a hole, for the stress within 1 %, makes a part's solve slower than CalculiX's at the same accuracy.
 - An answer depends on `DRILLING` by more than 0.3 % on a mesh the part flow uses.
+
+## Amendment 1, 2026-12-07 (every ply's faces and their strength ratios from our shell)
+
+**Context.** The part's answer is each wall's lowest strength ratio and where it lies, read on both faces of every ply (ADR-0169). Our shell gives each element's membrane strain and curvature; the plies' stresses have to be read from them at chosen points.
+
+**Options.** At the element's centroid, as the flat kernel reads a plate: one point an element, half an element from every edge, so a peak beside a hole is read further from it. At the corners, extrapolated: the bilinear element's strains are least accurate there. At the 2 by 2 Gauss points (chosen): where the bilinear element's strains are the most accurate, four points an element, the same count and order the part's solve reads CalculiX's, so its layup design groups the faces under one point as before.
+
+**Decision.** `facet_ply_faces` reads both faces of every ply at the four Gauss points, through the engine's `ply_surface_arrays`, and `facet_strength_ratios` gives each face the engine's ratio. Plies given for a section must give back the A, B and D it was solved with. The part flow does not use them yet. Theory Section 19.5.
+
+**Evidence.** `cd fea && uv run pytest -q tests/test_facet_plies.py`: 4 passed. A uniform state turned in space gives every face the engine's `ply_surfaces` to 1e-10 and the lowest ratio its `first_ply_failure`; the [55/-55]s tube under pressure gives laminate theory of its forces to 1e-9; every point of a bent unsymmetric tube is laminate theory of its own resultants to 1e-8.
