@@ -107,10 +107,13 @@ def test_the_sections_of_a_part_read_from_a_step_file_are_read_but_kept_out_of_a
 
 
 def test_our_shells_sections_are_read_but_no_chat_searches_them_until_a_parts_answer_comes_from_it():
-    # ADR-0182: our own shell for a part's walls, Section 19, whose heading names `facet_shell.py`. The part's answer still comes from
-    # CalculiX's shells (Section 15), so neither a coupon's chat nor a part's reads ours: a question about a shell finds what it found
+    # ADR-0182: our own shell for a part's walls, Section 19, whose heading names `facet_shell.py`, and the part's walls solved on it,
+    # Section 20, `part_shell.py`. The part's answer still comes from CalculiX's shells (Section 15), so neither a coupon's chat nor a
+    # part's reads ours: a question about a shell finds what it found
     shell = of_subject("our-shell")
-    assert shell and all(s.source == "fea" and s.id.startswith("fea:19-our-shell-on-walls-in-space") for s in shell)
+    assert shell and all(s.source == "fea" and s.id.startswith(("fea:19-our-shell-on-walls-in-space",
+                                                                "fea:20-a-part-s-walls-solved-on-our-own-shell")) for s in shell)
+    assert {s.id.split("-")[0] for s in shell} == {"fea:19", "fea:20"}
     assert not set(shell) & (set(of_subject()) | set(part_sections()) | set(wing_sections()) | set(repair_sections()))
     for question in ("what is a shell element?", "what is the drilling rotation of a shell?"):
         assert all(s.subject == "" for s, _ in find(question, limit=10)), question
