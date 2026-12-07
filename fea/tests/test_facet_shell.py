@@ -1,7 +1,7 @@
-"""Our laminate shell on walls in space (`facet_shell.py`, ADR-0182; fea/docs/theory.md, Section 19): the element alone, the flat
-kernel's cases in the plane, a sheet pulled in its plane beside a hole, two curved shells of MacNeal and Harder's standard set, a
-laminated tube under pressure, a tube clamped at one end against the shear-deformable closed form, and a box beam against beam
-theory, turned in space."""
+"""Our laminate shell on walls in space (`facet_shell.py`, ADR-0182; fea/docs/theory.md, Section 19): the element alone, its membrane's
+patch test and a web bent in its own plane, the flat kernel's cases in the plane, a sheet pulled in its plane beside a hole, two curved
+shells of MacNeal and Harder's standard set, a laminated tube under pressure, a tube clamped at one end against the shear-deformable
+closed form, and a box beam against beam theory, turned in space."""
 
 import math
 import tomllib
@@ -13,8 +13,8 @@ from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.lamina import Lamina
 from anisotropy_fea import facet_shell, paths
 from anisotropy_fea.abaqus_reader import read_deck
-from anisotropy_fea.facet_shell import (DOFS, FacetShell, Laminate, element_frames, element_stiffness_facet, facet_pressure_loads, solve_facet,
-                                        facet_traction_loads)
+from anisotropy_fea.facet_shell import (DOFS, IN_PLANE, FacetShell, Laminate, element_frames, element_stiffness_facet, facet_pressure_loads,
+                                        facet_states, facet_traction_loads, solve_facet)
 from anisotropy_fea.membrane import constraint_map, solve_membrane
 from anisotropy_fea.mesh import KernelError, mesh_from_deck, ply_shear_moduli, shear_stiffness_of_plies
 from anisotropy_fea.shell import constraint_map_shell, needs_shell, solve_shell
@@ -142,10 +142,11 @@ def test_every_flat_shell_case_is_the_flat_kernels_answer(path):
     assert np.abs(ours.displacement[:, 5]).max() <= 1e-12 * np.abs(flat.displacement).max()
 
 
-def test_a_sheet_pulled_in_its_plane_beside_a_hole_reads_the_membrane_kernels_stresses():
-    """The Kirsch case's plate (`open-hole-isotropic-kirsch`), its bending dofs held: the drilling penalty ties the drilling rotation to
-    the membrane's own rotation, so it stiffens the sheet by a little; at `DRILLING` the section forces stay within 1e-4 of the
-    membrane kernel's on 7,056 elements (2.3e-5 measured)."""
+def test_a_sheet_pulled_in_its_plane_beside_a_hole_reads_the_membrane_kernels_stresses(monkeypatch):
+    """The Kirsch case's plate (`open-hole-isotropic-kirsch`), its bending dofs held, on the membrane kernel's own bilinear element (the
+    incompatible modes off): the drilling penalty ties the drilling rotation to the membrane's own rotation, so it stiffens the sheet
+    by a little; at `DRILLING` the section forces stay within 1e-4 of the membrane kernel's on 7,056 elements (2.3e-5 measured). With
+    the modes on, the element is another one and reads within 0.7 % of it (0.61 % measured, at the hole)."""
     case = tomllib.loads((CASES / "open-hole-isotropic-kirsch.toml").read_text())
     deck = read_deck((CASES / case["mesh"]["deck"]).resolve(), case["units"])
     membrane_mesh = mesh_from_deck(deck)
@@ -159,10 +160,79 @@ def test_a_sheet_pulled_in_its_plane_beside_a_hole_reads_the_membrane_kernels_st
     forces = np.zeros((n, DOFS))
     forces[:, :2] = dofmap.loads.reshape(n, 2)
     sections = tuple(Laminate(s.A, s.B, s.D, s.H) for s in mesh.sections)
-    ours = solve_facet(FacetShell(np.column_stack([mesh.xy, np.zeros(n)]), mesh.connectivity, mesh.element_section, sections,
-                                  np.array([1.0, 0.0, 0.0])), held, forces)
-    assert np.abs(ours.section_force - reference.section_force).max() <= 1e-4 * np.abs(reference.section_force).max()
+    sheet = FacetShell(np.column_stack([mesh.xy, np.zeros(n)]), mesh.connectivity, mesh.element_section, sections, np.array([1.0, 0.0, 0.0]))
+    largest = np.abs(reference.section_force).max()
+    assert np.abs(solve_facet(sheet, held, forces).section_force - reference.section_force).max() <= 0.007 * largest
+    monkeypatch.setattr(facet_shell, "INCOMPATIBLE", False)
+    ours = solve_facet(sheet, held, forces)
+    assert np.abs(ours.section_force - reference.section_force).max() <= 1e-4 * largest
     assert np.abs(ours.displacement[:, :2] - reference.displacement).max() <= 1e-5 * np.abs(reference.displacement).max()
+
+
+QUASI_WEB, CROSS_WEB, ANGLE_WEB = ([45, 0, -45, 90, 90, -45, 0, 45], [0, 90, 0, 90, 90, 0, 90, 0], [45, -45, 45, -45, -45, 45, -45, 45])
+
+
+def bent_web(angles, across: int, couple: float = 10.0) -> tuple[np.ndarray, np.ndarray]:
+    """A web 200 mm long and 20 mm deep in its own plane, of IM7 plies 0.18288 mm thick, held at its end x = 0 along x (and at one corner
+    across) and bent by a couple at its other end, the force per unit depth N_x = 12 M y / h^3 put on its nodes consistently: square
+    elements, `across` of them through the depth. Answers the far end's nodes' movement across the web, and that of elasticity's pure
+    bending, v = -kappa x^2 / 2 + (a12 / a11) kappa (y^2 - h^2 / 4) / 2 with kappa = 12 a11 M / h^3 (a = A^-1; the laminates are
+    balanced, so a16 = 0)."""
+    L, h = 0.2, 0.02
+    section = laminate(angles, 0.18288e-3)
+    along = round(across * L / h)
+    nodes, elements, index = grid(along, across, lambda a, b: (L * a, h * (b - 0.5), 0.0))
+    shell = FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (section,), np.array([1.0, 0.0, 0.0]))
+    held = {(k, d): 0.0 for k in range(len(nodes)) for d in (2, 3, 4)}
+    held.update({(index(0, j), 0): 0.0 for j in range(across + 1)})
+    held[(index(0, 0), 1)] = 0.0
+    forces = np.zeros((len(nodes), DOFS))
+    y = nodes[[index(along, j) for j in range(across + 1)], 1]
+    q = 12.0 * couple * y / h**3
+    for j in range(across):
+        span = y[j + 1] - y[j]
+        forces[index(along, j), 0] += span * (2 * q[j] + q[j + 1]) / 6
+        forces[index(along, j + 1), 0] += span * (q[j] + 2 * q[j + 1]) / 6
+    far = solve_facet(shell, held, forces).displacement[[index(along, j) for j in range(across + 1)], 1]
+    a = np.linalg.inv(section.A)
+    kappa = 12.0 * a[0, 0] * couple / h**3
+    return far, -kappa * L**2 / 2 + a[0, 1] / a[0, 0] * kappa * (y**2 - h**2 / 4) / 2
+
+
+@pytest.mark.parametrize("angles", [QUASI_WEB, CROSS_WEB, ANGLE_WEB], ids=["quasi-isotropic", "cross-ply", "angle-ply"])
+def test_a_web_bent_in_its_own_plane_is_read_at_one_element_across(monkeypatch, angles):
+    """The incompatible modes bend a rectangle in its plane as elasticity does: one element across reads the far end within 0.6 % and
+    two within 0.2 % (0.53 % and 0.14 % measured, on the [+-45] web, all of it the drilling penalty: at a thousandth of it, 0.06 %). The
+    bilinear membrane alone, two elements across, read the [+-45] web 52 % stiff, the quasi-isotropic 11 % and the cross-ply 1.4 %."""
+    for across, within in ((1, 0.006), (2, 0.002)):
+        far, exact = bent_web(angles, across)
+        assert far == pytest.approx(exact, rel=within)
+    monkeypatch.setattr(facet_shell, "INCOMPATIBLE", False)
+    far, exact = bent_web(angles, 2)
+    assert np.abs(far / exact).max() < 0.99
+
+
+def test_the_membrane_passes_the_patch_test_on_distorted_elements(monkeypatch):
+    """A sheet of five distorted elements whose boundary nodes are moved by a linear field, u = 1e-3 x + 2e-4 y, v = -3e-4 x + 5e-4 y:
+    the inner nodes follow the field and every element carries its constant strain to 1e-9, so the incompatible modes, with Taylor's
+    correction, add no strain of their own where the strain is constant (Taylor, Beresford and Wilson, 1976). Without the correction
+    they do, and the inner nodes miss the field."""
+    nodes = np.array([[0.0, 0.0, 0.0], [0.24, 0.0, 0.0], [0.24, 0.12, 0.0], [0.0, 0.12, 0.0],
+                      [0.04, 0.02, 0.0], [0.18, 0.03, 0.0], [0.16, 0.08, 0.0], [0.08, 0.08, 0.0]])
+    elements = np.array([[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]])
+    shell = FacetShell(nodes, elements, np.zeros(5, dtype=int), (laminate([0, 45, -45, 90], 0.25e-3),), np.array([1.0, 0.0, 0.0]))
+    field = lambda x, y: (1e-3 * x + 2e-4 * y, -3e-4 * x + 5e-4 * y)  # noqa: E731
+    held = {(k, d): 0.0 for k in range(8) for d in (2, 3, 4)}
+    for k in range(4):
+        u, v = field(*nodes[k, :2])
+        held.update({(k, 0): u, (k, 1): v})
+    solved = solve_facet(shell, held)
+    inner = np.array([field(*nodes[k, :2]) for k in range(4, 8)])
+    assert solved.displacement[4:, :2] == pytest.approx(inner, rel=1e-9, abs=1e-15)
+    strain = facet_states(shell, solved.displacement, IN_PLANE)[0]  # at the Gauss points, where the modes' strain is not zero
+    assert strain == pytest.approx(np.tile([1e-3, 5e-4, 2e-4 - 3e-4], (5, 4, 1)), rel=1e-9, abs=1e-15)
+    monkeypatch.setattr(facet_shell, "TAYLOR", False)  # Wilson's modes as they were first written fail it
+    assert np.abs(solve_facet(shell, held).displacement[4:, :2] - inner).max() > 1e-3 * np.abs(inner).max()
 
 
 # --------------------------------------------------------------------------------------------------------------- curved, in space
@@ -210,13 +280,14 @@ def hemisphere(n: int) -> float:
 
 
 def test_the_scordelis_lo_roof_converges_to_its_reference():
-    """0.3024 within 1.5 % at 16 by 16 elements on the quarter and within 1 % at 32 by 32 (0.989 and 0.995 measured)."""
+    """0.3024 within 1.5 % at 16 by 16 elements on the quarter and within 1 % at 32 by 32 (0.998 and 0.997 measured; 0.989 and 0.995 on
+    the bilinear membrane)."""
     assert scordelis_lo(16) == pytest.approx(0.3024, rel=0.015)
     assert scordelis_lo(32) == pytest.approx(0.3024, rel=0.01)
 
 
 def test_the_pinched_hemisphere_converges_to_its_reference():
-    """0.094 within 1.5 % at 16 by 16 and within 1 % at 32 by 32 (0.988 and 0.992 measured). A shell whose drilling rotation were tied
+    """0.094 within 1.5 % at 16 by 16 and within 1 % at 32 by 32 (0.990 and 0.994 measured). A shell whose drilling rotation were tied
     with the whole of A66 read 0.67 at 8 by 8: the penalty's size is why `DRILLING` is a hundredth."""
     assert hemisphere(16) == pytest.approx(0.094, rel=0.015)
     assert hemisphere(32) == pytest.approx(0.094, rel=0.01)
@@ -273,7 +344,7 @@ def clamped_tube_moment(section: Laminate, R: float, p: float, x: np.ndarray) ->
 @pytest.mark.parametrize("section", [isotropic(70e9, 0.3, 2e-3), laminate([0, 90, 90, 0], 0.5e-3)], ids=["isotropic", "cross-ply"])
 def test_a_tube_clamped_at_one_end_bends_there_as_the_shear_deformable_closed_form(section):
     """R = 100 mm, 2 mm thick, 1 MPa inside, 64 facets round it (a quarter by symmetry) and 1 mm stations: M_x along the tube within
-    0.5 % of the end moment everywhere (0.3 % isotropic, 0.04 % cross-ply measured). The shear-deformable end moment is 2 % (isotropic)
+    0.5 % of the end moment everywhere (0.09 % isotropic, 0.05 % cross-ply measured; 0.3 % isotropic on the bilinear membrane). The shear-deformable end moment is 2 % (isotropic)
     and 15 % (cross-ply) below the thin-shell one, and the shell reads it."""
     R, p = 0.1, 1.0e6
     shell, _, _ = tube(section, R, np.arange(0.0, 0.2005, 1e-3), 16, quarter=True)
@@ -322,14 +393,15 @@ def box_beam(along: int, across: int, turn: np.ndarray | None = None, section: L
 
 def test_a_box_beam_bends_as_a_beam_and_reads_the_same_turned_in_space():
     """Thin-walled beam theory: I = 2 t b^3 / 3 on the mid-lines, the end's movement P L^3 / (3 E I) + P L / (G 2 b t) and the top wall's
-    N_x = M (b / 2) t / I at half-length. 160 stations and 16 elements across each wall read both within 0.5 % (0.24 % and 0.17 %
-    measured; 0.7 % each at 80 and 8, the bilinear membrane's in-plane bending in the side walls). The same beam turned in space
-    reads the same to 1e-9."""
+    N_x = M (b / 2) t / I at half-length. 160 stations and 16 elements across each wall read both within 0.2 % (0.08 % and 0.01 %
+    measured), and 20 stations and 2 across within 0.5 % (0.41 % and 0.03 %), the side walls bending in their own plane: the bilinear
+    membrane alone read those 9.6 % and 9.3 % stiff. The same beam turned in space reads the same to 1e-9."""
     b, t, L, P, E, nu = 0.1, 2e-3, 2.0, 1000.0, 70e9, 0.3
     I = 2.0 * t * b**3 / 3.0
-    sag, Nx = box_beam(160, 16)
-    assert sag == pytest.approx(P * L**3 / (3 * E * I) + P * L / (E / (2 * (1 + nu)) * 2 * b * t), rel=0.005)
-    assert Nx == pytest.approx(P * L / 2 * (b / 2) * t / I, rel=0.005)
+    for (along, across), within in (((160, 16), 0.002), ((20, 2), 0.005)):
+        sag, Nx = box_beam(along, across)
+        assert sag == pytest.approx(P * L**3 / (3 * E * I) + P * L / (E / (2 * (1 + nu)) * 2 * b * t), rel=within)
+        assert Nx == pytest.approx(P * L / 2 * (b / 2) * t / I, rel=within)
     straight, turned = box_beam(40, 4), box_beam(40, 4, TURN)
     assert turned == pytest.approx(straight, rel=1e-9)
 

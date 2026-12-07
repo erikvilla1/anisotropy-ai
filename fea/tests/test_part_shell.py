@@ -5,8 +5,9 @@ closed forms the engine computes: a strip clamped and bent against the engine's 
 read it, a strip pulled against classical laminate theory with side A up and turned over, an unsymmetric strip that bends toward the
 side its coupling says, a plate pinned on its edges against Navier's series, a stiffener's web joined to its skin, a tube under
 pressure against p R. Every answer balances its loads to roundoff, the support's moments included, which come out of the solve. The
-answer is the part flow's, and its ply faces feed what reads a part-flow solve (`part_design.resultants`). Then the twin: the product's
-example wing, our shell beside CalculiX on the same mesh.
+answer is the part flow's, and its ply faces feed what reads a part-flow solve (`part_design.resultants`). The stress at a free edge is
+read at the edge (slice 4): a hole in a wide sheet against Lekhnitskii's closed form, a web bent in its plane against elasticity, and a
+part's lowest ratio named at its hole. Then the twin: the product's example wing, our shell beside CalculiX on the same mesh.
 
 Every test skips with a reason when Gmsh is not installed (`uv sync --extra mesh`); the twin also when CalculiX is not.
 """
@@ -24,10 +25,11 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from part_library import stiffened_skin_surfaces, tube_surface  # noqa: E402
+from part_library import skin_panel_surface, stiffened_skin_surfaces, tube_surface  # noqa: E402
 from test_part_solve import (  # noqa: E402  the part flow's own parts, setups and closed forms
     CROSS_PLY,
     LENGTH,
+    PLY_MM,
     SIDE,
     STUDIO,
     WIDTH,
@@ -44,13 +46,18 @@ from test_part_solve import (  # noqa: E402  the part flow's own parts, setups a
 )
 from test_plate_step import Drawn  # noqa: E402
 
-from anisotropy_engine.laminate import abd_matrices
+sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
+from lekhnitskii_hole import field  # noqa: E402
+
+from anisotropy_engine.failure import first_ply_failure
+from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.response import Loads, abd_compliance, midplane_response
 from anisotropy_engine.rotation import stress_transformation, transformed_reduced_stiffness
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_design import resultants
 from anisotropy_fea.part_map import read_part_map
-from anisotropy_fea.part_shell import ELEMENT, SOLVER, solve_on_our_shell
+from anisotropy_fea.facet_shell import DOFS, FacetShell, facet_ply_faces, facet_strength_ratios, solve_facet
+from anisotropy_fea.part_shell import ELEMENT, SOLVER, edge_faces, free_edge_nodes, section_of, solve_on_our_shell, twin_check
 from anisotropy_fea.part_solve import MESH_CHECK, SCHEMA, PartSolveRefused, solve
 
 
@@ -273,38 +280,137 @@ def test_a_part_its_supports_leave_free_to_turn_is_refused_in_the_part_flows_wor
                            element_size_mm=10.0)
 
 
+# ------------------------------------------------------------------------------------------------ the stress at a free edge (slice 4)
+
+QUASI = [45, 0, -45, 90, 90, -45, 0, 45]
+
+
+def plies_of(angles) -> list[Ply]:
+    return [Ply(material=lamina(), angle_deg=angle, thickness_m=PLY_MM * 1e-3) for angle in angles]
+
+
+def quarter_sheet(plies: list[Ply], radius: float, half: float, around: int, growth: float = 1.1) -> FacetShell:
+    """A quarter of a square sheet 2 half wide with a hole of `radius` at its middle, by symmetry: `around` / 4 elements round the
+    quarter of the hole, square at its edge, each ring `growth` times the one inside it out to the sheet's edge along its rays."""
+    turn = np.linspace(0.0, np.pi / 2, around // 4 + 1)
+    steps = [radius * (np.pi / 2) / (around // 4)]
+    while sum(steps) < half - radius:
+        steps.append(steps[-1] * growth)
+    out = np.concatenate([[0.0], np.cumsum(steps)]) / sum(steps)
+    rim = np.array([[half, half * np.tan(t)] if t <= np.pi / 4 else [half / np.tan(t), half] for t in turn])
+    rim[-1] = [0.0, half]
+    inner = radius * np.column_stack([np.cos(turn), np.sin(turn)])
+    nodes = np.array([inner + f * (rim - inner) for f in out]).reshape(-1, 2)
+    m = len(turn)
+    elements = np.array([[i * m + j, (i + 1) * m + j, (i + 1) * m + j + 1, i * m + j + 1] for i in range(len(out) - 1) for j in range(m - 1)])
+    return FacetShell(np.column_stack([nodes, np.zeros(len(nodes))]), elements, np.zeros(len(elements), dtype=int), (section_of(plies),),
+                      np.array([1.0, 0.0, 0.0]))
+
+
+def lowest_round_the_hole(plies: list[Ply], stress: float, radius: float) -> float:
+    """The lowest strength ratio round a hole's edge in an infinite sheet pulled along x: Lekhnitskii's stresses at the edge
+    (`tools/lekhnitskii_hole.py`) on the laminate's in-plane compliance, put through the plies by the engine, every half degree."""
+    thickness = sum(ply.thickness_m for ply in plies)
+    a = np.linalg.inv(abd_matrices(plies)[0]) * thickness
+    lowest = np.inf
+    for t in np.radians(np.arange(0.0, 90.25, 0.5)):
+        sx, sy, txy = field(a, stress, radius, radius * (1 + 1e-12) * np.cos(t), radius * (1 + 1e-12) * np.sin(t))
+        lowest = min(lowest, first_ply_failure(plies, Loads(Nx=sx * thickness, Ny=sy * thickness, Nxy=txy * thickness)).strength_ratio)
+    return lowest
+
+
+@pytest.mark.parametrize("angles, around, edge_within, gauss_high", [(QUASI, 64, 0.015, 0.03), (CROSS_PLY, 128, 0.025, 0.10)],
+                         ids=["quasi-isotropic", "cross-ply"])
+def test_a_hole_in_a_wide_sheet_is_read_at_its_edge_within_lekhnitskiis_closed_form(angles, around, edge_within, gauss_high):
+    """A 10 mm hole in a sheet 200 mm square pulled at 100 MPa, a quarter by symmetry: the lowest strength ratio round the hole's edge,
+    read at the edge (`edge_faces`), against the closed form round an infinite sheet's hole. The quasi-isotropic laminate (Kt 3.0)
+    at 64 elements round reads within 1.5 % (-1.0 % measured) where its Gauss points read 3.7 % high; the cross-ply (Kt 5.5), its peak
+    sharper, at 128 round within 2.5 % (+1.8 %) where its Gauss points read 11.6 % high, on the unsafe side. A finite sheet's hole,
+    d / w = 0.05, adds about 0.25 %."""
+    plies, stress, radius = plies_of(angles), 100e6, 5e-3
+    shell = quarter_sheet(plies, radius, 0.1, around)
+    nodes = shell.nodes
+    held = {(k, d): 0.0 for k in range(len(nodes)) for d in (2, 3, 4)}
+    held.update({(k, d): 0.0 for k in np.flatnonzero(np.abs(nodes[:, 1]) < 1e-12) for d in (1, 5)})  # the planes of symmetry
+    held.update({(k, d): 0.0 for k in np.flatnonzero(np.abs(nodes[:, 0]) < 1e-12) for d in (0, 5)})
+    forces = np.zeros((len(nodes), DOFS))
+    pulled_edge = sorted(np.flatnonzero(np.abs(nodes[:, 0] - 0.1) < 1e-12), key=lambda k: nodes[k, 1])
+    for p, q in zip(pulled_edge[:-1], pulled_edge[1:]):
+        share = stress * sum(ply.thickness_m for ply in plies) * (nodes[q, 1] - nodes[p, 1]) / 2
+        forces[[p, q], 0] += share
+    solved = solve_facet(shell, held, forces)
+    faces, node = edge_faces(solved, [plies], np.zeros(0, dtype=np.int64))  # the planes of symmetry are not supports
+    on_hole = np.abs(np.linalg.norm(nodes[node, :2], axis=1) - radius) < 1e-9
+    edge = facet_strength_ratios(faces, solved, [plies])[on_hole].min()
+    gauss = facet_strength_ratios(facet_ply_faces(solved, [plies]), solved, [plies]).min()
+    closed = lowest_round_the_hole(plies, stress, radius)
+    assert edge == pytest.approx(closed, rel=edge_within)
+    assert gauss > (1 + gauss_high) * closed
+
+
+def test_a_web_bent_in_its_own_plane_is_read_at_its_free_edge():
+    """A [+-45] web 200 mm long and 20 mm deep bent in its plane by a couple at its end, one element across its depth: at the free
+    edges its plies' ratio is elasticity's pure bending within 0.8 % (+0.6 % measured, the drilling penalty's share), where the Gauss
+    points, a fifth of the depth inside, read it 74 % high."""
+    plies = plies_of([45, -45, 45, -45, -45, 45, -45, 45])
+    length, depth, couple = 0.2, 0.02, 10.0
+    nodes = np.array([(x, y, 0.0) for x in np.linspace(0.0, length, 11) for y in (-depth / 2, depth / 2)])
+    elements = np.array([[2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1] for i in range(10)])
+    shell = FacetShell(nodes, elements, np.zeros(10, dtype=int), (section_of(plies),), np.array([1.0, 0.0, 0.0]))
+    held = {(k, d): 0.0 for k in range(len(nodes)) for d in (2, 3, 4)}
+    held.update({(0, 0): 0.0, (1, 0): 0.0, (0, 1): 0.0})
+    forces = np.zeros((len(nodes), DOFS))
+    forces[20, 0], forces[21, 0] = -couple / depth, couple / depth  # N_x = 12 M y / h^3 on the end, consistently
+    solved = solve_facet(shell, held, forces)
+    faces, _ = edge_faces(solved, [plies], np.array([0, 1, 20, 21]))
+    edge = facet_strength_ratios(faces, solved, [plies]).min()
+    closed = min(first_ply_failure(plies, Loads(Nx=sign * 6 * couple / depth**2)).strength_ratio for sign in (1, -1))
+    assert edge == pytest.approx(closed, rel=0.008)
+    assert facet_strength_ratios(facet_ply_faces(solved, [plies]), solved, [plies]).min() > 1.7 * closed
+
+
+def test_a_shells_free_edges_are_the_sides_no_other_element_shares():
+    """Two elements side by side and a third standing on their shared side, a tee: the free edges' nodes are every node but none of
+    the joint's, which three elements share."""
+    elements = np.array([[0, 1, 4, 3], [1, 2, 5, 4], [1, 4, 7, 6]])
+    assert free_edge_nodes(elements).tolist() == [0, 1, 2, 3, 4, 5, 6, 7]
+    assert free_edge_nodes(elements[:2]).tolist() == [0, 1, 2, 3, 4, 5]
+
+
+@needs_gmsh
+def test_a_panels_lowest_ratio_beside_its_hole_is_read_at_the_hole_and_named(tmp_path):
+    """The skin panel with a 10 and a 16 mm hole, clamped at one end and pulled at the other: its lowest ratio lies at the 16 mm hole's
+    edge and the answer names it, below every Gauss point's."""
+    path = Drawn(tmp_path).write(skin_panel_surface, "panel.step")
+    mapped = read_part_map(path)
+    edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+    stated = setup(["W1"], QUASI, clamped(("W1", edges[0]["id"])), pulled((20000, 0, 0), ("W1", edges[-1]["id"])))
+    solved = solve_on_our_shell(path, mapped, stated, element_size_mm=1.0)
+    ours_balanced(solved.answer)
+    (wall,) = solved.answer["walls"]
+    assert wall["at_free_edge"] and wall["at_hole_edge"] == "H2"
+    assert np.linalg.norm(np.array(wall["at_mm"][:2]) - [150.0, 40.0]) == pytest.approx(8.0, abs=1e-3)
+    assert wall["lowest_strength_ratio"] < solved.points.ratio[np.isfinite(solved.points.ratio)].min()
+
 @needs_gmsh
 @needs_ccx
 def test_the_example_wing_on_our_shell_is_calculixs_on_the_same_mesh_and_balances_its_lift(tmp_path):
     """The product's example wing clamped at its root with 0.5 kPa of lift on its lower skin, solved by CalculiX and by our shell on
-    one mesh. Every node moves as CalculiX's within 0.5 % of the largest movement (0.34 % at 30 mm). Away from the root (200 mm out)
-    the two read every ply face at the same Gauss points: half the faces within 0.25 % of the largest stress, 95 % within 3 %, every
-    one within 15 % (12.6 %, where a rib meets a skin). Near the root, where the clamped skins meet the spars and the root rib, the
-    two shells differ more: slice 4 measures where, and which one the mesh study says is right."""
+    one mesh at 30 mm, and the twin check between them (`twin_check`): every node moves as CalculiX's within 0.3 % of the largest
+    movement (0.20 % measured; 0.34 % on the bilinear membrane), and away from supports, forces, joints and free edges (two elements)
+    the ply faces at the same Gauss points read within 0.3 % of the largest stress at the median and 2 % at the 95th percentile, every
+    one within 10 % (0.22 %, 1.1 % and 6.2 % measured). At the clamped root and where walls meet the two shells differ more, both
+    changing with the mesh; that is where the twin check does not look."""
     step = tmp_path / "wing.step"
     mapped, stated = clamped_wing(step)
     ours = solve_on_our_shell(step, mapped, stated, element_size_mm=30.0)
     ours_balanced(ours.answer)
     assert ours.answer["loads"][0]["force_N"][2] == pytest.approx(422.75, abs=0.01)
     theirs = solve(step, mapped, stated, model=ours.model)
-    moved = np.abs(ours.displacements - theirs.displacements).max() / np.abs(theirs.displacements).max()
-    assert moved < 0.005
-
-    def by_face(faces) -> tuple[np.ndarray, np.ndarray]:  # each face's (element, point, ply, bottom or top), and the rows in its order
-        order = np.lexsort((faces.height, faces.ply, faces.point, faces.element))
-        top = np.zeros(len(order), dtype=np.int64)
-        top[order[1::2]] = 1
-        rows = ((faces.element * 4 + faces.point) * 1000 + faces.ply) * 2 + top
-        return np.sort(rows), np.argsort(rows)
-
-    (mine_keys, mine), (other_keys, other) = by_face(ours.points), by_face(theirs.points)
-    assert (mine_keys == other_keys).all()  # the same faces, read at the same points
-    away = ours.points.place[mine, 1] > 0.2
-    mine, other = ours.points.stress_12[mine], theirs.points.stress_12[other]
-    apart = np.abs(mine - other).max(axis=1)[away] / np.abs(other).max()
-    assert np.median(apart) < 0.0025 and apart.max() < 0.15  # 0.23 % and 12.6 % at 30 mm
-    assert np.percentile(apart, 95) < 0.03  # 1.6 %
-
+    twin = twin_check(ours, theirs)
+    assert twin["passed"], twin["says"]
+    assert twin["displacement"] < 0.003 and twin["stress_median"] < 0.003 and twin["stress_95th"] < 0.02 and twin["stress_largest"] < 0.1
+    assert twin["elements_away"] == 240 and twin["says"].startswith("on the same mesh our shell's displacements are within 0.20 % of ")
 
 
 @needs_gmsh
@@ -323,3 +429,28 @@ def test_the_studio_tools_part_solve_solves_on_our_shell_when_asked_and_needs_no
     answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
     ours_balanced(answer)
     assert answer["supports"][0]["force_N"] == pytest.approx([0, 0, -1], abs=1e-12)
+
+
+@needs_gmsh
+@needs_ccx
+def test_the_studio_tools_twin_solves_one_mesh_on_both_and_writes_the_twin_check(parts, tmp_path):
+    """`part-solve --shell twin` on the plate pinned on its edges under a pressure, at 10 mm: part-result.json is CalculiX's answer, and
+    twin.json holds our shell's answer and the twin check between them, which passes."""
+    path, mapped = part(parts, "plate")
+    edges = [("W1", e["id"]) for e in mapped["walls"][0]["edges"]]
+    loads = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 3.0, "pushes_on": "side_a"}]
+    stated = setup(["W1"], CROSS_PLY, clamped(*edges, holds="pinned"), loads)
+    request = tmp_path / "request.json"
+    (tmp_path / "plate.step").write_bytes(path.read_bytes())
+    request.write_text(json.dumps({"step": "plate.step", "part_map": mapped, "setup": stated, "element_size_mm": 10.0}), encoding="utf-8")
+    out = tmp_path / "out"
+    done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out), "--shell", "twin"],
+                          capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
+    assert answer["state"] == "solved" and answer["solver"]["name"] == "CalculiX"
+    twin = json.loads((out / "twin.json").read_text(encoding="utf-8"))
+    ours_balanced(twin["ours"])
+    assert twin["check"]["name"] == "twin" and twin["check"]["passed"], twin["check"]["says"]
+    assert twin["check"]["elements_away"] == 256
+    assert [twin["ours"]["mesh"][key] for key in ("elements", "element_size_mm")] == [answer["mesh"][key] for key in ("elements", "element_size_mm")]

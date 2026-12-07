@@ -1,4 +1,4 @@
-"""A part's walls solved on our own shell (ADR-0182, slice 3): the mesh the part flow makes (`part_solve.build_model`), solved by our
+"""A part's walls solved on our own shell (ADR-0182, slices 3 and 4): the mesh the part flow makes (`part_solve.build_model`), solved by our
 shell on walls in space (`facet_shell`) instead of CalculiX's composite S8R shell, and answered in the same part-result
 (`anisotropy.part-result.v1`). Theory: `fea/docs/theory.md`, Section 20.
 
@@ -24,6 +24,11 @@ reads the part as the part flow reads it and solves the same mesh:
   the point's strain and curvature, and their strength ratios (`facet_shell.facet_strength_ratios`), given in the part flow's form
   (`part_solve.Points`): plies counted from side A, the faces of a ply bottom (side B's) then top. The middle nodes' displacements are
   their edges' means, as the bilinear element moves, so everything that reads a solve of the part flow reads this one.
+- The stress at the free edges, a hole's among them, read at the edge itself (`edge_faces`, amendment 3): the Gauss points lie a
+  fifth of an element inside, where an edge's peak reads low. A wall's lowest ratio is the lower of the two readings, and the answer
+  says when it lies at a free edge and names the hole.
+- The twin check (`twin_check`, amendment 3): our shell beside CalculiX on one mesh, displacements and ply stresses away from the
+  features where the two differ by design.
 
 The answer is the part flow's, with `solver.name` "our shell" and the mesh's element "MITC4"; its checks are the balance of forces and
 of moments, to `BALANCE` of the forces and moments added up, and the mesh beside small features (`part_solve.small_features`).
@@ -50,6 +55,7 @@ from .facet_shell import (
     FacetShell,
     FacetSolution,
     Laminate,
+    PlyFaces,
     facet_ply_faces,
     facet_pressure_loads,
     facet_strength_ratios,
@@ -80,8 +86,12 @@ from .part_solve import (
     surface_walls,
 )
 
+CORNERS = ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))  # an element's corners in its nodes' order, as natural points
 SOLVER = "our shell"
 ELEMENT = "MITC4"
+TWIN_MOVED = 0.01  # the twin check: our displacements within 1 % of CalculiX's largest on the same mesh (0.34 % on the example wing at 30 mm)
+TWIN_STRESS = 0.05  # and the 95th percentile of the ply stresses' difference, away from features, within 5 % of its largest (1.6 % there)
+TWIN_REACH = 2  # the elements left out of the stress comparison: within this many of a support, a force, a joint between walls or a free edge
 BALANCE = 1e-9  # our solve keeps every digit: the reactions balance the loads to this share of the forces (and moments) added up
 
 
@@ -168,6 +178,59 @@ def bilinear(xi: float, eta: float) -> np.ndarray:
     return np.array([(1 - xi) * (1 - eta), (1 + xi) * (1 - eta), (1 + xi) * (1 + eta), (1 - xi) * (1 + eta)]) / 4
 
 
+def free_edge_nodes(elements: np.ndarray) -> np.ndarray:
+    """The nodes on the shell's free edges, sorted: the ends of every element side that no other element shares, so a hole's edge and a
+    wall's own edge where no other wall meets it. A side two walls share at a joint is not free, nor one inside a wall."""
+    sides = np.sort(np.stack([elements, np.roll(elements, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
+    unique, counts = np.unique(sides, axis=0, return_counts=True)
+    return np.unique(unique[counts == 1])
+
+
+def edge_faces(solution: FacetSolution, plies, acted: np.ndarray) -> tuple[PlyFaces, np.ndarray]:
+    """Every ply face's stress at the shell's free edges (`free_edge_nodes`): the element's own strain and curvature at its corners on
+    a free edge (`facet_ply_faces` at the corners, the membrane's incompatible modes included), and the elements that meet at a node, of
+    one laminate, averaged there, as a solver's nodal stress is. A free edge is where a wall's stress peaks (a hole's edge, the edge of a
+    web bent in its plane) and the Gauss points lie a fifth of an element inside it (ADR-0182 amendment 3). An element with a node in
+    `acted` (held, or a force put on it) is not read so: at a support's corner or a force's point the stress grows as the mesh is
+    refined. Answers the faces, one row a node, laminate, ply and face (`element` the first element that meets there, `point` its
+    corner), and each row's node."""
+    shell = solution.shell
+    free = np.zeros(shell.node_count, dtype=bool)
+    free[free_edge_nodes(shell.elements)] = True
+    touched = np.zeros(shell.node_count, dtype=bool)
+    touched[np.asarray(acted, dtype=np.int64)] = True
+    chosen = np.flatnonzero(free[shell.elements].any(axis=1) & ~touched[shell.elements].any(axis=1))
+    if not chosen.size:
+        return (PlyFaces(*(np.zeros(0, dtype=np.int64) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3))),
+                np.zeros(0, dtype=np.int64))
+    faces = facet_ply_faces(solution, plies, points=CORNERS, elements=chosen)
+    element = faces.element
+    node = shell.elements[element, faces.point]
+    on = free[node]
+    section = np.asarray(shell.section_of)[element[on]]
+    key = np.column_stack([node[on], section, faces.ply[on], faces.face[on]])
+    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inverse = inverse.ravel()
+    stress = np.zeros((len(first), 3))
+    np.add.at(stress, inverse, faces.stress_12[on])
+    stress /= np.bincount(inverse, minlength=len(first))[:, None]
+    rows = np.flatnonzero(on)[first]
+    return (PlyFaces(element=element[rows], point=faces.point[rows], ply=faces.ply[rows], face=faces.face[rows],
+                     height=faces.height[rows], place=faces.place[rows], stress_12=stress), node[rows])
+
+
+def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np.ndarray) -> np.ndarray:
+    """The hole each free-edge node lies on, by the map's hole on its element's wall whose span reaches it from the hole's centre
+    (`PartModel.holes`: a round hole's edge lies at half its diameter, a slot's or a rectangle's within half its diagonal), or None."""
+    out = np.full(len(node), None, dtype=object)
+    for hole in model.holes:
+        half = float(hole["half_mm"])
+        reach = half if hole.get("is") == "round" else math.hypot(half, float(hole["across_mm"]) / 2)
+        far = np.linalg.norm(nodes_m[node] / MM - np.asarray(hole["centre_mm"], dtype=float), axis=1)
+        out[(model.wall_of[element] == hole["wall"]) & (far <= reach * (1 + 1e-6) + 1e-6)] = hole["hole"]
+    return out
+
+
 def our_holds(model: PartModel, setup: Setup, ours: OurShell) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float]]:
     """Each support's corner nodes (a node on two supports' edges counted with the first that lists it, as `part_solve.held_nodes`
     counts it) and every held freedom, at zero: a clamped node's six, a pinned node's three translations, the stronger where two
@@ -219,6 +282,65 @@ def solve_on_our_shell(step_path: Path | str, part_map: dict, setup: dict, eleme
     return Solved(model, stated, Applied(nodal, loads.by_load, loads.points), displacements, points, answer)
 
 
+def near_features(model: PartModel, setup: Setup, reach: int = TWIN_REACH) -> np.ndarray:
+    """Which elements lie within `reach` elements of a feature (bool, one per element): a node a support holds or a force (not a
+    pressure) is put on, a node where two walls meet, and a node on a free edge (`free_edge_nodes`, a hole's edge among them). There the
+    two shells differ by design: the stress grows with the mesh at a support's corner and a force's point, CalculiX's expanded brick
+    and our facets join walls differently, and beside a hole or a free edge CalculiX's expanded shell departs from laminate theory where
+    plies lie at an angle (fea/docs/theory.md, Section 20.7)."""
+    elements = model.mesh.elements[:, :4]
+    count = model.mesh.nodes.shape[0]
+    feature = np.zeros(count, dtype=bool)
+    feature[np.flatnonzero(held_nodes(model, setup)[1])] = True
+    ours = our_shell(model, setup)
+    feature[np.flatnonzero(np.abs(our_loads(model, setup, ours).forces).sum(axis=1) > 0)] = True
+    feature[free_edge_nodes(elements)] = True
+    walls = np.unique(model.wall_of, return_inverse=True)[1].ravel()
+    pairs = np.unique(np.column_stack([elements.ravel(), np.repeat(walls, 4)]), axis=0)
+    feature[np.bincount(pairs[:, 0], minlength=count) > 1] = True
+    near = feature[elements].any(axis=1)
+    for _ in range(reach - 1):
+        touched = np.zeros(count, dtype=bool)
+        touched[elements[near]] = True
+        near = touched[elements].any(axis=1)
+    return near
+
+
+def face_keys(points: Points) -> tuple[np.ndarray, np.ndarray]:
+    """Each face's key, (element, point, ply, bottom or top), sorted, and the rows in that order: the faces of two solves of one mesh
+    are matched by it."""
+    order = np.lexsort((points.height, points.ply, points.point, points.element))
+    top = np.zeros(len(order), dtype=np.int64)
+    top[order[1::2]] = 1
+    keys = ((points.element.astype(np.int64) * 4 + points.point) * 1000 + points.ply) * 2 + top
+    return np.sort(keys), np.argsort(keys, kind="stable")
+
+
+def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
+    """Our shell's solve beside CalculiX's of the same mesh and setup (the twin, ADR-0182 amendment 3): the largest difference of the
+    nodes' displacements over CalculiX's largest, and the difference of every ply face's stress at the same Gauss points, its largest
+    component over CalculiX's largest stress, away from the features where the two differ by design (`near_features`): its median, 95th
+    percentile and largest. It passes when the displacements are within `TWIN_MOVED` and the 95th percentile within `TWIN_STRESS`."""
+    model, setup = theirs.model, theirs.setup
+    if ours.model.mesh.elements.shape != model.mesh.elements.shape or not (ours.model.mesh.elements == model.mesh.elements).all():
+        raise PartSolveRefused("The two solves are not of the same mesh, so they cannot be compared face by face")
+    moved = float(np.abs(ours.displacements - theirs.displacements).max() / max(np.abs(theirs.displacements).max(), 1e-300))
+    (mine_keys, mine), (other_keys, other) = face_keys(ours.points), face_keys(theirs.points)
+    if not np.array_equal(mine_keys, other_keys):
+        raise PartSolveRefused("The two solves do not read the same ply faces at the same points")
+    away = ~near_features(model, setup, reach)[ours.points.element[mine]]
+    largest = max(float(np.abs(theirs.points.stress_12).max()), 1e-300)
+    apart = np.abs(ours.points.stress_12[mine] - theirs.points.stress_12[other]).max(axis=1)[away] / largest
+    median, high, most = (float(np.median(apart)), float(np.percentile(apart, 95)), float(apart.max())) if apart.size else (0.0, 0.0, 0.0)
+    passed = moved <= TWIN_MOVED and high <= TWIN_STRESS
+    return {"name": "twin", "passed": bool(passed), "displacement": round(moved, 6), "stress_median": round(median, 6),
+            "stress_95th": round(high, 6), "stress_largest": round(most, 6), "faces": int(apart.size),
+            "elements_away": int(np.unique(ours.points.element[mine][away]).size),
+            "says": (f"on the same mesh our shell's displacements are within {100 * moved:.2f} % of CalculiX's largest, and its ply stresses "
+                     f"away from supports, forces, joints and free edges within {100 * high:.2f} % of CalculiX's largest stress at 95 % of "
+                     f"{apart.size} faces (median {100 * median:.2f} %, largest {100 * most:.2f} %)")}
+
+
 def solve_refusal(exc: KernelError) -> PartSolveRefused:
     """Our kernel's refusal in the part flow's words: a part its supports leave free to move, or a mesh our shell cannot take."""
     said = str(exc)
@@ -251,20 +373,38 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     points = Points(element=faces.element, ply=ply, place=faces.place, height=faces.height, stress_12=faces.stress_12, ratio=ratio,
                     point=faces.point)
 
+    # The stress at the free edges, a hole's among them, read at the edge itself (ADR-0182 amendment 3).
+    acted = np.concatenate([*owned.values(), np.flatnonzero(np.abs(loads.forces).sum(axis=1) > 0)]).astype(np.int64)
+    edge, edge_node = edge_faces(solution, ours.plies, acted)
+    edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion)
+    edge_hole = hole_of(model, shell.nodes, edge_node, edge.element)
+
     walls_out = []
     for wall in part_map["walls"]:
-        chosen = np.flatnonzero(model.wall_of[faces.element] == wall["id"])
         region_index = int(model.region_of[np.flatnonzero(model.wall_of == wall["id"])[0]])
         region = setup.regions[region_index]
         entry = {"id": wall["id"], "name": wall.get("name"), "lowest_strength_ratio": None, "ply": None, "angle_degrees": None,
                  "at_mm": None, "criterion": setup.criterion, "mode": None, "region": region.id}
-        finite = chosen[np.isfinite(ratio[chosen])]
-        if finite.size:
-            k = int(finite[np.argmin(ratio[finite])])
-            lamina = ours.plies[region_index][int(faces.ply[k])].material
-            _, modes = scaled_strength_ratios(setup.criterion, lamina, faces.stress_12[k:k + 1], None)
-            entry.update({"lowest_strength_ratio": _round(ratio[k]), "ply": int(ply[k]) + 1,
-                          "angle_degrees": region.plies[int(ply[k])].angle_deg, "at_mm": _mm_point(faces.place[k]), "mode": modes[0]})
+        lowest = None  # (ratio, faces, row, read at a free edge)
+        for rows, rows_ratio, at_edge in ((faces, ratio, False), (edge, edge_ratio, True)):
+            chosen = np.flatnonzero(model.wall_of[rows.element] == wall["id"])
+            finite = chosen[np.isfinite(rows_ratio[chosen])]
+            if finite.size:
+                k = int(finite[np.argmin(rows_ratio[finite])])
+                if lowest is None or rows_ratio[k] < lowest[0]:
+                    lowest = (float(rows_ratio[k]), rows, k, at_edge)
+        if lowest is not None:
+            value, rows, k, edge_lowest = lowest
+            engine_ply = int(rows.ply[k])
+            side_a = len(ours.plies[region_index]) - 1 - engine_ply  # counted from side A, as the setup lists them
+            lamina = ours.plies[region_index][engine_ply].material
+            _, modes = scaled_strength_ratios(setup.criterion, lamina, rows.stress_12[k:k + 1], None)
+            entry.update({"lowest_strength_ratio": _round(value), "ply": side_a + 1,
+                          "angle_degrees": region.plies[side_a].angle_deg, "at_mm": _mm_point(rows.place[k]), "mode": modes[0]})
+            if edge_lowest:
+                entry["at_free_edge"] = True
+                if edge_hole[k] is not None:
+                    entry["at_hole_edge"] = edge_hole[k]
         walls_out.append(entry)
     unrated = sorted({ply_.material for region in setup.regions for ply_ in region.plies if ply_.lamina.strengths is None})
 
