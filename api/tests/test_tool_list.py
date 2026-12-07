@@ -71,7 +71,9 @@ def test_every_tool_has_one_id_a_kind_the_projects_it_fits_and_who_shows_it():
         assert ID.match(t.id) and NAME.match(t.name), t.id
         assert t.group in tool_list.GROUPS and t.kind in tool_list.KINDS, t.id
         assert t.fits and len(set(t.fits)) == len(t.fits) and set(t.fits) <= set(tool_list.PROJECT_KINDS), f"{t.id} fits {t.fits}"
-        assert t.doors and len(set(t.doors)) == len(t.doors) and set(t.doors) <= set(tool_list.DOORS), f"{t.id} shown by {t.doors}"
+        assert len(set(t.doors)) == len(t.doors) and set(t.doors) <= set(tool_list.DOORS), f"{t.id} shown by {t.doors}"
+        # a tool no door offers yet (a route only a page calls) is listed so an agent's file can name it: it calls its route
+        assert t.doors or (t.route is not None and not t.words_for and not t.takes_for and not t.generated), f"{t.id}: offered by no door"
         assert t.words.strip() and t.words == t.words.strip(), f"{t.id}: its words"
         assert set(t.words_for) <= set(t.doors) and set(t.takes_for) <= set(t.doors), f"{t.id}: words for a door that does not show it"
         assert all(words.strip() and words != t.words for words in t.words_for.values()), f"{t.id}: a door's own words differ from the tool's"

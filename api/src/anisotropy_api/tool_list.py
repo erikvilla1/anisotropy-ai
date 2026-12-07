@@ -11,7 +11,8 @@ A record (`Tool`):
 - `group`: who defines it (`GROUPS`): each group's tools are in its own module of `tool_groups/`, so groups never edit one file.
 - `kind`: `reads`, `checks`, `changes`, `starts_run` or `polls` (`KINDS`).
 - `fits`: the kinds of project it is offered on (`PROJECT_KINDS`, the planner's own `planner.KINDS`); a tool for every kind lists all five.
-- `doors`: who shows it to a model (`DOORS`): a planner of the API (one of four, or the first draft's) or the MCP server.
+- `doors`: who shows it to a model (`DOORS`): a planner of the API (one of four, or the first draft's) or the MCP server; none for a
+  route only a page calls today, listed so an agent's file can name it (it then calls its route and has no door's own words).
 - `words`: the one sentence a model is shown; `words_for` a door's own sentence where that door shows another today. A planner step's
   arguments are `takes` (argument -> words), `takes_for` a door's own; an MCP tool's arguments are `input` (a JSON schema). Every prompt
   stays as it was when the list was made (slice 1 changes no behaviour): a door's own words are kept, listed, and made one in a later
