@@ -99,7 +99,7 @@ def test_the_sections_of_a_part_read_from_a_step_file_are_read_but_kept_out_of_a
     # an edge) is a coupon's word too. ADR-0182: our shell on walls in space, Section 19, whose heading names `facet_shell.py`, is the
     # shell a part's walls are to be solved on, so it is the part's too, and a coupon's question about a shell does not find it
     part = of_subject("part")
-    assert len(part) == 29 and all(s.source == "fea" and s.id.startswith(("fea:15-a-part-s-surfaces-solved-in-calculix",
+    assert len(part) == 30 and all(s.source == "fea" and s.id.startswith(("fea:15-a-part-s-surfaces-solved-in-calculix",
                                                                           "fea:16-a-part-s-layup-designed-for-its-loads",
                                                                           "fea:17-a-repair-on-any-wall-of-a-part",
                                                                           "fea:19-our-shell-on-walls-in-space")) for s in part)
