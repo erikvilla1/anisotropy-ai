@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { blankForm, exampleForm, fieldByKey, libraryConstantsIn, libraryValuesIn } from "../lib/studio-form";
 import { bannedIn } from "../lib/studio-copy";
 import {
-  builtLines, D3039, fixRowWords, libraryValueLines, needsPlyThickness, ownFromLibrary, ownNameFromLibrary, OWN_MATERIAL_KEYS, TENSION_HINTS, tensionLabel,
+  BENDING_HINTS, builtLines, D3039, fixRowWords, sizeKeysOf, libraryValueLines, needsPlyThickness, ownFromLibrary, ownNameFromLibrary, OWN_MATERIAL_KEYS, TENSION_HINTS, tensionLabel,
   tensionMissing, tensionReady, tensionValues,
   underD3039, valuesInUse,
 } from "../lib/tension-screen";
@@ -42,6 +42,23 @@ test("an open-hole coupon sends its test, no standard and its hole, and needs it
   assert.deepEqual([values.input, values.test, values.standard, values.hole_diameter, values.width], ["tension", "open-hole tension", "none", 6, 36]);
   for (const key of ["hole_circumferential", "grips"]) assert.equal(values[key], undefined, key); // the hole's rings are the package's
   assert.equal(tensionValues({ ...reference, hole_diameter: "6" }).hole_diameter, undefined, "a tension coupon sends no hole");
+});
+
+test("a three-point bending coupon sends its test and supports, no tabs or standard, and needs its size and span (ADR-0089 amendment 10)", () => {
+  // carried over from a tension coupon: the D3039 row and the tabs are still on the form, and the overhang is the blank form's 0
+  const bent = { ...reference, test: "three-point bending", standard: D3039, tab_length: "56" };
+  assert.equal(underD3039(bent), false, "D3039 is a tension standard: a bending coupon is under none");
+  assert.deepEqual(sizeKeysOf(bent), ["length", "width"], "a strip has no tabs: its supports and nose hold and load it");
+  assert.deepEqual(tensionMissing(bent), ["Length (mm)", "Width (mm)", "Support span (mm)"]);
+  const sized = { ...bent, length: "80", width: "12", span: "64", overhang: String(fieldByKey.overhang.default), control: "force", value: "100" };
+  assert.equal(tensionReady(sized), true);
+  const values = tensionValues(sized);
+  assert.deepEqual([values.input, values.test, values.length, values.width, values.span, values.control, values.value],
+    ["tension", "three-point bending", 80, 12, 64, "force", 100]);
+  for (const key of ["standard", "tab_length", "overhang"]) assert.equal(values[key], undefined, key); // the package chooses none and centres the supports
+  assert.equal(tensionValues({ ...sized, overhang: "6" }).overhang, 6, "an overhang of the engineer's own is sent");
+  assert.equal(tensionValues({ ...reference, span: "64" }).span, undefined, "a tension coupon sends no span");
+  assert.equal(BENDING_HINTS.control, "Displacement or force at the loading nose, pushing down.");
 });
 
 test("a coupon in inches sends its units, and the inch default element size is left to the package (ADR-0090 amendment 2)", () => {

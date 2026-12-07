@@ -27,7 +27,7 @@ import numpy as np
 
 from anisotropy_engine.engineering import engineering_constants
 
-from .spec import full_angles, section_width, spec_ply_thickness
+from .spec import laminate_thickness, section_width
 from .standards import PROFILES
 from .units import UNIT_LABEL, from_si
 
@@ -125,7 +125,7 @@ def method_inputs(spec) -> MethodInputs | None:
         return None
     g = spec.geometry
     return MethodInputs(designation=PROFILES[spec.test_method.id].designation if spec.test_method is not None else None, kind=spec.kind,
-                        width=section_width(spec), thickness=len(full_angles(spec)) * spec_ply_thickness(spec), hole_diameter=g.hole_diameter,
+                        width=section_width(spec), thickness=laminate_thickness(spec), hole_diameter=g.hole_diameter,
                         device=spec.strain.device if spec.strain is not None else None,
                         gauge_length=spec.strain.gauge_length if spec.strain is not None else None,
                         standard=spec.test_method.id if spec.test_method is not None else None, narrowed=g.dogbone is not None,

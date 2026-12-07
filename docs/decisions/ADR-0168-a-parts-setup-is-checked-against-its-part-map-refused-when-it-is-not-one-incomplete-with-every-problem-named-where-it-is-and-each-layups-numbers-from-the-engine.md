@@ -1,6 +1,6 @@
 # ADR-0168: A part's setup is checked against its part map: refused when it is not one, incomplete with every problem named where it is, and each layup's numbers from the engine
 
-- Status: Proposed
+- Status: Proposed; a load may be a point force on one wall, and a setup may name probes, points where the solve reads the displacement, since amendment 1; a ply material stated by its constants, and a ply with no strengths noted rather than a problem, since amendment 2
 - Date: 2026-12-03
 - Decided by: Founder, 2026-12-03 ("we need to develop code for what we have been talking about", on building the general part agent's slices; "continue with the slices, deploy parallel agents", the same day) | Drafted by: Claude Code
 - Related: [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map this reads), [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the process a file from outside is read in), [ADR-0164](ADR-0164-im7-8552-defaults-to-ncamps-normalized-means-fibre-dominated-values-normalized-to-the-nominal-ply-the-measured-means-kept-as-a-dataset.md), `fea/src/anisotropy_fea/part_setup.py`, `fea/tests/test_part_setup.py`, `fea/tools/studio_tool.py` (`part-setup`), `api/src/anisotropy_api/main.py` (`check_part_setup`), `api/src/anisotropy_api/live.py` (`LiveSolver.check_part_setup`), `api/tests/test_part_setup_api.py`
@@ -69,3 +69,31 @@ The studio tool's `part-setup` command reads `{part_map, setup}` and writes `par
 - Engineers or the agent are told of thickness mismatches they consider the same part on most files they bring (the 1 % is too tight).
 - A setup answered `ready` fails in the solve for a reason this could have named.
 - The agent needs more than two rounds to make a part's setup ready on the founder's blind set.
+
+## Amendment 1, 2026-12-04 (a point force, and probes where the displacement is read)
+
+**Context.** A test article is often loaded by an actuator at one point and measured by displacement gauges at others: a box beam pushed at one corner of its tip, its tip's deflection read above each web. A setup could state only a force spread along whole edges or a pressure, and the solve answered only the largest displacement and where. The engineer's question, how far these points move under that force, could not be set up or answered. The founder asked on 2026-12-04 that the product's own assistant solve such problems from the engineer's words ("our Ai in the software needs to be able to solve the benchmarks").
+
+**Options.**
+1. A `point force` load, `{"id", "is": "point force", "wall", "at_mm", "force_N"}`, on one wall named by its id, and an optional list of `probes`, `{"id": "P1", "wall", "at_mm", "name"?}`, in the setup. Chosen.
+2. A point force with no wall, the solve finding the nearest. Rejected: a point where two walls join is on both, and a wall typed wrong would load another part of the model without a word; naming the wall lets the check refuse an id the map does not hold.
+3. A point force put on the nearest node. Rejected: it moves the load by up to half an element, so the answer changes with the mesh.
+4. Probes as an option of the solve request, outside the setup. Rejected: every route and tool that carries a setup (the check, the solve, the layup design, the repair, the outside model's tools) would need a second field; the points read are part of the question the engineer states.
+
+**Decision.** Option 1. The check refuses a point force or a probe whose keys or numbers are not one (an id other than `P1`, `P2`, ..., an id twice, a point not three numbers). It names as a problem a wall the map does not hold, a zero force, and a point of a flat wall drawn at its mid-surface lying off the wall's plane by more than half its layup's thickness (the most a point on the laminate's face is off its mid-surface) and a micrometre, as a drawing's point is typed. Whether the point lies inside the wall's outline, and on a curved wall at all, the map cannot say: the solve judges it on the mesh (ADR-0169 amendment 2).
+
+**Evidence.** `cd fea && uv run pytest -q tests/test_part_setup.py`: 103 passed, 1 skipped (2026-12-04). The stiffened skin with a point force on its web and probes on the skin's corner (0.73 mm off its plane, the layup 1.463 mm thick) and on the web is ready; a point 3 mm and a probe 2 mm off the skin's plane, a wall the map does not hold and a zero point force are each named where they are; seven malformed point forces and probes are refused in the sentences the tests hold.
+
+
+## Amendment 2, 2026-12-04 (a ply material stated by its constants, and a ply with no strengths stops nothing)
+
+**Context.** An engineer often has a ply material the library does not hold: a supplier's prepreg, or a test article's own tape, given by its elastic constants (E11, E22, G12, nu12) and sometimes no strengths at all. A setup's plies could name only a library material, and a ply whose material stated no strengths was a problem that stopped the solve, so a question of stiffness alone (how far does it deflect, how much does it twist) could not be answered without inventing strengths.
+
+**Options.**
+1. Add the engineer's material to the library. Rejected: the library holds cited public data with its rights (ADR-0018, ADR-0020); a customer's material is the customer's, held in their setup.
+2. A list of the setup's own `materials`, `{"id": "M1", "name", "E1_MPa", "E2_MPa", "G12_MPa", "nu12", "strengths_MPa"?: {F1t, F1c, F2t, F2c, F6}, "density_kg_m3"?, "source"?}`, named by a ply's `material` by its id. Chosen: the values are the engineer's, in the units an engineer types (MPa), and the engine makes the ply as it makes the library's (`own_material`, the same `Lamina` and `LibraryMaterial`).
+3. Guess strengths for a material that states none. Rejected: a number the engineer did not give, against the rule that nothing is defaulted but the criterion.
+
+**Decision.** Option 2. The check refuses a material that is not one (an id other than `M1`, `M2`, ..., given twice, a key it lacks, strengths that are not all five). It names as a problem of the material a modulus or a strength not above zero, a density not above zero, and nu12 past what E1 and E2 allow (nu12 squared below E1 / E2), and as a problem of the ply a material id the setup does not state, or a dataset named with it. A region whose plies' material states no strengths, the setup's own or the library's, is no longer a problem: a note says its walls get displacements and no strength ratio (ADR-0169 amendment 4). The out-of-plane constants follow the solve's rule, as for a library material.
+
+**Evidence.** `cd fea && uv run pytest -q tests/test_part_setup.py`: 114 passed, 1 skipped (2026-12-04). IM7/8552's constants typed as M1 give the stiffened skin's regions the library material's thickness and in-plane constants to 1e-12, and its mass once the density is typed; without strengths the setup is ready with a note per region; five materials whose constants make no ply and two plies naming one wrongly are each named where they are.

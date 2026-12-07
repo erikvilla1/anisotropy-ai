@@ -5,6 +5,7 @@ need the fea environment."""
 
 import json
 import math
+import re
 import shutil
 from decimal import Decimal
 
@@ -141,13 +142,15 @@ def test_a_pressure_puts_plies_on_the_outside_and_a_stack_stated_whole_takes_the
     assert outside == ["45", "-45", "0", "90", "90", "0", "-45", "45"]
 
 
-def test_a_change_keeps_the_laminates_shape_and_the_forms_sixteen_rows():
+def test_a_change_keeps_the_laminates_shape_and_the_forms_ply_rows():
+    rows = rules.MAX_PLY_ROWS
+    assert rows == 20 == sum(1 for field in setup_tools._fields() if re.fullmatch(r"ply_\d+", field["key"]))  # the form's own rows
     two = rules.lowest_margin(summary({"max_stress": fpf(2, 90.0, "transverse tension", 0.9, tied=[2, 3])}, earliest="max_stress"))
     turned = [c for c in rules.candidates(with_form(FORCED, ply_3="", ply_4="", ply_1="0", ply_2="90"), two, "force") if c.title.startswith("Turn")]
     assert turned[0].refused == "it would leave every ply at one angle"
-    full = with_form(FORCED, **{f"ply_{i}": "0" if i % 2 else "90" for i in range(1, 17)})
-    sixteen = rules.candidates(full, rules.lowest_margin(summary({"max_stress": fpf(16, 90.0, "transverse tension", 0.9, tied=[16, 17])}, earliest="max_stress")), "force")
-    assert sixteen[0].refused == "the form holds 16 ply rows, and this would need 17"
+    full = with_form(FORCED, **{f"ply_{i}": "0" if i % 2 else "90" for i in range(1, rows + 1)})
+    every = rules.candidates(full, rules.lowest_margin(summary({"max_stress": fpf(rows, 90.0, "transverse tension", 0.9, tied=[rows, rows + 1])}, earliest="max_stress")), "force")
+    assert every[0].refused == "the form holds 20 ply rows, and this would need 21"
     assert rules.keeps_its_shape([Decimal(a) for a in (0, 90, 45, -45)] * 2, [Decimal(a) for a in (0, 90, 45, -45, 0, 0)] * 2) is None
 
 
@@ -170,7 +173,7 @@ def stand_in(answers: dict[str, dict | None]):
 
     def preview(content):
         form = setup_tools.form_of(content)
-        key = "/".join(form.get(f"ply_{i}", "") for i in range(1, 17) if form.get(f"ply_{i}")) + "|" + (form.get("width") or "")
+        key = "/".join(form.get(f"ply_{i}", "") for i in range(1, rules.MAX_PLY_ROWS + 1) if form.get(f"ply_{i}")) + "|" + (form.get("width") or "")
         asked.append(key)
         summary_of = answers[key]
         checklist = {"state": "ready" if summary_of else "blocked", "items": [] if summary_of else [{"id": "laminate", "label": "Laminate", "state": "fail", "message": "not symmetric"}],
@@ -220,14 +223,14 @@ def test_no_rise_a_refusal_by_the_check_an_unsolved_setup_and_no_answer_each_say
 
 
 def test_every_candidate_refused_before_a_preview_says_each_reason():
-    sixteen = {f"ply_{i}": "0" if i % 2 else "90" for i in range(1, 17)}
-    pressed = setup_tools.change_setup(with_form(HELD_PLATE, **sixteen), [{"action": "unload", "region": "Edge-Top"},
-                                                                            {"action": "pressure", "region": "Face", "value": "0.05"}]).content
-    fibres = summary({"max_stress": fpf(1, 0.0, "longitudinal tension", 0.9, tied=[1, 32])}, earliest="max_stress", basis="whole")
-    preview, asked = stand_in({"/".join(sixteen.values()) + "|25": fibres})
+    full = {f"ply_{i}": "0" if i % 2 else "90" for i in range(1, rules.MAX_PLY_ROWS + 1)}
+    pressed = setup_tools.change_setup(with_form(HELD_PLATE, **full), [{"action": "unload", "region": "Edge-Top"},
+                                                                         {"action": "pressure", "region": "Face", "value": "0.05"}]).content
+    fibres = summary({"max_stress": fpf(1, 0.0, "longitudinal tension", 0.9, tied=[1, 2 * rules.MAX_PLY_ROWS])}, earliest="max_stress", basis="whole")
+    preview, asked = stand_in({"/".join(full.values()) + "|25": fibres})
     out = rules.suggest(pressed, preview)
     assert out["state"] == "none" and out["previews"] == 1 and len(asked) == 1
-    assert out["reason"] == "Add two 0° plies: the form holds 16 ply rows, and this would need 17"
+    assert out["reason"] == "Add two 0° plies: the form holds 20 ply rows, and this would need 21"
 
 
 # ------------------------------------------------------------------------------------------- the route, on the fea package's own kernel

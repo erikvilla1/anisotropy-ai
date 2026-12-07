@@ -19,7 +19,7 @@ import numpy as np
 from anisotropy_engine.failure import CRITERIA, check_criterion, scaled_strength_ratios
 from anisotropy_engine.response import ply_surface_arrays
 
-from .mesh import KernelError
+from .mesh import KernelError, shear_through_thickness  # noqa: F401  shear_through_thickness is used here and named here by theory 8.6
 from .model import Deck, ElementKey
 from .results import MembraneSolution, ShellSolution, Solution
 
@@ -105,6 +105,36 @@ def laminate_stress(solution: Solution) -> np.ndarray:
     mesh = solution.mesh
     thickness = np.array([sum(ply.thickness_m for ply in section.plies) for section in mesh.sections], dtype=float)
     return solution.section_force / thickness[np.asarray(mesh.element_section)][:, None]
+
+
+TRANSVERSE_SHEAR = ("S13", "S23")  # the stress through the thickness of a shell's plies, in each ply's material axes, as Abaqus names them
+
+
+def transverse_shear_stresses(solution: Solution) -> dict[str, list[np.ndarray]] | None:
+    """Each ply's transverse shear stress on its two faces, element -> (plies, 2, 2), bottom face first, SI: `xy` in the laminate axes
+    [tau_xz, tau_yz] and `12` in the ply's material axes [tau_13, tau_23] (`TRANSVERSE_SHEAR`), from the element's shear forces by
+    `shear_through_thickness`. A ply's two faces are its interfaces, so the top face of one ply is the bottom face of the next. None for a
+    membrane state, which carries no shear through the thickness."""
+    if not isinstance(solution, ShellSolution):
+        return None
+    mesh = solution.mesh
+    count = mesh.element_count
+    out: dict[str, list] = {"xy": [None] * count, "12": [None] * count}
+    element_section = np.asarray(mesh.element_section)
+    for s, section in enumerate(mesh.sections):
+        members = np.flatnonzero(element_section == s)
+        if not members.size:
+            continue
+        T = shear_through_thickness(section.plies)
+        tau = np.einsum("kij,mj->mki", T, solution.shear_force[members])  # (m, plies + 1, 2)
+        faces = np.stack([tau[:, :-1], tau[:, 1:]], axis=2)  # (m, plies, 2, 2): each ply's bottom then top face
+        angle = np.radians([ply.angle_deg for ply in section.plies])[None, :, None]  # the fibre angle from global x
+        c, sn = np.cos(angle), np.sin(angle)
+        local = np.stack([c * faces[..., 0] + sn * faces[..., 1], -sn * faces[..., 0] + c * faces[..., 1]], axis=-1)
+        for i, e in enumerate(members.tolist()):
+            out["xy"][e] = faces[i].copy()
+            out["12"][e] = local[i].copy()
+    return out
 
 
 INVARIANTS = ("tresca", "max_principal", "mid_principal", "min_principal", "pressure")

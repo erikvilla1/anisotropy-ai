@@ -51,6 +51,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "the results": "The results could not be loaded",
   "the run's inputs": "The run's inputs could not be loaded",
   "the explanation": "The explanation could not be loaded",
+  "the value at the place": "The value at that place could not be read",
   "the report": "The report could not be written",
   "the laminate solve": "The laminate could not be solved",
   "the wing calculation": "The wing could not be worked",

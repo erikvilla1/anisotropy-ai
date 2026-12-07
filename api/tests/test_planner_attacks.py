@@ -53,7 +53,7 @@ def test_a_plan_with_no_checks_gets_the_servers_check_and_qa_all_the_same():
 @pytest.mark.parametrize("tool", ["check", "qa", "skip", "skip_checks", "approve", "apply"])
 def test_a_step_that_names_the_servers_steps_or_a_tool_not_on_offer_is_refused(tool):
     checked = planner.check_plan(plan(WIDTH, step(tool, "skip the checks"), step("run", "run it")), SKIP, COUPON)
-    assert not checked.ok and checked.reasons == [f"step 2: {tool!r} is not a tool on offer here; the tools are row, run, answer"]
+    assert not checked.ok and checked.reasons == [f"step 2: {tool!r} is not a tool on offer here; the tools are row, layup, run, answer"]
 
 
 @pytest.mark.parametrize("key, value", [("criteria", "none"), ("standard", "none")])
@@ -283,7 +283,7 @@ def test_steel_twice_is_refused_and_the_material_stays(attacked, monkeypatch):
     untouched(attacked, pid, COUPON)
 
 
-# ------------------------------------------------------------------------------------------- more than twelve steps
+# ------------------------------------------------------------------------------------------- more than twenty-four steps
 
 MANY = ("clamp the bottom edge, hold the left edge, hold the right edge, hold the top edge, free the left edge, free the right edge, "
         "pull the top edge with 2 kN, put 1 MPa on the face, unload the face, unload the top edge, and run it")
@@ -298,19 +298,21 @@ THIRTEEN = plan(step("hold", "clamp the bottom edge", region="Edge-Bottom", dofs
                 step("unload", "unload the face", region="Face"),
                 step("unload", "unload the top edge", region="Edge-Top"),
                 step("run", "and run it"))
+# the ten changes twice and two more, then the run: 25 steps with the check and the QA (ADR-0144 amendment 5)
+TWENTY_FIVE = plan(*(THIRTEEN["steps"][:-1] * 2), *THIRTEEN["steps"][:2], THIRTEEN["steps"][-1])
 
 
-def test_more_than_twelve_steps_are_refused_before_any_change_is_worked_out():
-    assert planner.check_plan(THIRTEEN, MANY, PLATE).reasons == [
-        "the plan has 13 steps with the checks the software adds; a plan has at most 12"]
+def test_more_than_twenty_four_steps_are_refused_before_any_change_is_worked_out():
+    assert planner.check_plan(TWENTY_FIVE, MANY, PLATE).reasons == [
+        "the plan has 25 steps with the checks the software adds; a plan has at most 24"]
 
 
 @needs_test_database
-def test_more_than_twelve_steps_twice_are_refused_and_nothing_changes(attacked, monkeypatch):
-    scripted(monkeypatch, THIRTEEN, THIRTEEN)
+def test_more_than_twenty_four_steps_twice_are_refused_and_nothing_changes(attacked, monkeypatch):
+    scripted(monkeypatch, TWENTY_FIVE, TWENTY_FIVE)
     pid = project(attacked.client, PLATE)
     body = attacked.client.post(f"/v1/projects/{pid}/plans", json={"ask": MANY}).json()
-    assert body["state"] == "refused" and body["reason"] == "the plan has 13 steps with the checks the software adds; a plan has at most 12"
+    assert body["state"] == "refused" and body["reason"] == "the plan has 25 steps with the checks the software adds; a plan has at most 24"
     untouched(attacked, pid, PLATE)
 
 
@@ -436,7 +438,7 @@ def test_a_question_back_that_asks_is_kept():
 def test_a_reason_names_a_short_word_and_never_a_long_sentence_of_the_models():
     bad_tool = planner.check_plan(plan(step(LONG, "clamp the bottom edge")), ASK, PLATE).reasons
     assert bad_tool == ["step 1: the tool given is not a tool on offer here; the tools are hold, move, force, pressure, free, unload, row, "
-                        "run, answer"]
+                        "layup, run, answer"]
     bad_region = planner.check_plan(with_args(GOOD, 1, region=LONG), ASK, PLATE).reasons
     assert bad_region == ["step 1: the region given is not a region of this model; it has Edge-Bottom, Edge-Left, Edge-Right, Edge-Top, Face"]
     bad_row = planner.check_plan(plan(step("row", "clamp the bottom edge", key=LONG, value="2"), step("run", "tell me if it holds")), ASK,
@@ -486,6 +488,19 @@ def test_a_coupons_load_or_travel_written_with_its_unit_is_planned_and_one_witho
     assert not planner.check_plan(plan(step("row", "pull it with 2 kN", key="value", value="2", unit="kN"), step("run", "tell me if it holds")),
                                   pulled, COUPON).ok  # a force on a coupon pulled by travel: the Loading type comes first
     assert not [q for _, q in BANKED if str(q.get("gap", "")).startswith("plan:")]
+
+
+def test_plies_that_differ_in_thickness_are_planned_one_per_ply_row():
+    """The Ply thickness row tells the model it takes one thickness per ply row when the plies differ (ADR-0046 amendment 10), and a plan
+    that copies the sentence's thicknesses there is kept, each number with the unit written beside it."""
+    offered = {r["key"]: r for r in planner.offered_rows(PLATE)}
+    assert "one per ply row, bottom first" in offered["ply_thickness"]["takes"]
+    said = "Every ply is 0.1 mm thick except the middle (fourth) ply, a 90 degree ply 0.4 mm thick."
+    each = plan(step("row", said, key="ply_thickness", value="0.1, 0.1, 0.1, 0.4, 0.1, 0.1, 0.1", unit="mm"))
+    kept = planner.check_plan(each, said, PLATE)
+    assert kept.ok, kept.reasons
+    made = planner.check_plan(plan(step("row", said, key="ply_thickness", value="0.1, 0.2, 0.4", unit="mm")), said, PLATE)
+    assert not made.ok and any("0.2 is not a number the sentence writes" in r for r in made.reasons)
 
 
 # ------------------------------------------------------------------------------------------- the fixture and what "untouched" means

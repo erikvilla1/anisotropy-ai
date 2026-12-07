@@ -15,8 +15,9 @@ the rotations of the normal in the x-z and y-z planes; the kernel's dofs are the
 theta_x = -psi_y. The cantilever strip with nu = 0 follows the Timoshenko beam: M = EI phi', Q = kGA (w' - phi) with phi the bending
 rotation, which for a tip load P gives w(L) = P L^3 / (3 EI) + P L / (k G A); nu = 0 makes the plate's D11 equal E h^3 / 12, so the strip
 and the beam coincide. The laminate stiffness D and the transverse shear stiffness are computed here by hand from the ply constants (the
-same reduced stiffness and transformation as engine/validation/closed_forms.py, which imports nothing from the engine); the shear
-correction factor is 5/6 (Reissner's value, Whitney Section 10.4).
+same reduced stiffness and transformation as engine/validation/closed_forms.py, which imports nothing from the engine); the transverse
+shear stiffness of a laminate comes from the plies' equilibrium (Whitney, J. Appl. Mech. 40, 1973; ADR-0053 amendment 3), worked here by
+hand, which for one material is 5/6 (Reissner's value, Whitney Section 10.4).
 
 The kernel's value differs from the closed form by its discretization error only, since the Mindlin series is the exact solution of the
 theory the element discretizes; each case states the tolerance that the convergence table printed by this tool supports.
@@ -58,27 +59,55 @@ def isotropic_section(E: float, nu: float, h: float) -> tuple[np.ndarray, np.nda
     """D and the shear-corrected transverse stiffness H of a homogeneous isotropic plate."""
     Q = E / (1.0 - nu * nu) * np.array([[1.0, nu, 0.0], [nu, 1.0, 0.0], [0.0, 0.0, (1.0 - nu) / 2.0]])
     G = E / (2.0 * (1.0 + nu))
-    return Q * h**3 / 12.0, SHEAR_CORRECTION * G * h * np.eye(2)
+    return Q * h**3 / 12.0, SHEAR_CORRECTION * G * h * np.eye(2)  # the plies' rule gives exactly this for one material (ADR-0053 amendment 3)
 
 
 def laminate_section(angles: list[float], ply: float, material: dict) -> tuple[np.ndarray, np.ndarray, list[dict]]:
-    """D, H and the plies (angle, z bottom, z top, Q on axis, Q bar) of a laminate listed bottom first, by hand."""
+    """D, H and the plies (angle, z bottom, z top, Q on axis, Q bar) of a laminate listed bottom first, by hand. H only for a specially
+    orthotropic stack (B = 0 and D16 = D26 = 0, the only one the Navier series here solves, `plies_shear_stiffness`); None otherwise."""
     forms = engine_free_forms()
     q = forms.q_on_axis(material["E1"], material["E2"], material["G12"], material["nu12"])
     h = ply * len(angles)
     z = -h / 2.0
     D = np.zeros((3, 3))
-    H = np.zeros((2, 2))
+    B = np.zeros((3, 3))
     plies = []
     for angle in angles:
         qb = forms.q_bar(q, angle)
         D += qb * ((z + ply) ** 3 - z**3) / 3.0
         c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
         G13, G23 = material["G13"], material["G23"]
-        H += ply * np.array([[G13 * c * c + G23 * s * s, (G13 - G23) * c * s], [(G13 - G23) * c * s, G13 * s * s + G23 * c * c]])
-        plies.append({"angle": angle, "z0": z, "z1": z + ply, "q": q, "qbar": qb})
+        plies.append({"angle": angle, "z0": z, "z1": z + ply, "q": q, "qbar": qb, "G": (G13 * c * c + G23 * s * s, G13 * s * s + G23 * c * c)})
+        B += qb * ((z + ply) ** 2 - z**2) / 2.0
         z += ply
-    return D, SHEAR_CORRECTION * H, plies
+    special = np.abs(B).max() <= 1e-12 * np.abs(D).max() * h and max(abs(D[0, 2]), abs(D[1, 2])) <= 1e-12 * np.abs(D).max()
+    return D, plies_shear_stiffness(D, plies) if special else None, plies
+
+
+def plies_shear_stiffness(D: np.ndarray, plies: list[dict]) -> np.ndarray:
+    """H of a specially orthotropic laminate (D16 = D26 = 0, B = 0) from the plies' equilibrium (Whitney, J. Appl. Mech. 40, 1973; ADR-0053
+    amendment 3), by hand: bent about y alone, sigma_x = z (Qbar11 d11 + Qbar12 d21) M_x with d = D^-1, so tau_xz(z) = g_x(z) Q_x with
+    g_x the integral of -z (Qbar11 d11 + Qbar12 d21) from the bottom face, and H_xx = 1 / the integral of g_x^2 / G_xz; the same about x for
+    H_yy with Qbar21 d12 + Qbar22 d22 and G_yz. g is quadratic in each ply, so Simpson's rule on each ply's two halves is exact for g and
+    three Gauss points a ply are exact for g^2. For one material it is 5/6 G h."""
+    d = np.linalg.inv(D)
+    gauss = ((-math.sqrt(0.6), 5.0 / 9.0), (0.0, 8.0 / 9.0), (math.sqrt(0.6), 5.0 / 9.0))
+    H = np.zeros((2, 2))
+    for axis, (row, col) in enumerate(((0, 0), (1, 1))):
+        below, compliance = 0.0, 0.0
+        for ply in plies:
+            qb, z0, z1 = ply["qbar"], ply["z0"], ply["z1"]
+            slope = qb[row, 0] * d[0, col] + qb[row, 1] * d[1, col]  # the in-plane stress per unit moment, per unit z
+
+            def g(z, below=below, slope=slope, z0=z0):
+                return below - slope * (z * z - z0 * z0) / 2.0
+
+            for xi, weight in gauss:
+                z = 0.5 * (z0 + z1) + 0.5 * (z1 - z0) * xi
+                compliance += weight * 0.5 * (z1 - z0) * g(z) ** 2 / ply["G"][axis]
+            below = g(z1)
+        H[axis, axis] = 1.0 / compliance
+    return H
 
 
 # --- the simply supported plate ---------------------------------------------------------------------------------------------
@@ -305,8 +334,8 @@ def cross_ply_case(name: str, nx: int, tolerance: float) -> tuple[str, str, dict
     source = (f"One term of the Navier series with transverse shear deformation (Whitney 1987, Chapter 10, as fea/tools/plate_closed_forms.py states it) "
               f"for a simply supported {a:g} mm square specially orthotropic IM7/8552 [0/90]s plate, h = {h:g} mm (h/a = {h / a:g}), under "
               f"q = {q0:g} sin(pi x / a) sin(pi y / a) MPa toward +z; D by hand from the ply constants (D11 = {D[0, 0]:.10g}, D12 = {D[0, 1]:.10g}, "
-              f"D22 = {D[1, 1]:.10g}, D66 = {D[2, 2]:.10g} N mm), transverse shear stiffness 5/6 times the thickness-weighted G13 and G23 "
-              f"({H[0, 0]:.10g} and {H[1, 1]:.10g} N/mm). The Kirchhoff centre deflection, Whitney (5.7) with one term, is {kirchhoff['w']:.10g} mm; "
+              f"D22 = {D[1, 1]:.10g}, D66 = {D[2, 2]:.10g} N mm), transverse shear stiffness by hand from the plies' equilibrium (Whitney 1973, ADR-0053 "
+              f"amendment 3; {H[0, 0]:.10g} and {H[1, 1]:.10g} N/mm). The Kirchhoff centre deflection, Whitney (5.7) with one term, is {kirchhoff['w']:.10g} mm; "
               f"the shear-deformation value is {at_centre['w']:.10g} mm. The ply stresses are Q-bar times z kappa at the centroid of the element "
               f"nearest the centre, rotated to the fibre axes, on the bottom and top face of each ply. The deck writes the sinusoidal pressure per element "
               f"as its element average, so the total load is exact; on the 32 by 32 mesh the centre deflection, the quarter-point rotation and the "

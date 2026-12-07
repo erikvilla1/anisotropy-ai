@@ -1,0 +1,101 @@
+"""A question a planner asks back may write a number the product itself showed the model, by the word the product named it by (ADR-0139
+amendment 1): a part's hole of 16 mm, a coupon's width of 25 mm, the form's 16 ply rows. It still may not write a number nobody gave (the
+model inventing the engineer's value), the product's number by another word ("16 kN" for a 16 mm hole), or a number bare. No model is
+called: each answer is what a model might write."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from anisotropy_api import part_planner as pp
+from anisotropy_api import planner
+from anisotropy_api.planner import asked_back_reason, named_numbers, rows_shown, said_back, shown_numbers
+
+from part_check import checker, empty, part_map
+
+COUPON = {"form": {"test": "unnotched tension", "units": "mm-MPa", "length": "250", "width": "25", "library": "im7-8552", "ply_1": "0",
+                   "ply_2": "90", "symmetric": "yes", "control": "displacement", "value": "1", "filled_by": ""},
+          "plate": {"supports": [], "loads": [], "regions": []}}
+
+
+def D(text: str) -> Decimal:
+    return Decimal(text)
+
+
+def test_a_number_is_named_by_the_word_after_it_or_after_the_last_number_of_its_list():
+    assert named_numbers("holes of 10 and 16 mm, a 200 x 80 mm panel, 16 plies, 2 kN, 0.125\", x = 400 mm, [0/90]2s, ply 3") == [
+        (D("10"), "mm"), (D("16"), "mm"), (D("200"), "mm"), (D("80"), "mm"), (D("16"), "ply"), (D("2"), "kN"), (D("0.125"), "in"),
+        (D("400"), "mm"), (D("0"), None), (D("90"), None), (D("2"), "s"), (D("3"), None)]
+    assert named_numbers("10 mm and 16 kN") == [(D("10"), "mm"), (D("16"), "kN")]  # a word between ends the list
+    assert named_numbers("-5 kN") == [(D("5"), "kN")]  # without its sign, as the guard compares numbers
+
+
+def test_a_view_shows_numbers_by_their_keys_units_their_nouns_and_their_texts_words_never_the_sentences_or_a_refused_plans():
+    view = {"sentence": "pull it with 7 kN", "walls": [{"thickness_mm": 2.0, "size_mm": [200.0, 80.0], "plies": 16, "id": "W1"}],
+            "loads": [{"force_N": 500, "pressure_kPa": 0.5}], "says": "a panel with 2 round holes (10 mm and 16 mm)", "open": True,
+            "refused": {"plan": {"question": "Is it 9 kN?"}, "reasons": ["the question back writes 9, which the sentence does not"]}}
+    shown = shown_numbers(view)
+    for pair in [(D("2"), "mm"), (D("200"), "mm"), (D("80"), "mm"), (D("16"), "ply"), (D("500"), "N"), (D("0.5"), "kPa"), (D("10"), "mm"),
+                 (D("16"), "mm"), (D("2"), "round")]:
+        assert pair in shown, pair
+    assert not any(n in (D("7"), D("9")) for n, _ in shown)  # the engineer's and the model's own numbers are not the product's
+    assert not any(word is None for _, word in shown)  # a number with no word names nothing a question could check
+
+
+QUESTIONS_SHOWN = [
+    "The part on the page is a 200 x 80 mm panel with holes of 10 and 16 mm, not the plate you describe: which part do you mean?",
+    "Do you mean the hole of 16 mm or the hole of 10 mm?",
+]
+QUESTIONS_REFUSED = [
+    ("Should I pull it with 7 kN?", "7"),  # a value nobody gave: the model inventing the engineer's number
+    ("Should I pull the panel with 16 kN?", "16"),  # the product's 16 mm, written as a force
+    ("Is the load 16?", "16"),  # the product's number, bare
+    ("Do you mean the 175 mm end?", "175"),  # a size the part does not have
+    ("Do you mean the hole of 16.5 mm?", "16.5"),  # nor a number worked out from one it has
+]
+
+
+def part_checked(question: str, sentence: str = "pull the panel and tell me the stress at the hole"):
+    return pp.check_part_plan({"service": "static_check", "steps": [], "question": question, "unread": []}, sentence,
+                              pp.read_offer(part_map("skin-panel-surface"), empty()), checker)
+
+
+@pytest.mark.parametrize("question", QUESTIONS_SHOWN)
+def test_a_part_question_back_may_name_what_the_part_shows_by_its_own_words(question):
+    out = part_checked(question)
+    assert out.ok and out.question == question
+
+
+@pytest.mark.parametrize("question,stray", QUESTIONS_REFUSED)
+def test_a_part_question_back_still_may_not_invent_a_number_or_use_the_products_by_another_word(question, stray):
+    out = part_checked(question)
+    assert out.question is None
+    assert out.reasons == [f"the question back writes {stray}, which the sentence does not"]
+
+
+def test_the_sentences_own_numbers_still_stand_bare_and_by_any_word():
+    """What the guard held before is unchanged: a number the sentence writes may be written back as the sentence's."""
+    out = part_checked("Is the 7 the load in kN?", "pull the panel with 7 and solve")
+    assert out.ok
+
+
+def test_a_coupons_question_back_may_name_its_rows_by_their_units_and_the_forms_ply_rows():
+    rows = planner.plan_view("x", COUPON)["rows"]
+    plies = sum(1 for row in rows if row.get("kind") == "angle")  # the form's ply rows, however many it holds (ADR-0046)
+    shown = rows_shown(rows)
+    assert plies > 0 and {(D("250"), "mm"), (D("25"), "mm"), (D(plies), "ply")} <= shown
+    for question in [f"The form holds {plies} plies a half: which plies should it keep?", "Should the width stay 25 mm?"]:
+        out = planner.check_plan({"steps": [], "question": question, "unread": []}, "make it a bit wider", COUPON)
+        assert out.ok and out.question == question, out.reasons
+    for question, stray in [("Should the width be 30 mm?", "30"), ("Should the force be 25 kN?", "25")]:
+        out = planner.check_plan({"steps": [], "question": question, "unread": []}, "make it a bit wider", COUPON)
+        assert out.reasons == [f"the question back writes {stray}, which the sentence does not"]
+
+
+def test_words_said_back_keep_the_same_rule():
+    shown = frozenset({(D("16"), "mm")})
+    assert said_back("The hole is 16 mm across", "solve it", shown) == "The hole is 16 mm across"
+    assert said_back("The load is 16 kN", "solve it", shown) is None
+    assert asked_back_reason("Is the hole 16 mm?", "solve it") == "the question back writes 16, which the sentence does not"  # none shown

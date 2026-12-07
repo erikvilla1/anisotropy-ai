@@ -35,7 +35,7 @@ from .proposals import COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, SYSTEM_WORDS, 
 REPO = Path(__file__).resolve().parents[3]
 FORM_DEFINITION = REPO / "lib" / "coupon-form-definition.json"  # written by fea/tools/export_form_definition.py; the page is built from it
 
-ACTIONS = ("hold", "move", "force", "pressure", "free", "unload", "row")
+ACTIONS = ("hold", "move", "force", "pressure", "free", "unload", "row", "layup")
 # How a pressure is spread over its area (ADR-0054 amendment 2), as the fea package names them (`spec.PRESSURE_DISTRIBUTIONS`): a list
 # entry writes `distribution` only when it is not uniform, so a uniform pressure is kept as it always was.
 DISTRIBUTIONS = ("uniform", "sine")
@@ -61,6 +61,8 @@ DOGBONE_TEST = "unnotched tension"
 # Rows a change may not make: the test and the unit system change what every other row means, and the page changes them itself.
 FIXED_ROWS = frozenset({"test", "units"})
 NUMBER = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$", re.IGNORECASE)
+# The Ply thickness row's split into one thickness per ply row (ADR-0046 amendment 10), as intake.THICKNESS_SPLIT reads it
+THICKNESS_SPLIT = re.compile(r"\s*[;/]\s*|,\s+")
 ANGLE_UNITS = {"rad": Decimal(1), "radian": Decimal(1), "radians": Decimal(1),
                "deg": None, "degs": None, "degree": None, "degrees": None, "°": None}  # None: degrees, times pi/180
 ABAQUS_NAMES: list[tuple[frozenset[int], str]] = [(frozenset({1, 2, 3}), "pinned"), (frozenset({1, 5, 6}), "XSYMM"),
@@ -408,6 +410,85 @@ def _angle(value: Decimal, unit: Any) -> Decimal | str:
     return Decimal(repr(float(value) * math.pi / 180))  # as the page turns degrees into radians
 
 
+# A layup as an engineer writes it (ADR-0144 amendment 5), the page's `parseLayup` (lib/studio-chat.ts): plies between brackets, bottom
+# ply first, split by slashes, commas or spaces, each an angle with an optional count (45_2, 45₂), ± and ∓ a pair, a repeat after the
+# bracket and s for symmetric. The part's planner reads a wall's layup by it too (`part_planner.read_layup`).
+LAYUP_WRITTEN = re.compile(r"\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])", re.IGNORECASE)
+_LAYUP_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*(-?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
+MOST_LAYUP_PLIES = 500  # a layup read before its mirror, as the part's setup check reads a region's (`part_setup.MOST_PLIES`)
+
+
+def layup_parts(text: str) -> tuple[list[float], bool] | None:
+    """A layup as written: the plies it lists, bottom ply first, with its counts, pairs and repeat, and whether it is mirrored about
+    the mid-plane (the s); or None when the text is not one whole layup."""
+    written = text.strip().replace("−", "-")
+    if not written.startswith("["):
+        written = f"[{written}]"
+    match = LAYUP_WRITTEN.fullmatch(written)
+    if not match:
+        return None
+    plies: list[float] = []
+    for raw in (part for part in re.split(r"[/,\s]+", match.group(1)) if part):
+        token = _LAYUP_PLY.match(raw.strip())
+        if not token:
+            return None
+        angle = float(token.group(2))
+        count = int(token.group(3)) if token.group(3) else int("".join(str(ord(c) - 0x2080) for c in token.group(4))) if token.group(4) else 1
+        group = [-angle, angle] if token.group(1) in ("-+", "∓") else [angle, -angle] if token.group(1) else [angle]
+        for _ in range(count):
+            plies.extend(0.0 if a == 0 else a for a in group)
+        if len(plies) > MOST_LAYUP_PLIES:
+            return None
+    listed = plies * (int(match.group(2)) if match.group(2) else 1)
+    return (listed, match.group(3).lower() == "s") if listed and len(listed) <= MOST_LAYUP_PLIES else None
+
+
+def _ply_keys() -> list[str]:
+    """The form's ply rows, bottom first."""
+    return sorted((f["key"] for f in _fields() if re.fullmatch(r"ply_\d+", f["key"])), key=lambda k: int(k[4:]))
+
+
+def _angle_text(angle: float) -> str:
+    return _written(Decimal(repr(angle)).normalize()) if angle else "0"
+
+
+def layup_words(listed: list[str], symmetric: bool) -> str:
+    """A layup as the rows hold it, in brackets: "[45/0/-45/90]s", or "blank" with no ply."""
+    return f"[{'/'.join(listed)}]{'s' if symmetric else ''}" if listed else "blank"
+
+
+def _layup_change(change: dict[str, Any], form: dict[str, str]) -> tuple[dict[str, str], str] | str:
+    """A layup set as written: every ply row and Symmetric at once, the rows past the last ply left blank, and the line that says so;
+    or why it cannot be set. A layup with more plies than the form's rows is set by its half when it mirrors itself."""
+    text = _text(change.get("value")).strip()
+    if not text:
+        return "a layup is written in brackets, bottom ply first, such as [45/0/-45/90]s"
+    if form.get("material_kind") == "isotropic" and _text(form.get("test")) in ISOTROPIC_TESTS:
+        return "the material is isotropic, so it has no plies: set Material kind to plies first"
+    parts = layup_parts(text)
+    if parts is None:
+        return (f"{text} is not a layup written as plies in brackets, bottom ply first, each an angle with a count when it repeats "
+                "(such as [45/0/-45/90]s or [±45/0₂]s)")
+    listed, symmetric = parts
+    if any(abs(a) > 90 for a in listed):
+        return f"{text} has a ply that is not an angle from -90 to 90 degrees"
+    keys = _ply_keys()
+    if len(listed) > len(keys) and not symmetric and len(listed) % 2 == 0 and listed == listed[::-1]:
+        listed, symmetric = listed[: len(listed) // 2], True  # a stack that mirrors itself, set by its half
+    if len(listed) > len(keys):
+        return f"{text} lists {len(listed)} plies; the form holds {len(keys)}"
+    before = [_text(form.get(k)).strip() for k in keys]
+    before_words = layup_words([b for b in before if b], _text(form.get("symmetric")).strip() == "yes")
+    rows = {k: (_angle_text(listed[i]) if i < len(listed) else "") for i, k in enumerate(keys)}
+    rows["symmetric"] = "yes" if symmetric else "no"
+    if all(_text(form.get(k)).strip() == v for k, v in rows.items()):
+        return f"the layup is already {before_words}"
+    form.update(rows)
+    after_words = layup_words([rows[k] for k in keys[: len(listed)]], symmetric)
+    plies = len(listed) * (2 if symmetric else 1)
+    return rows, f"Layup, bottom ply first: {before_words} → {after_words} ({plies} plies)"
+
+
 def _js_written(value: Decimal) -> str:
     """A value as the lists keep it: plain digits, at most twelve significant figures, as the page's `written`."""
     return _written(Decimal(f"{value:.12g}") if value != 0 else Decimal(0))
@@ -430,6 +511,20 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
         if f.get("required"):
             return f"{f['label']} is required and cannot be left blank"
         new = ""
+    elif key == "ply_thickness" and len(parts := [p for p in THICKNESS_SPLIT.split(text) if p]) > 1:
+        # one thickness per ply row when the plies differ, bottom first (ADR-0046 amendment 10); the form's check matches the count to the rows
+        each = []
+        for part in parts:
+            number = _decimal(part)
+            if number is None:
+                return f"{part!r} is not a number: give one thickness per ply row, bottom first, split by commas"
+            converted = _converted(number, change.get("unit"), labels["length"])
+            if isinstance(converted, str):
+                return converted
+            if converted <= 0:
+                return f"{part} is not a ply's thickness: each is a number greater than 0"
+            each.append(_written(converted))
+        new = ", ".join(each)
     elif f["kind"] in ("number", "whole", "angle"):
         number = _decimal(text)
         if number is None:
@@ -494,6 +589,8 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
       region's pressure.
     - free: `region`: every hold and move on it removed. unload: `region`: every load on it removed.
     - row: `key`, `value` (and `unit`): a row of the form set, or left blank with an empty value.
+    - layup: `value`, the layup as written ("[45/0/-45/90]s", "[±45/0₂]s"): every ply row and Symmetric set at once, bottom ply first,
+      and the ply rows past it left blank (ADR-0144 amendment 5).
 
     A value is in the model's own units unless a unit of its own system is given; a unit of the other system is refused, never converted.
     """
@@ -518,6 +615,13 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             refuse(f"the action must be one of {', '.join(ACTIONS)}")
             continue
         action = change["action"]
+        if action == "layup":  # every ply row and Symmetric at once, as the layup is written (ADR-0144 amendment 5)
+            laid = _layup_change(change, form)
+            if isinstance(laid, str):
+                refuse(laid)
+            else:
+                done.append(laid[1])
+            continue
         if action == "row":
             made = _row_change(change, form)
             if isinstance(made, str):

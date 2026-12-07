@@ -91,6 +91,9 @@ def test_the_mesh_check_passes_only_when_every_quantity_settled():
     assert moving["verdict"] == "warn" and "peak fibre stresses" in moving["message"] and "1 %" in moving["message"]
     assert moving["evidence"]["settled"]["peaks"] is False
     assert mesh_check({"studied": True, "settled": {}, "settled_below": 0.01})["verdict"] == "warn"
+    # an open-hole coupon's own groups are named in words (ADR-0068 amendment 1)
+    hole = mesh_check({"studied": True, "settled": {**settled, "hole_kt": True, "hole_edge": True, "hole_across": False}, "settled_below": 0.01})
+    assert hole["verdict"] == "warn" and hole["message"].endswith("the stress across the width beside the hole.")
 
 
 def test_the_verdict_follows_from_the_checks_alone():
@@ -134,6 +137,17 @@ def test_the_values_that_differ_are_named_with_their_size_against_the_largest_co
     words = differing_words(rows, "mm-MPa", "m-Pa")
     assert words.startswith("The 4 that differ are 2 quantities: the shear strain at element 739") and "; the stress across the fibres at element 12 (1 ply), " \
         "the second solver's 5.2e+06 against our 4.1e+06 Pa at most" in words
+
+
+def test_a_shells_differing_faces_are_counted_in_their_plies_not_called_the_laminate():
+    # a thick plate's second solver (a brick per element and ply) differs on the fibre stress of every face but one at its centre element
+    rows = [ComparisonRow(f"ply_stress_local[Coupon-1.2017][{p}:{face}][0]", "ply_stress_local", "Coupon-1.2017", p, 0,
+                          -0.0087 * (-1) ** (face == "top") * (p - 2.5), -0.0092 * (-1) ** (face == "top") * (p - 2.5), 1e-5, face)
+            for p in (1, 2, 3, 4) for face in ("bottom", "top")]
+    rows[0] = ComparisonRow(rows[0].key, rows[0].group, rows[0].name, 1, 0, rows[0].kernel, rows[0].kernel, 1e-5, "bottom")
+    (only,) = differing(rows)
+    assert (only.count, only.plies, only.laminate) == (7, (1, 2, 3, 4), False)
+    assert "the stress along the fibres at element 2017 (7 values in 4 plies), the second solver's" in differing_words(rows, "mm-MPa")
 
 
 def test_a_customer_reads_which_values_differ_and_their_share_of_the_largest_without_counts_or_raw_values():

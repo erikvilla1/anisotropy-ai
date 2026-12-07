@@ -14,7 +14,12 @@ The guard:
   the page shows which plies it read);
 - an element is a whole number the message writes: an element is only ever named by its number, or by a click ("here");
 - an extreme names its end, and its region is one on offer;
-- a question back may hold only numbers the message holds.
+- a question back may hold only numbers the message holds;
+- "place" (ADR-0181 amendment 1) asks for a value at a place named in words: a point, points along a line, points out from a hole, points
+  on a hole's edge, or a hole's stress concentration factor. Every coordinate, distance, multiple of the radius and angle is a number the
+  message writes; a hole's place only on a model with a hole; a ply's quantity with a ply the laminate holds, the laminate's without one.
+  The guard writes the place in the fea package's own words (`anisotropy_fea.places`), and the API's reader answers it from the run's
+  stored result (`POST /v1/coupon-jobs/{job_id}/at`), so the model never sees a value here either.
 """
 
 from __future__ import annotations
@@ -23,7 +28,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from .proposals import MAX_QUOTE, _written, numbers_written
+from .proposals import MAX_QUOTE, _decimal, _written, numbers_written
 
 # The probe table's columns (lib/studio-fields.ts PROBE_COLUMNS), each in the words the model reads.
 QUANTITIES: dict[str, str] = {
@@ -39,19 +44,69 @@ QUANTITIES: dict[str, str] = {
     "E11": "ply strain along the fibres, ε₁",
     "E22": "ply strain across the fibres, ε₂",
     "E12": "ply engineering shear strain, γ₁₂",
+    "S13": "ply shear stress through the thickness along the fibres, τ₁₃ (a shell's, between the plies; τxz on a 0° ply)",
+    "S23": "ply shear stress through the thickness across the fibres, τ₂₃ (a shell's, between the plies; τyz on a 0° ply)",
 }
 REGIONS: dict[str, str] = {
     "default": "no region named: the gauge section where the model has one, else the whole model",
     "gauge": "the gauge section, away from the grips",
     "whole": "the whole model, the grips' clamped edges included",
 }
-KINDS = ("values", "extreme", "failure", "none")
+KINDS = ("values", "extreme", "failure", "place", "none")
 SENSES = ("largest", "smallest", "magnitude")
 MAX_PLIES = 200
+# A place in words (ADR-0181 amendment 1), each kind as the model reads it; the hole's three only on a model with a hole.
+PLACES: dict[str, str] = {
+    "point": "one point, at the x and y the message writes, in the model's millimetres",
+    "line": "points along a straight line from (x, y) to (to_x, to_y), at the distances from its start the message writes",
+    "from_hole": "points out from the hole's centre on a line across the load or along it, at the multiples of the hole's radius the "
+                 "message writes, and on the hole's edge itself when it names the edge",
+    "hole_edge": "points on the hole's edge, at the angles from the load direction the message writes",
+    "concentration": "the stress concentration factor at the hole: the largest stress along its edge over the far-field stress",
+}
+HOLE_PLACES = ("from_hole", "hole_edge", "concentration")
+# What a place is read for: the model's key, the fea package's name, the words the model reads, and whether it is a ply's.
+PLACE_QUANTITIES: dict[str, tuple[str, str, bool]] = {
+    "stress_along_load": ("laminate_sigma_load", "the laminate's stress along the load, the mean through its thickness", False),
+    "stress_across_load": ("laminate_sigma_across_load", "the laminate's stress across the load, the mean through its thickness", False),
+    "shear_stress": ("laminate_tau_xy", "the laminate's in-plane shear stress, the mean through its thickness", False),
+    "tangential": ("tangential", "the stress along the hole's edge (the tangential or hoop stress), the mean through the thickness unless "
+                                 "a ply is named; on the hole's edge only", False),
+    "S11": ("S11", "a ply's stress along its fibres, σ₁ (name the ply)", True),
+    "S22": ("S22", "a ply's stress across its fibres, σ₂ (name the ply)", True),
+    "S12": ("S12", "a ply's in-plane shear stress, τ₁₂ (name the ply)", True),
+    "displacement": ("U", "how far the model moves there, the displacement's size", False),
+}
+DIRECTIONS = ("across_load", "along_load")
+FACES = ("top", "bottom")
+MAX_PLACE_POINTS = 64  # as the API's place request (`schemas.MAX_PLACE_POINTS`)
 
 
-def question_schema(quantities: list[str], regions: list[str]) -> dict[str, Any]:
-    """The model's answer: names from those on offer, whole numbers for plies and an element, and no other field."""
+def place_quantities(hole: bool) -> list[str]:
+    """The quantities a place is read for on this model: the tangential stress only where it has a hole."""
+    return [key for key in PLACE_QUANTITIES if hole or key != "tangential"]
+
+
+def place_schema(hole: bool) -> dict[str, Any]:
+    """A place as the model writes it: its kind from those on offer, every number as a string copied from the message."""
+    text, texts = {"anyOf": [{"type": "string"}, {"type": "null"}]}, {"type": "array", "items": {"type": "string"}}
+    return {
+        "type": "object",
+        "properties": {
+            "at": {"type": "string", "enum": [k for k in PLACES if hole or k not in HOLE_PLACES]},
+            "x": text, "y": text, "to_x": text, "to_y": text, "distances": texts, "radii": texts, "edge": {"type": "boolean"},
+            "direction": {"anyOf": [{"type": "string", "enum": list(DIRECTIONS)}, {"type": "null"}]}, "angles": texts,
+            "quantity": {"type": "string", "enum": place_quantities(hole)},
+            "ply": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+            "face": {"anyOf": [{"type": "string", "enum": list(FACES)}, {"type": "null"}]},
+        },
+        "required": ["at", "x", "y", "to_x", "to_y", "distances", "radii", "edge", "direction", "angles", "quantity", "ply", "face"],
+        "additionalProperties": False,
+    }
+
+
+def question_schema(quantities: list[str], regions: list[str], hole: bool = False) -> dict[str, Any]:
+    """The model's answer: names from those on offer, whole numbers for plies and an element, a place in words, and no other field."""
     return {
         "type": "object",
         "properties": {
@@ -62,20 +117,24 @@ def question_schema(quantities: list[str], regions: list[str]) -> dict[str, Any]
             "here": {"type": "boolean"},
             "sense": {"anyOf": [{"type": "string", "enum": list(SENSES)}, {"type": "null"}]},
             "region": {"type": "string", "enum": list(regions)},
+            "place": {"anyOf": [place_schema(hole), {"type": "null"}]},
             "question": {"anyOf": [{"type": "string"}, {"type": "null"}]},
         },
-        "required": ["kind", "quantities", "plies", "element", "here", "sense", "region", "question"],
+        "required": ["kind", "quantities", "plies", "element", "here", "sense", "region", "place", "question"],
         "additionalProperties": False,
     }
 
 
-def model_view(message: str, quantities: list[str], plies: list[dict[str, Any]], gauge: bool, picked: bool) -> dict[str, Any]:
-    """What the model may see: the message, the quantities and regions on offer in words, the plies with their angles, and whether an
-    element is clicked. No result, no file, no name, note or source (R-11), and no region the engineer named."""
+def model_view(message: str, quantities: list[str], plies: list[dict[str, Any]], gauge: bool, picked: bool, hole: bool = False) -> dict[str, Any]:
+    """What the model may see: the message, the quantities and regions on offer in words, the plies with their angles, whether an
+    element is clicked, and the places a value may be read at (a hole's only where the model has one). No result, no file, no name, note
+    or source (R-11), no size of the model, and no region the engineer named."""
     regions = [key for key in REGIONS if key != "gauge" or gauge]
     return {"message": message, "quantities": [{"key": key, "words": QUANTITIES[key]} for key in quantities],
             "plies": [{"ply": int(p["ply"]), "angle": p["angle"]} for p in plies],
-            "regions": [{"key": key, "words": REGIONS[key]} for key in regions], "element_clicked": bool(picked)}
+            "regions": [{"key": key, "words": REGIONS[key]} for key in regions], "element_clicked": bool(picked),
+            "places": [{"key": key, "words": words} for key, words in PLACES.items() if hole or key not in HOLE_PLACES],
+            "place_quantities": [{"key": key, "words": PLACE_QUANTITIES[key][1]} for key in place_quantities(hole)]}
 
 
 @dataclass
@@ -110,6 +169,13 @@ def question_guard(raw: dict[str, Any], message: str, view: dict[str, Any]) -> K
     if kind not in KINDS:
         kept.dropped.append(f"{kind!r} is not a kind of request")
         return kept
+    if kind == "place":  # a value at a place named in words (ADR-0181 amendment 1), read by the API's reader from the stored result
+        place, reason = place_read(raw.get("place"), written, view)
+        if place is None:
+            kept.dropped.append(reason or "the place is not one on offer")
+            return kept
+        kept.request = place
+        return kept
     if kind == "failure":  # nothing the model names goes with it: the page reads the answer the package wrote (ADR-0100 amendment 1)
         kept.request = {"kind": "failure", "quantities": [], "plies": [], "element": None, "here": False, "sense": None, "region": "default"}
         return kept
@@ -143,3 +209,95 @@ def question_guard(raw: dict[str, Any], message: str, view: dict[str, Any]) -> K
         return kept
     kept.request = {"kind": "extreme", "quantities": quantities, "plies": plies, "element": None, "here": False, "sense": sense, "region": region}
     return kept
+
+
+def _numbers(raw: Any, written: list[Decimal], what: str, many: bool) -> tuple[list[float] | None, str | None]:
+    """The numbers the model copied for a place, each one the message writes, as floats; or why they do not stand."""
+    values = raw if many else [raw]
+    if many and not isinstance(raw, list):
+        return None, f"the {what} are not a list"
+    if len(values) > MAX_PLACE_POINTS:
+        return None, f"a place is read at most at {MAX_PLACE_POINTS} {what}"
+    out = []
+    for value in values:
+        number = _decimal_of(value)
+        if number is None:
+            return None, f"{value!r} is not a number for the {what}"
+        if abs(number) not in written:
+            return None, f"the {what} hold {_written(number)}, which the message does not write"
+        out.append(float(number))
+    return out, None
+
+
+def _decimal_of(value: Any) -> Decimal | None:
+    """A number the model wrote as a string, alone: "1.5", "-45"; anything else is none."""
+    return _decimal(value) if isinstance(value, str) else None
+
+
+def place_read(raw: Any, written: list[Decimal], view: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """The model's place as a request the page sends to the API's reader: the fea package's place and quantity, and the ply named; or
+    none, with why. `written` holds the size of every number the message writes."""
+    if not isinstance(raw, dict):
+        return None, "the message asks for a value at a place but names no place"
+    offered = [p["key"] for p in view.get("places", [])]
+    at, quantity = raw.get("at"), raw.get("quantity")
+    if at not in offered:
+        return None, (f"{at!r} is not a place on offer" if at in PLACES else "the place is not one on offer")
+    if at != "concentration" and quantity not in [q["key"] for q in view.get("place_quantities", [])]:
+        return None, "the quantity at the place is not one on offer"
+    name, _, of_ply = PLACE_QUANTITIES.get(quantity, ("tangential", "", False))
+    count = len(view["plies"])
+    ply = _whole(raw.get("ply")) if raw.get("ply") is not None else None
+    if raw.get("ply") is not None and (ply is None or not 1 <= ply <= count):
+        return None, f"a ply is named that the laminate's {count} plies do not hold"
+    if at != "concentration":
+        if of_ply and ply is None:
+            return None, "a ply's stress is asked for and no ply is named"
+        if ply is not None and not of_ply and quantity != "tangential":
+            return None, "the laminate's stress is the mean through its thickness, so it is read with no ply; ask for σ₁, σ₂ or τ₁₂ in a ply"
+        if quantity == "tangential" and at != "hole_edge":
+            return None, "the tangential stress is read on the hole's edge"
+    face = raw.get("face") if raw.get("face") in FACES else None
+    through = {"ply": ply, **({"face": face} if face else {})} if ply is not None and at != "concentration" else None
+
+    def numbers(key: str, what: str, many: bool = True) -> list[float]:
+        got, why = _numbers(raw.get(key), written, what, many)
+        if got is None:
+            raise _Refused(why or what)
+        return got
+
+    try:
+        if at == "point":
+            place: dict[str, Any] = {"point": numbers("x", "coordinates", False) + numbers("y", "coordinates", False)}
+        elif at == "line":
+            distances = numbers("distances", "distances")
+            if not distances:
+                return None, "a line names no distance along it"
+            place = {"line": {"from": numbers("x", "coordinates", False) + numbers("y", "coordinates", False),
+                              "to": numbers("to_x", "coordinates", False) + numbers("to_y", "coordinates", False)}, "at": distances}
+        elif at == "from_hole":
+            radii = numbers("radii", "multiples of the radius")
+            if raw.get("edge") is True:
+                radii = [1.0, *[r for r in radii if r != 1.0]]
+            if not radii:
+                return None, "no multiple of the hole's radius is named, nor its edge"
+            if raw.get("direction") not in DIRECTIONS:
+                return None, "the line out from the hole is named neither across the load nor along it"
+            place = {"from_hole": {"angle_deg": 90.0 if raw["direction"] == "across_load" else 0.0, "zero": "load"}, "radii": radii}
+        elif at == "hole_edge":
+            angles = numbers("angles", "angles")
+            if not angles:
+                return None, "no angle on the hole's edge is named"
+            place = {"hole_edge": {"zero": "load"}, "angles_deg": angles}
+        else:
+            place, name = {"concentration": {}}, "tangential"
+    except _Refused as refused:
+        return None, str(refused)
+    if through is not None:
+        place["through"] = through
+    return {"kind": "place", "quantities": [], "plies": [ply] if ply is not None and at != "concentration" else [], "element": None,
+            "here": False, "sense": None, "region": "default", "place": place, "quantity": name}, None
+
+
+class _Refused(ValueError):
+    pass

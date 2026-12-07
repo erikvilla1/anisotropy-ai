@@ -103,7 +103,7 @@ def test_a_filled_form_goes_to_its_package_in_one_command(tool, tmp_path, capsys
     page = (folder / "README.md").read_text(encoding="utf-8")
     row = next(line for line in page.splitlines() if line.startswith("| 02 |"))
     assert "run_coupon.py" in row and "run by A. Engineer" in row and "package written" in row
-    count = re.search(r"(\d+) of (\d+) recorded values agree with CalculiX", row)
+    count = re.search(r"(\d+) of (\d+) recorded values agree with the second solver", row)
     assert count and count[1] == count[2]  # the gauge probes only: every recorded value agrees
     assert NO_RECORD_YET not in page  # the result block now reads the record
 
@@ -260,11 +260,12 @@ def test_a_gated_run_waits_once_the_coupon_is_named_and_before_its_attempt(tool,
             return {}
 
     def held_progress(what: str) -> dict:
+        """The progress that says the run is held, as read: a second read could catch the next write halfway and come back {}."""
         deadline = time.monotonic() + 60
-        while not read_progress().get("held"):
+        while not (now := read_progress()).get("held"):
             assert time.monotonic() < deadline and worker.is_alive(), f"the run never held {what}"
             time.sleep(0.05)
-        return read_progress()
+        return now
 
     first = held_progress("before the naming")  # the first hold: nothing named, nothing written (ADR-0056 amendment 6)
     assert first["coupon"] is None and first["stage"] == "the setup check" and first["attempt"] is None and not paths.LOCAL.exists()
@@ -485,7 +486,7 @@ def test_a_twin_past_its_machines_memory_is_not_started_and_the_result_stands(to
     assert outcome.result == (f"{tool.NOT_RUN}: this model needs about 0.2 GB of memory for it, more than the 0.1 GB its machine has left "
                               "for it, so it was not started")
     assert not {"record", "prepomax_results", "calculix_console"} & set(outcome.outputs)
-    assert tool.too_large_why(float("inf"), 0.0) == "its memory has not been measured on more than 32 plies, so it was not started"
+    assert tool.too_large_why(float("inf"), 0.0) == "its memory has not been measured on more than 40 plies, so it was not started"
 
 
 def test_a_plate_followed_by_calculix_still_stops_when_calculix_fails(tool, tmp_path, monkeypatch):
@@ -551,7 +552,7 @@ def test_every_gripped_coupon_runs_under_a_force(tool, tmp_path, kind):
     path = tmp_path / "values.json"
     path.write_text(json.dumps(values), encoding="utf-8")
     outcome = tool.run(str(path), "A. Engineer", pdf=False, theory=False)
-    count = re.search(r"(\d+) of (\d+) recorded values agree with CalculiX; our reaction ([+-]\d+\.\d+) % from CalculiX's", outcome.result)
+    count = re.search(r"(\d+) of (\d+) recorded values agree with the second solver; our reaction ([+-]\d+\.\d+) % from the second solver's", outcome.result)
     assert count and abs(float(count[3])) < 3.0, outcome.result
     name, out = outcome.coupon, outcome.attempt / "run"
     _, rows, _ = record_rows(paths.verification(name) / f"{name}-calculix.toml")
@@ -569,6 +570,30 @@ def test_every_gripped_coupon_runs_under_a_force(tool, tmp_path, kind):
     reaction = summary["calculix"]["reaction"]  # the force the coupon carries, in the load's sense: ours is the force stated, CalculiX's what it carries there
     assert reaction["agrees"] and reaction["ours"] == pytest.approx(force, rel=1e-6) and reaction["calculix"] == pytest.approx(force, rel=0.03)
     assert all(all(ply["agrees"]) for ply in summary["calculix"]["gauge"])
+
+
+@needs_ccx
+def test_the_twins_stiff_normal_holds_beside_a_hole_whose_elements_are_a_twentieth_of_the_laminates_thickness(tool, tmp_path):
+    """The twin's stiff normal (ADR-0030 amendment 11) is a penalty: on a part's shells, elements far thinner than the laminate parted
+    its plies again and left CalculiX's balances past their mark (ADR-0169 amendment 5). The coupon's twin is sound where its elements
+    are thinnest against its laminate: an open hole of 32 plies, [45/0/-45/90]4s, 5.85 mm thick, whose 64 elements round its 6 mm hole
+    are 0.29 mm long, a twentieth of the thickness. Every recorded value agrees, our reaction is within 0.1 % of CalculiX's, and
+    CalculiX's two grips carry one force within a part in a million (2026-12-05: 201 of 201, +0.02 %, 0; 8 and 16 plies the same)."""
+    pytest.importorskip("gmsh")
+    from test_intake import OHT_FILL
+
+    from anisotropy_fea.calculix import parse_dat
+
+    path = tmp_path / "values.json"
+    path.write_text(json.dumps({"form_version": "0.9", **OHT_FILL, "angles": [45, 0, -45, 90] * 4}), encoding="utf-8")
+    outcome = tool.run(str(path), "A. Engineer", pdf=False, theory=False)
+    count = re.search(r"(\d+) of (\d+) recorded values agree with the second solver; our reaction ([+-]\d+\.\d+) % from the second solver's", outcome.result)
+    assert count and count[1] == count[2] and abs(float(count[3])) < 0.1, outcome.result
+    name, out = outcome.coupon, outcome.attempt / "run"
+    assert "** Stiff normal (ADR-0030 amendment 11):" in (out / "calculix" / f"{name}-nodal-ccx.inp").read_text(encoding="utf-8")
+    printed = parse_dat((out / "calculix" / f"{name}-nodal-ccx.dat").read_text(encoding="utf-8"))
+    top, bottom = printed.total_force("Grip-Top"), printed.total_force("Grip-Bottom")
+    assert top[1] > 0 and abs(top[1] + bottom[1]) <= 1e-6 * top[1], (top, bottom)
 
 
 # --- a plate with nonlinear geometry (ADR-0142, step 2) -------------------------------------------------

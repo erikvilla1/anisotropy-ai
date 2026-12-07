@@ -3,7 +3,7 @@ units = "mm-MPa"
 spec = "../plate-pressure-isotropic.toml"
 deck_kernel = "../decks/plate-pressure-isotropic-abaqus.inp"
 deck_reference = "../decks/plate-pressure-isotropic-ccx.inp"
-deck_kernel_sha256 = "9acdd3ffd1566f11d0658e984c68e1d8c80881b26553e464428835b2992fbb12"
+deck_kernel_sha256 = "b63dc193a2d8b1bbe92cd32d4d2b0e986b3b8e1fbe1f52574f3a063ebf7c2452"
 deck_reference_sha256 = "df23021a3854a0bc35b52835a22fc0cbc54d94abf1613eb5ff730e1753ea6319"
 
 [solver]
@@ -18,7 +18,7 @@ conventions = "../../calculix-conventions.toml"
 notes = "The first plate stated by supports and loads (ADR-0054): a uniform pressure through the CalculiX *DLOAD with the sign flipped as the conventions file records. The reaction totals are left out: CalculiX printed -23.9 N per edge against the kernel's -25.3 N, 5.5 percent short, while its own deflection agrees within 0.12 percent; the printed totals of a shell node set are known to be incomplete (shell_set_totals in the conventions file). The record holds the centre deflection and both faces of the one ply at the centre element."
 
 [known_differences]
-kernel = "four-node MITC4 flat shell (ADR-0053), full 2 by 2 integration, first-order shear deformation with the correction factor 5/6, curvature and transverse shear at the element centroid, ply stresses on both faces of every ply from the laminate law"
+kernel = "four-node MITC4 flat shell (ADR-0053), full 2 by 2 integration, first-order shear deformation with the transverse shear stiffness from the plies' equilibrium (ADR-0053 amendment 3; 5/6 G h for one material, as before), curvature and transverse shear at the element centroid, ply stresses on both faces of every ply from the laminate law"
 reference = "S8R expanded to a C3D20R brick, reduced integration, three-dimensional constitutive law with E3, nu13, nu23, transverse shear, drilling rotation removed; each ply's face values extrapolated linearly from its two integration levels"
 
 [expected]

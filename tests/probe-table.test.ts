@@ -37,7 +37,8 @@ test("the probe table holds every ply of the element by its number in its instan
   assert.deepEqual(row.values.slice(0, 3), stress);
   assert.equal(row.values[3], fields.element.ply.mises[element][1]);
   assert.equal(row.values[4], fields.element.ply.invariants!.tresca[element][1]);
-  assert.deepEqual(row.values.slice(9), fields.element.ply.strain_12[element][1]);
+  assert.deepEqual(row.values.slice(9, 12), fields.element.ply.strain_12[element][1]);
+  assert.deepEqual(row.values.slice(12), [null, null]); // a membrane coupon carries no shear through the thickness
   assert.match(table.note, /S13 and S23 are not modelled/);
   assert.equal(PROBE_COLUMNS.length, row.values.length);
 });
@@ -46,7 +47,7 @@ test("the probe CSV carries the same numbers with Abaqus's column names and the 
   const table = probeTable(fields, 3);
   const lines = probeCsv(fields, table).trim().split("\n");
   assert.equal(lines.length, 1 + fields.mesh.plies);
-  assert.match(lines[0], /^Element,Ply,Angle \(deg\),S11 \(MPa\),S22 \(MPa\),S12 \(MPa\),Mises \(MPa\),Tresca \(MPa\),.*E12 \(-\)$/);
+  assert.match(lines[0], /^Element,Ply,Angle \(deg\),S11 \(MPa\),S22 \(MPa\),S12 \(MPa\),Mises \(MPa\),Tresca \(MPa\),.*E12 \(-\),S13 \(MPa\),S23 \(MPa\)$/);
   assert.equal(lines[1].split(",")[3], String(table.rows[0].values[0]));
 });
 
@@ -55,4 +56,27 @@ test("a job solved before the invariants were written shows no invariant option 
   delete older.element.ply.invariants;
   assert.equal(fieldOptions(older).some((o) => o.id === "tresca"), false);
   assert.equal(probeTable(older, 0).rows[0].values[4], null);
+});
+
+test("a shell's shear stress through the thickness is shown per ply and face and probed as S13 and S23 (ADR-0053 amendment 2)", () => {
+  const plate = JSON.parse(readFileSync("tests/fixtures/studio-plate/fields.json", "utf8")) as Fields;
+  assert.equal(fieldOptions(plate).some((o) => o.id === "S13"), false); // a plate solved before them: no option, the probe leaves them blank
+  assert.deepEqual(probeTable(plate, 0).rows[0].values.slice(12), [null, null]);
+  // the arrays as the fea package writes them: element -> ply -> face (bottom, top) -> [S13, S23]
+  const shear = plate.element.strain.map((_, e) => [[[0, 0], [e + 0.5, -(e + 0.25)]]]);
+  plate.element.ply.transverse_shear_12 = shear;
+  plate.nodal.averages.ply_transverse_shear_12 = plate.nodal.displacement.map(() => [[[0, 0], [1, -1]]]);
+  (plate.ranges as Record<string, unknown>).S13 = { element: [[[0, 0], [0.5, 9]]], nodal: [[[0, 0], [1, 1]]] };
+  const options = Object.fromEntries(fieldOptions(plate).map((o) => [o.id, o]));
+  assert.equal(options.S13.label, "Ply transverse shear stress τ₁₃");
+  assert.equal(options.S23.perFace, true);
+  const top = valuesFor(plate, { ...DEFAULT_CHOICE(plate), id: "S13", ply: 1, face: 1, averaged: false });
+  assert.deepEqual(top.values, shear.map((plies) => plies[0][1][0]));
+  assert.deepEqual(top.range, [0.5, 9]);
+  const averaged = valuesFor(plate, { ...DEFAULT_CHOICE(plate), id: "S23", ply: 1, face: 1, averaged: true });
+  assert.equal(averaged.by, "node");
+  assert.equal(averaged.values[0], -1);
+  const row = probeTable(plate, 2).rows[1]; // ply 1, top face
+  assert.deepEqual(row.values.slice(12), [2.5, -2.25]);
+  assert.match(probeTable(plate, 2).note, /S13 and S23 from the shear forces/);
 });

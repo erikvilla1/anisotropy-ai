@@ -88,6 +88,17 @@ def part_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
             "writer": made.writer, "model": made.model}
 
 
+def coupon_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
+    """The plan `POST /v1/workspace/plans` would answer, in the keys of its answer the page reads: one call, one more with the reasons
+    (ADR-0144), and the sentence's cases with the one this plan sets up when it states several (amendment 5), which the bank's `cases`
+    and `case` are checked against."""
+    from anisotropy_api import planner
+
+    made = planner.make_plan(assistant, body["ask"], body["content"], [])
+    return {"state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question, "unread": made.unread,
+            "reason": made.reason, "writer": made.writer, "model": made.model, "cases": made.cases, "case": made.case}
+
+
 def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, list], dict[str, Any]]:
     """Each question's requests through the API, in the page's order: a question of the results first, the setup's proposals only when
     that reading kept nothing. A sentence of a change and a run goes to the planner (ADR-0144) as the plans route calls it, on the setup the
@@ -103,12 +114,6 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     model = StoredModel(store)
     app.state.assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=model)
     api = TestClient(app, headers={"X-Anisotropy-Actor": "studio"})  # no lifespan: nothing recorded, no database
-
-    def plans(body: dict[str, Any]) -> dict[str, Any]:
-        """The plan the route would answer, in the keys of its answer the page reads: one call, one more with the reasons (ADR-0144)."""
-        made = planner.make_plan(app.state.assistant, body["ask"], body["content"], [])
-        return {"state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question, "unread": made.unread,
-                "reason": made.reason, "writer": made.writer, "model": made.model}
 
     def drafts(body: dict[str, Any]) -> dict[str, Any]:
         """The first draft the route would answer (ADR-0163), on the templates a founder is offered: one call, one more with the reasons."""
@@ -133,7 +138,7 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
 
     def post(request: dict[str, Any]) -> dict[str, Any]:
         if request["reader"] == "plans":
-            return plans(request["body"])
+            return coupon_plans(app.state.assistant, request["body"])
         if request["reader"] == "repair-plans":
             return repair_plans(request["body"])
         if request["reader"] == "drafts":
@@ -279,7 +284,9 @@ def main() -> int:
             q = by_id[s["id"]]
             said = s["said"]
             item = None
-            if (q["live"] or {}).get("judge") or said["kind"] == "why":
+            # a value at a place is the API's reader's (`/v1/coupon-jobs/{id}/at`), which no check here calls: the chat shows the model's
+            # reading in its place, which `live.request` holds, so there is no answer of the page's for a judge to grade (ADR-0181 amendment 1)
+            if ((q["live"] or {}).get("judge") or said["kind"] == "why") and said["kind"] != "place":
                 item = {"question": q["ask"], "page": q["page"], "the chat showed": {"heading": said["heading"], "lines": said["lines"]},
                         "a good answer": (q["live"] or {}).get("judge") or "Answers why in one to three short sentences from the result's facts"}
             # an answer the API's guard set aside shows no prose of the model's; its reason says why, which the page never shows

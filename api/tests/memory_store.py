@@ -7,10 +7,15 @@ from pathlib import Path
 class MemoryStore:
     def __init__(self):
         self.objects: dict[str, tuple[bytes, str, str | None]] = {}  # key -> (bytes, content type, disposition)
+        self.encodings: dict[str, str] = {}  # key -> the encoding it was stored with (the bytes are kept plain, as R2 decodes them)
         self.linked: list[str] = []
 
-    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None) -> None:
+    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None, encoding: str | None = None) -> None:
         self.objects[key] = (path.read_bytes(), content_type, disposition)
+        if encoding is None:
+            self.encodings.pop(key, None)
+        else:
+            self.encodings[key] = encoding
 
     def get(self, key: str, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -33,5 +38,5 @@ class MemoryStore:
 class FailingStore(MemoryStore):
     """A store whose uploads fail, as a bucket that is gone or a key that no longer opens it would."""
 
-    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None) -> None:
+    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None, encoding: str | None = None) -> None:
         raise OSError("the bucket refused the upload: AccessDenied")

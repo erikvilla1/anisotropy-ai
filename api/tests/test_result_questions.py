@@ -37,7 +37,7 @@ def kept(message, raw, **offer):
 
 def test_the_model_is_shown_the_message_and_the_offer_and_no_result():
     view = view_of("where is the shear highest?", picked=True)
-    assert set(view) == {"message", "quantities", "plies", "regions", "element_clicked"}
+    assert set(view) == {"message", "quantities", "plies", "regions", "element_clicked", "places", "place_quantities"}
     assert [q["key"] for q in view["quantities"]] == OFFERED and all(q["words"] for q in view["quantities"])
     assert view["plies"][1] == {"ply": 2, "angle": 0.0} and view["element_clicked"] is True
     assert [r["key"] for r in view["regions"]] == ["default", "gauge", "whole"]
@@ -49,10 +49,19 @@ def test_the_schema_holds_names_on_offer_and_whole_numbers_only():
     properties = schema["properties"]
     assert schema["additionalProperties"] is False and sorted(schema["required"]) == sorted(properties)
     assert properties["quantities"]["items"]["enum"] == ["S11", "E22"] and properties["region"]["enum"] == ["default", "whole"]
-    assert properties["plies"]["items"] == {"type": "integer"} and properties["kind"]["enum"] == ["values", "extreme", "failure", "none"]
+    assert properties["plies"]["items"] == {"type": "integer"} and properties["kind"]["enum"] == ["values", "extreme", "failure", "place", "none"]
     # nowhere a decimal number or free text but the question back, which the guard reads
     assert [name for name, p in properties.items() if p.get("type") == "number"] == []
     assert [name for name, p in properties.items() if p.get("type") == "string" and "enum" not in p] == []
+
+
+def test_a_shells_shear_through_the_thickness_is_offered_in_words_and_kept_when_read():
+    """S13 and S23 (ADR-0053 amendment 2): offered with words that say they are between the plies and in the ply's own axes, and a
+    reading of "interlaminar shear" as both is kept, in the offer's order; the page offers them only for a shell solved since."""
+    words = {q["key"]: q["words"] for q in view_of("interlaminar shear at element 12")["quantities"]}
+    assert "through the thickness" in words["S13"] and "τ₁₃" in words["S13"] and "τ₂₃" in words["S23"]
+    reading = kept("interlaminar shear at element 12", answer(kind="values", quantities=("S23", "S13"), element=12, sense=None))
+    assert reading.request["quantities"] == ["S13", "S23"] and reading.request["element"] == 12
 
 
 # --------------------------------------------------------------------------------------------- the guard
@@ -125,11 +134,22 @@ def test_a_question_of_failure_is_kept_as_its_kind_alone_whatever_else_the_model
     assert "'failure'" in QUESTION_SYSTEM and "never an 'extreme'" in QUESTION_SYSTEM
 
 
+def test_the_reader_is_told_a_plys_load_is_its_fibre_stress_by_size_and_a_threshold_asks_for_one_quantity():
+    """The real-model check of 2026-12-05: "which ply carries the most load?" was read as the most tensile, and "is ply 2 above 1000
+    MPa?" as all three ply stresses, so the page could not answer yes or no (criterion 1). The instructions say both, and that a ply's
+    tension with no direction named is read along and across its fibres."""
+    assert "how much load a ply carries, and only that, is its stress along the fibres, by its size whatever its sign" in QUESTION_SYSTEM
+    assert "asks for the one quantity it names, and when it names no quantity, for the stress along the fibres" in QUESTION_SYSTEM
+    # the re-check: "where does the 90 ply see the most tension" read the fibres' stress alone, compressed in a 90 ply; it is both
+    assert "a ply's tension or compression with no direction named is both S11 and S22, sense 'largest' for tension" in QUESTION_SYSTEM
+
+
 def test_the_endpoint_returns_a_question_of_failure(monkeypatch):
     stub = StubClient(json.dumps(answer(kind="failure", quantities=(), sense=None)))
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=stub), raising=False)
     body = client.post("/v1/workspace/result-questions", json={**REQUEST, "message": "which layer goes first"}).json()
-    assert body["request"] == {"kind": "failure", "quantities": [], "plies": [], "element": None, "here": False, "sense": None, "region": "default"}
+    assert body["request"] == {"kind": "failure", "quantities": [], "plies": [], "element": None, "here": False, "sense": None, "region": "default",
+                               "place": None, "quantity": None}
     assert body["dropped"] == [] and body["writer"] == "anthropic"
 
 
@@ -195,7 +215,8 @@ def test_the_endpoint_returns_the_request_the_guard_keeps_and_the_model_saw_the_
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=stub), raising=False)
     body = client.post("/v1/workspace/result-questions", json=REQUEST).json()
     assert body["writer"] == "anthropic" and body["model"] == "claude-opus-5-5" and body["dropped"] == [] and body["question"] is None
-    assert body["request"] == {"kind": "extreme", "quantities": ["S11"], "plies": [], "element": None, "here": False, "sense": "magnitude", "region": "default"}
+    assert body["request"] == {"kind": "extreme", "quantities": ["S11"], "plies": [], "element": None, "here": False, "sense": "magnitude", "region": "default",
+                               "place": None, "quantity": None}
     seen = json.loads(stub.calls[0]["messages"][0]["content"])
     assert seen == view_of(REQUEST["message"])
     assert stub.calls[0]["output_config"]["format"]["schema"]["properties"]["region"]["enum"] == ["default", "gauge", "whole"]
@@ -245,3 +266,76 @@ def test_a_reading_is_recorded_with_the_model_that_read_it(recording, monkeypatc
     assert run["endpoint"] == "/v1/workspace/result-questions" and run["inputs"]["message"] == REQUEST["message"]
     assert run["llm_provider"] == "anthropic" and run["llm_model_version"] == "claude-opus-5-5"
     assert run["response"]["request"]["quantities"] == ["S11"]
+
+
+# --------------------------------------------------------------------------------------------- a value at a place (ADR-0181 amendment 1)
+
+def place(at, quantity="stress_along_load", x=None, y=None, to_x=None, to_y=None, distances=(), radii=(), edge=False, direction=None, angles=(),
+          ply=None, face=None):
+    return {"at": at, "x": x, "y": y, "to_x": to_x, "to_y": to_y, "distances": list(distances), "radii": list(radii), "edge": edge,
+            "direction": direction, "angles": list(angles), "quantity": quantity, "ply": ply, "face": face}
+
+
+def at_place(message, where, hole=True):
+    raw = {**answer(kind="place", quantities=(), sense=None), "place": where}
+    return question_guard(raw, message, model_view(message, OFFERED, PLIES, True, False, hole))
+
+
+def test_a_model_with_a_hole_is_offered_the_holes_places_and_the_tangential_stress():
+    holed, plain = model_view("x", OFFERED, PLIES, True, False, True), model_view("x", OFFERED, PLIES, True, False)
+    assert [p["key"] for p in holed["places"]] == ["point", "line", "from_hole", "hole_edge", "concentration"]
+    assert [p["key"] for p in plain["places"]] == ["point", "line"]
+    assert "tangential" in [q["key"] for q in holed["place_quantities"]] and "tangential" not in [q["key"] for q in plain["place_quantities"]]
+    schema = question_schema(OFFERED, ["default"], True)["properties"]["place"]["anyOf"][0]
+    assert schema["properties"]["at"]["enum"] == ["point", "line", "from_hole", "hole_edge", "concentration"]
+    assert sorted(schema["required"]) == sorted(schema["properties"]) and schema["additionalProperties"] is False
+    assert question_schema(OFFERED, ["default"])["properties"]["place"]["anyOf"][0]["properties"]["at"]["enum"] == ["point", "line"]
+    # every number of a place is a string the guard reads against the message; none is a number the model computes
+    assert [k for k, p in schema["properties"].items() if p.get("type") == "number"] == []
+
+
+def test_a_place_in_words_is_kept_as_the_fea_packages_own_place_with_every_number_the_messages():
+    kt = at_place("what's the stress concentration factor at the hole", place("concentration", quantity="stress_along_load"))
+    assert kt.request["place"] == {"concentration": {}} and kt.request["quantity"] == "tangential" and kt.request["kind"] == "place"
+    line = at_place("stress along the load across the width at the hole edge and at 2 and 4 radii from its centre",
+                    place("from_hole", radii=("2", "4"), edge=True, direction="across_load"))
+    assert line.request["place"] == {"from_hole": {"angle_deg": 90.0, "zero": "load"}, "radii": [1.0, 2.0, 4.0]}
+    assert line.request["quantity"] == "laminate_sigma_load" and line.dropped == []
+    edge = at_place("hoop stress round the hole at 0, 30, 60 and 90 deg from the pull",
+                    place("hole_edge", quantity="tangential", angles=("0", "30", "60", "90")))
+    assert edge.request["place"] == {"hole_edge": {"zero": "load"}, "angles_deg": [0.0, 30.0, 60.0, 90.0]}
+    point = at_place("how far does it move at x = 10, y = 125?", place("point", quantity="displacement", x="10", y="125"), hole=False)
+    assert point.request["place"] == {"point": [10.0, 125.0]} and point.request["quantity"] == "U"
+    ply = at_place("S11 in ply 2 on the line from (0, 0) to (0, 250), at 50 and 100 mm",
+                   place("line", quantity="S11", x="0", y="0", to_x="0", to_y="250", distances=("50", "100"), ply=2, face="top"), hole=False)
+    assert ply.request["place"] == {"line": {"from": [0.0, 0.0], "to": [0.0, 250.0]}, "at": [50.0, 100.0], "through": {"ply": 2, "face": "top"}}
+    assert ply.request["plies"] == [2] and ply.request["quantity"] == "S11"
+
+
+@pytest.mark.parametrize("message, where, hole, reason", [
+    ("stress across the width at 1.5 radii", place("from_hole", radii=("2",), direction="across_load"), True, "the multiples of the radius hold 2"),
+    ("hoop stress at 45 degrees", place("hole_edge", quantity="tangential", angles=("45", "135")), True, "the angles hold 135"),
+    ("the concentration factor", place("concentration"), False, "'concentration' is not a place on offer"),
+    ("sigma 1 at x = 5, y = 5", place("point", quantity="S11", x="5", y="5"), False, "a ply's stress is asked for and no ply is named"),
+    ("stress along the load in ply 3 at x = 5, y = 5", place("point", x="5", y="5", ply=3), False, "the laminate's stress is the mean"),
+    ("hoop stress at 2 radii", place("from_hole", quantity="tangential", radii=("2",), direction="across_load"), True, "on the hole's edge"),
+    ("stress at 2 radii from the hole", place("from_hole", radii=("2",)), True, "neither across the load nor along it"),
+    ("stress at x = five", place("point", x="five", y="5"), False, "'five' is not a number for the coordinates"),
+    ("stress in ply 9 at x = 5, y = 5", place("point", quantity="S11", x="5", y="5", ply=9), False, "the laminate's 8 plies do not hold"),
+])
+def test_a_place_outside_the_offer_or_with_a_number_the_message_does_not_write_is_dropped_with_its_reason(message, where, hole, reason):
+    read = at_place(message, where, hole)
+    assert read.request is None and len(read.dropped) == 1 and reason in read.dropped[0], read.dropped
+    assert at_place("stress somewhere", None).dropped == ["the message asks for a value at a place but names no place"]
+
+
+def test_the_endpoint_offers_a_holes_places_and_returns_the_place_the_guard_keeps(monkeypatch):
+    raw = {**answer(kind="place", quantities=(), sense=None), "place": place("concentration", quantity="tangential")}
+    stub = StubClient(json.dumps(raw))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=stub), raising=False)
+    body = client.post("/v1/workspace/result-questions", json={**REQUEST, "message": "whats the Kt of the hole", "hole": True}).json()
+    assert body["request"] == {"kind": "place", "quantities": [], "plies": [], "element": None, "here": False, "sense": None, "region": "default",
+                               "place": {"concentration": {}}, "quantity": "tangential"}
+    seen = json.loads(stub.calls[0]["messages"][0]["content"])
+    assert [p["key"] for p in seen["places"]][-1] == "concentration"
+    assert "concentration" in stub.calls[0]["output_config"]["format"]["schema"]["properties"]["place"]["anyOf"][0]["properties"]["at"]["enum"]

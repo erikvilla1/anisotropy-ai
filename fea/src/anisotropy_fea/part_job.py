@@ -5,9 +5,11 @@ is (ADR-0119), so the API can start it, follow its stage and read its answer whe
 
 `request.json` is {"step": the STEP file's name, a file in the request's own folder, "part_map": the file's part map, "setup": the setup
 (`anisotropy.part-setup.v1`), and optionally "element_size_mm"}, as the studio tool's `part-solve` takes it: the file is named by its
-name alone, so a request reaches no other file. The job writes DIR/part-result.json, the part-result (`anisotropy.part-result.v1`), and
-like the wing's check its progress after every stage (`STAGES`: the map and the setup checked, the mesh, CalculiX's solve, the answer
-read from what it printed) and its outcome at the end: `done` with the file, `refused` with the solve's own sentence
+name alone, so a request reaches no other file. The job writes DIR/part-result.json, the part-result (`anisotropy.part-result.v1`),
+with the model it solved beside it as an Abaqus and an Ansys input file (`part_files`, ADR-0180: `abaqus_model` and `ansys_model` among
+the outputs; left out, with the cause on the console, if a file cannot be written), and like the wing's check its progress after every
+stage (`STAGES`: the map and the setup checked, the mesh, CalculiX's solve, the answer read from what it printed) and its outcome at the
+end: `done` with the files, `refused` with the solve's own sentence
 (`part_solve.PartSolveRefused`, which never states a path or the kernel's words, a CalculiX failure included), or `stopped` when this
 machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in words that name no folder; the cause goes to the console.
 
@@ -25,15 +27,16 @@ import traceback
 from pathlib import Path
 
 from .calculix import CalculixError
-from .part_solve import PartSolveRefused, solve
+from .part_files import write_files
+from .part_solve import MESH_CHECK, PartSolveRefused, solve
 from .wing_shape import ShapeError
 
 STAGES = ("check", "mesh", "solve", "read")  # what `part_solve.solve` tells as it goes (`on_stage`)
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
-# (`part_solve.most_elements_for`: 23,455 of 16 plies, 13,407 of 32, 5,280 of 64). A solver container has 8 GiB (standard-3,
-# ANISOTROPY_SOLVER_MEMORY_GIB in wrangler.jsonc), holds the API's own process beside the job, and runs one job, which the queue stops
+# (`part_solve.most_elements_for`: 23,460 of 16 plies, 12,993 of 32, 4,853 of 64; ADR-0064 amendment 6). A solver container has
+# 8 GiB (standard-3, ANISOTROPY_SOLVER_MEMORY_GIB in wrangler.jsonc), holds the API's own process beside the job, and runs one job, which the queue stops
 # after 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS). Measured on a 200 mm square plate, pinned, under a pressure (ADR-0170):
 # 8 plies took 4.5 GiB and 108 s at 25,600 elements, 6.4 GiB and 163 s at 35,344, 7.2 GiB and 180 s at 40,000; 32 plies 9.8 GiB at
 # 25,600. The memory runs out long before the time. 30,000 of 8 plies come to about 5.4 GiB, leaving 2.6 GiB; 35,000 would leave 1.6,
@@ -61,14 +64,20 @@ def read_request(path: Path) -> tuple[Path, dict, dict, object]:
 
 def headline(answer: dict) -> str:
     """The part-result in one line, for the outcome and the run record: the lowest strength ratio and its wall, and the largest
-    displacement."""
+    displacement; and, when the mesh is too coarse beside a small feature, the walls whose ratio can read high (ADR-0169
+    amendment 3)."""
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     if not rated:
-        return f"Solved: {displaced}; no ply is stressed"
+        missing = answer.get("strength_ratios_missing")
+        return f"Solved: {displaced}; {missing}" if missing else f"Solved: {displaced}; no ply is stressed"
     lowest = min(rated, key=lambda wall: wall["lowest_strength_ratio"])
+    coarse = next((check for check in answer.get("checks") or [] if check.get("name") == MESH_CHECK and not check.get("passed")), None)
+    walls = coarse.get("walls") or [] if coarse else []
     return (f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} ({lowest['criterion']}) on wall {lowest['id']}, "
-            f"ply {lowest['ply']}; {displaced}")
+            f"ply {lowest['ply']}; {displaced}"
+            + (f"; the mesh is too coarse beside a small feature, so the strength ratio of wall{'s' if len(walls) > 1 else ''} "
+               f"{', '.join(walls)} can read high" if coarse else ""))
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -128,9 +137,14 @@ def main(argv: list[str] | None = None) -> int:
     answer = solved.answer
     report = args.out / REPORT
     _write(report, answer)
+    outputs = {OUTPUT_KEY: str(report.resolve())}
+    try:  # the model as an Abaqus and an Ansys file (ADR-0180): a solve whose files cannot be written is still a solve
+        outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})
+    except Exception:
+        traceback.print_exc()
     summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
                "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"]}
-    return end("done", headline(answer), {OUTPUT_KEY: str(report.resolve())}, summary)
+    return end("done", headline(answer), outputs, summary)
 
 
 if __name__ == "__main__":

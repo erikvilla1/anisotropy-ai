@@ -21,7 +21,7 @@ across the whole model.
 
 from __future__ import annotations
 
-from .femodel import FEModel
+from .femodel import FEModel, section_shear_stiffness
 from .spec import follows_shape
 from .units import deck_units_of, from_si
 
@@ -84,6 +84,25 @@ FOLLOWED_NOTE = ("The step follows the plate's shape as the load rises (nlgeom=Y
                  "a linear one and does not scale with the load.")
 
 
+# What the stated stiffness costs in Abaqus, and how to trade it (ADR-0053 amendment 4): Abaqus gives no shear stress between the plies for a
+# section that states its transverse shear stiffness.
+SHEAR_STIFFNESS_NOTE = ("The shell's transverse shear stiffness as we solve it, from the plies' equilibrium (ADR-0053 amendment 3), in Ori-1's "
+                        "axes (1 along +y, 2 along -x), force per length: stated so that Abaqus solves the same shell. While it is stated, "
+                        "Abaqus gives no shear stress between the plies (TSHR13, TSHR23). To get that output, put '** ' in front of the two "
+                        "lines below: Abaqus then computes its own stiffness from the plies. Its documentation calls that stiffness a less "
+                        "accurate approximation for plies not symmetric about the midsurface, and the assumption behind it a simplifying "
+                        "one for an unbalanced section. Our own shear between the plies is in our result.")
+
+
+def local_shear_stiffness(model: FEModel) -> tuple[float, float, float]:
+    """K11, K22, K12 of the section's transverse shear stiffness (`section_shear_stiffness`, SI) in the decks' local axes, direction 1 along
+    global +y and 2 along global -x (Ori-1 here, ESYS 11 in the Ansys file): K = R H R^T with R = [[0, 1], [-1, 0]]. An off-diagonal below
+    1e-12 of the diagonal, the round-off of a section with none, is written as 0."""
+    H = section_shear_stiffness(model)
+    k12 = float(-H[0, 1]) if abs(H[0, 1]) > 1e-12 * float(max(H[0, 0], H[1, 1])) else 0.0
+    return float(H[1, 1]), float(H[0, 0]), k12
+
+
 def write_abaqus_download(model: FEModel, units: str | None = None) -> str:
     """The deck as a person downloads it (ADR-0129): the deck a run writes, with how to open it said first (`OPENING`), and its step
     with nonlinear geometry on when the plate's Analysis step asks for it (ADR-0142)."""
@@ -130,6 +149,10 @@ def write_abaqus(model: FEModel, units: str | None = None, opening: bool = False
         out.append(f"*Shell Section, elset={section.elset}, composite, orientation=Ori-1, layup={section.layup}" + (", symmetric" if section.symmetric else ""))
         for ply in section.listed:
             out.append(f"{number(length(ply.thickness_m))}, {SECTION_POINTS}, {ply.material}, {number(ply.angle_deg)}, {ply.name}")
+    k11, k22, k12 = local_shear_stiffness(model)
+    out += _comment(SHEAR_STIFFNESS_NOTE)
+    out.append("*Transverse Shear Stiffness")
+    out.append(", ".join(number(from_si(v, "force_per_length", units)) for v in (k11, k22, k12)))
     out.append("*End Part")
 
     out.append("*Assembly, name=Assembly")

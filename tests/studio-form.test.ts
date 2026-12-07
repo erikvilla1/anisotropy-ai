@@ -13,7 +13,7 @@ const checklist: Checklist = JSON.parse(readFileSync("tests/fixtures/studio/chec
 test("the form is the package's definition: one row per field, the ply rows, the hole rows and the library", () => {
   assert.equal(formDefinition.units, "mm-MPa");
   assert.equal(new Set(fields.map((f) => f.key)).size, fields.length);
-  assert.equal(PLY_KEYS.length, 16);
+  assert.equal(PLY_KEYS.length, 20);
   for (const key of HOLE_KEYS) assert.ok(fieldByKey[key], key);
   assert.ok(fieldByKey.criteria.words.includes("all") && fieldByKey.f12_star.kind === "number");
   assert.ok(libraryOptions.some((m) => m.id === "im7-8552" && m.thickness !== null));
