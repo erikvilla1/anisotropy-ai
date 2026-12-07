@@ -39,10 +39,15 @@ test("a statement with a STEP file starts on the part page with the file; one wi
   const b03 = readStatement(join(STATEMENTS, "B03-pagano-cross-ply-plate"));
   assert.equal(b03.page, "/workspace");
   assert.equal(b03.step, null);
+  const b06 = readStatement(join(STATEMENTS, "B06-nasa-tailored-wing-box"));
+  assert.equal(b06.page, "/workspace/part");
+  assert.equal(b06.step?.name, "wing-box.step");
+  assert.equal(b06.messages.length, 1, "B06 fits one message, so it is sent whole");
+  assert.match(b06.messages[0], /^# A composite box under a load at one corner/);
 });
 
 test("the split adds no word: the messages joined are the frozen statement's text", () => {
-  for (const id of ["B01-lekhnitskii-open-hole", "B03-pagano-cross-ply-plate"]) {
+  for (const id of ["B01-lekhnitskii-open-hole", "B03-pagano-cross-ply-plate", "B06-nasa-tailored-wing-box"]) {
     const raw = readFileSync(join(STATEMENTS, id, "statement.md"), "utf-8");
     const words = (text: string) => text.replace(/^\s*---\s*$/gm, "").split(/\s+/).filter(Boolean);
     assert.deepEqual(words(readStatement(join(STATEMENTS, id)).messages.join("\n\n")), words(raw), id);
