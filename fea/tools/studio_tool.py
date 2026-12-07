@@ -15,6 +15,7 @@
     uv run python tools/studio_tool.py part-setup <request.json> --out <dir> # a part's setup checked against its part map (ADR-0168)
     uv run python tools/studio_tool.py part-solve <request.json> --out <dir>  # a part's surfaces solved in CalculiX: part-result.json
     uv run python tools/studio_tool.py part-solve <request.json> --out <dir> --shell ours  # the same mesh solved on our own shell (ADR-0182)
+    uv run python tools/studio_tool.py part-solve <request.json> --out <dir> --shell twin  # both on one mesh: CalculiX's answer and twin.json
     uv run python tools/studio_tool.py place <fields.json> --place <JSON> --quantity <name>  # a stored result read at a place: JSON on stdout
 
 `check` judges a values file the way `tools/run_coupon.py` will (`checks.setup_checklist`) and exits 0 whatever it finds: the
@@ -57,7 +58,8 @@ part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and t
 request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
 `refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. With
 `--shell ours` the part flow's mesh is solved on our own shell instead (`part_shell`, ADR-0182 amendment 2), the switch's other side:
-the product still answers from CalculiX, and no request of the API asks for this. `place`
+the product still answers from CalculiX, and no request of the API asks for this. With `--shell twin` both solve one mesh: part-result.json
+is CalculiX's answer and twin.json holds the twin check between them and our shell's answer (`part_shell.twin_check`, amendment 3). `place`
 reads a stored result's fields file (a run's, as the job wrote it) at a place named in words (ADR-0181, `places.answer`) and prints
 {"answers": [...]} or {"refused": reason}; nothing is solved again, and a file or place that cannot be read exits 1 with the reason.
 Nothing here computes a result: the modules named do.
@@ -679,7 +681,8 @@ def part_solve(request_path: Path, out: Path, shell: str = "calculix") -> str:
     `anisotropy.part-result.v1`: the largest displacement, each wall's lowest strength ratio, each support's reaction, the checks),
     `refused` (the request, the setup or the part cannot be solved as they stand: the reason says why) or `unavailable` (no Gmsh or no
     CalculiX here). Nothing is kept or changed. `shell` "ours" solves the same mesh on our own shell (`part_shell.solve_on_our_shell`,
-    ADR-0182 amendment 2), which needs no CalculiX."""
+    ADR-0182 amendment 2), which needs no CalculiX; "twin" solves it on both, answers CalculiX's and writes twin.json, the twin check
+    between them (`part_shell.twin_check`) and our shell's answer (amendment 3)."""
     from anisotropy_fea.calculix import CalculixError
     from anisotropy_fea.mesher import gmsh_available
     from anisotropy_fea.part_job import read_request
@@ -702,6 +705,14 @@ def part_solve(request_path: Path, out: Path, shell: str = "calculix") -> str:
             from anisotropy_fea.part_shell import solve_on_our_shell
 
             result = solve_on_our_shell(step, part_map, setup, size).answer
+        elif shell == "twin":
+            from anisotropy_fea.part_shell import solve_on_our_shell, twin_check
+            from anisotropy_fea.part_solve import solve
+
+            theirs = solve(step, part_map, setup, size)
+            ours = solve_on_our_shell(step, part_map, setup, model=theirs.model)
+            write_json(out / "twin.json", {"check": twin_check(ours, theirs), "ours": ours.answer})
+            result = dict(theirs.answer)
         else:
             result = solve_part(step, part_map, setup, size)
     except PartSolveRefused as exc:
@@ -761,8 +772,9 @@ def main() -> None:
     p = commands.add_parser("part-solve", help="a part's surfaces solved in CalculiX from a request {step, part_map, setup}: part-result.json")
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--shell", choices=("calculix", "ours"), default="calculix",
-                   help="the solver of the part's walls: CalculiX's composite shell (the product's answer) or our own shell (ADR-0182)")
+    p.add_argument("--shell", choices=("calculix", "ours", "twin"), default="calculix",
+                   help="the solver of the part's walls: CalculiX's composite shell (the product's answer), our own shell (ADR-0182), or "
+                        "both on one mesh with the twin check between them (twin.json)")
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
     p = commands.add_parser("wing-shape", help="a wing's shape built from its description (JSON), nothing meshed or written: wing-shape.json")
     p.add_argument("wing", type=Path)

@@ -12,11 +12,16 @@ about the global axes (Abaqus dofs 1 to 6). Each element works in its own axes:
   normal they are +h, -h, +h, -h); each is joined to its point in the plane by a rigid link, u_plane = u_node + theta x (x_plane - x_node),
   the correction of MacNeal and of Taylor for a warped four-node element, so a rigid motion of the nodes is a rigid motion of the plane.
 
-In its plane the element is the flat shell's: bilinear membrane and bending, MITC4 transverse shear, 2 by 2 Gauss points. The rotation
+In its plane the element is the flat shell's: bilinear membrane and bending, MITC4 transverse shear, 2 by 2 Gauss points, with one
+addition: the membrane carries the four incompatible modes of Wilson and Taylor, u and v each (1 - xi^2) and (1 - eta^2), with Taylor's
+correction (Taylor, Beresford and Wilson, Int. J. Numer. Meth. Engng 10, 1976, 1211-1219), condensed out of each element. A bilinear
+membrane cannot bend in its own plane without shearing, so a web bent in its plane read stiff by a tenth to a half at two elements
+across; with the modes a rectangle bends in its plane exactly (ADR-0182 amendment 3). The rotation
 about the normal (the drilling rotation) has no stiffness in a plate, but where walls meet at an angle it is another wall's bending
 rotation, so it is tied to the in-plane rotation of the membrane by the penalty of Hughes and Brezzi (Comput. Methods Appl. Mech. Engrg.
 72, 1989, 105-121): the energy DRILLING * A66 / 2 times the square of theta_z - (v,x - u,y) / 2 over the element, at the same four
-Gauss points. A rigid rotation makes it vanish, so the element keeps exactly its six rigid motions.
+Gauss points, the rotation of the nodes' own displacements (the incompatible modes, inside the element, are not in it). A rigid
+rotation makes it vanish, so the element keeps exactly its six rigid motions.
 
 Loads are nodal forces and moments in the global axes, and pressures and tractions on elements as their consistent nodal forces.
 Supports hold a node's dofs in the global axes at given values. The reactions are K u - f at the held dofs, moments included, so a
@@ -46,6 +51,11 @@ DRILLING = 0.01  # the drilling penalty per unit area, as a share of the laminat
 # gamma, G h for a homogeneous sheet). At 0.01 a flat sheet pulled in its plane reads
 # the membrane kernel's stresses within 3e-5 beside a hole (A66 itself stiffened them by 2e-3), and the curved and folded checks of
 # `tests/test_facet_shell.py` move by 0.3 % or less when it is ten times larger or smaller.
+INCOMPATIBLE = True  # the membrane carries the four incompatible modes of Wilson and Taylor (`incompatible_stiffness`): a wall bent in
+# its own plane is then read within 1 % with one element across it, where the bilinear membrane alone read a [+-45] web 52 % stiff
+# with two (ADR-0182 amendment 3). False gives the flat kernels' bilinear membrane, element for element (`tests/test_facet_shell.py`).
+TAYLOR = True  # the modes' derivatives by the Jacobian at the element's middle, scaled by det J0 / det J (Taylor's correction); False
+# takes them by the Jacobian at each point, as Wilson first wrote them, which fails the patch test on a distorted element
 FLAT_NORMAL = 1e-12  # an element whose diagonals' cross product is this share of the square of its longer diagonal has no plane
 WARP_MOST = 0.1  # an element whose nodes lie farther off its plane than this share of its shorter diagonal is refused: too warped
 CHUNK = 20_000  # elements formed at once: (CHUNK, 24, 24) doubles hold 92 MB
@@ -169,6 +179,46 @@ def drilling_rows_all(xy: np.ndarray, points, J: np.ndarray) -> np.ndarray:
     return rows
 
 
+
+def incompatible_rows_all(xy: np.ndarray, points, J: np.ndarray, det: np.ndarray) -> np.ndarray:
+    """G (points, k, 3, 4): the membrane strain eps_x, eps_y, gamma_xy of the four incompatible modes of Wilson and Taylor,
+    u = a1 (1 - xi^2) + a2 (1 - eta^2) and v = a3 (1 - xi^2) + a4 (1 - eta^2), at each natural point of every element, with Taylor's
+    correction: their derivatives taken by the Jacobian J0 at the element's middle and scaled by det J0 / det J, so that over the
+    element they add up to no strain and a state of constant strain is still represented exactly (the patch test). `J` and `det` are
+    J (points, k, 2, 2) and det J (points, k) at the points."""
+    k = len(xy)
+    J0 = (shape_derivatives(0.0, 0.0) @ xy).reshape(k, 2, 2)
+    det0 = np.linalg.det(J0) if k else np.zeros(0)
+    G = np.zeros((len(points), k, 3, 4))
+    for g, (xi, eta) in enumerate(points):
+        modes = np.array([[-2.0 * xi, 0.0], [0.0, -2.0 * eta]])  # rows d/dxi, d/deta; columns the modes 1 - xi^2 and 1 - eta^2
+        if TAYLOR:
+            d = np.linalg.solve(J0, np.broadcast_to(modes, (k, 2, 2))) * (det0 / det[g])[:, None, None]  # rows d/dx, d/dy
+        else:  # Wilson's modes as first written: by the Jacobian at the point; they fail the patch test on distorted elements
+            d = np.linalg.solve(J[g], np.broadcast_to(modes, (k, 2, 2)))
+        G[g, :, 0, 0:2] = d[:, 0]
+        G[g, :, 1, 2:4] = d[:, 1]
+        G[g, :, 2, 0:2] = d[:, 1]
+        G[g, :, 2, 2:4] = d[:, 0]
+    return G
+
+
+def incompatible_stiffness(xy: np.ndarray, J: np.ndarray, det: np.ndarray, A: np.ndarray, B: np.ndarray, Bm: np.ndarray, Bb: np.ndarray
+                           ) -> tuple[np.ndarray, np.ndarray]:
+    """k_aa (k, 4, 4) and k_au (k, 4, 20) of the incompatible modes over the 2 by 2 Gauss points: the sums of w det J G^T A G and of
+    w det J (G^T A B_m + G^T B B_b), the modes' strain working against the membrane strain and the curvature of the element's own
+    dofs (an unsymmetric laminate's B couples them). The modes are internal to the element: a = -k_aa^-1 k_au u, so its stiffness
+    is k_plate - k_au^T k_aa^-1 k_au and its membrane strain B_m u + G a (`facet_states`)."""
+    points = [(float(xi), float(eta)) for xi, eta in GAUSS_POINTS]
+    G = incompatible_rows_all(xy, points, J, det)
+    k_aa = np.zeros((len(xy), 4, 4))
+    k_au = np.zeros((len(xy), 4, 4 * PLATE))
+    for g, weight in enumerate(GAUSS_WEIGHTS):
+        GT = G[g].transpose(0, 2, 1)
+        k_aa += (weight * det[g])[:, None, None] * (GT @ A @ G[g])
+        k_au += (weight * det[g])[:, None, None] * (GT @ A @ Bm[g] + GT @ B @ Bb[g])
+    return k_aa, k_au
+
 def plate_to_element() -> np.ndarray:
     """P (20, 24): the flat shell's dofs u, v, w, theta_x, theta_y of each node picked out of the element's six."""
     P = np.zeros((4 * PLATE, ELEMENT_DOFS))
@@ -200,8 +250,9 @@ def facet_links(frames: Frames) -> np.ndarray:
 
 def element_stiffness_facet(shell: FacetShell, elements: np.ndarray, frames: Frames) -> np.ndarray:
     """k (k, 24, 24) in the global axes: L^T (P^T k_plate P + k_drill) L, with k_plate the flat shell's stiffness on the element's
-    corners in its plane (`shell.shell_rows_all`, the operations of `shell.element_stiffness_shell`) and k_drill the sum over the
-    Gauss points of w det J DRILLING A66 B_d^T B_d (`drilling_rows_all`)."""
+    corners in its plane (`shell.shell_rows_all`, the operations of `shell.element_stiffness_shell`) less the incompatible modes'
+    k_au^T k_aa^-1 k_au (`incompatible_stiffness`), and k_drill the sum over the Gauss points of w det J DRILLING A66 B_d^T B_d
+    (`drilling_rows_all`)."""
     points = [(float(xi), float(eta)) for xi, eta in GAUSS_POINTS]
     J, det = jacobians_all(frames.xy, points)
     inverted = first_inverted(det)
@@ -219,6 +270,9 @@ def element_stiffness_facet(shell: FacetShell, elements: np.ndarray, frames: Fra
         mT, bT, sT, dT = (x.transpose(0, 2, 1) for x in (m, b, s, d))
         k_plate += (weight * det[g])[:, None, None] * (mT @ A @ m + mT @ B @ b + bT @ B @ m + bT @ D @ b + sT @ H @ s)
         k_drill += (weight * det[g] * gamma)[:, None, None] * (dT @ d)
+    if INCOMPATIBLE:
+        k_aa, k_au = incompatible_stiffness(frames.xy, J, det, A, B, Bm, Bb)
+        k_plate -= k_au.transpose(0, 2, 1) @ np.linalg.solve(k_aa, k_au)
     k_local = PICK.T @ k_plate @ PICK + k_drill
     L = facet_links(frames)
     return L.transpose(0, 2, 1) @ k_local @ L
@@ -276,15 +330,26 @@ def facet_pressure_loads(shell: FacetShell, pressure: np.ndarray) -> np.ndarray:
 def facet_states(shell: FacetShell, displacement: np.ndarray, points=((0.0, 0.0),), frames: Frames | None = None
                    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Membrane strain (ne, p, 3), curvature (ne, p, 3) and transverse shear strain (ne, p, 2) at each natural point of every element, in
-    its axes, from the nodes' six dofs in the global axes: the flat shell's rows on the element's dofs in its plane, L u."""
+    its axes, from the nodes' six dofs in the global axes: the flat shell's rows on the element's dofs in its plane, L u, and the
+    membrane strain of its incompatible modes, G a with a = -k_aa^-1 k_au (P L u) (`incompatible_stiffness`)."""
     frames = element_frames(shell) if frames is None else frames
     points = [(float(xi), float(eta)) for xi, eta in points]
-    J, _ = jacobians_all(frames.xy, points)
+    J, det = jacobians_all(frames.xy, points)
     Bm, Bb, Bs = shell_rows_all(frames.xy, points, J)
     u = np.asarray(displacement)[shell.elements].reshape(shell.element_count, ELEMENT_DOFS, 1)
     plane = PICK @ (facet_links(frames) @ u)  # (ne, 20, 1)
     stack = lambda rows: np.stack([(rows[g] @ plane)[:, :, 0] for g in range(len(points))], axis=1)  # noqa: E731
-    return stack(Bm), stack(Bb), stack(Bs)
+    strain = stack(Bm)
+    if INCOMPATIBLE and shell.element_count:  # the modes' share, a = -k_aa^-1 k_au u, from the Gauss points' sums
+        gauss = [(float(xi), float(eta)) for xi, eta in GAUSS_POINTS]
+        J_g, det_g = jacobians_all(frames.xy, gauss)
+        Bm_g, Bb_g, _ = shell_rows_all(frames.xy, gauss, J_g)
+        A, B, _, _ = facet_sections(shell, np.arange(shell.element_count))
+        k_aa, k_au = incompatible_stiffness(frames.xy, J_g, det_g, A, B, Bm_g, Bb_g)
+        modes = -np.linalg.solve(k_aa, k_au @ plane)  # (ne, 4, 1)
+        G = incompatible_rows_all(frames.xy, points, J, det)
+        strain = strain + np.stack([(G[g] @ modes)[:, :, 0] for g in range(len(points))], axis=1)
+    return strain, stack(Bb), stack(Bs)
 
 
 def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: np.ndarray | None = None, pressure: np.ndarray | None = None,
@@ -366,13 +431,20 @@ class PlyFaces:
     stress_12: np.ndarray
 
 
-def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=IN_PLANE) -> PlyFaces:
+def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=IN_PLANE, elements: np.ndarray | None = None) -> PlyFaces:
     """Each ply's stress on both its faces at each point of every element (`PlyFaces`): the element's membrane strain and curvature
     there, in its axes, which are its laminate's (`facet_states`), put through its section's plies by the engine
     (`ply_surface_arrays`, the operations of `ply_surfaces`): eps(z) = eps0 + z kappa, sigma = Qbar eps, turned into each ply's fibre
     axes. `plies[s]` are section s's engine plies, bottom first; a list whose A, B and D are not the section's is refused, so a
-    stress is never read on another laminate than the one solved."""
-    shell = solution.shell
+    stress is never read on another laminate than the one solved. `elements`, when given, are the only elements read; the faces
+    still carry the shell's own element numbers."""
+    shell, frames = solution.shell, solution.frames
+    chosen = None
+    if elements is not None:
+        chosen = np.unique(np.asarray(elements, dtype=np.int64))
+        reference = np.broadcast_to(np.asarray(shell.reference, dtype=float), (shell.element_count, 3))[chosen]
+        shell = FacetShell(shell.nodes, shell.elements[chosen], np.asarray(shell.section_of)[chosen], shell.sections, reference)
+        frames = element_frames(shell)
     if len(plies) != len(shell.sections):
         raise KernelError(f"{len(plies)} ply lists for {len(shell.sections)} sections")
     for s, (section, stack) in enumerate(zip(shell.sections, plies)):
@@ -383,9 +455,9 @@ def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=
                 or np.abs(D - section.D).max() > SAME_LAW * scale * length**2):
             raise KernelError(f"section {s}: the plies given are not the laminate it was solved with")
     points = [(float(xi), float(eta)) for xi, eta in points]
-    strain, curvature, _ = facet_states(shell, solution.displacement, points, solution.frames)  # (ne, p, 3)
+    strain, curvature, _ = facet_states(shell, solution.displacement, points, frames)  # (ne, p, 3)
     middle = np.einsum("pa,kai->kpi", np.array([shape_functions(xi, eta) for xi, eta in points]), shell.nodes[shell.elements])
-    normal = solution.frames.rotation[:, 2]
+    normal = frames.rotation[:, 2]
     rows = []
     section_of = np.asarray(shell.section_of, dtype=int)
     for s, stack in enumerate(plies):
@@ -406,6 +478,8 @@ def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=
         return PlyFaces(*(np.zeros(0, dtype=int) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3)))
     columns = [np.concatenate(column) for column in zip(*rows)]
     order = np.lexsort((columns[3], columns[2], columns[1], columns[0]))
+    if chosen is not None:
+        columns[0] = chosen[columns[0]]
     return PlyFaces(*(column[order] for column in columns))
 
 
