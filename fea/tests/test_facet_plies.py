@@ -1,5 +1,5 @@
 """Every ply's stress on both its faces, and its strength ratio, from our shell on walls in space (`facet_shell.facet_ply_faces` and
-`facet_strength_ratios`, ADR-0182 amendment 1; fea/docs/theory.md, Section 19.6): the engine's laminate theory on uniform states
+`facet_strength_ratios`, ADR-0182 amendment 1; fea/docs/theory.md, Section 19.5): the engine's laminate theory on uniform states
 turned anywhere in space, on a laminated tube under pressure, and on every point of a tube bent at its clamped end."""
 
 import math
