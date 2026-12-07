@@ -1043,7 +1043,10 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
                  "gauge_elements": list(reading["elements"]) if reading else None,  # where the gauge section is read (ADR-0108)
                  "held_elements": np.flatnonzero(held).tolist(),  # clamped inside a grip: drawn as the grip, not by value (ADR-0063 amendment 4)
                  "node_count": n, "element_count": ne, "plies": int(plies), "angles": angles.tolist(), "faces": list(FACES) if shell else None,
-                 "translations": translations},
+                 "translations": translations,
+                 # each ply's thickness, bottom first, where one section covers the model: what a height through the laminate is placed by
+                 # (`places.through`, ADR-0181); null with several sections
+                 "ply_thickness": rounded(length([ply.thickness_m for ply in mesh.sections[0].plies])) if len(mesh.sections) == 1 else None},
         "nodal": nodal,
         "element": element,
         "ranges": ranges,

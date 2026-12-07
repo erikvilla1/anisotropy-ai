@@ -326,6 +326,38 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   expect(browserErrors).toEqual([]);
 });
 
+test("an open-hole coupon's mesh study ends on its own mesh and follows the hole's own values (ADR-0068 amendment 1)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls);
+  // the public open-hole coupon's study as the tool writes it (fea/checks/open-hole-im7-8552), in the summary the page reads
+  const study = JSON.parse(readFileSync("tests/fixtures/studio-open-hole/convergence.json", "utf8"));
+  await page.route(API, async (route) => {
+    if (!new URL(route.request().url()).pathname.endsWith("/files/fields")) return route.fallback();
+    const fields = fixture("fields");
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...fields, summary: { ...fields.summary, convergence: study } }) });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByRole("button", { name: "Load example" }).click();
+  await page.getByTestId("check-button").click();
+  await expect(page.getByTestId("checklist")).toHaveAttribute("data-state", "ready");
+  await page.getByLabel("Run by", { exact: true }).fill("A. Engineer");
+  await page.getByTestId("solve-button").click();
+  await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 });
+  const table = page.getByTestId("convergence-table");
+  await expect(table.locator("thead th")).toHaveText([/^Quantity/, /^Mesh coarser by 2\.25/, /^Mesh coarser by 1\.5/, /^Own mesh/, /^Last step/]);
+  await expect(table.locator("tr[data-row='strain'] th")).toHaveText("Far-field εx / εy / γxy");
+  await expect(table.locator("tr[data-row='hole-kt']")).toContainText("+3.6 %, still moving"); // 32 nodes round the hole are too few
+  await expect(table.locator("tr[data-row='hole-edge']")).toHaveCount(7);
+  await expect(table.locator("tr[data-row='hole-edge'][data-angle='45']")).toContainText("+0.78 %, settled");
+  await expect(table.locator("tr[data-row='hole-across']")).toHaveCount(3);
+  const words = page.getByTestId("convergence-words");
+  await expect(words).toContainText("The last column is the coupon's own mesh");
+  await expect(words).toContainText("The reaction, the far-field strain and the far-field ply stresses changed by less than 1 %.");
+  await expect(words).toContainText("The grip peaks keep changing");
+  await expect(words).toContainText("The whole-model R, the gauge-section R, the concentration factor, the stress around the hole's edge and the stress across the width "
+    + "still changed by 1 % or more on the last step: a finer mesh around the hole would move them further.");
+});
+
 test("a three-point bending coupon shows its supports, its deflection and the failing face (ADR-0053)", async ({ page }) => {
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
@@ -1795,7 +1827,8 @@ test("with a model on, a loose question about the results is read into a fixed r
   await expect(loose.getByTestId("chat-extremes-note")).toContainText("130 elements read");
   await expect(page.getByLabel("Field", { exact: true })).toHaveValue("S12");
   expect(offers).toHaveLength(1);
-  expect(Object.keys(offers[0]).sort()).toEqual(["gauge", "message", "picked", "plies", "quantities"]); // the offer: no value of the results
+  expect(Object.keys(offers[0]).sort()).toEqual(["gauge", "hole", "message", "picked", "plies", "quantities"]); // the offer: no value of the results
+  expect(offers[0].hole).toBe(false); // the example coupon has no hole, so no place on one is offered (ADR-0181 amendment 1)
   expect(offers[0].plies).toEqual(fields.mesh.angles.map((angle: number, i: number) => ({ ply: i + 1, angle })));
   expect(offers[0].picked).toBe(true); // the first answer's place is the element read out on the model
 

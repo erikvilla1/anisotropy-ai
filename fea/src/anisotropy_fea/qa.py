@@ -47,7 +47,10 @@ MESH_STUDY = ("fea", "FEA-MESH-CONVERGED", "ADR-0068")
 HOLE_STUDY = ("fea", "FEA-HOLE-SETTLED", "ADR-0030")  # amendment 13: the rows round an open-hole coupon's hole, refined until the answer settles
 HOLE_WATCH = ("fea", "FEA-HOLE-WATCH", "ADR-0030")  # amendment 13: the estimate from three meshes against the step a fourth made
 MESH_WORDS = {"reaction": "the reaction", "gauge_strain": "the strain in the gauge section", "plies": "the plies' shear stress",
-              "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section"}
+              "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section",
+              # an open-hole coupon's own values (ADR-0068 amendment 1)
+              "hole_kt": "the stress concentration factor at the hole", "hole_edge": "the stress around the hole's edge",
+              "hole_across": "the stress across the width beside the hole"}
 
 
 class QAError(ValueError):
