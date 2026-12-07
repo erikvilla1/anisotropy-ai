@@ -86,7 +86,7 @@ from .schemas import (
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, part_planner, part_tools, repair_shape_tools
+from . import draft, part_planner, part_tools, repair_shape_tools, tool_list
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -120,6 +120,7 @@ PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; it
 PART_DESIGNS = "/v1/part-designs"  # a part's layup design, a job like its solve (ADR-0174)
 PART_REPAIRS = "/v1/part-repairs"  # a repair on a wall of a part, a job like its solve (ADR-0176)
 PART_TOOLS = "/v1/part-tools"  # the part agent's tools, the one list the MCP server registers (ADR-0177)
+TOOLS = "/v1/tools"  # every tool a model may be offered, each defined once, the part agent's among them (ADR-0183)
 SETUP_NOT_CHECKED = "The setup could not be checked here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 SETUP_BUSY = "The setup check is busy, or a file or a setup of yours is being read already. Try again in a moment."
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
@@ -1500,6 +1501,15 @@ def part_tool_list() -> dict[str, Any]:
     for everyone: it holds no secret and nothing of the requester's, and like every route here it sits behind the sign-in on the hosted
     tier (ADR-0056). Not a run: nothing is computed or recorded."""
     return part_tools.tool_list()
+
+
+@app.get(TOOLS)
+def every_tool() -> dict[str, Any]:
+    """Every tool a model may be offered, each defined once (ADR-0183): its words, what it takes, the route it calls, the kinds of project
+    it fits and who shows it, as the planners and the MCP server read them; `lib/tool-list.json` holds the same. The same for everyone:
+    it holds no secret and nothing of the requester's, and like every route here it sits behind the sign-in on the hosted tier
+    (ADR-0056). Not a run: nothing is computed or recorded."""
+    return tool_list.tool_list()
 
 
 @app.post("/v1/tow-tests", response_model=TowTestResponse)

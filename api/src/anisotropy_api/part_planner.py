@@ -64,7 +64,7 @@ from .planner import (MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _questio
                       plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
 from .proposals import _NUMBER, _plain, _squash, _written, numbers_written, unit_named
-from .setup_tools import LAYUP_WRITTEN, layup_parts
+from .setup_tools import layup_parts
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
