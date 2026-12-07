@@ -120,7 +120,7 @@
     "The plate's shape was followed as the load rose (nonlinear geometry), in 10 levels of the load, by the reference solver alone: no second solver checks this answer. Each ply's stress and failure index come from the strains it found, by the same ply law as a linear solve.",
     "Such an answer does not scale with the load: the loading at first-ply failure is found by raising the loads, not by a factor.",
     "A linear solve of the same plate gives a largest displacement of 3.633 mm: following the shape makes it 48.93 % smaller.",
-    "Plate, [45/0/-45/90]s, under a pressure of 0.03 MPa on the whole plate, against its normal: the supports carries 1200 N, pushing the plate up.",
+    "Plate, [45/0/-45/90]s, under a pressure of 0.03 MPa on the whole plate, against its normal: the supports carry 1200 N, pushing the plate up.",
     "The largest displacement is 1.855 mm at node 41 (100, 100 mm), mostly out of the plane (the deflection w).",
     "In the whole model, each ply in its own fibre axes: the largest tension along the fibres (sigma_1) is 136.4 MPa in ply 7 (0 degrees) on its top face at element 5 (112.5, 12.5 mm); the largest compression along the fibres (sigma_1) is -64.22 MPa in ply 2 (0 degrees) on its bottom face at element 60 (87.5, 187.5 mm); the largest tension across the fibres (sigma_2) is 8.045 MPa in ply 7 (0 degrees) on its top face at element 33 (12.5, 112.5 mm); the largest compression across the fibres (sigma_2) is -4.165 MPa in ply 1 (45 degrees) on its bottom face at element 25 (12.5, 87.5 mm); the largest in-plane shear (tau_12) is 5.591 MPa in ply 8 (45 degrees) on its top face at element 32 (187.5, 87.5 mm); these are element centroids in the ply's axes."
   ],

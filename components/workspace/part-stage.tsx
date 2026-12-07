@@ -15,6 +15,7 @@ import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
 import { PartModel3D } from "./part-model-3d";
+import { PartModelFiles } from "./part-model-files";
 
 const css = (rgb: readonly [number, number, number]) => `rgb(${rgb.join(",")})`;
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -235,6 +236,7 @@ export function PartStage() {
             </div>
             <p className="studio-muted">{words.balance.line}</p>
           </section>
+          {solve?.state === "done" && result === solve.result ? <PartModelFiles /> : null}
         </Slot>
       ) : null}
       {wall && said ? (

@@ -1,5 +1,6 @@
-"""Check a hosted Anisotropy after a deploy (ADR-0114): the site answers, the API answers with the commit just deployed, and one
-public coupon job goes through the queue to a solver and comes back with its result. Standard library only, so the runner's Python
+"""Check a hosted Anisotropy after a deploy (ADR-0114): the site answers, the API answers with the commit just deployed, one
+public coupon job goes through the queue to a solver and comes back with its result, and its fields read as JSON through the store's
+link, which holds them gzipped (ADR-0050 amendment 4). Standard library only, so the runner's Python
 runs it.
 
     python3 scripts/check-hosted.py --site https://anisotropy.dev --commit <sha> --values tests/fixtures/studio/values.json
@@ -27,6 +28,7 @@ what the site answered.
 from __future__ import annotations
 
 import argparse
+import gzip
 import http.client
 import http.cookiejar
 import json
@@ -120,6 +122,24 @@ def call(url: str, body: dict | None = None, timeout: float = 60.0) -> tuple[int
     except urllib.error.HTTPError as exc:
         _given(exc.headers)
         return exc.code, exc.read(), dict(exc.headers)
+
+
+def read_link(url: str, accept: str | None) -> tuple[bool, str]:
+    """A job's file through the store's link, as a client fetches it: with no encoding asked for (urllib's `identity`), or with
+    `Accept-Encoding: gzip`, as a browser asks. The link goes to the store, so it carries none of the site's headers or cookies. Whether
+    it reads as a JSON object once the answer's own `Content-Encoding` is undone, and what came: its size and encoding."""
+    request = urllib.request.Request(url, headers={"User-Agent": AGENT, **({} if accept is None else {"Accept-Encoding": accept})})
+    try:
+        with urllib.request.urlopen(request, timeout=120.0) as response:
+            raw, encoding = response.read(), (response.headers.get("Content-Encoding") or "").strip().lower()
+    except (urllib.error.URLError, OSError) as exc:
+        return False, f"the link did not answer: {exc}"
+    try:
+        text = gzip.decompress(raw) if encoding == "gzip" else raw
+        ok = isinstance(json.loads(text), dict)
+    except (OSError, EOFError, ValueError) as exc:
+        return False, f"{len(raw):,} bytes, {encoding or 'no'} encoding, not JSON: {exc}"
+    return ok, f"{len(raw):,} bytes{' gzipped' if encoding == 'gzip' else ''}"
 
 
 def step(text: str) -> None:
@@ -297,6 +317,27 @@ def main() -> int:
         return fail(f"the coupon job ended {job['state']} with no result: {job.get('message')}")
     done_at = time.monotonic() - t0
     step(f"One public coupon job ran through the queue: its result after {result_at if result_at is not None else done_at:.0f} s, done after {done_at:.0f} s.")
+
+    # 4. its fields as the page reads them: through the store's link (ADR-0050 amendment 2), stored gzipped (amendment 4), read as JSON
+    # both by a client that asks for no encoding and by one that asks for gzip, as a browser does
+    status, body, answer = call(f"{api}/v1/coupon-jobs/{job['job_id']}/files/fields", timeout=60.0)
+    if status in (301, 302, 303, 307, 308):
+        link = next((value for name, value in answer.items() if name.lower() == "location"), "")  # the API sends it in lower case
+        said = []
+        for accept in (None, "gzip"):
+            ok, what = read_link(link, accept)
+            if not ok:
+                return fail(f"the job's fields through the store's link, {'asked for gzip' if accept else 'asked for no encoding'}: {what}")
+            said.append(f"{what} {'asked for gzip' if accept else 'asked for no encoding'}")
+        step(f"The job's fields read as JSON through the store's link: {'; '.join(said)}.")
+    elif status == 200:  # no store: the API serves the file from its disk
+        try:
+            json.loads(body)
+        except ValueError as exc:
+            return fail(f"GET the job's fields answered 200 with a body that is not JSON: {exc}")
+        step(f"The job's fields read as JSON from the API itself ({len(body):,} bytes): no store link.")
+    else:
+        return fail(f"GET the job's fields answered {status}: {body[:400].decode('utf-8', 'replace')}")
     return 0
 
 

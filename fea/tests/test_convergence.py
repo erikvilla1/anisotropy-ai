@@ -111,7 +111,7 @@ def test_a_change_is_read_against_the_triples_largest_component():
 def test_a_coupon_the_study_does_not_cover_gets_a_reason_not_an_error(spec):
     bending = spec.model_copy(update={"kind": "three_point_bending"})
     out = convergence_study(bending, factors=(1, 2))
-    assert out["studied"] is False and "bending" in out["reason"] and out["meshes"] == []
+    assert out["studied"] is False and "one mesh" in out["reason"] and "later step" not in out["reason"] and out["meshes"] == []  # plain words, no roadmap
     gmsh = spec.model_copy(update={"mesh": spec.mesh.model_copy(update={"mesher": "gmsh"})})
     assert convergence_study(gmsh, factors=(1, 2))["reason"].startswith("the study refines a structured mesh only")
     capped = convergence_study(spec, factors=(1, 2), cap=2000)

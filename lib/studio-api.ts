@@ -121,6 +121,9 @@ export type Fields = {
   mesh: { nodes: number[][]; quads: number[][]; node_labels: string[]; element_labels: string[]; node_sets: Record<string, number[]>;
     element_sets: Record<string, number[]>; node_count: number; element_count: number; plies: number; angles: number[];
     faces?: string[] | null; translations?: number;
+    /** Each ply's thickness from the bottom face, in the result's length unit (ADR-0181): where a height through the laminate falls;
+     * null for a model of several sections, absent on a result solved before it. */
+    ply_thickness?: number[] | null;
     /** The elements the gauge section is read at (ADR-0108), null for a model without one; absent on a result solved before it. */
     gauge_elements?: number[] | null;
     /** The elements clamped inside a grip (ADR-0063 amendment 4): their strain and stress are the clamp's, drawn as the grip, not by value;
@@ -234,7 +237,9 @@ export type CalculixBeside = {
   differs_brief?: string | null;
   reaction: { calculix: number; ours: number; difference: string; agrees: boolean } | null;
   gauge_element: string | null;
-  gauge: { ply: number; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];
+  /** Each ply's σ₁ / σ₂ / τ₁₂ at `gauge_element`, ours and the reference solver's; a shell's ply twice, its bottom face then its top (`face`),
+   *  absent on a membrane's and on a run written before it. */
+  gauge: { ply: number; face?: string | null; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];
   /** The gauge element's mean strain [eps_x, eps_y, gamma_xy], ours and CalculiX's (ADR-0066); absent on a record without the strain group. */
   gauge_strain?: { ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] };
   /** CalculiX's strain at the strain measurement and its chord modulus, beside ours on the same twin (ADR-0072); absent without one. */
@@ -1151,12 +1156,17 @@ export async function proposeRows(apiBase: string, request: ProposalRequest, sig
 
 /** What a message may name of the results (ADR-0100): the probe table's quantities, the plies with their angles, whether the model has a
  * gauge section, and whether an element is clicked. No value of a result goes with it. */
-export type ResultOffer = { message: string; quantities: string[]; plies: { ply: number; angle: number }[]; gauge: boolean; picked: boolean };
+export type ResultOffer = { message: string; quantities: string[]; plies: { ply: number; angle: number }[]; gauge: boolean; picked: boolean;
+  /** The model has one hole, so a value may be asked on its edge, out from it, or its concentration factor (ADR-0181 amendment 1). */
+  hole?: boolean };
 /** What a message asks of the results, as the API's guard kept it: names from the offer and whole numbers, never a value. */
 export type ResultRequest = {
   /** `failure` asks which ply fails first or whether the coupon fails (ADR-0100 amendment 1): it names no quantity and no place. */
-  kind: "values" | "extreme" | "failure"; quantities: string[]; plies: number[]; element: number | null; here: boolean;
+  kind: "values" | "extreme" | "failure" | "place"; quantities: string[]; plies: number[]; element: number | null; here: boolean;
   sense: "largest" | "smallest" | "magnitude" | null; region: "default" | "gauge" | "whole";
+  /** `place` (ADR-0181 amendment 1): the place and quantity in the fea package's own words, which the API's reader answers
+   * (`readPlace`); null for the other kinds. */
+  place?: Record<string, unknown> | null; quantity?: string | null;
 };
 export type ResultReading = { run_id: string | null; writer: string; model: string | null; request: ResultRequest | null; question: string | null; dropped: string[]; reason: string | null };
 
@@ -1167,9 +1177,10 @@ export function readResultReading(payload: unknown): ResultReading {
   const r = payload.request;
   if (r !== null) {
     const whole = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-    if (!isObject(r) || (r.kind !== "values" && r.kind !== "extreme" && r.kind !== "failure") || !Array.isArray(r.quantities) || !r.quantities.every(isText) || !Array.isArray(r.plies) || !r.plies.every(whole)
+    if (!isObject(r) || !["values", "extreme", "failure", "place"].includes(r.kind as string) || !Array.isArray(r.quantities) || !r.quantities.every(isText) || !Array.isArray(r.plies) || !r.plies.every(whole)
       || !(r.element === null || whole(r.element)) || typeof r.here !== "boolean" || !(r.sense === null || ["largest", "smallest", "magnitude"].includes(r.sense as string))
-      || !["default", "gauge", "whole"].includes(r.region as string)) throw bad();
+      || !["default", "gauge", "whole"].includes(r.region as string)
+      || (r.kind === "place" && (!isObject(r.place) || !isText(r.quantity)))) throw bad();
   }
   return payload as unknown as ResultReading;
 }
@@ -1179,6 +1190,31 @@ export function readResultReading(payload: unknown): ResultReading {
 export async function readResultRequest(apiBase: string, offer: ResultOffer, signal?: AbortSignal): Promise<ResultReading> {
   const payload = await call(`${base(apiBase)}/v1/workspace/result-questions`, { method: "POST", headers, body: JSON.stringify(offer), signal }, "the reading of the question");
   return readResultReading(payload);
+}
+
+/** One value read at a place of a stored result (ADR-0181): the quantity in words, the value (null at an interface of two plies, whose two
+ * faces are `values`), its unit, the place in words, the elements it was read from, how it was read, and the frame x and y are in. */
+export type PlaceAnswer = { quantity: string; words: string; value: number | null; unit: string; place: string;
+  elements: { element: string; centroid: number[]; centroid_from_point?: number | null }[]; method: string; frame: string;
+  off?: number | null; ply?: string | null; axes?: string | null; values?: Record<string, unknown>[] | null };
+/** A run's result read at a place: the answers in the place's order, or why the result cannot answer it. */
+export type PlaceReading = { job_id: string; quantity: string; answers: PlaceAnswer[]; refused: string | null };
+
+export function readPlaceReading(payload: unknown): PlaceReading {
+  const answer = (a: unknown) => isObject(a) && isText(a.quantity) && isText(a.words) && (a.value === null || finite(a.value)) && isText(a.unit)
+    && isText(a.place) && isText(a.method) && isText(a.frame) && Array.isArray(a.elements)
+    && a.elements.every((e) => isObject(e) && isText(e.element) && Array.isArray(e.centroid));
+  if (!isObject(payload) || !isText(payload.job_id) || !isText(payload.quantity) || !Array.isArray(payload.answers) || !payload.answers.every(answer)
+    || !isTextOrNull(payload.refused ?? null)) throw unreadable("the value at the place");
+  return { ...(payload as unknown as PlaceReading), refused: (payload.refused as string | null | undefined) ?? null };
+}
+
+/** A run's stored result read at a place named in words (ADR-0181): the fea package's reader, asked through the API, so the chat, the
+ * planner and the MCP server give the same digits. Nothing is solved again. */
+export async function readPlace(apiBase: string, jobId: string, place: Record<string, unknown>, quantity: string, signal?: AbortSignal): Promise<PlaceReading> {
+  const payload = await call(`${base(apiBase)}/v1/coupon-jobs/${encodeURIComponent(jobId)}/at`, { method: "POST", headers,
+    body: JSON.stringify({ place, quantity }), signal }, "the value at the place", JOB_GONE);
+  return readPlaceReading(payload);
 }
 
 /** A section of our theory pages, as an answer names it (ADR-0102). */
@@ -1467,8 +1503,11 @@ export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; 
 export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
 /** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, the points read when it
  * names some, and the criterion when one is stated. */
-export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[]; criterion?: string }
-  & Record<string, unknown>;
+/** A ply material the setup states by its constants, in MPa (ADR-0168 amendment 2); a ply names it by its id. */
+export type PartMaterial = { id: string; name: string; E1_MPa: number; E2_MPa: number; G12_MPa: number; nu12: number;
+  strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
+export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[];
+  materials?: PartMaterial[]; criterion?: string } & Record<string, unknown>;
 export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
 /** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
 export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
@@ -1485,6 +1524,8 @@ export type PartResult = {
   mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
+  /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
+  strength_ratios_missing?: string | null;
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
@@ -1765,6 +1806,17 @@ export async function startPartRepair(apiBase: string, file: Blob, partMap: Part
 export async function readPartRepairState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartRepairJob> {
   return readPartRepairJob(await call(`${base(apiBase)}/v1/part-repairs/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the repair",
     "This repair is no longer kept. Start it again."));
+}
+
+/** A done part solve's model as a file for the engineer's own program (ADR-0180): the Abaqus or the Ansys input file of the mesh, plies,
+ * supports and loads the solve took, as its job wrote them beside the part-result. Saved under the part's own name when the page has it. */
+export async function partModelFile(apiBase: string, job: string, program: ModelProgram, partName?: string | null, signal?: AbortSignal): Promise<{ name: string; text: string }> {
+  const response = await send(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/model?program=${program}`, { method: "GET", headers, signal });
+  const text = await response.text();
+  if (!response.ok) answered(response, text, "the model file", "This solve kept no model file. Solve the part again to get one.");
+  if (!text) throw unreadable("the model file: empty");
+  const stem = (partName ?? "").replace(/\.(step|stp)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
 }
 
 /** A part's solve as it stands now. */

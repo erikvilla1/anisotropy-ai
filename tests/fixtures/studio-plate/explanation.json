@@ -76,7 +76,7 @@
   "ext_S12_largest_face": "bottom"
  },
  "sentences": [
-  "NOM-PLT-L1, plate, under a pressure of 0.01 MPa on the whole plate, along its normal: the supports carries 100 N, holding the plate down.",
+  "NOM-PLT-L1, plate, under a pressure of 0.01 MPa on the whole plate, along its normal: the supports carry 100 N, holding the plate down.",
   "The largest displacement is 0.6333 mm at node 145 (50, 50 mm), mostly out of the plane (the deflection w).",
   "In the whole model, each ply in its own fibre axes: the largest tension along the fibres (sigma_1) is 28.47 MPa in ply 1 (0 degrees) on its top face at element 137 (53.13, 53.12 mm); the largest compression along the fibres (sigma_1) is -28.47 MPa in ply 1 (0 degrees) on its bottom face at element 137 (53.13, 53.12 mm); the largest tension across the fibres (sigma_2) is 28.47 MPa in ply 1 (0 degrees) on its top face at element 137 (53.13, 53.12 mm); the largest compression across the fibres (sigma_2) is -28.47 MPa in ply 1 (0 degrees) on its bottom face at element 137 (53.13, 53.12 mm); the largest in-plane shear (tau_12) is 18.75 MPa in ply 1 (0 degrees) on its bottom face at element 241 (3.125, 96.87 mm); these are element centroids in the ply's axes, not the global-axis values a viewer such as PrePoMax shows.",
   "No failure criterion was asked for, so first-ply failure is not reported."

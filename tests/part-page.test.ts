@@ -235,3 +235,19 @@ test("a vector is shown to the place of its largest component's fourth figure, s
   assert.equal(vectorShown([0, 0, 0]), "0, 0, 0", "all zero: each as it is");
   assert.equal(vectorShown([-1e-9, 2, 0]), "0.000, 2.000, 0.000", "never a minus zero");
 });
+
+test("a ply material the setup states is named in the layup and listed with its constants, and a result with no ratio says why", () => {
+  const map = mapOf(PANEL);
+  const setup: PartSetup = { schema: "anisotropy.part-setup.v1", supports: [], loads: [],
+    materials: [{ id: "M1", name: "our tape", E1_MPa: 150000, E2_MPa: 9000, G12_MPa: 5000, nu12: 0.3 }],
+    regions: [{ id: "R1", walls: ["W1"], plies: [0, 90, 90, 0].map((a) => ({ material: "M1", angle_degrees: a, thickness_mm: 0.15 })) }] };
+  const rows = setupRows(setup, null);
+  assert.equal(rows.regions[0].layup, "our tape [0/90]s");
+  assert.deepEqual(rows.materials, [{ id: "M1", name: "our tape", constants: "E1 150,000 MPa, E2 9,000 MPa, G12 5,000 MPa, nu12 0.3; no strengths, so no strength ratio" }]);
+  assert.deepEqual(setupRows({ ...setup, materials: undefined }, null).materials, [], "a setup of library materials alone");
+  const result: PartResult = { ...resultOf(PANEL), walls: resultOf(PANEL).walls.map((w) => ({ ...w, lowest_strength_ratio: null, ply: null })),
+    strength_ratios_missing: "M1 states no strengths, so its plies have no strength ratio" };
+  const verdict = partVerdict(result, map);
+  assert.equal(verdict.text, "No wall has a strength ratio in this result. M1 states no strengths, so its plies have no strength ratio.");
+  assert.deepEqual(bannedIn(verdict.text), []);
+});

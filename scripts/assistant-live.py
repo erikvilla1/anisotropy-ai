@@ -279,7 +279,9 @@ def main() -> int:
             q = by_id[s["id"]]
             said = s["said"]
             item = None
-            if (q["live"] or {}).get("judge") or said["kind"] == "why":
+            # a value at a place is the API's reader's (`/v1/coupon-jobs/{id}/at`), which no check here calls: the chat shows the model's
+            # reading in its place, which `live.request` holds, so there is no answer of the page's for a judge to grade (ADR-0181 amendment 1)
+            if ((q["live"] or {}).get("judge") or said["kind"] == "why") and said["kind"] != "place":
                 item = {"question": q["ask"], "page": q["page"], "the chat showed": {"heading": said["heading"], "lines": said["lines"]},
                         "a good answer": (q["live"] or {}).get("judge") or "Answers why in one to three short sentences from the result's facts"}
             # an answer the API's guard set aside shows no prose of the model's; its reason says why, which the page never shows

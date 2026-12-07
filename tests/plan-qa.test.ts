@@ -30,7 +30,7 @@ test("the plate's result: no second solver and no mesh study yet are warnings, t
   const qa = readQa({ result: null }, plate);
   assert.deepEqual(qa.checks.map((c) => [c.id, c.verdict]), [["reference", "warning"], ["mesh", "warning"], ["equilibrium", "pass"]]);
   assert.equal(qa.checks[0].line, "Reference solver: no second solver checked this result");
-  assert.equal(qa.checks[1].line, "Mesh study: not studied, the study covers gripped in-plane coupons; plate is a later step");
+  assert.equal(qa.checks[1].line, "Mesh study: not studied, these values come from one mesh; the automatic mesh study refines gripped in-plane coupons only");
   assert.match(qa.checks[2].line, /^Equilibrium: reaction 100 N, out of balance by /);
   assert.equal(qa.headline, "Pass with 2 warnings");
 });

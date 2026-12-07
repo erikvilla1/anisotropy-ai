@@ -17,6 +17,7 @@ from test_part_solve import CROSS_PLY, clamped, clamped_wing, needs_ccx, needs_g
 
 from anisotropy_fea import part_job, part_solve
 from anisotropy_fea.calculix import CalculixError
+from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
 from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
 from anisotropy_fea.part_solve import SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
 
@@ -57,7 +58,11 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert done.returncode == 0, done.stdout + done.stderr
     outcome = read(tmp_path / "outcome.json")
     assert outcome["status"] == "done" and outcome["coupon"] is None and outcome["attempt"] is None and outcome["documents"] is None
-    assert outcome["outputs"] == {OUTPUT_KEY: str((tmp_path / "model" / REPORT).resolve())}
+    assert outcome["outputs"] == {OUTPUT_KEY: str((tmp_path / "model" / REPORT).resolve()),  # with the model as Abaqus and Ansys files (ADR-0180)
+                                  "abaqus_model": str((tmp_path / "model" / ABAQUS_FILE).resolve()),
+                                  "ansys_model": str((tmp_path / "model" / ANSYS_FILE).resolve())}
+    assert (tmp_path / "model" / ABAQUS_FILE).read_text(encoding="ascii").startswith("*Heading")
+    assert (tmp_path / "model" / ANSYS_FILE).read_text(encoding="ascii").count("SECDATA,") == len(CROSS_PLY)
     written = read(tmp_path / "model" / REPORT)
     direct = solve(path, mapped, bent_strip(), element_size_mm=10.0).answer
     assert written["schema"] == SCHEMA and untimed(written) == untimed(direct)  # the solve's own answer, nothing added or changed
@@ -250,3 +255,13 @@ def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp
     assert main(arguments(tmp_path, file)) == 2
     outcome = read(tmp_path / "outcome.json")
     assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"]
+
+
+def test_the_headline_of_a_solve_with_no_strength_ratio_says_why():
+    """A part whose plies state no strengths is solved for its displacements (ADR-0169 amendment 4): the headline says why no ratio."""
+    from anisotropy_fea.part_job import headline
+    answer = {"walls": [{"id": "W1", "lowest_strength_ratio": None}], "displacement": {"largest_mm": 1.5, "wall": "W1"},
+              "strength_ratios_missing": "M1 states no strengths, so its plies have no strength ratio"}
+    assert headline(answer) == ("Solved: the largest displacement is 1.5 mm on wall W1; M1 states no strengths, so its plies have no "
+                                "strength ratio")
+    assert headline({**answer, "strength_ratios_missing": None}).endswith("; no ply is stressed")

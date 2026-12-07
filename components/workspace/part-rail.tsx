@@ -39,6 +39,11 @@ export function PartRail() {
             {rows.regions.map((r) => <div key={r.id} data-region={r.id}><dt>{r.id} · {r.walls}</dt><dd>{r.layup}<span className="ws-tree-est"> {r.detail}</span></dd></div>)}
           </dl>
         ) : empty("No layup yet: ask the assistant, e.g. “IM7/8552 [45/-45/0/90]s on every wall”.")}
+        {rows.materials.length ? (
+          <dl className="ws-tree-values part-tree-rows" aria-label="Materials stated" data-testid="part-tree-materials">
+            {rows.materials.map((m) => <div key={m.id} data-material={m.id}><dt>{m.id} · {m.name}</dt><dd>{m.constants}</dd></div>)}
+          </dl>
+        ) : null}
       </StepPanel>
       <StepPanel id="part-supports" title="Supports" step={3} state={rows.supports.length ? "pass" : "missing"} word="set">
         {rows.supports.length ? (

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from anisotropy_fea.convergence import solve
-from anisotropy_fea.explain import explanation
+from anisotropy_fea.explain import explanation, flexure_sentence, numbers_in
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.fields import field_data
 from anisotropy_fea.intake import FORM_VERSION, IntakeError, build_specs, check_form, designation_for, read_values
@@ -48,6 +48,23 @@ def beam(moment_per_width: float) -> tuple[float, float]:
     strain = -z[0] * kappa  # the bottom face, half the thickness below the middle, stretched
     stress = q @ strain
     return float(stress[0]), float(stress[1])
+
+
+def beam_shear(shear_per_width: float) -> list[float]:
+    """The shear stress between the plies at each interface, bottom first, of the same strip under a shear force per width (the moment's
+    rate along the strip): the plies' stress along the strip integrated up from the free bottom face, tau(z) = -V int Q (z D^-1 e1) dz."""
+    nu21 = NU12 * E2 / E1
+    q = np.array([[E1, NU12 * E2, 0.0], [NU12 * E2, E2, 0.0], [0.0, 0.0, G12 * (1 - NU12 * nu21)]]) / (1 - NU12 * nu21)
+    q90 = q[[1, 0, 2]][:, [1, 0, 2]]
+    z = np.concatenate([[0.0], np.cumsum(THICK)]) - sum(THICK) / 2
+    plies = (q, q90, q)
+    D = sum((qk * (z[k + 1] ** 3 - z[k] ** 3) / 3) for k, qk in enumerate(plies))
+    rate = np.linalg.solve(D, [1.0, 0.0, 0.0])
+    out, below = [], 0.0
+    for k, qk in enumerate(plies[:-1]):
+        below += float((qk @ rate)[0]) * (z[k + 1] ** 2 - z[k] ** 2) / 2
+        out.append(-shear_per_width * below)
+    return out
 
 
 # --------------------------------------------------------------------------------------------- the screen's values completed
@@ -110,6 +127,23 @@ def test_the_centre_line_under_the_nose_reads_as_laminated_beam_theory(tmp_path)
     assert data["summary"]["reaction"]["value"] == pytest.approx(FORCE, rel=1e-6)
 
 
+def test_the_shear_between_the_plies_halfway_along_each_shear_span_reads_as_laminated_beam_theory(tmp_path):
+    spec, _ = spec_from(tmp_path, control="force", value=FORCE)
+    _, deck, solution = solve(spec)
+    shear = field_data(deck, solution, "mm-MPa")["summary"]["flexure"]["shear"]
+    left, right = (LENGTH - SPAN) / 2, (LENGTH + SPAN) / 2
+    assert shear["plane"] == "length-thickness" and shear["y"] == pytest.approx([(left + LENGTH / 2) / 2, (right + LENGTH / 2) / 2])
+    assert [(i["below"], i["above"], i["angles"]) for i in shear["interfaces"]] == [(1, 2, [0.0, 90.0]), (2, 3, [90.0, 0.0])]
+    assert [i["z"] for i in shear["interfaces"]] == pytest.approx([-0.25, 0.25])
+    expected = beam_shear(FORCE / 2 / WIDTH)
+    for interface, tau in zip(shear["interfaces"], expected):
+        a, b = interface["values"]
+        assert a == pytest.approx(-b, rel=1e-6), "the shear turns its sign across the nose"
+        assert abs(a) == pytest.approx(abs(tau), rel=0.02), "within 2 % of beam theory on the centre line, where a plate's shear force dips"
+    top = shear["largest"]
+    assert abs(top["value"]) == pytest.approx(max(abs(v) for i in shear["interfaces"] for v in i["values"]))
+
+
 def test_the_explanation_says_the_centre_line_readings(tmp_path):
     spec, _ = spec_from(tmp_path, control="force", value=FORCE)
     _, deck, solution = solve(spec)
@@ -119,6 +153,12 @@ def test_the_explanation_says_the_centre_line_readings(tmp_path):
     assert facts["flex_place"] == "under the loading nose" and facts["flex_bottom_ply"] == 1 and facts["flex_top_ply"] == 3
     assert "On the coupon's centre line under the loading nose (5 mm across, 30 mm along), the deflection is" in sentences
     assert "the bottom face (ply 1, 0 degrees) carries sigma_1 =" in sentences
+    assert ("Halfway between each support and the loading nose (20 and 40 mm along), the shear stress between the plies in the "
+            "length-thickness plane is largest between plies") in sentences
+    assert "At each interface, at the two places in turn: between plies 1 and 2 (z = -0.25 mm), " in sentences
+    printed = {text for v in facts.values() if isinstance(v, (int, float)) and not isinstance(v, bool) for text in (f"{v:.4g}", str(v), f"{v:g}")}
+    for token in numbers_in(flexure_sentence(facts)):
+        assert token in printed or token.lstrip("-+") in printed, token  # every number the reading says is quoted from the facts
 
 
 def test_a_tension_coupon_has_no_centre_line_readings(tmp_path):
