@@ -195,7 +195,8 @@ test("several plies are read at one element, as a comparison asks", () => {
 
 test("a model is offered what a question may name and never a value; its reading, as the guard kept it, becomes the page's typed question (ADR-0100)", () => {
   const offer = resultOffer(fields, "which ply carries the most load?", indexOf(40));
-  assert.deepEqual(Object.keys(offer).sort(), ["gauge", "message", "picked", "plies", "quantities"]);
+  assert.deepEqual(Object.keys(offer).sort(), ["gauge", "hole", "message", "picked", "plies", "quantities"]);
+  assert.equal(offer.hole, false, "a coupon with no hole is offered no place at a hole (ADR-0181 amendment 1)");
   assert.deepEqual(offer.quantities, PROBE_COLUMNS.filter((c) => c !== "S13" && c !== "S23")); // a membrane coupon: no shear through the thickness
   assert.deepEqual(offer.plies, fields.mesh.angles.map((angle, i) => ({ ply: i + 1, angle })));
   assert.equal(offer.gauge, true);

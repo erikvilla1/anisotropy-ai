@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus, X } from "lucide-react";
-import { answerResult, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
+import { answerResult, readPlace, readResultRequest, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
+import { asksPlace, placeShown, placeStepAnswer } from "@/lib/place-answer";
+import { resultOffer } from "@/lib/result-question";
 import { answerDue, planCount, planDrawing, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, readAt, whyLines } from "@/lib/result-why";
@@ -101,13 +103,24 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
     const fallback = () => (stat ? { state: "done" as const, heading: statHeading(stat), more: [], note: stat.facts }
       : { state: "failed" as const, heading: "No answer to read in this result", more: [], note: null });
     const question = answerStep.question ?? plan.ask;
-    (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))
+    const inWords = () => (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))
       .then((answer) => {
         const lines = whyLines(answer, false, readAt(facts));
         given(lines.prose.length ? { state: "done", heading: lines.heading, more: lines.more, note: lines.note } : fallback());
       })
       .catch(() => given(fallback()));
-  }, [answerStep, results, run.explanation, apiBaseUrl, plan.ask, onFlow]);
+    // a question of a value at a place ("the stress concentration factor at the hole") is read as a place and answered by the API's reader
+    // from the run's stored result (ADR-0181 amendment 1); anything else, or a place not read, is answered in words as before
+    const runId = flow.job;
+    if (!apiBaseUrl || !runId || !asksPlace(question)) { void inWords(); return; }
+    readResultRequest(apiBaseUrl, resultOffer(results, question, null))
+      .then(async (reading) => {
+        const r = reading.request;
+        if (r?.kind !== "place" || !r.place || !r.quantity) return inWords();
+        given(placeStepAnswer(placeShown(await readPlace(apiBaseUrl, runId, r.place, r.quantity))));
+      })
+      .catch(() => inWords());
+  }, [answerStep, results, run.explanation, apiBaseUrl, plan.ask, flow.job, onFlow]);
 
   // each step the page carries is reported to the plan as it starts and ends; a report that does not go through is not tried again
   const sent = useRef(new Set<string>());
