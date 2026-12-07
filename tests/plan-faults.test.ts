@@ -29,8 +29,8 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
   assert.deepEqual(contractFaults(plan(step("check", "Solver"), step("run", "Solver"), step("qa", "QA"), step("row"))), ["the change row comes after the run"]);
   assert.deepEqual(contractFaults(plan(step("answer", "Report"))), ["an answer before any run"]);
   assert.deepEqual(contractFaults(plan(step("row", "Admin"), step("row", "Setup", "done"))), ["step row has the role Admin", "step row is done before the approval"]);
-  const long = plan(...Array.from({ length: 10 }, () => step("hold")), step("check", "Solver"), step("run", "Solver"), step("qa", "QA"));
-  assert.deepEqual(contractFaults(long), ["13 steps; a plan has at most 12"]);
+  const long = plan(...Array.from({ length: 22 }, () => step("hold")), step("check", "Solver"), step("run", "Solver"), step("qa", "QA"));
+  assert.deepEqual(contractFaults(long), ["25 steps; a plan has at most 24"]);
   assert.deepEqual(contractFaults({ state: "refused", steps: [], reason: "" }), ["a refused plan gives no reason"]);
   assert.deepEqual(contractFaults({ state: "question", steps: [], question: "Which edge." }), ["the question back is no question"]);
 });
