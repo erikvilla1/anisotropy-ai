@@ -1,13 +1,15 @@
 """CalculiX's .frd result file, read for what a viewer shows of it (ADR-0030 amendment 6).
 
-PrePoMax and ParaView read the .frd; our comparison records read the .dat. The two say different things about the same run: the
-.dat holds the integration-point values of the probe elements we asked for, in the axes we asked for; the .frd holds every node of
-the expanded model (one twenty-node brick per element and ply, so a composite shell of eight plies is eight unconnected layers of
-bricks), its stresses in the GLOBAL axes and extrapolated from the integration points to the nodes, then averaged between the
-bricks of one ply that share a node. A viewer's "S11" is therefore the global sigma_xx, across the width of a coupon whose length
-runs along y, not a ply's fibre stress; its von Mises is the three-dimensional invariant of that nodal state. This module parses the
-file's node and result blocks and finds the extremes a viewer would show, so the page can print the very numbers PrePoMax prints,
-with the node they sit at. No physics beyond the invariant; the kernel's own fields stay the result (ADR-0001).
+PrePoMax and ParaView read the .frd; our comparison records read the .dat. The two say different things about the same run: the .dat
+holds the integration-point values of the probe elements we asked for, in the axes we asked for; the .frd holds every node of the
+model as CalculiX writes it out (CalculiX solves a composite shell as one twenty-node brick through all its plies, two integration
+points through each, fea/checks/calculix-conventions.toml, and writes that brick to the .frd as one brick per ply, so a composite
+shell of eight plies shows as eight unconnected layers of bricks), its stresses in the GLOBAL axes and extrapolated from the
+integration points to the nodes, then averaged between the bricks of one ply that share a node. A viewer's "S11" is therefore the
+global sigma_xx, across the width of a coupon whose length runs along y, not a ply's fibre stress; its von Mises is the
+three-dimensional invariant of that nodal state. This module parses the file's node and result blocks and finds the extremes a
+viewer would show, so the page can print the very numbers PrePoMax prints, with the node they sit at. No physics beyond the
+invariant; the kernel's own fields stay the result (ADR-0001).
 
 The format (CalculiX's cgx manual, "frd file format"): `    2C` opens the node block, `    3C` the element block; a result block
 opens with ` -4  NAME` followed by ` -5` component lines; every data line starts with ` -1`, then the node number in 10 columns and
@@ -165,10 +167,10 @@ def frd_peaks(frd: Frd, gauge: tuple[float, float] | None = None, digits: int = 
 
 
 def ply_of_nodes(frd: Frd, plies: Sequence[FrdPly]) -> dict[int, int]:
-    """Which ply each node belongs to, 0 for the bottom ply. The expanded model is one brick per element and ply, the plies unconnected,
-    so a node sits in the bricks of one ply only; the ply is read from the mean z of the brick's nodes against the laminate's ply
-    interfaces, the laminate's middle at z = 0 (CalculiX puts the shell's reference surface there). A file without an element block
-    gives an empty map (ADR-0066)."""
+    """Which ply each node belongs to, 0 for the bottom ply. The .frd writes one brick per element and ply (CalculiX solves one through
+    the laminate), the plies unconnected, so a node sits in the bricks of one ply only; the ply is read from the mean z of the brick's
+    nodes against the laminate's ply interfaces, the laminate's middle at z = 0 (CalculiX puts the shell's reference surface there). A
+    file without an element block gives an empty map (ADR-0066)."""
     thickness = sum(p.thickness for p in plies)
     tops = []
     z = -thickness / 2.0
