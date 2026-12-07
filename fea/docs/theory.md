@@ -1155,7 +1155,47 @@ at the ply's bottom and top faces $`z_k`$ and $`z_{k+1}`$, the plies counted fro
 
 ### 19.6 What the facets give up
 
-A facet is a chord of the curved wall. A tube of $`m`$ facets round it under a pressure carries the hoop force of the polygon, $`p R \cos(\pi / m)`$, which is 0.12 % below $`p R`$ at 64 facets round and 0.48 % at 32. The bilinear membrane bends in its own plane stiffly, as the flat shell's does, so a web bent in its plane needs several elements across its depth: a box beam's side walls read 0.7 % stiff at 8 across and 0.24 % at 16. This section is the kernel only. The part's walls are not yet solved with it: Section 15's CalculiX shells are still the part's answer.
+A facet is a chord of the curved wall. A tube of $`m`$ facets round it under a pressure carries the hoop force of the polygon, $`p R \cos(\pi / m)`$, which is 0.12 % below $`p R`$ at 64 facets round and 0.48 % at 32. The bilinear membrane bends in its own plane stiffly, as the flat shell's does, so a web bent in its plane needs several elements across its depth: a box beam's side walls read 0.7 % stiff at 8 across and 0.24 % at 16. This section is the kernel only: Section 20 solves a part's walls with it beside CalculiX, whose shells (Section 15) are still the part's answer.
+
+## 20. A part's walls solved on our own shell (`part_shell.py`)
+
+Section 15's mesh solved by Section 19's shell instead of CalculiX's, and answered in the same part-result. It is the other side of a switch: the part's answer still comes from CalculiX (Section 15), and our shell is run beside it, from the studio tool's `part-solve --shell ours`, until the switch is made (ADR-0182).
+
+### 20.1 The mesh and the laminates
+
+The part's mesh is Section 15.1's: quadrilaterals of the element size, cut where walls meet, each listed counterclockwise about its normal out of its wall's side A. Section 15 promotes them to eight-node elements by adding a node at the middle of each edge, after the corner nodes; our shell takes the corners alone, so its elements are the same quadrilaterals and its $`z`$ points out of side A, as the engine's does for the plies listed side B first (Section 15.2). A region's laminate is its plies' $`\mathbf{A}`$, $`\mathbf{B}`$ and $`\mathbf{D}`$ from the engine and $`\mathbf{H}`$ from the plies' equilibrium (Section 4), with the out-of-plane rule Section 15 writes for CalculiX, $`G_{13} = G_{12}`$ and $`G_{23} = E_2 / 3`$. Each element's $`x`$ axis is its region's 0 degree direction projected onto that element's own plane (Section 19.1), so a fibre lies where the rule of Section 15.3 puts it at every element rather than at its orientation group's mean normal. The model is computed by `our_shell`, and a region's laminate is computed by `section_of`.
+
+<!-- code: our_shell, section_of -->
+
+### 20.2 Loads and supports
+
+Every load becomes nodal forces on the corners. An edge force is spread over its edges' whole length, half of each element edge's share to each of its ends. A point force goes on the element that holds its point (Section 15.4), each corner taking its bilinear shape function there,
+
+```math
+N_1 = \tfrac14 (1 - \xi)(1 - \eta), \quad N_2 = \tfrac14 (1 + \xi)(1 - \eta), \quad N_3 = \tfrac14 (1 + \xi)(1 + \eta), \quad N_4 = \tfrac14 (1 - \xi)(1 + \eta),
+```
+
+which is the point Section 15 finds, since an eight-node element with straight edges and its middle nodes halfway maps $`(\xi, \eta)`$ to the same place. The forces add up to the force, and their moment is the force's at its point. A pressure is Section 19.4's consistent forces over each element's plane, pushing toward side B when it pushes on side A. Each load states the total it put on. The nodal forces are computed by `our_loads`, and the shape functions are computed by `bilinear`. A clamped node is held in all six freedoms, a pinned node in its three translations, in the global axes; a node on two supports' edges takes the stronger hold and is counted with the first support that lists it, as Section 15 counts it. The holds are computed by `our_holds`.
+
+<!-- code: our_loads, bilinear, our_holds -->
+
+### 20.3 The solve and its answer
+
+The shell is solved as Section 19.4 says, computed by `solve_on_our_shell`; a part its supports leave free, or an element too warped for a flat element, is refused in Section 15's plain words, computed by `solve_refusal`. Each middle node of Section 15's mesh moves as the mean of its edge's two corners, as the bilinear element moves along its edge, so whatever reads a part's solve reads this one. Every ply's faces are read at each element's four Gauss points (Section 19.5) and given in Section 15.5's form: the plies counted from side A, a ply's bottom face (side B's) before its top. A wall's lowest strength ratio, its ply, its place and its mode are read as in Section 15.5; a wall nothing stresses has none. The answer is computed by `read_our_answer`.
+
+A support's force and moment come from the solve itself: the reactions $`\mathbf{K}\mathbf{u} - \mathbf{f}`$ at its held freedoms, the loads put straight onto a held node already taken off,
+
+```math
+\mathbf{F} = \sum_{n} \mathbf{R}_n, \qquad \mathbf{M} = \sum_{n} \left[ (\mathbf{x}_n - \mathbf{c}) \times \mathbf{R}_n + \mathbf{C}_n \right],
+```
+
+with $`\mathbf{R}_n`$ and $`\mathbf{C}_n`$ the reaction force and couple at node $`n`$ and $`\mathbf{c}`$ the middle of the support's edges. There is no expanded brick to integrate (Section 15.6) and no printed reaction to compare with: the supports balance the loads' forces and their moments about the part's middle to $`10^{-9}`$ of the forces and moments added up, roundoff, or the check says by how much they do not. The reactions are computed by `our_reactions`.
+
+<!-- code: solve_on_our_shell, solve_refusal, read_our_answer, our_reactions -->
+
+### 20.4 Beside CalculiX
+
+The product's example wing, clamped at its root under 0.5 kPa of lift on its lower skin, solved by both on one mesh: at 30 mm elements (2,709) every node moves as CalculiX's within 0.34 % of the largest movement, and at 15 mm (9,600) within 0.09 %; 200 mm out from the root, half the ply faces' stresses agree within 0.23 % of the largest (0.09 % at 15 mm) and 95 % within 1.6 % (0.6 %), and the lowest strength ratio there is 28.91 against 28.94 at 15 mm. Near the root, where the clamped skins meet the spars, and where a rib meets a skin, the two differ by up to a third in a strength ratio, both changing with the mesh: which one the mesh settles on is still to be measured. Our solve took 2.6 s at 15 mm, against CalculiX's 21.5 s, on the same computer; meshing and reading take the same few seconds for both.
 
 ## Checks
 
@@ -1188,6 +1228,7 @@ Each check below is a test in `fea/tests/`, in the file named after it; the test
 
 - Our shell on walls in space (Section 19): a warped element turned anywhere in space is symmetric with exactly six zero eigenvalues, and the three translations and three rigid rotations give no force; a pressure and a traction add up to their force; a too warped element and a reference direction along the normal are refused; every committed flat shell case solved in the plane gives the flat kernel's displacements, rotations and moments to 1e-9; the Kirsch case's sheet, its bending held, reads the membrane kernel's section forces within 1e-4 (2.3e-5); MacNeal and Harder's Scordelis-Lo roof reads 0.3024 within 1 % at 32 by 32 elements on the quarter (0.995) and their pinched hemisphere 0.094 within 1 % (0.992); a [55/-55]s tube under an inside pressure and its end load carries the polygon's hoop force and the end load over its perimeter to 1e-9, with no shear or moment; a tube clamped at one end bends there as the shear-deformable closed form within 0.5 % of the end moment, isotropic and cross-ply; a box beam reads thin-walled beam theory's deflection and top-wall force within 0.5 % at 160 by 16 and the same to 1e-9 turned in space; a tenth or ten times the drilling penalty moves the roof, the hemisphere and the beam by 0.3 % or less; a shell held nowhere is refused (`test_facet_shell.py`).
 - Every ply's faces from our shell (Section 19.5): a uniform mid-surface strain and curvature on an unsymmetric, unbalanced stack in a skewed patch turned anywhere in space gives every face of every ply at every point the engine's `ply_surfaces` to 1e-10, the faces at their heights off the plane, and the lowest strength ratio, its ply and its face the engine's `first_ply_failure`; the [55/-55]s tube under pressure gives every face laminate theory of the polygon's forces to 1e-9 and its first-ply failure to 1e-9; every point of an unsymmetric tube bent at its clamp is laminate theory of its own resultants to 1e-8; another laminate than the one solved is refused, and a ply with no strengths has no ratio (`test_facet_plies.py`).
+- A part's walls solved on our own shell (Section 20), held to the same closed forms as Section 15's checks: the [0/90/0/90]s strip clamped and bent deflects as $`F L^3 d_{11} / (3b)`$ within 0.2 % (0.02 % on 5 mm elements) and its clamp holds the force and its moment to roundoff; a point force between nodes goes on its element's four corners with the force's sum and moment, and the tip and a probe inside an element read the cantilever within 0.3 %; the unsymmetric, unbalanced [45/0/-30/90] strip pulled has every ply face within 0.2 % of laminate theory, free edges included, and twists at the engine's rate within 1 %, side A up and turned over; the [0/90] strip bends toward side A by the engine's coupling within 1 %; the plate pinned under a pressure deflects as Navier's series within 0.3 % (0.04 %), away from the side pushed; the stiffener's web carries its load and moment into the skin's clamp to roundoff; a tube clamped at one end under 1 MPa inside carries $`pR`$ within 0.5 % on average and 2 % at every point of its free mesh, read back from the ply faces by Section 16's rule; a material with no strengths is solved and has no ratio; a part free to turn is refused in Section 15's words; the studio tool's switch solves a part where no CalculiX is installed; and the product's example wing reads CalculiX's displacements within 0.5 % and, away from its root, its ply stresses as Section 20.4 says. Every answer balances its loads to $`10^{-9}`$ (`test_part_shell.py`). The comparison with CalculiX is skipped where CalculiX is not installed.
 
 ## Not modeled yet
 
