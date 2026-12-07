@@ -1,8 +1,9 @@
 """A layup for each region of a part, sized to carry the loads stated on it (ADR-0173, slice 5a of the general part agent).
 
-A part mapped from its STEP file (ADR-0167), set up (`anisotropy.part-setup.v1`, ADR-0168) and solvable in CalculiX (ADR-0169) is
-designed here: which stack of one library ply material, at the angles allowed, each region should have so that its lowest strength
-ratio is at least a target. The method is the fully stressed design loop of aerostructures sizing, by the resultants each wall carries:
+A part mapped from its STEP file (ADR-0167), set up (`anisotropy.part-setup.v1`, ADR-0168) and solvable by the part flow (ADR-0169,
+ADR-0182 amendment 4) is designed here: which stack of one library ply material, at the angles allowed, each region should have so that
+its lowest strength ratio is at least a target. The method is the fully stressed design loop of aerostructures sizing, by the resultants
+each wall carries:
 
 1. The part is solved as it is set up, its starting layup in every region (`part_solve.solve`).
 2. Every element's plies are taken through the thickness into the laminate's resultants N = (Nx, Ny, Nxy) and M = (Mx, My, Mxy), in
@@ -455,7 +456,7 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
 
     `element_size_mm` is the request's, kept through every round; without it, the solve's rule, made larger when a ceiling of
     `most_elements` (stated for 8 plies, lowered for the thickest stack allowed, `part_solve.most_elements_for`) would refuse it. A
-    size, given or not, whose mesh would pass that ceiling at the thickest stack is refused before CalculiX starts. `on_stage` is told
+    size, given or not, whose mesh would pass that ceiling at the thickest stack is refused before it is solved. `on_stage` is told
     each stage (`check`, `mesh`, `solve k`, `size k`) as it begins, and within a solve its own steps. `rounds` is the most sizings;
     `budget_s`, when given, is the time the design may take: no third or later solve is started that the longest solve so far, and a
     fifth of it, would take past it, and the last solve made verifies the layups it solved. Raises `PartDesignRefused` (a

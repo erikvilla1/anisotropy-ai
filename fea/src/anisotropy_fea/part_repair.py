@@ -1,8 +1,8 @@
 """A stepped patch repair on any wall of a part, at the load the wall has there (ADR-0175, slice 6a of the general part agent).
 
-A part mapped from its STEP file (ADR-0167), set up (`anisotropy.part-setup.v1`, ADR-0168) and solvable in CalculiX (ADR-0169) is
-given a repair here: the engine's stepped patch repair (ADR-0130, ADR-0131), flush in a stepped cut or bonded on top over a hole, cut
-from one wall's own layup and worked by hand at the load that wall has where the repair goes. The method:
+A part mapped from its STEP file (ADR-0167), set up (`anisotropy.part-setup.v1`, ADR-0168) and solvable by the part flow (ADR-0169,
+ADR-0182 amendment 4) is given a repair here: the engine's stepped patch repair (ADR-0130, ADR-0131), flush in a stepped cut or bonded on
+top over a hole, cut from one wall's own layup and worked by hand at the load that wall has where the repair goes. The method:
 
 1. The part is solved as it is set up, once, as a layup design solves its first round (`part_design`): the same ceiling on elements,
    sized for the setup's own plies, and the solve's own time.

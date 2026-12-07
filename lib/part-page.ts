@@ -132,7 +132,8 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
 }
 
 /** The solve's stages in plain words, as the job names them. */
-const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result" };
+const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
+  twin: "Checking with a second solver" };
 
 /** Why a solve did not end done, fit to show: the solve's own sentence (a part past the elements a solve here takes, a setup that leaves
  * the part free to move), or, when that names a tool or a path, what to do. */
@@ -174,8 +175,29 @@ export type ResultWords = {
   balance: { passed: boolean; line: string };
   /** Said when the mesh is too coarse beside a small feature to trust the stress there (ADR-0169 amendment 3); null when it is not. */
   mesh: { line: string; walls: string[] } | null;
+  /** Whether a second solver agrees with the answer (ADR-0182 amendment 4); null for an answer it does not check. */
+  second: SecondSolver | null;
   basis: string;
 };
+
+/** The second solver's check's name in the part-result (`part_shell.twin_check`, ADR-0182 amendment 4). */
+export const TWIN_CHECK = "twin";
+
+/** The second solver's check in the product's words (ADR-0091: no tool and no counts, as a coupon's says it): checked, differs on some
+ * values, or not checked and why; and, for the details, where the two are not compared and why, so a difference beside a free edge is
+ * never read as a fault of the answer. */
+export type SecondSolver = { line: string; verified: boolean; apart: string | null };
+
+/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole), or one made
+ * before the switch. */
+export function secondSolver(result: PartResult): SecondSolver | null {
+  const check = result.checks.find((c) => c.name === TWIN_CHECK);
+  if (!check) return null;
+  if (check.run === false) return { line: `Not checked by a second solver: ${check.why ?? "it could not run"}.`, verified: false, apart: null };
+  const apart = check.not_compared ? `${capital(check.not_compared)}.` : null;
+  return check.passed ? { line: "Checked by a second solver.", verified: true, apart }
+    : { line: "A second solver differs on some values: treat this result with care.", verified: false, apart };
+}
 
 /** The mesh check's name in the part-result (`part_solve.MESH_CHECK`). */
 export const MESH_CHECK = "mesh at small features";
@@ -212,6 +234,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     balance: passed ? { passed, line: "The supports' reactions balance the loads, in force and in moment." }
       : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },
     mesh,
+    second: secondSolver(result),
     basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} shell elements of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
   };
 }
