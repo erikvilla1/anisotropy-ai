@@ -17,7 +17,7 @@ from anisotropy_api import part_planner as pp
 from anisotropy_api.main import app
 
 from part_check import PAGES, checker, empty, page_setup, part_map
-from test_part_planner import REPAIR_VALUES, plan, step
+from test_part_planner import MATERIAL_ASK, MATERIAL_PLAN, REPAIR_VALUES, plan, step
 from test_planner import scripted
 
 BANK = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions" / "part-agent.json"
@@ -77,6 +77,11 @@ ANSWERS: dict[str, dict | None] = {
     OFF_PLANE: plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
                     step("point_force", "push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm", walls=["W1"], at=["200 mm", "80 mm", "5 mm"],
                          value="50", unit="N", direction="+z")),
+    # a ply material stated by its constants (ADR-0171 amendment 4): each value copied with its label, the layup of it after
+    MATERIAL_ASK: MATERIAL_PLAN,
+    "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls": plan(
+        question="What are the tape's G12 and nu12, and what layup and thickness should the walls have?",
+        unread=[{"quote": "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls", "reason": "no_value"}]),
     "use Tsai-Hill": plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), service=None),
     "what's the weather tomorrow": plan(service=None, unread=[{"quote": "what's the weather tomorrow", "reason": "not_offered"}]),
     "use Tsai-Hill and solve it again": plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), step("solve", "solve it again")),

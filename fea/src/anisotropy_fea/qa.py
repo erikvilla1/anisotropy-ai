@@ -46,7 +46,10 @@ SECOND_SOLVER = ("fea", "FEA-SECOND-SOLVER", "ADR-0030")
 MESH_STUDY = ("fea", "FEA-MESH-CONVERGED", "ADR-0068")
 SHELL_THICKNESS = ("physics", "PHYS-SHELL-THICKNESS", "ADR-0053 amendment 5")
 MESH_WORDS = {"reaction": "the reaction", "gauge_strain": "the strain in the gauge section", "plies": "the plies' shear stress",
-              "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section"}
+              "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section",
+              # an open-hole coupon's own values (ADR-0068 amendment 1)
+              "hole_kt": "the stress concentration factor at the hole", "hole_edge": "the stress around the hole's edge",
+              "hole_across": "the stress across the width beside the hole"}
 
 
 class QAError(ValueError):

@@ -74,7 +74,8 @@ export function layupWords(plies: readonly { angle_degrees: number }[]): string 
 
 /** The setup as the model tree lists it, read-only: each region's walls and layup, each support, each load and the criterion. */
 export type SetupRows = { regions: { id: string; walls: string; layup: string; detail: string }[]; supports: { id: string; holds: string; on: string }[];
-  loads: { id: string; is: string; on: string }[]; probes: { id: string; on: string }[]; criterion: string };
+  loads: { id: string; is: string; on: string }[]; probes: { id: string; on: string }[]; criterion: string;
+  materials: { id: string; name: string; constants: string }[] };
 
 const edgeList = (on: readonly (string | { wall: string; edge: string })[]): string => {
   const edges = on.map((o) => (typeof o === "string" ? o : `${o.wall} ${o.edge}`));
@@ -90,9 +91,10 @@ function loadWords(load: PartLoad): string {
 }
 
 export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows {
+  const own = new Map((setup.materials ?? []).map((m) => [m.id, m.name] as const)); // the setup's own materials, by their names
   return {
     regions: setup.regions.map((r) => {
-      const materials = [...new Set(r.plies.map((p) => p.material))].map(materialName).join(", ");
+      const materials = [...new Set(r.plies.map((p) => p.material))].map((id) => own.get(id) ?? materialName(id)).join(", ");
       const checked = (Array.isArray(check?.regions) ? check.regions as { id?: unknown; thickness_mm?: unknown }[] : []).find((c) => c.id === r.id);
       const thickness = typeof checked?.thickness_mm === "number" ? `, ${shown(checked.thickness_mm, 4)} mm` : ""; // the check's, never added up here
       return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}` };
@@ -100,6 +102,9 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
     supports: setup.supports.map((s) => ({ id: s.id, holds: capital(s.holds), on: edgeList(s.on) })),
     loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
     probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
+    materials: (setup.materials ?? []).map((m) => ({ id: m.id, name: m.name,
+      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}; `
+        + (m.strengths_MPa ? "strengths stated" : "no strengths, so no strength ratio") })),
     criterion: setup.criterion ? capital(criterionWords(setup.criterion))
       : check?.criterion ? `${capital(criterionWords(check.criterion))} (none stated)` : "None stated yet",
   };
@@ -239,7 +244,10 @@ export function solvedLine(result: PartResult): string {
 /** The verdict on the project card: the lowest strength ratio, and whether a ply fails under the loads stated. */
 export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
   const lowest = wallsByRatio(result)[0];
-  if (!lowest || lowest.lowest_strength_ratio === null) return { lead: "Solved.", text: "No wall has a strength ratio in this result.", value: null, after: "", tone: "none" };
+  if (!lowest || lowest.lowest_strength_ratio === null) {
+    const why = result.strength_ratios_missing ? ` ${result.strength_ratios_missing.charAt(0).toUpperCase()}${result.strength_ratios_missing.slice(1)}.` : "";
+    return { lead: "Solved.", text: `No wall has a strength ratio in this result.${why}`, value: null, after: "", tone: "none" };
+  }
   const r = lowest.lowest_strength_ratio;
   const where = wallName(map.walls.find((w) => w.id === lowest.id), lowest.id);
   const coarse = coarseMesh(result);

@@ -89,7 +89,8 @@ def with_args(raw: dict, n: int, **changed) -> dict:
 def test_the_model_sees_the_sentence_the_setup_the_rows_and_the_tools_and_no_name_note_or_email():
     view = planner.plan_view(ASK, PLATE)
     assert view["sentence"] == ASK and view["setup"]["regions"][0]["name"] == "Edge-Bottom" and "digest" not in view["setup"]
-    assert [tool["name"] for tool in view["tools"]] == ["hold", "move", "force", "pressure", "free", "unload", "row", "run", "answer"]
+    assert [tool["name"] for tool in view["tools"]] == ["hold", "move", "force", "pressure", "free", "unload", "row", "layup", "run", "answer"]
+    assert view["cases_done"] == []
     keys = [row["key"] for row in view["rows"]]
     assert "width" in keys and "library" in keys and "ply_1" in keys
     assert not {"filled_by", "notes", "date", "test", "units", "name_part", "own_name", "own_source"} & set(keys)
@@ -97,7 +98,7 @@ def test_the_model_sees_the_sentence_the_setup_the_rows_and_the_tools_and_no_nam
     assert "A. Engineer" not in shown and "north site" not in shown and "@" not in shown
     assert "check" not in [tool["name"] for tool in view["tools"]] and "qa" not in [tool["name"] for tool in view["tools"]]
     coupon = planner.plan_view("set the width to 20 mm and run it", COUPON)
-    assert [tool["name"] for tool in coupon["tools"]] == ["row", "run", "answer"]  # a coupon is held and loaded by its test's grips
+    assert [tool["name"] for tool in coupon["tools"]] == ["row", "layup", "run", "answer"]  # a coupon is held and loaded by its test's grips
 
 
 def test_the_schemas_stay_within_what_the_api_compiles_so_no_request_is_refused_for_them():
@@ -113,7 +114,7 @@ def test_the_schema_names_only_the_tools_regions_and_rows_on_offer():
     regions = item["properties"]["args"]["properties"]["region"]["anyOf"][0]["enum"]
     assert regions == ["Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right", "Face"]
     assert item["properties"]["args"]["required"] == list(planner.ARGS) and item["properties"]["args"]["additionalProperties"] is False
-    assert schema["required"] == ["steps", "question", "unread"] and schema["additionalProperties"] is False
+    assert schema["required"] == ["cases", "case", "steps", "question", "unread"] and schema["additionalProperties"] is False
     assert "minimum" not in json.dumps(schema) and "maxItems" not in json.dumps(schema)  # structured outputs take neither
     assert planner.plan_schema(COUPON)["properties"]["steps"]["items"]["properties"]["args"]["properties"]["region"] == {"type": "null"}
 
@@ -158,12 +159,11 @@ def test_too_many_steps_are_refused():
     sentence = "hold the bottom edge and the top edge and the left edge and the right edge, free them, run it"
     holds = [step("hold", "hold the bottom edge", region=r, dofs=[1, 2, 3]) for r in ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")]
     frees = [step("free", "free them", region=r) for r in ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")]
-    ten = plan(*holds, *frees, step("run", "run it"))  # 9 steps, 11 with the check and the QA: kept
-    assert planner.check_plan(ten, sentence, PLATE).reasons == []
-    eleven = plan(*holds, *frees, step("unload", "free them", region="Face"), step("unload", "free them", region="Edge-Top"),
-                  step("run", "run it"))  # 11 steps, 13 with the check and the QA
-    assert planner.check_plan(eleven, sentence, PLATE).reasons == [
-        "the plan has 13 steps with the checks the software adds; a plan has at most 12"]
+    most = plan(*holds, *frees, *holds, *frees, *holds, frees[0], step("run", "run it"))  # 22 steps, 24 with the check and the QA: kept
+    assert planner.check_plan(most, sentence, PLATE).reasons == []
+    more = plan(*holds, *frees, *holds, *frees, *holds, *frees[:2], step("run", "run it"))  # 23 steps, 25 with the check and the QA
+    assert planner.check_plan(more, sentence, PLATE).reasons == [
+        "the plan has 25 steps with the checks the software adds; a plan has at most 24"]
 
 
 def test_the_order_of_a_plan_is_changes_one_run_and_answers():
@@ -483,7 +483,7 @@ def test_an_unknown_region_or_too_many_steps_is_refused_and_a_fixed_plan_is_kept
     scripted(monkeypatch, nowhere, GOOD)
     kept = a_plan(planning.client, project(planning.client)).json()
     assert kept["state"] == "proposed" and kept["steps"] == PROPOSED["steps"]
-    long = plan(*[step("hold", "clamp the bottom edge", region="Edge-Bottom", dofs=[1, 2, 3])] * 10, step("run", "tell me if it holds"))
+    long = plan(*[step("hold", "clamp the bottom edge", region="Edge-Bottom", dofs=[1, 2, 3])] * 22, step("run", "tell me if it holds"))
     scripted(monkeypatch, long, nowhere)
     refused = a_plan(planning.client, project(planning.client)).json()
     assert refused["state"] == "refused" and "Edge-Middle is not a region of this model" in refused["reason"]

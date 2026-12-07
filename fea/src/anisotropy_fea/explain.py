@@ -176,6 +176,17 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
             face = flexure[side]
             facts.update({f"flex_{side}_ply": int(face["ply"]), f"flex_{side}_angle": printed(float(face["angle"])),
                           **{f"flex_{side}_{name}": printed(float(face[name])) for name in ("S11", "S22", "S12")}})
+        shear = flexure.get("shear")
+        if shear:  # the shear between the plies halfway along each shear span: the largest, and each interface while they are few
+            top = shear["largest"]
+            facts.update(flex_shear_place=shear["place"], flex_shear_y_left=printed(float(shear["y"][0])), flex_shear_y_right=printed(float(shear["y"][1])),
+                         flex_shear_max_below=int(top["below"]), flex_shear_max_above=int(top["above"]), flex_shear_max_z=printed(float(top["z"])),
+                         flex_shear_max_y=printed(float(top["y"])), flex_shear_max=printed(float(top["value"])), flex_shear_count=len(shear["interfaces"]))
+            if len(shear["interfaces"]) <= SHEAR_LISTED:
+                for face in shear["interfaces"]:
+                    k = int(face["below"])
+                    facts.update({f"flex_shear_{k}_below": k, f"flex_shear_{k}_above": int(face["above"]), f"flex_shear_{k}_z": printed(float(face["z"])),
+                                  f"flex_shear_{k}_left": printed(float(face["values"][0])), f"flex_shear_{k}_right": printed(float(face["values"][1]))})
     method = summary.get("test_method")
     if method:  # the quantities of the test standard, as the standard computes them from a test (ADR-0072)
         u = method["units"]
@@ -323,9 +334,13 @@ def followed_sentences(facts: dict[str, Any]) -> list[str]:
     return out
 
 
+SHEAR_LISTED = 12  # a bending coupon's sentence lists the shear at each interface up to this many interfaces; past it, the largest alone
+
+
 def flexure_sentence(facts: dict[str, Any]) -> str:
     """A bending coupon on its centre line (ADR-0089 amendment 10): the deflection and the two outer faces' stresses, each in its ply's fibre
-    axes, read on the line itself rather than at an element's centre, as a flexure test reports them."""
+    axes, read on the line itself rather than at an element's centre, as a flexure test reports them; then the shear stress between the
+    plies halfway along each shear span, the largest and, while there are few, each interface's."""
     S, L = facts["stress_unit"], facts["length_unit"]
 
     def face(side: str, words: str) -> str:
@@ -333,8 +348,20 @@ def flexure_sentence(facts: dict[str, Any]) -> str:
                 f"{number(facts[f'flex_{side}_S11'])} {S} along the fibres, sigma_2 = {number(facts[f'flex_{side}_S22'])} {S} across them and "
                 f"tau_12 = {number(facts[f'flex_{side}_S12'])} {S}")
 
-    return (f"On the coupon's centre line {facts['flex_place']} ({number(facts['flex_x'])} {L} across, {number(facts['flex_y'])} {L} along), the "
+    said = (f"On the coupon's centre line {facts['flex_place']} ({number(facts['flex_x'])} {L} across, {number(facts['flex_y'])} {L} along), the "
             f"deflection is {number(facts['flex_deflection'])} {L}; {face('bottom', 'bottom')}; {face('top', 'top')}.")
+    if "flex_shear_max" not in facts:
+        return said
+    said += (f" {facts['flex_shear_place'][:1].upper() + facts['flex_shear_place'][1:]} ({number(facts['flex_shear_y_left'])} and "
+             f"{number(facts['flex_shear_y_right'])} {L} along), the shear stress between the plies in the length-thickness plane is largest "
+             f"between plies {facts['flex_shear_max_below']} and {facts['flex_shear_max_above']} (z = {number(facts['flex_shear_max_z'])} {L}), "
+             f"{number(facts['flex_shear_max'])} {S} at {number(facts['flex_shear_max_y'])} {L}")
+    listed = [k for k in range(1, int(facts["flex_shear_count"]) + 1) if f"flex_shear_{k}_left" in facts]
+    if not listed:
+        return said + "."
+    each = "; ".join(f"between plies {facts[f'flex_shear_{k}_below']} and {facts[f'flex_shear_{k}_above']} (z = {number(facts[f'flex_shear_{k}_z'])} "
+                     f"{L}), {number(facts[f'flex_shear_{k}_left'])} and {number(facts[f'flex_shear_{k}_right'])} {S}" for k in listed)
+    return said + f". At each interface, at the two places in turn: {each}."
 
 
 def ply_stress_sentence(facts: dict[str, Any]) -> str:

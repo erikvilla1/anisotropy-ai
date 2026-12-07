@@ -243,7 +243,7 @@ the transverse shear strains (Whitney Eq. 10.4), constant through the thickness.
 \mathbf{C} = \begin{bmatrix} \bar{Q}_{55} & \bar{Q}_{45} \\ \bar{Q}_{45} & \bar{Q}_{44} \end{bmatrix}_k ,
 ```
 
-with $`\bar{Q}_{55} = G_{13} c^2 + G_{23} s^2`$, $`\bar{Q}_{44} = G_{13} s^2 + G_{23} c^2`$, $`\bar{Q}_{45} = (G_{13} - G_{23})\, c\, s`$ for a ply at angle $`\theta`$ ($`c = \cos\theta`$, $`s = \sin\theta`$), the ply's transverse shear stiffness in the laminate axes, computed by `ply_shear_moduli`, and $`\mathbf{T}(z)`$ the shear stress through the thickness per unit shear force of Section 8.6, $`\boldsymbol{\tau}(z) = \mathbf{T}(z)\,\mathbf{Q}`$ (ADR-0053 amendment 3). The shell's shear energy per unit area, $`\tfrac12 \mathbf{Q}^{\mathsf{T}}\mathbf{H}^{-1}\mathbf{Q}`$, is so that of its plies carrying the shear that their equilibrium gives when the plate bends about each axis in turn, the shear correction of Whitney (J. Appl. Mech. 40, 1973, 302-304) taken over both directions. $`\mathbf{T}`$ is quadratic through each ply, so three Gauss points a ply integrate it exactly. A homogeneous plate carries the parabolic shear and gets $`\mathbf{H} = \tfrac56 G h\,\mathbf{I}`$, Reissner's value; a laminate gets its own factor. The [0/90/90/0] laminate of $`E_1/E_2 = 25`$, $`G_{12} = G_{13} = 0.5E_2`$, $`G_{23} = 0.2E_2`$, $`\nu_{12} = 0.25`$ gets 0.595 of $`\sum t_k \bar{Q}_{55}`$ along $`x`$ and 0.720 of $`\sum t_k \bar{Q}_{44}`$ along $`y`$ in place of 5/6. In the first-order theory of a simply supported square plate of it under a double sine load, the centre deflection at a span of ten thicknesses is then 1.0 % above Pagano's elasticity solution instead of 10.1 % below, and 0.2 % above instead of 4.3 % below at twenty, while the bending stress on the top face, which the theory takes as linear through the thickness, is 3.8 % below at twenty instead of 2.9 %. Until 2026-12-04 every laminate took $`k = 5/6`$ of $`\sum t_k \mathbf{C}_k`$ (Whitney Section 10.4 lists 5/6, $`\pi^2/12`$ and 2/3 as the values in use). A section that states `*Transverse Shear Stiffness` keeps its own $`K_{11}, K_{22}, K_{12}`$, turned from the section's local axes to the laminate's as $`\mathbf{H} = \mathbf{R}^{\mathsf{T}}\mathbf{K}\mathbf{R}`$, and the Abaqus and Ansys files we write state ours (`*Transverse Shear Stiffness`, `SECCONTROL`), so another program solves the shell we solve. $`\mathbf{M}`$ is the moment per unit width in N and $`\mathbf{Q}`$ the transverse shear force per unit width in N/m. A lamina must state $`G_{13}`$ and $`G_{23}`$; an isotropic material takes both equal to $`G`$. The plies' stiffness and the section's are computed by `shear_stiffness_of_plies` and `transverse_shear_stiffness`, and the section with $`\mathbf{A}`$, $`\mathbf{B}`$, $`\mathbf{D}`$ and $`\mathbf{H}`$ is computed by `shell_section_stiffness`.
+with $`\bar{Q}_{55} = G_{13} c^2 + G_{23} s^2`$, $`\bar{Q}_{44} = G_{13} s^2 + G_{23} c^2`$, $`\bar{Q}_{45} = (G_{13} - G_{23})\, c\, s`$ for a ply at angle $`\theta`$ ($`c = \cos\theta`$, $`s = \sin\theta`$), the ply's transverse shear stiffness in the laminate axes, computed by `ply_shear_moduli`, and $`\mathbf{T}(z)`$ the shear stress through the thickness per unit shear force of Section 8.6, $`\boldsymbol{\tau}(z) = \mathbf{T}(z)\,\mathbf{Q}`$ (ADR-0053 amendment 3). The shell's shear energy per unit area, $`\tfrac12 \mathbf{Q}^{\mathsf{T}}\mathbf{H}^{-1}\mathbf{Q}`$, is so that of its plies carrying the shear that their equilibrium gives when the plate bends about each axis in turn, the shear correction of Whitney (J. Appl. Mech. 40, 1973, 302-304) taken over both directions. $`\mathbf{T}`$ is quadratic through each ply, so three Gauss points a ply integrate it exactly. A homogeneous plate carries the parabolic shear and gets $`\mathbf{H} = \tfrac56 G h\,\mathbf{I}`$, Reissner's value; a laminate gets its own factor. The [0/90/90/0] laminate of $`E_1/E_2 = 25`$, $`G_{12} = G_{13} = 0.5E_2`$, $`G_{23} = 0.2E_2`$, $`\nu_{12} = 0.25`$ gets 0.595 of $`\sum t_k \bar{Q}_{55}`$ along $`x`$ and 0.720 of $`\sum t_k \bar{Q}_{44}`$ along $`y`$ in place of 5/6. In the first-order theory of a simply supported square plate of it under a double sine load, the centre deflection at a span of ten thicknesses is then 1.0 % above Pagano's elasticity solution instead of 10.1 % below, and 0.2 % above instead of 4.3 % below at twenty, while the bending stress on the top face, which the theory takes as linear through the thickness, is 3.8 % below at twenty instead of 2.9 %. Until 2026-12-04 every laminate took $`k = 5/6`$ of $`\sum t_k \mathbf{C}_k`$ (Whitney Section 10.4 lists 5/6, $`\pi^2/12`$ and 2/3 as the values in use). A section that states `*Transverse Shear Stiffness` keeps its own $`K_{11}, K_{22}, K_{12}`$, turned from the section's local axes to the laminate's as $`\mathbf{H} = \mathbf{R}^{\mathsf{T}}\mathbf{K}\mathbf{R}`$, and the Abaqus and Ansys files we write state ours (`*Transverse Shear Stiffness`, `SECCONTROL`), so another program solves the shell we solve. While a section states it, Abaqus gives no estimate of the shear stress between the plies (`TSHR13`, `TSHR23`); the Abaqus file says so beside it, and that commenting the two lines out lets Abaqus compute its own stiffness from the plies, which its documentation calls a less accurate approximation for plies not symmetric about the midsurface (Elements Guide, "Shell Section Behavior"). $`\mathbf{M}`$ is the moment per unit width in N and $`\mathbf{Q}`$ the transverse shear force per unit width in N/m. A lamina must state $`G_{13}`$ and $`G_{23}`$; an isotropic material takes both equal to $`G`$. The plies' stiffness and the section's are computed by `shear_stiffness_of_plies` and `transverse_shear_stiffness`, and the section with $`\mathbf{A}`$, $`\mathbf{B}`$, $`\mathbf{D}`$ and $`\mathbf{H}`$ is computed by `shell_section_stiffness`.
 
 <!-- code: ply_shear_moduli, shear_stiffness_of_plies, transverse_shear_stiffness -->
 
@@ -1061,6 +1061,52 @@ The repair file is the engine's, the repair page's own, in millimetres and megap
 ### 17.7 What it leaves out
 
 The part is not solved again with the repair in it, so the repair's own stiffness neither draws load to the site nor sheds it. The load across the principal direction, the wall's bending at the repair and its shear across the thickness are not in the repair's laminate; the wall is taken flat at the repair; the lap is worked by hand and is elastic. A repair across a joint, on a wall whose region has more than one ply material or thickness, or with a patch of another material, is refused. The engine's repair is then the repair page's: its slice, sweeps and followed bond (Sections 11 to 13) are run there, not here.
+
+## 18. A stored result read at a place (`places.py`)
+
+A result as the solve stored it (`fields.field_data`) is read at a place named in words: a point, a height through the laminate, points along a line or out from a hole, a hole's edge, and the stress concentration factor at a hole (ADR-0181). Nothing is solved again; every value is one the solve stored, interpolated, averaged or extrapolated by the rules below, and says which.
+
+### 18.1 A point in an element
+
+A point $`\mathbf{x}`$ lies in the four-node element whose corners $`\mathbf{x}_i`$ map its natural coordinates $`(\xi, \eta)`$ onto it,
+
+```math
+\mathbf{x} = \sum_{i=1}^{4} N_i(\xi, \eta)\,\mathbf{x}_i , \qquad N_i = \tfrac14 (1 + \xi_i \xi)(1 + \eta_i \eta) ,
+```
+
+solved for $`(\xi, \eta)`$ by Newton's method from the element's middle; the point lies in the element when $`|\xi|, |\eta| \le 1`$ to within $`10^{-7}`$, so a point on a side or a corner lies in every element that shares it. This is computed by `shape` and `Grid.place`. A nodal quantity, a displacement, is interpolated with the same $`N_i`$. An element quantity is stored at the element's centroid, so it is taken as the element's own; at a point several elements share, it is their mean, each listed. A point in no element is answered from the element whose centroid is nearest, with that distance. This is computed by `value_at_point`.
+
+### 18.2 A height through the laminate
+
+The plies' faces lie at heights $`z_0 = -h/2`$ and $`z_k = z_{k-1} + t_k`$ from the mid-plane, $`t_k`$ ply $`k`$'s thickness counted from the bottom and $`h`$ their sum. A height on a face between plies $`k`$ and $`k + 1`$ gives ply $`k`$'s top face and ply $`k + 1`$'s bottom face, both, unless a side is named. A height inside ply $`k`$ of a shell, whose stress varies linearly between its faces, gives
+
+```math
+\sigma(z) = (1 - s)\,\sigma_\text{bottom} + s\,\sigma_\text{top} , \qquad s = \frac{z - z_{k-1}}{t_k} ;
+```
+
+a membrane ply has one value through its thickness. This is computed by `ply_edges` and `through`.
+
+### 18.3 A hole's edge
+
+An element value lies half an element in from a hole's edge, where the stress is lower than at the edge. So for each element on the edge the value is read at the centroids of the elements out along the radius through its centroid, nearest first, and the quadratic through the three of them, in the distance $`r - R`$ from the edge, is taken at $`r = R`$. The tangential stress at a centroid at polar angle $`\phi`$ from $`x`$ is
+
+```math
+\sigma_\theta = \sigma_x \sin^2\phi + \sigma_y \cos^2\phi - 2\,\tau_{xy} \sin\phi \cos\phi ,
+```
+
+from the laminate stress (the mean through the thickness) or from one ply's stress in the model's axes at one face. Each column keeps its angle from the load's axis; a value at another angle is taken in proportion between the two columns either side. This is computed by `edge_columns`.
+
+### 18.4 The stress concentration factor
+
+The far-field stress of a plate pulled in its plane is the force it carries over its gross section,
+
+```math
+S = \frac{|F|}{W\,h} ,
+```
+
+$`F`$ the reaction stored with the result, $`W`$ the plate's width across the pull and $`h`$ its thickness. It is computed by `far_field`. The stress concentration factor is the largest tangential stress on the edge (Section 18.3) over $`S`$. On the open-hole coupon's default mesh it lies within 3 % of Lekhnitskii's closed form (`test_places.py`).
+
+<!-- code: shape, Grid.place, value_at_point, ply_edges, through, edge_columns, far_field -->
 
 ## Checks
 
