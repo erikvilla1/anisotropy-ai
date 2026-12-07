@@ -25,10 +25,15 @@ support's forces and moments come out of the solve itself.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix
+
+from anisotropy_engine.failure import scaled_strength_ratios
+from anisotropy_engine.laminate import Ply, abd_matrices, ply_interfaces
+from anisotropy_engine.response import ply_surface_arrays
 
 from .membrane import GAUSS_POINTS, GAUSS_WEIGHTS, SINGULAR_PIVOT_RATIO, shape_derivatives, shape_functions
 from .mesh import KernelError
@@ -44,6 +49,9 @@ DRILLING = 0.01  # the drilling penalty per unit area, as a share of the laminat
 FLAT_NORMAL = 1e-12  # an element whose diagonals' cross product is this share of the square of its longer diagonal has no plane
 WARP_MOST = 0.1  # an element whose nodes lie farther off its plane than this share of its shorter diagonal is refused: too warped
 CHUNK = 20_000  # elements formed at once: (CHUNK, 24, 24) doubles hold 92 MB
+_G = 1.0 / np.sqrt(3.0)
+IN_PLANE = ((-_G, -_G), (_G, -_G), (-_G, _G), (_G, _G))  # the 2 by 2 Gauss points, xi counted first, as the part's solve numbers them
+SAME_LAW = 1e-9  # a section's A, B and D and those of the plies given for it agree to this share of their largest term
 
 
 @dataclass(frozen=True)
@@ -340,3 +348,79 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
                          curvature=curvature, shear_strain=shear, section_force=on(A, strain) + on(B, curvature),
                          moment=on(B, strain) + on(D, curvature), shear_force=on(H, shear),
                          free_residual=float(np.abs(residual[free]).max()) if free.size else 0.0)
+
+
+@dataclass(frozen=True)
+class PlyFaces:
+    """Both faces of every ply under each in-plane point of every element, one row each, in the order element, point, ply, face:
+    the element; the point (0 to 3 for `IN_PLANE`); the ply, counted from the element's bottom face (the side its normal points away
+    from) as the engine counts it; the face (0 bottom, 1 top); its height along the normal from the mid-surface (m); where it lies
+    (m); and its stress in the ply's fibre axes [sigma1, sigma2, tau12] (Pa)."""
+
+    element: np.ndarray
+    point: np.ndarray
+    ply: np.ndarray
+    face: np.ndarray
+    height: np.ndarray
+    place: np.ndarray
+    stress_12: np.ndarray
+
+
+def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=IN_PLANE) -> PlyFaces:
+    """Each ply's stress on both its faces at each point of every element (`PlyFaces`): the element's membrane strain and curvature
+    there, in its axes, which are its laminate's (`facet_states`), put through its section's plies by the engine
+    (`ply_surface_arrays`, the operations of `ply_surfaces`): eps(z) = eps0 + z kappa, sigma = Qbar eps, turned into each ply's fibre
+    axes. `plies[s]` are section s's engine plies, bottom first; a list whose A, B and D are not the section's is refused, so a
+    stress is never read on another laminate than the one solved."""
+    shell = solution.shell
+    if len(plies) != len(shell.sections):
+        raise KernelError(f"{len(plies)} ply lists for {len(shell.sections)} sections")
+    for s, (section, stack) in enumerate(zip(shell.sections, plies)):
+        A, B, D = abd_matrices(list(stack))
+        scale = max(float(np.abs(section.A).max()), 1e-300)
+        length = max(float(np.sqrt(np.abs(section.D).max() / scale)), 1e-300)  # a length that makes B and D comparable with A
+        if (np.abs(A - section.A).max() > SAME_LAW * scale or np.abs(B - section.B).max() > SAME_LAW * scale * length
+                or np.abs(D - section.D).max() > SAME_LAW * scale * length**2):
+            raise KernelError(f"section {s}: the plies given are not the laminate it was solved with")
+    points = [(float(xi), float(eta)) for xi, eta in points]
+    strain, curvature, _ = facet_states(shell, solution.displacement, points, solution.frames)  # (ne, p, 3)
+    middle = np.einsum("pa,kai->kpi", np.array([shape_functions(xi, eta) for xi, eta in points]), shell.nodes[shell.elements])
+    normal = solution.frames.rotation[:, 2]
+    rows = []
+    section_of = np.asarray(shell.section_of, dtype=int)
+    for s, stack in enumerate(plies):
+        members = np.flatnonzero(section_of == s)
+        if not members.size:
+            continue
+        count, n = len(stack), members.size * len(points)
+        _, _, _, stress_12 = ply_surface_arrays(list(stack), strain[members].reshape(n, 3), curvature[members].reshape(n, 3))
+        z = ply_interfaces(list(stack))
+        element = np.repeat(members, len(points) * count * 2)
+        point = np.tile(np.repeat(np.arange(len(points)), count * 2), members.size)
+        ply = np.tile(np.repeat(np.arange(count), 2), n)
+        face = np.tile([0, 1], n * count)
+        height = z[ply + face]
+        place = middle[element, point] + height[:, None] * normal[element]
+        rows.append((element, point, ply, face, height, place, stress_12.reshape(n * count * 2, 3)))
+    if not rows:
+        return PlyFaces(*(np.zeros(0, dtype=int) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3)))
+    columns = [np.concatenate(column) for column in zip(*rows)]
+    order = np.lexsort((columns[3], columns[2], columns[1], columns[0]))
+    return PlyFaces(*(column[order] for column in columns))
+
+
+def facet_strength_ratios(faces: PlyFaces, solution: FacetSolution, plies: Sequence[list[Ply]], criterion: str = "max_stress",
+                          f12_star: float | None = None) -> np.ndarray:
+    """Each face's strength ratio R, the factor every load may be multiplied by before the criterion is reached, by the engine
+    (`scaled_strength_ratios`), material by material. A ply whose material states no strengths has none: its faces get infinity."""
+    section = np.asarray(solution.shell.section_of, dtype=int)[faces.element]
+    material = [plies[s][k].material for s, k in zip(section.tolist(), faces.ply.tolist())]
+    ratio = np.full(len(material), np.inf)
+    kinds: dict[int, list[int]] = {}
+    for row, lamina in enumerate(material):
+        kinds.setdefault(id(lamina), []).append(row)
+    for chosen in kinds.values():
+        lamina = material[chosen[0]]
+        if lamina.strengths is not None:
+            ratio[chosen], _ = scaled_strength_ratios(criterion, lamina, faces.stress_12[chosen], f12_star, with_modes=False)
+    return ratio
