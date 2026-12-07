@@ -1255,6 +1255,20 @@ Our shell and CalculiX's are solved on one mesh (the part's job, once our answer
 
 <!-- code: near_features, face_keys, twin_check, second_solver_check, twin_not_run -->
 
+A wall thick for a shell is not compared either (ADR-0182 amendment 7). CalculiX's composite shell is one twenty-node brick through the laminate, and it is stiffer in the shear through the thickness than the first-order theory our shell keeps (Section 8), more so as that shear takes a larger part in the bending. How large a part is read from our own solve, as a coupon's is (Section 8.7): the energy stored in that shear over the energy stored in bending, summed over a wall's elements at their centroids, and over the whole part, computed by `shear_shares`. A wall whose share is 0.05 or more, the limit past which the coupon's result says its laminate is thick for a shell (ADR-0053 amendment 5), has its ply stresses left out of the comparison; a part whose own share is 0.05 or more has its displacements left out; and a part with nothing left to compare is said not checked, with why. A [0/90/0/90]s IM7/8552 plate clamped on its four edges under a pressure, 20 elements across, measured:
+
+| Thicknesses across | Share | Our largest deflection over the second solver's |
+|---|---|---|
+| 100 | 0.020 | -0.08 % |
+| 40 | 0.12 | +1.3 % |
+| 20 | 0.47 | +5.2 % |
+| 10 | 1.79 | +13.8 % |
+| 5 | 6.7 | +21.2 % |
+
+Our shell there is the plate's first-order shell, its shear stiffness through the thickness from the plies' equilibrium (Section 8); the second solver's brick bends less as the share grows, so the twin would have failed on the plates 40 thicknesses across and thicker and blamed the answer. The example wing's inner ribs, bent across their 47 mm depth, store 17 % and are not compared; its skins and spars mostly stretch and have no share.
+
+<!-- code: shear_shares -->
+
 ### 20.7 The mesh our shell needs
 
 Measured against closed forms, at the part flow's own rule (Section 15's mesh check: 64 elements round a hole, 32 to a full turn of a curve, 2 across a wall):
