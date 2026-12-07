@@ -1,0 +1,351 @@
+"""Our laminate shell on walls in space (`facet_shell.py`, ADR-0182; fea/docs/theory.md, Section 19): the element alone, the flat
+kernel's cases in the plane, a sheet pulled in its plane beside a hole, two curved shells of MacNeal and Harder's standard set, a
+laminated tube under pressure, a tube clamped at one end against the shear-deformable closed form, and a box beam against beam
+theory, turned in space."""
+
+import math
+import tomllib
+
+import numpy as np
+import pytest
+
+from anisotropy_engine.laminate import Ply, abd_matrices
+from anisotropy_engine.lamina import Lamina
+from anisotropy_fea import facet_shell, paths
+from anisotropy_fea.abaqus_reader import read_deck
+from anisotropy_fea.facet_shell import (DOFS, FacetShell, Laminate, element_frames, element_stiffness_facet, facet_pressure_loads, solve_facet,
+                                        facet_traction_loads)
+from anisotropy_fea.membrane import constraint_map, solve_membrane
+from anisotropy_fea.mesh import KernelError, mesh_from_deck, ply_shear_moduli, shear_stiffness_of_plies
+from anisotropy_fea.shell import constraint_map_shell, needs_shell, solve_shell
+
+CASES = paths.FEA / "checks" / "cases"
+TURN = np.linalg.qr(np.random.default_rng(3).normal(size=(3, 3)))[0]  # an arbitrary orientation in space
+IM7 = Lamina(E1=161e9, E2=11.38e9, G12=5.17e9, nu12=0.32)  # the plate closed forms' IM7 (tools/plate_closed_forms.py), G23 = E2 / 3
+
+
+def isotropic(E: float, nu: float, h: float) -> Laminate:
+    G = E / (2.0 * (1.0 + nu))
+    Q = E / (1.0 - nu**2) * np.array([[1.0, nu, 0.0], [nu, 1.0, 0.0], [0.0, 0.0, (1.0 - nu) / 2.0]])
+    return Laminate(A=Q * h, B=np.zeros((3, 3)), D=Q * h**3 / 12.0, H=5.0 / 6.0 * G * h * np.eye(2))
+
+
+def laminate(angles, ply_m: float) -> Laminate:
+    plies = [Ply(material=IM7, angle_deg=a, thickness_m=ply_m) for a in angles]
+    A, B, D = abd_matrices(plies)
+    H = shear_stiffness_of_plies(plies, [ply_shear_moduli((IM7.G12, IM7.E2 / 3.0), a) for a in angles])
+    return Laminate(A=A, B=B, D=D, H=H)
+
+
+def grid(n: int, m: int, point):
+    """Nodes point(i / n, j / m) and the quadrilaterals between them, with the index of node (i, j)."""
+    index = lambda i, j: i * (m + 1) + j  # noqa: E731
+    nodes = np.array([point(i / n, j / m) for i in range(n + 1) for j in range(m + 1)], dtype=float)
+    elements = np.array([[index(i, j), index(i + 1, j), index(i + 1, j + 1), index(i, j + 1)] for i in range(n) for j in range(m)])
+    return nodes, elements, index
+
+
+def outward(nodes: np.ndarray, elements: np.ndarray, centre_of) -> np.ndarray:
+    """The elements listed counterclockwise about the normal pointing away from `centre_of(element centres)`."""
+    corners = nodes[elements]
+    normal = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1])
+    away = corners.mean(axis=1) - centre_of(corners.mean(axis=1))
+    return np.where((np.einsum("ki,ki->k", normal, away) < 0.0)[:, None], elements[:, ::-1], elements)
+
+
+# ------------------------------------------------------------------------------------------------------------------------- the element
+
+WARPED = np.array([[0.0, 0.0, 0.5e-3], [0.1, 0.01, -0.5e-3], [0.12, 0.06, 0.5e-3], [-0.01, 0.05, -0.5e-3]])
+
+
+def one_element(section: Laminate) -> FacetShell:
+    nodes = WARPED @ TURN.T + np.array([0.3, -0.2, 1.0])
+    return FacetShell(nodes=nodes, elements=np.array([[0, 1, 2, 3]]), section_of=np.array([0]), sections=(section,), reference=TURN[:, 0])
+
+
+@pytest.mark.parametrize("section", [isotropic(70e9, 0.3, 1e-3), laminate([0, 45, 90], 0.2e-3)], ids=["isotropic", "unsymmetric"])
+def test_a_warped_element_in_space_is_symmetric_with_exactly_six_rigid_motions(section):
+    shell = one_element(section)
+    k = element_stiffness_facet(shell, np.array([0]), element_frames(shell))[0]
+    assert np.abs(k - k.T).max() < 1e-14 * np.abs(k).max()
+    eigenvalues = np.linalg.eigvalsh(k)
+    assert int(np.sum(np.abs(eigenvalues) < 1e-9 * eigenvalues.max())) == 6  # three translations and three rotations, no spurious mode
+    for axis in range(3):  # each translation and each rigid rotation about the global axes, the rotation dofs turning with it
+        moved = np.zeros((4, DOFS))
+        moved[:, axis] = 1e-3
+        assert np.abs(k @ moved.ravel()).max() < 1e-14 * np.abs(k).max()
+        turned = np.zeros((4, DOFS))
+        theta = np.eye(3)[axis] * 1e-3
+        turned[:, :3], turned[:, 3:] = np.cross(theta, shell.nodes), theta
+        assert np.abs(k @ turned.ravel()).max() < 1e-14 * np.abs(k).max()
+
+
+def test_an_element_frame_takes_the_reference_direction_onto_its_plane():
+    frames = element_frames(one_element(isotropic(70e9, 0.3, 1e-3)))
+    e1, e2, e3 = frames.rotation[0]
+    assert e3 == pytest.approx(TURN[:, 2], abs=0.02)  # the warped element's normal stays near the plane it was drawn in
+    assert e1 @ e3 == pytest.approx(0.0, abs=1e-15) and np.cross(e3, e1) == pytest.approx(e2, abs=1e-15)
+    assert frames.heights[0] == pytest.approx(frames.heights[0, 0] * np.array([1, -1, 1, -1]), abs=1e-15)  # +h, -h, +h, -h off the plane
+
+
+def test_a_too_warped_element_and_a_reference_along_the_normal_are_refused():
+    section = isotropic(70e9, 0.3, 1e-3)
+    bent = WARPED * np.array([1.0, 1.0, 40.0])  # corners 20 mm off a plane whose shorter diagonal is 117 mm
+    with pytest.raises(KernelError, match="warped"):
+        element_frames(FacetShell(bent, np.array([[0, 1, 2, 3]]), np.array([0]), (section,), np.array([1.0, 0, 0])))
+    with pytest.raises(KernelError, match="along its normal"):
+        element_frames(FacetShell(WARPED, np.array([[0, 1, 2, 3]]), np.array([0]), (section,), np.array([0.0, 0, 1.0])))
+
+
+def test_a_pressure_pushes_against_the_normal_and_a_traction_adds_up_to_its_force():
+    shell = one_element(isotropic(70e9, 0.3, 1e-3))
+    frames = element_frames(shell)
+    area = 0.5 * np.linalg.norm(np.cross(shell.nodes[2] - shell.nodes[0], shell.nodes[3] - shell.nodes[1]))
+    f = facet_pressure_loads(shell, np.array([2.0e3]))
+    assert f[:, :3].sum(axis=0) == pytest.approx(-2.0e3 * area * frames.rotation[0, 2], rel=1e-12)
+    assert np.abs(f[:, 3:]).max() == 0.0
+    g = facet_traction_loads(shell, np.array([[0.0, 0.0, -90.0]]))
+    assert g[:, :3].sum(axis=0) == pytest.approx([0.0, 0.0, -90.0 * area], rel=1e-12, abs=1e-12)
+
+
+# ---------------------------------------------------------------------------------------------------------------- flat, in the plane
+
+def facet_of_deck(deck):
+    """The flat kernel's mesh, holds and loads as a facet shell in the plane z = 0 with x as every element's laminate axis."""
+    mesh = mesh_from_deck(deck, shell=True)
+    dofmap = constraint_map_shell(deck, mesh)
+    assert (dofmap.representative == np.arange(dofmap.representative.size)).all()  # no couplings in these decks
+    n = mesh.node_count
+    forces = np.zeros((n, DOFS))
+    forces[:, :5] = dofmap.loads.reshape(n, 5)
+    sections = tuple(Laminate(s.A, s.B, s.D, s.H) for s in mesh.sections)
+    shell = FacetShell(np.column_stack([mesh.xy, np.zeros(n)]), mesh.connectivity, mesh.element_section, sections, np.array([1.0, 0.0, 0.0]))
+    return mesh, shell, {divmod(r, 5): value for r, value in dofmap.prescribed.items()}, forces
+
+
+SHELL_CASES = [path for path in sorted(CASES.glob("*.toml"))
+               if needs_shell(read_deck((CASES / tomllib.loads(path.read_text())["mesh"]["deck"]).resolve(), "mm-MPa"))]
+
+
+@pytest.mark.parametrize("path", SHELL_CASES, ids=[path.stem for path in SHELL_CASES])
+def test_every_flat_shell_case_is_the_flat_kernels_answer(path):
+    """Each committed case the flat kernel solves (Navier plates, the cantilever strip, the bending patch) gives the same
+    displacements, rotations and moments in the plane: the element in its own axes is the flat shell's, and the drilling rotation of
+    a flat sheet carries nothing."""
+    case = tomllib.loads(path.read_text())
+    deck = read_deck((CASES / case["mesh"]["deck"]).resolve(), case["units"])
+    mesh, shell, held, forces = facet_of_deck(deck)
+    flat = solve_shell(deck, mesh)
+    ours = solve_facet(shell, held, forces)
+    assert np.abs(ours.displacement[:, :5] - flat.displacement).max() <= 1e-9 * np.abs(flat.displacement).max()
+    assert np.abs(ours.moment - flat.moment).max() <= 1e-9 * np.abs(flat.moment).max()
+    assert np.abs(ours.displacement[:, 5]).max() <= 1e-12 * np.abs(flat.displacement).max()
+
+
+def test_a_sheet_pulled_in_its_plane_beside_a_hole_reads_the_membrane_kernels_stresses():
+    """The Kirsch case's plate (`open-hole-isotropic-kirsch`), its bending dofs held: the drilling penalty ties the drilling rotation to
+    the membrane's own rotation, so it stiffens the sheet by a little; at `DRILLING` the section forces stay within 1e-4 of the
+    membrane kernel's on 7,056 elements (2.3e-5 measured)."""
+    case = tomllib.loads((CASES / "open-hole-isotropic-kirsch.toml").read_text())
+    deck = read_deck((CASES / case["mesh"]["deck"]).resolve(), case["units"])
+    membrane_mesh = mesh_from_deck(deck)
+    dofmap = constraint_map(deck, membrane_mesh)
+    assert (dofmap.representative == np.arange(dofmap.representative.size)).all()
+    reference = solve_membrane(deck, membrane_mesh)
+    mesh = mesh_from_deck(deck, shell=True)
+    n = mesh.node_count
+    held = {divmod(r, 2): value for r, value in dofmap.prescribed.items()}
+    held.update({(i, d): 0.0 for i in range(n) for d in (2, 3, 4)})
+    forces = np.zeros((n, DOFS))
+    forces[:, :2] = dofmap.loads.reshape(n, 2)
+    sections = tuple(Laminate(s.A, s.B, s.D, s.H) for s in mesh.sections)
+    ours = solve_facet(FacetShell(np.column_stack([mesh.xy, np.zeros(n)]), mesh.connectivity, mesh.element_section, sections,
+                                  np.array([1.0, 0.0, 0.0])), held, forces)
+    assert np.abs(ours.section_force - reference.section_force).max() <= 1e-4 * np.abs(reference.section_force).max()
+    assert np.abs(ours.displacement[:, :2] - reference.displacement).max() <= 1e-5 * np.abs(reference.displacement).max()
+
+
+# --------------------------------------------------------------------------------------------------------------- curved, in space
+
+def scordelis_lo(n: int) -> float:
+    """MacNeal and Harder's Scordelis-Lo roof (Finite Elem. Anal. Des. 1, 1985, 3-20): a cylindrical roof, R 25, length 50, half-angle
+    40 degrees, t 0.25, E 4.32e8, nu 0, its own weight 90 per unit area, its curved ends on diaphragms (u_y = u_z = 0), its straight edges
+    free; a quarter of it by symmetry. Answers the free edge's middle's sag, 0.3024 in their table."""
+    R, L, phi = 25.0, 50.0, math.radians(40.0)
+    nodes, elements, index = grid(n, n, lambda a, b: (L / 2 * a, R * math.sin(phi * b), R * math.cos(phi * b)))
+    elements = outward(nodes, elements, lambda c: c * np.array([1.0, 0.0, 0.0]))
+    shell = FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (isotropic(4.32e8, 0.0, 0.25),), np.array([1.0, 0.0, 0.0]))
+    held = {}
+    for k, (x, y, _) in enumerate(nodes):
+        if abs(x) < 1e-9:
+            held.update({(k, 0): 0.0, (k, 4): 0.0, (k, 5): 0.0})  # symmetry about the plane x = 0
+        if abs(y) < 1e-9:
+            held.update({(k, 1): 0.0, (k, 3): 0.0, (k, 5): 0.0})  # symmetry about the plane y = 0
+        if abs(x - L / 2) < 1e-9:
+            held.update({(k, 1): 0.0, (k, 2): 0.0})  # the diaphragm
+    weight = np.zeros((len(elements), 3))
+    weight[:, 2] = -90.0
+    return -float(solve_facet(shell, held, traction=weight).displacement[index(0, n), 2])
+
+
+def hemisphere(n: int) -> float:
+    """MacNeal and Harder's pinched hemisphere with an 18 degree hole at its top: R 10, t 0.04, E 6.825e7, nu 0.3, two pairs of opposite
+    forces of 2 on its equator; a quarter of it by symmetry, so 1 each. Answers the loaded point's movement along its force, 0.094."""
+    R, top = 10.0, math.radians(18.0)
+    nodes, elements, index = grid(n, n, lambda a, b: (R * math.sin(top + a * (math.pi / 2 - top)) * math.cos(b * math.pi / 2),
+                                                      R * math.sin(top + a * (math.pi / 2 - top)) * math.sin(b * math.pi / 2),
+                                                      R * math.cos(top + a * (math.pi / 2 - top))))
+    elements = outward(nodes, elements, lambda c: 0.0 * c)
+    shell = FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (isotropic(6.825e7, 0.3, 0.04),), np.array([0.0, 0.0, 1.0]))
+    held = {}
+    for k, (x, y, _) in enumerate(nodes):
+        if abs(y) < 1e-9:
+            held.update({(k, 1): 0.0, (k, 3): 0.0, (k, 5): 0.0})
+        if abs(x) < 1e-9:
+            held.update({(k, 0): 0.0, (k, 4): 0.0, (k, 5): 0.0})
+    held[(index(n, 0), 2)] = 0.0  # the one vertical hold
+    forces = np.zeros((len(nodes), DOFS))
+    forces[index(n, 0), 0], forces[index(n, n), 1] = 1.0, -1.0
+    return float(solve_facet(shell, held, forces).displacement[index(n, 0), 0])
+
+
+def test_the_scordelis_lo_roof_converges_to_its_reference():
+    """0.3024 within 1.5 % at 16 by 16 elements on the quarter and within 1 % at 32 by 32 (0.989 and 0.995 measured)."""
+    assert scordelis_lo(16) == pytest.approx(0.3024, rel=0.015)
+    assert scordelis_lo(32) == pytest.approx(0.3024, rel=0.01)
+
+
+def test_the_pinched_hemisphere_converges_to_its_reference():
+    """0.094 within 1.5 % at 16 by 16 and within 1 % at 32 by 32 (0.988 and 0.992 measured). A shell whose drilling rotation were tied
+    with the whole of A66 read 0.67 at 8 by 8: the penalty's size is why `DRILLING` is a hundredth."""
+    assert hemisphere(16) == pytest.approx(0.094, rel=0.015)
+    assert hemisphere(32) == pytest.approx(0.094, rel=0.01)
+
+
+def tube(section: Laminate, R: float, xs: np.ndarray, around: int, quarter: bool):
+    """A tube along x of radius R through the stations xs, `around` elements round the whole of it or round a quarter of it."""
+    span = math.pi / 2 if quarter else 2 * math.pi
+    ring = [(R * math.cos(span * j / around), R * math.sin(span * j / around)) for j in range(around + (1 if quarter else 0))]
+    m = len(ring)
+    nodes = np.array([(x, y, z) for x in xs for (y, z) in ring])
+    index = lambda i, j: i * m + (j % m)  # noqa: E731
+    elements = np.array([[index(i, j), index(i + 1, j), index(i + 1, j + 1), index(i, j + 1)] for i in range(len(xs) - 1) for j in range(around)])
+    elements = outward(nodes, elements, lambda c: c * np.array([1.0, 0.0, 0.0]))
+    return FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (section,), np.array([1.0, 0.0, 0.0])), index, m
+
+
+def test_a_laminated_tube_under_pressure_and_its_end_load_carries_them_as_laminate_theory_does():
+    """A [55/-55]s tube pressed from inside and pulled by its closed ends' load, free to swell: every element carries N_x and N_theta
+    alone, no shear and no moment. The facets are chords of the circle, so each carries the hoop force p R cos(pi / m) of the polygon
+    and the end load over the polygon's perimeter; both to 1e-9, and the supports carry nothing but the end load."""
+    R, p, around = 0.05, 1.0e6, 64
+    shell, index, m = tube(laminate([55, -55, -55, 55], 0.25e-3), R, np.linspace(0.0, 0.2, 21), around, quarter=False)
+    held = {(index(0, j), 0): 0.0 for j in range(m)}
+    held.update({(index(0, 0), 2): 0.0, (index(0, around // 2), 2): 0.0, (index(0, around // 4), 1): 0.0})  # no rigid motion, free to swell
+    forces = np.zeros((shell.node_count, DOFS))
+    end = math.pi * R**2 * p
+    for j in range(m):
+        forces[index(20, j), 0] = end / m
+    solved = solve_facet(shell, held, forces, pressure=np.full(shell.element_count, -p))  # from inside: against the outward normal's face
+    perimeter = 2 * around * R * math.sin(math.pi / around)
+    assert solved.section_force[:, 0] == pytest.approx(np.full(shell.element_count, end / perimeter), rel=1e-9)
+    assert solved.section_force[:, 1] == pytest.approx(np.full(shell.element_count, p * R * math.cos(math.pi / around)), rel=1e-9)
+    assert np.abs(solved.section_force[:, 2]).max() < 1e-9 * p * R and np.abs(solved.moment).max() < 1e-9 * p * R * 1e-3
+    assert solved.reaction.sum(axis=0)[:3] == pytest.approx([-end, 0.0, 0.0], abs=1e-6 * end)
+
+
+def clamped_tube_moment(section: Laminate, R: float, p: float, x: np.ndarray) -> np.ndarray:
+    """M_x along a long tube clamped at x = 0 (w = psi = 0) under an inside pressure p, no axial force, by the first-order shear
+    deformation theory of an axisymmetric shell: N_theta = (A22 - A12^2 / A11) w / R, M_x = D11 psi', Q_x = H11 (w' + psi),
+    M_x' = Q_x and Q_x' = N_theta / R - p. Away from the end w = p R^2 / (A22 - A12^2 / A11); near it w - that = sum of C e^(lambda x) over
+    the two decaying roots of D11 H11 lambda^4 - k D11 lambda^2 + k H11 = 0, k = (A22 - A12^2 / A11) / R^2. With H11 infinite it is the
+    beam on an elastic foundation (Timoshenko and Woinowsky-Krieger, Section 114), M_x(0) = -p / (2 beta^2)."""
+    A, D, H = section.A, section.D[0, 0], section.H[0, 0]
+    k = (A[1, 1] - A[0, 1] ** 2 / A[0, 0]) / R**2
+    root = np.sqrt(complex((k / H) ** 2 - 4.0 * k / D))
+    roots = [-np.sqrt((k / H + sign * root) / 2.0) for sign in (1.0, -1.0)]
+    roots = [r if r.real < 0 else -r for r in roots]
+    psi = [H * r / (D * r * r - H) for r in roots]  # psi per unit of w's coefficient
+    C = np.linalg.solve(np.array([[1.0, 1.0], psi], dtype=complex), np.array([-p / k, 0.0], dtype=complex))
+    return np.real(sum(D * r * s * c * np.exp(r * x) for r, s, c in zip(roots, psi, C)))
+
+
+@pytest.mark.parametrize("section", [isotropic(70e9, 0.3, 2e-3), laminate([0, 90, 90, 0], 0.5e-3)], ids=["isotropic", "cross-ply"])
+def test_a_tube_clamped_at_one_end_bends_there_as_the_shear_deformable_closed_form(section):
+    """R = 100 mm, 2 mm thick, 1 MPa inside, 64 facets round it (a quarter by symmetry) and 1 mm stations: M_x along the tube within
+    0.5 % of the end moment everywhere (0.3 % isotropic, 0.04 % cross-ply measured). The shear-deformable end moment is 2 % (isotropic)
+    and 15 % (cross-ply) below the thin-shell one, and the shell reads it."""
+    R, p = 0.1, 1.0e6
+    shell, _, _ = tube(section, R, np.arange(0.0, 0.2005, 1e-3), 16, quarter=True)
+    held = {}
+    for k, (x, y, z) in enumerate(shell.nodes):
+        if abs(x) < 1e-12:
+            held.update({(k, d): 0.0 for d in range(DOFS)})
+        if abs(z) < 1e-12:
+            held.update({(k, 2): 0.0, (k, 3): 0.0, (k, 4): 0.0})
+        if abs(y) < 1e-12:
+            held.update({(k, 1): 0.0, (k, 3): 0.0, (k, 5): 0.0})
+    solved = solve_facet(shell, held, pressure=np.full(shell.element_count, -p))
+    x = shell.nodes[shell.elements].mean(axis=1)[:, 0]
+    exact = clamped_tube_moment(section, R, p, x)
+    end = abs(float(clamped_tube_moment(section, R, p, np.zeros(1))[0]))
+    assert np.abs(solved.moment[:, 0] - exact).max() <= 0.005 * end
+    far = shell.nodes[:, 0] == pytest.approx(0.1, abs=1e-9)
+    swell = np.linalg.norm(solved.displacement[far, 1:3], axis=1)
+    assert swell == pytest.approx(p * R**2 / (section.A[1, 1] - section.A[0, 1] ** 2 / section.A[0, 0]), rel=2e-3)
+
+
+def box_beam(along: int, across: int, turn: np.ndarray | None = None, section: Laminate | None = None):
+    """A square tube 100 mm wide on its walls' mid-lines, 2 mm thick, 2 m long, clamped at one end, 1 kN across it at the other spread
+    over its two side walls' end nodes. Answers the end's mean movement along the load, and N_x at the middle of the top wall at
+    half-length, turned back from `turn`."""
+    b, t, L, P = 0.1, 2e-3, 2.0, 1000.0
+    turn = np.eye(3) if turn is None else turn
+    section = section or isotropic(70e9, 0.3, t)
+    corners = [(-b / 2, -b / 2), (b / 2, -b / 2), (b / 2, b / 2), (-b / 2, b / 2)]
+    ring = np.array([np.array(corners[k]) + (np.array(corners[(k + 1) % 4]) - np.array(corners[k])) * j / across for k in range(4) for j in range(across)])
+    shell, index, m = tube(section, 1.0, np.linspace(0.0, L, along + 1), 4 * across, quarter=False)
+    nodes = np.array([(x, y, z) for x in np.linspace(0.0, L, along + 1) for (y, z) in ring])
+    elements = outward(nodes, shell.elements, lambda c: c * np.array([1.0, 0.0, 0.0]))
+    turned = FacetShell(nodes @ turn.T, elements, shell.section_of, shell.sections, turn @ np.array([1.0, 0.0, 0.0]))
+    held = {(n, d): 0.0 for n in range(m) for d in range(DOFS)}
+    forces = np.zeros((len(nodes), DOFS))
+    sides = [index(along, j) for j in range(m) if abs(abs(ring[j, 0]) - b / 2) < 1e-12]
+    for n in sides:
+        forces[n, :3] = turn @ np.array([0.0, 0.0, -P / len(sides)])
+    solved = solve_facet(turned, held, forces)
+    end = np.mean([turn.T @ solved.displacement[index(along, j), :3] for j in range(m)], axis=0)
+    centre = nodes[elements].mean(axis=1)
+    top = np.flatnonzero((np.abs(centre[:, 0] - L / 2) < L / along) & (np.abs(centre[:, 2] - b / 2) < 1e-9) & (np.abs(centre[:, 1]) < b / across))
+    return -float(end[2]), float(solved.section_force[top, 0].mean())
+
+
+def test_a_box_beam_bends_as_a_beam_and_reads_the_same_turned_in_space():
+    """Thin-walled beam theory: I = 2 t b^3 / 3 on the mid-lines, the end's movement P L^3 / (3 E I) + P L / (G 2 b t) and the top wall's
+    N_x = M (b / 2) t / I at half-length. 160 stations and 16 elements across each wall read both within 0.5 % (0.24 % and 0.17 %
+    measured; 0.7 % each at 80 and 8, the bilinear membrane's in-plane bending in the side walls). The same beam turned in space
+    reads the same to 1e-9."""
+    b, t, L, P, E, nu = 0.1, 2e-3, 2.0, 1000.0, 70e9, 0.3
+    I = 2.0 * t * b**3 / 3.0
+    sag, Nx = box_beam(160, 16)
+    assert sag == pytest.approx(P * L**3 / (3 * E * I) + P * L / (E / (2 * (1 + nu)) * 2 * b * t), rel=0.005)
+    assert Nx == pytest.approx(P * L / 2 * (b / 2) * t / I, rel=0.005)
+    straight, turned = box_beam(40, 4), box_beam(40, 4, TURN)
+    assert turned == pytest.approx(straight, rel=1e-9)
+
+
+@pytest.mark.parametrize("factor", [0.1, 10.0], ids=["tenth", "ten times"])
+def test_the_curved_and_folded_answers_hardly_depend_on_the_drilling_penalty(monkeypatch, factor):
+    """The drilling penalty is a numerical device: a tenth of it or ten times it moves the roof, the hemisphere and the box beam by
+    0.3 % or less (0.25 % on the roof at 32 by 32, the most)."""
+    roof, sphere, box = scordelis_lo(32), hemisphere(32), box_beam(40, 4)[0]
+    monkeypatch.setattr(facet_shell, "DRILLING", facet_shell.DRILLING * factor)
+    assert scordelis_lo(32) == pytest.approx(roof, rel=0.003)
+    assert hemisphere(32) == pytest.approx(sphere, rel=0.003)
+    assert box_beam(40, 4)[0] == pytest.approx(box, rel=0.003)
+
+
+def test_a_shell_held_nowhere_is_refused():
+    shell = one_element(isotropic(70e9, 0.3, 1e-3))
+    with pytest.raises(KernelError, match="rigid body"):
+        solve_facet(shell, {}, pressure=np.array([1.0e3]))

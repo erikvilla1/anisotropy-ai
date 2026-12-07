@@ -1095,6 +1095,55 @@ S = \frac{|F|}{W\,h} ,
 $`F`$ the reaction stored with the result, $`W`$ the plate's width across the pull and $`h`$ its thickness. It is computed by `far_field`. The stress concentration factor is the largest tangential stress on the edge (Section 18.3) over $`S`$. On the open-hole coupon's default mesh it lies within 3 % of Lekhnitskii's closed form (`test_places.py`).
 
 <!-- code: shape, Grid.place, value_at_point, ply_edges, through, edge_columns, far_field -->
+## 19. Our shell on walls in space (`facet_shell.py`)
+
+The flat shell of Section 8 solves a plate in the plane z = 0. A part's walls are curved, and they meet at angles. This section sets the same element in each element's own axes, so a curved wall drawn as flat four-node pieces (facets) and walls that meet at an angle are solved on the laminate's own $`\mathbf{A}`$, $`\mathbf{B}`$, $`\mathbf{D}`$ and $`\mathbf{H}`$ (ADR-0182). Every ply shares one mid-surface's strain and curvature, which is laminate theory as the engine states it.
+
+### 19.1 Each element's axes
+
+An element's normal $`\mathbf{e}_3`$ lies along the cross product of its diagonals, $`(\mathbf{x}_3 - \mathbf{x}_1) \times (\mathbf{x}_4 - \mathbf{x}_2)`$, so its nodes are listed counterclockwise about it. Its $`\mathbf{e}_1`$ is the laminate's reference direction, the wall's 0 degree direction, projected onto the plane normal to $`\mathbf{e}_3`$, and $`\mathbf{e}_2 = \mathbf{e}_3 \times \mathbf{e}_1`$. The engine states the laminate law in the laminate's axes, so in these axes it applies as it stands. The element's plane passes through the mean of its four corners. A warped element's corners lie at heights $`z_i`$ off it, $`+h, -h, +h, -h`$ for the diagonals' normal, and an element whose corners lie farther off than a tenth of its shorter diagonal is refused. The axes, the corners in them and the heights are computed by `element_frames`, and each element's section is computed by `facet_sections`.
+
+<!-- code: element_frames, facet_sections -->
+
+### 19.2 Six freedoms, the rigid link and the turn
+
+Every node carries six dofs in the global axes, the translations $`u_x, u_y, u_z`$ and the rotations $`\theta_x, \theta_y, \theta_z`$ (Abaqus dofs 1 to 6). An element turns each node's translation and rotation into its own axes with the rotation $`\mathbf{R}`$ whose rows are $`\mathbf{e}_1, \mathbf{e}_2, \mathbf{e}_3`$. It then joins each corner to its point in the plane by a rigid link, $`\mathbf{u}_{\text{plane}} = \mathbf{u} + \boldsymbol{\theta} \times (\mathbf{x}_{\text{plane}} - \mathbf{x})`$, which in the element's axes is
+
+```math
+u_{\text{plane}} = u - z_i\,\theta_y, \qquad v_{\text{plane}} = v + z_i\,\theta_x ,
+```
+
+MacNeal's correction for a warped four-node element, so a rigid motion of the corners is a rigid motion of the plane. Both together are $`\mathbf{L} = \mathbf{W}\mathbf{T}`$, computed by `facet_links`; the matrix $`\mathbf{P}`$ that picks the flat shell's five dofs of each corner out of the six is computed by `plate_to_element`.
+
+<!-- code: facet_links, plate_to_element -->
+
+### 19.3 The drilling rotation
+
+In a flat plate the rotation about the normal, the drilling rotation, has no stiffness. Where walls meet at an angle it is another wall's bending rotation, so it must be carried. It is tied to the membrane's own in-plane rotation $`\omega = \tfrac12 (\partial v / \partial x - \partial u / \partial y)`$ by the penalty of Hughes and Brezzi (Comput. Methods Appl. Mech. Engrg. 72, 1989, 105-121), the energy
+
+```math
+\Pi_d = \frac{\gamma}{2} \int_{A_e} \left(\theta_z - \omega\right)^2 dA , \qquad \gamma = 0.01\, A_{66} ,
+```
+
+at the element's four Gauss points, with the row of $`\theta_z - \omega`$ computed by `drilling_rows_all`. A rigid rotation makes it vanish, so the element keeps exactly six zero-energy motions. $`\gamma`$ is a numerical device. Hughes and Brezzi's own value, $`G h`$ for a homogeneous sheet ($`A_{66}`$), stiffened a sheet pulled beside a hole by 0.2 % against the membrane kernel and read the pinched hemisphere 33 % stiff at 8 by 8 elements. A hundredth of it keeps the sheet within $`3 \times 10^{-5}`$ of the membrane kernel, and ten times more or less moves the curved and folded checks below by 0.3 % or less. The element stiffness in the global axes,
+
+```math
+\mathbf{k}_e = \mathbf{L}^{\mathsf{T}} \left( \mathbf{P}^{\mathsf{T}} \mathbf{k}_{\text{plate}} \mathbf{P} + \sum_g w_g \det\mathbf{J}_g\, \gamma\, \mathbf{B}_d^{\mathsf{T}} \mathbf{B}_d \right) \mathbf{L} ,
+```
+
+with $`\mathbf{k}_{\text{plate}}`$ the flat shell's of Section 8.2 on the corners in the plane, is computed by `element_stiffness_facet`.
+
+<!-- code: drilling_rows_all, element_stiffness_facet -->
+
+### 19.4 Loads, supports and the solve
+
+A uniform force per unit area $`\mathbf{t}`$ on an element becomes the consistent nodal forces $`\mathbf{f}_i = \mathbf{t} \sum_g w_g \det\mathbf{J}_g N_i`$ over its plane, computed by `facet_traction_loads`. A pressure is the traction $`-p\,\mathbf{e}_3`$: positive, it presses on the face the normal points out of, as the flat shell's does, computed by `facet_pressure_loads`. Nodal forces and moments are given in the global axes. A support holds any of a node's six dofs at a value. The global stiffness is assembled in chunks of elements, computed by `assemble_facet`, and each element's dofs are computed by `facet_dofs`. Translations and rotations differ in units by the square of a length, so each free dof is scaled by its own stiffness before the factors are taken, and a pivot that vanishes against the largest means a wall that can move as a rigid body. The reactions are $`\mathbf{K}\mathbf{u} - \mathbf{f}`$ at the held dofs, moments included. The membrane strain, the curvature and the transverse shear strain at any point of every element, in its axes, are the flat shell's rows on $`\mathbf{L}\mathbf{u}_e`$, computed by `facet_states`, and the section forces follow from the laminate law. The solve is computed by `solve_facet`.
+
+<!-- code: facet_traction_loads, facet_pressure_loads, assemble_facet, facet_dofs, facet_states, solve_facet -->
+
+### 19.5 What the facets give up
+
+A facet is a chord of the curved wall. A tube of $`m`$ facets round it under a pressure carries the hoop force of the polygon, $`p R \cos(\pi / m)`$, which is 0.12 % below $`p R`$ at 64 facets round and 0.48 % at 32. The bilinear membrane bends in its own plane stiffly, as the flat shell's does, so a web bent in its plane needs several elements across its depth: a box beam's side walls read 0.7 % stiff at 8 across and 0.24 % at 16. This section is the kernel only. The part's walls are not yet solved with it: Section 15's CalculiX shells are still the part's answer.
 
 ## Checks
 
@@ -1124,6 +1173,8 @@ Each check below is a test in `fea/tests/`, in the file named after it; the test
 - A part's layup designed for its loads (Section 16): a strip clamped at one end and bent by a force at its tip has resultants $`M_x = -F(L - x)/b`$, and pulled $`N_x = F/b`$, within 0.5 % at every point between a tenth and nine tenths of its length; laminate theory on a point's resultants gives the solved layup the solve's own ratio there to 1e-5; a stack's vectorised ratio is the engine's `first_ply_failure` of each row's loads to 1e-9, with its ply and face, for maximum stress and Tsai-Hill, symmetric, unsymmetric and two-material stacks; a region's choice, most stacks tried at a few points only, is the one found by giving every stack of the family every point, for targets met and not; every stack of the family is symmetric, balanced and within the engine's design rules; the bent strip is designed to the count of plies a hand sizing with the engine gives at its root moment, the lightest that reaches the target while none of two fewer does, and settles on its second solve; held to too few plies it falls short and says why; the loop stops after its last sizing and at its time, and the last solve verifies what it solved; the designed setup is ready by the setup's check and solves to the answer's own part-result; the element size suits the thickest stack allowed; the job's command writes its stages, and its refusals are plain sentences (`test_part_design.py`). The CalculiX runs are skipped where CalculiX is not installed.
 
 - A repair on any wall of a part (Section 17): an unsymmetric, unbalanced [0/30/-60/90/45] wall stretched and bent in its own axes, its stack turned into its principal load's axes (20.6 degrees off its 0 degree direction) and cut from side A or side B, gives every ply face the engine's laminate theory's stress in its fibre axes and the engine's first-ply failure to 1e-9, while the other side's turn or the other order misses by 15 % or more; a turned ply lies along the same fibre in space; the engine's flush repair cuts the plies of the side cut from and an external patch comes back turned as the wall; the principal loads are the eigenvalues of the running load and the engine's transformation turns the load onto them; the engine's lap gives the same elastic limit load for a load of either sign; the site is the nearest point of the wall's mesh, and a joint is found where another wall shares the wall's nodes; a strip 300 by 60 mm clamped at one end and pulled at the other, its fibres 30 degrees off its length, gives the repair at its middle the bar's running load $`F/b`$ within 1 % (0.13 % on 5 mm elements) at -30 degrees from its 0 degree direction within half a degree, and the engine's elastic limit load of the repair a hand cuts within 0.5 %; pushed, the load is compressive and said so, and the file states its size; a repair across the web of the library's stiffened skin, past a hole's edge or a free edge of its skin panel, or at the clamp of the strip, where the strip is weakest, is refused naming the line, and a point 9 mm off the panel with its distance; a cross-ply plate pinned on its four edges under a pressure is repaired where the solve's ratio is lowest; the job's command writes its stages; a request that is not a repair, or a wall of two materials or thicknesses, is refused in plain words; and on the product's example wing at 30 mm elements the example repair on the lower skin fits, in tension along its span, and beside the front spar is refused naming it (`test_part_repair.py`). The CalculiX runs are skipped where CalculiX is not installed.
+
+- Our shell on walls in space (Section 19): a warped element turned anywhere in space is symmetric with exactly six zero eigenvalues, and the three translations and three rigid rotations give no force; a pressure and a traction add up to their force; a too warped element and a reference direction along the normal are refused; every committed flat shell case solved in the plane gives the flat kernel's displacements, rotations and moments to 1e-9; the Kirsch case's sheet, its bending held, reads the membrane kernel's section forces within 1e-4 (2.3e-5); MacNeal and Harder's Scordelis-Lo roof reads 0.3024 within 1 % at 32 by 32 elements on the quarter (0.995) and their pinched hemisphere 0.094 within 1 % (0.992); a [55/-55]s tube under an inside pressure and its end load carries the polygon's hoop force and the end load over its perimeter to 1e-9, with no shear or moment; a tube clamped at one end bends there as the shear-deformable closed form within 0.5 % of the end moment, isotropic and cross-ply; a box beam reads thin-walled beam theory's deflection and top-wall force within 0.5 % at 160 by 16 and the same to 1e-9 turned in space; a tenth or ten times the drilling penalty moves the roof, the hemisphere and the beam by 0.3 % or less; a shell held nowhere is refused (`test_facet_shell.py`).
 
 ## Not modeled yet
 
