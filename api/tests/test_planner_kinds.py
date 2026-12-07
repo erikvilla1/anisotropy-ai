@@ -268,6 +268,24 @@ def test_a_repair_described_in_words_is_one_step_the_engine_writes_and_an_answer
     assert {p["path"] for p in view["paths"]} == set(STATED_PATHS) and "glass" not in json.dumps(view["repair"])
 
 
+def test_the_bond_is_followed_only_when_the_sentence_asks_past_the_adhesives_elastic_limit():
+    # ADR-0144 amendment 6: the load where the adhesive's shear reaches its allowable is the hand calculation's own answer, and a finite
+    # element check of it is the solve of the slice; a bond step for it is refused, so the model's second try drops it
+    ask = "steps of 12 mm, a bondline 0.15 mm thick, the load where the adhesive's shear stress reaches its allowable, and a finite element check"
+    stated = [entry("steps.length", "12", "mm"), entry("adhesive.thickness", "0.15", "mm")]
+    describe = repair_step("describe", "steps of 12 mm, a bondline 0.15 mm thick", stated=stated)
+    overreach = kinds.check_repair_plan(plan(describe, repair_step("bond", "the load where the adhesive's shear stress reaches its allowable")),
+                                        ask, repair())
+    assert overreach.reasons == [f"step 2: {kinds.NO_BOND_ASKED}"]
+    checked = kinds.check_repair_plan(plan(describe, repair_step("solve", "a finite element check")), ask, repair())
+    assert checked.ok, checked.reasons
+    assert [step["tool"] for step in checked.steps] == ["describe", "solve"]
+    for asked in ("add a step and follow the bond", "add a step, then tell me where it lets go", "add a step: where does the bond soften?",
+                  "add a step and give me its ultimate load"):
+        assert kinds.PAST_ELASTIC.search(asked), asked
+    assert not kinds.PAST_ELASTIC.search("the joint's elastic strength: the load at which the adhesive's shear stress reaches its allowable")
+
+
 def test_a_description_writes_only_the_sentences_numbers_units_words_and_the_librarys_materials():
     def reasons(*stated, tool="describe", ask=DESCRIBE_ASK):
         return kinds.check_repair_plan(plan(repair_step(tool, "Make the laminate glass-epoxy plies 0.2 mm thick", stated=list(stated))), ask,

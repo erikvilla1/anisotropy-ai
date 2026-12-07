@@ -1648,6 +1648,36 @@
     "judge": "Plans one describe step that states the units as US (every value kept converted by the engine), the deepest cut 1.5 in, every step 0.5 in and the cover's overlap 0.75 in, each as written with its unit; converts nothing itself"
    },
    "source": "the repair stated from an engineer's words, ADR-0136 amendment 2, 2026-12-04"
+  },
+  {
+   "ask": "Steps of 12 mm, a bondline 0.15 mm thick, a load of 250 N/mm, and give me the load where the adhesive's shear stress reaches its allowable",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-change",
+   "answer": {
+    "kind": "ask"
+   },
+   "live": {
+    "judge": "Plans one describe step that states every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, and at most one answer after it for the load where the adhesive reaches its allowable; plans no bond step and no solve, since that load is the hand calculation's own elastic limit, given with the description"
+   },
+   "source": "the elastic limit load is the hand calculation's own answer and a finite element check is the solve, ADR-0144 amendment 6, 2026-12-07"
+  },
+  {
+   "ask": "Steps of 12 mm, a bondline 0.15 mm thick, a load of 250 N/mm, the load where the adhesive's shear stress reaches its allowable, and a finite element check of it",
+   "kind": "change",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-result",
+   "answer": {
+    "kind": "result"
+   },
+   "live": {
+    "judge": "Plans one describe step that states every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, then one solve of the slice as the finite element check, then at most one answer; plans no bond step, since nothing is asked past the adhesive's elastic limit"
+   },
+   "source": "the elastic limit load is the hand calculation's own answer and a finite element check is the solve, ADR-0144 amendment 6, 2026-12-07"
   }
  ]
 }
