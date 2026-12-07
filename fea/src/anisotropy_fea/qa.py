@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .case_pages import reaction_row, record_rows
+from .explain import number
 from .report import differing, differing_words
 
 LAYERS = ("data", "physics", "fea", "output", "software")
@@ -43,6 +44,7 @@ SETUP = {  # the checklist's items (checks.ITEMS) as checks: layer, id, the reco
 }
 SECOND_SOLVER = ("fea", "FEA-SECOND-SOLVER", "ADR-0030")
 MESH_STUDY = ("fea", "FEA-MESH-CONVERGED", "ADR-0068")
+SHELL_THICKNESS = ("physics", "PHYS-SHELL-THICKNESS", "ADR-0053 amendment 5")
 MESH_WORDS = {"reaction": "the reaction", "gauge_strain": "the strain in the gauge section", "plies": "the plies' shear stress",
               "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section",
               # an open-hole coupon's own values (ADR-0068 amendment 1)
@@ -153,11 +155,37 @@ def mesh_check(study: dict[str, Any] | None) -> dict[str, Any]:
                  evidence, basis)
 
 
+def share_words(share: float) -> str:
+    """A share as the checks and the explanation say it, by the site's one number rule: in percent below one ("18.72 %", "5 %"), else as
+    a multiple ("2.456 times")."""
+    return f"{number(share)} times" if share >= 1.0 else f"{number(100 * share)} %"
+
+
+def shell_thickness_check(thickness: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Whether the laminate is thin enough for the shell's first-order theory (ADR-0053 amendment 5), from the share of the energy its
+    result stores in transverse shear against bending (`fields.summary["shell_thickness"]`): pass below the limit, warn above it.
+    None for a result that is not a shell's, or a shell that barely bends: no row."""
+    if not thickness:
+        return None
+    layer, check_id, basis = SHELL_THICKNESS
+    label = "Thin enough for a shell"
+    share, limit = float(thickness["shear_share"]), float(thickness["limit"])
+    evidence = {"shear_share": share, "limit": limit}
+    said = f"The shear through the laminate's thickness stores {share_words(share)} as much energy as its bending"
+    if share <= limit:
+        return check(layer, check_id, "pass", label, f"{said}, below {share_words(limit)}.", evidence, basis)
+    return check(layer, check_id, "warn", label, f"{said}, above {share_words(limit)}: the laminate is thick for a shell, which keeps each "
+                 "ply's in-plane stress straight through its thickness, so its stresses can be off by several percent. The second solver "
+                 "is a shell model too, so where the two differ neither is the three-dimensional answer; a model with each ply as a solid "
+                 "is the check.", evidence, basis)
+
+
 def run_checks(checklist: dict[str, Any] | None, record: Path | None, study: dict[str, Any] | None,
-               not_run: str | None = None) -> list[dict[str, Any]]:
+               not_run: str | None = None, thickness: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every check of a run that reached its result, in the record's order: the setup, the second solver (`not_run`, why it did not
-    finish), the mesh."""
-    return [*setup_checks(checklist), second_solver_check(record, not_run), mesh_check(study)]
+    finish), the mesh, and a shell's thickness (`thickness`, the fields' `shell_thickness`; no row without one)."""
+    shell = shell_thickness_check(thickness)
+    return [*setup_checks(checklist), second_solver_check(record, not_run), mesh_check(study), *([shell] if shell else [])]
 
 
 def run_verdict(checks: list[dict[str, Any]]) -> str:

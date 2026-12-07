@@ -1,0 +1,456 @@
+"""A part's walls solved on our own shell (`part_shell`, ADR-0182 slice 3; fea/docs/theory.md, Section 20).
+
+The same parts as the part flow's own tests (`test_part_solve.py`), meshed by the part flow and solved on our shell, held to the same
+closed forms the engine computes: a strip clamped and bent against the engine's beam, a point force between nodes and the probes that
+read it, a strip pulled against classical laminate theory with side A up and turned over, an unsymmetric strip that bends toward the
+side its coupling says, a plate pinned on its edges against Navier's series, a stiffener's web joined to its skin, a tube under
+pressure against p R. Every answer balances its loads to roundoff, the support's moments included, which come out of the solve. The
+answer is the part flow's, and its ply faces feed what reads a part-flow solve (`part_design.resultants`). The stress at a free edge is
+read at the edge (slice 4): a hole in a wide sheet against Lekhnitskii's closed form, a web bent in its plane against elasticity, and a
+part's lowest ratio named at its hole. Then the twin: the product's example wing, our shell beside CalculiX on the same mesh.
+
+Every test skips with a reason when Gmsh is not installed (`uv sync --extra mesh`); the twin also when CalculiX is not.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from part_library import skin_panel_surface, stiffened_skin_surfaces, tube_surface  # noqa: E402
+from test_part_solve import (  # noqa: E402  the part flow's own parts, setups and closed forms
+    CROSS_PLY,
+    LENGTH,
+    PLY_MM,
+    SIDE,
+    STUDIO,
+    WIDTH,
+    clamped,
+    clamped_wing,
+    engine_laminate,
+    lamina,
+    needs_ccx,
+    needs_gmsh,
+    part,
+    plate_closed_forms,
+    pulled,
+    setup,
+)
+from test_plate_step import Drawn  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
+from lekhnitskii_hole import field  # noqa: E402
+
+from anisotropy_engine.failure import first_ply_failure
+from anisotropy_engine.laminate import Ply, abd_matrices
+from anisotropy_engine.response import Loads, abd_compliance, midplane_response
+from anisotropy_engine.rotation import stress_transformation, transformed_reduced_stiffness
+from anisotropy_fea.mesher import gmsh_available
+from anisotropy_fea.part_design import resultants
+from anisotropy_fea.part_map import read_part_map
+from anisotropy_fea.facet_shell import DOFS, FacetShell, facet_ply_faces, facet_strength_ratios, solve_facet
+from anisotropy_fea.part_shell import ELEMENT, SOLVER, edge_faces, free_edge_nodes, section_of, solve_on_our_shell, twin_check
+from anisotropy_fea.part_solve import MESH_CHECK, SCHEMA, PartSolveRefused, solve
+
+
+@pytest.fixture(scope="module")
+def parts(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
+    """The strip, the plate, the tee and the tube, drawn once, each with its map."""
+    if gmsh_available() is None:
+        pytest.skip("Gmsh is not available")
+    drawn = Drawn(tmp_path_factory.mktemp("parts"))
+    files = {"strip": drawn.write(lambda occ: occ.addRectangle(0, 0, 0, LENGTH, WIDTH), "strip.step"),
+             "plate": drawn.write(lambda occ: occ.addRectangle(0, 0, 0, SIDE, SIDE), "plate.step"),
+             "tee": drawn.write(stiffened_skin_surfaces, "tee.step"),
+             "tube": drawn.write(tube_surface, "tube.step")}
+    return {name: (path, read_part_map(path)) for name, path in files.items()}
+
+
+def ours_balanced(answer: dict) -> None:
+    """The part flow's answer, solved on our shell: the supports' forces and moments balance the loads' to roundoff, and the mesh check
+    beside small features comes last."""
+    assert answer["schema"] == SCHEMA and answer["state"] == "solved"
+    assert answer["solver"]["name"] == SOLVER and answer["mesh"]["element"] == ELEMENT
+    assert [check["name"] for check in answer["checks"]] == ["equilibrium", "moment equilibrium", MESH_CHECK]
+    for check in answer["checks"][:2]:
+        assert check["passed"], check["says"]
+
+
+def nearest(solved, point_mm) -> int:
+    return int(np.argmin(np.linalg.norm(solved.model.mesh.nodes - np.asarray(point_mm) * 1e-3, axis=1)))
+
+
+def beam_d11(angles) -> float:
+    _, _, d = abd_compliance(engine_laminate(angles))
+    return float(d[0, 0])
+
+
+@needs_gmsh
+def test_a_strip_clamped_and_bent_by_a_force_at_its_end_deflects_as_the_engines_beam_and_its_support_holds_the_force_and_moment(parts):
+    path, mapped = part(parts, "strip")
+    force = 1.0
+    solved = solve_on_our_shell(path, mapped, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, force), ("W1", "E2"))),
+                                element_size_mm=5.0)
+    answer = solved.answer
+    ours_balanced(answer)
+    beam = force * (LENGTH * 1e-3) ** 3 * beam_d11(CROSS_PLY) / (3 * WIDTH * 1e-3)
+    tip = solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))]
+    assert tip[2] / beam == pytest.approx(1.0, abs=0.002)  # 0.02 % at 5 mm
+    assert answer["displacement"]["wall"] == "W1" and answer["displacement"]["at_mm"][0] == pytest.approx(LENGTH)
+    (support,) = answer["supports"]
+    assert support["about_mm"] == pytest.approx([0.0, WIDTH / 2, 0.0])
+    assert support["force_N"] == pytest.approx([0.0, 0.0, -force], abs=1e-12)
+    assert support["moment_N_mm"] == pytest.approx([0.0, force * LENGTH, 0.0], abs=1e-8)  # from the solve's own moments: no roundoff
+    assert answer["mesh"] == {"elements": 160, "nodes": 205, "element_size_mm": 5.0, "element": ELEMENT, "element_size_from": "the request"}
+
+
+@needs_gmsh
+def test_a_point_force_between_nodes_bends_the_strip_as_a_cantilever_loaded_there_and_probes_read_it(parts):
+    """The force goes on the four corners of the element that holds its point, each its bilinear shape function there: they add up
+    to the force and their moment is the force's at its point. The tip deflects F a^2 (3L - a) d11 / (6 b), and a probe inside an
+    element reads the cantilever's deflection there."""
+    path, mapped = part(parts, "strip")
+    force, a = 1.0, 0.62 * LENGTH
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")),
+                   [{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [a, 7.0, 0.0], "force_N": [0.0, 0.0, force]}],
+                   probes=[{"id": "P1", "name": "tip", "wall": "W1", "at_mm": [LENGTH, WIDTH / 2, 0.0]},
+                           {"id": "P2", "wall": "W1", "at_mm": [LENGTH - 1.25, WIDTH / 2 + 1.0, 0.0]}])
+    solved = solve_on_our_shell(path, mapped, stated, element_size_mm=5.0)
+    answer = solved.answer
+    ours_balanced(answer)
+    nodal, nodes = solved.applied.nodal, solved.model.mesh.nodes
+    assert np.count_nonzero(np.abs(nodal).sum(axis=1)) == 4
+    assert nodal.sum(axis=0) == pytest.approx([0.0, 0.0, force], abs=1e-12)
+    point = np.array([a, 7.0, 0.0]) * 1e-3
+    assert np.cross(nodes, nodal).sum(axis=0) == pytest.approx(np.cross(point, [0.0, 0.0, force]), abs=1e-12)
+    assert answer["loads"] == [{"id": "L1", "force_N": [0.0, 0.0, force], "at_mm": pytest.approx([a, 7.0, 0.0], abs=1e-9), "off_mm": 0.0}]
+    d11 = beam_d11(CROSS_PLY)
+    tip, inside = answer["probes"]
+    beam = force * (a * 1e-3) ** 2 * (3 * LENGTH * 1e-3 - a * 1e-3) * d11 / (6 * WIDTH * 1e-3)
+    assert tip["displacement_mm"][2] / (beam * 1e3) == pytest.approx(1.0, abs=0.003)
+    x = (LENGTH - 1.25) * 1e-3
+    between = force * (a * 1e-3) ** 2 * (3 * x - a * 1e-3) * d11 / (6 * WIDTH * 1e-3)
+    assert inside["displacement_mm"][2] / (between * 1e3) == pytest.approx(1.0, abs=0.003)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("side_a_up", [True, False], ids=["side A up", "side A turned over"])
+def test_a_strip_pulled_along_its_length_stresses_every_ply_as_laminate_theory_and_twists_at_its_rate(parts, side_a_up):
+    """The part flow's unsymmetric, unbalanced strip, its 0 degree direction leaning out of the strip's plane: away from the clamp
+    every ply face's stress in its fibre axes is the engine's, with side A up and turned over, and the strip twists at the engine's
+    rate. Our shell keeps the plies on one mid-surface, so there is no boundary layer at the free edges to step round."""
+    angles = [45, 0, -30, 90]
+    path, mapped = part(parts, "strip", side_a_up)
+    force, size = 1000.0, 5.0
+    solved = solve_on_our_shell(path, mapped, setup(["W1"], angles, clamped(("W1", "E4")), pulled((force, 0, 0), ("W1", "E2")),
+                                                    zero=(3, 0, 1)), element_size_mm=size)
+    ours_balanced(solved.answer)
+    eps0, kappa = midplane_response(engine_laminate(angles), Loads(Nx=force / (WIDTH * 1e-3)))
+    faces = solved.points
+    middle = np.flatnonzero(np.abs(faces.place[:, 0] * 1e3 - LENGTH / 2) < size)
+    assert middle.size == 2 * len(angles) * 4 * 8  # both faces of every ply under each point of the eight elements across two rows
+    worst = 0.0
+    for k in middle:
+        angle = angles[faces.ply[k]]
+        expected = stress_transformation(angle) @ (transformed_reduced_stiffness(lamina(), angle) @ (eps0 + faces.height[k] * kappa))
+        worst = max(worst, float(np.abs(faces.stress_12[k] - expected).max() / np.abs(expected).max()))
+    assert worst < 0.002  # 0.05 % at 5 mm, free edges included
+    out_of_a = np.asarray(mapped["walls"][0]["normal"])
+    across = np.cross(out_of_a, [1.0, 0.0, 0.0])
+
+    def turned(x: float) -> float:
+        one, other = (nearest(solved, (x, WIDTH / 2 + d, 0)) for d in (5.0, -5.0))
+        lift = (solved.displacements[one] - solved.displacements[other]) @ out_of_a
+        return lift / ((solved.model.mesh.nodes[one] - solved.model.mesh.nodes[other]) @ across)
+
+    assert (turned(150.0) - turned(50.0)) / (-kappa[2] / 2 * 0.1) == pytest.approx(1.0, abs=0.01)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("side_a_up", [True, False], ids=["side A up", "side A turned over"])
+def test_an_unsymmetric_cross_ply_strip_pulled_bends_toward_side_a_so_its_plies_stack_from_side_a(parts, side_a_up):
+    angles = [0, 90]
+    path, mapped = part(parts, "strip", side_a_up)
+    force = 100.0
+    solved = solve_on_our_shell(path, mapped, setup(["W1"], angles, clamped(("W1", "E4")), pulled((force, 0, 0), ("W1", "E2"))),
+                                element_size_mm=5.0)
+    ours_balanced(solved.answer)
+    _, b, _ = abd_compliance(engine_laminate(angles))
+    toward_a = -b[0, 0] * force / (WIDTH * 1e-3) * (LENGTH * 1e-3) ** 2 / 2
+    tip = solved.displacements[nearest(solved, (LENGTH, WIDTH / 2, 0))]
+    assert tip @ np.asarray(mapped["walls"][0]["normal"]) / toward_a == pytest.approx(1.0, abs=0.01)
+    assert np.sign(tip[2]) == (1 if side_a_up else -1)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("pushes_on", ["side_a", "side_b"])
+def test_a_plate_pinned_on_its_edges_under_a_pressure_deflects_as_naviers_series_away_from_the_side_pushed(parts, pushes_on):
+    path, mapped = part(parts, "plate")
+    pressure_kpa = 3.0
+    edges = [("W1", e["id"]) for e in mapped["walls"][0]["edges"]]
+    loads = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": pressure_kpa, "pushes_on": pushes_on}]
+    solved = solve_on_our_shell(path, mapped, setup(["W1"], CROSS_PLY, clamped(*edges, holds="pinned"), loads), element_size_mm=10.0)
+    answer = solved.answer
+    ours_balanced(answer)
+    _, _, D = abd_matrices(engine_laminate(CROSS_PLY))
+    centre = nearest(solved, (SIDE / 2, SIDE / 2, 0))
+    x, y, _ = solved.model.mesh.nodes[centre]
+    navier = plate_closed_forms().navier_fields(D, None, SIDE * 1e-3, SIDE * 1e-3, ("uniform", pressure_kpa * 1e3), x, y)["w"]
+    toward = -1 if pushes_on == "side_a" else 1
+    assert solved.displacements[centre][2] / (toward * navier) == pytest.approx(1.0, abs=0.003)  # 0.04 % at 10 mm
+    total = pressure_kpa * 1e3 * (SIDE * 1e-3) ** 2
+    assert answer["loads"] == [{"id": "L1", "force_N": pytest.approx([0.0, 0.0, toward * total], abs=1e-9)}]
+    assert answer["supports"][0]["force_N"] == pytest.approx([0.0, 0.0, -toward * total], abs=1e-9)
+
+
+@needs_gmsh
+def test_a_stiffeners_web_is_joined_to_its_skin_along_the_seam_and_the_skins_clamp_takes_its_load_and_moment(parts):
+    """Only the skin is held and the load is on the web's top edge, so the web's load reaches the clamp only through the seam, where
+    the web's bending is the skin's turning about its normal: the drilling freedom our shell carries."""
+    path, mapped = part(parts, "tee")
+    force = np.array([0.0, 50.0, 100.0])
+    solved = solve_on_our_shell(path, mapped, setup(["W1", "W2"], [45, -45, 0, 90, 90, 0, -45, 45], clamped(("W1", "E4")),
+                                                    pulled(force, ("W2", "E3"))), element_size_mm=10.0)
+    answer = solved.answer
+    ours_balanced(answer)
+    (support,) = answer["supports"]
+    top = next(e for e in mapped["walls"][1]["edges"] if e["id"] == "E3")["centre_mm"]
+    assert support["force_N"] == pytest.approx(list(-force), abs=1e-8)
+    moment = -np.cross(np.asarray(top) - np.asarray(support["about_mm"]), force)
+    assert support["moment_N_mm"] == pytest.approx(list(moment), abs=1e-8 * np.linalg.norm(moment))
+    stem = np.unique(solved.model.mesh.elements[solved.model.wall_of == "W2"])
+    assert np.abs(solved.displacements[stem]).max() > 0
+    assert all(wall["lowest_strength_ratio"] > 0 for wall in answer["walls"])
+
+
+@needs_gmsh
+def test_a_tube_under_a_pressure_inside_carries_its_hoop_force_and_its_ply_faces_give_the_part_flows_resultants(parts):
+    """A curved wall drawn as one closed surface, its side A outside, clamped at one end, 1 MPa pushing on side B. Away from the
+    clamp the wall carries the hoop force p R and no axial force; read back from the ply faces by the part flow's own rule
+    (`part_design.resultants`), the hoop force is p R within half a percent on average and 2 % at every point of Gmsh's free mesh
+    (the facets' chord carries p R cos(pi / m))."""
+    path, mapped = part(parts, "tube")
+    wall = mapped["walls"][0]
+    root = next(e["id"] for e in wall["edges"] if abs(e["centre_mm"][0]) < 1e-6)
+    pressure_kpa, radius = 1000.0, 0.02
+    stated = setup(["W1"], [45, -45, 0, 90, 90, 0, -45, 45], clamped(("W1", root)),
+                   [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": pressure_kpa, "pushes_on": "side_b"}])
+    solved = solve_on_our_shell(path, mapped, stated, element_size_mm=2.5)
+    ours_balanced(solved.answer)
+    assert np.abs(solved.answer["loads"][0]["force_N"]).max() < 1e-9  # a closed tube's pressure adds up to nothing
+    found = resultants(solved)
+    middle = np.abs(found.place[:, 0] - 0.1) < 0.02
+    hoop = found.N[middle, 1] / (pressure_kpa * 1e3 * radius)  # the wall's own y, across its 0 degree direction (the tube's axis)
+    assert hoop.mean() == pytest.approx(1.0, abs=0.005)  # 0.17 % low at 2.5 mm
+    assert np.abs(hoop - 1.0).max() < 0.02  # 1.6 %
+    assert np.abs(found.N[middle, 0]).max() < 0.01 * pressure_kpa * 1e3 * radius
+
+
+@needs_gmsh
+def test_a_material_with_no_strengths_is_solved_and_its_wall_has_no_ratio(parts):
+    path, mapped = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W1", "E2")))
+    mine = copy.deepcopy(stated)
+    own = lamina()
+    mine["materials"] = [{"id": "M1", "name": "Our tape", "E1_MPa": own.E1 / 1e6, "E2_MPa": own.E2 / 1e6, "G12_MPa": own.G12 / 1e6,
+                          "nu12": own.nu12}]
+    for ply in mine["regions"][0]["plies"]:
+        ply["material"] = "M1"
+    library = solve_on_our_shell(path, mapped, stated, element_size_mm=10.0)
+    solved = solve_on_our_shell(path, mapped, mine, element_size_mm=10.0, model=library.model)
+    assert solved.displacements == pytest.approx(library.displacements, rel=1e-9, abs=1e-18)
+    (wall,) = solved.answer["walls"]
+    assert wall["lowest_strength_ratio"] is None and wall["mode"] is None
+    assert solved.answer["strength_ratios_missing"] == "M1 states no strengths, so its plies have no strength ratio"
+
+
+@needs_gmsh
+def test_a_part_its_supports_leave_free_to_turn_is_refused_in_the_part_flows_words(parts):
+    path, mapped = part(parts, "strip")
+    with pytest.raises(PartSolveRefused, match="moves without bound"):
+        solve_on_our_shell(path, mapped, setup(["W1"], CROSS_PLY, clamped(("W1", "E4"), holds="pinned"), pulled((0, 0, 1.0), ("W1", "E2"))),
+                           element_size_mm=10.0)
+
+
+# ------------------------------------------------------------------------------------------------ the stress at a free edge (slice 4)
+
+QUASI = [45, 0, -45, 90, 90, -45, 0, 45]
+
+
+def plies_of(angles) -> list[Ply]:
+    return [Ply(material=lamina(), angle_deg=angle, thickness_m=PLY_MM * 1e-3) for angle in angles]
+
+
+def quarter_sheet(plies: list[Ply], radius: float, half: float, around: int, growth: float = 1.1) -> FacetShell:
+    """A quarter of a square sheet 2 half wide with a hole of `radius` at its middle, by symmetry: `around` / 4 elements round the
+    quarter of the hole, square at its edge, each ring `growth` times the one inside it out to the sheet's edge along its rays."""
+    turn = np.linspace(0.0, np.pi / 2, around // 4 + 1)
+    steps = [radius * (np.pi / 2) / (around // 4)]
+    while sum(steps) < half - radius:
+        steps.append(steps[-1] * growth)
+    out = np.concatenate([[0.0], np.cumsum(steps)]) / sum(steps)
+    rim = np.array([[half, half * np.tan(t)] if t <= np.pi / 4 else [half / np.tan(t), half] for t in turn])
+    rim[-1] = [0.0, half]
+    inner = radius * np.column_stack([np.cos(turn), np.sin(turn)])
+    nodes = np.array([inner + f * (rim - inner) for f in out]).reshape(-1, 2)
+    m = len(turn)
+    elements = np.array([[i * m + j, (i + 1) * m + j, (i + 1) * m + j + 1, i * m + j + 1] for i in range(len(out) - 1) for j in range(m - 1)])
+    return FacetShell(np.column_stack([nodes, np.zeros(len(nodes))]), elements, np.zeros(len(elements), dtype=int), (section_of(plies),),
+                      np.array([1.0, 0.0, 0.0]))
+
+
+def lowest_round_the_hole(plies: list[Ply], stress: float, radius: float) -> float:
+    """The lowest strength ratio round a hole's edge in an infinite sheet pulled along x: Lekhnitskii's stresses at the edge
+    (`tools/lekhnitskii_hole.py`) on the laminate's in-plane compliance, put through the plies by the engine, every half degree."""
+    thickness = sum(ply.thickness_m for ply in plies)
+    a = np.linalg.inv(abd_matrices(plies)[0]) * thickness
+    lowest = np.inf
+    for t in np.radians(np.arange(0.0, 90.25, 0.5)):
+        sx, sy, txy = field(a, stress, radius, radius * (1 + 1e-12) * np.cos(t), radius * (1 + 1e-12) * np.sin(t))
+        lowest = min(lowest, first_ply_failure(plies, Loads(Nx=sx * thickness, Ny=sy * thickness, Nxy=txy * thickness)).strength_ratio)
+    return lowest
+
+
+@pytest.mark.parametrize("angles, around, edge_within, gauss_high", [(QUASI, 64, 0.015, 0.03), (CROSS_PLY, 128, 0.025, 0.10)],
+                         ids=["quasi-isotropic", "cross-ply"])
+def test_a_hole_in_a_wide_sheet_is_read_at_its_edge_within_lekhnitskiis_closed_form(angles, around, edge_within, gauss_high):
+    """A 10 mm hole in a sheet 200 mm square pulled at 100 MPa, a quarter by symmetry: the lowest strength ratio round the hole's edge,
+    read at the edge (`edge_faces`), against the closed form round an infinite sheet's hole. The quasi-isotropic laminate (Kt 3.0)
+    at 64 elements round reads within 1.5 % (-1.0 % measured) where its Gauss points read 3.7 % high; the cross-ply (Kt 5.5), its peak
+    sharper, at 128 round within 2.5 % (+1.8 %) where its Gauss points read 11.6 % high, on the unsafe side. A finite sheet's hole,
+    d / w = 0.05, adds about 0.25 %."""
+    plies, stress, radius = plies_of(angles), 100e6, 5e-3
+    shell = quarter_sheet(plies, radius, 0.1, around)
+    nodes = shell.nodes
+    held = {(k, d): 0.0 for k in range(len(nodes)) for d in (2, 3, 4)}
+    held.update({(k, d): 0.0 for k in np.flatnonzero(np.abs(nodes[:, 1]) < 1e-12) for d in (1, 5)})  # the planes of symmetry
+    held.update({(k, d): 0.0 for k in np.flatnonzero(np.abs(nodes[:, 0]) < 1e-12) for d in (0, 5)})
+    forces = np.zeros((len(nodes), DOFS))
+    pulled_edge = sorted(np.flatnonzero(np.abs(nodes[:, 0] - 0.1) < 1e-12), key=lambda k: nodes[k, 1])
+    for p, q in zip(pulled_edge[:-1], pulled_edge[1:]):
+        share = stress * sum(ply.thickness_m for ply in plies) * (nodes[q, 1] - nodes[p, 1]) / 2
+        forces[[p, q], 0] += share
+    solved = solve_facet(shell, held, forces)
+    faces, node = edge_faces(solved, [plies], np.zeros(0, dtype=np.int64))  # the planes of symmetry are not supports
+    on_hole = np.abs(np.linalg.norm(nodes[node, :2], axis=1) - radius) < 1e-9
+    edge = facet_strength_ratios(faces, solved, [plies])[on_hole].min()
+    gauss = facet_strength_ratios(facet_ply_faces(solved, [plies]), solved, [plies]).min()
+    closed = lowest_round_the_hole(plies, stress, radius)
+    assert edge == pytest.approx(closed, rel=edge_within)
+    assert gauss > (1 + gauss_high) * closed
+
+
+def test_a_web_bent_in_its_own_plane_is_read_at_its_free_edge():
+    """A [+-45] web 200 mm long and 20 mm deep bent in its plane by a couple at its end, one element across its depth: at the free
+    edges its plies' ratio is elasticity's pure bending within 0.8 % (+0.6 % measured, the drilling penalty's share), where the Gauss
+    points, a fifth of the depth inside, read it 74 % high."""
+    plies = plies_of([45, -45, 45, -45, -45, 45, -45, 45])
+    length, depth, couple = 0.2, 0.02, 10.0
+    nodes = np.array([(x, y, 0.0) for x in np.linspace(0.0, length, 11) for y in (-depth / 2, depth / 2)])
+    elements = np.array([[2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1] for i in range(10)])
+    shell = FacetShell(nodes, elements, np.zeros(10, dtype=int), (section_of(plies),), np.array([1.0, 0.0, 0.0]))
+    held = {(k, d): 0.0 for k in range(len(nodes)) for d in (2, 3, 4)}
+    held.update({(0, 0): 0.0, (1, 0): 0.0, (0, 1): 0.0})
+    forces = np.zeros((len(nodes), DOFS))
+    forces[20, 0], forces[21, 0] = -couple / depth, couple / depth  # N_x = 12 M y / h^3 on the end, consistently
+    solved = solve_facet(shell, held, forces)
+    faces, _ = edge_faces(solved, [plies], np.array([0, 1, 20, 21]))
+    edge = facet_strength_ratios(faces, solved, [plies]).min()
+    closed = min(first_ply_failure(plies, Loads(Nx=sign * 6 * couple / depth**2)).strength_ratio for sign in (1, -1))
+    assert edge == pytest.approx(closed, rel=0.008)
+    assert facet_strength_ratios(facet_ply_faces(solved, [plies]), solved, [plies]).min() > 1.7 * closed
+
+
+def test_a_shells_free_edges_are_the_sides_no_other_element_shares():
+    """Two elements side by side and a third standing on their shared side, a tee: the free edges' nodes are every node but none of
+    the joint's, which three elements share."""
+    elements = np.array([[0, 1, 4, 3], [1, 2, 5, 4], [1, 4, 7, 6]])
+    assert free_edge_nodes(elements).tolist() == [0, 1, 2, 3, 4, 5, 6, 7]
+    assert free_edge_nodes(elements[:2]).tolist() == [0, 1, 2, 3, 4, 5]
+
+
+@needs_gmsh
+def test_a_panels_lowest_ratio_beside_its_hole_is_read_at_the_hole_and_named(tmp_path):
+    """The skin panel with a 10 and a 16 mm hole, clamped at one end and pulled at the other: its lowest ratio lies at the 16 mm hole's
+    edge and the answer names it, below every Gauss point's."""
+    path = Drawn(tmp_path).write(skin_panel_surface, "panel.step")
+    mapped = read_part_map(path)
+    edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+    stated = setup(["W1"], QUASI, clamped(("W1", edges[0]["id"])), pulled((20000, 0, 0), ("W1", edges[-1]["id"])))
+    solved = solve_on_our_shell(path, mapped, stated, element_size_mm=1.0)
+    ours_balanced(solved.answer)
+    (wall,) = solved.answer["walls"]
+    assert wall["at_free_edge"] and wall["at_hole_edge"] == "H2"
+    assert np.linalg.norm(np.array(wall["at_mm"][:2]) - [150.0, 40.0]) == pytest.approx(8.0, abs=1e-3)
+    assert wall["lowest_strength_ratio"] < solved.points.ratio[np.isfinite(solved.points.ratio)].min()
+
+@needs_gmsh
+@needs_ccx
+def test_the_example_wing_on_our_shell_is_calculixs_on_the_same_mesh_and_balances_its_lift(tmp_path):
+    """The product's example wing clamped at its root with 0.5 kPa of lift on its lower skin, solved by CalculiX and by our shell on
+    one mesh at 30 mm, and the twin check between them (`twin_check`): every node moves as CalculiX's within 0.3 % of the largest
+    movement (0.20 % measured; 0.34 % on the bilinear membrane), and away from supports, forces, joints and free edges (two elements)
+    the ply faces at the same Gauss points read within 0.3 % of the largest stress at the median and 2 % at the 95th percentile, every
+    one within 10 % (0.22 %, 1.1 % and 6.2 % measured). At the clamped root and where walls meet the two shells differ more, both
+    changing with the mesh; that is where the twin check does not look."""
+    step = tmp_path / "wing.step"
+    mapped, stated = clamped_wing(step)
+    ours = solve_on_our_shell(step, mapped, stated, element_size_mm=30.0)
+    ours_balanced(ours.answer)
+    assert ours.answer["loads"][0]["force_N"][2] == pytest.approx(422.75, abs=0.01)
+    theirs = solve(step, mapped, stated, model=ours.model)
+    twin = twin_check(ours, theirs)
+    assert twin["passed"], twin["says"]
+    assert twin["displacement"] < 0.003 and twin["stress_median"] < 0.003 and twin["stress_95th"] < 0.02 and twin["stress_largest"] < 0.1
+    assert twin["elements_away"] == 240 and twin["says"].startswith("on the same mesh our shell's displacements are within 0.20 % of ")
+
+
+@needs_gmsh
+def test_the_studio_tools_part_solve_solves_on_our_shell_when_asked_and_needs_no_calculix(parts, tmp_path):
+    path, mapped = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
+    request = tmp_path / "request.json"
+    (tmp_path / "strip.step").write_bytes(path.read_bytes())
+    request.write_text(json.dumps({"step": "strip.step", "part_map": mapped, "setup": stated, "element_size_mm": 10.0}), encoding="utf-8")
+    out = tmp_path / "out"
+    alone = {key: value for key, value in os.environ.items() if key != "ANISOTROPY_CCX"}
+    alone["PATH"] = str(Path(sys.executable).parent)  # no ccx on the path: our shell needs none
+    done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out), "--shell", "ours"],
+                          capture_output=True, text=True, timeout=180, env=alone)
+    assert done.returncode == 0, done.stderr
+    answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
+    ours_balanced(answer)
+    assert answer["supports"][0]["force_N"] == pytest.approx([0, 0, -1], abs=1e-12)
+
+
+@needs_gmsh
+@needs_ccx
+def test_the_studio_tools_twin_solves_one_mesh_on_both_and_writes_the_twin_check(parts, tmp_path):
+    """`part-solve --shell twin` on the plate pinned on its edges under a pressure, at 10 mm: part-result.json is CalculiX's answer, and
+    twin.json holds our shell's answer and the twin check between them, which passes."""
+    path, mapped = part(parts, "plate")
+    edges = [("W1", e["id"]) for e in mapped["walls"][0]["edges"]]
+    loads = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 3.0, "pushes_on": "side_a"}]
+    stated = setup(["W1"], CROSS_PLY, clamped(*edges, holds="pinned"), loads)
+    request = tmp_path / "request.json"
+    (tmp_path / "plate.step").write_bytes(path.read_bytes())
+    request.write_text(json.dumps({"step": "plate.step", "part_map": mapped, "setup": stated, "element_size_mm": 10.0}), encoding="utf-8")
+    out = tmp_path / "out"
+    done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out), "--shell", "twin"],
+                          capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
+    assert answer["state"] == "solved" and answer["solver"]["name"] == "CalculiX"
+    twin = json.loads((out / "twin.json").read_text(encoding="utf-8"))
+    ours_balanced(twin["ours"])
+    assert twin["check"]["name"] == "twin" and twin["check"]["passed"], twin["check"]["says"]
+    assert twin["check"]["elements_away"] == 256
+    assert [twin["ours"]["mesh"][key] for key in ("elements", "element_size_mm")] == [answer["mesh"][key] for key in ("elements", "element_size_mm")]
