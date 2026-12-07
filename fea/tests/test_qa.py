@@ -155,6 +155,9 @@ def test_the_mesh_check_passes_only_when_every_quantity_settled():
     assert moving["verdict"] == "warn" and "peak fibre stresses" in moving["message"] and "1 %" in moving["message"]
     assert moving["evidence"]["settled"]["peaks"] is False
     assert mesh_check({"studied": True, "settled": {}, "settled_below": 0.01})["verdict"] == "warn"
+    # an open-hole coupon's own groups are named in words (ADR-0068 amendment 1)
+    hole = mesh_check({"studied": True, "settled": {**settled, "hole_kt": True, "hole_edge": True, "hole_across": False}, "settled_below": 0.01})
+    assert hole["verdict"] == "warn" and hole["message"].endswith("the stress across the width beside the hole.")
 
 
 def test_the_verdict_follows_from_the_checks_alone():

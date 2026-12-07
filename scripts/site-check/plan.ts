@@ -24,7 +24,7 @@ export const PAGES_IN_ORDER: readonly Page[] = ["start", "blank", "setup", "read
 export const NOT_OFFERED: Partial<Record<Page, string>> = {
   plate: "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "plate-results": "a plate is set up and run on a founder's sign-in only, and the check signs in as a customer",
-  "hole-results": "the check runs the example coupon only; an open-hole coupon's run, with the solves that settle the mesh round its hole, would be a second job each run",
+  "hole-settled": "the check runs the example coupon only; an open-hole coupon's run, with the solves that settle the mesh round its hole, would be a second job each run",
   "hole-unsettled": "a study that does not settle within the element limit cannot be set up on purpose from the page",
   imported: "a model is imported on a founder's sign-in only, and the check signs in as a customer",
   "plate-linear": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
@@ -33,6 +33,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   "cad-plate": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "cad-tabs": "a coupon with bonded tabs is a founder's test only, and the check signs in as a customer",
   "cad-open-hole": "an open-hole coupon is picked under Test in FEA first, and the check sets up the CAD page from a coupon just started",
+  "hole-results": "an open-hole coupon is picked under Test in FEA and run first, which counts against a sign-in's jobs for the day: the check sets up the results of the plain coupon only",
   workspace: "the start box answers by opening a page, not in a chat the check reads; the real-model run asks its drafts of the API (ADR-0163)",
   "repair-plies": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
   part: "a part's page starts from a STEP file dropped on it, and the check has none to drop (ADR-0172)",

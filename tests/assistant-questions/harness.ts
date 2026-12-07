@@ -3,6 +3,7 @@
  * holds the page to them, `api/tests/test_assistant_questions.py` the theory search, and `mcp-server/tests/test_questions.py` the MCP
  * server's tools. Nothing here computes a result: every number is read from the stored results the browser tests use. */
 import { readdirSync, readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import type { Fields, GeneralAnswer, ProposalAnswer, ResultAnswer, ResultReading } from "../../lib/studio-api";
 import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, ROUTES, type ChatRoute, type ChatState, type RouteName } from "../../lib/chat-route";
@@ -20,6 +21,7 @@ import { TOW_TEST } from "../../lib/studio-tow";
 import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
 import { couponOffer, plateLines, plateOffer, unreadLines } from "../../lib/proposals";
+import { planCase } from "../../lib/plan-steps";
 import { factsOf, generalLines, headed, readAt, whyLines } from "../../lib/result-why";
 import { emptyPlate, plateValues } from "../../lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "../../lib/plate-edits";
@@ -53,9 +55,9 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
  * program's words, units, or a bare word or two. */
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
-export const PAGES = ["blank", "setup", "ready", "results", "hole-results", "hole-unsettled", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "start", "wing", "wing-caps",
+export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
-  "cad-repair", "cad-repair-external", "workspace", "part"] as const;
+  "cad-repair", "cad-repair-external", "workspace", "part", "hole-results"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
@@ -119,7 +121,9 @@ export type Expected = {
 /** What a real model should read the question as (the real-model run, `scripts/assistant-live.py`). */
 export type Live = {
   /** A question of the results, read into the typed request (ADR-0100). */
-  request?: { kind: "values" | "extreme" | "failure" | "none"; quantities?: string[]; plies?: number[]; element?: number | null; sense?: string | null };
+  request?: { kind: "values" | "extreme" | "failure" | "place" | "none"; quantities?: string[]; plies?: number[]; element?: number | null; sense?: string | null;
+    /** For `place` (ADR-0181 amendment 1): the place and quantity in the fea package's words, as the API's guard writes them. */
+    place?: Record<string, unknown>; quantity?: string };
   /** Rows of the setup the model proposes, by key, value as written (ADR-0088). */
   proposals?: Record<string, string>;
   /** A plate's supports or loads it proposes, by region (ADR-0101). */
@@ -286,13 +290,13 @@ const NO_PART_PLANS = "Plans are not available on this page right now, so nothin
 const RESULTS = { fields: studio("fields.json") as Fields, facts: !!studio("explanation.json").facts, explanation: studio("explanation.json") };
 const IMPORTED = { fields: imported("fields.json") as Fields, facts: !!imported("explanation.json").facts, explanation: imported("explanation.json") };
 /** An open-hole coupon's results (ADR-0030 amendment 13), as the page reads them: the example coupon's results with a study of the rows
- * round a hole in their summary, from tests/fixtures/studio-open-hole/hole-studies.json. Page "hole-results": the study of a coupon of the
+ * round a hole in their summary, from tests/fixtures/studio-open-hole/hole-studies.json. Page "hole-settled": the study of a coupon of the
  * ASTM D5766 proportions in the example's [45/0/-45/90]s, run by the product's path, which settled on its third mesh; page
  * "hole-unsettled": the study of the Lekhnitskii regression's ply held to 20,000 elements, which did not settle. An open-hole run's own
  * fields are some 30 MB, so the example's stand under it: everything the page says of the hole is read from the study alone. */
 const STUDIES = JSON.parse(readFileSync("tests/fixtures/studio-open-hole/hole-studies.json", "utf8"));
 const holed = (study: unknown) => ({ ...RESULTS, fields: { ...RESULTS.fields, summary: { ...RESULTS.fields.summary, hole_study: study } } as Fields });
-const HOLE_RESULTS = holed(STUDIES.settled);
+const HOLE_SETTLED = holed(STUDIES.settled);
 const HOLE_UNSETTLED = holed(STUDIES.unsettled);
 const HOLE_FORM = { test: OPEN_HOLE_TEST, length: "300", width: "36", tab_length: "50", hole_diameter: "6" };
 /** A plate's results (page "plate-results"): a strip clamped at its bottom end and pulled along its top, answered over its whole model, its first
@@ -304,6 +308,11 @@ const PLATE_RESULTS = { fields: clamped("fields.json") as Fields, facts: !!clamp
 const followed = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-followed/${name}`, "utf8"));
 const PLATE_LINEAR = { fields: followed("linear-fields.json") as Fields, facts: !!followed("linear-explanation.json").facts, explanation: followed("linear-explanation.json") };
 const PLATE_FOLLOWED = { fields: followed("fields.json") as Fields, facts: !!followed("explanation.json").facts, explanation: followed("explanation.json") };
+/** An open-hole coupon's results (page "hole-results", ADR-0181 amendment 1): a public IM7/8552 [0/90]s coupon, 150 by 36 mm with a 6 mm
+ * hole, solved by the product (`tests/fixtures/studio-open-hole/fields.json.gz`, written by fea/tests/test_places.py), with no fact
+ * sheet. A value at a place of it is the API's reader's, which no check here calls: its questions are held to the reading. */
+const HOLE_RESULTS = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-open-hole/fields.json.gz")).toString("utf8")) as Fields, facts: false,
+  explanation: null };
 
 /** The API's answer for one change to try after a result (ADR-0152), for the setups of the pages that show one: the example coupon under
  * its set travel ("results") and the plate held at one end and pulled at the other ("plate-results"). `api/tests/test_suggestions.py`
@@ -317,11 +326,13 @@ export type Scene = { form: StudioForm; fields: Fields | null; facts: Record<str
 
 export function scene(question: Question, modelReads: boolean): Scene {
   const example = exampleForm("2026-11-19");
-  const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "hole-results" ? HOLE_RESULTS : question.page === "hole-unsettled" ? HOLE_UNSETTLED : question.page === "imported" ? IMPORTED
-    : question.page === "plate-results" ? PLATE_RESULTS : question.page === "plate-linear" ? PLATE_LINEAR : question.page === "plate-followed" ? PLATE_FOLLOWED : null;
+  const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "hole-settled" ? HOLE_SETTLED : question.page === "hole-unsettled" ? HOLE_UNSETTLED : question.page === "imported" ? IMPORTED
+    : question.page === "plate-results" ? PLATE_RESULTS : question.page === "plate-linear" ? PLATE_LINEAR : question.page === "plate-followed" ? PLATE_FOLLOWED
+    : question.page === "hole-results" ? HOLE_RESULTS : null;
   const solved = question.page === "plate-linear" || question.page === "plate-followed"; // the clamped plate, as its run's values reopen it
   const form = question.page === "blank" ? blankForm() : question.page === "plate" ? { ...example, test: PLATE_TEST, hole_diameter: "6" } // a plate with a hole, so the hole can be held
-    : question.page === "plate-results" ? { ...example, test: PLATE_TEST } : question.page === "hole-results" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
+    : question.page === "plate-results" ? { ...example, test: PLATE_TEST } : question.page === "hole-settled" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
+    : question.page === "hole-results" ? { ...example, test: "open-hole tension", length: "150", width: "36", hole_diameter: "6" }
     : solved ? { ...example, test: PLATE_TEST, length: "200", width: "200", ...followedRow(question.page === "plate-followed") } : example;
   const fields = results?.fields ?? null;
   const picked = question.picked !== undefined && fields ? fields.mesh.element_labels.findIndex((l) => l.split(".").pop() === String(question.picked)) : -1;
@@ -407,6 +418,8 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       // as workingMessage in coupon-chat.tsx: one step asked by its quantity is headed by its title (ADR-0103 amendment 1)
       return said("working", found.step ? found.step.title : `Working: ${found.name}`, [`on ${found.basis}`], { criterion: found.criterion, step: found.step?.id ?? "all" });
     }
+    // as askPlace in coupon-chat.tsx: the model reads the place first, and the API's reader answers it (ADR-0181 amendment 1)
+    case "place": return said("place", "Read at the place by the model", [], { asksResults: true });
     case "suggest": { // as suggestFor in coupon-chat.tsx: the card of the API's answer for the setup on the page (ADR-0152)
       if (!s.fields) return said("none", NO_RESULT_YET.heading, [NO_RESULT_YET.line]);
       if (!s.suggestion) return said("none", "No suggestion stored for this page");
@@ -685,6 +698,8 @@ export function modelRequests(question: Question): ModelRequest[] {
     const held = REPAIR_HELD[question.page];
     return held ? [{ reader: "repair-plans", body: { ask: question.ask, repair: held.repair } }] : [];
   }
+  // a value at a place: the result's reader, with the hole on offer where the result has one (askPlace in coupon-chat.tsx)
+  if (route === "place") return s.fields ? [{ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) }] : [];
   if (route !== "model") return [];
   const out: ModelRequest[] = [];
   if (s.fields && modelAsksResults(question.ask, s.form, true)) out.push({ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) });
@@ -712,7 +727,9 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
       // the card lists what no step takes beside a proposed or a refused plan (plan-card.tsx), and the judge reads it there too
       const unread = plan.state === "proposed" || plan.state === "refused"
         ? unreadLines((plan.unread ?? []) as ProposalAnswer["unread"]).map((u) => `“${u.quote}”: ${u.words}`) : [];
-      const lines = plan.state === "proposed" ? plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`)
+      // a plan of one case of a sentence's several names that case above its steps, as the card does (plan-card.tsx, ADR-0144 amendment 5)
+      const of = plan.state === "proposed" ? planCase({ cases: plan.cases ?? [], case: plan.case ?? null }) : null;
+      const lines = plan.state === "proposed" ? [...(of ? [`Case ${of.n} of ${of.of}: ${of.words}`] : []), ...plan.steps.map((s) => `${s.role}: ${s.line ?? s.tool}`)]
         : plan.state === "question" ? [customerText(plan.question) ?? "Which region do you mean?"]
         : [customerText(plan.reason) ?? (plan.state === "capped" ? "Today's plans are used. Messages are read the usual way until midnight UTC."
           : "It could not be done with the steps on offer.")];
@@ -769,6 +786,8 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
       if (!reading) continue; // no answer: the setup's reading goes on
       const request = reading.request;
       if (request?.kind === "failure") return { ...pageAnswer(text, s, { route: "failure" }), data: { request } };
+      // the API's reader answers it from the run's stored result, which no check here holds: what the page sends is the reading
+      if (request?.kind === "place") return said("place", "Read at a place", [JSON.stringify(request.place), String(request.quantity)], { request });
       const asked = request ? questionFrom(request) : null;
       if (asked) { const answer = pageAnswer(text, s, { route: "value", question: asked }); return { ...answer, data: { ...answer.data, request } }; }
       const back = customerText(reading.question);
@@ -816,6 +835,9 @@ export function liveFaults(question: Question, readings: Reading[], answer: Said
       if (want.plies && !same(got.plies, want.plies)) out.push(`plies ${JSON.stringify(got.plies)}, expected ${JSON.stringify(want.plies)}`);
       if (want.element !== undefined && got.element !== want.element) out.push(`element ${String(got.element)}, expected ${String(want.element)}`);
       if (want.sense !== undefined && want.sense !== null && got.sense !== want.sense) out.push(`sense ${String(got.sense)}, expected ${want.sense}`);
+      const sorted = (v: unknown): string => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+      if (want.place && sorted(got.place) !== sorted(want.place)) out.push(`place ${JSON.stringify(got.place)}, expected ${JSON.stringify(want.place)}`);
+      if (want.quantity && got.quantity !== want.quantity) out.push(`quantity ${String(got.quantity)}, expected ${want.quantity}`);
     }
   }
   if (live.proposals) {

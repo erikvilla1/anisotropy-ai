@@ -143,6 +143,11 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
     if deflection and facts["test"] == "plate" and not summary.get("followed") and deflection["past_linear"]:
         # a linear plate that leaves its plane by more than about half its thickness: said, with the switch that follows its shape (ADR-0142)
         facts.update(deflection_ratio=printed(float(deflection["ratio"])), deflection_thickness=printed(float(deflection["thickness"])))
+    thickness = summary.get("shell_thickness")
+    if thickness and thickness["thick"] and not summary.get("followed"):  # thick for a shell's first-order theory (ADR-0053 amendment 5)
+        share = float(thickness["shear_share"])
+        facts.update({"shear_share_times": printed(share)} if share >= 1.0 else {"shear_share_percent": printed(100.0 * share)},
+                     shear_share_limit_percent=printed(100.0 * float(thickness["limit"])))
     followed = summary.get("followed")
     if followed:  # the shape followed as the load rose (ADR-0142): what a linear solve of the same plate gives, and how far the two are apart
         linear = abs(float(followed["linear"]["largest"]))
@@ -241,6 +246,12 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
         context.insert(2, f"That is {number(facts['deflection_ratio'])} times the plate's thickness of {number(facts['deflection_thickness'])} "
                           f"{facts['length_unit']}. Past about half the thickness a linear solve overstates the deflection: nonlinear geometry, in "
                           "the Analysis step, follows the shape as the load rises.")
+    if "shear_share_percent" in facts or "shear_share_times" in facts:
+        share = f"{number(facts['shear_share_percent'])} %" if "shear_share_percent" in facts else f"{number(facts['shear_share_times'])} times"
+        context.append(f"The laminate is thick for a shell: the shear through its thickness stores {share} as much "
+                       f"energy as its bending, above {number(facts['shear_share_limit_percent'])} %. A shell keeps each ply's in-plane stress "
+                       "straight through its thickness, so on a laminate this thick its stresses can be off by several percent; a model with "
+                       "each ply as a solid is the check.")
     if facts.get("followed"):
         context = followed_sentences(facts) + context
     if facts["isotropic"]:

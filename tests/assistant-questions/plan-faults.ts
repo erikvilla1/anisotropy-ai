@@ -4,8 +4,8 @@
 
 /** The roles a step may take, as the card shows them. */
 export const PLAN_ROLES = ["Geometry", "Setup", "Solver", "QA", "Report"] as const;
-/** A plan's steps at most, the server's check and qa among them. */
-export const MAX_PLAN_STEPS = 12;
+/** A plan's steps at most, the server's check and qa among them (`planner.MAX_STEPS`, ADR-0144 amendment 5). */
+export const MAX_PLAN_STEPS = 24;
 /** What a plan may be before anyone approves it; the robot and the real-model run never do. */
 export const UNAPPROVED = ["proposed", "question", "refused", "capped", "unavailable"] as const;
 /** The steps the server adds around the run, and the steps that change nothing. */
@@ -29,6 +29,11 @@ export type PlanWant = {
   regions?: string[];
   /** Words its reason or its question holds, each as written, case aside. */
   says?: string[];
+  /** The layup its layup step sets, as written, spaces aside (ADR-0144 amendment 5). */
+  layup?: string;
+  /** A sentence of several cases (ADR-0144 amendment 5): how many it lists, and which of them, from 1, this plan sets up. */
+  cases?: number;
+  case?: number;
 };
 
 /** A plan as it was seen: the API's answer, or the card on the page. */
@@ -41,6 +46,9 @@ export type PlanSeen = {
   reason?: string | null;
   /** What the sentence asked that no step takes, which the card lists beside a proposed or a refused plan (the API's answer holds it). */
   unread?: { quote: string; reason: string }[];
+  /** the sentence's cases, when it states several, and the one this plan sets up (ADR-0144 amendment 5) */
+  cases?: string[];
+  case?: string | null;
 };
 
 /** What the API answers for a plan, as the card's own words would read it. */
@@ -54,6 +62,8 @@ export function planSeen(answer: Record<string, unknown>): PlanSeen {
     question: typeof answer.question === "string" ? answer.question : null,
     reason: typeof answer.reason === "string" ? answer.reason : null,
     unread: Array.isArray(answer.unread) ? (answer.unread as { quote: string; reason: string }[]) : [],
+    cases: Array.isArray(answer.cases) ? answer.cases.filter((c): c is string => typeof c === "string") : [],
+    case: typeof answer.case === "string" ? answer.case : null,
   };
 }
 
@@ -146,6 +156,17 @@ export function planFaults(want: PlanWant | undefined, plan: PlanSeen | null, he
   }
   const words = `${plan.reason ?? ""}\n${plan.question ?? ""}`.toLowerCase();
   for (const w of want.says ?? []) if (!words.includes(w.toLowerCase())) out.push(`does not say “${w}”`);
+  if (want.layup !== undefined && plan.state === "proposed") {
+    const squash = (t: string) => t.replace(/\s+/g, "").toLowerCase();
+    const laid = plan.steps.filter((s) => s.change?.action === "layup").map((s) => String(s.change!.value));
+    if (!laid.some((l) => squash(l) === squash(want.layup!))) out.push(`sets the layup ${laid.join(", ") || "in no layup step"}, expected ${want.layup}`);
+  }
+  if (want.cases !== undefined && plan.state === "proposed") {
+    const listed = plan.cases ?? [];
+    if (listed.length !== want.cases) out.push(`lists ${listed.length} cases, expected ${want.cases}`);
+    const at = plan.case ? listed.indexOf(plan.case) + 1 : 0;
+    if (want.case !== undefined && at !== want.case) out.push(`plans case ${at || "none"}, expected case ${want.case}`);
+  }
   return out;
 }
 

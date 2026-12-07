@@ -5,7 +5,7 @@
  * (ADR-0108 amendments 5 and 6). Nothing here computes a number of the result: every line prints the package's own values, and a verdict
  * only compares them with a bound written below.
  */
-import type { Fields, JobStatus } from "./studio-api";
+import type { Fields, HoleGroup, JobStatus } from "./studio-api";
 import { BASIS_WORDS, heldOf } from "./studio-answer";
 import { printed } from "./studio-colors";
 import { customerText, firstMeshOf, verificationOf } from "./studio-copy";
@@ -35,7 +35,8 @@ function reference(job: Pick<JobStatus, "result">, fields: Fields): QaCheck {
   return { id: "reference", verdict: found.verified ? "pass" : "warning", line: found.line };
 }
 
-/** The mesh study: the reaction, the gauge strain and the gauge ply stresses settled, and the answer's own R with them. */
+/** The mesh study: the reaction, the gauge strain and the gauge ply stresses settled, and the answer's own R with them; on an open-hole
+ * coupon, the hole's concentration factor, edge and line across too (ADR-0068 amendment 1). */
 function mesh(fields: Fields): QaCheck {
   const study = fields.summary.convergence;
   if (!study) return { id: "mesh", verdict: "warning", line: "Mesh study: not run for this result" };
@@ -44,7 +45,12 @@ function mesh(fields: Fields): QaCheck {
     return { id: "mesh", verdict: "warning", line: `Mesh study: not studied${reason ? `, ${reason}` : ""}` };
   }
   const below = `${printed(100 * study.settled_below)} %`;
-  const core: [keyof NonNullable<typeof study.settled>, string][] = [["reaction", "the reaction"], ["gauge_strain", "the gauge strain"], ["plies", "the gauge ply stresses"]];
+  // an open-hole coupon reads its strain and ply stresses in the far field, and adds the hole's own values (ADR-0068 amendment 1)
+  const far = study.steps === "coarser";
+  const hole: [HoleGroup, string][] = [["hole_kt", "the hole's concentration factor"], ["hole_edge", "the stress around the hole's edge"],
+    ["hole_across", "the stress across the width beside the hole"]];
+  const core: [keyof NonNullable<typeof study.settled>, string][] = [["reaction", "the reaction"], ["gauge_strain", far ? "the far-field strain" : "the gauge strain"],
+    ["plies", far ? "the far-field ply stresses" : "the gauge ply stresses"], ...hole.filter(([key]) => key in study.settled!)];
   const moving = core.filter(([key]) => !study.settled![key]).map(([, name]) => name);
   if (moving.length) return { id: "mesh", verdict: "warning", line: `Mesh study: ${listed(moving)} still moving by ${below} or more` };
   const basis = fields.summary.verdict?.basis;

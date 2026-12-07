@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, Calculator, Check, CircleAlert, FlaskConical, Layers3, MessagesSquare, Play, RotateCcw, Sparkles, SlidersHorizontal, TableProperties } from "lucide-react";
-import { MAX_MESSAGE, allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_REASON, offeredHere, assistantInfo, couponValues, isActive, listCoupons, proposeRows, readResultRequest, sameResults, StudioError, type AssistantInfo, type CheckAnswer, type ImportedModel, type CouponSummary, type Fields,
+import { MAX_MESSAGE, allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_REASON, offeredHere, assistantInfo, couponValues, isActive, listCoupons, proposeRows, readPlace, readResultRequest, sameResults, StudioError, type ResultRequest, type AssistantInfo, type CheckAnswer, type ImportedModel, type CouponSummary, type Fields,
   type GeneralAnswer, type JobStatus, type ProposalAnswer, type ResultAnswer, type UnreadPart, approvePlan, askPlan, noPlanner, putProject, readPlan, suggestChange, type Plan } from "@/lib/studio-api";
-import { planDrawing } from "@/lib/plan-steps";
+import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, plyWords, type FailureAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
@@ -13,12 +13,12 @@ import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@
 import { appliedOf } from "@/lib/applied";
 import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
 import dynamic from "next/dynamic";
-import { couponOffer, couponRowsFrom, plateLines, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
+import { couponOffer, couponRowsFrom, plateLines, proposalLabel, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
-  resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
+  readResultQuestion, resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
 import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
@@ -36,6 +36,7 @@ import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
 import { ModelFileButtons } from "./model-download";
 import { printed } from "@/lib/studio-colors";
+import { placeShown, type PlaceShown } from "@/lib/place-answer";
 import { answerStat, criterionMeasure, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
 import { panel, panelOfKey, panelOfStep, panelToFix, type PanelId } from "@/lib/workspace-panels";
 import { tab, TAB_OF_STEP, tabOfKey, tabToFix, type TabId } from "@/lib/model-tree";
@@ -603,12 +604,63 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     try { reading = await readResultRequest(apiBaseUrl, resultOffer(from.fields, text, picked)); }
     catch { return false; } // no answer: the setup's reading says so once, as it does today
     if (reading.request?.kind === "failure") { answerFailure(text, from, "model", true); return true; }
+    if (reading.request?.kind === "place") { await answerPlace(reading.request); return true; }
     const question = reading.request ? questionFrom(reading.request) : null;
     if (question) { answerQuestion(text, question, from, "model", true); return true; }
     const back = customerText(reading.question); // the product's own words (ADR-0091), or nothing
     if (!back) return false;
     add({ role: "assistant", kind: "text", title: "One question", body: <p data-testid="chat-value-question">{back}</p> });
     return true;
+  }
+
+  /** A value at a place named in words (ADR-0181 amendment 1): the model read the place, and the API's reader answers it from the stored
+   * result of the run shown, the fea package's own, so nothing is computed here. An imported model has no run to read; a preview waits for
+   * its run. */
+  async function answerPlace(request: ResultRequest) {
+    const run = shown.past ? past.job?.job_id ?? null : shown.imported || shown.live ? null : job?.job_id ?? null;
+    if (!run || !request.place || !request.quantity) {
+      add({ role: "assistant", kind: "text", title: "No run to read at that place", body: <p data-testid="chat-place-none">{shown.imported
+        ? "A value at a place is read from a run's stored result, and an imported model has none here. Ask for an element's values instead."
+        : "A value at a place is read from a finished run's stored result. Let the run end, then ask again."}</p> });
+      return;
+    }
+    let said: PlaceShown;
+    try { said = placeShown(await readPlace(apiBaseUrl, run, request.place, request.quantity)); }
+    catch (error) {
+      add({ role: "assistant", kind: "text", tone: "problem", title: "Not read right now",
+        body: <p data-testid="chat-place-failed">{customerText(error instanceof StudioError ? error.message : null) ?? "The value at that place could not be read right now. Try again in a moment."}</p> });
+      return;
+    }
+    if (said.kind === "refused") {
+      add({ role: "assistant", kind: "text", tone: "problem", title: said.heading, body: <p data-testid="chat-place-refused">{said.text}</p> });
+      return;
+    }
+    add({ role: "assistant", kind: "text", title: said.heading, body: (
+      <div data-testid="chat-place" data-quantity={request.quantity}>
+        <p className="chat-note" data-testid="chat-place-basis">{said.basis}</p>
+        {said.rows.length ? (
+          <div className="studio-table-scroll">
+            <table className="studio-table studio-table-compact" data-testid="chat-place-table">
+              <thead><tr><th scope="col">Where</th><th scope="col">Value</th></tr></thead>
+              <tbody>{said.rows.map((r, i) => <tr key={i}><td className="studio-text-cell">{r.place}</td><td>{r.value}</td></tr>)}</tbody>
+            </table>
+          </div>
+        ) : null}
+        {said.details.length ? <details className="chat-details"><summary>Details</summary>
+          {said.details.map((line) => <p key={line} className="chat-note">{line}</p>)}</details> : null}
+      </div>
+    ) });
+  }
+
+  /** A value at a place asked in words while results are on the page (ADR-0181 amendment 1): the model reads it first; what it does not
+   * read as a question of the results is read by the page's own patterns, as before. */
+  async function askPlace(text: string) {
+    add({ role: "user", text });
+    setReading(true);
+    try { if (await readQuestionWithModel(text)) return; } catch { /* the patterns read it below */ } finally { setReading(false); }
+    const question = readResultQuestion(text);
+    if (question) answerQuestion(text, question, shown, "patterns", true);
+    else unread(text, true);
   }
 
   /** A question of failure (ADR-0099 amendment 1): which ply fails first, whether the coupon fails, at what loading. The answer is the
@@ -837,6 +889,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;
+      case "place": void askPlace(text); return;
       case "why-none":
         add({ role: "user", text }, { role: "assistant", kind: "text", title: "No results to answer from yet",
           body: <p data-testid="chat-why-none">{shown.fields ? "This result cannot be explained in words. Run the analysis again, then ask."
@@ -987,8 +1040,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * server first, so the plan is worked out on what the page shows, then the plan comes back as a card and the regions it holds and loads
    * are drawn dashed. Nothing changes until it is approved. With no planner here (no model, or an API that keeps no projects) the
    * sentence is read as before, and the planner is not asked again this session. `said` is the engineer's message, shown as typed;
-   * `ask` is the sentence planned (with the answer to a question back), and `said` is null when a plan is asked again from its card. */
-  async function planFor(said: string | null, ask: string) {
+   * `ask` is the sentence planned (with the answer to a question back), and `said` is null when a plan is asked again from its card or
+   * for the next case of a sentence of several, after the cases in `casesDone` (ADR-0144 amendment 5). */
+  async function planFor(said: string | null, ask: string, casesDone: readonly string[] = []) {
     const [echo] = said ? add({ role: "user", text: said }) : [];
     const usual = () => { // read as before: the echo goes, since the reading that follows says the message again
       plannerOff.current = true;
@@ -1001,7 +1055,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     let plan: Plan;
     try {
       await putProject(apiBaseUrl, id, uploadOf(projectRef.current));
-      plan = await askPlan(apiBaseUrl, id, ask);
+      plan = await askPlan(apiBaseUrl, id, ask, undefined, casesDone);
     } catch (error) {
       setPlanning(false);
       if (noPlanner(error)) { usual(); return; }
@@ -1076,7 +1130,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** The card's lines: each value with the unit it goes in with, and how it was written when the API converted it within the system. */
   function proposalLines(answer: ProposalAnswer): ProposalLine[] {
     return [...answer.proposals.map((p) => ({
-      id: p.key, label: p.label.replace(/ \([^)]*\)$/, ""), value: p.key === "library" ? materialName(p.value) : p.value, unit: p.unit ?? "", quote: p.quote,
+      id: p.key, label: proposalLabel(p), value: p.key === "library" ? materialName(p.value) : p.value, unit: p.unit ?? "", quote: p.quote,
       note: p.written_unit && p.written_unit !== p.unit ? `written ${p.written_value} ${p.written_unit}` : undefined,
     })), ...plateLines(answer)];
   }
@@ -1603,7 +1657,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     else if (entry.kind === "plan") {
       const id = entry.id, said = entry.said;
       content = <PlanCard flow={entry.flow} onFlow={(update) => updateFlow(id, update)} onApprove={() => void approvePlanOf(id)}
-        onEdit={() => editPlan(id, entry.flow.plan.ask)} onPlanAgain={() => void planFor(null, entry.flow.plan.ask)} onUsual={() => send(said, true)} />;
+        onEdit={() => editPlan(id, entry.flow.plan.ask)} onPlanAgain={() => void planFor(null, entry.flow.plan.ask, planCase(entry.flow.plan)?.done.slice(0, -1))}
+        onUsual={() => send(said, true)} onRun={() => { // the next case of a sentence of several, once this one has run (ADR-0144 amendment 5)
+          const of = planCase(entry.flow.plan);
+          if (of?.next) void planFor(null, entry.flow.plan.ask, of.done);
+        }} />;
     }
     else if (entry.kind === "suggestion") {
       const id = entry.id;
