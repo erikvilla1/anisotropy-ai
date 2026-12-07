@@ -1247,6 +1247,14 @@ Measured against closed forms, at the part flow's own rule (Section 15's mesh ch
 
 So the part flow's rule holds for our shell at curves and across walls, and at a hole whose peak is not much sharper than a quasi-isotropic laminate's. A sharper peak needs its hole's rings refined until the answer settles; that study comes with the switch that makes our shell the part's answer (ADR-0182 amendment 3).
 
+What our shell does not do yet, or has not been measured to do:
+
+- A hole whose peak is sharper than 3.2 times the applied stress, at the part flow's 64 elements round: it reads 7 % to 51 % high, on the unsafe side (the table above).
+- A curved wall coarser than 32 elements to a turn: 16 read a tube's hoop force 1.9 % low and 8 read it 7.6 % low.
+- A thick laminate: the element is the flat shell's first-order shear deformable one (Section 8), with $`\mathbf{H}`$ from the plies' equilibrium; how far it departs from three-dimensional elasticity as a wall thickens has not been measured on this shell.
+- An unsymmetric laminate where walls meet at an angle: the rigid links and the drilling penalty carry a joint, and $`\mathbf{B}`$ couples stretch and bending on either side of it; a joint of unsymmetric walls has not been checked against a closed form or a finer model.
+- A support's corner, a force's point and a joint between walls: the stress there changes with the mesh in both shells, and no mesh settles it.
+
 ## Checks
 
 Each check below is a test in `fea/tests/`, in the file named after it; the tests run on every change to our code, and their output is not printed here.
