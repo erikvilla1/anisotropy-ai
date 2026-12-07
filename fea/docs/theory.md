@@ -900,6 +900,10 @@ with the angles unchanged; the engine takes its list from `part_setup.engine_pli
 
 <!-- code: write_deck -->
 
+Each ply material's out-of-plane constants follow ADR-0090, $`E_3 = E_2`$, $`G_{13} = G_{12}`$, $`G_{23} = E_2/3`$ and $`\nu_{13} = \nu_{23} = 0`$, except that a material of the setup's own may state $`G_{13}`$ and $`G_{23}`$, each of which then replaces the rule's (ADR-0168 amendment 3). A shell's transverse shear stiffness rests on them (Section 4), so a thick wall's deflection does too: on a simply supported square cross-ply plate ten thicknesses across, $`G_{23} = E_2/3`$ in place of a stated $`0.2\,E_2`$ makes our shell's centre deflection 13 % smaller. The pair a ply is solved with is computed by `out_of_plane`.
+
+<!-- code: out_of_plane -->
+
 ### 15.3 The fibre directions
 
 A region states a 0 degree direction $`\mathbf{z}_0`$ in global axes. On an element of normal $`\mathbf{n}`$ it is projected onto the element's plane, and a ply at $`\theta`$ turns from it about $`\mathbf{n}`$:
@@ -1285,7 +1289,7 @@ Section 15's mesh solved by Section 19's shell instead of CalculiX's, and answer
 
 ### 20.1 The mesh and the laminates
 
-The part's mesh is Section 15.1's: quadrilaterals of the element size, cut where walls meet, each listed counterclockwise about its normal out of its wall's side A. Section 15 promotes them to eight-node elements by adding a node at the middle of each edge, after the corner nodes; our shell takes the corners alone, so its elements are the same quadrilaterals and its $`z`$ points out of side A, as the engine's does for the plies listed side B first (Section 15.2). A region's laminate is its plies' $`\mathbf{A}`$, $`\mathbf{B}`$ and $`\mathbf{D}`$ from the engine and $`\mathbf{H}`$ from the plies' equilibrium (Section 4), with the out-of-plane rule Section 15 writes for CalculiX, $`G_{13} = G_{12}`$ and $`G_{23} = E_2 / 3`$. Each element's $`x`$ axis is its region's 0 degree direction projected onto that element's own plane (Section 19.1), so a fibre lies where the rule of Section 15.3 puts it at every element rather than at its orientation group's mean normal. The model is computed by `our_shell`, and a region's laminate is computed by `section_of`.
+The part's mesh is Section 15.1's: quadrilaterals of the element size, cut where walls meet, each listed counterclockwise about its normal out of its wall's side A. Section 15 promotes them to eight-node elements by adding a node at the middle of each edge, after the corner nodes; our shell takes the corners alone, so its elements are the same quadrilaterals and its $`z`$ points out of side A, as the engine's does for the plies listed side B first (Section 15.2). A region's laminate is its plies' $`\mathbf{A}`$, $`\mathbf{B}`$ and $`\mathbf{D}`$ from the engine and $`\mathbf{H}`$ from the plies' equilibrium (Section 4), with the out-of-plane constants Section 15.2 writes for CalculiX, $`G_{13} = G_{12}`$ and $`G_{23} = E_2 / 3`$ or as the setup's own material states them. Each element's $`x`$ axis is its region's 0 degree direction projected onto that element's own plane (Section 19.1), so a fibre lies where the rule of Section 15.3 puts it at every element rather than at its orientation group's mean normal. The model is computed by `our_shell`, and a region's laminate is computed by `section_of`.
 
 <!-- code: our_shell, section_of -->
 
