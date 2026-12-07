@@ -259,7 +259,7 @@ the transverse shear strains (Whitney Eq. 10.4), constant through the thickness.
 \mathbf{C} = \begin{bmatrix} \bar{Q}_{55} & \bar{Q}_{45} \\ \bar{Q}_{45} & \bar{Q}_{44} \end{bmatrix}_k ,
 ```
 
-with $`\bar{Q}_{55} = G_{13} c^2 + G_{23} s^2`$, $`\bar{Q}_{44} = G_{13} s^2 + G_{23} c^2`$, $`\bar{Q}_{45} = (G_{13} - G_{23})\, c\, s`$ for a ply at angle $`\theta`$ ($`c = \cos\theta`$, $`s = \sin\theta`$), the ply's transverse shear stiffness in the laminate axes, computed by `ply_shear_moduli`, and $`\mathbf{T}(z)`$ the shear stress through the thickness per unit shear force of Section 8.6, $`\boldsymbol{\tau}(z) = \mathbf{T}(z)\,\mathbf{Q}`$ (ADR-0053 amendment 3). The shell's shear energy per unit area, $`\tfrac12 \mathbf{Q}^{\mathsf{T}}\mathbf{H}^{-1}\mathbf{Q}`$, is so that of its plies carrying the shear that their equilibrium gives when the plate bends about each axis in turn, the shear correction of Whitney (J. Appl. Mech. 40, 1973, 302-304) taken over both directions. $`\mathbf{T}`$ is quadratic through each ply, so three Gauss points a ply integrate it exactly. A homogeneous plate carries the parabolic shear and gets $`\mathbf{H} = \tfrac56 G h\,\mathbf{I}`$, Reissner's value; a laminate gets its own factor. The [0/90/90/0] laminate of $`E_1/E_2 = 25`$, $`G_{12} = G_{13} = 0.5E_2`$, $`G_{23} = 0.2E_2`$, $`\nu_{12} = 0.25`$ gets 0.595 of $`\sum t_k \bar{Q}_{55}`$ along $`x`$ and 0.720 of $`\sum t_k \bar{Q}_{44}`$ along $`y`$ in place of 5/6. In the first-order theory of a simply supported square plate of it under a double sine load, the centre deflection at a span of ten thicknesses is then 1.0 % above Pagano's elasticity solution instead of 10.1 % below, and 0.2 % above instead of 4.3 % below at twenty, while the bending stress on the top face, which the theory takes as linear through the thickness, is 3.8 % below at twenty instead of 2.9 %. Until 2026-12-04 every laminate took $`k = 5/6`$ of $`\sum t_k \mathbf{C}_k`$ (Whitney Section 10.4 lists 5/6, $`\pi^2/12`$ and 2/3 as the values in use). A section that states `*Transverse Shear Stiffness` keeps its own $`K_{11}, K_{22}, K_{12}`$, turned from the section's local axes to the laminate's as $`\mathbf{H} = \mathbf{R}^{\mathsf{T}}\mathbf{K}\mathbf{R}`$, and the Abaqus and Ansys files we write state ours (`*Transverse Shear Stiffness`, `SECCONTROL`), so another program solves the shell we solve. $`\mathbf{M}`$ is the moment per unit width in N and $`\mathbf{Q}`$ the transverse shear force per unit width in N/m. A lamina must state $`G_{13}`$ and $`G_{23}`$; an isotropic material takes both equal to $`G`$. The plies' stiffness and the section's are computed by `shear_stiffness_of_plies` and `transverse_shear_stiffness`, and the section with $`\mathbf{A}`$, $`\mathbf{B}`$, $`\mathbf{D}`$ and $`\mathbf{H}`$ is computed by `shell_section_stiffness`.
+with $`\bar{Q}_{55} = G_{13} c^2 + G_{23} s^2`$, $`\bar{Q}_{44} = G_{13} s^2 + G_{23} c^2`$, $`\bar{Q}_{45} = (G_{13} - G_{23})\, c\, s`$ for a ply at angle $`\theta`$ ($`c = \cos\theta`$, $`s = \sin\theta`$), the ply's transverse shear stiffness in the laminate axes, computed by `ply_shear_moduli`, and $`\mathbf{T}(z)`$ the shear stress through the thickness per unit shear force of Section 8.6, $`\boldsymbol{\tau}(z) = \mathbf{T}(z)\,\mathbf{Q}`$ (ADR-0053 amendment 3). The shell's shear energy per unit area, $`\tfrac12 \mathbf{Q}^{\mathsf{T}}\mathbf{H}^{-1}\mathbf{Q}`$, is so that of its plies carrying the shear that their equilibrium gives when the plate bends about each axis in turn, the shear correction of Whitney (J. Appl. Mech. 40, 1973, 302-304) taken over both directions. $`\mathbf{T}`$ is quadratic through each ply, so three Gauss points a ply integrate it exactly. A homogeneous plate carries the parabolic shear and gets $`\mathbf{H} = \tfrac56 G h\,\mathbf{I}`$, Reissner's value; a laminate gets its own factor. The [0/90/90/0] laminate of $`E_1/E_2 = 25`$, $`G_{12} = G_{13} = 0.5E_2`$, $`G_{23} = 0.2E_2`$, $`\nu_{12} = 0.25`$ gets 0.595 of $`\sum t_k \bar{Q}_{55}`$ along $`x`$ and 0.720 of $`\sum t_k \bar{Q}_{44}`$ along $`y`$ in place of 5/6. In the first-order theory of a simply supported square plate of it under a double sine load, the centre deflection at a span of ten thicknesses is then 1.0 % above Pagano's elasticity solution instead of 10.1 % below, and 0.2 % above instead of 4.3 % below at twenty, while the bending stress on the top face, which the theory takes as linear through the thickness, is 3.8 % below at twenty instead of 2.9 %. Until 2026-12-04 every laminate took $`k = 5/6`$ of $`\sum t_k \mathbf{C}_k`$ (Whitney Section 10.4 lists 5/6, $`\pi^2/12`$ and 2/3 as the values in use). A section that states `*Transverse Shear Stiffness` keeps its own $`K_{11}, K_{22}, K_{12}`$, turned from the section's local axes to the laminate's as $`\mathbf{H} = \mathbf{R}^{\mathsf{T}}\mathbf{K}\mathbf{R}`$, and the Abaqus and Ansys files we write state ours (`*Transverse Shear Stiffness`, `SECCONTROL`), so another program solves the shell we solve. While a section states it, Abaqus gives no estimate of the shear stress between the plies (`TSHR13`, `TSHR23`); the Abaqus file says so beside it, and that commenting the two lines out lets Abaqus compute its own stiffness from the plies, which its documentation calls a less accurate approximation for plies not symmetric about the midsurface (Elements Guide, "Shell Section Behavior"). $`\mathbf{M}`$ is the moment per unit width in N and $`\mathbf{Q}`$ the transverse shear force per unit width in N/m. A lamina must state $`G_{13}`$ and $`G_{23}`$; an isotropic material takes both equal to $`G`$. The plies' stiffness and the section's are computed by `shear_stiffness_of_plies` and `transverse_shear_stiffness`, and the section with $`\mathbf{A}`$, $`\mathbf{B}`$, $`\mathbf{D}`$ and $`\mathbf{H}`$ is computed by `shell_section_stiffness`.
 
 <!-- code: ply_shear_moduli, shear_stiffness_of_plies, transverse_shear_stiffness -->
 
@@ -358,6 +358,18 @@ The shell's transverse shear strain is constant through the thickness, so its co
 quadratic through each ply and continuous across the interfaces. It is zero on the bottom face by construction and on the top face because $`\mathbf{F}(h/2) = \mathbf{A}\mathbf{b} + \mathbf{B}\mathbf{d} = \mathbf{0}`$, and it integrates to the shear forces because $`\int z\,\bar{\mathbf{Q}}(\mathbf{b} + z\,\mathbf{d})\,dz = \mathbf{B}\mathbf{b} + \mathbf{D}\mathbf{d} = \mathbf{I}`$. Each element's stresses on both faces of every ply, in the laminate axes and turned to the ply's fibre axes as $`\tau_{13} = c\,\tau_{xz} + s\,\tau_{yz}`$, $`\tau_{23} = -s\,\tau_{xz} + c\,\tau_{yz}`$ ($`S_{13}`$ and $`S_{23}`$), from factors at the interfaces fixed once per section, are computed by `shear_through_thickness` and `transverse_shear_stresses`. Cylindrical bending leaves out the part of the shear force carried by the twisting moment's gradient, $`\partial M_{xy}/\partial y`$ in $`Q_x`$, which loads the plies by their shear stiffness rather than their bending stiffness: on a simply supported square [0/90/90/0] plate under a double sine load, the mid-plane $`\tau_{xz}`$ at the middle of an edge is 0.8 % below the equilibrium of the full first-order shear deformation solution when the plate is thin, and 2.0 % below when its span is four thicknesses (1.7 % with the earlier shear stiffness of 5/6). Like every element value it is read at the element's centroid, half an element from an edge.
 
 <!-- code: shear_through_thickness, transverse_shear_stresses -->
+
+### 8.7 How thick a laminate is for a shell
+
+The shell is first-order: each ply's in-plane strain is linear through the thickness and the shear strain through it constant. Elasticity departs from that as the shear through the thickness takes a larger part in the plate's deformation, which grows with the thickness over the span and with the plies' stiffness along the fibre over their transverse shear stiffness. How large that part is in a solved result is read from its own energy, the shear's over the bending's, summed over the elements at their centroids with each element's area $`A_e`$:
+
+```math
+\Phi = \frac{\sum_e (\gamma_{xz} Q_x + \gamma_{yz} Q_y)_e\, A_e}{\sum_e (\kappa_x M_x + \kappa_y M_y + \kappa_{xy} M_{xy})_e\, A_e} ,
+```
+
+computed by `ShellSolution.shear_share`, and none where bending and shear together store under a hundredth of the energy, the rest stretching. Under a load shaped as a simply supported plate's first mode it is the shear's deflection over the bending's: for a square plate of one material $`\Phi = \pi^2 (h/a)^2 / (3 (1 - \nu) k)`$, 5.6 $`(h/a)^2`$ with $`\nu = 0.3`$ and $`k = 5/6`$; for a square [0/90/90/0] plate with $`E_1/E_2 = 25`$, $`G_{12} = G_{13} = 0.5\,E_2`$ and $`G_{23} = 0.2\,E_2`$ about 78 $`(h/a)^2`$ on a thin plate. Above $`\Phi = 0.05`$ the laminate is said to be thick for a shell (ADR-0053 amendment 5): on that cross-ply plate the top face's $`\sigma_x`$ is below Pagano's elasticity solution by about $`0.2\,\Phi`$ at every span from four thicknesses to a hundred, so 0.05 is about a percent.
+
+<!-- code: ShellSolution.shear_share -->
 
 ## 9. The quantities of a test standard (`test_quantities.py`)
 
@@ -1111,6 +1123,165 @@ S = \frac{|F|}{W\,h} ,
 $`F`$ the reaction stored with the result, $`W`$ the plate's width across the pull and $`h`$ its thickness. It is computed by `far_field`. The stress concentration factor is the largest tangential stress on the edge (Section 18.3) over $`S`$. On the open-hole coupon's default mesh it lies within 3 % of Lekhnitskii's closed form (`test_places.py`).
 
 <!-- code: shape, Grid.place, value_at_point, ply_edges, through, edge_columns, far_field -->
+## 19. Our shell on walls in space (`facet_shell.py`)
+
+The flat shell of Section 8 solves a plate in the plane z = 0. A part's walls are curved, and they meet at angles. This section sets the same element in each element's own axes, so a curved wall drawn as flat four-node pieces (facets) and walls that meet at an angle are solved on the laminate's own $`\mathbf{A}`$, $`\mathbf{B}`$, $`\mathbf{D}`$ and $`\mathbf{H}`$ (ADR-0182). Every ply shares one mid-surface's strain and curvature, which is laminate theory as the engine states it.
+
+### 19.1 Each element's axes
+
+An element's normal $`\mathbf{e}_3`$ lies along the cross product of its diagonals, $`(\mathbf{x}_3 - \mathbf{x}_1) \times (\mathbf{x}_4 - \mathbf{x}_2)`$, so its nodes are listed counterclockwise about it. Its $`\mathbf{e}_1`$ is the laminate's reference direction, the wall's 0 degree direction, projected onto the plane normal to $`\mathbf{e}_3`$, and $`\mathbf{e}_2 = \mathbf{e}_3 \times \mathbf{e}_1`$. The engine states the laminate law in the laminate's axes, so in these axes it applies as it stands. The element's plane passes through the mean of its four corners. A warped element's corners lie at heights $`z_i`$ off it, $`+h, -h, +h, -h`$ for the diagonals' normal, and an element whose corners lie farther off than a tenth of its shorter diagonal is refused. The axes, the corners in them and the heights are computed by `element_frames`, and each element's section is computed by `facet_sections`.
+
+<!-- code: element_frames, facet_sections -->
+
+### 19.2 Six freedoms, the rigid link and the turn
+
+Every node carries six dofs in the global axes, the translations $`u_x, u_y, u_z`$ and the rotations $`\theta_x, \theta_y, \theta_z`$ (Abaqus dofs 1 to 6). An element turns each node's translation and rotation into its own axes with the rotation $`\mathbf{R}`$ whose rows are $`\mathbf{e}_1, \mathbf{e}_2, \mathbf{e}_3`$. It then joins each corner to its point in the plane by a rigid link, $`\mathbf{u}_{\text{plane}} = \mathbf{u} + \boldsymbol{\theta} \times (\mathbf{x}_{\text{plane}} - \mathbf{x})`$, which in the element's axes is
+
+```math
+u_{\text{plane}} = u - z_i\,\theta_y, \qquad v_{\text{plane}} = v + z_i\,\theta_x ,
+```
+
+MacNeal's correction for a warped four-node element, so a rigid motion of the corners is a rigid motion of the plane. Both together are $`\mathbf{L} = \mathbf{W}\mathbf{T}`$, computed by `facet_links`; the matrix $`\mathbf{P}`$ that picks the flat shell's five dofs of each corner out of the six is computed by `plate_to_element`.
+
+<!-- code: facet_links, plate_to_element -->
+
+### 19.3 The drilling rotation
+
+In a flat plate the rotation about the normal, the drilling rotation, has no stiffness. Where walls meet at an angle it is another wall's bending rotation, so it must be carried. It is tied to the membrane's own in-plane rotation $`\omega = \tfrac12 (\partial v / \partial x - \partial u / \partial y)`$ by the penalty of Hughes and Brezzi (Comput. Methods Appl. Mech. Engrg. 72, 1989, 105-121), the energy
+
+```math
+\Pi_d = \frac{\gamma}{2} \int_{A_e} \left(\theta_z - \omega\right)^2 dA , \qquad \gamma = 0.01\, A_{66} ,
+```
+
+at the element's four Gauss points, with the row of $`\theta_z - \omega`$ computed by `drilling_rows_all`. A rigid rotation makes it vanish, so the element keeps exactly six zero-energy motions. $`\gamma`$ is a numerical device. Hughes and Brezzi's own value, $`G h`$ for a homogeneous sheet ($`A_{66}`$), stiffened a sheet pulled beside a hole by 0.2 % against the membrane kernel and read the pinched hemisphere 33 % stiff at 8 by 8 elements. A hundredth of it keeps the sheet within $`3 \times 10^{-5}`$ of the membrane kernel, and ten times more or less moves the curved and folded checks below by 0.3 % or less. The element stiffness in the global axes,
+
+```math
+\mathbf{k}_e = \mathbf{L}^{\mathsf{T}} \left( \mathbf{P}^{\mathsf{T}} \mathbf{k}_{\text{plate}} \mathbf{P} + \sum_g w_g \det\mathbf{J}_g\, \gamma\, \mathbf{B}_d^{\mathsf{T}} \mathbf{B}_d \right) \mathbf{L} ,
+```
+
+with $`\mathbf{k}_{\text{plate}}`$ the flat shell's of Section 8.2 on the corners in the plane, less the membrane's incompatible modes condensed out of it (Section 19.7), is computed by `element_stiffness_facet`.
+
+<!-- code: drilling_rows_all, element_stiffness_facet -->
+
+### 19.4 Loads, supports and the solve
+
+A uniform force per unit area $`\mathbf{t}`$ on an element becomes the consistent nodal forces $`\mathbf{f}_i = \mathbf{t} \sum_g w_g \det\mathbf{J}_g N_i`$ over its plane, computed by `facet_traction_loads`. A pressure is the traction $`-p\,\mathbf{e}_3`$: positive, it presses on the face the normal points out of, as the flat shell's does, computed by `facet_pressure_loads`. Nodal forces and moments are given in the global axes. A support holds any of a node's six dofs at a value. The global stiffness is assembled in chunks of elements, computed by `assemble_facet`, and each element's dofs are computed by `facet_dofs`. Translations and rotations differ in units by the square of a length, so each free dof is scaled by its own stiffness before the factors are taken, and a pivot that vanishes against the largest means a wall that can move as a rigid body. The reactions are $`\mathbf{K}\mathbf{u} - \mathbf{f}`$ at the held dofs, moments included. The membrane strain, the curvature and the transverse shear strain at any point of every element, in its axes, are the flat shell's rows on $`\mathbf{L}\mathbf{u}_e`$, computed by `facet_states`, and the section forces follow from the laminate law. The solve is computed by `solve_facet`.
+
+<!-- code: facet_traction_loads, facet_pressure_loads, assemble_facet, facet_dofs, facet_states, solve_facet -->
+
+### 19.5 Every ply's faces and their strength ratios
+
+Each ply's stress is read on both its faces at the element's four Gauss points, $`(\pm 1/\sqrt3, \pm 1/\sqrt3)`$ with $`\xi`$ counted first, where the bilinear element's strains are the most accurate and where the part's solve reads CalculiX's. At each point the membrane strain and the curvature in the element's axes, which are its laminate's, are put through its section's plies by the engine's laminate theory (`ply_surface_arrays`, the operations of `ply_surfaces`):
+
+```math
+\boldsymbol{\varepsilon}(z) = \boldsymbol{\varepsilon}_0 + z\,\boldsymbol{\kappa}, \qquad \boldsymbol{\sigma}_{xy} = \bar{\mathbf{Q}}_k\, \boldsymbol{\varepsilon}(z), \qquad \boldsymbol{\sigma}_{12} = \mathbf{T}_\sigma(\theta_k)\, \boldsymbol{\sigma}_{xy}
+```
+
+at the ply's bottom and top faces $`z_k`$ and $`z_{k+1}`$, the plies counted from the face the normal points away from, as the engine counts them. Every ply shares the one mid-surface's strain and curvature, so no ply slides against another. A face lies at the point of the element's corners' bilinear map plus its height along the normal. The plies given for a section must give back the $`\mathbf{A}`$, $`\mathbf{B}`$ and $`\mathbf{D}`$ it was solved with, so a stress is never read on another laminate. The faces are computed by `facet_ply_faces`. Each face's strength ratio $`R`$, the factor every load may be multiplied by before the criterion is reached, is the engine's (`scaled_strength_ratios`), material by material; a ply whose material states no strengths has none. They are computed by `facet_strength_ratios`.
+
+<!-- code: facet_ply_faces, facet_strength_ratios -->
+
+### 19.6 What the facets give up
+
+A facet is a chord of the curved wall. A tube of $`m`$ facets round it under a pressure carries the hoop force of the polygon, $`p R \cos(\pi / m)`$, which is 0.12 % below $`p R`$ at 64 facets round and 0.48 % at 32; a tube clamped at one end reads its bending there within 0.35 % of the end moment at 32 round and 2 % at 16. A bilinear membrane bends in its own plane stiffly; the incompatible modes of Section 19.7 take that away. This section is the kernel only: Section 20 solves a part's walls with it beside CalculiX, whose shells (Section 15) are still the part's answer.
+
+### 19.7 A membrane that bends in its own plane
+
+A bilinear element cannot bend in its own plane without shearing: its $`u`$ is linear along each edge, so the curvature of a beam bent in the plane appears as a shear strain that resists it. A web bent in its plane read stiff by a tenth (quasi-isotropic) to a half ([±45]) at two elements across its depth, and a box beam's side walls 9.6 % stiff at two. The membrane therefore carries the four incompatible modes of Wilson and Taylor, displacements inside the element that vanish at its corners,
+
+```math
+u = \ldots + a_1 (1 - \xi^2) + a_2 (1 - \eta^2), \qquad v = \ldots + a_3 (1 - \xi^2) + a_4 (1 - \eta^2),
+```
+
+with Taylor's correction (Taylor, Beresford and Wilson, Int. J. Numer. Meth. Engng 10, 1976, 1211-1219): their strain $`\mathbf{G}\mathbf{a}`$ is taken by the Jacobian $`\mathbf{J}_0`$ at the element's middle and scaled by $`\det\mathbf{J}_0 / \det\mathbf{J}`$, so over the element it adds up to nothing and a state of constant strain is still carried exactly, on a distorted element too (the patch test, which the modes as first written fail). The rows $`\mathbf{G}`$ are computed by `incompatible_rows_all`. The modes are the element's own: with
+
+```math
+\mathbf{k}_{aa} = \sum_g w_g \det\mathbf{J}_g\, \mathbf{G}^{\mathsf{T}} \mathbf{A} \mathbf{G}, \qquad \mathbf{k}_{au} = \sum_g w_g \det\mathbf{J}_g \left( \mathbf{G}^{\mathsf{T}} \mathbf{A} \mathbf{B}_m + \mathbf{G}^{\mathsf{T}} \mathbf{B} \mathbf{B}_b \right),
+```
+
+the last term an unsymmetric laminate's coupling of the modes' stretch to the element's curvature, they are $`\mathbf{a} = -\mathbf{k}_{aa}^{-1} \mathbf{k}_{au} \mathbf{u}_e`$, the plate's stiffness is $`\mathbf{k}_{\text{plate}} - \mathbf{k}_{au}^{\mathsf{T}} \mathbf{k}_{aa}^{-1} \mathbf{k}_{au}`$, and the membrane strain at any point is $`\mathbf{B}_m \mathbf{u}_e + \mathbf{G}\mathbf{a}`$ (Section 19.4). Both are computed by `incompatible_stiffness`. The drilling penalty of Section 19.3 ties $`\theta_z`$ to the rotation of the corners' own displacements; the modes, inside the element, are not in it. A rectangle now bends in its plane as elasticity does: one element across a [±45] web reads its end's movement within 0.6 % and two within 0.15 %, all of it the drilling penalty's (at a thousandth of it, 0.06 %); a box beam's side walls at two across read 0.4 %, and the Scordelis-Lo roof 0.998 and 0.997 at 16 and 32 by 32 where the bilinear membrane read 0.989 and 0.995. The flat kernels keep the bilinear membrane, so a flat sheet pulled in its plane is another element's answer by up to 0.7 % beside a hole; with the modes off the two are the same element (ADR-0182 amendment 3).
+
+<!-- code: incompatible_rows_all, incompatible_stiffness -->
+
+## 20. A part's walls solved on our own shell (`part_shell.py`)
+
+Section 15's mesh solved by Section 19's shell instead of CalculiX's, and answered in the same part-result. It is the other side of a switch: the part's answer still comes from CalculiX (Section 15), and our shell is run beside it, from the studio tool's `part-solve --shell ours`, until the switch is made (ADR-0182).
+
+### 20.1 The mesh and the laminates
+
+The part's mesh is Section 15.1's: quadrilaterals of the element size, cut where walls meet, each listed counterclockwise about its normal out of its wall's side A. Section 15 promotes them to eight-node elements by adding a node at the middle of each edge, after the corner nodes; our shell takes the corners alone, so its elements are the same quadrilaterals and its $`z`$ points out of side A, as the engine's does for the plies listed side B first (Section 15.2). A region's laminate is its plies' $`\mathbf{A}`$, $`\mathbf{B}`$ and $`\mathbf{D}`$ from the engine and $`\mathbf{H}`$ from the plies' equilibrium (Section 4), with the out-of-plane rule Section 15 writes for CalculiX, $`G_{13} = G_{12}`$ and $`G_{23} = E_2 / 3`$. Each element's $`x`$ axis is its region's 0 degree direction projected onto that element's own plane (Section 19.1), so a fibre lies where the rule of Section 15.3 puts it at every element rather than at its orientation group's mean normal. The model is computed by `our_shell`, and a region's laminate is computed by `section_of`.
+
+<!-- code: our_shell, section_of -->
+
+### 20.2 Loads and supports
+
+Every load becomes nodal forces on the corners. An edge force is spread over its edges' whole length, half of each element edge's share to each of its ends. A point force goes on the element that holds its point (Section 15.4), each corner taking its bilinear shape function there,
+
+```math
+N_1 = \tfrac14 (1 - \xi)(1 - \eta), \quad N_2 = \tfrac14 (1 + \xi)(1 - \eta), \quad N_3 = \tfrac14 (1 + \xi)(1 + \eta), \quad N_4 = \tfrac14 (1 - \xi)(1 + \eta),
+```
+
+which is the point Section 15 finds, since an eight-node element with straight edges and its middle nodes halfway maps $`(\xi, \eta)`$ to the same place. The forces add up to the force, and their moment is the force's at its point. A pressure is Section 19.4's consistent forces over each element's plane, pushing toward side B when it pushes on side A. Each load states the total it put on. The nodal forces are computed by `our_loads`, and the shape functions are computed by `bilinear`. A clamped node is held in all six freedoms, a pinned node in its three translations, in the global axes; a node on two supports' edges takes the stronger hold and is counted with the first support that lists it, as Section 15 counts it. The holds are computed by `our_holds`.
+
+<!-- code: our_loads, bilinear, our_holds -->
+
+### 20.3 The solve and its answer
+
+The shell is solved as Section 19.4 says, computed by `solve_on_our_shell`; a part its supports leave free, or an element too warped for a flat element, is refused in Section 15's plain words, computed by `solve_refusal`. Each middle node of Section 15's mesh moves as the mean of its edge's two corners, as the bilinear element moves along its edge, so whatever reads a part's solve reads this one. Every ply's faces are read at each element's four Gauss points (Section 19.5) and given in Section 15.5's form: the plies counted from side A, a ply's bottom face (side B's) before its top. A wall's lowest strength ratio, its ply, its place and its mode are read as in Section 15.5, at its Gauss points and at its free edges (Section 20.5); a wall nothing stresses has none. The answer is computed by `read_our_answer`.
+
+A support's force and moment come from the solve itself: the reactions $`\mathbf{K}\mathbf{u} - \mathbf{f}`$ at its held freedoms, the loads put straight onto a held node already taken off,
+
+```math
+\mathbf{F} = \sum_{n} \mathbf{R}_n, \qquad \mathbf{M} = \sum_{n} \left[ (\mathbf{x}_n - \mathbf{c}) \times \mathbf{R}_n + \mathbf{C}_n \right],
+```
+
+with $`\mathbf{R}_n`$ and $`\mathbf{C}_n`$ the reaction force and couple at node $`n`$ and $`\mathbf{c}`$ the middle of the support's edges. There is no expanded brick to integrate (Section 15.6) and no printed reaction to compare with: the supports balance the loads' forces and their moments about the part's middle to $`10^{-9}`$ of the forces and moments added up, roundoff, or the check says by how much they do not. The reactions are computed by `our_reactions`.
+
+<!-- code: solve_on_our_shell, solve_refusal, read_our_answer, our_reactions -->
+
+### 20.4 Beside CalculiX
+
+The product's example wing, clamped at its root under 0.5 kPa of lift on its lower skin, solved by both on one mesh and compared by the twin check (Section 20.6): at 30 mm elements (2,709) every node moves as CalculiX's within 0.20 % of the largest movement, and at 15 mm (9,600) within 0.056 % (0.34 % and 0.09 % with the bilinear membrane). Away from supports, joints and free edges the ply faces' stresses agree within 0.22 % of the largest at the median (0.080 % at 15 mm), 1.1 % at the 95th percentile (0.41 %) and 6.2 % at the most (2.4 %). Each skin's and spar's lowest strength ratio lies at the clamped root and reads 4 % to 7 % higher on ours at both sizes, both falling as the mesh is refined, which a clamp's corner does; where a rib meets a skin the two differ by up to a third. Our solve took 2.6 s at 15 mm, against CalculiX's 21.5 s, on the same computer; meshing and reading take the same few seconds for both.
+
+### 20.5 The stress at a free edge
+
+A wall's stress peaks at its free edges: at a hole's edge, where the load turns round the hole, and at the edge of a web bent in its own plane. The Gauss points lie a fifth of an element inside the edge (at $`1/\sqrt3`$ of the half-length from the middle), so read there the peak is low and the strength ratio high, on the unsafe side: 74 % high for a web one element deep, 3.7 % at a quasi-isotropic hole with 64 elements round it and 11.6 % at a cross-ply one with 128. So each element with a corner on a free edge, a side no other element shares, is also read at that corner: its own strain and curvature there, the incompatible modes' included, through its plies as in Section 19.5, and the elements of one laminate that meet at the node averaged, as a solver's nodal stress is. The free edges' nodes are computed by `free_edge_nodes`, and the faces at them are computed by `edge_faces`. An element with a node a support holds or a force is put on is not read there: at a support's corner or a force's point the stress grows as the mesh is refined. A wall's lowest strength ratio is the lower of its Gauss points' and its free edges'; read at an edge, the answer says so (`at_free_edge`) and names the hole when the edge is one of the map's holes, a node of the hole's wall within the hole's span of its centre (`at_hole_edge`), which is computed by `hole_of`.
+
+<!-- code: free_edge_nodes, edge_faces, hole_of -->
+
+### 20.6 The twin check
+
+Our shell and CalculiX's are solved on one mesh (the studio tool's `part-solve --shell twin`) and compared: the largest difference of the nodes' displacements over CalculiX's largest movement, and every ply face's stress at the same Gauss point, the faces matched by element, point, ply and face (computed by `face_keys`), the largest component's difference over CalculiX's largest stress. The stresses are compared away from the features where the two shells differ by design, two elements or more from a node a support holds, a node a force is put on, a node two walls share and a node on a free edge (computed by `near_features`). At a support's corner and a force's point the stress grows with the mesh. CalculiX joins walls through its expanded bricks and ours through rigid links and the drilling penalty. Beside a free edge CalculiX's expanded shell departs from laminate theory where plies lie at an angle (Section 20.7). The check passes when the displacements are within 1 % and the 95th percentile of the stresses within 5 %; it is computed by `twin_check`. On the example wing at 30 mm it reads 0.20 % on the displacements (0.34 % with the bilinear membrane) and 0.22 %, 1.1 % and 6.2 % at the median, the 95th percentile and the largest of 15,360 faces.
+
+<!-- code: near_features, face_keys, twin_check -->
+
+### 20.7 The mesh our shell needs
+
+Measured against closed forms, at the part flow's own rule (Section 15's mesh check: 64 elements round a hole, 32 to a full turn of a curve, 2 across a wall):
+
+- A hole. A 10 mm hole in a sheet 200 mm square, pulled along x, a quarter by symmetry, IM7/8552 plies 0.18288 mm thick, rings growing 1.1 times outward from square elements at the edge. The lowest strength ratio round the edge, read at the edge, against Lekhnitskii's stresses round an infinite sheet's hole put through the engine's plies (`tools/lekhnitskii_hole.py`; "+" reads high, on the unsafe side; the finite sheet adds about 0.25 %):
+
+| Laminate | Peak hoop stress over the applied | 32 round | 64 round | 128 round | 256 round |
+|---|---|---|---|---|---|
+| [45/0/-45/90]s | 3.0 | +0.4 % | -1.0 % | -1.1 % | -1.0 % |
+| [±45]2s | 3.2 | -0.2 % | -0.1 % | -0.5 % | -0.8 % |
+| [0/45/0/-45]s | 3.5 | +15.2 % | +6.8 % | +3.1 % | +1.2 % |
+| [0/90]2s | 5.5 | +21.5 % | +7.8 % | +1.8 % | -0.4 % |
+| [0]8 | 7.5 | +97 % | +51 % | +30 % | +17 % |
+
+  At 64 round the edge reads within about 1 % where the peak is 3.2 times the applied stress or less; a sharper peak takes more elements, and a unidirectional sheet's more than a part's mesh holds. CalculiX's expanded shell on the same meshes, read at its Gauss points, read the quasi-isotropic hole 8.6 % low at 64 round and 20 % low at 256, and the [0/45/0/-45]s 30 % and 59 % low: it departs from laminate theory as the mesh is refined, its expanded brick letting the angle plies slide against each other at the hole. It read the cross-ply 24.7 % high at 64 and 2.8 % high at 256.
+- A curve. 32 elements to a full turn read a tube's hoop force 0.48 % low (the polygon's $`\cos(\pi / m)`$) and its bending at a clamp within 0.35 % of the end moment; 16 read 1.9 % and 2 %.
+- A wall bent in its own plane. One element across is enough for its stiffness (within 0.6 %, Section 19.7) and, read at the edge, for its stress (within 0.6 %); two across read a box beam's side walls 0.4 % flexible against 9.6 % with the bilinear membrane.
+
+So the part flow's rule holds for our shell at curves and across walls, and at a hole whose peak is not much sharper than a quasi-isotropic laminate's. A sharper peak needs its hole's rings refined until the answer settles; that study comes with the switch that makes our shell the part's answer (ADR-0182 amendment 3).
+
+What our shell does not do yet, or has not been measured to do:
+
+- A hole whose peak is sharper than 3.2 times the applied stress, at the part flow's 64 elements round: it reads 7 % to 51 % high, on the unsafe side (the table above).
+- A curved wall coarser than 32 elements to a turn: 16 read a tube's hoop force 1.9 % low and 8 read it 7.6 % low.
+- A thick laminate: the element is the flat shell's first-order shear deformable one (Section 8), with $`\mathbf{H}`$ from the plies' equilibrium; how far it departs from three-dimensional elasticity as a wall thickens has not been measured on this shell.
+- An unsymmetric laminate where walls meet at an angle: the rigid links and the drilling penalty carry a joint, and $`\mathbf{B}`$ couples stretch and bending on either side of it; a joint of unsymmetric walls has not been checked against a closed form or a finer model.
+- A support's corner, a force's point and a joint between walls: the stress there changes with the mesh in both shells, and no mesh settles it.
 
 ## Checks
 
@@ -1140,6 +1311,10 @@ Each check below is a test in `fea/tests/`, in the file named after it; the test
 - A part's layup designed for its loads (Section 16): a strip clamped at one end and bent by a force at its tip has resultants $`M_x = -F(L - x)/b`$, and pulled $`N_x = F/b`$, within 0.5 % at every point between a tenth and nine tenths of its length; laminate theory on a point's resultants gives the solved layup the solve's own ratio there to 1e-5; a stack's vectorised ratio is the engine's `first_ply_failure` of each row's loads to 1e-9, with its ply and face, for maximum stress and Tsai-Hill, symmetric, unsymmetric and two-material stacks; a region's choice, most stacks tried at a few points only, is the one found by giving every stack of the family every point, for targets met and not; every stack of the family is symmetric, balanced and within the engine's design rules; the bent strip is designed to the count of plies a hand sizing with the engine gives at its root moment, the lightest that reaches the target while none of two fewer does, and settles on its second solve; held to too few plies it falls short and says why; the loop stops after its last sizing and at its time, and the last solve verifies what it solved; the designed setup is ready by the setup's check and solves to the answer's own part-result; the element size suits the thickest stack allowed; the job's command writes its stages, and its refusals are plain sentences (`test_part_design.py`). The CalculiX runs are skipped where CalculiX is not installed.
 
 - A repair on any wall of a part (Section 17): an unsymmetric, unbalanced [0/30/-60/90/45] wall stretched and bent in its own axes, its stack turned into its principal load's axes (20.6 degrees off its 0 degree direction) and cut from side A or side B, gives every ply face the engine's laminate theory's stress in its fibre axes and the engine's first-ply failure to 1e-9, while the other side's turn or the other order misses by 15 % or more; a turned ply lies along the same fibre in space; the engine's flush repair cuts the plies of the side cut from and an external patch comes back turned as the wall; the principal loads are the eigenvalues of the running load and the engine's transformation turns the load onto them; the engine's lap gives the same elastic limit load for a load of either sign; the site is the nearest point of the wall's mesh, and a joint is found where another wall shares the wall's nodes; a strip 300 by 60 mm clamped at one end and pulled at the other, its fibres 30 degrees off its length, gives the repair at its middle the bar's running load $`F/b`$ within 1 % (0.13 % on 5 mm elements) at -30 degrees from its 0 degree direction within half a degree, and the engine's elastic limit load of the repair a hand cuts within 0.5 %; pushed, the load is compressive and said so, and the file states its size; a repair across the web of the library's stiffened skin, past a hole's edge or a free edge of its skin panel, or at the clamp of the strip, where the strip is weakest, is refused naming the line, and a point 9 mm off the panel with its distance; a cross-ply plate pinned on its four edges under a pressure is repaired where the solve's ratio is lowest; the job's command writes its stages; a request that is not a repair, or a wall of two materials or thicknesses, is refused in plain words; and on the product's example wing at 30 mm elements the example repair on the lower skin fits, in tension along its span, and beside the front spar is refused naming it (`test_part_repair.py`). The CalculiX runs are skipped where CalculiX is not installed.
+
+- Our shell on walls in space (Section 19): a warped element turned anywhere in space is symmetric with exactly six zero eigenvalues, and the three translations and three rigid rotations give no force; a pressure and a traction add up to their force; a too warped element and a reference direction along the normal are refused; every committed flat shell case solved in the plane gives the flat kernel's displacements, rotations and moments to 1e-9; the Kirsch case's sheet, its bending held, reads the membrane kernel's section forces within 1e-4 (2.3e-5) with the incompatible modes off and within 0.7 % with them on; a linear field on a sheet of five distorted elements is carried exactly by the membrane with its modes, which the modes without Taylor's correction miss; a web bent in its own plane by a couple reads elasticity's movement within 0.6 % at one element across and 0.2 % at two, quasi-isotropic, cross-ply and [±45], where the bilinear membrane is stiffer; MacNeal and Harder's Scordelis-Lo roof reads 0.3024 within 1 % at 32 by 32 elements on the quarter (0.997) and their pinched hemisphere 0.094 within 1 % (0.994); a [55/-55]s tube under an inside pressure and its end load carries the polygon's hoop force and the end load over its perimeter to 1e-9, with no shear or moment; a tube clamped at one end bends there as the shear-deformable closed form within 0.5 % of the end moment, isotropic and cross-ply; a box beam reads thin-walled beam theory's deflection and top-wall force within 0.2 % at 160 by 16 and within 0.5 % at 20 by 2, and the same to 1e-9 turned in space; a tenth or ten times the drilling penalty moves the roof, the hemisphere and the beam by 0.3 % or less; a shell held nowhere is refused (`test_facet_shell.py`).
+- Every ply's faces from our shell (Section 19.5): a uniform mid-surface strain and curvature on an unsymmetric, unbalanced stack in a skewed patch turned anywhere in space gives every face of every ply at every point the engine's `ply_surfaces` to 1e-10, the faces at their heights off the plane, and the lowest strength ratio, its ply and its face the engine's `first_ply_failure`; the [55/-55]s tube under pressure gives every face laminate theory of the polygon's forces to 1e-9 and its first-ply failure to 1e-9; every point of an unsymmetric tube bent at its clamp is laminate theory of its own resultants to 1e-8; another laminate than the one solved is refused, and a ply with no strengths has no ratio (`test_facet_plies.py`).
+- A part's walls solved on our own shell (Section 20), held to the same closed forms as Section 15's checks: the [0/90/0/90]s strip clamped and bent deflects as $`F L^3 d_{11} / (3b)`$ within 0.2 % (0.02 % on 5 mm elements) and its clamp holds the force and its moment to roundoff; a point force between nodes goes on its element's four corners with the force's sum and moment, and the tip and a probe inside an element read the cantilever within 0.3 %; the unsymmetric, unbalanced [45/0/-30/90] strip pulled has every ply face within 0.2 % of laminate theory, free edges included, and twists at the engine's rate within 1 %, side A up and turned over; the [0/90] strip bends toward side A by the engine's coupling within 1 %; the plate pinned under a pressure deflects as Navier's series within 0.3 % (0.04 %), away from the side pushed; the stiffener's web carries its load and moment into the skin's clamp to roundoff; a tube clamped at one end under 1 MPa inside carries $`pR`$ within 0.5 % on average and 2 % at every point of its free mesh, read back from the ply faces by Section 16's rule; a material with no strengths is solved and has no ratio; a part free to turn is refused in Section 15's words; the studio tool's switch solves a part where no CalculiX is installed; a hole in a wide sheet is read at its edge within 1.5 % of Lekhnitskii's closed form at 64 elements round (quasi-isotropic) and 2.5 % at 128 (cross-ply), where its Gauss points read 3 % and 10 % high; a [±45] web one element deep bent in its plane is read at its free edge within 0.8 % of elasticity, where its Gauss points read 70 % high; a shell's free edges are the sides no other element shares; the skin panel's lowest ratio lies at its 16 mm hole's edge and the answer names the hole; the product's example wing passes the twin check against CalculiX on one mesh, as Section 20.4 says; and the studio tool's `--shell twin` writes CalculiX's answer and the twin check. Every answer balances its loads to $`10^{-9}`$ (`test_part_shell.py`). The comparison with CalculiX is skipped where CalculiX is not installed.
 
 ## Not modeled yet
 

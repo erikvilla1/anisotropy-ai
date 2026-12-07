@@ -428,6 +428,28 @@ export const FOLLOWED_MESH = "No mesh study is made of this run. The deflection 
 /** How a done run's result line begins when its second solver did not finish: the reason follows, in a customer's words
  * (fea/tools/run_coupon.py, NOT_RUN; ADR-0064 amendment 4). Our engine's result stands; the check is open. */
 export const NOT_RUN = "the second solver's check not run: ";
+/** A share as the page says it, by the site's one number rule: in percent below one ("18.72 %"), else as a multiple ("2.456 times"), as
+ * the quality check and the explanation say it (`share_words` in fea/src/anisotropy_fea/qa.py). */
+export function shareWords(share: number): string {
+  return share >= 1 ? `${formatNumber(share, { zeros: false })} times` : `${formatNumber(100 * share, { zeros: false })} %`;
+}
+
+/** A shell that is thick for its first-order theory, in one line (ADR-0053 amendment 5); null when it is not, or the result says nothing. */
+export function thickShellLine(thickness: { shear_share: number; limit: number; thick: boolean } | null | undefined): string | null {
+  if (!thickness?.thick) return null;
+  return `Thick for a shell: the shear through the laminate's thickness stores ${shareWords(thickness.shear_share)} as much energy as its bending `
+    + `(above ${shareWords(thickness.limit)}), so its ply stresses can be off by several percent; a model with each ply as a solid is the check.`;
+}
+
+/** What the second solver's warning adds on a thick shell: it is a shell model too, so its difference from ours does not say which is right. */
+export const BOTH_SHELLS = "Both are shell models: on a laminate this thick neither is the three-dimensional answer.";
+
+/** The second solver's line as the run shows it: on a thick shell a warning (neither verified nor a note) adds that both are shell models
+ * (ADR-0053 amendment 5), so "22 of 53 agree" is not read as a verdict on which is right. */
+export function checkLineOf(check: Verification, thick: string | null): string {
+  return thick && !check.verified && !check.note ? `${check.line} ${BOTH_SHELLS}` : check.line;
+}
+
 /** The reference solver's check in one line, from the summary the package wrote when it is there, else from the result line the
  * pipeline reported ("57 of 57 recorded values agree with …"); null before the reference solver has run. "Verified" only when every
  * value agrees; otherwise the line says how many did and, from the summary, which values differ and by how much against the largest

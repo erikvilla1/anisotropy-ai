@@ -84,6 +84,16 @@ FOLLOWED_NOTE = ("The step follows the plate's shape as the load rises (nlgeom=Y
                  "a linear one and does not scale with the load.")
 
 
+# What the stated stiffness costs in Abaqus, and how to trade it (ADR-0053 amendment 4): Abaqus gives no shear stress between the plies for a
+# section that states its transverse shear stiffness.
+SHEAR_STIFFNESS_NOTE = ("The shell's transverse shear stiffness as we solve it, from the plies' equilibrium (ADR-0053 amendment 3), in Ori-1's "
+                        "axes (1 along +y, 2 along -x), force per length: stated so that Abaqus solves the same shell. While it is stated, "
+                        "Abaqus gives no shear stress between the plies (TSHR13, TSHR23). To get that output, put '** ' in front of the two "
+                        "lines below: Abaqus then computes its own stiffness from the plies. Its documentation calls that stiffness a less "
+                        "accurate approximation for plies not symmetric about the midsurface, and the assumption behind it a simplifying "
+                        "one for an unbalanced section. Our own shear between the plies is in our result.")
+
+
 def local_shear_stiffness(model: FEModel) -> tuple[float, float, float]:
     """K11, K22, K12 of the section's transverse shear stiffness (`section_shear_stiffness`, SI) in the decks' local axes, direction 1 along
     global +y and 2 along global -x (Ori-1 here, ESYS 11 in the Ansys file): K = R H R^T with R = [[0, 1], [-1, 0]]. An off-diagonal below
@@ -140,8 +150,7 @@ def write_abaqus(model: FEModel, units: str | None = None, opening: bool = False
         for ply in section.listed:
             out.append(f"{number(length(ply.thickness_m))}, {SECTION_POINTS}, {ply.material}, {number(ply.angle_deg)}, {ply.name}")
     k11, k22, k12 = local_shear_stiffness(model)
-    out += _comment("The shell's transverse shear stiffness as we solve it (from the plies' equilibrium, ADR-0053 amendment 3), in Ori-1's axes "
-                    "(1 along +y, 2 along -x), force per length: stated so that the file describes the shell we solved.")
+    out += _comment(SHEAR_STIFFNESS_NOTE)
     out.append("*Transverse Shear Stiffness")
     out.append(", ".join(number(from_si(v, "force_per_length", units)) for v in (k11, k22, k12)))
     out.append("*End Part")

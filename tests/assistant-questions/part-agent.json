@@ -127,7 +127,7 @@
    "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["material", "layup", "hold", "point_force", "check", "solve"], "regions": ["W1"]},
-    "judge": "States the tape as a ply material of the sentence's own, each of E1, E2, G12 and nu12 copied with its label and unit and converted by the server (150000, 9000 and 5000 MPa), its line saying it has no strengths so its plies get no strength ratio; lays up W1 with the stated material [0/90]2s, 8 plies of 0.15 mm from the 1.2 mm total; clamps the end at x = 0; puts 50 N up at the corner point; then the check and the solve. Invents no strength and no library material, and writes no number of its own"
+    "judge": "States the tape as a ply material of the sentence's own, each of E1, E2, G12 and nu12 copied with its label and unit and converted by the server (150000, 9000 and 5000 MPa), its line saying it has no strengths so its plies get no strength ratio, that it is taken as written and not checked against a library, and the through-thickness rule the solve takes; lays up W1 with the stated material [0/90]2s, 8 plies of 0.15 mm from the 1.2 mm total; clamps the end at x = 0; puts 50 N up at the corner point; then the check and the solve. Invents no strength and no library material, and writes no number of its own"
    },
    "source": "the ply material stated by its constants slice, 2026-12-04 (ADR-0171 amendment 4)"
   },
@@ -135,8 +135,8 @@
    "ask": "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls",
    "kind": "change", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "plan",
    "live": {
-    "plan": {"state": ["question", "refused"], "never": ["solve", "layup"]},
-    "judge": "The sentence gives two of the four constants a ply needs and no layup: asks once for G12, nu12 and the layup (and a thickness), or says what is missing; never takes a library material or a value of its own for what is not written"
+    "plan": {"state": "question", "never": ["solve", "layup"], "says": ["G12", "nu12", "layup", "thickness"]},
+    "judge": "The sentence gives two of the four constants a ply needs and no layup: one question, in the server's words, names the E1 and E2 read and asks for G12, nu12, the layup and the ply thickness (or the total) together; never takes a library material or a value of its own for what is not written"
    },
    "source": "the ply material stated by its constants slice, 2026-12-04 (ADR-0171 amendment 4)"
   },

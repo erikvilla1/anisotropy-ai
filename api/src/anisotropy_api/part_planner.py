@@ -158,6 +158,13 @@ MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu1
 DENSITY_UNIT = re.compile(r"\s*(kg\s*/\s*m\s*(?:\^?\s*3|³)|g\s*/\s*(?:cm\s*(?:\^?\s*3|³)|cc)|lbm?\s*/\s*in\s*(?:\^?\s*3|³))(?![a-z0-9])")
 DENSITY_UNITS = {"kg/m^3": Decimal(1), "g/cm^3": Decimal(1000), "lb/in^3": Decimal("0.45359237") / (Decimal(repr(INCH)) ** 3)}
 TOTAL_WORDS = re.compile(r"\bthick\w*|\btotal\b|\boverall\b")
+# A ply material the sentence states by only some of the four constants a solve needs (ADR-0171 amendment 5): a label with a number just
+# after it is a constant stated; the rest, and the layup and its thickness when the sentence writes neither, are asked back at once.
+VALUE_AFTER = re.compile(r"\s*(?:=|:|is\b|of\b|at\b)?\s*[-+]?(?:\d|\.\d)")
+LAYUP_WRITTEN = re.compile(r"\[[^\]]*\d[^\]]*\]")
+LENGTH_WRITTEN = re.compile(r"\d\s*(?:mm|in|inch(?:es)?)\b")
+NOT_A_PLY = re.compile(r"\b(?:adhesive|bond\w*|glue\w*)\b")  # an adhesive's shear modulus is not a ply's G12 (a repair, ADR-0176)
+DESIGN_WORDS = re.compile(r"\bdesign\w*|\boptimi[sz]\w*")  # a design chooses the layup (ADR-0174): not asked
 REPAIR_WORDS = {"damage": "the damage's diameter", "at": "where the damage is", "steps": "the steps", "step_length": "each step's length",
                 "plies_per_step": "the plies a step", "shear_modulus": "the adhesive's shear modulus",
                 "adhesive_thickness": "the adhesive's thickness", "shear_strength": "the adhesive's shear strength",
@@ -1443,8 +1450,31 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
         return out
     out.change = {"action": "material", "material": material}
     strength_words = "" if strengths else "; no strengths, so its plies get no strength ratio"
-    out.line = f"The ply material the sentence states, {material['name']}: {', '.join(words)}{strength_words}"
+    out.line = (f"The ply material the sentence states, {material['name']}: {', '.join(words)}{strength_words}. Taken as written, not "
+                f"checked against a library; through the thickness the solve takes E3 = E2, G13 = G12, G23 = E2 / 3 and nu13 = nu23 = 0")
     return out
+
+
+def material_question(sentence: str, offer: Offer) -> str | None:
+    """The question asked back, once, in the server's words, when the sentence states a ply material by some of the four constants a
+    solve needs (E1, E2, G12 and nu12) and not all (ADR-0171 amendment 5): every one missing in one question, with the layup and its
+    thickness when the sentence writes neither, and what was read named in it. None when the sentence states none or all four, when
+    the setup already holds a material of its own (the sentence may be changing it), or when it speaks of an adhesive, whose shear
+    modulus is not a ply's."""
+    plain = _plain(sentence)
+    if NOT_A_PLY.search(plain) or any(isinstance(m, dict) for m in offer.setup.get("materials") or []):
+        return None
+    stated = [what for what in MATERIAL_NEEDS
+              if any(VALUE_AFTER.match(plain, found.end()) for found in MATERIAL_LABELS[what].finditer(plain))]
+    if not stated or len(stated) == len(MATERIAL_NEEDS):
+        return None
+    asks = [f"its {_listed([MATERIAL_WORDS[what] for what in MATERIAL_NEEDS if what not in stated])}"]
+    if not LAYUP_WRITTEN.search(plain) and not DESIGN_WORDS.search(plain):
+        asks.append("the layup it is laid up in")
+    if not (LENGTH_WRITTEN.search(plain) and TOTAL_WORDS.search(plain)):
+        asks.append("its ply thickness (or the layup's total thickness)")
+    asked = asks[0] if len(asks) == 1 else f"{', '.join(asks[:-1])}, and {asks[-1]}"
+    return f"The sentence gives the ply material's {_listed(stated)}, and a solve needs all four of E1, E2, G12 and nu12: what are {asked}?"
 
 
 def _total_thickness(raw: Any, sentence: str, out: Typed) -> tuple[Decimal, str] | None:
@@ -2560,6 +2590,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     # a question back may name the ends on offer by where the file puts them ("the end at x = 0 mm or the end at x = 400 mm?"), and any
     # number the view showed by the word it names it by ("the hole of 16 mm", ADR-0139 amendment 1)
     out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()), shown_numbers(part_view(sentence, offer)))
+    material_asked = material_question(sentence, offer)
+    if material_asked is not None:  # in the server's words, whatever the model planned or asked (ADR-0171 amendment 5)
+        return Checked(question=material_asked, unread=out.unread)
     if steps is None:
         return out
     root = root_of(sentence, offer)

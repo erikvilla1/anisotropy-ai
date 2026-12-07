@@ -423,7 +423,7 @@ def test_a_second_solver_that_fails_leaves_the_result_standing_with_its_check_op
     monkeypatch.setattr(tool, "script", script)
     monkeypatch.setattr(tool, "package", package)
     monkeypatch.setattr(tool, "outcome_line", lambda folder: pytest.fail("the result line read a record"))
-    monkeypatch.setattr(tool, "write_qa", lambda path, checklist, record, study, not_run=None, hole=None: seen.update(qa=not_run))
+    monkeypatch.setattr(tool, "write_qa", lambda path, checklist, record, study, not_run=None, fields=None, hole=None: seen.update(qa=not_run))
     record = paths.verification(DESIGNATION) / f"{DESIGNATION}-calculix.toml"
     record.parent.mkdir(parents=True)
     record.write_text("an earlier attempt's record", encoding="utf-8")
@@ -649,3 +649,19 @@ def test_a_plate_with_nonlinear_geometry_is_solved_once_more_with_its_shape_foll
     assert "[analysis]" in spec and "large_displacement = true" in spec
     row = next(line for line in (paths.LOCAL / name / "README.md").read_text(encoding="utf-8").splitlines() if line.startswith("| 02 |"))
     assert "with its shape followed" in row and "nonlinear geometry" in row
+
+
+def test_the_runs_checks_say_a_shell_thick_for_its_theory_from_the_fields_it_wrote(tool, tmp_path):
+    """ADR-0053 amendment 5: the quality checks read the linear answer's fields; a shell above the limit gets its warning row, a result
+    whose fields say nothing of it (a membrane's, or no fields at all) gets none."""
+    fields = tmp_path / "fields.json"
+    fields.write_text(json.dumps({"summary": {"shell_thickness": {"shear_share": 0.6549, "limit": 0.05, "thick": True}}}), encoding="utf-8")
+    study = tmp_path / "study.json"
+    study.write_text(json.dumps({"studied": False, "reason": "a stand-in"}), encoding="utf-8")
+    written = json.loads(tool.write_qa(tmp_path / "qa.json", None, None, study, fields=fields).read_text(encoding="utf-8"))
+    (row,) = [c for c in written["checks"] if c["check"] == "PHYS-SHELL-THICKNESS"]
+    assert row["verdict"] == "warn" and written["verdict"] == "needs engineer"
+    fields.write_text(json.dumps({"summary": {}}), encoding="utf-8")
+    for given in (fields, tmp_path / "no-such-fields.json", None):
+        written = json.loads(tool.write_qa(tmp_path / "qa.json", None, None, study, fields=given).read_text(encoding="utf-8"))
+        assert not any(c["check"] == "PHYS-SHELL-THICKNESS" for c in written["checks"]), given
