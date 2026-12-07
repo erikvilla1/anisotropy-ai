@@ -192,3 +192,16 @@ def test_behind_the_sign_in_the_list_is_asked_as_every_route_is(monkeypatch):
         app.state.access_verifier = access.verifier(access.AccessSettings(TEAM, AUDIENCE), key_for=key_for)
         assert signed.get(TOOLS).status_code == 401
         assert signed.get(TOOLS, headers={access.HEADER: token()}).json() == tool_list.tool_list()
+
+
+def test_a_groups_module_imports_no_planner_since_the_planners_make_their_words_from_the_list():
+    """A planner reads its words from the list when it is imported (`tool_list.step_words`), which imports every group's module: a group
+    that imported a planner would import it half made. So a group's module imports the list and modules of constants and tools only."""
+    import subprocess
+    import sys
+
+    doors = ["planner", "planner_kinds", "part_planner", "draft", "main", "assistant"]
+    script = ("import sys; from anisotropy_api import tool_list; tool_list.every(); "
+              f"print([m for m in {doors!r} if 'anisotropy_api.' + m in sys.modules])")
+    found = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True).stdout.strip()
+    assert found == "[]", f"a group's module imports {found}"
