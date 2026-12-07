@@ -177,6 +177,9 @@ export type Fields = {
      * where a linear solve holds (about half the thickness); absent on a model solved in
      * its plane and on a result solved before it (ADR-0142). */
     deflection?: { value: number; thickness: number; ratio: number; past_linear: boolean } | null;
+    /** A shell's transverse shear energy over its bending energy, and whether that is above the share past which the laminate is thick for
+     *  a shell (ADR-0053 amendment 5); null for a shell that barely bends, absent on a membrane's result and on one solved before it. */
+    shell_thickness?: ShellThickness | null;
     /** The working behind the answer (ADR-0103); absent on a result solved before it, and where no criterion is worked. */
     working?: Working | null;
     /** CalculiX's numbers beside ours, from the comparison record and its `.frd` block (ADR-0030 amendment 6); absent on a job solved before it. */
@@ -235,6 +238,7 @@ export type CltCheck = { Ny: number; width: number; strain: number[]; plies: { p
 export type FrdPly = { ply: number; angle: number; fibre: number; nodes: number; s1_max?: number; s1_max_node?: number; s1_max_xyz?: number[]; s2_max?: number; s2_max_node?: number;
   s1_max_abs?: number; s1_max_abs_node?: number; s1_max_abs_xyz?: number[]; s2_max_abs?: number; s2_max_abs_node?: number; s2_max_abs_xyz?: number[];
   t12_max_abs?: number; t12_max_abs_node?: number; gauge_s1_max?: number; gauge_s1_max_node?: number };
+export type ShellThickness = { shear_share: number; limit: number; thick: boolean };
 export type CalculixBeside = {
   record: string; units: string; tolerance: number; agree: string;
   /** The values that differ, in one sentence: each quantity and where, the two solvers' furthest-apart values and that difference against
