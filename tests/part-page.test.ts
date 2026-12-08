@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, setupRows, solvedLine, solveWords, usedRgb, vectorShown,
-  wallList, wallWords,
+  coarseMesh, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  setupRows, solvedLine, solveWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
 import { bannedIn } from "../lib/studio-copy";
@@ -75,6 +75,28 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   assert.equal(unbalanced.balance.passed, false);
   // what the engineer reads names no tool: the checks' own sentences, which do, are never shown
   for (const line of [words.displacement, words.balance.line, words.basis, ...words.walls.map((w) => w.mode)]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("the second solver's check is said in the product's words: checked, differs, or not checked and why; never with a tool or a count", () => {
+  // ADR-0182 amendment 4: our shell answers a part with no hole, and the job adds CalculiX's check of it on the same mesh, `twin`
+  const map = mapOf(WING);
+  const result = resultOf(WING);
+  assert.equal(resultWords(result, map).second, null, "an answer made before the switch has no second solver's check");
+  const apart = "this answer and the second solver's are not compared within two elements of a support, a force, a joint between walls or a free edge: at "
+    + "the first three both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle move against "
+    + "each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more";
+  const twin = { name: TWIN_CHECK, passed: true, says: "on the same mesh this answer's displacements are within 0.20 % of a second solver's largest", not_compared: apart };
+  const checked = resultWords({ ...result, checks: [...result.checks, twin] }, map).second!;
+  assert.deepEqual(checked, { line: "Checked by a second solver.", verified: true, apart: `T${apart.slice(1)}.` });
+  const differs = secondSolver({ ...result, checks: [...result.checks, { ...twin, passed: false }] })!;
+  assert.equal(differs.line, "A second solver differs on some values: treat this result with care.");
+  assert.equal(differs.verified, false);
+  const missing = secondSolver({ ...result, checks: [...result.checks, { name: TWIN_CHECK, passed: false, run: false, why: "it is not installed where this ran",
+    says: "a second solver could not check this answer: it is not installed where this ran" }] })!;
+  assert.deepEqual(missing, { line: "Not checked by a second solver: it is not installed where this ran.", verified: false, apart: null });
+  for (const line of [checked.line, checked.apart!, differs.line, missing.line]) assert.deepEqual(bannedIn(line), [], line);
+  assert.equal(solveWords({ ...polls(WING)[0], state: "running", stage: "twin", stages_done: ["check", "mesh", "solve", "read"],
+    stages: ["check", "mesh", "solve", "read", "twin"] }), "Checking with a second solver (5 of 5)");
 });
 
 test("the walls are coloured by strength used, one over the lowest ratio, on the wing's scale; a ply that fails is red; a wall with none is grey", () => {

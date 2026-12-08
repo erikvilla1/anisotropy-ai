@@ -212,6 +212,14 @@ SQUARE_PLY_DEG = 1e-6  # a ply within this of 0 or 90 degrees (or of -90, 180, .
 # part solves measured for ADR-0170, a plate of 8 to 64 plies and 8,100 to 40,000 elements and the product's wing, peaked within 0.4
 # and 0.5 GiB of it, our own process included.
 CEILING_PLIES = 8
+# The switch (ADR-0182 amendment 4): the shell that answers a part, "ours" (`part_shell`, MITC4 on the engine's ABD, theory Section 20)
+# or "calculix" (this module's composite S8R). A part with a hole is answered by CalculiX whatever this says (`answering_shell`): our
+# shell reads a sharp hole high at the part flow's 64 elements round it, and is not answered there until its rings are refined until
+# the answer settles, by the open-hole coupon's rule (ADR-0030 amendment 13). The ceiling on elements stays CalculiX's, so the mesh
+# does not change with the switch and CalculiX can check our answer on it (`part_job`): our solve took 3.4 GiB at 30,000 elements of
+# 8 plies and 3.5 GiB at 25,600 of 32 plies, where CalculiX took 5.4 and 9.8 GiB (theory Section 20.8).
+SHELL = "ours"
+SHELLS = ("ours", "calculix")
 
 
 class PartSolveRefused(ShapeError):
@@ -339,25 +347,36 @@ class Solved:
     answer: dict
 
 
+def answering_shell(part_map: dict) -> str:
+    """The shell that answers this part (ADR-0182 amendment 4): `SHELL`, unless a wall of the map has a hole, which CalculiX answers
+    until our shell's rings round a hole are refined until its answer settles."""
+    return "calculix" if any(wall.get("holes") for wall in part_map["walls"]) else SHELL
+
+
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
-          model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None) -> Solved:
-    """`solve_part`, keeping the model, the displacements and the printed points beside the part-result. With `most_elements`, a part
-    whose surfaces take more elements than that at the element size is refused, a ceiling stated for `CEILING_PLIES` plies and lowered
-    for more (`most_elements_for`): before it is meshed, by its area at that size (`expected_elements`) and each wall's plies over its
-    area, and once meshed, by its mesh, which `_generate` lets hold up to twice that, and each element's plies. A size the request does
-    not give is the rule's, made larger when its count would pass the ceiling (`size_within_ceiling`, ADR-0169 amendment 1). `on_stage`
-    is told each stage as it begins: `check` (the map and the setup), `mesh`, `solve` (CalculiX) and `read` (the answer from what
-    CalculiX printed). `model`, a mesh `build_model` made of this map for a setup with the same regions on the same walls, the same
-    0 degree directions, supports and loads, is solved again with this setup's plies instead of meshing the part again (ADR-0173: a
-    layup design solves one mesh round after round); its element size is the solve's. `round_a_hole`, the elements round a round hole
-    (`ROUND_A_HOLE` when not given), is what the study of the holes' rings refines (`part_hole_study`); `size_rule` says where a size the
-    study passes on came from."""
+          model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None) -> Solved:
+    """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
+    names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4): our shell takes
+    the mesh made here and needs no CalculiX (`part_shell.solve_model`), so `workdir` and `ccx` are CalculiX's alone. With
+    `most_elements`, a part whose surfaces take more elements than that at the element size is refused, a ceiling stated for
+    `CEILING_PLIES` plies and lowered for more (`most_elements_for`): before it is meshed, by its area at that size
+    (`expected_elements`) and each wall's plies over its area, and once meshed, by its mesh, which `_generate` lets hold up to twice
+    that, and each element's plies. A size the request does not give is the rule's, made larger when its count would pass the ceiling
+    (`size_within_ceiling`, ADR-0169 amendment 1). `on_stage` is told each stage as it begins: `check` (the map and the setup), `mesh`,
+    `solve` (CalculiX, or our shell) and `read` (the answer from what CalculiX printed, or from our solve). `model`, a mesh
+    `build_model` made of this map for a setup with the same regions on the same walls, the same 0 degree directions, supports and
+    loads, is solved again with this setup's plies instead of meshing the part again (ADR-0173: a layup design solves one mesh round
+    after round); its element size is the solve's. `round_a_hole`, the elements round a round hole (`ROUND_A_HOLE` when not given), is
+    what the study of the holes' rings refines (`part_hole_study`); `size_rule` says where a size the study passes on came from."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
     setup_ready(part_map, setup)
     stated = read_setup(part_map, setup)
+    shell = answering_shell(part_map) if shell is None else shell
+    if shell not in SHELLS:
+        raise ValueError(f"No shell {shell!r}: the shells are {SHELLS}")
     if model is not None:
         _same_mesh(model, stated)
         element_size_mm = model.element_size_mm
@@ -384,6 +403,9 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         most = most_elements_for(most_elements, plies)
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
+    if shell == "ours":
+        from .part_shell import solve_model  # it reads this module's model and answer: imported here, so neither imports the other first
+        return solve_model(model, stated, part_map, stage, began)
     forces = applied_forces(model, stated)
     probes = probe_places(model, stated)
     deck = write_deck(model, stated, forces)

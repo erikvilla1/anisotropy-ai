@@ -21,10 +21,10 @@ const HIDDEN = new Set(["filled_by", "date", "notes", "size_from", "team_model",
 const hidden = (key: string) => HIDDEN.has(key) || key.startsWith("name_") || key.startsWith("mesh_") || /^ply_\d+$/.test(key);
 
 /** Why nothing was proposed for a part of the message, in the page's words (ADR-0088 amendment 1). The model names the reason and
- * quotes the engineer; it phrases nothing here. */
+ * quotes the engineer; it phrases nothing here. The same words on every page, so no example of one page's rows (amendment 6). */
 const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   not_offered: "not something you can set here yet",
-  no_value: "names no value to enter; state the value itself, for example a layup as [0/90]2s",
+  no_value: "says what to change but not what to set it to; say that too",
   refers_back: "each message is read on its own, so say the whole change",
 };
 export type UnreadLine = { quote: string; words: string };
@@ -37,6 +37,15 @@ const COUPON_CHOICES = ["test", "standard", "specimen", "material_kind", "symmet
 /** Number rows the panels hold but a message is not offered: the mesh's own controls and the tab's bevel angle, a pure number in degrees. */
 const COUPON_NUMBERS_LEFT = new Set(["value", "hole_ring", "hole_growth", "tab_bevel"]);
 const testTitle = (word: string) => TEST_CHOICES.find((c) => c.test === word)?.title ?? word;
+
+/** What the Ply thickness row takes, said to the model, as the plan's rows say it (ADR-0046 amendment 10, ADR-0088 amendment 4). */
+export const PLY_THICKNESS_TAKES = "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas";
+
+/** The name a proposal's line goes by on the card: its row's label without the unit; a ply thickness per ply row says so. */
+export function proposalLabel(p: { key: string; label: string; value: string }): string {
+  const label = p.label.replace(/ \([^)]*\)$/, "");
+  return p.key === "ply_thickness" && p.value.includes(",") ? `${label}, each ply row from the bottom` : label;
+}
 
 /** The rows a coupon message is offered: its choices, its numbers each in the unit of the coupon's system, the layup as a notation, and the
  * loading as a displacement or a force (each sets the loading type with the value). With `all` false (ADR-0089) the choices are the
@@ -60,11 +69,16 @@ export function couponOffer(form: StudioForm, all = true): Pick<ProposalRequest,
   pliesOf(form).forEach((_, i) => rows.push({ key: `ply_${i + 1}`, label: `Ply ${i + 1} angle, counted from the bottom${mirror}`, kind: "angle" }));
   for (const field of fields) {
     if (field.kind !== "number" || COUPON_NUMBERS_LEFT.has(field.key) || hidden(field.key) || !isRowEnabled(field.key, all)) continue;
+    if (field.key === "ply_thickness") { // one thickness, or one per ply row when the plies differ (ADR-0046 amendment 10, ADR-0088 amendment 4)
+      rows.push({ key: field.key, label: `Ply thickness (${labels.length})`, kind: "numbers", unit: labels.length, takes: PLY_THICKNESS_TAKES, positive: true });
+      continue;
+    }
     if (field.unit === "length" || field.unit === "stress") rows.push({ key: field.key, label: field.labels?.[unitsOf(form)] ?? field.label, kind: "number", unit: labels[field.unit] });
     else if (field.unit === null) rows.push({ key: field.key, label: field.label, kind: "number" });
   }
-  rows.push({ key: "displacement", label: `Displacement applied, the grip's or the nose's travel (${labels.length})`, kind: "number", unit: labels.length });
-  rows.push({ key: "force", label: `Force applied (${labels.force})`, kind: "number", unit: labels.force });
+  // the loading is an amount; the test sets its direction: the grip pulls, a compression coupon is pushed, a bending nose pushes down (ADR-0088 amendment 5)
+  rows.push({ key: "displacement", label: `Displacement applied, the grip's or the nose's travel (${labels.length})`, kind: "number", unit: labels.length, positive: true });
+  rows.push({ key: "force", label: `Force applied (${labels.force})`, kind: "number", unit: labels.force, positive: true });
   const view: Record<string, string> = {};
   for (const [key, value] of Object.entries(form)) if (value.trim() && !hidden(key)) view[key] = value;
   const layup = layupNotation(form);

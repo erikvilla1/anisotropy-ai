@@ -487,7 +487,9 @@ def test_a_ply_material_the_sentence_states_by_its_constants_is_its_own_and_its_
     assert [s["tool"] for s in out.steps] == ["material", "layup", "hold", "point_force", "check", "solve"]
     material, layup = out.steps[0], out.steps[1]
     assert material["line"] == ("The ply material the sentence states, our tape: E1 = 150 GPa (150000 MPa), E2 = 9 GPa (9000 MPa), "
-                                "G12 = 5 GPa (5000 MPa), nu12 = 0.3; no strengths, so its plies get no strength ratio")
+                                "G12 = 5 GPa (5000 MPa), nu12 = 0.3; no strengths, so its plies get no strength ratio. Taken as written, "
+                                "not checked against a library; through the thickness the solve takes E3 = E2, G13 = G12, G23 = E2 / 3 "
+                                "and nu13 = nu23 = 0")
     assert material["change"] == {"action": "material", "material": {"name": "our tape", "E1_MPa": 150000.0, "E2_MPa": 9000.0,
                                                                       "G12_MPa": 5000.0, "nu12": 0.3},
                                   "effect": {"made": ["M1"], "emptied": [], "changed": []}}
@@ -545,6 +547,44 @@ def test_a_material_or_its_layup_that_is_not_the_sentences_is_refused(what, n, c
     out = checked(raw, MATERIAL_ASK)
     assert not out.ok, what
     assert reason in out.reasons, (what, out.reasons)
+
+
+SOME_CONSTANTS = "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls"
+
+
+@pytest.mark.parametrize("raw", [
+    plan(question="What layup should the tape with E1 = 150 GPa and E2 = 9 GPa have?", service=None),
+    plan(step("material", SOME_CONSTANTS, quantities=TAPE[:3]), service=None),
+    plan(step("layup", "use a tape on all the walls", walls=["all"], material="im7-8552", layup="[0/90]2s"), service=None),
+], ids=["a model's narrower question", "a material step short of two constants", "a library material in its place"])
+def test_a_material_stated_by_some_of_its_constants_is_asked_back_for_every_one_missing_at_once_whatever_was_planned(raw):
+    """ADR-0171 amendment 5: the sentence gives E1 and E2 and no layup or thickness. One question in the server's words asks for the two
+    constants missing, the layup and the thickness, and names what was read; no step is kept, so nothing is set from a library."""
+    out = checked(raw, SOME_CONSTANTS)
+    assert out.steps == [] and out.reasons == []
+    assert out.question == ("The sentence gives the ply material's E1 and E2, and a solve needs all four of E1, E2, G12 and nu12: what "
+                            "are its G12 and nu12, the layup it is laid up in, and its ply thickness (or the layup's total thickness)?")
+
+
+@pytest.mark.parametrize(("sentence", "question"), [
+    ("lay up [0/90]2s of a tape with E11 = 22 Msi, G12 = 0.7 Msi, 0.005 in thick plies",
+     "The sentence gives the ply material's E1 and G12, and a solve needs all four of E1, E2, G12 and nu12: what are its E2 and nu12?"),
+    ("design the skin's layup in a tape with E1 = 150 GPa and nu12 = 0.3",
+     "The sentence gives the ply material's E1 and nu12, and a solve needs all four of E1, E2, G12 and nu12: what are its E2 and G12, "
+     "and its ply thickness (or the layup's total thickness)?"),
+    (MATERIAL_ASK, None),  # all four stated: planned as before
+    ("what is the shear modulus of the skin?", None),  # a label with no value is no constant stated
+    ("repair the dent on the skin with an adhesive of shear modulus 1 GPa", None),  # an adhesive's, not a ply's
+    ("push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N and solve", None),
+], ids=["a layup and thickness written", "a design chooses the layup", "all four", "a label alone", "an adhesive", "no material"])
+def test_the_material_question_asks_only_what_the_sentence_leaves_out_and_nothing_where_it_states_none_or_all(sentence, question):
+    assert pp.material_question(sentence, offer("skin-panel-surface")) == question
+
+
+def test_a_setup_that_holds_a_material_of_its_own_is_not_asked_back_for_it():
+    """The sentence may be changing the setup's own material: the material step's own check says what it lacks."""
+    owned = {**empty(), "materials": [{"id": "M1", "name": "our tape", "E1_MPa": 150000.0, "E2_MPa": 9000.0, "G12_MPa": 5000.0, "nu12": 0.3}]}
+    assert pp.material_question(SOME_CONSTANTS, offer("skin-panel-surface", owned)) is None
 
 
 def test_a_material_of_the_same_name_replaces_the_setups_and_a_layup_of_the_stated_material_takes_the_setups_only_one():
@@ -1028,6 +1068,15 @@ def test_an_external_patch_takes_its_layup_its_overlap_and_its_shape_as_written_
     assert repaired(both).question.endswith("does not give whether it is a flush repair or an external patch: what is it?")
     assert repaired(REPAIR_ASK, values=[{"what": "patch_layup", "text": "[45/-45/0/90]s"}]).reasons[0].startswith(
         "step 1: its copy of the patch's layup is not words of the sentence")
+
+
+def test_an_external_patchs_layup_keeps_its_repeat_and_symmetry():
+    # the layup is read by setup_tools' notation, not by the ask-back's bracket with a number in it, which would drop "2s"
+    sentence = ("repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with an external patch [0/45/-45/90]2s "
+                "overlapping 20 mm past the hole, round, with 4 steps 12.5 mm long, " + ADHESIVE_WORDS)
+    out = repaired(sentence, values=[{"what": "patch_layup", "text": "[0/45/-45/90]2s"}, {"what": "patch_overlap", "text": "20 mm"}])
+    assert out.ok, out.reasons
+    assert len(out.steps[1]["repair"]["patch"]["angles_degrees"]) == 16
 
 
 def test_a_flush_repairs_cover_plies_are_taken_only_as_written():

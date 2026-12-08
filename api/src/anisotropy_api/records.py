@@ -254,6 +254,9 @@ class AgentPlanRow(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # a sentence of several cases, planned one case at a time (ADR-0144 amendment 5, migration 0021): the words of each, and this plan's
+    cases: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    case_words: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(PLAN_STATES)})", name="agent_plans_state_known"),
                       CheckConstraint(f"kind IN ({_sql_list(PLAN_KINDS)})", name="agent_plans_kind_known"),

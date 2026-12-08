@@ -3,7 +3,7 @@ units = "mm-MPa"
 spec = "../three-point-im7-8552.toml"
 deck_kernel = "../decks/three-point-im7-8552-abaqus.inp"
 deck_reference = "../decks/three-point-im7-8552-ccx.inp"
-deck_kernel_sha256 = "ee0573282dc4ffe1255dc3826df7795cc3d347225c3af2650cda0eb1653fa323"
+deck_kernel_sha256 = "a94d4d6a645deec2d4ef3ae978bb285f5cdde80045c4fc804a338ae11d974b59"
 deck_reference_sha256 = "55f72408197fa4580fde82e05a6afa97babd3ec622bc3b5a9ce1c5bc1c0ee735"
 
 [solver]

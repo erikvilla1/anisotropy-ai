@@ -108,6 +108,22 @@ def test_the_sections_of_a_part_read_from_a_step_file_are_read_but_kept_out_of_a
         assert all(s.subject == "" for s, _ in find(question, limit=10)), question
 
 
+def test_our_shells_sections_are_searched_by_the_parts_chat_and_not_a_coupons():
+    # ADR-0182: our own shell for a part's walls, Section 19, whose heading names `facet_shell.py`, and the part's walls solved on it,
+    # Section 20, `part_shell.py`. A part's answer comes from that shell since the switch (amendment 4), so the part's chat reads them;
+    # a coupon's chat does not, and a question about a shell there finds what it found
+    shell = of_subject("our-shell")
+    assert shell and all(s.source == "fea" and s.id.startswith(("fea:19-our-shell-on-walls-in-space",
+                                                                "fea:20-a-part-s-walls-solved-on-our-own-shell")) for s in shell)
+    assert {s.id.split("-")[0] for s in shell} == {"fea:19", "fea:20"}
+    assert set(shell) <= set(part_sections())
+    assert not set(shell) & (set(of_subject()) | set(wing_sections()) | set(repair_sections()))
+    for question in ("what is a shell element?", "what is the drilling rotation of a shell?"):
+        assert all(s.subject == "" for s, _ in find(question, limit=10)), question
+    assert find("how is the stress at a free edge read?", among=part_sections())[0][0].id.endswith("20-5-the-stress-at-a-free-edge")
+    assert find("how is the answer checked against a second solver?", among=part_sections())[0][0].id.endswith("20-6-the-twin-check")
+
+
 def test_the_repairs_sections_are_read_but_kept_out_of_a_coupons_search():
     # ADR-0102 amendment 5: no chat answers a question about a repair yet, and its words ("the 0° ply carries", "the load") are a coupon's too
     repair = of_subject("repair")
@@ -123,7 +139,7 @@ def test_the_repairs_sections_are_read_but_kept_out_of_a_coupons_search():
     assert find("how long may an element be for a crack to soften in it?", among=repair)[0][0].id.endswith("13-2-the-band-a-crack-softens-in")
     assert find("how is the path followed past the peak load by the energy the bond spends?", among=repair)[0][0].id.endswith("12-3-the-path")
     assert set(repair) | set(of_subject("repair-references")) | set(of_subject("wing")) | set(of_subject("references")) | set(of_subject("part")) \
-        | set(of_subject("part-references")) | set(of_subject()) == set(sections())
+        | set(of_subject("part-references")) | set(of_subject("our-shell")) | set(of_subject()) == set(sections())
     for question in ("how come the 0 ply carries most of the load", "why does the adhesive's shear stress peak at the end of a step?"):
         assert all(s.subject == "" for s, _ in find(question, limit=10)), question
     assert find("why does the adhesive's shear stress peak at the end of a step?", among=repair)[0][0].id == "engine:16-stepped-lap-bond"
@@ -138,7 +154,7 @@ def test_the_wings_sections_are_read_but_searched_only_by_their_subject():
     assert {s.id for s in wing} >= {"engine:13-wing", "engine:15-spar-caps-and-layups-that-change-along-the-span", "fea:10-the-wing-in-calculix"}
     assert all(s.subject == "wing" for s in wing)
     assert set(wing) | set(of_subject("references")) | set(of_subject("repair")) | set(of_subject("repair-references")) | set(of_subject("part")) \
-        | set(of_subject("part-references")) | set(of_subject()) == set(sections())
+        | set(of_subject("part-references")) | set(of_subject("our-shell")) | set(of_subject()) == set(sections())
     assert "engine:14-design-rules-of-a-stack" in {s.id for s in of_subject()}  # a laminate's rules are not the wing's alone
     question = "why do spar caps carry the bending?"
     assert all(s.subject == "" for s, _ in find(question, limit=10))
@@ -280,13 +296,19 @@ PART_ASKS = {
     "does the check include buckling": "parts:when-a-static-check-is-not-enough",
     "what is a shell model": "parts:what-a-shell-model-of-a-thin-part-is",
     "should I clamp the root or pin it?": "parts:supports-and-loads-on-a-part",
+    # our own shell's theory, searched by the part's chat since the switch (ADR-0182 amendment 4)
+    "how does a second solver check the answer?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check",
+    "how is the stress at a free edge read?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-5-the-stress-at-a-free-edge",
+    "why does the stress at the root change with the mesh?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-8-the-switch",
+    "how is the moment at a clamped root read?": "fea:19-our-shell-on-walls-in-space-19-8-the-curvature-recovered-at-the-nodes",
 }
 
 
 def test_the_parts_page_is_searched_only_with_the_parts_theory_and_the_references_and_answers_the_parts_questions_first():
     page = of_subject("part-references")
     assert {s.source for s in page} == {"parts"} and len(page) == 9 and all(s.document == "Thin-walled parts" for s in page)
-    assert set(part_sections()) == set(page) | set(of_subject("part")) | set(of_subject("references")) | set(of_subject("repair-references"))
+    assert set(part_sections()) == set(page) | set(of_subject("part")) | set(of_subject("our-shell")) | set(of_subject("references")) \
+        | set(of_subject("repair-references"))
     # the chats of the wing and the repair search as before: the page is in neither
     assert not set(page) & (set(wing_sections()) | set(repair_sections()))
     bank = json.loads((REPO / "tests" / "assistant-questions" / "part-agent.json").read_text(encoding="utf-8"))["questions"]

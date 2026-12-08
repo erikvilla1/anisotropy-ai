@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { planCount, planDrawing, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
+import { planCase, planCount, planDrawing, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
 import { readPlanApproval, readPlanOutput, type JobStatus } from "../lib/studio-api";
 import type { QaReading } from "../lib/plan-qa";
 
@@ -78,4 +78,13 @@ test("the plan's supports and loads are drawn before anything applies, a pull by
   assert.deepEqual(drawn?.loads.map((l) => [l.region, l.kind, l.dof, l.value]), [["Edge-Left", "force", 1, "-2"], ["Edge-Bottom", "force", 2, "2"],
     ["Edge-Right", "force", 1, "-2"], ["Edge-Top", "force", 3, "-5"], ["Face", "pressure", null, "0.01"]]);
   assert.equal(planDrawing({ steps: [{ ...proposed.steps[0], change: { action: "row", key: "width", value: "30" } }] }), null);
+});
+
+test("a plan of one case of several says which, and names the cases done and the next once it has run (ADR-0144 amendment 5)", () => {
+  const cases = ["a. [0/45/90]s", "b. [45/-45]s", "c. [90]s"];
+  assert.deepEqual(planCase({ cases, case: cases[1] }), { n: 2, of: 3, words: cases[1], done: cases.slice(0, 2), next: cases[2] });
+  assert.deepEqual(planCase({ cases, case: cases[2] })?.next, null);
+  assert.equal(planCase({ cases: [], case: null }), null);
+  assert.equal(planCase({ cases: [cases[0]], case: cases[0] }), null, "one case is none");
+  assert.equal(planCase({ cases, case: "d. [0]s" }), null, "a case not among the cases");
 });

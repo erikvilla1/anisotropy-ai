@@ -276,7 +276,8 @@ function elsewhere(first: string, others: [string, string | undefined][], what: 
 const worst = (changes: (number | null)[] | null | undefined): number | null =>
   changes ? changes.reduce<number | null>((acc, c) => (c === null ? acc : acc === null || Math.abs(c) > Math.abs(acc) ? c : acc), null) : null;
 
-/** The mesh convergence study (ADR-0068): the kernel on the coupon's mesh and on refinements that split every element along both axes; one
+/** The mesh convergence study (ADR-0068): the kernel on the coupon's mesh and on refinements that split every element along both axes (an
+ *  open-hole coupon: its own mesh and two coarser, with the hole's own values, amendment 1); one
  *  column per mesh, each cell the value and its change from the previous mesh, and a last column saying whether the quantity has settled
  *  (its last change under the study's threshold). The peaks and the failure factors keep ADR-0066's label: not validation values. */
 function ConvergenceTable({ study, lab }: { study: Convergence; lab: Fields["labels"] }) {
@@ -296,23 +297,31 @@ function ConvergenceTable({ study, lab }: { study: Convergence; lab: Fields["lab
   const tripleCells = (values: number[][], steps: ((number | null)[] | null)[]) =>
     cells(values.map((v) => three(v)), steps.map((c) => worst(c)));
   const gaugeElements = Array.from(new Set(meshes.map((m) => m.gauge_element)));
-  const settledNames = Object.entries({ reaction: "the reaction", gauge_strain: "the gauge strain", plies: "the gauge ply stresses" })
-    .filter(([key]) => settled[key as keyof typeof settled]).map(([, name]) => name);
+  // an open-hole coupon (ADR-0068 amendment 1): its own mesh is the last column, the strain and ply stresses are the far field's, and the
+  // hole's own values follow, each set's change read against its largest value
+  const coarser = study.steps === "coarser", hole = changes.hole;
+  const holeNames = { hole_kt: "the concentration factor", hole_edge: "the stress around the hole's edge", hole_across: "the stress across the width" };
+  const settledNames = Object.entries({ reaction: "the reaction", gauge_strain: coarser ? "the far-field strain" : "the gauge strain",
+    plies: coarser ? "the far-field ply stresses" : "the gauge ply stresses", ...holeNames })
+    .filter(([key]) => settled[key as keyof typeof settled] === true).map(([, name]) => name);
   const movingNames = Object.entries({ peaks: "the grip peaks", fpf: "the whole-model R", fpf_gauge: "the gauge-section R" })
     .filter(([key]) => !settled[key as keyof typeof settled]).map(([, name]) => name);
+  const movingHole = coarser ? Object.entries({ fpf: "the whole-model R", fpf_gauge: "the gauge-section R", ...holeNames })
+    .filter(([key]) => settled[key as keyof typeof settled] === false).map(([, name]) => name) : [];
+  const heading = (m: (typeof meshes)[number]) => (m.label ? capitalise(m.label) : `${m.factor}× mesh`);
   return (
     <details className="studio-details" data-testid="convergence">
       <summary><h4>Mesh convergence</h4></summary>
       <div className="studio-table-scroll">
         <table className="studio-table studio-table-num studio-table-sticky" data-testid="convergence-table">
           <thead>
-            <tr><th scope="col">Quantity</th>{meshes.map((m) => <th key={m.factor} scope="col">{m.factor}× mesh<br /><span className="studio-muted">{m.elements.toLocaleString("en-US")} elements</span></th>)}
+            <tr><th scope="col">Quantity</th>{meshes.map((m) => <th key={m.factor} scope="col">{heading(m)}<br /><span className="studio-muted">{m.elements.toLocaleString("en-US")} elements</span></th>)}
               <th scope="col">Last step<br /><span className="studio-muted">settled &lt; {printed(100 * below)} %</span></th></tr>
           </thead>
           <tbody>
             <tr data-row="reaction"><th scope="row">Reaction ({lab.force})</th>{cells(meshes.map((m) => m.reaction), changes.reaction)}</tr>
-            <tr data-row="strain"><th scope="row">Gauge εx / εy / γxy</th>{tripleCells(meshes.map((m) => m.gauge_strain), changes.gauge_strain)}</tr>
-            <tr className="studio-table-group"><th scope="colgroup" colSpan={meshes.length + 2}>Gauge ply stress σ₁ / σ₂ / τ₁₂ ({lab.stress})</th></tr>
+            <tr data-row="strain"><th scope="row">{coarser ? "Far-field" : "Gauge"} εx / εy / γxy</th>{tripleCells(meshes.map((m) => m.gauge_strain), changes.gauge_strain)}</tr>
+            <tr className="studio-table-group"><th scope="colgroup" colSpan={meshes.length + 2}>{coarser ? "Far-field" : "Gauge"} ply stress σ₁ / σ₂ / τ₁₂ ({lab.stress})</th></tr>
             {meshes[0].plies.map((p, k) => (
               <tr key={`gauge-${p.ply}`} data-ply={p.ply} data-row="gauge">
                 <th scope="row">Ply {p.ply} · {p.angle}°</th>
@@ -339,14 +348,40 @@ function ConvergenceTable({ study, lab }: { study: Convergence; lab: Fields["lab
                 {cells(meshes.map((m) => m.fpf_gauge[criterion]), changes.fpf_gauge[criterion])}
               </tr>
             ))}
+            {hole && meshes.every((m) => m.hole) ? (
+              <>
+                <tr className="studio-table-group"><th scope="colgroup" colSpan={meshes.length + 2}>Around the hole ({lab.stress}; a change is against the set&apos;s largest value)</th></tr>
+                <tr data-row="hole-kt"><th scope="row">Stress concentration factor Kt</th>{cells(meshes.map((m) => m.hole!.kt), hole.kt)}</tr>
+                {meshes[0].hole!.edge.map((p, i) => (
+                  <tr key={`edge-${p.angle}`} data-row="hole-edge" data-angle={p.angle}>
+                    <th scope="row">Edge, {printed(p.angle)}° from the load</th>
+                    {cells(meshes.map((m) => m.hole!.edge[i].value), hole.edge.map((c) => (c ? c[i] : null)))}
+                  </tr>
+                ))}
+                {meshes[0].hole!.across.map((p, i) => (
+                  <tr key={`across-${p.radii}`} data-row="hole-across" data-radii={p.radii}>
+                    <th scope="row">Along the load, {printed(p.radii)} radii across</th>
+                    {cells(meshes.map((m) => m.hole!.across[i].value), (hole.across ?? []).map((c) => (c ? c[i] : null)))}
+                  </tr>
+                ))}
+              </>
+            ) : null}
           </tbody>
         </table>
       </div>
       <p className="studio-muted" data-testid="convergence-words">
-        Each refinement splits every element in both directions; percentages are the change from the previous mesh, read at element {gaugeElements.join(", then ")}.
+        {coarser
+          ? <>The last column is the coupon&apos;s own mesh; each before it has about two thirds of the nodes around the hole and of its rings, with elements 1.5 times larger. Percentages are the change from the previous mesh; the strain and ply stresses are read at element {gaugeElements.join(", then ")}, in the far field.</>
+          : <>Each refinement splits every element in both directions; percentages are the change from the previous mesh, read at element {gaugeElements.join(", then ")}.</>}
         {settledNames.length ? <> {capitalise(listed(settledNames))} changed by less than {printed(100 * below)} %.</> : null}
-        {movingNames.length ? <> {capitalise(listed(movingNames))} keep changing: they sit at a grip&apos;s free edge, where stress is singular.</> : null}
-        {study.left_out.length ? <> {study.left_out.map((o) => `The ${o.factor}× mesh (${o.elements.toLocaleString("en-US")} elements) is over the ${study.cap.toLocaleString("en-US")}-element limit.`).join(" ")}</> : null}
+        {coarser
+          ? <>
+              {settled.peaks ? null : <> The grip peaks keep changing: they sit at a grip&apos;s free edge, where stress is singular.</>}
+              {movingHole.length ? <> {capitalise(listed(movingHole))} still changed by {printed(100 * below)} % or more on the last step: a finer mesh around the hole would move {movingHole.length === 1 ? "it" : "them"} further.</> : null}
+            </>
+          : movingNames.length ? <> {capitalise(listed(movingNames))} keep changing: they sit at a grip&apos;s free edge, where stress is singular.</> : null}
+        {study.left_out.length ? <> {study.left_out.map((o) => o.label?.startsWith("mesh coarser") ? `The ${o.label} was left out: ${customerText(o.reason)}.`
+          : `The ${o.factor}× mesh (${o.elements.toLocaleString("en-US")} elements) is over the ${study.cap.toLocaleString("en-US")}-element limit.`).join(" ")}</> : null}
       </p>
     </details>
   );

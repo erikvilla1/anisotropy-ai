@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 
 from .abaqus_dat import AbaqusDatError, parse_abaqus_dat
-from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, held_nodes, probe_places
+from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_nodes, probe_places
 from .write_abaqus import number
 from .write_ansys import _block, _comment, _real, ascii_text
 
@@ -344,11 +344,14 @@ def compare(solved: Solved, theirs: ReadBack) -> dict:
 
 
 def write_files(solved: Solved, folder: Path, title: str = "A part's surfaces") -> dict[str, Path]:
-    """Both files of a solve into `folder`, by the job's output keys."""
+    """Both files of a solve into `folder`, by the job's output keys. They state the eight-node model CalculiX's deck states, its
+    loads as that deck's nodal forces (`part_solve.applied_forces`), whichever shell answered: our shell puts the loads on the
+    corners alone (ADR-0182 amendment 4), which on an eight-node element is another load."""
     folder.mkdir(parents=True, exist_ok=True)
     written = {}
-    for key, name, text in (("abaqus_model", ABAQUS_FILE, abaqus_file(solved.model, solved.setup, solved.applied, title)),
-                            ("ansys_model", ANSYS_FILE, ansys_file(solved.model, solved.setup, solved.applied, title))):
+    applied = applied_forces(solved.model, solved.setup)
+    for key, name, text in (("abaqus_model", ABAQUS_FILE, abaqus_file(solved.model, solved.setup, applied, title)),
+                            ("ansys_model", ANSYS_FILE, ansys_file(solved.model, solved.setup, applied, title))):
         path = folder / name
         draft = path.with_name(path.name + ".draft")
         draft.write_text(text, encoding="ascii", newline="\n")
@@ -374,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("say --out to write the files, or --abaqus or --ansys to compare a run")
     try:
         step, part_map, setup, size = read_request(args.request)
-        solved = solve(step, part_map, setup, size, most_elements=args.most)
+        solved = solve(step, part_map, setup, size, most_elements=args.most, shell="calculix")  # the files are CalculiX's model
         if args.out is not None:
             for path in write_files(solved, args.out).values():
                 print(path)

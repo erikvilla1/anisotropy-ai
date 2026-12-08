@@ -7,10 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from anisotropy_api.assistant import PROPOSAL_SCHEMA, ClaudeAssistant, TemplateAssistant
 from anisotropy_api.main import app
 from anisotropy_api.proposals import model_view_of_form, source_guard, unit_named
+from anisotropy_api.schemas import OfferedRow
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 
 from conftest import TEST_URL, needs_test_database
@@ -113,6 +115,46 @@ def test_a_plys_angle_is_kept_in_degrees_and_anything_else_is_dropped():
                          (proposal("ply_3", "30", "mm", "ply 3 to 30 mm"), "'mm' is not degrees"),
                          (proposal("ply_3", "45", None, "ply 3 to 30 degrees"), "45 is not a number the quoted words write")]:
         assert kept(message, [item], rows=rows).dropped == [{"key": "ply_3", "reason": reason}]
+
+
+def test_a_ply_thickness_per_ply_row_is_kept_when_the_quote_writes_each_number_and_converted_item_by_item():
+    rows = [*COUPON_ROWS, {"key": "ply_thickness", "label": "Ply thickness (mm)", "kind": "numbers", "unit": "mm", "positive": True,
+                           "takes": "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas"}]
+    message = "All plies are 0.125 mm thick except the fifth, which is 0.5 mm."
+    quote = "All plies are 0.125 mm thick except the fifth, which is 0.5 mm"
+    out = kept(message, [proposal("ply_thickness", "0.125, 0.125, 0.125, 0.125, 0.5, 0.125, 0.125", "mm", quote)], rows=rows)
+    assert [(p["key"], p["value"], p["unit"]) for p in out.proposals] == [("ply_thickness", "0.125, 0.125, 0.125, 0.125, 0.5, 0.125, 0.125", "mm")]
+    one = kept("plies 0.125 mm thick", [proposal("ply_thickness", "0.125", "mm", "plies 0.125 mm thick")], rows=rows)
+    assert [(p["value"], p["unit"]) for p in one.proposals] == [("0.125", "mm")], "one thickness for every ply, as before"
+    metres = kept("plies of 0.0001 m and 0.0004 m", [proposal("ply_thickness", "0.0001, 0.0004", "m", "plies of 0.0001 m and 0.0004 m")], rows=rows)
+    assert [(p["value"], p["unit"]) for p in metres.proposals] == [("0.1, 0.4", "mm")], "each item converted to the row's unit"
+    for value, reason in [("0.125, 0.25, 0.5", "0.25 is not a number the quoted words write"),
+                          ("0.125, , 0.5", "'0.125, , 0.5' is not a list of numbers split by commas"), ("0.125; 0.5", "'0.125; 0.5' is not a number")]:
+        assert kept(message, [proposal("ply_thickness", value, "mm", quote)], rows=rows).dropped == [{"key": "ply_thickness", "reason": reason}], value
+
+
+def test_a_positive_row_keeps_the_amount_a_direction_word_gives_and_drops_a_minus_the_words_write():
+    """A coupon's force or travel is an amount whose direction the test sets (ADR-0088 amendment 5): "push it down" is no minus sign."""
+    rows = [{"key": "force", "label": "Force applied (N)", "kind": "number", "unit": "N", "positive": True},
+            {"key": "displacement", "label": "Displacement applied (mm)", "kind": "number", "unit": "mm", "positive": True}]
+    pushed = kept("press the nose down with 2 kN", [proposal("force", "-2", "kN", "press the nose down with 2 kN")], rows=rows)
+    assert [(p["key"], p["value"], p["unit"]) for p in pushed.proposals] == [("force", "2000", "N")], "the amount, converted"
+    lowered = kept("lower the nose by 1.5 mm", [proposal("displacement", "-1.5", "mm", "lower the nose by 1.5 mm")], rows=rows)
+    assert [(p["key"], p["value"]) for p in lowered.proposals] == [("displacement", "1.5")]
+    written = kept("a force of -2 kN", [proposal("force", "-2", "kN", "a force of -2 kN")], rows=rows)
+    assert written.proposals == [] and written.dropped == [
+        {"key": "force", "reason": "-2 is negative, and the row takes an amount: the test sets its direction"}]
+    signed = kept("cooled by 150 C", [proposal("force", "-150", None, "cooled by 150")], rows=[{**rows[0], "positive": None}])
+    assert [p["value"] for p in signed.proposals] == ["-150"], "a row that is not positive keeps the sign the words give, as before"
+
+
+def test_only_a_number_or_a_list_of_numbers_is_offered_as_positive_and_a_rows_takes_reaches_the_model():
+    with pytest.raises(ValidationError, match="only a number or a list of numbers takes a positive amount"):
+        OfferedRow(key="test", label="Test", kind="choice", choices=[{"value": "a", "label": "A"}], positive=True)
+    row = OfferedRow(key="ply_thickness", label="Ply thickness (mm)", kind="numbers", unit="mm", positive=True, takes="one per ply row")
+    assert row.model_dump(mode="json", exclude_none=True) == {"key": "ply_thickness", "label": "Ply thickness (mm)", "kind": "numbers",
+                                                               "unit": "mm", "takes": "one per ply row", "positive": True}
+    assert "positive" not in OfferedRow(key="width", label="Width (mm)", kind="number", unit="mm").model_dump(mode="json", exclude_none=True)
 
 
 def test_a_unit_of_another_dimension_is_dropped_on_a_laminate_row():
