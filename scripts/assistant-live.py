@@ -123,7 +123,8 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
 
     def repair_plans(body: dict[str, Any]) -> dict[str, Any]:
         """The plan `POST /v1/workspace/repair-plans` would answer for a sentence on the repair the page holds: the engine reads the
-        description first, as the route does, then one call, one more with the reasons (ADR-0144 build step 5). Nothing is kept."""
+        description first, as the route does, then one call, one more with the reasons (ADR-0144 build step 5), and the sentence's cases
+        with the one this plan sets up when it states several (amendment 7). Nothing is kept."""
         from anisotropy_engine.repair import repair_from_dict
 
         from anisotropy_api import planner_kinds
@@ -132,9 +133,9 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
             repair_from_dict(dict(body["repair"]))
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise RuntimeError(f"/v1/workspace/repair-plans would answer 422: {exc}") from exc
-        made = planner_kinds.make_repair_plan(app.state.assistant, body["ask"], dict(body["repair"]), [])
+        made = planner_kinds.make_repair_plan(app.state.assistant, body["ask"], dict(body["repair"]), [], list(body.get("cases_done") or []))
         return {"kind": "repair", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
-                "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
+                "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model, "cases": made.cases, "case": made.case}
 
     def post(request: dict[str, Any]) -> dict[str, Any]:
         if request["reader"] == "plans":
