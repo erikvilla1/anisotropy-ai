@@ -158,8 +158,8 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
     it is the same panel with no repair (`unrepaired_regions`): its laminate's plies whole, each ply's laws as in the repair,
     and its fibres free to break only across the middle column, where a strip pulled evenly breaks (its band by symmetry)."""
     if unrepaired and repair.panel_held == "ends" and tuple(repair.parent_angles) != tuple(reversed(repair.parent_angles)):
-        raise BondRunError("The panel without its repair is carried held flat, as a symmetric laminate pulled at its ends stays flat; this "
-                           "laminate is not symmetric, so gripped at its ends it would bend, which that run does not follow")
+        raise BondRunError("Its laminate is not symmetric, so pulled while gripped at its ends it would bend; the panel without its "
+                           "repair is carried only held flat, as a symmetric laminate stays when pulled. The repair itself is carried")
     needs = ply_needs(repair)
     if needs:
         raise BondRunError("To carry the repair until the plies and the bond cannot hold the load it needs "

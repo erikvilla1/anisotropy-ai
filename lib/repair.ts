@@ -883,7 +883,8 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
 /** The same panel without its repair, carried alike (ADR-0141 amendment 3), in the page's words: what it carries in this model, the share
  * of it the repair carries, and with a gauge the two chord moduli; or why it was not carried. Empty for a run made before it was. */
 export function unrepairedWords(report: PliesReport): string {
-  if (report.unrepaired_not_carried) return `The panel without its repair was not carried: ${report.unrepaired_not_carried}`;
+  const why = report.unrepaired_not_carried;
+  if (why) return `The panel without its repair was not carried: ${why.charAt(0).toLowerCase()}${why.slice(1)}${/[.!?]$/.test(why) ? "" : "."}`;
   const p = report.unrepaired;
   if (!p) return "";
   const force = unitText(report.units.force);

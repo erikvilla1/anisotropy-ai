@@ -292,7 +292,8 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(pliesWords(gripped).panel, "The same panel without its repair, with the same plies, held flat (a symmetric strip with nothing bonded on stays flat under its pull), "
     + "carries at least 1,650 N/mm in this model: the repair carries at most 71.8 % of it. Its gauge reads a modulus of 48,000 MPa from 0.1 to 0.3 % strain; "
     + "the repaired strip's reads 42,000 MPa, 87.5 % of it.");
-  assert.equal(pliesWords({ ...report, unrepaired_not_carried: "this laminate is not symmetric" }).panel, "The panel without its repair was not carried: this laminate is not symmetric");
+  assert.equal(pliesWords({ ...report, unrepaired_not_carried: "Its laminate is not symmetric, so pulled while gripped at its ends it would bend" }).panel,
+    "The panel without its repair was not carried: its laminate is not symmetric, so pulled while gripped at its ends it would bend.");
   for (const text of [withPanel, pliesWords(gripped).panel]) assert.doesNotMatch(text, /\bstrength\b|failure load|ultimate|efficiency/i);
   assert.match(pliesModelWords(report), /^Carried as 6,322 eight-node plane elements held flat, none longer than 0\.361 mm \(a crack can soften in an element up to 0\.903 mm\), with the bond as 489 pairs of points, through 16 loads held and 1,071 solves, in 260 s\. /);
   assert.doesNotMatch(pliesModelWords(report), /anisotropy_fea|solver|moose|calculix/i); // the page names no tool (ADR-0091)
