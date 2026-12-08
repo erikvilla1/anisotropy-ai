@@ -180,7 +180,8 @@ def main() -> None:
         coupon = {"designation": spec.coupon.designation if spec.coupon else None, "title": spec.title, "kind": spec.kind,
                   "test": TEST_CODES[spec.kind][1], "layup": layup_text(spec)}
         data = field_data(deck, solution, spec.units, criteria=tuple(available), quality=element_quality(model.mesh.xy, model.mesh.corners), coupon=coupon,
-                          method=method_inputs(spec))  # the test standard's quantities, when the spec names one (ADR-0072)
+                          method=method_inputs(spec),  # the test standard's quantities, when the spec names one (ADR-0072)
+                          hole=spec.geometry.hole_diameter)  # the peak stress at an open hole, with a standard or none (ADR-0030 amendment 14)
         if args.hole_study is not None:  # the rows the answer is on, and how it settled there (ADR-0030 amendment 13)
             data["summary"]["hole_study"] = hole_summary(json.loads(args.hole_study.read_text(encoding="utf-8")))
         fields_path = args.out / f"{stem}-fields.json"
