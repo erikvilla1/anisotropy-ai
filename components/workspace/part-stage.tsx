@@ -190,6 +190,7 @@ export function PartStage() {
             </dl>
             <p className="cv-answer-note" data-testid="part-balance" data-passed={words.balance.passed ? "true" : "false"}>{words.balance.line}</p>
             {words.mesh ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-mesh" data-walls={words.mesh.walls.join(" ")}>{words.mesh.line}</p> : null}
+            {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
           </section>
         ) : (
@@ -235,6 +236,7 @@ export function PartStage() {
               </table>
             </div>
             <p className="studio-muted">{words.balance.line}</p>
+            {words.second ? <p className="studio-muted" data-testid="part-second-details">{words.second.line}{words.second.apart ? ` ${words.second.apart}` : ""}</p> : null}
           </section>
           {solve?.state === "done" && result === solve.result ? <PartModelFiles /> : null}
         </Slot>

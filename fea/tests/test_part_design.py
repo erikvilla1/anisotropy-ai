@@ -85,14 +85,17 @@ def hand_sizing(force: float, family) -> tuple[int, dict[int, float]]:
 
 @needs_gmsh
 @needs_ccx
-def test_a_bent_strips_resultants_are_the_beams_moment_and_a_pulled_strips_the_bars_force(parts):  # noqa: F811  the fixture, by name
+@pytest.mark.parametrize("shell", ["calculix", "ours"])
+def test_a_bent_strips_resultants_are_the_beams_moment_and_a_pulled_strips_the_bars_force(parts, shell):  # noqa: F811  the fixture, by name
     """Taken through each ply's thickness from the stress on its two faces, the resultants of a strip clamped at x = 0 and pushed out of
     side A at its tip by F are M_x = -F (L - x) / b, bending side B into tension, with nothing else beside it away from the clamp; pulled
     along its length by F they are N_x = F / b and no moment, the layup being symmetric. The closed forms hold to half a percent at every
-    point between a tenth and nine tenths of the length (0.22 % and 0.014 % measured at 5 mm), the width's own variation."""
+    point between a tenth and nine tenths of the length (0.22 % and 0.014 % measured at 5 mm on CalculiX's shell, 0.25 % and 0.014 % on
+    ours), the width's own variation. Our four-node shell's own curvature is constant along each element of a strip; recovered across
+    the elements (theory Section 19.8) it reads the moment at the point, as CalculiX's eight-node shell does."""
     path, mapped = part(parts, "strip")
     force, b, length = 1.0, WIDTH * 1e-3, LENGTH * 1e-3
-    bent = resultants(solve(path, mapped, bent_strip(force), element_size_mm=5.0))
+    bent = resultants(solve(path, mapped, bent_strip(force), element_size_mm=5.0, shell=shell))
     assert bent.N.shape == bent.M.shape == (160 * 4, 3)  # every element's four in-plane points
     x = bent.place[:, 0]
     inside = (x > 0.1 * length) & (x < 0.9 * length)
@@ -102,7 +105,7 @@ def test_a_bent_strips_resultants_are_the_beams_moment_and_a_pulled_strips_the_b
     assert np.abs(bent.M[inside, 1:]).max() < 0.005 * scale and np.abs(bent.N).max() < 1e-5 * force / b
     assert bent.place[:, 2] == pytest.approx(np.zeros(len(x)), abs=1e-12)  # on the mid-surface
     pulled_strip = resultants(solve(path, mapped, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((1000.0, 0, 0), ("W1", "E2"))),
-                                    element_size_mm=5.0))
+                                    element_size_mm=5.0, shell=shell))
     x = pulled_strip.place[:, 0]
     inside = (x > 0.1 * length) & (x < 0.9 * length)
     assert pulled_strip.N[inside, 0] / (1000.0 / b) == pytest.approx(np.ones(inside.sum()), abs=0.005)
