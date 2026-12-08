@@ -338,7 +338,7 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
     stage("solve")
     solving = time.perf_counter()
     try:
-        solution = solve_facet(ours.shell, held, loads.forces, pressure=loads.pressure)
+        solution = solve_facet(ours.shell, held, loads.forces, pressure=loads.pressure, ties=model.ties)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving

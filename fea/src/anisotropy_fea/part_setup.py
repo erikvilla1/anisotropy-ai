@@ -24,6 +24,11 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
 - `paths`, optional: straight lines on a wall, each with its id (A1, A2, ...), its `wall`, `from_mm` and `to_mm`, an optional `name`
   and `points` (from 2 to 201, 21 without it), where the solve reads the displacement, each point's lowest strength ratio and the
   force and moment per width at that many points evenly along it, as an Abaqus path or an Ansys path does (ADR-0198 amendment 1);
+- `connections`, optional: walls bonded face to face (ADR-0203), each with its id (J1, J2, ...), `is` "bonded", an optional `name` and
+  its two `walls`, the wall bonded to first, then the wall bonded on it (a doubler on a skin, a flange on a web): each drawn at its
+  mid-surface, flat and parallel, their planes half their layups' thicknesses apart, as an Abaqus tie or an Ansys bonded contact
+  joins two shells' faces. The wall bonded on moves with the one under it wherever it lies over it, so it is held through it: a
+  wall bonded on is bonded on once, bonds nothing on itself and holds no support;
 - `analysis`, optional: "static" (the answer to the loads, without it); "frequencies", the part's natural frequencies and mode
   shapes with its supports held and no load on it, the lowest `modes` of them (1 to 20, 6 without it), from every wall's mass
   (ADR-0202); or "buckling", the answer to the loads and the lowest `modes` (1 to 20, 4 without it) factors that the loads times
@@ -152,6 +157,9 @@ MOST_SUPPORTS = 200
 MOST_LOADS = 200
 MOST_PROBES = 200
 MOST_PATHS = 20  # paths a setup may state (ADR-0198 amendment 1)
+MOST_CONNECTIONS = 50  # walls bonded on (ADR-0203)
+BONDED_GAP_SHARE = 0.05  # bonded walls' planes lie half their thicknesses apart within this share of it, as drawn (ADR-0203)
+PARALLEL_DEGREES = 1.0  # bonded walls' normals agree within this
 PATH_POINTS = 21  # the points read along a path that states none
 PATH_POINTS_RANGE = (2, 201)  # the fewest and the most points a path may state
 MOST_PIECES = 200
@@ -183,6 +191,7 @@ _SUPPORT_ID = re.compile(r"S[1-9][0-9]{0,5}")
 _LOAD_ID = re.compile(r"L[1-9][0-9]{0,5}")
 _PROBE_ID = re.compile(r"P[1-9][0-9]{0,5}")
 _PATH_ID = re.compile(r"A[1-9][0-9]{0,5}")
+_CONNECTION_ID = re.compile(r"J[1-9][0-9]{0,5}")
 _PIECE_ID = re.compile(r"C[1-9][0-9]{0,5}")
 _HOLE_ID = re.compile(r"H[1-9][0-9]{0,5}")
 _REFINE_ID = re.compile(r"F[1-9][0-9]{0,5}")
@@ -303,6 +312,17 @@ class _Path:
 
 
 @dataclass
+class _Connection:
+    """Two walls bonded face to face (ADR-0203): `base`, the wall bonded to, and `on`, the wall bonded on it."""
+
+    id: str
+    name: str | None
+    kind: str  # "bonded"
+    base: str
+    on: str
+
+
+@dataclass
 class _Material:
     """A ply material of the setup's own, as stated: moduli and strengths in MPa, density in kg/m^3."""
 
@@ -332,6 +352,7 @@ class _Setup:
     analysis: str = "static"  # what the solve finds: "static", the answer to the loads, "frequencies" or "buckling" (ADR-0202)
     modes: int = 6  # the natural modes a frequencies analysis finds, or the buckling modes a buckling analysis, the lowest first
     f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 am. 3)
+    connections: list[_Connection] = field(default_factory=list)  # walls bonded face to face (ADR-0203)
 
 
 @dataclass
@@ -455,6 +476,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         _frequencies(stated, region_of, mass_of, problem)
     else:
         _loads(stated.loads, walls, pieces, thickness_of, problem, mass_of, stated.supports)
+    _connections(stated, walls, thickness_of, problem)
     if stated.analysis == "buckling" and stated.elements == "solid":
         problem("elements", "Buckling is found with the walls as shells only for now: solve the part as shells")
     _probes(stated.probes, walls, thickness_of, problem)
@@ -497,6 +519,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         "elements": stated.elements,
         "analysis": stated.analysis,
         **({"modes": stated.modes} if stated.analysis != "static" else {}),
+        **({"connections": _connections_answer(stated, walls, thickness_of)} if stated.connections else {}),
         "regions": answered_regions,
         "walls": answered_walls,
         "mass_g": sum(masses) if masses and missing is None else None,
@@ -863,6 +886,80 @@ def _solid(part_map: dict, stated: _Setup, problem) -> None:
                                 "the part as shells")
 
 
+# ------------------------------------------------------------------------------------------------------------------- connections
+
+def bonded_gap(base: _Wall, on: _Wall) -> float | None:
+    """How far apart two flat walls' planes lie, in mm, measured along the first's normal; None where the map gives either no plane."""
+    if base.normal is None or base.centre_mm is None or on.centre_mm is None:
+        return None
+    return abs(sum((b - a) * n for a, b, n in zip(base.centre_mm, on.centre_mm, base.normal, strict=True)))
+
+
+def _connections_answer(stated: _Setup, walls: dict[str, _Wall], thickness_of: dict[str, float]) -> list[dict]:
+    """Each bonded pair as the check read it: its `id`, `name`, `is`, `walls` (bonded to, bonded on), `gap_mm`, how far apart their
+    planes lie as drawn, and `bonded_gap_mm`, half their layups' thicknesses, where both are known (null otherwise)."""
+    answer = []
+    for c in stated.connections:
+        known = c.base in walls and c.on in walls and walls[c.base].drawn_as != "solid" and walls[c.on].drawn_as != "solid"
+        gap = bonded_gap(walls[c.base], walls[c.on]) if known else None
+        should = (thickness_of[c.base] + thickness_of[c.on]) / 2 if c.base in thickness_of and c.on in thickness_of else None
+        answer.append({"id": c.id, "name": c.name, "is": c.kind, "walls": [c.base, c.on], "gap_mm": gap, "bonded_gap_mm": should})
+    return answer
+
+
+def _connections(stated: _Setup, walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
+    """Each bonded pair as the solve ties it (ADR-0203): two walls of the map, drawn as surfaces, flat and parallel, their planes half
+    their layups' thicknesses apart (`BONDED_GAP_SHARE`); the wall bonded on bonded on once, bonding nothing on itself and held by no
+    support, since its nodes move with the wall under it; and the walls solved as shells."""
+    if not stated.connections:
+        return
+    if stated.elements == "solid":
+        problem("connections", "Bonded walls are solved as shells only for now: solve the part as shells")
+    bonded_on: dict[str, str] = {}
+    for connection in stated.connections:
+        ident, pair = connection.id, (connection.base, connection.on)
+        if connection.base == connection.on:
+            problem(ident, f"{ident} bonds {connection.base} on itself: name the wall bonded to, then the wall bonded on it")
+            continue
+        missing = [w for w in pair if w not in walls]
+        for wall_id in missing:
+            problem(ident, f"{ident} names {wall_id}, which is not a wall of the part map")
+        if missing:
+            continue
+        base, on = walls[connection.base], walls[connection.on]
+        if connection.on in bonded_on:
+            problem(ident, f"{on.id} is bonded on in both {bonded_on[on.id]} and {ident}: a wall is bonded on one wall")
+        bonded_on.setdefault(on.id, ident)
+        if any(walls[w].drawn_as == "solid" for w in pair):
+            problem(ident, f"{ident} bonds walls drawn as solids: bonded walls are drawn at their mid-surfaces")
+            continue
+        if base.normal is None or on.normal is None:
+            curved = base if base.normal is None else on
+            problem(ident, f"{_named(curved)} is not flat, and walls are bonded when flat only for now")
+            continue
+        apart = math.degrees(math.acos(min(1.0, abs(sum(a * b for a, b in zip(base.normal, on.normal, strict=True))))))
+        if apart > PARALLEL_DEGREES:
+            problem(ident, f"{on.id} lies at {apart:.3g} degrees to {base.id}, and walls bonded face to face are parallel")
+            continue
+        gap = bonded_gap(base, on)
+        if gap is None or connection.base not in thickness_of or connection.on not in thickness_of:
+            continue
+        should = (thickness_of[connection.base] + thickness_of[connection.on]) / 2
+        if abs(gap - should) > BONDED_GAP_SHARE * should + POINT_ROUNDING_MM:
+            problem(ident, f"{on.id}'s mid-surface lies {gap:.4g} mm from {base.id}'s, and walls bonded face to face lie half their "
+                           f"layups' thicknesses apart, {should:.4g} mm ({thickness_of[connection.base]:.4g} and "
+                           f"{thickness_of[connection.on]:.4g} mm thick): draw each wall at its mid-surface, or change the layups")
+    for connection in stated.connections:
+        if connection.base in bonded_on:
+            problem(connection.id, f"{connection.base} is itself bonded on in {bonded_on[connection.base]}: a wall bonded on bonds nothing "
+                                   "on itself for now; bond both on the wall under them")
+    for support in stated.supports:
+        held_on = sorted({wall for wall, _ in support.on if wall in bonded_on})
+        if held_on:
+            problem(support.id, f"{support.id} holds {held_on[0]}, which is bonded on in {bonded_on[held_on[0]]} and moves with the wall "
+                                "under it: hold the wall it is bonded to instead")
+
+
 # ------------------------------------------------------------------------------------------------------------ natural frequencies
 
 def _frequencies(stated: _Setup, region_of: dict[str, str], mass_of: dict[str, tuple[float | None, str | None]], problem) -> None:
@@ -1138,7 +1235,7 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
     top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths",
-                                                                                 "elements", "analysis", "modes", "f12_star"))
+                                                                                 "elements", "analysis", "modes", "f12_star", "connections"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -1150,8 +1247,10 @@ def _read_setup(setup) -> _Setup:
     pieces = [read_piece(entry, n) for n, entry in enumerate(_list(top.get("pieces", []), "The setup's pieces", MOST_PIECES), start=1)]
     refine = [read_refine(entry, n) for n, entry in enumerate(_list(top.get("refine", []), "The setup's refine", MOST_REFINED), start=1)]
     paths = [read_path(entry, n) for n, entry in enumerate(_list(top.get("paths", []), "The setup's paths", MOST_PATHS), start=1)]
+    connections = [read_connection(entry, n) for n, entry in
+                   enumerate(_list(top.get("connections", []), "The setup's connections", MOST_CONNECTIONS), start=1)]
     for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes), ("materials", materials),
-                        ("pieces", pieces), ("refine", refine), ("paths", paths)):
+                        ("pieces", pieces), ("refine", refine), ("paths", paths), ("connections", connections)):
         ids = [item.id for item in items]
         twice = sorted({ident for ident in ids if ids.count(ident) > 1})
         if twice:
@@ -1184,7 +1283,7 @@ def _read_setup(setup) -> _Setup:
         if criterion != "tsai_wu":
             raise PartSetupRefused("The setup's f12_star is Tsai-Wu's interaction term: state \"criterion\": \"tsai-wu\" with it")
     return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine,
-                  paths=paths, elements=elements, analysis=analysis, modes=modes, f12_star=f12_star)
+                  paths=paths, elements=elements, analysis=analysis, modes=modes, f12_star=f12_star, connections=connections)
 
 
 def _read_region(entry, n: int) -> _Region:
@@ -1301,6 +1400,20 @@ def read_path(entry, n: int) -> _Path:
         raise PartSetupRefused(f"{ident}'s points is a whole number from {least} to {most}")
     return _Path(id=ident, name=_name(path.get("name"), f"{ident}'s name"), wall=_id(path["wall"], _WALL_ID, f"{ident}'s wall", "W1"),
                  from_mm=start, to_mm=end, points=points)
+
+
+def read_connection(entry, n: int) -> _Connection:
+    """Two walls bonded face to face (ADR-0203): {"id": "J1", "is": "bonded", "walls": ["W1", "W2"], "name"?}, the wall bonded to
+    first, then the wall bonded on it. Whether the map holds them and they lie as bonded walls lie is the check's."""
+    ident = _first_id(entry, f"The setup's connection {n}", _CONNECTION_ID, "J1")
+    connection = _object(entry, ident, ("id", "is", "walls"), ("name",))
+    if connection["is"] != "bonded":
+        raise PartSetupRefused(f"{ident}'s is \"bonded\": two walls bonded face to face, the one connection a setup states for now")
+    walls = connection["walls"]
+    if not isinstance(walls, list) or len(walls) != 2:
+        raise PartSetupRefused(f"{ident}'s walls are two: the wall bonded to, then the wall bonded on it")
+    base, on = (_id(w, _WALL_ID, f"{ident}'s walls", "W1") for w in walls)
+    return _Connection(id=ident, name=_name(connection.get("name"), f"{ident}'s name"), kind="bonded", base=base, on=on)
 
 
 def read_piece(entry, n: int) -> _Piece:

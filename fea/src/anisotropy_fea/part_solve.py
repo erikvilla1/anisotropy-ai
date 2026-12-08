@@ -351,6 +351,16 @@ class PathLine:
 
 
 @dataclass(frozen=True)
+class Connection:
+    """Two walls bonded face to face (ADR-0203): `on`, bonded on `base`, its nodes tied to `base`'s elements under them."""
+
+    id: str
+    name: str | None
+    base: str
+    on: str
+
+
+@dataclass(frozen=True)
 class Setup:
     regions: tuple[Region, ...]
     supports: tuple[Support, ...]
@@ -365,6 +375,7 @@ class Setup:
     # answer to the loads and the factors on them that buckle the part, on our shell (amendment 1)
     modes: int = 6  # the lowest natural modes a frequencies analysis finds, or buckling modes a buckling analysis
     f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 amendment 3)
+    connections: tuple[Connection, ...] = ()  # walls bonded face to face (ADR-0203)
 
 
 @dataclass
@@ -386,6 +397,9 @@ class PartModel:
     layered: bool = False  # whether the elements next to its holes lie in layers along them (`RING_LAYERS`)
     pieces: tuple[Piece, ...] = ()  # the pieces the surfaces were cut for
     refine: tuple[Refine, ...] = ()  # where the mesh was made finer
+    connections: tuple[Connection, ...] = ()  # the walls bonded face to face it was meshed for (ADR-0203)
+    ties: tuple = ()  # facet_shell.Tie: each node of a wall bonded on, tied to the element under it (`bonded_ties`)
+    bonds: dict = field(default_factory=dict)  # each connection's id: {"overlap_mm2", "tied_nodes", "alike"} (`bonded_ties`)
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -549,6 +563,8 @@ def _same_mesh(model: PartModel, setup: Setup) -> None:
         raise ValueError("The mesh was made for other pieces")
     if model.refine != setup.refine:
         raise ValueError("The mesh was made finer in other places")
+    if model.connections != setup.connections:
+        raise ValueError("The mesh was made for other walls bonded on")
 
 
 def expected_elements(part_map: dict, element_size_mm: float, round_a_hole: int = ROUND_A_HOLE) -> int:
@@ -708,7 +724,8 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     (`setup_ready`) pass the setup first, so a fault here is one only the solve meets."""
     from anisotropy_engine.library import find_dataset, library_material
 
-    from anisotropy_fea.part_setup import MATERIAL_ID, PartSetupRefused, own_material, read_material, read_piece, read_refine
+    from anisotropy_fea.part_setup import (MATERIAL_ID, PartSetupRefused, own_material, read_connection, read_material, read_piece,
+                                            read_refine)
 
     walls = surface_walls(part_map)
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
@@ -978,8 +995,17 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     if analysis not in ("static", "frequencies", "buckling"):
         raise PartSolveRefused("The setup's analysis is \"static\", \"frequencies\" or \"buckling\"")
     modes = setup.get("modes", 4 if analysis == "buckling" else 6)
+    connections = []
+    for k, stated in enumerate(setup.get("connections") or [], start=1):
+        try:
+            read = read_connection(stated, k)
+        except PartSetupRefused as refused:
+            raise PartSolveRefused(str(refused)) from None
+        if read.base not in walls or read.on not in walls:
+            raise PartSolveRefused(f"Connection {read.id} names a wall the map does not hold")
+        connections.append(Connection(id=read.id, name=read.name, base=read.base, on=read.on))
     return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine),
-                 tuple(paths), elements, analysis, int(modes), f12_star)
+                 tuple(paths), elements, analysis, int(modes), f12_star, tuple(connections))
 
 
 def _point_m(value, what: str, unit: float = MM) -> np.ndarray:
@@ -1143,11 +1169,33 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
             raise PartSolveRefused(f"Piece {piece.id}'s box holds none of {_base_words(piece)}: state a box round the part of it the piece is")
         piece_length[piece.id] = length
 
-    # Cut every surface where another meets it, so that the mesh shares nodes along each seam, and at each piece's ends.
+    # Cut every surface where another meets it, so that the mesh shares nodes along each seam, and at each piece's ends; and each wall
+    # bonded on where its outline falls on the wall under it, its copy laid there (ADR-0203), so the two are meshed alike.
     model.setCurrent("part-solved")
-    if len(face_of) > 1 or cuts:
-        occ.fragment([(2, tag) for tag in sorted(face_of)], [(0, occ.addPoint(*p)) for p in cuts])
+    faces = {wall_id: wall["side_a"]["faces"][0] for wall_id, wall in walls.items()}
+    shifts = {c.id: bonded_shift(walls[c.base], walls[c.on]) for c in setup.connections}
+    if len(face_of) > 1 or cuts or setup.connections:
+        objects = [(2, tag) for tag in sorted(face_of)]
+        points = [(0, occ.addPoint(*p)) for p in cuts]
+        copies = []
+        for connection in setup.connections:
+            copied = occ.copy([(2, faces[connection.on])])
+            occ.translate(copied, *shifts[connection.id])
+            copies.append(copied)
+        _, out = occ.fragment(objects, points + [tag for copied in copies for tag in copied])
         occ.synchronize()
+        after = {tag: [t for _, t in out[k]] for k, (_, tag) in enumerate(objects)}
+        place = len(objects) + len(points)
+        for connection, copied in zip(setup.connections, copies, strict=True):
+            laid = [t for k in range(place, place + len(copied)) for _, t in out[k]]
+            place += len(copied)
+            if not set(laid) <= set(after[faces[connection.base]]):
+                raise PartSolveRefused(f"{connection.on} is not wholly over {connection.base}, so {connection.id} cannot bond all of it: "
+                                       f"draw {connection.on} within {connection.base}'s outline")
+            on = after[faces[connection.on]]
+            if len(on) == 1 and len(laid) == 1:  # one face each: the wall bonded on meshed as the copy is, node over node
+                shift = shifts[connection.id]
+                model.mesh.setPeriodic(2, on, laid, [1, 0, 0, -shift[0], 0, 1, 0, -shift[1], 0, 0, 1, -shift[2], 0, 0, 0, 1])
     pieces = [tag for _, tag in model.getEntities(2)]
     curve_points = {}
     for _, curve in model.getEntities(1):
@@ -1256,10 +1304,85 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     normals = np.cross(corner[:, 2] - corner[:, 0], corner[:, 3] - corner[:, 1])
     normals /= np.linalg.norm(normals, axis=1)[:, None]
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
+    ties, bonds = bonded_ties(mesh.nodes, mesh.elements[:, :4], wall_of, walls, setup.connections)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
                      centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered),
-                     pieces=used_pieces, refine=setup.refine)
+                     pieces=used_pieces, refine=setup.refine, connections=setup.connections, ties=ties, bonds=bonds)
+
+
+TIE_REACH = 1e-6  # a node bonded on lies over an element when its place there is within this of the element's (-1, 1) square
+
+
+def bonded_shift(base: dict, on: dict) -> np.ndarray:
+    """The move, in mm, that lays a wall bonded on onto the plane of the wall under it, along that wall's normal (ADR-0203)."""
+    normal = np.asarray(base["normal"], dtype=float)
+    return -float(np.dot(np.subtract(on["centre_mm"], base["centre_mm"]), normal)) * normal
+
+
+def bonded_ties(nodes_m: np.ndarray, corners: np.ndarray, wall_of: np.ndarray, walls: dict[str, dict],
+                connections: tuple[Connection, ...]) -> tuple[tuple, dict]:
+    """Each corner node of a wall bonded on, tied to the element of the wall under it that holds the node's foot on that wall's plane
+    (ADR-0203): its bilinear weights there and the offset from the foot to the node (`facet_shell.Tie`). Meshed alike, a node's foot is
+    a node of the wall under it, its weight 1. Answers the ties and, by connection, the area bonded in mm2, the nodes tied and whether
+    the two were meshed alike. A node with no element under it is refused."""
+    from .facet_shell import Tie
+
+    ties, bonds = [], {}
+    for connection in connections:
+        normal = np.asarray(walls[connection.base]["normal"], dtype=float)
+        under = np.flatnonzero(wall_of == connection.base)
+        bonded_on = np.flatnonzero(wall_of == connection.on)
+        X = nodes_m[corners[under]]
+        origin = X[0, 0]
+        e1 = X[0, 1] - X[0, 0]
+        e1 = e1 - (e1 @ normal) * normal
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(normal, e1)
+        plane = np.stack([(X - origin) @ e1, (X - origin) @ e2], axis=2)  # (k, 4, 2): the elements under, in the plane
+        centres = plane.mean(axis=1)
+        reach = np.linalg.norm(plane - centres[:, None, :], axis=2).max(axis=1)
+        alike = 0
+        nodes = np.unique(corners[bonded_on])
+        for node in nodes:
+            foot = np.array([(nodes_m[node] - origin) @ e1, (nodes_m[node] - origin) @ e2])
+            candidates = np.flatnonzero(np.linalg.norm(centres - foot, axis=1) <= reach * (1 + 1e-9))
+            found = None
+            for k in candidates[np.argsort(np.linalg.norm(centres[candidates] - foot, axis=1))]:
+                xi, eta = _inverse_bilinear(plane[k], foot)
+                if max(abs(xi), abs(eta)) <= 1 + TIE_REACH:
+                    found = k, xi, eta
+                    break
+            if found is None:
+                raise PartSolveRefused(f"{connection.on} is not wholly over {connection.base}, so {connection.id} cannot bond all of it: "
+                                       f"draw {connection.on} within {connection.base}'s outline")
+            k, xi, eta = found
+            weights = np.array([(1 - xi) * (1 - eta), (1 + xi) * (1 - eta), (1 + xi) * (1 + eta), (1 - xi) * (1 + eta)]) / 4
+            weights[np.abs(weights) < 1e-12] = 0.0
+            alike += int(np.isclose(weights.max(), 1.0, atol=1e-9))
+            point = weights @ nodes_m[corners[under[k]]]
+            ties.append(Tie(int(node), tuple(int(v) for v in corners[under[k]]), tuple(float(w) for w in weights),
+                            tuple(float(v) for v in nodes_m[node] - point)))
+        X_on = nodes_m[corners[bonded_on]]
+        area = float(np.linalg.norm(np.cross(X_on[:, 2] - X_on[:, 0], X_on[:, 3] - X_on[:, 1]), axis=1).sum() / 2)
+        bonds[connection.id] = {"overlap_mm2": area / MM**2, "tied_nodes": int(len(nodes)), "alike": alike == len(nodes)}
+    return tuple(ties), bonds
+
+
+def _inverse_bilinear(corners: np.ndarray, point: np.ndarray) -> tuple[float, float]:
+    """The place (xi, eta) of a point in a four-node element in its plane, corners (4, 2) counterclockwise from (-1, -1), by Newton's
+    steps from the middle; a point outside the element comes out past the (-1, 1) square."""
+    xi = eta = 0.0
+    for _ in range(25):
+        n = np.array([(1 - xi) * (1 - eta), (1 + xi) * (1 - eta), (1 + xi) * (1 + eta), (1 - xi) * (1 + eta)]) / 4
+        dn = np.array([[-(1 - eta), (1 - eta), (1 + eta), -(1 + eta)], [-(1 - xi), -(1 + xi), (1 + xi), (1 - xi)]]) / 4
+        miss = n @ corners - point
+        J = dn @ corners  # rows d/dxi, d/deta of (x, y)
+        step = np.linalg.solve(J.T, miss)
+        xi, eta = xi - step[0], eta - step[1]
+        if abs(step).max() < 1e-13:
+            break
+    return float(xi), float(eta)
 
 
 REFINE_BAND = 2.0  # a refined curve's elements keep their size this many of them away from it
