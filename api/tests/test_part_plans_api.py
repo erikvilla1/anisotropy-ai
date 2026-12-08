@@ -35,7 +35,7 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, token
 from conftest import TEST_URL, alembic_config, needs_test_database
 from part_check import empty, page_setup, part_map, seen, stand_in
-from test_part_planner import (DESIGN_ARGS, DESIGN_ASK, PANEL_ASK, PANEL_PLAN, REPAIR_ASK, REPAIR_BASIS, REPAIR_VALUES, REPAIRED, VERDICT,
+from test_part_planner import (COUPON_ASK, COUPON_PLAN, DESIGN_ARGS, DESIGN_ASK, PANEL_ASK, PANEL_PLAN, REPAIR_ASK, REPAIR_BASIS, REPAIR_VALUES, REPAIRED, VERDICT,
                                WING_ASK, WING_NAMES, WING_PLAN, WING_REPAIR_ASK, plan, repair_not_yet, step)
 from test_planner import calls, has_keys, scripted
 from test_planner_kinds import FIXTURES, WRITE, close, fixed, run_of
@@ -222,6 +222,23 @@ def test_a_plan_of_changes_alone_is_done_at_its_approval_and_its_setup_may_stay_
     assert (done["plan"]["state"], [s["state"] for s in done["plan"]["steps"]]) == ("done", ["done"])
     assert done["setup"]["criterion"] == "tsai_hill" and done["check"]["state"] == "incomplete", "nothing holds or loads the panel yet"
     assert done["check"]["check"]["walls"][0]["name"] is None, "the check is worked on the map with no name"
+
+
+@needs_test_database
+def test_a_panel_with_one_hole_opened_as_the_open_hole_coupon_is_approved_with_nothing_changed_and_reported_by_the_page(parts_api, monkeypatch):
+    """ADR-0171 amendment 6: the plan's one step opens the coupon on the FEA page, which the page carries; the part's setup is left as it
+    was, and the step is reported done once the page has handed the message on."""
+    scripted(monkeypatch, COUPON_PLAN)
+    client = parts_api.client
+    body = asked(client, COUPON_ASK, "open-hole-panel-surface").json()
+    contract("part-plan-coupon.json", body)
+    assert body["state"] == "proposed" and [s["tool"] for s in body["steps"]] == ["coupon"] and body["unread"] == [], body
+    assert body["steps"][0]["line"].startswith("Open the panel as an open-hole tension coupon on the FEA page: 300 mm long along the pull")
+    done = contract("part-approve-coupon.json", approve(client, body, "open-hole-panel-surface").json())
+    assert done["setup"] == empty() and [s["state"] for s in done["plan"]["steps"]] == ["planned"] and done["plan"]["state"] == "running"
+    assert client.post(f"{PART_PLANS}/{body['id']}/steps/1", json={"state": "done", "job": str(uuid.uuid4())}).status_code == 422, "no job"
+    opened = client.post(f"{PART_PLANS}/{body['id']}/steps/1", json={"state": "done", "note": "opened on the FEA page"})
+    assert opened.status_code == 200 and opened.json()["state"] == "done", opened.text
 
 
 @needs_test_database

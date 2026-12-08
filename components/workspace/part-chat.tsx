@@ -1,17 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { MAX_MESSAGE, approvePartPlan, askPartPlan, noPlanner, partReferences, readPartPlan, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
+import { MAX_MESSAGE, approvePartPlan, askPartPlan, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
-import { partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
+import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
 import { EXAMPLE_PART } from "@/lib/part-page";
+import { goTo } from "./go-to";
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
 
 type Entry =
-  | { id: number; role: "user"; text: string }
+  /** a message sent; `pages` when it was answered from our pages rather than planned */
+  | { id: number; role: "user"; text: string; pages?: true }
   /** a sentence planned by the API (ADR-0171), its card and where it stands */
   | { id: number; role: "plan"; flow: KindFlow }
   /** a question of rules or theory, answered from the sections of our pages its words find, once the API answers (ADR-0127 amendment 1) */
@@ -29,6 +32,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * every number it shows is the result's. */
 export function PartChat() {
   const { apiBaseUrl, map, file, setup, adopt, startSolve, startDesign, startRepair } = usePart();
+  const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [planning, setPlanning] = useState(false);
@@ -64,7 +68,7 @@ export function PartChat() {
     next.current = id;
     const found = (sections: ReferenceSection[]) =>
       setEntries((list) => list.map((e) => (e.id === id && e.role === "reference" ? { ...e, sections } : e)));
-    setEntries((list) => [...list, { id: id - 1, role: "user", text: message }, { id, role: "reference", sections: apiBaseUrl ? null : [] }]);
+    setEntries((list) => [...list, { id: id - 1, role: "user", text: message, pages: true }, { id, role: "reference", sections: apiBaseUrl ? null : [] }]);
     if (apiBaseUrl) partReferences(apiBaseUrl, message).then(found).catch(() => found([]));
   }
 
@@ -122,6 +126,20 @@ export function PartChat() {
     adopt(approved.plan, approved.setup, approved.check);
     updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approved.plan, left: JSON.stringify(approved.setup) }));
     if (approved.plan.state === "stopped") return;
+    // the part opened as the open-hole coupon (ADR-0171 amendment 6, ADR-0172 amendment 7): the coupon's chat on the FEA page takes it,
+    // with every message planned here, in its order; the part's setup is left as it was
+    const couponStep = approved.plan.steps.find((s) => s.tool === "coupon");
+    if (couponStep) {
+      const said = live.current.entries.flatMap((e) => (e.role === "user" && !e.pages ? [e.text] : []));
+      const carried = couponHandoff(couponStep, said);
+      if (!carried) {
+        updateFlow(id, (f) => ({ ...f, problem: "The plan does not say which coupon to open. Plan it again." }));
+        return;
+      }
+      try { await reportPartPlanStep(apiBaseUrl, plan.id, couponStep.n, "done", "Opened on the FEA page"); } catch { /* the coupon opens all the same */ }
+      goTo("coupon", carried, router.push);
+      return;
+    }
     // a layup to design, in place of a solve: the design step's request goes as the server wrote it
     const designStep = approved.plan.steps.find((s) => s.tool === "design");
     if (designStep) {
