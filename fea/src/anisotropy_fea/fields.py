@@ -46,7 +46,7 @@ from .cases import element_name
 from .mesh import KernelError
 from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_nodes
 from .quality import QualityField, quality_summary
-from .free_edges import EdgeStates, edge_states, line_states, merged
+from .free_edges import EdgeStates, edge_states, held_states, line_states, merged
 from .recovery import (FACES, TRANSVERSE_SHEAR, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises,
                        ply_ratio_per_ply, strength_ratios, transverse_shear_stresses)
 from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes, plate_without_grips
@@ -492,12 +492,21 @@ def nose_sets(deck: Deck, solution: Solution) -> tuple[str, ...]:
 
 
 def answer_edges(deck: Deck, solution: Solution) -> EdgeStates:
-    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip, and on a bending
+    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip; on a bending
     coupon the points on its loading nose's line, from each side of it (amendment 4), where the moment peaks and every centroid reads
-    it half an element short."""
+    it half an element short; and on a plate without grips the points on its edges held across them, as a clamped edge is (ADR-0108
+    amendment 7, `free_edges.held_states`), where the bending moment peaks and every centroid reads it half an element in; never beside
+    a node where a held edge ends at a free one (`held_runs`). A plate loaded in its plane (`loaded_in_plane`) keeps its centroid
+    reading there: the stress where such an edge ends has no single value (amendment 6), and its field reaches along the edge, so a
+    point carried to the edge near the end reads the mesh."""
     edges = edge_states(deck, solution, held_in_grips(deck, solution))
     noses = nose_sets(deck, solution)
-    return merged(edges, line_states(deck, solution, noses)) if noses else edges
+    if noses:
+        edges = merged(edges, line_states(deck, solution, noses))
+    if not plate_without_grips(deck) or loaded_in_plane(deck):
+        return edges
+    ends = {node for node, _ in held_runs(deck, solution.mesh)[1]}
+    return merged(edges, held_states(deck, solution, ends))
 
 
 def answer_of(factor: float, applied: dict[str, Any], reaction: float, force_unit: str, every_load: bool) -> dict[str, Any]:
@@ -575,15 +584,22 @@ def hole_summary(study: dict[str, Any]) -> dict[str, Any] | None:
     (`on`: the answer's factor, or with no criterion the peak stress at the hole, amendment 14), whether that settled, the estimated
     error left (a fraction, or None where the series did not move one way with shrinking steps), the rows the answer is on, the rows
     the study began on (the second solver's mesh), the series the estimate is made on, how many meshes were solved, and whether the
-    last series is the finest the element limit allows. None where the study did not apply."""
+    last series is the finest the element limit allows, and the ring (amendment 15): as built and as used, and the last check of it, its
+    wider ring, how far the answer moved there (a fraction, signed; None where the ring reached the plate's side or the wider ring would
+    pass the element limit) and whether it held. None where the study did not apply."""
     if not study.get("applies"):
         return None
     found = study.get("estimate") or {}
     first = study["solves"][0]
-    return {"on": study.get("on", "factor"), "settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
-            "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
-            "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
-            "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
+    summary = {"on": study.get("on", "factor"), "settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
+               "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
+               "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
+               "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
+    if study.get("ring"):  # a study written before amendment 15 has none
+        last = (study.get("ring_checks") or [{}])[-1]
+        summary["ring"] = {**study["ring"], "checked": last.get("wider"), "moved": last.get("move"), "held": last.get("held"),
+                           "checks": len(study.get("ring_checks") or [])}
+    return summary
 
 
 def hole_not_known(summary: dict[str, Any]) -> bool:
@@ -600,6 +616,11 @@ def hole_not_known(summary: dict[str, Any]) -> bool:
             return False
         factors = [entry["factor"] for entry in study["series"]]
         falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
+        ring = study.get("ring") or {}
+        if ring.get("held") is not None and not ring["held"]:  # the rows settled but a wider ring moved the answer (amendment 15)
+            falling = falling and (ring.get("moved") or 0.0) < 0.0
+        elif ring.get("checks") and ring.get("held") is None:  # the wider ring would pass the element limit: unchecked either way
+            falling = False
         return not (fails and falling)
     return not fails and bool((summary.get("hole_peak") or {}).get("beyond"))
 
@@ -616,7 +637,10 @@ def hole_edge_stress(solution: Solution, edges: EdgeStates) -> dict[str, Any] | 
     low, high = mesh.xy.min(axis=0), mesh.xy.max(axis=0)
     tolerance = 1e-6 * float(np.max(high - low))
     inside = np.all((edges.xy > low + tolerance) & (edges.xy < high - tolerance), axis=1)
-    free = np.ones(edges.count, dtype=bool) if edges.on_nose is None else ~edges.on_nose  # a loading nose's line is no edge (amendment 4)
+    free = np.ones(edges.count, dtype=bool)
+    for flags in (edges.on_held, edges.on_nose):  # a plate's held edge (ADR-0108 amendment 7) and a loading nose's line (ADR-0085
+        if flags is not None:  # amendment 4) are no free edge
+            free &= ~flags
     points = np.flatnonzero(inside & free)
     if not points.size:
         return None
