@@ -17,7 +17,9 @@ from typing import Any
 
 from .audit import CRITERION
 
-NUMBER = re.compile(r"(?<![\w.\-+])[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?(?![\w.])")  # a number on its own, not the digits of a name like Coupon-1.1068
+# a number on its own, not the digits of a name like Coupon-1.1068; a full stop after it ends the sentence, not the number (as the
+# API's guard reads it, `anisotropy_api.assistant.NUMBER`)
+NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_][-+])[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?(?!\w)(?!\.\d)")
 MODE_WORDS = {  # the engine's governing modes, each with what it means for an engineer
     "longitudinal tension": "tension along the fibres (sigma_1 reaching F1t, a fibre-dominated mode)",
     "longitudinal compression": "compression along the fibres (sigma_1 reaching F1c, a fibre-dominated mode)",
@@ -101,6 +103,12 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
         facts.update({"hole_settled": bool(study["settled"]), "hole_left": None if study["left"] is None else printed(100.0 * float(study["left"])),
                       "hole_meshes": int(study["meshes"]), "hole_first_nodes": int(study["first"]["nodes"]), "hole_nodes": int(study["rows"]["nodes"]),
                       "hole_series": [printed(float(entry["factor"])) for entry in study["series"]], "hole_on": study.get("on", "factor")})
+        ring = study.get("ring")
+        if ring and ring.get("checks"):  # the ring checked on the settled rows (amendment 15)
+            facts.update({"hole_ring_built": printed(float(ring["built"])), "hole_ring": printed(float(ring["used"])),
+                          "hole_ring_checked": None if ring.get("checked") is None else printed(float(ring["checked"])),
+                          "hole_ring_moved": None if ring.get("moved") is None else printed(100.0 * abs(float(ring["moved"]))),
+                          "hole_ring_held": ring.get("held")})
     elif peak:  # a quick solve: the laminate's peak beside the hole against the largest its rows are measured for (ADR-0030 amendment 12)
         facts.update({"hole_peak": printed(float(peak["peak"])), "hole_peak_measured": printed(float(peak["measured_to"])),
                       "hole_peak_beyond": bool(peak["beyond"])})
@@ -338,13 +346,20 @@ def hole_sentences(facts: dict[str, Any]) -> list[str]:
                 "factor can read high and whether the laminate holds is not known from this mesh; where a ply fails at the applied loading "
                 "it fails all the same."]
     meshes = f"{facts['hole_meshes']} meshes, from {facts['hole_first_nodes']} to {facts['hole_nodes']} nodes round the hole"
+    ring = ring_sentence(facts)
+    if ring and not facts["hole_settled"]:  # the rows settled, a wider ring did not let them (amendment 15)
+        what = "the peak stress at the hole" if facts.get("hole_on") == "peak" else "the answer"
+        unknown = ("it is not known from this mesh, and the stresses beside the hole read low." if facts.get("hole_on") == "peak" else
+                   "whether the laminate holds is not known from this mesh." if facts["hole_not_known"] else
+                   "a ply fails at the applied loading, and each finer mesh and the wider ring lowered the factor, so it fails all the same.")
+        return [f"The mesh round the hole was refined until {what} settled, {meshes}, but {ring}: {unknown}"]
     if facts.get("hole_on") == "peak":
         S = facts["stress_unit"]
         out = [f"The peak stress at the hole is {number(facts['hole_edge'])} {S}: the laminate's stress along the hole's edge, its plies' "
                "mean through the thickness."] if "hole_edge" in facts else []
         if facts["hole_settled"]:
             out.append(f"With no failure criterion, the mesh round the hole was refined until the peak stress at the hole settled: {meshes}, the "
-                       f"error left estimated at {number(facts['hole_left'])} %. It is a stress, not a strength.")
+                       f"error left estimated at {number(facts['hole_left'])} %" + (f"; {ring}" if ring else "") + ". It is a stress, not a strength.")
         else:
             out.append(f"With no failure criterion, the mesh round the hole was refined to the finest the element limit allows, {meshes}, and the "
                        f"peak stress at the hole did not settle (on the last meshes {', '.join(number(v) for v in facts['hole_series'])} {S}): "
@@ -352,11 +367,30 @@ def hole_sentences(facts: dict[str, Any]) -> list[str]:
         return out
     if facts["hole_settled"]:
         return [f"The mesh round the hole was refined until the answer settled: {meshes}, the error left estimated at "
-                f"{number(facts['hole_left'])} %."]
+                f"{number(facts['hole_left'])} %" + (f"; {ring}" if ring else "") + "."]
     return [f"The mesh round the hole was refined to the finest the element limit allows, {meshes}, and the answer did not settle "
             f"(the factor on the last meshes {', '.join(number(v) for v in facts['hole_series'])}): "
             + ("whether the laminate holds is not known from this mesh." if facts["hole_not_known"] else
                "a ply fails at the applied loading, and each finer mesh lowered the factor, so it fails all the same.")]
+
+
+def ring_sentence(facts: dict[str, Any]) -> str | None:
+    """How the ringed mesh round an open-hole coupon's hole was checked (ADR-0030 amendment 15), as a clause: widened and held, held as
+    built, moved past the mark, or not checked within the element limit. None where the study made no check of it."""
+    if "hole_ring_held" not in facts:
+        return None
+    built, used, checked, moved = facts["hole_ring_built"], facts["hole_ring"], facts["hole_ring_checked"], facts["hole_ring_moved"]
+    if facts["hole_ring_held"] is None:
+        return f"a refined ring round the hole of {number(checked)} radii, to check the one of {number(used)}, would pass the element limit"
+    if checked is None:
+        widened = f"its refined ring widened from {number(built)} to {number(used)} hole radii, " if built != used else ""
+        return f"{widened}the refined ring round the hole reaches the plate's sides, so no wider ring could check it"
+    if not facts["hole_ring_held"]:
+        return f"a refined ring round the hole of {number(checked)} radii, not {number(used)}, still moved it {number(moved)} %"
+    if built != used:
+        return (f"its refined ring widened from {number(built)} to {number(used)} hole radii, since a wider ring moved it, and one of "
+                f"{number(checked)} radii moved it {number(moved)} %")
+    return f"a refined ring round the hole of {number(checked)} radii, not {number(used)}, moved it {number(moved)} %"
 
 
 def followed_sentences(facts: dict[str, Any]) -> list[str]:

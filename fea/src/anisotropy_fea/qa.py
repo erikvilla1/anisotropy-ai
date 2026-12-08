@@ -193,9 +193,26 @@ def hole_check(hole: dict[str, Any] | None) -> dict[str, Any] | None:
                 "most": hole["most"], "meshes": len(solves), "rows": {"nodes": rows["nodes"], "rings": rows["rings"], "elements": rows["elements"]},
                 "series": [{"nodes": e["nodes"], "rings": e["rings"], "elements": e["elements"], "factor": e["factor"]} for e in hole["series"]]}
     meshes = f"{len(solves)} meshes, from {solves[0]['nodes']} to {rows['nodes']} nodes round the hole"
+    checks = hole.get("ring_checks") or []
+    if checks:  # the ring checked on the settled rows (ADR-0030 amendment 15)
+        evidence["ring"] = {**hole["ring"], "checks": [{key: c.get(key) for key in ("ring", "wider", "move", "held")} for c in checks]}
+        last = checks[-1]
+        widened = f" Its refined ring was widened from {hole['ring']['built']:g} to {hole['ring']['used']:g} hole radii." if hole["ring"]["used"] != hole["ring"]["built"] else ""
+        if last.get("held") is None:
+            return check(layer, check_id, "warn", "Mesh round the hole settled", f"The mesh round the hole was refined until {what} settled, {meshes}, "
+                         f"but a refined ring of {last['wider']:g} hole radii, to check it, would pass the element limit ({hole['most']:,} elements).{widened} "
+                         "An engineer should look at it before it is used.", evidence, basis)
+        if not last["held"]:
+            return check(layer, check_id, "warn", "Mesh round the hole settled", f"The mesh round the hole was refined until {what} settled, {meshes}, "
+                         f"but a refined ring of {last['wider']:g} hole radii, not {last['ring']:g}, still moved it {100 * abs(last['move']):.2g} %, past "
+                         f"{100 * hole['mark']:g} %.{widened} An engineer should look at it before it is used.", evidence, basis)
+        ring = (f" A refined ring of {last['wider']:g} hole radii, not {last['ring']:g}, moved it {100 * abs(last['move']):.2g} %." if last.get("wider")
+                else " Its refined ring reaches the plate's sides, so no wider ring could check it.")
+    else:
+        widened = ring = ""
     if hole["settled"]:
         return check(layer, check_id, "pass", "Mesh round the hole settled", f"The mesh round the hole was refined until {what} settled: {meshes}, "
-                     f"the error left estimated at {100 * left:.2g} %, under {100 * hole['mark']:g} %.", evidence, basis)
+                     f"the error left estimated at {100 * left:.2g} %, under {100 * hole['mark']:g} %.{widened}{ring}", evidence, basis)
     return check(layer, check_id, "warn", "Mesh round the hole settled", f"The mesh round the hole was refined to the finest the element limit "
                  f"allows ({hole['most']:,} elements), {meshes}, and {what} did not settle within {100 * hole['mark']:g} %. "
                  "An engineer should look at it before it is used.", evidence, basis)

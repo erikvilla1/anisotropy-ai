@@ -455,7 +455,8 @@ def test_a_followed_plate_that_bends_is_read_over_the_whole_model_at_every_level
     linear = field_data(frame.deck, solve_deck(frame.deck), frame.units, coupon=data["coupon"])["summary"]
     assert linear["verdict"]["basis"] == "whole" and "held_corners" not in linear
     summary = read_whole(data)
-    assert summary["fpf"]["tsai_hill"]["index"] == pytest.approx(0.1674, abs=5e-5)  # 8 elements a side: the element on the clamped edge
+    assert summary["fpf"]["tsai_hill"]["index"] == pytest.approx(0.2355, abs=5e-5)  # 8 elements a side: the element on the clamped edge,
+    # read at the edge itself (ADR-0108 amendment 7); 0.1674 read half an element in, at its centroid
     assert summary["fpf"]["tsai_hill"]["touches_held"] and not any(entry["at_held_corner"] for entry in summary["fpf"].values())
 
 
