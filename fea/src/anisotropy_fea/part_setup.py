@@ -15,8 +15,10 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   chosen degrees of freedom or an Ansys displacement on chosen components (a roller, a simply supported edge, an edge free to slide
   one way), or `symmetry` across the plane whose `normal` is x, y or z (that translation and the turns about the other two axes held,
   as XSYMM, YSYMM, ZSYMM do; ADR-0193);
-- `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, or a
-  `pressure` on walls, pushing from the side `pushes_on` names toward the other;
+- `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, a
+  `pressure` on walls, pushing from the side `pushes_on` names toward the other, or an `acceleration` of walls' own mass,
+  `acceleration_m_s2` [x, y, z], gravity [0, 0, -9.81] where z is up (ADR-0193 amendment 1: each wall's mass per area times it, so every
+  ply's density must be known);
 - `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1);
 - `pieces`, optional: named pieces of an edge or a hole (ADR-0187), each with its id (C1, C2, ...), its `wall`, the `edge` or the
   `hole` it is cut from, an optional `name`, and `within_mm`, the box [[x0, y0, z0], [x1, y1, z1]] in the part's axes whose part of the
@@ -109,8 +111,8 @@ def held_freedoms(support: dict) -> tuple[int, ...]:
         k = AXES.index(support["normal"])
         return tuple(sorted({k, *(3 + j for j in range(3) if j != k)}))
     return ()
-EDGE_FORCE, POINT_FORCE, PRESSURE = "edge force", "point force", "pressure"
-LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE)
+EDGE_FORCE, POINT_FORCE, PRESSURE, ACCELERATION = "edge force", "point force", "pressure", "acceleration"
+LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE, ACCELERATION)
 SIDES = ("side_a", "side_b")
 # A ply's angle, from -90 to 90 degrees: a fibre at 135 degrees is the fibre at -45, and is asked for so.
 ANGLE_DEGREES = 90.0
@@ -123,6 +125,7 @@ SIZE_TOLERANCE_MM = 1e-6
 STANDING_DEGREES = 10.0
 POINT_ROUNDING_MM = 1e-3  # a point typed to a micrometre, as a drawing gives one, may lie this far off a wall's plane and be on it
 UNIT_LENGTH = 1e-3  # the setup's unit vectors may be off by this much from 1, the map's being rounded to 9 decimals
+LARGEST_ACCELERATION_M_S2 = 1e5  # ten thousand g: past any part's service load, so past it an acceleration is a typing error
 LARGEST_FORCE_N = 1e9  # about the weight of a hundred thousand tonnes: past it a force is a typing error
 LARGEST_PRESSURE_KPA = 1e7  # 10 GPa, past the strength of any ply
 MOST_REGIONS = 500
@@ -231,6 +234,7 @@ class _Load:
     pressure_kPa: float | None
     pushes_on: str | None
     at_mm: tuple[float, float, float] | None = None  # a point force's point
+    acceleration_m_s2: tuple[float, float, float] | None = None  # an acceleration's, of its walls' own mass
 
 
 @dataclass
@@ -407,7 +411,9 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     pieces = _pieces(stated.pieces, walls, problem)
     _supports(stated.supports, walls, pieces, problem)
     thickness_of = {wall: layups[region].answer["thickness_mm"] for wall, region in region_of.items() if layups.get(region) is not None}
-    _loads(stated.loads, walls, pieces, thickness_of, problem)
+    mass_of = {wall: (layups[region].areal_mass_kg_m2, layups[region].answer["areal_mass_missing"])
+               for wall, region in region_of.items() if layups.get(region) is not None}
+    _loads(stated.loads, walls, pieces, thickness_of, problem, mass_of)
     _probes(stated.probes, walls, thickness_of, problem)
     _refinements(stated.refine, walls, pieces, problem)
     _criterion(criterion, stated.regions, layups, problem, notes)
@@ -636,7 +642,8 @@ def _supports(supports: list[_Support], walls: dict[str, _Wall], pieces: dict[st
                 held_by[pair] = support.id
 
 
-def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece], thickness_of: dict[str, float], problem) -> None:
+def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece], thickness_of: dict[str, float], problem,
+           mass_of: dict[str, tuple[float | None, str | None]] | None = None) -> None:
     if not loads:
         problem("loads", "The setup loads the part nowhere: state at least one load")
     for load in loads:
@@ -656,6 +663,25 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece
             found = _edges(load.id, load.edges, walls, pieces, problem)
             if found and not any(edge in pieces for _, edge in found) and sum(walls[wall].edges[edge] for wall, edge in found) <= 0:
                 problem(load.id, f"{load.id}'s edges have no length to spread its force over")
+        elif load.kind == ACCELERATION:
+            a = load.acceleration_m_s2
+            assert a is not None
+            if math.hypot(*a) == 0:
+                problem(load.id, f"{load.id}'s acceleration is zero: state it in m/s^2 along x, y and z, gravity as [0, 0, -9.81] where z is up")
+            elif max(abs(v) for v in a) > LARGEST_ACCELERATION_M_S2:
+                problem(load.id, f"{load.id}'s acceleration is past {LARGEST_ACCELERATION_M_S2:g} m/s^2 along an axis, the most a part is "
+                                 "loaded with here")
+            if not load.walls:
+                problem(load.id, f"{load.id} acts on no wall: list the walls whose mass it accelerates")
+            seen_walls: set[str] = set()
+            for wall_id in load.walls:
+                if wall_id in seen_walls:
+                    problem(load.id, f"{load.id} lists {wall_id} twice")
+                elif wall_id not in walls:
+                    problem(load.id, f"{load.id} acts on {wall_id}, which is not a wall of the part map")
+                elif mass_of is not None and wall_id in mass_of and mass_of[wall_id][0] is None:
+                    problem(load.id, f"{load.id} needs {wall_id}'s mass, and {mass_of[wall_id][1]}: state the density of its plies")
+                seen_walls.add(wall_id)
         else:
             pressure = load.pressure_kPa
             assert pressure is not None
@@ -1070,7 +1096,7 @@ def _read_support(entry, n: int) -> _Support:
 def _read_load(entry, n: int) -> _Load:
     ident = _first_id(entry, f"The setup's load {n}", _LOAD_ID, "L1")
     if not isinstance(entry.get("is"), str) or entry["is"] not in LOAD_KINDS:
-        raise PartSetupRefused(f"{ident} is an {EDGE_FORCE}, a {POINT_FORCE} or a {PRESSURE}")
+        raise PartSetupRefused(f"{ident} is an {EDGE_FORCE}, a {POINT_FORCE}, a {PRESSURE} or an {ACCELERATION}")
     if entry["is"] == POINT_FORCE:
         load = _object(entry, ident, ("id", "is", "wall", "at_mm", "force_N"))
         return _Load(id=ident, kind=POINT_FORCE, edges=[], walls=[_id(load["wall"], _WALL_ID, f"{ident}'s wall", "W1")],
@@ -1080,6 +1106,11 @@ def _read_load(entry, n: int) -> _Load:
         load = _object(entry, ident, ("id", "is", "on", "force_N"))
         return _Load(id=ident, kind=EDGE_FORCE, edges=_pairs(load["on"], ident), walls=[], force_N=_vector(load["force_N"], f"{ident}'s force_N"),
                      pressure_kPa=None, pushes_on=None)
+    if entry["is"] == ACCELERATION:
+        load = _object(entry, ident, ("id", "is", "on", "acceleration_m_s2"))
+        walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]
+        return _Load(id=ident, kind=ACCELERATION, edges=[], walls=walls, force_N=None, pressure_kPa=None, pushes_on=None,
+                     acceleration_m_s2=_vector(load["acceleration_m_s2"], f"{ident}'s acceleration_m_s2"))
     load = _object(entry, ident, ("id", "is", "on", "pressure_kPa", "pushes_on"))
     if load["pushes_on"] not in SIDES:
         raise PartSetupRefused(f"{ident} pushes_on side_a or side_b")

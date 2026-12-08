@@ -924,6 +924,10 @@ A pressure $`p`$ on side A pushes toward side B, along $`-\mathbf{n}`$, and one 
 
 <!-- code: applied_forces, consistent_pressure -->
 
+An acceleration $`\mathbf{a}`$ of the part's own mass, gravity among them, loads each element of its walls by a force per area of mid-surface, its region's mass per area times the acceleration, $`\mathbf{t} = \big(\sum_k \rho_k t_k\big)\,\mathbf{a}`$ over the plies' densities $`\rho_k`$ and thicknesses $`t_k`$ (ADR-0193 amendment 1). Its nodal forces are $`\mathbf{f}_a = \int N_a\, \mathbf{t}\, dA`$ by the same Gauss points, so on a flat wall square to the acceleration they are the forces of a pressure $`\sum_k \rho_k t_k\,|\mathbf{a}|`$, and in all they are the walls' mass times $`\mathbf{a}`$. The load needs every ply's density, from the library or the setup. The load per area and its nodal forces are computed by `acceleration_traction` and `consistent_traction`.
+
+<!-- code: acceleration_traction, consistent_traction -->
+
 A point force $`\mathbf{F}`$ at a point $`\mathbf{p}`$ of a wall goes on the element of that wall whose mid-surface comes nearest the point. Its place $`(\xi, \eta)`$ in the element is found by Gauss-Newton steps on the element's map, kept within $`[-1, 1]^2`$,
 
 ```math

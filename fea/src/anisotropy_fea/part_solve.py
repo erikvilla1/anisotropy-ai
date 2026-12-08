@@ -256,6 +256,7 @@ class Ply:
     lamina: Lamina
     angle_deg: float
     thickness_m: float
+    density_kg_m3: float | None = None  # where the library or the setup states it: an acceleration's load needs it (ADR-0193 am. 1)
 
 
 @dataclass(frozen=True)
@@ -268,6 +269,13 @@ class Region:
     @property
     def thickness_m(self) -> float:
         return sum(ply.thickness_m for ply in self.plies)
+
+    @property
+    def areal_mass_kg_m2(self) -> float | None:
+        """The laminate's mass per area, every ply's density times its thickness; None where a ply's density is not known."""
+        if any(ply.density_kg_m3 is None for ply in self.plies):
+            return None
+        return sum(ply.density_kg_m3 * ply.thickness_m for ply in self.plies)
 
 
 @dataclass(frozen=True)
@@ -305,12 +313,13 @@ class Support:
 @dataclass(frozen=True)
 class Load:
     id: str
-    kind: str  # "edge force", "point force" or "pressure"
-    on: tuple  # (wall, edge) pairs for an edge force, wall ids for a pressure, the one wall of a point force
+    kind: str  # "edge force", "point force", "pressure" or "acceleration"
+    on: tuple  # (wall, edge) pairs for an edge force, wall ids for a pressure or an acceleration, the one wall of a point force
     force_N: np.ndarray | None = None
     pressure_Pa: float | None = None
     pushes_on: str | None = None
     at_m: np.ndarray | None = None  # a point force's point
+    acceleration: np.ndarray | None = None  # an acceleration's, m/s^2, of its walls' own mass
 
 
 @dataclass(frozen=True)
@@ -665,6 +674,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
         raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
     own: dict[str, Lamina] = {}
+    own_density: dict[str, float | None] = {}
     for k, stated in enumerate(setup.get("materials") or [], start=1):
         try:
             material = read_material(stated, k)
@@ -674,6 +684,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         if isinstance(made, str):
             raise PartSolveRefused(f"Material {material.id} ({material.name}) cannot be a ply: {made}")
         own[material.id] = made.lamina
+        own_density[material.id] = made.density_kg_per_m3
 
     regions, owner = [], {}
     for k, region in enumerate(_listed(setup, "regions")):
@@ -705,7 +716,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 thickness = _number(ply.get("thickness_mm"), f"{where}'s thickness")
                 if thickness <= 0:
                     raise PartSolveRefused(f"{where}'s thickness must be more than zero")
-                plies.append(Ply(material, own[material], angle, thickness * MM))
+                plies.append(Ply(material, own[material], angle, thickness * MM, own_density[material]))
                 continue
             try:
                 record = find_dataset(material, dataset)
@@ -714,14 +725,15 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if record.get("family") == "Sandwich cores":
                 raise PartSolveRefused(f"{where} is a core ({material}): this solve takes plies only, and a sandwich is solved in a later slice")
             try:
-                lamina = library_material(material, dataset).lamina
+                found = library_material(material, dataset)
+                lamina = found.lamina
             except ValueError:
                 raise PartSolveRefused(f"{where}: the library gives {material} no elastic constants for a ply") from None
             angle = _number(ply.get("angle_degrees"), f"{where}'s angle")
             thickness = _number(ply.get("thickness_mm"), f"{where}'s thickness")
             if thickness <= 0:
                 raise PartSolveRefused(f"{where}'s thickness must be more than zero")
-            plies.append(Ply(material if not dataset else f"{material}/{dataset}", lamina, angle, thickness * MM))
+            plies.append(Ply(material if not dataset else f"{material}/{dataset}", lamina, angle, thickness * MM, found.density_kg_per_m3))
         zero = region.get("zero_degrees")
         if not isinstance(zero, list) or len(zero) != 3:
             raise PartSolveRefused(f"Region {ident}'s zero_degrees is a direction of three numbers, x, y and z")
@@ -835,6 +847,19 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if not np.linalg.norm(force) > 0:
                 raise PartSolveRefused(f"Load {ident}'s force is zero")
             loads.append(Load(ident, kind, pairs, force_N=force))
+        elif kind == "acceleration":
+            for wall in on:
+                if not isinstance(wall, str) or wall not in walls:
+                    raise PartSolveRefused(f"Load {ident} names wall {wall}, which the part map does not have")
+            if len(set(on)) != len(on):
+                raise PartSolveRefused(f"Load {ident} names a wall twice")
+            acceleration = load.get("acceleration_m_s2")
+            if not isinstance(acceleration, list) or len(acceleration) != 3:
+                raise PartSolveRefused(f"Load {ident}'s acceleration_m_s2 is three numbers, m/s^2 along x, y and z")
+            acceleration = np.array([_number(v, f"Load {ident}'s acceleration") for v in acceleration])
+            if not np.linalg.norm(acceleration) > 0:
+                raise PartSolveRefused(f"Load {ident}'s acceleration is zero")
+            loads.append(Load(ident, kind, tuple(on), acceleration=acceleration))
         elif kind == "pressure":
             for wall in on:
                 if not isinstance(wall, str) or wall not in walls:
@@ -848,7 +873,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 raise PartSolveRefused(f"Load {ident} pushes on side_a or side_b")
             loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"]))
         else:
-            raise PartSolveRefused(f"Load {ident} is an edge force, a point force or a pressure, not {kind!r}")
+            raise PartSolveRefused(f"Load {ident} is an edge force, a point force, a pressure or an acceleration, not {kind!r}")
     if not loads:
         raise PartSolveRefused("The setup puts no load on the part")
     probes = []
@@ -1504,7 +1529,8 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
     """Each load as nodal forces: an edge force as the consistent forces of a uniform line load over its edges' whole length (1/6,
     4/6 and 1/6 of each element edge's share); a point force as each node of the element that holds its point getting its shape
     function there times the force (`place_on_wall`); a pressure as its consistent forces over each element (three by three Gauss
-    points of the eight shape functions), on the side `pushes_on` names."""
+    points of the eight shape functions), on the side `pushes_on` names; an acceleration as the consistent forces of its walls' mass
+    per area times it (`acceleration_traction`, `consistent_traction`)."""
     mesh = model.mesh
     nodal = np.zeros(mesh.nodes.shape)
     by_load = {}
@@ -1522,6 +1548,11 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             for column, part in ((0, 1 / 6), (1, 4 / 6), (2, 1 / 6)):
                 np.add.at(nodal, segments[:, column], part * share)
             by_load[load.id] = load.force_N.copy()
+        elif load.kind == "acceleration":
+            traction = acceleration_traction(model, setup, load)
+            nodal_now = consistent_traction(mesh, traction)
+            nodal += nodal_now
+            by_load[load.id] = nodal_now.sum(axis=0)
         else:
             on = np.isin(model.wall_of, list(load.on))
             # Positive along the element normal, which points out of side A: a pressure on side A pushes toward side B.
@@ -1579,6 +1610,38 @@ def place_on_wall(model: PartModel, wall: str, point_m: np.ndarray, reach_m: flo
         if best is None or off < best.off_m:
             best = Placed(int(element), xi, eta, at, off)
     return best
+
+
+def acceleration_traction(model: PartModel, setup: Setup, load: Load) -> np.ndarray:
+    """An acceleration's load on each element of its walls as a force per area of mid-surface (N/m^2, (elements, 3)): the element's
+    region's mass per area times the acceleration (ADR-0193 amendment 1). Refused where a ply's density is not known."""
+    traction = np.zeros((model.mesh.elements.shape[0], 3))
+    region_of = {wall: region for region in setup.regions for wall in region.walls}
+    for wall in load.on:
+        region = region_of[wall]
+        mass = region.areal_mass_kg_m2
+        if mass is None:
+            unknown = sorted({ply.material for ply in region.plies if ply.density_kg_m3 is None})
+            raise PartSolveRefused(f"Load {load.id} needs the mass of wall {wall}, and the density of {', '.join(unknown)} is not known: "
+                                   "state it, or put the weight on as a pressure or a force")
+        traction[model.wall_of == wall] = mass * load.acceleration
+    return traction
+
+
+def consistent_traction(mesh, traction: np.ndarray) -> np.ndarray:
+    """The nodal forces of a force per area `traction` ((elements, 3), N/m^2, fixed in direction) on the eight-node elements: the
+    integral of each shape function times it over the element's area, by three by three Gauss points, as `consistent_pressure`."""
+    out = np.zeros(mesh.nodes.shape)
+    chosen = np.nonzero(np.abs(traction).sum(axis=1))[0]
+    points, weights = GAUSS_3
+    for xi, wx in zip(points, weights):
+        for eta, we in zip(points, weights):
+            n, dxi, deta = serendipity(float(xi), float(eta))
+            X = mesh.nodes[mesh.elements[chosen]]
+            area = np.linalg.norm(np.cross(np.einsum("a,kai->ki", dxi, X), np.einsum("a,kai->ki", deta, X)), axis=1)
+            force = traction[chosen] * (area * wx * we)[:, None]
+            np.add.at(out, mesh.elements[chosen], n[None, :, None] * force[:, None, :])
+    return out
 
 
 def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:

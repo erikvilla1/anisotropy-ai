@@ -88,6 +88,7 @@ from .part_solve import (
     _round,
     _same_mesh,
     _where,
+    acceleration_traction,
     build_model,
     held_nodes,
     read_setup,
@@ -184,6 +185,11 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             share = load.force_N[None, :] * (lengths / lengths.sum())[:, None]
             for column in (0, 1):
                 np.add.at(put, segments[:, column], share / 2)
+        elif load.kind == "acceleration":  # each element's mass times the acceleration, a quarter to each corner (ADR-0193 am. 1)
+            traction = acceleration_traction(model, setup, load)
+            X = shell.nodes[shell.elements]
+            area = np.linalg.norm(np.cross(X[:, 2] - X[:, 0], X[:, 3] - X[:, 1]), axis=1) / 2
+            np.add.at(put, shell.elements, (traction * area[:, None] / 4)[:, None, :])
         else:
             on = np.isin(model.wall_of, list(load.on))
             signed = np.zeros(shell.element_count)

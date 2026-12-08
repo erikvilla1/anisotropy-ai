@@ -415,3 +415,9 @@ test("a support says how it holds: clamped and pinned as named, an edge held in 
   assert.equal(holdWords({ holds: "symmetry", normal: "x" }), "Symmetry plane, normal x");
   assert.equal(holdWords({ holds: "symmetry", freedoms: ["x", "ry", "rz"] }), "Symmetry plane, held in x, ry, rz"); // as the result names it
 });
+
+test("an acceleration of the part's own mass is listed by its acceleration, as the setup states it (ADR-0193 amendment 1)", () => {
+  const setup: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [],
+    loads: [{ id: "L1", is: "acceleration", on: ["W1"], acceleration_m_s2: [0, 0, -9.81] }] };
+  assert.deepEqual(setupRows(setup, null).loads, [{ id: "L1", is: "Acceleration (0, 0, −9.81) m/s²", on: "W1" }]);
+});

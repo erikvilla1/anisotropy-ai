@@ -40,3 +40,22 @@
 
 - A team's file whose support cannot be written as freedoms in the part's axes (a skewed roller, a local system on a curved edge): a support's own axes would be needed.
 - A symmetry model whose answer differs from the whole model's by more than the mesh study's estimate: the plane's hold would be wrong for that shell.
+
+## Amendment 1 (2026-12-08): an acceleration of the part's own mass, gravity among them
+
+- Status: Proposed; slice F4b of the FEA agent
+- Context: a team's model often carries its own weight (gravity) or an inertia load (a part on an accelerating vehicle). The setup had no load that follows the part's mass; the engineer would have to work out a pressure per wall by hand, which is wrong on a wall not square to gravity.
+- Decision:
+  - A load `{"is": "acceleration", "on": [walls], "acceleration_m_s2": [x, y, z]}` loads each element of those walls by its region's mass per area (every ply's density times its thickness) times the acceleration.
+  - It goes on as the consistent forces of a force per area (`part_solve.acceleration_traction`, `consistent_traction`, three by three Gauss points). On our shell, each element puts a quarter of its share on each corner.
+  - The deck, the Abaqus file and the Ansys file carry it as nodal forces, as every load.
+  - The setup's check refuses it where a wall's plies' densities are not all known, naming whose is missing. The solve refuses the same.
+  - The reading sums it as each wall's mass times the acceleration at the wall's middle.
+  - The MCP door's setup words name it "only when the engineer loads the part by its own weight or an acceleration". The page's planner does not offer it. The part page lists it as "Acceleration (0, 0, −9.81) m/s²".
+  - The FEA exam gains the panel under its own weight (its sum, 0.356 N, is the reading's).
+- Why: `cd fea && uv run --extra mesh pytest -q tests/test_part_loads.py`: 5 passed (2026-12-08).
+  - On a flat strip, gravity's nodal forces equal those of a pressure of its weight per area to 1e-12, and add up to its weight.
+  - A cantilever under its own weight moves on both shells as under that pressure, to 1e-6. Its root carries the weight, and equilibrium passes.
+  - The check names a stated ply with no density.
+  - The reading sums a sideways and downward acceleration to the mass times it.
+- Consequences: weight and steady inertia loads are stated as the engineer states them. A rotation's centrifugal load (an acceleration that varies over the part) is not yet possible.
