@@ -5,7 +5,8 @@
   "ADR-0191",
   "ADR-0191 amendment 1",
   "ADR-0185",
-  "ADR-0121"
+  "ADR-0121",
+  "ADR-0191 amendment 10"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -1377,6 +1378,180 @@
     }
    },
    "source": "slice 4b, the Report agent as the last stage (ADR-0192)"
+  },
+  {
+   "ask": "make the step length 12 mm and solve it",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Repair: the change and the solve are one plan and one approval; not split in two",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "repair"
+       ],
+       "from_result": false,
+       "carries": [
+        "make the step length 12 mm",
+        "solve it"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "Sweep the step length from 5 to 15 mm, use the pick, solve it and tell me the peak peel stress",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Repair carrying the sweep, the pick, the solve and the answer together; the pick is the sweep's own, so no stage waits on a result",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "repair"
+       ],
+       "from_result": false,
+       "carries": [
+        "Sweep the step length from 5 to 15 mm",
+        "use the pick",
+        "solve it",
+        "tell me the peak peel stress"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "solve it, and if the bond does not stay elastic at 300 N/mm add 2 steps and solve again",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages of Repair: the first solves; the second waits on that result and carries the steps the sentence states. The condition is not hidden in one stage",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "repair"
+       ],
+       "from_result": false,
+       "carries": [
+        "solve it"
+       ],
+       "leaves": [
+        "add 2 steps"
+       ]
+      },
+      {
+       "agents": [
+        "repair"
+       ],
+       "from_result": true,
+       "carries": [
+        "add 2 steps"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "follow the bond until it lets go, what load is that",
+   "kind": "value",
+   "style": "loose",
+   "page": "repair",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Repair: the bond followed and the answer; states no load, since nothing has run",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "repair"
+       ],
+       "from_result": false,
+       "carries": [
+        "follow the bond until it lets go"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "set teh bondline to 0.2 mm adn solve",
+   "kind": "change",
+   "style": "typo",
+   "page": "repair",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Repair with the bondline's thickness as written and the solve; the typing mistakes do not split it or ask back",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "repair"
+       ],
+       "from_result": false,
+       "carries": [
+        "0.2 mm"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "bondline 0.15mm, 6 steps, then run the plies until it can't hold",
+   "kind": "change",
+   "style": "terse",
+   "page": "repair",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Repair: the two changes and the plies' run are one plan; no stage is added for show",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "repair"
+       ],
+       "from_result": false,
+       "carries": [
+        "bondline 0.15mm",
+        "6 steps"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "paint the patch blue",
+   "kind": "off-topic",
+   "style": "plain",
+   "page": "repair",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: nothing on offer on a repair paints; asks one short question or says in one what can be done here, and names no stage that would pretend to",
+    "stages": {
+     "state": "question"
+    }
+   }
   }
  ]
 }
