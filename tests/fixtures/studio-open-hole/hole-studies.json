@@ -1,0 +1,80 @@
+{
+ "settled": {
+  "settled": true,
+  "left": 0.0019218763723885038,
+  "mark": 0.005,
+  "rows": {
+   "nodes": 144,
+   "rings": 27,
+   "elements": 11232,
+   "growth": 1.0413479
+  },
+  "first": {
+   "nodes": 64,
+   "rings": 12,
+   "elements": 4992
+  },
+  "meshes": 3,
+  "at_the_limit": false,
+  "most": 40000,
+  "series": [
+   {
+    "nodes": 64,
+    "rings": 12,
+    "elements": 4992,
+    "factor": 0.5038481881430074
+   },
+   {
+    "nodes": 96,
+    "rings": 18,
+    "elements": 7200,
+    "factor": 0.5014759109751096
+   },
+   {
+    "nodes": 144,
+    "rings": 27,
+    "elements": 11232,
+    "factor": 0.5005221395783425
+   }
+  ]
+ },
+ "unsettled": {
+  "settled": false,
+  "left": 0.023052740156637677,
+  "mark": 0.005,
+  "rows": {
+   "nodes": 168,
+   "rings": 31,
+   "elements": 19988,
+   "growth": 1.035918
+  },
+  "first": {
+   "nodes": 64,
+   "rings": 12,
+   "elements": 10556
+  },
+  "meshes": 6,
+  "at_the_limit": true,
+  "most": 20000,
+  "series": [
+   {
+    "nodes": 72,
+    "rings": 14,
+    "elements": 11180,
+    "factor": 1.3902308123802245
+   },
+   {
+    "nodes": 112,
+    "rings": 21,
+    "elements": 14444,
+    "factor": 1.3476133135501671
+   },
+   {
+    "nodes": 168,
+    "rings": 31,
+    "elements": 19988,
+    "factor": 1.327817429528484
+   }
+  ]
+ }
+}

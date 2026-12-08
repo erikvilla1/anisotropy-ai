@@ -116,6 +116,15 @@ export type PlyExtreme = { value: number; element: number; label: string; xy: nu
 export type ExtremeSet = { S11: { tension: PlyExtreme; compression: PlyExtreme }; S22: { tension: PlyExtreme; compression: PlyExtreme };
   S12: { largest: PlyExtreme }; mises: { largest: PlyExtreme } };
 export type PlyExtremes = { basis: "gauge" | "whole"; plies: ({ ply: number; angle: number } & ExtremeSet)[]; overall: ExtremeSet };
+/** One mesh of an open-hole coupon's hole study: nodes round the hole, rings, the model's elements and the answer's factor on it. */
+export type HoleMesh = { nodes: number; rings: number; elements: number };
+/** The study of an open-hole coupon's hole rows (ADR-0030 amendment 13), as `fields.hole_summary` writes it: whether the answer settled,
+ * the estimated error left (a fraction; null where the series did not move one way with shrinking steps), the rows the answer is on, the
+ * rows it began on (the second solver's mesh), how many meshes were solved, whether the last series is the finest the element limit
+ * allows, and the series the estimate is made on. */
+export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh; first: HoleMesh; meshes: number;
+  at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[] };
+
 export type Fields = {
   units: string; labels: Record<string, string>; coupon: Partial<Preview["coupon"]>; kernel?: string;
   mesh: { nodes: number[][]; quads: number[][]; node_labels: string[]; element_labels: string[]; node_sets: Record<string, number[]>;
@@ -171,6 +180,9 @@ export type Fields = {
     /** An open-hole coupon's laminate peak beside the hole over the far stress (Lekhnitskii's, along the pull), the largest its hole mesh is
      * measured for, and whether it is past that, where the answer is not known from this mesh (ADR-0030 amendment 12); absent otherwise. */
     hole_peak?: { peak: number; measured_to: number; beyond: boolean } | null;
+    /** A run's study of an open-hole coupon's hole rows, refined until the answer settled or to the finest the element limit allows
+     * (ADR-0030 amendment 13); absent on a quick solve and on a run of before it. */
+    hole_study?: HoleStudy | null;
     /** present when the plate was solved with nonlinear geometry (ADR-0142) */
     followed?: Followed | null;
     /** A plate's largest displacement out of its plane against its thickness, `ratio` the one over the other, and whether that is past
