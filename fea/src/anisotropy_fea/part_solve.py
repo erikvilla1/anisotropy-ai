@@ -236,9 +236,9 @@ SQUARE_PLY_DEG = 1e-6  # a ply within this of 0 or 90 degrees (or of -90, 180, .
 # and 0.5 GiB of it, our own process included.
 CEILING_PLIES = 8
 # The switch (ADR-0182 amendment 4): the shell that answers a part, "ours" (`part_shell`, MITC4 on the engine's ABD, theory Section 20)
-# or "calculix" (this module's composite S8R). A part with a hole is answered by CalculiX whatever this says (`answering_shell`): our
-# shell reads a sharp hole high at the part flow's 64 elements round it, and is not answered there until its rings are refined until
-# the answer settles, by the open-hole coupon's rule (ADR-0030 amendment 13). The ceiling on elements stays CalculiX's, so the mesh
+# or "calculix" (this module's composite S8R). A part with a hole is answered by ours too since its rings round a hole are refined until
+# the answer settles, by the open-hole coupon's rule (`part_hole_study`, ADR-0182 amendment 8); amendment 4 sent it to CalculiX while
+# our shell read a sharp hole high at the part flow's 64 elements round it. The ceiling on elements stays CalculiX's, so the mesh
 # does not change with the switch and CalculiX can check our answer on it (`part_job`): our solve took 3.4 GiB at 30,000 elements of
 # 8 plies and 3.5 GiB at 25,600 of 32 plies, where CalculiX took 5.4 and 9.8 GiB (theory Section 20.8).
 SHELL = "ours"
@@ -368,17 +368,20 @@ class Solved:
     displacements: np.ndarray
     points: Points
     answer: dict
+    shear_share: float | None = None  # our shell's: the energy stored in shear through the thickness over that in bending, the part's
+    wall_shear_shares: dict[str, float | None] = field(default_factory=dict)  # and each wall's (`part_shell.shear_shares`)
 
 
 def answering_shell(part_map: dict) -> str:
-    """The shell that answers this part (ADR-0182 amendment 4): `SHELL`, unless a wall of the map has a hole, which CalculiX answers
-    until our shell's rings round a hole are refined until its answer settles."""
-    return "calculix" if any(wall.get("holes") for wall in part_map["walls"]) else SHELL
+    """The shell that answers this part (ADR-0182 amendment 4): `SHELL`, a part with a hole too (amendment 8: our shell's rings round a
+    hole are refined until its answer settles, `part_hole_study`)."""
+    return SHELL
 
 
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
-          model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None) -> Solved:
+          model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
+          plane: bool = True) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
     names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4), CalculiX
     when a support holds an edge that runs along none of the part's axes (ADR-0169 amendment 8, which our shell refuses): our shell takes
@@ -392,7 +395,9 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     `build_model` made of this map for a setup with the same regions on the same walls, the same 0 degree directions, supports and
     loads, is solved again with this setup's plies instead of meshing the part again (ADR-0173: a layup design solves one mesh round
     after round); its element size is the solve's. `round_a_hole`, the elements round a round hole (`ROUND_A_HOLE` when not given), is
-    what the study of the holes' rings refines (`part_hole_study`); `size_rule` says where a size the study passes on came from."""
+    what the study of the holes' rings refines (`part_hole_study`); `size_rule` says where a size the study passes on came from. With
+    `plane` False, CalculiX solves a sheet loaded in its plane as its composite shells all the same, the model its Abaqus and Ansys files
+    state (`part_files`, ADR-0180 amendment 1)."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -435,7 +440,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         return solve_model(model, stated, part_map, stage, began)
     forces = applied_forces(model, stated)
     probes = probe_places(model, stated)
-    deck = write_deck(model, stated, forces)
+    deck = write_deck(model, stated, forces, plane=plane)
     owned = workdir is None
     folder = Path(tempfile.mkdtemp(prefix="part-")) if owned else Path(workdir)
     folder.mkdir(parents=True, exist_ok=True)
@@ -447,7 +452,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         except CalculixError as exc:
             raise solver_refusal(exc) from exc
         stage("read")
-        answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map, probes)
+        answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map, probes, plane=plane)
     finally:
         if owned:
             shutil.rmtree(folder, ignore_errors=True)
@@ -1478,12 +1483,12 @@ def membrane_axis(model: PartModel, setup: Setup) -> int | None:
     return axis
 
 
-def write_deck(model: PartModel, setup: Setup, applied: Applied) -> str:
+def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = True) -> str:
     """The CalculiX deck in mm, N and MPa: nodes, S8R elements, one material per library material, one composite section per
     orientation group with the plies from side B up (see the module), the supports, every load as its nodal forces (`*CLOAD`, see the
     module) and the print requests. A sheet loaded in its plane (`membrane_axis`) is written as one plane-stress layer instead
-    (`write_plane_deck`)."""
-    axis = membrane_axis(model, setup)
+    (`write_plane_deck`), unless `plane` is False."""
+    axis = membrane_axis(model, setup) if plane else None
     if axis is not None:
         return write_plane_deck(model, setup, applied, axis)
     mesh = model.mesh
@@ -1907,14 +1912,15 @@ def _ratios(model: PartModel, setup: Setup, element: np.ndarray, ply: np.ndarray
     return ratio, material_of
 
 
-def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part_map: dict, probes: dict[str, Placed] | None = None
-                ) -> tuple[dict, np.ndarray, Points]:
+def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part_map: dict, probes: dict[str, Placed] | None = None,
+                plane: bool = True) -> tuple[dict, np.ndarray, Points]:
     """The part-result from CalculiX's printed answer (see the module), every node's displacement (m) and every ply face. Each probe's
     displacement is its element's nodal displacements times the shape functions at its place (`probes`, or `probe_places` when not
     given). A sheet loaded in its plane (`membrane_axis`) is read from its plane deck (`write_plane_deck`): its plies' faces by laminate
-    theory from the layer's strain (`plane_faces`), its supports' reactions from its elements' forces (`plane_node_forces`)."""
+    theory from the layer's strain (`plane_faces`), its supports' reactions from its elements' forces (`plane_node_forces`), unless
+    `plane` is False, as `write_deck` wrote it."""
     mesh = model.mesh
-    axis = membrane_axis(model, setup)
+    axis = membrane_axis(model, setup) if plane else None
     printed = parse_dat(dat)
     moved = printed.displacements("NALL")
     u = np.zeros(mesh.nodes.shape)
@@ -2179,10 +2185,11 @@ def mesh_digest(mesh) -> str:
     return hashlib.sha256(nodes.tobytes() + elements.tobytes()).hexdigest()[:16]
 
 
-def hole_peaks(model: PartModel, setup: Setup, walls_out: list[dict]) -> dict | None:
+def hole_peaks(model: PartModel, setup: Setup, walls_out: list[dict], measured_to: float = PEAK_MEASURED) -> dict | None:
     """Whether one mesh reads the stress beside the part's holes (ADR-0169 amendment 6): every wall with a hole, its laminate's peak
-    (`laminate_peak`) against the sharpest its `model.round_a_hole` elements round a hole are measured for (`PEAK_MEASURED`, at
-    `ROUND_A_HOLE`). A wall past it is named (`walls`): a peak that sharp is read low, so its strength ratio can read high, and its
+    (`laminate_peak`) against the sharpest its `model.round_a_hole` elements round a hole are measured for (`measured_to`, at
+    `ROUND_A_HOLE`: `PEAK_MEASURED` for CalculiX's plane-stress layer, `part_shell.PEAK_MEASURED` for our shell). A wall past it is
+    named (`walls`): a peak that sharp is read low, so its strength ratio can read high, and its
     answer is not known from this mesh, unless a ply fails all the same (`fails_all_the_same`): the part's lowest ratio is under 1, and a
     peak read low reads a ratio high, so the true one is lower still. None for a part with no hole. A study that refines the holes' rings until the answer settles
     (`part_hole_study`) puts its own check of this name in place of this one."""
@@ -2197,22 +2204,22 @@ def hole_peaks(model: PartModel, setup: Setup, walls_out: list[dict]) -> dict | 
             found[region.id] = laminate_peak(region)
     peaks = [{"wall": wall, "peak": round(found[region_of[wall].id][0], 4), "along_degrees": found[region_of[wall].id][1]} for wall in holed]
     measured = model.round_a_hole == ROUND_A_HOLE
-    past = [entry["wall"] for entry in peaks if not measured or entry["peak"] > PEAK_MEASURED]
+    past = [entry["wall"] for entry in peaks if not measured or entry["peak"] > measured_to]
     sharpest = max(peaks, key=lambda entry: entry["peak"])
     rated = [wall["lowest_strength_ratio"] for wall in walls_out if wall.get("lowest_strength_ratio") is not None]
     fails = bool(rated) and min(rated) < 1.0
     if not past:
-        return {"name": HOLE_CHECK, "passed": True, "walls": [], "peaks": peaks, "measured_to": PEAK_MEASURED,
+        return {"name": HOLE_CHECK, "passed": True, "walls": [], "peaks": peaks, "measured_to": measured_to,
                 "says": (f"beside its holes the laminate of {_and(holed)} peaks at {sharpest['peak']:.4g} times the far stress at most, "
-                         f"within the {PEAK_MEASURED:.4g} that {ROUND_A_HOLE} elements round a hole are measured to read within 1 %")}
+                         f"within the {measured_to:.4g} that {ROUND_A_HOLE} elements round a hole are measured to read within 1 %")}
     if not measured:
         return {"name": HOLE_CHECK, "passed": False, "walls": past, "peaks": peaks, "measured_to": None, "fails_all_the_same": fails,
                 "says": (f"{model.round_a_hole} elements round a hole are not measured for the stress beside it, so the strength ratio "
                          f"of {_and(past)} is not known from this mesh")}
     worst = max((entry for entry in peaks if entry["wall"] in past), key=lambda entry: entry["peak"])
-    return {"name": HOLE_CHECK, "passed": False, "walls": past, "peaks": peaks, "measured_to": PEAK_MEASURED, "fails_all_the_same": fails,
+    return {"name": HOLE_CHECK, "passed": False, "walls": past, "peaks": peaks, "measured_to": measured_to, "fails_all_the_same": fails,
             "says": (f"beside its holes the laminate of {_and(past)} peaks at {worst['peak']:.4g} times the far stress, pulled at "
-                     f"{worst['along_degrees']:g} degrees to its 0 degree direction, past the {PEAK_MEASURED:.4g} that {ROUND_A_HOLE} "
+                     f"{worst['along_degrees']:g} degrees to its 0 degree direction, past the {measured_to:.4g} that {ROUND_A_HOLE} "
                      f"elements round a hole are measured to read within 1 %: a peak this sharp is read low, so the strength ratio of "
                      f"{_and(past)} can read high, and it is not known from this mesh"
                      + (", though a ply fails all the same" if fails else ""))}

@@ -59,6 +59,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "starting the wing's check": "The check could not be started",
   "the wing's check": "The check's progress could not be read",
   "the repair calculation": "The repair could not be worked",
+  "the joint calculation": "The joint could not be worked",
   "the solve of the slice": "The slice could not be solved",
   "the bond's run": "The bond could not be followed",
   "starting the repair's run": "The repair's run could not be started",
@@ -445,9 +446,10 @@ export function thickShellLine(thickness: { shear_share: number; limit: number; 
 export const BOTH_SHELLS = "Both are shell models: on a laminate this thick neither is the three-dimensional answer.";
 
 /** The second solver's line as the run shows it: on a thick shell a warning (neither verified nor a note) adds that both are shell models
- * (ADR-0053 amendment 5), so "22 of 53 agree" is not read as a verdict on which is right. */
+ * (ADR-0053 amendment 5), so "22 of 53 agree" is not read as a verdict on which is right. The warning's own line ends with no full stop,
+ * so one is put before the sentence that follows it. */
 export function checkLineOf(check: Verification, thick: string | null): string {
-  return thick && !check.verified && !check.note ? `${check.line} ${BOTH_SHELLS}` : check.line;
+  return thick && !check.verified && !check.note ? `${check.line.replace(/[.\s]*$/, "")}. ${BOTH_SHELLS}` : check.line;
 }
 
 /** The reference solver's check in one line, from the summary the package wrote when it is there, else from the result line the

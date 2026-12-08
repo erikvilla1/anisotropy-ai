@@ -131,6 +131,16 @@ ANSWERS: dict[str, dict | None] = {
              step("solve", "solve")),
     "simple supports on all 4 edges": plan(step("hold", "simple supports on all 4 edges", edges=["free-W1"], holds="simply supported"),
                                            service=None),
+    # a panel with one round hole (ADR-0171 amendment 6): its hole asked of, it is opened as the open-hole coupon, the rest left to the
+    # coupon's assistant; a static check that asks nothing of the hole is planned on the part as before
+    "Pull this panel along its length to 50 MPa and give me the stress concentration factor at the hole":
+        plan(step("coupon", "Pull this panel along its length"), service=None),
+    "whats the peak hoop stress round the hole if i pull it 20 kN along x": plan(step("coupon", "pull it 20 kN along x", direction="+x"), service=None),
+    "IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, 2 kN along x on the other end, solve":
+        plan(step("layup", "IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "2 kN along x on the other end", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve")),
 }
 
 
@@ -140,7 +150,7 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
     for q in QUESTIONS:  # every other question is answered from our pages, with the sections it finds, and goes to no planner
         if q["route"] != "plan":
             assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
-    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface"}
+    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface"}
     for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
         if "setup" in q:
             page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))

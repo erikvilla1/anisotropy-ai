@@ -3,9 +3,9 @@ shell on walls in space (`facet_shell`) instead of CalculiX's composite S8R shel
 (`anisotropy.part-result.v1`). Theory: `fea/docs/theory.md`, Section 20.
 
 Since the switch (amendment 4, `part_solve.SHELL`) the part flow answers from this shell (`solve_model`, through `part_solve.solve`),
-except a part with a hole, which CalculiX answers until our rings round a hole are refined until the answer settles; CalculiX's shell
-is the twin that checks our answer on the same mesh (`second_solver_check`, run by `part_job`). It reads the part as the part flow
-reads it and solves the same mesh:
+and since amendment 8 a part with a hole too, its rings round a hole refined until the answer settles (`part_hole_study`); CalculiX's
+shell is the twin that checks our answer on the same mesh (`second_solver_check`, run by `part_job`). It reads the part as the part
+flow reads it and solves the same mesh:
 
 - The model. `build_model` meshes the part in four-node quadrilaterals and promotes them to S8R by adding a node at the middle of every
   edge (`wing_model.quadratic`), which keeps the corner nodes first. Our shell takes the corners alone: the same elements, each listed
@@ -28,9 +28,11 @@ reads it and solves the same mesh:
   (`facet_shell.recovered_curvature`, amendment 5) so a moment that changes along a wall is read at the point, and their strength ratios (`facet_shell.facet_strength_ratios`), given in the part flow's form
   (`part_solve.Points`): plies counted from side A, the faces of a ply bottom (side B's) then top. The middle nodes' displacements are
   their edges' means, as the bilinear element moves, so everything that reads a solve of the part flow reads this one.
-- The stress at the free edges, a hole's among them, read at the edge itself (`edge_faces`, amendment 3): the Gauss points lie a
-  fifth of an element inside, where an edge's peak reads low. A wall's lowest ratio is the lower of the two readings, and the answer
-  says when it lies at a free edge and names the hole.
+- The stress at the free edges read at the edge itself (`edge_faces`, amendment 3): the Gauss points lie a fifth of an element inside,
+  where an edge's peak reads low. A hole's edge is read from the sides along it (`hole_edge_faces`, amendment 8): the one force and
+  one moment along a free edge, from each side's own stretch and bending. A wall's lowest ratio is the lower of the readings, and the
+  answer says when it lies at a free edge and names the hole. One mesh's check of the stress at holes is `part_solve.hole_peaks` with
+  the peak our shell is measured for (`PEAK_MEASURED`).
 - The twin check (`twin_check`, amendment 3): our shell beside CalculiX on one mesh, displacements and ply stresses away from the
   features where the two differ by design, in words that name no tool; a twin CalculiX cannot solve here is said with why
   (`twin_not_run`, amendment 4).
@@ -53,7 +55,8 @@ import numpy as np
 
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.laminate import Ply as EnginePly
-from anisotropy_engine.laminate import abd_matrices
+from anisotropy_engine.laminate import abd_matrices, ply_interfaces
+from anisotropy_engine.response import ply_surface_arrays
 
 from . import __version__
 from .calculix import CalculixError
@@ -69,6 +72,7 @@ from .facet_shell import (
     recovered_curvature,
     solve_facet,
 )
+from .fields import THICK_FROM
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     MM,
@@ -88,6 +92,7 @@ from .part_solve import (
     _where,
     build_model,
     held_nodes,
+    hole_peaks,
     read_setup,
     setup_ready,
     small_features,
@@ -101,11 +106,24 @@ ELEMENT = "MITC4"
 TWIN_MOVED = 0.01  # the twin check: our displacements within 1 % of CalculiX's largest on the same mesh (0.34 % on the example wing at 30 mm)
 TWIN_STRESS = 0.05  # and the 95th percentile of the ply stresses' difference, away from features, within 5 % of its largest (1.6 % there)
 TWIN_REACH = 2  # the elements left out of the stress comparison: within this many of a support, a force, a joint between walls or a free edge
+# A wall thick for a shell (its shear through the thickness storing `fields.THICK_FROM` of its bending energy or more, ADR-0053 amendment 5)
+# is not compared (amendment 7): CalculiX's composite shell is one twenty-node brick through the laminate, stiffer in that shear than the
+# first-order theory our shell keeps, and a clamped [0/90/0/90]s IM7/8552 plate 40, 20 and 10 thicknesses across (shares 0.12, 0.47 and
+# 1.79) read its largest deflection 1.3 %, 5.2 % and 13.8 % below ours, where 100 across (0.020) read it 0.08 % above (2026-12-07)
+THICK_WALLS = ("{walls} {verb} thick for a shell: the shear through {their} thickness stores {share} of {their} bending energy, where the "
+               "second solver's shell is stiffer through the thickness than the shell theory this answer uses, so the two differ there "
+               "by design")
 # where the twin check does not compare the two shells, and why, in the words of the edge plies' warning (ADR-0169 amendment 7)
 NOT_COMPARED = ("this answer and the second solver's are not compared within two elements of a support, a force, a joint between walls or "
                 "a free edge: at the first three "
                 "both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle "
                 "move against each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more")
+PEAK_MEASURED = 3.4538  # the sharpest peak beside a hole (`part_solve.laminate_peak`, the largest over every direction of pull) that our
+# shell, its hole's edge read from the sides along it (`hole_edge_faces`), is measured to read within 1 % of a refined mesh at
+# `part_solve.ROUND_A_HOLE` elements round the hole: on the open-hole plate of our own, each laminate pulled in its plane where it
+# peaks most and bent by a pressure (ADR-0182 amendment 8), [0/45/-45/90/0]s, 3.4538, read 0.96 % and 0.78 % high, and every laminate
+# below it 0.97 % high at most. [0/45/0/-45]s pulled where it peaks most, 3.6354, read 1.07 % high bent, and [0/90]2s, 5.458, 6.7 %
+# high pulled. One mesh past it is not known; the study refines it (`part_hole_study`), as a job always does
 BALANCE = 1e-9  # our solve keeps every digit: the reactions balance the loads to this share of the forces (and moments) added up
 
 
@@ -235,6 +253,72 @@ def edge_faces(solution: FacetSolution, plies, acted: np.ndarray, corner_curvatu
                      height=faces.height[rows], place=faces.place[rows], stress_12=stress), node[rows])
 
 
+def hole_edge_faces(model: PartModel, solution: FacetSolution, plies, acted: np.ndarray) -> tuple[PlyFaces, np.ndarray]:
+    """Every ply face's stress at the middle of each element side along a hole's edge, read from that side's own stretch and bending
+    (ADR-0182 amendment 8, theory Section 20.9). A free edge carries no force and no moment across it, so the laminate's state at the
+    edge is one force per length and one moment along it, N_tt and M_tt. The side's ends give two of its strains: the stretch along it,
+    (u_b - u_a).(x_b - x_a) / L^2, and the curvature along it, the turn of the normal (theta x n) from end to end over L, along the
+    side. The laminate's compliance (the inverse of its ABD) with N and M along the side alone ties those two strains to N_tt and M_tt,
+    and gives every strain and curvature at the side's middle, through the engine's plies to each ply's faces. The corners' own strain
+    (`edge_faces`) is a bilinear element's, read where it is least accurate, and closes on the edge's stress at first order as a hole's
+    ring is refined; the nodes' displacements and rotations close at second. A side with an end held, or where a force acts, is not
+    read so (`edge_faces`). Answers the faces, one row a side, laminate, ply and face (`point` the side, from its element's corner
+    `point` to the next), and each row's first node."""
+    shell, frames = solution.shell, solution.frames
+    sides = np.stack([shell.elements, np.roll(shell.elements, -1, axis=1)], axis=2).reshape(-1, 2)  # element k's side j at 4 k + j
+    _, inverse, counts = np.unique(np.sort(sides, axis=1), axis=0, return_inverse=True, return_counts=True)
+    touched = np.zeros(shell.node_count, dtype=bool)
+    touched[np.asarray(acted, dtype=np.int64)] = True
+    candidates = np.flatnonzero((counts[inverse.ravel()] == 1) & ~touched[sides].any(axis=1))
+    element = candidates // 4
+    start = hole_of(model, shell.nodes, sides[candidates, 0], element)
+    end = hole_of(model, shell.nodes, sides[candidates, 1], element)
+    along = np.array([a is not None and a == b for a, b in zip(start, end)], dtype=bool)
+    index, element = candidates[along], element[along]
+    if not index.size:
+        return (PlyFaces(*(np.zeros(0, dtype=np.int64) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3))),
+                np.zeros(0, dtype=np.int64))
+    a, b = sides[index, 0], sides[index, 1]
+    moved, turned = np.asarray(solution.displacement)[:, :3], np.asarray(solution.displacement)[:, 3:6]
+    span = shell.nodes[b] - shell.nodes[a]
+    length = np.linalg.norm(span, axis=1)
+    tangent = span / length[:, None]
+    normal = frames.rotation[element, 2]
+    stretch = ((moved[b] - moved[a]) * span).sum(axis=1) / length**2
+    bend = (np.cross(turned[b] - turned[a], normal) * tangent).sum(axis=1) / length
+    local = np.einsum("kij,kj->ki", frames.rotation[element], tangent)  # the side's direction in its element's axes
+    along_side = np.column_stack([local[:, 0] ** 2, local[:, 1] ** 2, local[:, 0] * local[:, 1]])  # N = N_tt (c^2, s^2, cs)
+    middle = (shell.nodes[a] + shell.nodes[b]) / 2
+    section_of = np.asarray(shell.section_of)[element]
+    rows = []
+    for s, laminate in enumerate(shell.sections):
+        members = np.flatnonzero(section_of == s)
+        if not members.size:
+            continue
+        compliance = np.linalg.inv(np.block([[laminate.A, laminate.B], [laminate.B, laminate.D]]))
+        t = along_side[members]
+        tied = np.einsum("ki,ij,kj->k", t, compliance[:3, :3], t), np.einsum("ki,ij,kj->k", t, compliance[:3, 3:], t), \
+            np.einsum("ki,ij,kj->k", t, compliance[3:, :3], t), np.einsum("ki,ij,kj->k", t, compliance[3:, 3:], t)
+        aa, ab, ba, bb = tied
+        det = aa * bb - ab * ba
+        force = (bb * stretch[members] - ab * bend[members]) / det
+        moment = (aa * bend[members] - ba * stretch[members]) / det
+        resultants = np.hstack([t * force[:, None], t * moment[:, None]])  # (k, 6): N then M in the element's axes
+        state = resultants @ compliance.T
+        stack = list(plies[s])
+        count = len(stack)
+        _, _, _, stress_12 = ply_surface_arrays(stack, state[:, :3], state[:, 3:])
+        z = ply_interfaces(stack)
+        ply = np.tile(np.repeat(np.arange(count), 2), members.size)
+        face = np.tile([0, 1], members.size * count)
+        height = z[ply + face]
+        each = np.repeat(members, count * 2)
+        rows.append((element[each], (index % 4)[each], ply, face, height, middle[each] + height[:, None] * normal[each],
+                     stress_12.reshape(-1, 3), a[each]))
+    columns = [np.concatenate(column) for column in zip(*rows)]
+    return PlyFaces(*columns[:7]), columns[7]
+
+
 def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np.ndarray) -> np.ndarray:
     """The hole each free-edge node lies on, by the map's hole on its element's wall whose span reaches it from the hole's centre
     (`PartModel.holes`: a round hole's edge lies at half its diameter, a slot's or a rectangle's within half its diagonal), or None."""
@@ -309,7 +393,28 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     answer["seconds"] = round(time.perf_counter() - began, 3)
     nodal = np.zeros(model.mesh.nodes.shape)
     nodal[: ours.corners] = loads.nodal
-    return Solved(model, stated, Applied(nodal, loads.by_load, loads.points), displacements, points, answer)
+    share, wall_shares = shear_shares(model, solution)
+    return Solved(model, stated, Applied(nodal, loads.by_load, loads.points), displacements, points, answer, share, wall_shares)
+
+
+def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | None, dict[str, float | None]]:
+    """The energy our shell stores in shear through the thickness over the energy it stores in bending, for the whole part and for
+    each wall: (gamma . Q) A over (kappa . M) A summed over the elements at their centroids, as `results.ShellSolution.shear_share`
+    reads a flat shell's (ADR-0053 amendment 5, theory Section 8.7). None where bending and shear together store under a hundredth of
+    the energy, the rest stretching."""
+    corners = solution.shell.nodes[solution.shell.elements]
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1)
+    stretching = (solution.strain * solution.section_force).sum(axis=1) * area
+    bending = (solution.curvature * solution.moment).sum(axis=1) * area
+    shear = (solution.shear_strain * solution.shear_force).sum(axis=1) * area
+
+    def share(chosen) -> float | None:
+        bent, sheared, stretched = float(bending[chosen].sum()), float(shear[chosen].sum()), float(stretching[chosen].sum())
+        if bent <= 0.0 or bent + sheared < 0.01 * (stretched + bent + sheared):
+            return None
+        return sheared / bent
+
+    return share(slice(None)), {str(wall): share(model.wall_of == wall) for wall in np.unique(model.wall_of)}
 
 
 def near_features(model: PartModel, setup: Setup, reach: int = TWIN_REACH) -> np.ndarray:
@@ -360,20 +465,37 @@ def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
     (mine_keys, mine), (other_keys, other) = face_keys(ours.points), face_keys(theirs.points)
     if not np.array_equal(mine_keys, other_keys):
         raise PartSolveRefused("The two solves do not read the same ply faces at the same points")
-    away = ~near_features(model, setup, reach)[ours.points.element[mine]]
+    thick = sorted((wall for wall, share in ours.wall_shear_shares.items() if share is not None and share >= THICK_FROM),
+                   key=lambda wall: (len(wall), wall))
+    part_thick = ours.shear_share is not None and ours.shear_share >= THICK_FROM
+    away = ~near_features(model, setup, reach)[ours.points.element[mine]] & ~np.isin(model.wall_of[ours.points.element[mine]], thick)
     largest = max(float(np.abs(theirs.points.stress_12).max()), 1e-300)
     apart = np.abs(ours.points.stress_12[mine] - theirs.points.stress_12[other]).max(axis=1)[away] / largest
     median, high, most = (float(np.median(apart)), float(np.percentile(apart, 95)), float(apart.max())) if apart.size else (0.0, 0.0, 0.0)
-    passed = moved <= TWIN_MOVED and high <= TWIN_STRESS
-    return {"name": "twin", "passed": bool(passed), "displacement": round(moved, 6), "stress_median": round(median, 6),
+    walls_thick = None
+    if thick:
+        shares = [ours.wall_shear_shares[wall] for wall in thick]
+        share = f"{100 * shares[0]:.0f} %" if len(thick) == 1 else f"{100 * min(shares):.0f} % to {100 * max(shares):.0f} %"
+        walls_thick = THICK_WALLS.format(walls=_and(thick), verb="is" if len(thick) == 1 else "are", their="its" if len(thick) == 1 else "their",
+                                         share=share)
+    if part_thick and not apart.size:
+        return {**twin_not_run(walls_thick or THICK_WALLS.format(walls="its walls", verb="are", their="their",
+                                                                 share=f"{100 * ours.shear_share:.0f} %")),
+                "shear_share": round(ours.shear_share, 4), "thick": thick}
+    passed = (part_thick or moved <= TWIN_MOVED) and high <= TWIN_STRESS
+    moved_said = (f"its displacements are not compared, the part being thick for a shell (the shear through its walls' thickness stores "
+                  f"{100 * ours.shear_share:.0f} % of their bending energy)" if part_thick else
+                  f"this answer's displacements are within {100 * moved:.2f} % of a second solver's largest")
+    return {"name": "twin", "passed": bool(passed), "displacement": None if part_thick else round(moved, 6), "stress_median": round(median, 6),
             "stress_95th": round(high, 6), "stress_largest": round(most, 6), "faces": int(apart.size),
-            "elements_away": int(np.unique(ours.points.element[mine][away]).size),
-            "says": (f"on the same mesh this answer's displacements are within {100 * moved:.2f} % of a second solver's largest, and its ply "
-                     f"stresses away from supports, forces, joints and free edges within {100 * high:.2f} % of the second solver's largest "
-                     f"stress at 95 % of {apart.size} faces (median {100 * median:.2f} %, largest {100 * most:.2f} %)" if apart.size else
-                     f"on the same mesh this answer's displacements are within {100 * moved:.2f} % of a second solver's largest; no ply "
-                     f"stress is compared: every element lies within {reach} elements of a support, a force, a joint or a free edge"),
-            "not_compared": NOT_COMPARED}
+            "elements_away": int(np.unique(ours.points.element[mine][away]).size), "thick": thick,
+            "says": (f"on the same mesh {moved_said}, and its ply stresses away from supports, forces, joints and free edges"
+                     + (" and on walls thick for a shell" if thick else "")
+                     + f" within {100 * high:.2f} % of the second solver's largest stress at 95 % of {apart.size} faces (median "
+                       f"{100 * median:.2f} %, largest {100 * most:.2f} %)" if apart.size else
+                     f"on the same mesh {moved_said}; no ply stress is compared: every element lies within {reach} elements of a support, "
+                     f"a force, a joint or a free edge" + (", or on a wall thick for a shell" if thick else "")),
+            "not_compared": NOT_COMPARED + (f"; and {walls_thick}" if walls_thick else "")}
 
 
 def twin_not_run(why: str) -> dict:
@@ -439,7 +561,13 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
 
     # The stress at the free edges, a hole's among them, read at the edge itself (ADR-0182 amendment 3).
     acted = np.concatenate([*owned.values(), np.flatnonzero(np.abs(loads.forces).sum(axis=1) > 0)]).astype(np.int64)
-    edge, edge_node = edge_faces(solution, ours.plies, acted, corner_curvature)
+    # At a hole's edge, read from the sides along it (amendment 8): the free edges elsewhere keep their corners' reading.
+    corner, corner_node = edge_faces(solution, ours.plies, acted, corner_curvature)
+    off_holes = np.array([hole is None for hole in hole_of(model, shell.nodes, corner_node, corner.element)], dtype=bool)
+    sided, sided_node = hole_edge_faces(model, solution, ours.plies, acted)
+    edge = PlyFaces(*(np.concatenate([np.asarray(getattr(corner, name))[off_holes], np.asarray(getattr(sided, name))])
+                      for name in PlyFaces.__dataclass_fields__))
+    edge_node = np.concatenate([corner_node[off_holes], sided_node])
     edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion)
     edge_hole = hole_of(model, shell.nodes, edge_node, edge.element)
 
@@ -477,6 +605,9 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     first = int(np.flatnonzero((mesh.elements == worst).any(axis=1))[0])
     supports_out, checks = our_reactions(model, setup, ours, loads, owned, solution)
     checks.append(small_features(model, part_map, walls_out))
+    peaks = hole_peaks(model, setup, walls_out, PEAK_MEASURED)  # one mesh's check; the study puts its own in its place
+    if peaks is not None:
+        checks.append(peaks)
     answer = {
         "schema": SCHEMA,
         "state": "solved",

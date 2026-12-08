@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .model_costs import ModelCall, measure
+from .planner import MAX_QUESTION
 from .proposals import UNREAD_REASONS
 from .verdict_guard import verdict_guard
 
@@ -191,10 +192,38 @@ REPAIR_PLAN_SYSTEM = (
     "values, or for the smallest, fewest or shortest repair that stays elastic at a load, and when the sentence names no quantity to "
     "sweep, the step length; then use_pick when it goes on with what the sweep finds, to use it or to solve it; then the solve of the "
     "slice or the bond followed until it lets go, each once, when it asks for them; then one answer for each question it asks about a "
-    "result. The pick is the sweep's own: use_pick takes no argument, and no step ever writes the value the sweep picks. Copy each number "
+    "result. The load at which the adhesive's shear stress first reaches its strength or allowable, the elastic limit load, and the "
+    "bondline's stresses at that load are the hand calculation's own answer, given with every change and every description: plan no "
+    "solve and no bond for them; a question about them is one answer after the change or the description, which the hand "
+    "calculation answers. A finite element check, or a finite element model, of the repair is the solve of its slice. Plan the bond "
+    "followed until it lets go only when the sentence asks what happens past the elastic limit: where the bond softens, lets go or "
+    "fails, or its ultimate load. The pick is the sweep's own: use_pick takes no argument, and no step ever writes the value the sweep picks. Copy each number "
     "exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or null when it writes none; never "
     "convert, compute, round, complete or guess a number. When the words fit two quantities, plan nothing and ask one short question "
-    "naming the ones they fit; otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
+    "naming the ones they fit; otherwise the question is null. Any question you ask back is one sentence of at most "
+    f"{MAX_QUESTION} characters, ending with a question mark: name what the engineer must choose between in the fewest words." + PLAN_STEPS + VOICE + DECIDES
+)
+
+# The same for a bonded joint (ADR-0184 amendment 2): the model sees the joint's values, never a name it holds, and states a joint in
+# values under fixed paths; the engine converts every unit and multiplies out a thickness given in plies, and refuses a value missing.
+JOINT_PLAN_SYSTEM = (
+    "You read an engineer's sentence in a bonded joint workspace, where two adherends bonded along a stepped lap are worked by hand on "
+    "the shear-lag model of a stepped lap, and plan it as steps, each one of the tools on offer, so the engineer can approve the plan "
+    "before anything changes. You are given the sentence, the joint as it stands (its units, each adherend's modulus, its steps from the "
+    "joint's start with each adherend's thickness there, its adhesives, the load and the stations), the paths a description may state "
+    "and the tools (each with what it does and the arguments it takes). The adherend the load comes in through carries the whole load "
+    "at the joint's start and runs to its far end; the adherend the load leaves through has its tip at the joint's start and carries the "
+    "whole load at the far end; the steps are numbered from the joint's start. Plan only what the sentence asks, in its order: a sentence "
+    "that states the joint or any part of it in values is one describe step, first, its values each under its path, and only the values "
+    "the sentence writes; whole is true when the sentence states a joint of its own rather than a change to the joint as it stands, and "
+    "then nothing of the joint as it stands is kept. Then one answer for each question it asks about the result. A thickness the "
+    "sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. Give a step's own modulus only "
+    "where the sentence gives one for that step. Name an adherend or an adhesive only in words the sentence writes, and with what it is "
+    "made of. State the units when the sentence works in another unit system than the joint's. Copy each number exactly as the sentence "
+    "writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it writes none; never convert, "
+    "compute, round, complete or guess a number. When the sentence leaves out a value the joint needs, or its words fit two readings "
+    "(such as which adherend the load comes in through, or which end the steps are counted from), plan nothing and ask one short "
+    "question naming what is missing or the readings; otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 
 # The same for any part read from a STEP file (ADR-0171): the model sees the part's walls by id and role, never a name; the edge groups
@@ -212,7 +241,10 @@ PART_PLAN_SYSTEM = (
     "nothing of the part, its setup or a service, such as the weather, plan nothing, ask no question, and list its words under unread "
     "as not_offered. Plan only what the "
     "sentence asks, in its order: the changes first, then one solve when it asks for a result, then one answer for each question it "
-    "asks about the result. Name a wall, an edge group, a direction or a material only by an id on offer, and a wall the sentence "
+    "asks about the result. When the part shows open_hole_coupon and the sentence pulls the panel in its plane and asks for the stress "
+    "at or around its hole, or for an open-hole coupon, name no service and plan one coupon step and nothing else, with the pull's "
+    "direction only when the sentence names an axis for it, and list nothing under unread: the coupon's own assistant reads the rest of "
+    "the sentence. Name a wall, an edge group, a direction or a material only by an id on offer, and a wall the sentence "
     "names by its words only by the id those words name. Copy each value exactly as the sentence writes it, digit for digit: a force, a "
     "pressure or a ply thickness with its unit exactly as written beside it, and a layup as written, such as [45/-45/0/90]s; never "
     "convert, compute, round, complete or guess a number. Give a support's kind, a direction, a criterion or 0 degrees only as the "
