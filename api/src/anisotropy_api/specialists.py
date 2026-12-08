@@ -75,7 +75,8 @@ FILE = "specialist.md"
 BANK = "bank.json"
 PLANNER_KEYS = ("name", "shown_as", "does", "door", "kinds", "model", "effort", "agents", "tools", "skills", "rules")
 AGENT_KEYS = ("name", "shown_as", "does", "model", "effort", "tools", "skills")
-LISTS = frozenset({"kinds", "agents", "tools", "skills", "rules"})
+SKILL_KEYS = ("name", "loads_when", "on")  # a skill's front matter (ADR-0186 amendment 2)
+LISTS = frozenset({"kinds", "agents", "tools", "skills", "rules", "on"})
 MODELS = ("site",)  # the deployment's model, as every call today (ADR-0052); naming one per agent is a later, proved change
 EFFORTS = ("low",)  # `assistant.EFFORT`, held equal by the tests
 _NAME = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -238,6 +239,8 @@ def _front(text: str, where: str, keys: tuple[str, ...]) -> tuple[dict[str, Any]
     missing = [key for key in keys if key not in found]
     if missing:
         raise SpecialistFileError(f"{where}: its front matter lacks {', '.join(missing)}")
+    if "model" not in keys:  # a skill's file: it names no model
+        return found, "\n".join(lines[end + 1:]).strip("\n")
     if found["model"] not in MODELS:
         raise SpecialistFileError(f"{where}: model {found['model']!r}; the API asks every agent on the deployment's model (model: site)")
     if found["effort"] not in EFFORTS:
@@ -349,6 +352,43 @@ def load(name: str) -> Specialist:
     return Specialist(name=name, shown_as=found["shown_as"], does=found["does"], door=found["door"], kinds=found["kinds"],
                       model=found["model"], effort=found["effort"], agents=found["agents"], tools=found["tools"],
                       skills=found["skills"], rules=found["rules"], own=_one_line("\n".join(made), where), version=_version(parts))
+
+
+@dataclass(frozen=True)
+class Skill:
+    """A skill of an agent (ADR-0186 amendment 2): a short rule for one situation a part can be in, in our words, ending with what to
+    say or ask. `on` names the situations it loads on, as the fea package's reading and standing name them; `says` is its text as one
+    line."""
+
+    name: str
+    loads_when: str
+    on: tuple[str, ...]
+    says: str
+
+    def shown(self) -> dict[str, str]:
+        return {"name": self.name, "when": self.loads_when, "says": self.says}
+
+
+@cache
+def skill(agent_name: str, name: str) -> Skill:
+    """The skill `skills/<name>.md` of that agent, its front matter (`SKILL_KEYS`) read and checked."""
+    where = f"api/specialists/{agent_name}/skills/{name}.md"
+    path = ROOT / agent_name / "skills" / f"{name}.md"
+    if not _NAME.match(agent_name) or not _NAME.match(name) or not path.is_file():
+        raise SpecialistFileError(f"no skill {name!r}: {where} does not exist")
+    found, body = _front(path.read_text(encoding="utf-8"), where, SKILL_KEYS)
+    if found["name"] != name:
+        raise SpecialistFileError(f"{where}: its name is {found['name']!r}, not its file's")
+    if not found["on"]:
+        raise SpecialistFileError(f"{where}: a skill loads on one situation at least")
+    return Skill(name=name, loads_when=found["loads_when"], on=found["on"], says=_one_line(body, where))
+
+
+def skills_for(agent_name: str, situations: list[str] | tuple[str, ...]) -> list[dict[str, str]]:
+    """The skills of that agent that load on any of these situations, in the order its file lists them, each as a tool's answer
+    carries it: its name, when it loads and what it says. A situation no skill loads on brings none."""
+    present = set(situations)
+    return [found.shown() for name in agent(agent_name).skills if present & set((found := skill(agent_name, name)).on)]
 
 
 def names() -> tuple[str, ...]:

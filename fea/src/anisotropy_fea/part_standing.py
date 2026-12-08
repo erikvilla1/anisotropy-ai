@@ -41,7 +41,7 @@ from typing import Any
 
 import numpy as np
 
-from .part_reading import THICK_SPAN, edge_points, nameless, read_part_model
+from .part_reading import SITUATIONS, THICK_SPAN, edge_points, nameless, read_part_model
 
 SCHEMA = "anisotropy.part-standing.v1"
 VERDICTS = ("pass", "warn", "fail", "not run")
@@ -251,8 +251,13 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     against = [c for c in checks if c["verdict"] == "fail"
                or (c["verdict"] == "warn" and (not c["walls"] or gov_wall in c["walls"] or c["name"] in ("held", "linear")))]
     trusted = not against
+    verdict = {c["name"]: c["verdict"] for c in checks}
+    found = {"thick-wall": verdict["shell"] == "warn", "coarse-at-feature": verdict[MESH_CHECK] == "warn",
+             "free-to-move": verdict["held"] in ("fail", "warn"), "point-force": "point-force" in reading["situations"],
+             "peak-at-singular-point": verdict["singular point"] == "warn",
+             "unsettled": "warn" in (verdict[MESH_CHECK], verdict["singular point"], verdict["second solver"])}
     return {"schema": SCHEMA, "trusted": trusted, "governing": governing, "checks": checks,
-            "opening": opening(result, checks, governing, trusted)}
+            "opening": opening(result, checks, governing, trusted), "situations": [name for name in SITUATIONS if found[name]]}
 
 
 def opening(result: dict, checks: list[dict], governing: dict | None, trusted: bool) -> str:

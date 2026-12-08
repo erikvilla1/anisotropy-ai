@@ -171,3 +171,36 @@ def test_directions_are_said_as_an_axis_within_a_degree_of_one():
     assert direction_words([0, 0, 2]) == "+z"
     assert direction_words([-1, 0.01, 0]) == "-x"
     assert direction_words([1, 1, 0]) == "(0.71, 0.71, 0.00)"
+
+
+def test_a_reading_names_the_situations_the_part_is_in_each_one_a_skill_of_the_fea_agent_loads_on():
+    """ADR-0186 amendment 2: the situations a reading finds are the names the FEA agent's skills load on, and every situation has a skill
+    and every skill names only situations (`api/specialists/fea/skills/*.md`, its line `on: [...]`)."""
+    from anisotropy_fea.part_reading import SITUATIONS
+
+    free = read_part_model(part("skin-panel-surface"), setup(supports=[held("pinned", ("W1", "E4"))],
+                                                             loads=[{"id": "L1", "is": "point force", "wall": "W1", "force_N": [0, 0, -5],
+                                                                     "at_mm": [100.0, 20.0, 0.0]}]))
+    assert free["situations"] == ["coarse-at-feature", "free-to-move", "point-force"]
+    clamped = read_part_model(part("skin-panel-surface"), setup(supports=[held("clamped", ("W1", "E4"))],
+                                                                loads=[pull((1000, 0, 0), ("W1", "E2"))]), element_size_mm=0.45)
+    assert clamped["situations"] == []
+    skills = Path(__file__).parents[2] / "api" / "specialists" / "fea" / "skills"
+    named = set()
+    for file in skills.glob("*.md"):
+        line = next(line for line in file.read_text(encoding="utf-8").split("\n") if line.startswith("on: "))
+        on = {item.strip() for item in line[len("on: "):].strip("[]").split(",")}
+        assert on <= set(SITUATIONS), (file.name, on)
+        named |= on
+    assert named == set(SITUATIONS)
+
+
+@pytest.mark.parametrize("exam", sorted((Path(__file__).parents[2] / "tests" / "fixtures" / "part-page").glob("exam-*.json")),
+                         ids=lambda path: path.stem)
+def test_each_trap_of_the_fea_exam_is_read_as_its_fixture_holds(exam):
+    """The FEA exam's setups (ADR-0186 amendment 3): what the API answered for each, kept for the MCP server's stand-in, is what the
+    reader reads now; write them again with scripts/make-fea-exam-fixtures.py when the reading changes."""
+    held = json.loads(exam.read_text(encoding="utf-8"))
+    reading = dict(held["reading"]["reading"])
+    reading.pop("skills")  # the API's, held by api/tests/test_specialists.py
+    assert read_part_model(held["read"]["map"], held["setup"]) == reading

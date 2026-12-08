@@ -36,7 +36,7 @@ seen = {"file": pathlib.Path(args.request).name, "limit": args.limit_s, "environ
 say = lambda answer: (out / "part-reading.json").write_text(json.dumps(answer), encoding="utf-8")
 reading = {"schema": "anisotropy.part-reading.v1", "state": "ready", "shape": {"walls": [{"id": "W1"}]},
            "missing": {"stops_the_solve": [], "to_say": [{"where": "W1", "says": "hole H1 of W1 gets about 11 elements"}]},
-           "says": "The part is a plate.", "seen": seen}
+           "says": "The part is a plate.", "seen": seen, "situations": ["free-to-move", "point-force"]}
 if word == "READ":
     say({"state": "read", "reading": reading})
 elif word == "REFUSED":
@@ -80,6 +80,9 @@ def test_a_model_is_answered_with_its_reading_and_nothing_of_the_request_is_kept
     assert body["state"] == "read" and body["problem"] is None and body["run_id"] is None and body["seconds"] > 0
     reading = body["reading"]
     assert reading["schema"] == "anisotropy.part-reading.v1" and reading["says"] == "The part is a plate."
+    # the FEA agent's skills for the situations the reading names, as its files say them (ADR-0186 amendment 2)
+    assert [s["name"] for s in reading["skills"]] == ["enough-support", "how-a-load-arrives"]
+    assert reading["skills"][0]["says"].startswith("A part must be held against every rigid motion")
     seen = reading["seen"]
     assert seen["file"] == "request.json" and seen["keys"] == ["part_map", "setup"] and seen["size"] is None
     assert seen["limit"] == f"{tool.timeout_s + STEP_OWN_LIMIT_OVER_S:g}"
@@ -147,4 +150,5 @@ def test_the_real_reader_reads_the_skin_panel_pinned_along_one_edge_free_to_turn
     assert body["state"] == "read", body
     rigid = body["reading"]["supports_and_loads"]["rigid_body"]
     assert rigid["free"] == [{"is": "turn", "about": "+y", "through_mm": [0.0, 40.0, 0.0]}] and rigid["loads_push_it"]
+    assert "free-to-move" in body["reading"]["situations"] and "enough-support" in [s["name"] for s in body["reading"]["skills"]]
     assert "Skin panel" not in answer.text  # the file's name for the part is never said

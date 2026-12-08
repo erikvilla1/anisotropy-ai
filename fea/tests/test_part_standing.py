@@ -231,3 +231,14 @@ def test_a_plate_pushed_at_its_middle_by_a_point_force_governs_there_and_is_not_
     check = next(c for c in standing["checks"] if c["name"] == "singular point")
     assert check["verdict"] == "warn" and "the point force L1" in check["says"], check
     assert standing["trusted"] is False and standing["opening"].split(". ")[1].startswith("Not to be trusted yet")
+
+
+def test_a_standing_names_the_situations_its_checks_found_for_the_skills_that_load_on_them():
+    calm = part_standing(result(), PLATE, CANTILEVER)
+    assert calm["situations"] == []
+    stated = copy.deepcopy(CANTILEVER)
+    stated["loads"].append(point((0, 0, -10), (100.0, 40.0, 0.0), ident="L2"))
+    sharp = part_standing(result(walls=[("W1", 3.2, (100.0, 40.0, 0.0))], mesh_passed=False, mesh_walls=["W1"]), PLATE, stated)
+    assert sharp["situations"] == ["coarse-at-feature", "point-force", "peak-at-singular-point", "unsettled"]
+    pinned = setup(supports=[held("pinned", ("W1", "E4"))], loads=[pull((1000, 0, 0), ("W1", "E2"))], plies=32, t=0.5)
+    assert part_standing(result(), PLATE, pinned)["situations"] == ["thick-wall", "free-to-move"]

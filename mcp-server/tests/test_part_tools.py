@@ -415,3 +415,18 @@ def test_a_done_solve_whose_result_has_a_standing_is_told_to_open_with_it_and_on
     assert "open with its opening as written" in told["note"] and "not to be trusted yet" in told["note"]
     bare = part_tools.job_answer({**found, "result": {"schema": "anisotropy.part-result.v1", "walls": []}}, "part_job")
     assert "standing" not in bare["note"] and bare["note"] == told["note"].split(" The result's standing")[0]
+
+
+def test_a_reading_or_a_standing_that_carries_skills_tells_the_model_to_follow_them_and_one_without_is_passed_on_as_it_came():
+    """ADR-0186 amendment 2: the API adds the FEA agent's skills for the situations a reading or a standing names."""
+    skill = {"name": "enough-support", "when": "the supports leave the part free to move", "says": "... Say: \"As set up ...\""}
+    reading = {"state": "read", "reading": {"schema": "anisotropy.part-reading.v1", "situations": ["free-to-move"], "skills": [skill]}}
+    told = part_tools.reading_answer(reading)
+    assert told["reading"]["skills"] == [skill] and "follow each" in told["note"]
+    calm = {"state": "read", "reading": {"schema": "anisotropy.part-reading.v1", "situations": [], "skills": []}}
+    assert part_tools.reading_answer(calm) == part_tools.plain(calm)
+    standing = {"schema": "anisotropy.part-standing.v1", "trusted": False, "opening": "...", "checks": [], "skills": [skill]}
+    found = {"job_id": "j", "state": "done", "result": {"schema": "anisotropy.part-result.v1", "walls": [], "standing": standing}}
+    assert part_tools.job_answer(found, "part_job")["note"].endswith(part_tools.SKILLS_NOTE)
+    found["result"]["standing"]["skills"] = []
+    assert part_tools.SKILLS_NOTE not in part_tools.job_answer(found, "part_job")["note"]

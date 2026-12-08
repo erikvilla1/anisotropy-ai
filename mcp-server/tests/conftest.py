@@ -89,6 +89,21 @@ def parts() -> dict[str, dict]:
     }
 
 
+@cache
+def exams() -> dict[str, dict]:
+    """The FEA exam's setups on the skin panel, each with what POST /v1/part-readings answered for it, skills and all (ADR-0186
+    amendment 3; tests/fixtures/part-page/exam-*.json, written by scripts/make-fea-exam-fixtures.py)."""
+    return {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in sorted(PART_PAGE.glob("exam-*.json"))}
+
+
+def setup_of(question: dict) -> dict | None:
+    """The setup a bank's question on a part is asked with: an exam's (`exam-...`), or the one the page holds on its part."""
+    name = question.get("setup")
+    if not name:
+        return None
+    return exams()[name]["setup"] if name.startswith("exam-") else parts()[question["part"]]["setup"]
+
+
 def part_of(body: dict) -> tuple[str, dict] | None:
     """The part a request is about, by the file or the map it sends."""
     if "file_base64" in body:
@@ -267,6 +282,9 @@ class FakeApi:
             return not_held
         name, part = found
         if path == "/v1/part-readings":  # the reading's own numbers are fea/tests/test_part_reading.py's: here, that it is passed on
+            exam = next((e for e in exams().values() if e["setup"] == body["setup"] and e["read"]["map"] == body["part_map"]), None)
+            if exam is not None and set(body) == {"part_map", "setup"}:  # an exam's trap, as the API read it
+                return httpx.Response(200, json=exam["reading"])
             if body["setup"] == part["setup"] and set(body) == {"part_map", "setup"}:
                 return httpx.Response(200, json={"run_id": None, "state": "read", "seconds": 0.2,
                                                  "reading": {"schema": "anisotropy.part-reading.v1", "state": "ready",

@@ -1179,6 +1179,7 @@ def read_part_model(actor: Actor, request: Request, response: Response,
             response.headers[RUN_ID_HEADER] = str(run_id)
         return PartReadingResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
     missing = reading.get("missing") or {}
+    reading = {**reading, "skills": _skills_on(reading.get("situations"))}  # the FEA agent's rules for the part's situations
     run_id = _record(request, actor, receipt, response={
         "state": "read", "setup": reading.get("state"), "walls": len((reading.get("shape") or {}).get("walls") or []),
         "stops": len(missing.get("stops_the_solve") or []), "to_say": len(missing.get("to_say") or []), "seconds": seconds})
@@ -1278,6 +1279,14 @@ def _part_repair_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> J
     return _part_job_of(request, jobs, job_id, is_part_repair)
 
 
+def _skills_on(situations: Any) -> list[dict[str, str]]:
+    """The FEA agent's skills that load on the situations a reading or a standing names (ADR-0186 amendment 2): each its name, when it
+    loads and what it says. Situations that are not a list of words bring none."""
+    if not isinstance(situations, list) or not all(isinstance(s, str) for s in situations):
+        return []
+    return specialists.skills_for("fea", situations)
+
+
 def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unread: str, output: type[PartSolveOutput]) -> PartSolveOutput:
     """A part's solve or design as it stands, and once done its answer (the part-result, or the design), read here from the job's file
     (the disk or the store)."""
@@ -1298,6 +1307,9 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
         except (KeyError, OSError, ValueError, PermissionError) as exc:
             print(f"{job.inputs.get('kind')} {job.id}: its result could not be read: {exc}", flush=True)
             message, result = unread, None
+        standing = result.get("standing") if isinstance(result, dict) else None
+        if isinstance(standing, dict):  # the FEA agent's rules for the situations its own checks found (ADR-0186 amendment 2)
+            result = {**result, "standing": {**standing, "skills": _skills_on(standing.get("situations"))}}
     return output(job_id=str(job.id), state=PART_SOLVE_STATES.get(state, "stopped"), started_at=job.started_at.isoformat(),
                   finished_at=None if job.finished_at is None else job.finished_at.isoformat(), stage=progress.get("stage"),
                   stages_done=list(progress.get("done") or []), stages=list(progress.get("stages") or []), message=message,
