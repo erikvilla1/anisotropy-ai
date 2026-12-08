@@ -14,7 +14,8 @@ function Equation({ tex }: { tex: string }) {
 }
 
 /** The report on paper: the kind of analysis, the title, who wrote it and when, and the five sections, each its words, in the results
- * the verdict as the analysis gives it, the theory with its equations, and its table. Every number in it is the record's. */
+ * the verdict as the analysis gives it, in the limits the limits as code states them, the theory with its equations, and its table.
+ * Every number in it is the record's. */
 export function ReportPaper({ report }: { report: Report }) {
   return (
     <article className="agent-report" data-testid="agent-report" data-kind={report.kind} data-writer={report.writer}>
@@ -30,6 +31,11 @@ export function ReportPaper({ report }: { report: Report }) {
             <div className="agent-report-verdict" data-testid="agent-report-verdict">
               {section.verdict.map((line, j) => <p key={j}>{j === 0 ? <strong>{line}</strong> : line}</p>)}
             </div>
+          ) : null}
+          {section.stated.length ? (
+            <ul className="agent-report-stated" data-testid="agent-report-stated">
+              {section.stated.map((line, j) => <li key={j}>{line}</li>)}
+            </ul>
           ) : null}
           {section.paragraphs.map((words, j) => <p key={j}>{words}</p>)}
           {section.theory.map((theory) => (

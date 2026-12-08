@@ -1,15 +1,16 @@
 {
  "written": {
-  "id": "e5ad63b7-5d24-4a63-b83c-ce857f1272be",
-  "project": "d902ba90-6ba2-457f-90c3-63bb3d8fc26d",
+  "id": "ee083e48-d7c9-483f-b3eb-1f4afe7744d5",
+  "project": "67994e80-4aa3-4f35-95e7-25ded9f863d3",
   "kind": "wing",
   "title": "Example straight wing",
-  "written_at": "2026-12-08T09:52:46.719685+00:00",
+  "written_at": "2026-12-08T11:30:41.578421+00:00",
   "sections": [
    {
     "key": "problem",
     "heading": "The problem",
     "verdict": [],
+    "stated": [],
     "paragraphs": [],
     "theory": [],
     "rows": [
@@ -139,6 +140,7 @@
     "key": "method",
     "heading": "How it was analysed",
     "verdict": [],
+    "stated": [],
     "paragraphs": [],
     "theory": [
      {
@@ -190,6 +192,7 @@
      "Passes the 34 cases run.",
      "Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, case 6 (Positive high angle of attack)."
     ],
+    "stated": [],
     "paragraphs": [],
     "theory": [],
     "rows": [
@@ -271,6 +274,7 @@
     "key": "checks",
     "heading": "Checks",
     "verdict": [],
+    "stated": [],
     "paragraphs": [],
     "theory": [],
     "rows": [
@@ -286,11 +290,13 @@
     "key": "limits",
     "heading": "Limits",
     "verdict": [],
-    "paragraphs": [
+    "stated": [
      "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
      "Design rule not met by the skin and spar web layups, 2 times over their stretches and ply drops: No plies at 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
-     "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %."
+     "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
+     "The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load in the hand calculation."
     ],
+    "paragraphs": [],
     "theory": [],
     "rows": []
    }
@@ -299,7 +305,7 @@
   "model": null,
   "withheld": false,
   "reason": null,
-  "agent_version": "58d5d80c7767",
+  "agent_version": "9f2fe5b36f01",
   "record_sha256": "3e30a44a7a4c2fb3e439ffbf9d0ca580dc3abe5b82c9222858c06f94ccb2a0e5",
   "runs": [
    {
@@ -641,13 +647,13 @@
     }
    ]
   },
-  "run_id": "1c63799d-b027-42ec-afa4-4aea9f697849"
+  "run_id": "0d301444-0282-4fc7-be70-bdf1eed249bd"
  },
  "listed": [
   {
-   "id": "e5ad63b7-5d24-4a63-b83c-ce857f1272be",
+   "id": "ee083e48-d7c9-483f-b3eb-1f4afe7744d5",
    "title": "Example straight wing",
-   "written_at": "2026-12-08T09:52:46.719685+00:00",
+   "written_at": "2026-12-08T11:30:41.578421+00:00",
    "writer": "template",
    "withheld": false
   }

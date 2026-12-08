@@ -93,6 +93,8 @@ test.describe("pictured", () => {
     await expect(paper.locator("section h2")).toHaveText(["1The problem", "2How it was analysed", "3Results", "4Checks", "5Limits"]);
     const verdict = WING.written.sections[2].verdict as string[];
     await expect(paper.getByTestId("agent-report-verdict").locator("p")).toHaveText(verdict);
+    // the limits as code states them, at the head of the limits, so no report leaves one out
+    await expect(paper.getByTestId("agent-report-limits").getByTestId("agent-report-stated").locator("li")).toHaveText(WING.written.sections[4].stated as string[]);
     await expect(paper.locator(".agent-report-equation .katex").first()).toBeVisible();
     const rows = WING.written.sections[2].rows as { label: string }[];
     await expect(paper.getByTestId("agent-report-results").locator("tbody th")).toHaveText(rows.map((r) => r.label));

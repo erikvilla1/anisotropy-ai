@@ -1,15 +1,16 @@
 {
  "written": {
-  "id": "0de50dea-8a90-44e9-8b53-73879f5ba614",
-  "project": "8396db55-3dde-418c-a2ef-0848def52e21",
+  "id": "ab0ea061-f869-4d32-817d-3f335d86cedd",
+  "project": "b5997792-5bf1-48d4-ba6b-c6fc400a0f6d",
   "kind": "coupon",
   "title": "Bracket for the north site",
-  "written_at": "2026-12-08T09:52:46.937214+00:00",
+  "written_at": "2026-12-08T11:30:43.694449+00:00",
   "sections": [
    {
     "key": "problem",
     "heading": "The problem",
     "verdict": [],
+    "stated": [],
     "paragraphs": [],
     "theory": [],
     "rows": [
@@ -61,6 +62,7 @@
     "key": "method",
     "heading": "How it was analysed",
     "verdict": [],
+    "stated": [],
     "paragraphs": [],
     "theory": [
      {
@@ -105,6 +107,7 @@
      "Tsai-Hill, ply 4 · 90°, the gauge section.",
      "At a grip edge R = 1.013, reported apart: stress there grows with a finer mesh."
     ],
+    "stated": [],
     "paragraphs": [],
     "theory": [],
     "rows": [
@@ -192,6 +195,7 @@
     "key": "checks",
     "heading": "Checks",
     "verdict": [],
+    "stated": [],
     "paragraphs": [],
     "theory": [],
     "rows": [
@@ -207,10 +211,11 @@
     "key": "limits",
     "heading": "Limits",
     "verdict": [],
-    "paragraphs": [
+    "stated": [
      "R is the load factor at first-ply failure, the onset of damage. The analysis is linear, so R scales the loading as applied, and no ply damage is modelled: past the first ply's failure the stresses are those of a laminate with every ply whole.",
      "The material's strengths and stiffnesses are the material library's values as the run read them."
     ],
+    "paragraphs": [],
     "theory": [],
     "rows": []
    }
@@ -219,12 +224,12 @@
   "model": null,
   "withheld": false,
   "reason": null,
-  "agent_version": "58d5d80c7767",
-  "record_sha256": "35f50d3ab5aaa2e4785575e45ac3d9d0a589c59fc57189d406b2cb397a0c7b10",
+  "agent_version": "9f2fe5b36f01",
+  "record_sha256": "d9c5322fbd592648c04ba7a1b5aac72359d5457da58983d4d72848eb98b08cc7",
   "runs": [
    {
     "what": "finite element analysis",
-    "job": "4578db45-2f5c-4fda-9e84-808277c17595",
+    "job": "5f558d08-75f5-4d1d-b899-89f44f7b18b9",
     "run": null,
     "finished_at": null
    }
@@ -444,13 +449,13 @@
    "runs": [
     {
      "what": "finite element analysis",
-     "job": "4578db45-2f5c-4fda-9e84-808277c17595",
+     "job": "5f558d08-75f5-4d1d-b899-89f44f7b18b9",
      "run": null,
      "finished_at": null
     }
    ]
   },
-  "run_id": "8aa22770-6f2c-4148-969a-d9e13b5b82ca"
+  "run_id": "eae1adce-0b03-4a4f-a754-be555b8e6be7"
  },
  "refused": {
   "detail": "A report is written from a finished analysis of the model as it stands. Run the analysis, then ask for the report."

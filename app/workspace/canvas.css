@@ -537,6 +537,8 @@
 .agent-report p { margin: 0 0 10px; }
 .agent-report-verdict { margin: 0 0 12px; padding: 10px 14px; border-left: 3px solid #111214; background: #f0f0ee; }
 .agent-report-verdict p { margin: 0; }
+.agent-report-stated { margin: 0 0 12px; padding: 0 0 0 18px; }
+.agent-report-stated li { margin: 0 0 6px; }
 .agent-report-theory { margin: 8px 0 14px; }
 .agent-report-theory figcaption { font-size: 12.5px; color: #6d6f75; }
 .agent-report-equation .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; }
@@ -558,6 +560,6 @@
   .cv-report-scroll { overflow: visible; padding: 0; }
   .agent-report { padding: 0; border-radius: 0; background: #ffffff; font-size: 10.5pt; }
   .agent-report h2 { break-after: avoid; }
-  .agent-report table, .agent-report figure, .agent-report-verdict, .agent-report tr { break-inside: avoid; }
+  .agent-report table, .agent-report figure, .agent-report-verdict, .agent-report tr, .agent-report-stated li { break-inside: avoid; }
   .agent-report-equation .katex-display { overflow: visible; }
 }

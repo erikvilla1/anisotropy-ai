@@ -20,6 +20,9 @@ test("a wing's report is read: its five sections in order, the verdict in the re
   const results = report.sections[2];
   assert.ok(results.verdict[0].startsWith("Passes the "), "the verdict is the analysis's own line");
   assert.ok(report.sections.every((s) => s.key === "results" || s.verdict.length === 0), "the verdict is in the results alone");
+  const limits = report.sections[4];
+  assert.ok(limits.stated[0].startsWith("No finite element check of this wing"), "the limits as code states them head their section");
+  assert.ok(report.sections.every((s) => s.key === "limits" || s.stated.length === 0), "and nowhere else");
   const method = report.sections[1];
   assert.ok(method.theory.length > 0 && method.theory.every((t) => t.cited && t.equations.length > 0));
   assert.ok(results.rows.length > 0 && results.rows.every((r) => r.label && r.value));
@@ -36,6 +39,13 @@ test("a coupon's report holds its verdict in the coupon page's words, and its ro
   assert.equal(rowValue(reaction), "16220 N");
   const where = results.rows.find((r) => r.id === "first_ply_where")!;
   assert.equal(rowValue(where), where.value, "a row with no unit is its value alone");
+});
+
+test("a report kept before the limits were placed by code reads with none stated; a stated line that is not text is refused", () => {
+  const before = { ...WING.written, sections: WING.written.sections.map(({ stated: _, ...s }: Record<string, unknown>) => s) };
+  assert.ok(readReport(before).sections.every((s) => s.stated.length === 0));
+  const broken = { ...WING.written, sections: WING.written.sections.map((s: Record<string, unknown>) => ({ ...s, stated: [1] })) };
+  assert.throws(() => readReport(broken), /could not be read/);
 });
 
 test("the reports' list is read, newest first as the API gives it", () => {

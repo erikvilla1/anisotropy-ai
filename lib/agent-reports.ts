@@ -12,7 +12,11 @@ export type SectionKey = (typeof SECTION_KEYS)[number];
 export type ReportTheory = { id: string; cited: string; equations: string[] };
 /** One row of a section's table: a fact of the record, its label, and its value and unit as the record prints them. */
 export type ReportRow = { id: string; label: string; value: string; unit: string };
-export type ReportSection = { key: SectionKey; heading: string; verdict: string[]; paragraphs: string[]; theory: ReportTheory[]; rows: ReportRow[] };
+/** A section as the API keeps it: in the results, the verdict as the analysis gives it; in the limits, the record's limits as code states
+ * them (`stated`), so no report leaves one out; the writer's words; the theory with its equations; its table. */
+export type ReportSection = {
+  key: SectionKey; heading: string; verdict: string[]; stated: string[]; paragraphs: string[]; theory: ReportTheory[]; rows: ReportRow[];
+};
 
 export type Report = {
   id: string;
@@ -47,9 +51,11 @@ function readRow(raw: unknown): ReportRow {
 
 function readSection(raw: unknown): ReportSection {
   if (!isObject(raw) || !(SECTION_KEYS as readonly unknown[]).includes(raw.key) || !isText(raw.heading)) throw unreadable();
-  const verdict = texts(raw.verdict), paragraphs = texts(raw.paragraphs);
-  if (!verdict || !paragraphs || !Array.isArray(raw.theory) || !Array.isArray(raw.rows)) throw unreadable();
-  return { key: raw.key as SectionKey, heading: raw.heading, verdict, paragraphs, theory: raw.theory.map(readTheory), rows: raw.rows.map(readRow) };
+  const verdict = texts(raw.verdict), paragraphs = texts(raw.paragraphs), stated = raw.stated === undefined ? [] : texts(raw.stated);
+  if (!verdict || !stated || !paragraphs || !Array.isArray(raw.theory) || !Array.isArray(raw.rows)) throw unreadable();
+  return {
+    key: raw.key as SectionKey, heading: raw.heading, verdict, stated, paragraphs, theory: raw.theory.map(readTheory), rows: raw.rows.map(readRow),
+  };
 }
 
 export function readReport(payload: unknown): Report {
