@@ -122,8 +122,9 @@ export type HoleMesh = { nodes: number; rings: number; elements: number };
 /** The study of an open-hole coupon's hole rows (ADR-0030 amendment 13), as `fields.hole_summary` writes it: whether the answer settled,
  * the estimated error left (a fraction; null where the series did not move one way with shrinking steps), the rows the answer is on, the
  * rows it began on (the second solver's mesh), how many meshes were solved, whether the last series is the finest the element limit
- * allows, and the series the estimate is made on. */
-export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh; first: HoleMesh; meshes: number;
+ * allows, and the series the estimate is made on. The rows the answer is on carry their rings' growth, which the run's files are
+ * written with (ADR-0129 amendment 7). */
+export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number }; first: HoleMesh; meshes: number;
   at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[] };
 
 export type Fields = {
