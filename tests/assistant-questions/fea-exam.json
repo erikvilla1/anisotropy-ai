@@ -41,6 +41,28 @@
           "\"coarse_beside\":[]"
         ]
       }
+    },
+    {
+      "ask": "is the mesh too coarse at the holes? I don't want to mesh the whole panel finer",
+      "kind": "yes-no",
+      "style": "plain",
+      "page": "part",
+      "part": "skin-panel-surface",
+      "setup": "exam-panel-sound",
+      "route": "plan",
+      "mcp": {
+        "tool": "read_part_model",
+        "context": "part",
+        "args": {
+          "part_id": "example",
+          "setup": "example"
+        },
+        "says": [
+          "in rings of 64 elements round each hole",
+          "\"coarse_beside\":[]",
+          "\"one_size_everywhere\":false"
+        ]
+      }
     }
   ]
 }
