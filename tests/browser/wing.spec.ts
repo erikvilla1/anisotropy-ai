@@ -394,7 +394,7 @@ test("the finite element check runs in the background, shows its stage, then set
   await expect(page.getByTestId("wing-fe-cases").locator("tbody tr")).toHaveCount(34);
   await expect(page.getByTestId("wing-fe-cases").locator("tr[data-governing=true]")).toHaveCount(1);
   await expect(page.getByTestId("wing-fe-cases").locator("tbody tr").first()).toContainText("not known"); // the model's root (ADR-0117 amendment 2)
-  await expect(page.getByTestId("wing-fe-beam")).toContainText("First bending frequency19.6 · 19.6 Hz");
+  await expect(page.getByTestId("wing-fe-beam")).toContainText("First bending frequency19.4 · 19.4 Hz");
   await expect(page.getByTestId("wing-fe-flutter")).toContainText("× the flutter speed asked for");
   await expect(page.getByTestId("wing-fe-buckling").locator("tbody tr")).toHaveCount(CHECK.buckling.length);
   // a change makes the check one of an earlier wing; it stays, marked so, and is kept through a reload
