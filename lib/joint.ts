@@ -21,8 +21,11 @@ export type JointTable = {
   steps: JointStep[];
   adhesives: JointAdhesive[];
   applied?: { load?: number };
-  stations?: { divisions?: number };
+  /** `at`: places reported besides the stations (ADR-0184 amendment 4), each a step and how far along it, or a distance from the joint's
+   * start in the table's length unit or the unit it names. The page asks for one only to answer a question, never in the table it keeps. */
+  stations?: { divisions?: number; at?: JointPlace[] };
 };
+export type JointPlace = { step: number; fraction: number } | { x: number; unit?: string };
 export type JointValue = number | string;
 
 /** The joint this page keeps: its name, which the engine never reads, and its table. */
@@ -125,7 +128,12 @@ export function withAdhesiveRemoved(joint: JointTable, index: number): JointTabl
 export type JointPeak = { value: number; step: number; end: "start" | "end"; x: number };
 export type JointStation = { x: number; step: number; fraction: number; shear: number };
 export type JointBoundary = { x: number; load_in_force: number; load_out_force: number };
-export type JointState = { load: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: { x: number; shear: number }[] };
+/** A place asked for, answered (amendment 4): where it is, the shear stress there and each adherend's force there. */
+export type JointPlaceAnswer = { x: number; step: number; fraction: number; shear: number; load_in_force: number; load_out_force: number };
+/** The load a step's adhesive passes from the load-in adherend to the load-out one (amendment 4). */
+export type JointStepLoad = { step: number; load: number };
+export type JointState = { load: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: { x: number; shear: number }[];
+  step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[] };
 export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null };
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
