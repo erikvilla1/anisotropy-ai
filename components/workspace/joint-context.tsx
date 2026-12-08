@@ -26,6 +26,8 @@ export type JointContextValue = {
   removeAdhesive(index: number): void;
   /** The example joint again, in place of this one. */
   restart(): void;
+  /** A whole joint in place of this one: the joint a plan's approval leaves (ADR-0184 amendment 2). */
+  replace(joint: JointTable): void;
   /** The engine's answer to the table as it stands, or to the last table it could work. */
   answer: JointAnswer | null;
   /** The answer is for an earlier table: the newest one is being worked, or was refused. */
@@ -94,6 +96,7 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
     addAdhesive: () => change(withAdhesiveAdded, true),
     removeAdhesive: (index) => change((j) => withAdhesiveRemoved(j, index), true),
     restart: () => { change(() => EXAMPLE_JOINT, true); setTitleState(""); },
+    replace: (next) => change(() => next, true),
   };
   return <JointContext.Provider value={value}>{children}</JointContext.Provider>;
 }

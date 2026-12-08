@@ -581,6 +581,19 @@ def test_every_gripped_coupon_runs_under_a_force(tool, tmp_path, kind):
         assert qa["checks"][-1]["check"] == "FEA-HOLE-SETTLED" and qa["checks"][-1]["verdict"] == ("pass" if study["settled"] else "warn")
         if len(study["solves"]) > 1:
             assert "It compared the first mesh round the hole" in next(c for c in qa["checks"] if c["check"] == "FEA-SECOND-SOLVER")["message"]
+        # the model file the page offers beside this answer (ADR-0129 amendment 7): the rows as typed, with the three the study ended on
+        # put in, give the run's own Abaqus deck, every keyword and data line of it
+        rows = summary["hole_study"]["rows"]
+        assert (rows["nodes"], rows["rings"]) != (study["solves"][0]["nodes"], study["solves"][0]["rings"])  # the study refined the rows
+        settled = tmp_path / "settled-values.json"
+        settled.write_text(json.dumps({**values, "hole_circumferential": rows["nodes"], "hole_radial": rows["rings"],
+                                       "hole_growth": rows["growth"]}), encoding="utf-8")
+        made = importlib.util.spec_from_file_location("studio_tool_for_settled_rows", TOOLS / "studio_tool.py")
+        studio = importlib.util.module_from_spec(made)
+        made.loader.exec_module(studio)
+        assert studio.model_file(settled, "abaqus", tmp_path / "download", tmp_path / "root") == "written"
+        lines = lambda path: [line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("**")]  # noqa: E731
+        assert lines(next((tmp_path / "download").glob("*.inp"))) == lines(paths.ours(name) / "decks" / f"{name}-abaqus.inp")
 
 
 @needs_ccx
