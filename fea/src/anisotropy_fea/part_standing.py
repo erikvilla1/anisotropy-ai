@@ -299,12 +299,12 @@ def study_check(study: dict) -> dict[str, Any]:
             for n in numbers]
     on = f"a mesh study on {len(meshes)} mesh{'es' if len(meshes) != 1 else ''}"
     if study.get("settled"):
-        return _check("mesh study", "pass", f"{on}: {_and(said)}")
+        return _check("mesh study", "pass", f"{on}: {'; '.join(said)}")
     if len(meshes) < 3:
         why = "a finer mesh would pass the elements a solve here may hold" if study.get("at_the_limit") else "a finer mesh could not be made"
         return _check("mesh study", "warn", f"{on} only: {why}, so nothing is estimated")
     walls = [str(meshes[-1]["wall"])] if meshes[-1].get("wall") and not next((n for n in numbers if n["name"] == "lowest strength ratio"), {}).get("settled") else []
-    return _check("mesh study", "warn", f"{on}: {_and(said)}", walls)
+    return _check("mesh study", "warn", f"{on}: {'; '.join(said)}", walls)
 
 
 def opening(result: dict, checks: list[dict], governing: dict | None, trusted: bool) -> str:

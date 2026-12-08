@@ -1402,7 +1402,8 @@ def _part_data(problem: PartSolveRequest, too_large: str, beside: dict[str, Any]
 def start_part_solve(actor: Actor, request: Request, response: Response,
                      problem: Annotated[PartSolveRequest, Depends(_read_part_solve)]) -> PartSolveOutput:
     """A part's solve (ADR-0169) started as a job (ADR-0170). The body is JSON: `file_base64`, the STEP file; `part_map` and `setup`, as
-    `/v1/part-setups` takes them; and optionally `element_size_mm`. The setup is first checked against the map in a process of its own,
+    `/v1/part-setups` takes them; and optionally `element_size_mm`, and `mesh_study`: true for the part solved on three meshes, each
+    finer everywhere, the study in its part-result (ADR-0189). The setup is first checked against the map in a process of its own,
     exactly as `/v1/part-setups` checks it (`LiveSolver.check_part_setup`): one that is not `ready` is answered 422 with the check's
     state, a sentence and the check with every problem, and no job starts. A ready one is solved in the background, through the job
     queue on the hosted tier, the file filed beside the job's row (never in it) and removed from the store and the disk as the run ends.
@@ -1415,11 +1416,12 @@ def start_part_solve(actor: Actor, request: Request, response: Response,
     data, _ = _part_data(problem, PART_SOLVE_TOO_LARGE)
     step = problem.file_bytes()
     receipt = PartSolveReceipt(bytes=len(step), sha256=hashlib.sha256(step).hexdigest(), setup_sha256=hashlib.sha256(data).hexdigest(),
-                               element_size_mm=problem.element_size_mm)
+                               element_size_mm=problem.element_size_mm, mesh_study=problem.mesh_study)
     check = _checked_for_a_part_job(request, actor, receipt, data, doing="solve", done="solved")["check"]
     inputs = {"kind": PART_SOLVE, **receipt.model_dump(), "walls": len(check.get("walls") or []), "regions": len(check.get("regions") or [])}
     return _start_part_job(request, response, lambda jobs: jobs.start_part_solve(actor, inputs, step, problem.part_map, problem.setup,
-                                                                                 problem.element_size_mm, user_email=_email(request)),
+                                                                                 problem.element_size_mm, user_email=_email(request),
+                                                                                 mesh_study=problem.mesh_study),
                            address=PART_SOLVES, not_started=PART_SOLVE_NOT_STARTED, output=_part_solve_output)
 
 

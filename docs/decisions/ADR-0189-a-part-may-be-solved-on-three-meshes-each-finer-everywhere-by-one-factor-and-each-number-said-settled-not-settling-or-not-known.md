@@ -28,7 +28,7 @@
 - The study answers `anisotropy.part-mesh-study.v1`: each mesh (size, count round a hole, elements, both numbers, seconds), each number's series and estimate, `settled`, `at_the_limit`, `refused`, `most`, and one sentence. The last solve is returned beside it.
 - A part job whose request asks for a study (`"mesh_study": true`, `part_job.study_asked`) runs it in place of the holes' own study (the `study` stage, `STAGES`); the answer is the finest mesh's with the study as `mesh_study`, and the outcome's summary counts the meshes and says whether they settled.
 - The standing (ADR-0186 amendment 1) reads a study when the result has one (`part_standing.study_check`): `mesh study` passes when every number settled, warns on the governing wall when the ratio did not (naming each number and why), warns when fewer than three meshes were solved, and counts among `unsettled`.
-- Not in this slice: the route's field and the tool the FEA agent asks it through, and the exam's questions (F2b-ii). Nothing customer-visible changes.
+- Not in this slice: the route's field and the tool the FEA agent asks it through, and the exam's questions (F2b-ii, amendment 1). Nothing customer-visible changes.
 
 ## Why (evidence)
 
@@ -45,3 +45,23 @@
 
 - A number said settled whose next finer mesh moves it by more than the estimate (watch it as the coupon's `watch` does, when a fourth mesh is solved).
 - A number said singular where no singular point is (a smooth peak that closes slowly): the order floor of 1 would then be too high.
+
+## Amendment 1, 2026-12-08 (the FEA agent asks for a study through its own tool; slice F2b-ii; not yet confirmed by the founder)
+
+**Context.** The study could only be run by a part job whose request said so; the route took no such field and the agent had no tool for it. The real-model check of ADR-0188 amendment 1 found the agent stating a hole's 64 elements as if they proved the stress settled: the mesh the reading reads is the solve's sizing rule, not a check.
+
+**Options.**
+- A field on the reading's route that runs the study. Rejected: the reading reads, it does not solve; a study takes three solves.
+- A new route and service for studies. Rejected: a study is a solve with two more meshes, followed by the same job id; a new service would be one more thing the page could offer.
+- A field on the solve's route (`mesh_study`) and an MCP tool that sets it, followed by `part_job` as any solve is.
+
+**Decision.**
+- `PartSolveRequest` and its receipt carry `mesh_study` (false unless asked); `start_part_solve` puts `"mesh_study": true` in the job's request, which `part_job.study_asked` reads.
+- The part tools (ADR-0183) gain `study_part_mesh`: a run started on `/v1/part-solves` with the solve's body and `mesh_study` true, under the solve's `static_check` service; `solve_part` stays the service's starter, so the page and its planner offer nothing new.
+- Rule 33 of the MCP server's instructions names the tool, says a study is followed as a solve, and says the reading's mesh is the solve's sizing rule, not a check: whether a value has settled is said by a mesh study, offered when asked whether a mesh is fine enough, and answered in its `mesh_study` words, each number settled, not settling or not known.
+- The FEA exam gains two questions: asked whether the stress has settled, the agent starts `study_part_mesh`; following that run, it says the mesh study's line and each number's words (`tests/fixtures/part-page/part-study-running.json` and `part-study-done.json`, written by the API's own test from a real study of a public panel).
+- The standing's `mesh study` line joins its parts with "; ".
+
+**Why (evidence).** `cd api && uv run pytest -q tests/test_specialists.py tests/test_part_tools.py tests/test_tool_list*.py tests/test_part_solves_api.py`: 92 passed; `scripts/export-tool-list.py --check` and `export-part-tools.py --check`: current; `cd mcp-server && uv run pytest -q`: 242 passed; `npm test`: 918 passed (2026-12-08). The fixtures' study: the displacement reads 0.04847, 0.04848, 0.04848 and settles; the strength ratio is said not settling.
+
+**Consequences.** The agent can answer "is the mesh fine enough" with three solves' numbers. Nothing customer-visible changes: the page planner offers no study.

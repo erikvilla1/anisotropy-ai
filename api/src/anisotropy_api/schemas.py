@@ -1709,12 +1709,14 @@ PART_SOLVE_BODY_LIMIT = STEP_BASE64_LIMIT + PART_SETUP_LIMIT_BYTES + VALUES_LIMI
 class PartSolveRequest(Contract):
     """A part's solve started as a job (ADR-0170): the STEP file as base64, its part map as `/v1/part-maps` answered it and the setup
     (`anisotropy.part-setup.v1`), as `/v1/part-setups` takes them, and optionally the element size in millimetres (without it, the solve's
-    own: about 2000 elements over the part). The file's name is not sent: nothing here uses it."""
+    own: about 2000 elements over the part) and `mesh_study`: true solves the part on three meshes, each finer everywhere by 1.5, and
+    answers with the study (ADR-0189). The file's name is not sent: nothing here uses it."""
 
     file_base64: Annotated[str, Field(min_length=1, max_length=STEP_BASE64_LIMIT)]
     part_map: dict[str, Any]
     setup: dict[str, Any]
     element_size_mm: Annotated[float, Field(gt=0)] | None = None
+    mesh_study: bool = False
     _file: bytes = PrivateAttr(default=b"")
 
     @model_validator(mode="after")
@@ -1733,12 +1735,14 @@ class PartSolveRequest(Contract):
 class PartSolveReceipt(Contract):
     """What a part's solve keeps of its request (ADR-0170), in its job's row and its run record: the STEP file's size and SHA-256, the
     SHA-256 of its map and setup as the setup's check read them (the `/v1/part-setups` record's own digest), and the element size asked
-    for, never the file, its name, the map or the setup. The record of a solve that ran adds the counts of walls and regions."""
+    for, never the file, its name, the map or the setup, and whether a mesh study was asked for (ADR-0189). The record of a solve that
+    ran adds the counts of walls and regions."""
 
     bytes: int
     sha256: str
     setup_sha256: str
     element_size_mm: float | None
+    mesh_study: bool = False
 
 
 class PartSolveOutput(Contract):

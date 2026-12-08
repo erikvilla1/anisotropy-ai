@@ -73,13 +73,15 @@ def parts() -> dict[str, dict]:
     """What the stand-in answers for each part (ADR-0177), every answer the API's own: the map as `POST /v1/part-maps` read the real file,
     the setup the part page holds on it and the API's check of that setup, and each run's polls from its start to its end. For the
     panel, `fixtures/part-answers.json` adds the API's answers to a setup with no load, to a refused design and to an unknown job,
-    written by `test_part_tools.py` from a running API."""
+    written by `test_part_tools.py` from a running API, and its mesh study's polls are the API's real study (ADR-0189,
+    `part-study-*.json`, written by api/tests/test_part_designs_api.py)."""
     panel, wing = fixture("skin-panel-surface.json", PART_PAGE), fixture("product-wing.json", PART_PAGE)
     repaired = fixture("part-approve-repair-wing.json", PLANNER)
     recorded = fixture("part-answers.json", FIXTURES)
     return {
         "skin-panel-surface": {"read": panel["read"], "setup": panel["setup"], "check": recorded["check_ready"], "solve": panel["polls"],
                                "design": [fixture("part-design-running.json", PART_PAGE), fixture("part-design-done.json", PART_PAGE)],
+                               "study": [fixture("part-study-running.json", PART_PAGE), fixture("part-study-done.json", PART_PAGE)],
                                "design_asked": PANEL_DESIGN, "recorded": recorded},
         "product-wing": {"read": wing["read"], "setup": repaired["setup"],
                          "check": {"run_id": None, "state": repaired["check"]["state"], "problem": None, "check": repaired["check"]["check"],
@@ -300,6 +302,8 @@ class FakeApi:
         runs = {"/v1/part-solves": ("solves", "solve", None), "/v1/part-designs": ("designs", "design", "design"),
                 "/v1/part-repairs": ("repairs", "repair", "repair")}
         kind, held, asked = runs[path]
+        if path == "/v1/part-solves" and body.get("mesh_study") is True:  # a mesh study is a solve asked for its study (ADR-0189)
+            held = "study"
         if asked is not None and stated(body.get(asked)) != stated(part.get(f"{held}_asked")):
             if name == "skin-panel-surface" and asked == "design" and stated(body["design"]) == stated({**PANEL_DESIGN, "most_plies": 99}):
                 return httpx.Response(422, json=part["recorded"]["design_refused"])

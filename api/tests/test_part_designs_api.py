@@ -436,3 +436,55 @@ def test_a_public_panel_is_designed_as_a_job_by_the_real_tools_and_the_pages_fix
         assert set(kept) == set(ours) and kept["state"] == ours["state"] and kept["stages"] == ours["stages"], name
     kept = json.loads((PAGES / "part-design-done.json").read_text(encoding="utf-8"))["result"]
     assert [(r["id"], r["chosen"]["stack"]) for r in kept["regions"]] == [(r["id"], r["chosen"]["stack"]) for r in result["regions"]]
+
+
+@pytest.mark.skipif(not READY, reason="the fea environment with Gmsh (uv sync --extra mesh in fea/) and CalculiX are not both installed")
+def test_a_public_panels_mesh_study_runs_as_a_solve_by_the_real_tools_and_its_fixtures_are_its_answers(tmp_path, monkeypatch):
+    """ADR-0189: the skin panel set up as the page holds it, solved through /v1/part-solves with `mesh_study`: true by the solve's own
+    tool, is solved on three meshes, each finer everywhere by 1.5, in the `study` stage; its part-result is the finest mesh's with the
+    study, and its standing reads it. The MCP server's stand-in answers study_part_mesh with this test's answers
+    (`part-study-running.json`, `part-study-done.json`), written again with ANISOTROPY_WRITE_PLANNER_FIXTURES=1."""
+    from anisotropy_api.coupon_jobs import part_job_command
+    from test_planner_kinds import fixed
+
+    uv = shutil.which("uv")
+    drawn = subprocess.run([uv, "run", "--project", str(FEA), "--no-sync", "python", "-c", WRITE_PANEL, str(tmp_path)], cwd=FEA,
+                           capture_output=True, text=True, timeout=120)
+    assert drawn.returncode == 0, drawn.stderr
+    encoded = base64.b64encode(Path(drawn.stdout.strip().splitlines()[-1]).read_bytes()).decode("ascii")
+    page = json.loads((PAGES / "skin-panel-surface.json").read_text(encoding="utf-8"))
+    live = LiveSolver([uv, "run", "--project", str(FEA), "--no-sync", "python", str(coupon_jobs.STUDIO), "--root", str(tmp_path / "coupons")],
+                      tmp_path / "live", 0, timeout_s=60.0, wait_s=60.0)
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    monkeypatch.setattr(app.state, "coupon_jobs", CouponJobs(None, lambda *a: None, tmp_path / "jobs", part=part_job_command()), raising=False)
+    polls = []
+    try:
+        answer = client.post("/v1/part-solves", json={"file_base64": encoded, "part_map": page["read"]["map"], "setup": page["setup"],
+                                                      "mesh_study": True})
+        assert answer.status_code == 202, answer.text
+        deadline = time.monotonic() + 600
+        status = answer.json()
+        while status["state"] in ("queued", "running"):
+            assert time.monotonic() < deadline
+            polls.append(status)
+            time.sleep(0.05)
+            status = client.get(f"/v1/part-solves/{status['job_id']}").json()
+    finally:
+        live.close()
+    assert status["state"] == "done", (status["problem"], status["message"])
+    result = status["result"]
+    study = result["mesh_study"]
+    assert study["schema"] == "anisotropy.part-mesh-study.v1" and len(study["meshes"]) == 3
+    assert result["mesh"]["elements"] == study["meshes"][-1]["elements"] and "study" in status["stages_done"]
+    assert any(c["name"] == "mesh study" for c in result["standing"]["checks"])
+    running = [poll for poll in polls if poll["state"] == "running" and poll["stage"] == "study"][-1]
+    for name, body in (("part-study-running.json", running), ("part-study-done.json", status)):
+        ours = fixed(body)
+        path = PAGES / name
+        if os.environ.get(WRITE) == "1":
+            path.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        assert set(kept) == set(ours) and kept["state"] == ours["state"] and kept["stages"] == ours["stages"], name
+    kept = json.loads((PAGES / "part-study-done.json").read_text(encoding="utf-8"))["result"]["mesh_study"]
+    assert [round(m["element_size_mm"], 4) for m in kept["meshes"]] == [round(m["element_size_mm"], 4) for m in study["meshes"]]

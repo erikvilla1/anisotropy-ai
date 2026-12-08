@@ -159,7 +159,8 @@ def test_a_solve_runs_in_the_background_and_its_part_result_comes_back_with_its_
                               "element_size_mm": 10, "map": "anisotropy.part-map.v1"}
     job = jobs.get(uuid.UUID(body["job_id"]))
     assert job.inputs == {"kind": "part_solve", "bytes": len(STEP), "sha256": hashlib.sha256(STEP).hexdigest(),
-                          "setup_sha256": job.inputs["setup_sha256"], "element_size_mm": 10.0, "walls": 2, "regions": 1}
+                          "setup_sha256": job.inputs["setup_sha256"], "element_size_mm": 10.0, "mesh_study": False, "walls": 2,
+                          "regions": 1}
 
 
 def test_the_solve_opens_the_file_with_none_of_the_services_keys(here, monkeypatch):
@@ -349,7 +350,8 @@ def test_through_the_queue_the_file_waits_in_the_store_never_the_row_and_is_gone
     row = fetch_job(table, job_id)
     assert row.state == "queued" and front.jobs == {} and row.source == input_key(str(job_id), "request.json")
     assert row.inputs == {"kind": "part_solve", "bytes": len(STEP), "sha256": hashlib.sha256(STEP).hexdigest(),
-                          "setup_sha256": row.inputs["setup_sha256"], "element_size_mm": 10.0, "walls": 2, "regions": 1}
+                          "setup_sha256": row.inputs["setup_sha256"], "element_size_mm": 10.0, "mesh_study": False, "walls": 2,
+                          "regions": 1}
     written = json.dumps([row.inputs, row.options, row.source, row.message])
     assert "ISO-10303" not in written and base64.b64encode(STEP).decode() not in written and "anisotropy.part-map.v1" not in written
     assert set(store.objects) == {input_key(str(job_id), "part.step"), input_key(str(job_id), "request.json")}
