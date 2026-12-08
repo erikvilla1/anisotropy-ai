@@ -15,7 +15,7 @@ How a piece of work goes from a role that builds to the live site. Its point is 
 1. **Read first.** `AGENTS.md`, the role's file, the decision records of the part touched, and, before changing a solver, a reading of results, a settle rule or what an agent is told, the private findings list.
 2. **One slice.** Small enough to review: one ability, with its tests. Work on a branch; never commit to `main`.
 3. **Prove it.** Run the tests that cover the change and keep their output. Re-run only what failed while fixing. A run expected to pass ten minutes goes to the pull request's checks.
-4. **Write it down.** A decision record or an amendment when a choice was made, the changelog line, the theory page when physics changed, the questions when what a model is shown changed.
+4. **Write it down.** A decision record or an amendment when a choice was made (before taking a new record's number, check that no open pull request has taken it), the changelog line, the theory page when physics changed, the questions when what a model is shown changed.
 5. **Open the pull request** from the template, with the commands run and their results.
 6. **Hand it to the merge desk** at once with "ready": its number and base, its kind (fix, tests only, new feature), the founder's words if he already said to ship it, and what is still pending (the checks, a real-model check, his yes).
 7. **Keep building.** Start the next slice on a branch stacked on this one. Do not wait for the checks, the merge or the deploy.

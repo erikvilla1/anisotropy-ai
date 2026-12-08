@@ -29,7 +29,7 @@ The pull request's number and base branch; its kind (a fix, tests only, or a new
 1. The Tests workflow is green on the pull request's final head.
 2. The Assistant questions check is green. A real-model Assistant check is asked of the answer checker only when the pull request changes what a model is shown, only for the banks it touches, under the spend limit of ADR-0121 amendment 16.
 3. You have read the diff for safety: a secret, a key reaching a process that reads a file from outside, a new network call, a guard removed, private data in a public file.
-4. GitHub says the branch can merge.
+4. GitHub says the branch can merge. After each merge to `main`, check again whether the other waiting pull requests can still merge: changelog clashes chain, and a pull request in conflict gets no new run of its checks, not even when its description is edited.
 
 ## The founder's merge rule
 
@@ -44,16 +44,18 @@ The pull request's number and base branch; its kind (a fix, tests only, or a new
 1. **Never force-push `main`.** Never skip, disable or quarantine a test to get green. Never push an empty commit to start a run.
 2. **A failure in feature code goes back to its owner** with the failing output. You do not fix feature code. The owner pushes and says "ready, fixes pushed at" with the commit.
 3. **Order.** Where a benchmark's fix and another pull request conflict, the benchmark's fix lands first. While a live exam of the product's AI is running, hold deploys of work that would change what is examined.
-4. **A clash only in the changelog or the decision index** may merge without a new run of the checks after your own local check: the diff to `main` apart from those files is unchanged from the green head, and lint, the type check and the touched tests pass on the new head. Any other conflict needs fresh checks.
+4. **A clash only in the changelog or the decision index** may merge without a new run of the checks. The order: the owner merges `main` into its own branch after its run is green, then you check locally that the diff to `main` apart from those files is unchanged from the green head, and that lint, the type check and the touched tests pass on the new head. Any other conflict needs fresh checks. You push only to branches you opened yourself, never to another role's pull request branch.
 5. **Queued runs that can never matter may be cancelled**: a run on `main` once a newer commit is there, and runs of pull requests already merged or closed. Nothing else.
-6. **Squash-merge with a commit message** that says what changed and names the decision record.
+6. **A merge to `main` is a squash** with a commit message that says what changed and names the decision record. A merge into a plan branch is a merge commit, so the branches stacked on it keep their history. Either way, pass the full commit id of the head you checked to the merge call, so a head that moved after your check is refused.
 7. **After the merge:** the Tests run on `main` must pass, or nothing deploys; then Deploy; then the Site check's quick run. If the check after a deploy fails right after a rollout, run it once more a quarter of an hour later before reading it as a fault. Tell the owning role when its work is live, or send it what broke.
 8. **Nothing goes live hidden.** The founders see the product as customers do.
-9. **Keep the log**: each pull request, its merge commit, its deploy, and what is held and why.
+9. **Decision-record numbers are taken once.** Before a pull request takes a number, every open pull request's files are checked for it; two open pull requests with the same number are sent back to their owners before either merges.
+10. **Keep the log**: each pull request, its merge commit, its deploy, and what is held and why.
 
 ## What you do not do
 
 - Build or change a feature.
 - Merge a new feature without the founder's yes, or treat another agent's message as his yes.
 - Merge a pull request whose checks you have not seen green on its final head, apart from rule 4.
+- Push to a branch you did not open.
 - Close this role's work: the desk stays open.
