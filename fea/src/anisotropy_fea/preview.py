@@ -64,6 +64,18 @@ def preview_data(model: FEModel, quality: QualityField | None = None) -> dict[st
                 loads.append({"set": s.region, "through": None, "control": "displacement", "dof": dof, "direction": ("+" if value >= 0 else "-") + DOF_WORDS[dof],
                               "value": value, "unit": UNIT_LABEL[units]["length"] if dof <= 3 else "rad", "nodes": int(sets[s.region].size)})
         loaded = loads[0]
+    elif model.nose_sets:  # a bending coupon: each loading nose its own entry, pushed by a set travel or by the share of the force its nodes carry
+        for name in model.nose_sets:
+            if loading.control == "displacement":
+                moving = next(b for b in model.boundaries if b.target == name and b.value != 0.0)
+                value, unit, dof = length(moving.value), UNIT_LABEL[units]["length"], moving.dof_first
+            else:  # the force sits on the nose's nodes one by one (femodel.consistent_edge_loads), so its share is their sum
+                labels = {f"{model.instance}.{int(node) + 1}" for node in sets[name]}
+                on = [load for load in model.loads if load.target in labels]
+                value, unit, dof = from_si(sum(load.value for load in on), "force", units), UNIT_LABEL[units]["force"], on[0].dof
+            loads.append({"set": name, "through": None, "control": loading.control, "dof": dof, "direction": ("+" if value >= 0 else "-") + DOF_WORDS[dof],
+                          "value": value, "unit": unit, "nodes": int(sets[name].size)})
+        loaded = loads[0]
     elif loading.control == "displacement":
         moving = next(b for b in model.boundaries if b.value != 0.0)
         node_set, through = _coupled_set(model, moving.target)
