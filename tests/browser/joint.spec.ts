@@ -7,13 +7,14 @@ import { pageErrors } from "./page-errors";
  * written by scripts/joint-fixtures.py and checked against the API by api/tests/test_joints_api.py). What the page sends is recorded,
  * so each test can say what was asked. */
 const read = (name: string) => JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf-8"));
-const LOADED = read("example-answer"), UNLOADED = read("example-limit");
+const LOADED = read("example-answer"), UNLOADED = read("example-limit"), TWO = read("example-two-adhesives");
 
 type Sent = { joint?: Record<string, unknown> & { steps?: Record<string, number>[]; adhesives?: Record<string, unknown>[]; applied?: unknown } };
 
-/** Plays the joint's route: the loaded example's answer while a load is stated, the unloaded one's otherwise, each with the table sent
- * as the table read; a refusal when `refuse` says so. */
-async function playJoints(page: Page, refuse: (body: Sent) => string | null = () => null): Promise<Sent[]> {
+/** Plays the joint's route: the loaded example's answer while a load is stated, the unloaded one's otherwise (or `answerFor`'s), each
+ * with the table sent as the table read; a refusal when `refuse` says so. */
+async function playJoints(page: Page, refuse: (body: Sent) => string | null = () => null,
+  answerFor: (body: Sent) => Record<string, unknown> = (body) => (body.joint?.applied ? LOADED : UNLOADED)): Promise<Sent[]> {
   const sent: Sent[] = [];
   await page.route(/\/v1\/.*/, (route: Route) => {
     const path = new URL(route.request().url()).pathname;
@@ -23,8 +24,7 @@ async function playJoints(page: Page, refuse: (body: Sent) => string | null = ()
       sent.push(body);
       const refused = refuse(body);
       if (refused) return reply(422, { detail: refused });
-      const answer = body.joint?.applied ? LOADED : UNLOADED;
-      return reply(200, { ...answer, joint: body.joint });
+      return reply(200, { ...answerFor(body), joint: body.joint });
     }
     return reply(404, { detail: "not in this scenario" });
   });
@@ -78,6 +78,36 @@ test("a change is worked at once, steps and adhesives are added, and with no loa
   await page.reload();
   await expect(page.getByTestId("joint-steps-0-length")).toHaveValue("10");
   await expect(page.getByTestId("joint-step")).toHaveCount(5);
+});
+
+test("Details shows every adhesive's forces at the steps' boundaries and the load each step passes, in the engine's numbers (ADR-0184 amendment 5)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await playJoints(page, () => null, (body) => ((body.joint?.adhesives?.length ?? 1) > 1 ? TWO : LOADED));
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await page.getByTestId("joint-adhesive-add").click();
+  await page.getByTestId("joint-adhesives-1-name").fill("paste adhesive");
+  await page.getByTestId("joint-adhesives-1-shear-modulus").fill("1100");
+  await page.getByTestId("joint-adhesives-1-thickness").fill("0.25");
+  await page.getByTestId("joint-adhesives-1-shear-strength").fill("30");
+  await expect.poll(() => sent.at(-1)?.joint).toEqual(TWO.joint);
+  await page.getByTestId("details-toggle").click();
+  const forces = page.getByTestId("joint-forces");
+  await expect(forces.locator("thead th")).toHaveText(["From the start (mm)", "Boundary", "film adhesive: left laminate (N/mm)", "film adhesive: right laminate (N/mm)",
+    "paste adhesive: left laminate (N/mm)", "paste adhesive: right laminate (N/mm)"]);
+  await expect(forces.locator("tbody tr")).toHaveCount(5);
+  await expect(forces.locator("tbody tr").nth(1).locator("td")).toHaveText(["8", "Between steps 1 and 2", "177.8", "72.18", "177.9", "72.13"]);
+  const loads = page.getByTestId("joint-step-loads");
+  await expect(loads.locator("thead th")).toHaveText(["Step", "film adhesive (N/mm)", "paste adhesive (N/mm)"]);
+  await expect(loads.locator("tbody tr").first().locator("td")).toHaveText(["1", "72.18", "72.13"]);
+  // at each elastic limit (the switch sits on the stage, under Details), both tables change to each adhesive's own limit
+  await page.getByTestId("details-toggle").click();
+  await page.getByTestId("joint-basis-limit").click();
+  await page.getByTestId("details-toggle").click();
+  await expect(forces.locator("caption")).toHaveText("Each adherend's force per unit width at the steps' boundaries, each adhesive at its own elastic limit load.");
+  await expect(forces.locator("tbody tr").first().locator("td").nth(4)).toHaveText("339.8");
+  expect(errors).toEqual([]);
 });
 
 test("a joint the engine refuses says so in its words and keeps the last answer", async ({ page }) => {
