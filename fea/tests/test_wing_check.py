@@ -13,7 +13,12 @@ from anisotropy_engine.wing import analyze_wing, wing_from_dict
 from anisotropy_engine.wing.wing_file import SPEED_UNITS, wing_report
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
-from anisotropy_fea.wing_check import OUTPUT_KEY, REPORT, STAGES, Unchecked, check_report, main, solve_check
+from types import SimpleNamespace
+
+from anisotropy_fea import wing_check
+from anisotropy_fea.wing_check import (
+    OUTPUT_KEY, REPORT, SETTLE_STAGES, STAGES, Unchecked, check_report, check_wing, main, settle_of, settle_words, solve_check,
+)
 
 EXAMPLE = Path(__file__).parents[2] / "engine" / "examples" / "example-wing.toml"
 COARSE_MM = 60.0  # as test_wing_model.py: coarse enough for every change's test run
@@ -54,7 +59,9 @@ def test_the_tool_ends_done_with_its_report_and_every_stage_behind_it(run):
     assert progress["stage"] is None and progress["done"] == list(STAGES) and progress["stages"] == list(STAGES)
     assert set(progress["timings"]) == {f"{stage}_s" for stage in STAGES}
     report = json.loads((folder / "out" / REPORT).read_text(encoding="utf-8"))
-    assert outcome["message"].startswith(f"Lowest margin outboard of the root {report['lowest']['margin_ultimate']:+.3f} by the finite element model")
+    assert outcome["message"].startswith(f"Lowest margin from {report['root_zone']:.3g} m out {report['lowest']['margin_ultimate']:+.3f} "
+                                         "by the finite element model, ")  # one mesh: no settle check, so no words of one
+    assert "settle" not in report
 
 
 @needs_both
@@ -90,7 +97,10 @@ def test_the_model_agrees_with_the_hand_calculation_on_the_example(solved):
     for row in report["cases"]:
         hand, fe = row["tip_deflection"]["hand"], row["tip_deflection"]["fe"]
         assert abs(fe - hand) <= 0.05 * abs(hand) + 0.5, f"case {row['number']}: tip {fe:.1f} mm against {hand:.1f} mm"
-    assert abs(report["lowest"]["margin_ultimate"] - report["lowest_hand"]["margin_ultimate"]) < 0.05
+    # the same case and check govern; the model's margin is the lower, read on the root zone's line where the stresses rise toward the
+    # clamp, which on a mesh this coarse (elements near the zone's length) it reads well below its settled value (ADR-0117 amendment 2)
+    fe, hand = report["lowest"], report["lowest_hand"]
+    assert (fe["case"], fe["check"]) == (hand["case"], hand["check"]) and fe["margin_ultimate"] < hand["margin_ultimate"]
     assert report["beam"]["first_bending_frequency"]["fe"] == pytest.approx(report["beam"]["first_bending_frequency"]["hand"], rel=0.05)
     assert report["flutter"]["altitudes"] and all(a["times_required"] > 1 for a in report["flutter"]["altitudes"])
     assert {b["part"] for b in report["buckling"]} <= {"Upper skin", "Lower skin", "Front spar", "Rear spar"} and report["buckling"]
@@ -153,5 +163,47 @@ def test_the_browser_tests_check_has_the_shape_the_tool_writes(solved):
         return "value"
     for name in ("example-check", "plan-check"):
         fixture = json.loads((folder / "wing" / f"{name}.json").read_text(encoding="utf-8"))
+        settle, coarse = fixture.pop("settle"), fixture["seconds"].pop("coarse")  # the settle check's, which `check_wing` adds
         assert shape(fixture) == shape(check_report(solved, "SI", "m/s"))
-        assert fixture["wing"] == "Example straight wing" and fixture["model"]["element_size"] == 40.0 and len(fixture["cases"]) == 34
+        assert set(settle) == SETTLE_KEYS and settle["element_sizes"] == [28.28, 20.0, 14.14] and coarse > 0
+        assert fixture["wing"] == "Example straight wing" and fixture["model"]["element_size"] == 14.14 and len(fixture["cases"]) == 34
+
+
+SETTLE_KEYS = {"element_sizes", "margins", "root_margins", "formal_order", "order", "order_used", "safety", "left", "left_margin", "settled"}
+
+
+def meshes(*lowest: tuple[float, float]) -> list[list]:
+    """Each mesh's cases as `settle_of` reads them: one case's lowest strength ratio past the root zone and at the root."""
+    return [[SimpleNamespace(governing=SimpleNamespace(strength_ratio=past), root_checks=[SimpleNamespace(strength_ratio=root)])]
+            for past, root in lowest]
+
+
+def test_the_settle_check_takes_the_rules_cautious_branch_and_says_settled_only_at_its_mark():
+    """ADR-0117 amendment 2: the headline has no formal order, so the one settle rule (Celik et al. 2008) always takes its cautious
+    branch, safety 3; "settled" only where what may remain is under 1 %; the root's own lowest, which falls, is reported beside it."""
+    sizes, ultimate = [0.02828, 0.02, 0.01414], 1.5
+    rising = settle_of(sizes, meshes((1.6173, 1.108), (1.6382, 1.017), (1.6459, 0.958)), ultimate, 1e-3)
+    assert set(rising) == SETTLE_KEYS and rising["formal_order"] is None and rising["safety"] == 3.0 and rising["order_used"] <= 2.0
+    assert rising["element_sizes"] == pytest.approx([28.28, 20.0, 14.14]) and not rising["settled"]
+    assert rising["margins"] == pytest.approx([1.6173 / 1.5 - 1, 1.6382 / 1.5 - 1, 1.6459 / 1.5 - 1])
+    assert rising["root_margins"][0] > rising["root_margins"][1] > rising["root_margins"][2]
+    assert rising["left_margin"] == pytest.approx(rising["left"] * 1.6459 / 1.5)
+    assert settle_words(rising) == f" (not settled: about {100 * rising['left']:.2g} % may remain)"
+    still = settle_of(sizes, meshes((1.6400, 1.1), (1.6410, 1.0), (1.6413, 0.9)), ultimate, 1e-3)
+    assert still["settled"] and still["left"] < 0.01 and settle_words(still) == " (settled)"
+    turning = settle_of(sizes, meshes((1.62, 1.1), (1.65, 1.0), (1.63, 0.9)), ultimate, 1e-3)
+    assert turning["left"] is None and not turning["settled"]
+    assert settle_words(turning) == " (not settled: the meshes move it both ways, by up to 0.02)" and settle_words(None) == ""
+
+
+@needs_both
+def test_with_meshes_the_cases_are_solved_on_the_coarser_ones_first_and_the_report_carries_the_settle_check(solved, monkeypatch):
+    """`check_wing` with three meshes: the two coarser ones' stages first, the check on the finest, and its report the settle check's."""
+    seen = []
+    monkeypatch.setattr(wing_check, "coarse_cases", lambda wing, envelope, size, workdir, threads: seen.append(size) or solved.cases)
+    monkeypatch.setattr(wing_check, "solve_check", lambda wing, envelope, element_size_m, **options: seen.append(element_size_m) or solved)
+    stages = []
+    report = check_wing(*wing_from_dict(example()), "SI", "m/s", meshes_mm=(80.0, 70.0, 60.0), on_stage=stages.append)
+    assert seen == pytest.approx([0.08, 0.07, 0.06]) and stages == list(SETTLE_STAGES)
+    assert report["settle"]["element_sizes"] == pytest.approx([80.0, 70.0, 60.0]) and report["settle"]["settled"]  # one answer thrice
+    assert report["seconds"]["total"] == pytest.approx(round(solved.seconds, 2) + report["seconds"]["coarse"], abs=0.02)

@@ -19,7 +19,8 @@ from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.wing_model import (
     MAX_LAYERS, PATTERNS, SKINS, WEBS, WingModelError, bays, build_wing_model, buckling_cases, case_factors, check_describable, element_loads,
-    elset_name, fe_cases, fe_section, layers, panel_buckling, read_modes, run_modes, run_wing_model, schrenk_lift, serendipity,
+    elset_name, fe_cases, fe_section, layers, line_readings, panel_buckling, point_places, read_modes, root_zone, run_modes, run_wing_model,
+    schrenk_lift, serendipity,
     strip_pressure, typical_section, web_elements,
 )
 from anisotropy_fea.wing_shape import mid_surface_section, reference_depth
@@ -211,6 +212,26 @@ def solved(box_model, tmp_path_factory):
     if find_ccx() is None:
         pytest.skip("CalculiX not found")
     return run_wing_model(box_model, tmp_path_factory.mktemp("wing"))
+
+
+@needs_gmsh
+@needs_ccx
+def test_the_root_zones_line_is_read_between_the_points_by_the_field_through_them(box_model, solved):
+    """ADR-0117 amendment 2: every element the line one web height out crosses is read on it, each layer's level from its four in-plane
+    points with weights that sum to one; the points' own places, carried so, land on the line itself, as a field bilinear in the
+    element's coordinates must."""
+    zone = root_zone(box_model)
+    line = line_readings(box_model, solved, zone)
+    places = point_places(box_model, solved)
+    crossed = np.flatnonzero(np.ptp(box_model.mesh.nodes[box_model.mesh.elements[:, :8], 1], axis=1) > 0)
+    crossed = crossed[(box_model.mesh.nodes[box_model.mesh.elements[crossed, :8], 1].min(axis=1) < zone)
+                      & (box_model.mesh.nodes[box_model.mesh.elements[crossed, :8], 1].max(axis=1) > zone)]
+    assert set(line.element.tolist()) == set(crossed.tolist())
+    assert line.place[:, 1] == pytest.approx(zone, abs=1e-12)
+    assert line.weights.sum(axis=1) == pytest.approx(1.0, abs=1e-12)
+    assert line.stress(places) == pytest.approx(line.place, abs=1e-12)
+    nodes = box_model.mesh.nodes[box_model.mesh.elements[solved.point_element, :8]]
+    assert np.all((places >= nodes.min(axis=1) - 1e-12) & (places <= nodes.max(axis=1) + 1e-12))  # each point inside its element
 
 
 @needs_gmsh

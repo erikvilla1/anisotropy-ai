@@ -491,6 +491,16 @@ export type HandAndModel = { hand: number | null; fe: number | null };
 export type FeWhere = {
   case: number; label: string; altitude: number; check: string; margin_ultimate: number | null;
   part?: string | null; station?: number | null; chord?: number | null; ply_angle?: number | null; mode?: string | null;
+  /** On the line one web height from the root, where the model's stress is read between its points (ADR-0117 amendment 2). */
+  on_line?: boolean;
+  /** Where the model has no finite value, so none is known from it: the root's held joint. */
+  not_known?: { is: string } | null;
+};
+/** The settle check of the model's lowest margin past the root zone (ADR-0117 amendment 2): the lowest on each mesh, coarsest first,
+ * and what may remain in the finest's by the one settle rule. A check made before it was reported has none. */
+export type FeSettle = {
+  element_sizes: number[]; margins: number[]; root_margins: number[]; formal_order: number | null; order: number | null;
+  order_used: number | null; safety: number | null; left: number | null; left_margin: number | null; settled: boolean;
 };
 /** The check's report as the API sends it, in the wing file's units: the model's numbers beside the hand calculation's. */
 export type WingFeReport = {
@@ -499,7 +509,8 @@ export type WingFeReport = {
   strength_basis?: WingStrengthBasis;
   units: Record<string, string>;
   model: { elements: number; nodes: number; element_size: number; skins: string; equations: number | null };
-  seconds: { build: number; static: number; modes: number; total: number };
+  /** `coarse`: the settle check's coarser meshes, counted in `total`. */
+  seconds: { build: number; static: number; modes: number; coarse?: number; total: number };
   root_zone: number;
   lowest: FeWhere; lowest_hand: FeWhere; lowest_root: FeWhere;
   cases: { number: number; label: string; altitude: number; tip_deflection: HandAndModel; tip_twist: HandAndModel; skin: HandAndModel;
@@ -512,6 +523,7 @@ export type WingFeReport = {
     altitudes: { altitude: number; speed: number | null; frequency: number | null; times_required: number | null }[] };
   buckling: { case: number; label: string; altitude: number; part: string; station: number; factor: number; margin_ultimate: number | null;
     hand_skin: number | null; hand_web: number | null }[];
+  settle?: FeSettle;
 };
 export type FeCheckState = "queued" | "running" | "done" | "stopped" | "refused";
 /** The check as it stands, as the API sends it. */
@@ -521,7 +533,10 @@ export type WingFeCheck = {
 };
 
 /** The check's steps in words, by the tool's names for them. */
-export const FE_STAGES: Record<string, string> = { build: "Building the model", solve: "Solving the flight loads", modes: "Vibration modes and flutter" };
+export const FE_STAGES: Record<string, string> = {
+  "coarse 1": "Solving on a coarser mesh", "coarse 2": "Solving on a finer mesh", build: "Building the model", solve: "Solving the flight loads",
+  modes: "Vibration modes and flutter",
+};
 /** The model's checks in words. */
 export const FE_CHECK_WORDS: Record<string, string> = {
   "skin plies": "skin strength", "spar plies": "spar web strength", "rib plies": "rib strength", "core shear": "core shear",
@@ -551,20 +566,48 @@ export function feWhereWords(where: FeWhere, units: Record<string, string>): str
   return parts.join(", ");
 }
 
-/** The check in a few lines, from its report: the lowest margin by the model and by the hand calculation away from the clamped root, where
- * the model's is, and what the model says at the root itself, where its clamp raises the stresses. Every number is the report's. */
+/** The settle check in a few words (ADR-0117 amendment 2): "settled" only at the rule's mark, else what may remain, as a part's
+ * displacement says it; nothing for a check made before it was reported. */
+export function feSettleWords(settle: FeSettle | undefined): string {
+  if (!settle) return "";
+  if (settle.settled) return " (settled)";
+  if (settle.left === null || settle.left_margin === null) {
+    // the series turns: how far the meshes move it, in margin
+    return ` (not settled: the meshes move it both ways, by up to ${shown(Math.max(...settle.margins) - Math.min(...settle.margins), 2)})`;
+  }
+  return ` (not settled: about ${shown(100 * settle.left, 2)} % may remain, ${shown(settle.left_margin, 2)} in margin)`;
+}
+
+/** The check in a few lines, from its report: the lowest margin by the model and by the hand calculation further than one web height
+ * from the clamped root, where the model's is and whether the line at that distance governs, and what the model says closer to the
+ * root, where its clamp has no finite stress. Every number is the report's. */
 export function feWords(report: WingFeReport): { headline: string; where: string; root: string } {
-  const fe = report.lowest, hand = report.lowest_hand, root = report.lowest_root;
+  const fe = report.lowest, hand = report.lowest_hand, root = report.lowest_root, settle = report.settle;
   const length = unitText(report.units.length);
+  const zone = `${shown(report.root_zone, 3)} ${length}`;
+  const basis = report.strength_basis ? `, on ${strengthWords({ strength_basis: report.strength_basis } as WingMaterialShown)}` : "";
+  const where = `The model's: ${FE_CHECK_WORDS[fe.check] ?? fe.check}, ${feWhereWords(fe, report.units)}, case ${fe.case} (${fe.label}). `;
+  if (!settle) {
+    // a check made before the settle check: its own words, read at the model's points from one web height out
+    return {
+      headline: `Away from the clamped root (from ${zone} out): lowest margin ${marginText(fe.margin_ultimate)} by the finite `
+        + `element model, ${marginText(hand.margin_ultimate)} by the hand calculation${basis}.`,
+      where: `${where}Both are read from ${zone} out, one web height from the root.`,
+      root: `The model holds the root fully clamped, which raises the stresses within about one web height of it; a real root gives a little. `
+        + `At the root itself the model's lowest is ${marginText(root.margin_ultimate)} (${FE_CHECK_WORDS[root.check] ?? root.check}, ${(root.part ?? "").toLowerCase()}, case ${root.case}).`,
+    };
+  }
+  const sizes = settle.element_sizes.map((size) => shown(size, 3)).join(", ");
   return {
-    // the place comes first: the hand calculation's lowest here is not the page's, which is read at the root itself
-    headline: `Away from the clamped root (from ${shown(report.root_zone, 3)} ${length} out): lowest margin ${marginText(fe.margin_ultimate)} by the finite `
-      + `element model, ${marginText(hand.margin_ultimate)} by the hand calculation`
-      + `${report.strength_basis ? `, on ${strengthWords({ strength_basis: report.strength_basis } as WingMaterialShown)}` : ""}.`,
-    where: `The model's: ${FE_CHECK_WORDS[fe.check] ?? fe.check}, ${feWhereWords(fe, report.units)}, case ${fe.case} (${fe.label}). `
-      + `Both are read from ${shown(report.root_zone, 3)} ${length} out, one web height from the root.`,
-    root: `The model holds the root fully clamped, which raises the stresses within about one web height of it; a real root gives a little. `
-      + `At the root itself the model's lowest is ${marginText(root.margin_ultimate)} (${FE_CHECK_WORDS[root.check] ?? root.check}, ${(root.part ?? "").toLowerCase()}, case ${root.case}).`,
+    headline: `Further than ${zone} from the clamped root: lowest margin ${marginText(fe.margin_ultimate)} by the finite element model`
+      + `${feSettleWords(settle)}, ${marginText(hand.margin_ultimate)} by the hand calculation${basis}.`,
+    where: where + (fe.on_line
+      ? `It is on the line ${zone} out, one web height from the root, which governs: the stresses rise toward the clamp.`
+      : `It is past the line ${zone} out, one web height from the root, which reads higher.`)
+      + ` On meshes of ${sizes} ${unitText(report.units.thickness)} it is ${settle.margins.map(marginText).join(", ")}.`,
+    root: `Closer to the root than ${zone}, the model has no settled value: it holds the root fully clamped, where the stress has no `
+      + `finite value, so the root's own margin is not known from this model. Its lowest there falls as the mesh is refined `
+      + `(${settle.root_margins.map(marginText).join(", ")}); a real root gives a little.`,
   };
 }
 

@@ -128,21 +128,34 @@ test("the caps' rules come for each stretch and at each ply drop, every one met 
   assert.deepEqual(CAPS.views.caps.map((c: { name: string }) => c.name), ["upper front spar cap", "lower front spar cap", "upper rear spar cap", "lower rear spar cap"]);
 });
 
-test("the finite element check is worded from its report: both lowest margins, where the model's is, and its root (ADR-0119)", () => {
+test("the finite element check is worded from its report: both lowest margins, where the model's is, its settle check and its root (ADR-0119, ADR-0117 amendment 2)", () => {
   const at = (look: Partial<WingFeCheck>): WingFeCheck => ({ job_id: "j", state: "running", wing: "w", started_at: "", finished_at: null, stage: null,
-    stages_done: [], stages: ["build", "solve", "modes"], message: null, run_id: null, report: null, ...look });
+    stages_done: [], stages: ["coarse 1", "coarse 2", "build", "solve", "modes"], message: null, run_id: null, report: null, ...look });
   assert.equal(feProgress(at({ state: "queued" })), "Waiting to start…");
   assert.equal(feProgress(at({ stage: null })), "Starting…");
-  assert.equal(feProgress(at({ stage: "build" })), "Building the model (1 of 3)…");
-  assert.equal(feProgress(at({ stage: "modes" })), "Vibration modes and flutter (3 of 3)…");
-  assert.equal(feProgress(at({ state: "done", report: CHECK })), "Checked in 21 s.");
+  assert.equal(feProgress(at({ stage: "coarse 1" })), "Solving on a coarser mesh (1 of 5)…");
+  assert.equal(feProgress(at({ stage: "coarse 2" })), "Solving on a finer mesh (2 of 5)…");
+  assert.equal(feProgress(at({ stage: "build" })), "Building the model (3 of 5)…");
+  assert.equal(feProgress(at({ stage: "modes" })), "Vibration modes and flutter (5 of 5)…");
+  assert.equal(feProgress(at({ state: "done", report: CHECK })), "Checked in 193 s.");
   assert.equal(feProgress(at({ state: "refused", message: "The wing has ribs but no rib layup" })), "The wing has ribs but no rib layup");
   assert.equal(feProgress(at({ state: "stopped" })), FE_STOPPED);
   const words = feWords(CHECK);
-  assert.equal(words.headline, "Away from the clamped root (from 0.046 m out): lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
-  assert.equal(words.where, "The model's: skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, "
-    + "case 6 (Positive high angle of attack). Both are read from 0.046 m out, one web height from the root.");
-  assert.match(words.root, /At the root itself the model's lowest is −0\.221 \(skin strength, lower skin, case 7\)\.$/);
+  assert.equal(words.headline, "Further than 0.046 m from the clamped root: lowest margin +0.097 by the finite element model "
+    + "(not settled: about 1.4 % may remain, 0.015 in margin), +0.116 by the hand calculation, on B-basis strengths.");
+  assert.equal(words.where, "The model's: skin strength, upper skin, 0.046 m from the root, 0.128 m from the leading edge, 0° ply, longitudinal compression, "
+    + "case 6 (Positive high angle of attack). It is on the line 0.046 m out, one web height from the root, which governs: the stresses rise toward "
+    + "the clamp. On meshes of 28.3, 20, 14.1 mm it is +0.078, +0.092, +0.097.");
+  assert.match(words.root, /^Closer to the root than 0\.046 m, the model has no settled value: .* not known from this model\. Its lowest there falls as the mesh is refined \(−0\.261, −0\.322, −0\.361\)/);
+  // the settle check's own words: settled only at the rule's mark
+  const settle = CHECK.settle;
+  assert.equal(feWords({ ...CHECK, settle: { ...settle, settled: true } }).headline.includes("(settled)"), true);
+  assert.equal(feWords({ ...CHECK, settle: { ...settle, left: null, left_margin: null } }).headline.includes("(not settled: the meshes move it both ways, by up to 0.019)"), true);
+  assert.match(feWords({ ...CHECK, lowest: { ...CHECK.lowest, on_line: false } }).where, /It is past the line 0\.046 m out, one web height from the root, which reads higher\./);
+  // a check made before the settle check keeps its own words
+  const before = { ...CHECK, settle: undefined, lowest: { ...CHECK.lowest, on_line: undefined } };
+  assert.match(feWords(before).headline, /^Away from the clamped root \(from 0\.046 m out\): lowest margin \+0\.097 by the finite element model, \+0\.116/);
+  assert.match(feWords(before).root, /At the root itself the model's lowest is −0\.361 \(skin strength, lower skin, case 6\)\.$/);
   assert.equal(handAndModel({ hand: 0.15379, fe: null }, marginText), "+0.154\u00a0· –");
 });
 

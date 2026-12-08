@@ -261,7 +261,9 @@ function FeReport({ report, stale }: { report: WingFeReport; stale: boolean }) {
                 <Pair pair={c.tip_deflection} print={deflection} />
                 <Pair pair={c.skin} print={marginText} />
                 <Pair pair={c.spar} print={marginText} />
-                <Pair pair={c.root} print={marginText} />
+                {/* the model's root has no finite value (ADR-0117 amendment 2): not known from it, once the check says so */}
+                {report.settle ? <td><span className={c.root.hand !== null && c.root.hand < 0 ? "wing-negative" : undefined}>{marginText(c.root.hand)}</span><br />
+                  <span className="studio-muted">not known</span></td> : <Pair pair={c.root} print={marginText} />}
               </tr>
             );
           })}</tbody>

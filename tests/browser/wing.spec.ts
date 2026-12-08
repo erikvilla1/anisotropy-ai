@@ -25,11 +25,11 @@ const WINGS = /\/v1\/wings\/(analyze|shape|changes|suggestion|checks(\/[0-9a-f-]
 const CHECK_ID = "0f3a2c9e-6b1d-4d2a-9c1e-7a5b3d2f1e00";
 /** How the check stands at each look: queued when started, then running at its second stage, then done with the report. */
 const LOOKS = [
-  { state: "running", stage: "solve", stages_done: ["build"], report: null },
-  { state: "done", stage: null, stages_done: ["build", "solve", "modes"], report: CHECK },
+  { state: "running", stage: "solve", stages_done: ["coarse 1", "coarse 2", "build"], report: null },
+  { state: "done", stage: null, stages_done: ["coarse 1", "coarse 2", "build", "solve", "modes"], report: CHECK },
 ];
 const checkAt = (look: Partial<typeof LOOKS[number]> & { state: string; message?: string | null }) => ({ job_id: CHECK_ID, wing: "Example straight wing",
-  started_at: "2026-11-19T23:50:00+00:00", finished_at: null, stage: null, stages_done: [], stages: ["build", "solve", "modes"], message: null, run_id: null,
+  started_at: "2026-11-19T23:50:00+00:00", finished_at: null, stage: null, stages_done: [], stages: ["coarse 1", "coarse 2", "build", "solve", "modes"], message: null, run_id: null,
   report: null, ...look });
 const SHAPE = { run_id: null, step: "ISO-10303-21;\nEND-ISO-10303-21;\n", parts: { wing: "Example straight wing", units: { thickness: "mm", area: "m^2", mass: "kg", step: "mm" },
   parts: [{ name: "Upper skin", layup: "skin", thickness: 7.463, area: 0.8652, mass: 2.249 }, { name: "Front spar", layup: "spar", thickness: 1.463, area: 0.09204, mass: 0.2128 }], mass: 2.462 } };
@@ -384,15 +384,16 @@ test("the finite element check runs in the background, shows its stage, then set
   await expect(page.getByTestId("card-verdict")).toBeVisible();
   await page.getByTestId("panel-wing-fe").locator("summary").click();
   await page.getByTestId("wing-fe-start").click();
-  await expect(page.getByTestId("wing-fe-status")).toHaveText("Solving the flight loads (2 of 3)…");
+  await expect(page.getByTestId("wing-fe-status")).toHaveText("Solving the flight loads (4 of 5)…");
   await expect(page.getByTestId("wing-fe-start")).toBeDisabled();
   expect(checks[0].wing).toEqual(ANSWER.wing); // the description as it stands
-  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Away from the clamped root (from 0.046 m out): lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
-  await expect(page.getByTestId("wing-fe")).toContainText("skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, case 6");
+  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Further than 0.046 m from the clamped root: lowest margin +0.097 by the finite element model (not settled: about 1.4 % may remain, 0.015 in margin), +0.116 by the hand calculation, on B-basis strengths.");
+  await expect(page.getByTestId("wing-fe")).toContainText("skin strength, upper skin, 0.046 m from the root, 0.128 m from the leading edge, 0° ply, longitudinal compression, case 6");
   await expect(page.getByTestId("wing-fe-status")).toHaveText(`Checked in ${Math.round(CHECK.seconds.total)} s.`);
   await expect(page.getByTestId("panel-wing-fe")).toHaveAttribute("data-state", "pass");
   await expect(page.getByTestId("wing-fe-cases").locator("tbody tr")).toHaveCount(34);
   await expect(page.getByTestId("wing-fe-cases").locator("tr[data-governing=true]")).toHaveCount(1);
+  await expect(page.getByTestId("wing-fe-cases").locator("tbody tr").first()).toContainText("not known"); // the model's root (ADR-0117 amendment 2)
   await expect(page.getByTestId("wing-fe-beam")).toContainText("First bending frequency19.6 · 19.6 Hz");
   await expect(page.getByTestId("wing-fe-flutter")).toContainText("× the flutter speed asked for");
   await expect(page.getByTestId("wing-fe-buckling").locator("tbody tr")).toHaveCount(CHECK.buckling.length);
@@ -446,7 +447,7 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.getByTestId("wing-fe-start").click();
   await expect(page.getByTestId("wing-fe-short")).toBeVisible(); // the check's headline in the card; its tables under Details (ADR-0134)
   expect((checks[0] as Record<string, unknown>).project_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Away from the clamped root (from 0.046 m out): lowest margin +0.106");
+  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Further than 0.046 m from the clamped root: lowest margin +0.097");
 
   await page.goto("/workspace");
   const first = page.getByTestId("workspace-projects").locator("tr[data-kind=wing]");
