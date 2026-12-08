@@ -92,7 +92,8 @@ def parts() -> dict[str, dict]:
 @cache
 def exams() -> dict[str, dict]:
     """The FEA exam's setups on the skin panel, each with what POST /v1/part-readings answered for it, skills and all (ADR-0186
-    amendment 3; tests/fixtures/part-page/exam-*.json, written by scripts/make-fea-exam-fixtures.py)."""
+    amendment 3; tests/fixtures/part-page/exam-*.json, written by scripts/make-fea-exam-fixtures.py); `exam-panel-sound` is the panel
+    as its page holds it, so a reading of the page's own setup is the real reader's too."""
     return {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in sorted(PART_PAGE.glob("exam-*.json"))}
 
 
@@ -285,11 +286,7 @@ class FakeApi:
             exam = next((e for e in exams().values() if e["setup"] == body["setup"] and e["read"]["map"] == body["part_map"]), None)
             if exam is not None and set(body) == {"part_map", "setup"}:  # an exam's trap, as the API read it
                 return httpx.Response(200, json=exam["reading"])
-            if body["setup"] == part["setup"] and set(body) == {"part_map", "setup"}:
-                return httpx.Response(200, json={"run_id": None, "state": "read", "seconds": 0.2,
-                                                 "reading": {"schema": "anisotropy.part-reading.v1", "state": "ready",
-                                                             "says": "The part is a flat panel. Nothing stops the solve."}})
-            return not_held
+            return not_held  # a setup no fixture read (the panel as its page holds it is exam-panel-sound)
         if path == "/v1/part-setups":
             if body["setup"] == part["setup"]:
                 return httpx.Response(200, json=part["check"])
