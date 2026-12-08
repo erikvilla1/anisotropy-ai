@@ -4,7 +4,8 @@ These are the page's own rules (`lib/result-question.ts` and `lib/studio-fields.
 a live solve's fields are held by whoever asked for them, the page there and this server here, and the API keeps none. A value is picked
 out of the arrays the fea package wrote: nothing is computed, converted, averaged or rounded. Plies are counted from the bottom face,
 starting at 1; an element is named by its own number in its part, the number after the last dot of its label; values are the element
-centroid's, in each ply's fibre axes. A test holds the extremes found here to the ones the package itself wrote in the summary.
+centroid's, in each ply's fibre axes, and SX to SYZ the same ply's in the laminate axes x and y (ADR-0066 amendment 4). A test holds the
+extremes found here to the ones the package itself wrote in the summary.
 """
 
 from __future__ import annotations
@@ -12,24 +13,31 @@ from __future__ import annotations
 import math
 from typing import Any
 
-# The probe table's columns by their common names, in its order: stresses in the ply's fibre axes, the invariants, the strains, and a
-# shell's shear stress through the thickness in the ply's fibre axes (ADR-0053 amendment 2).
+# The probe table's columns by their common names, in its order: stresses in the ply's fibre axes, the invariants, the strains, a shell's
+# shear stress through the thickness in the ply's fibre axes (ADR-0053 amendment 2), then the same ply's stress in the laminate axes x and
+# y by the names Ansys gives them, which do not turn with the ply (ADR-0066 amendment 4): on a 0° ply, whose fibres run along y, S13 is
+# SYZ and S23 is -SXZ.
 COLUMNS = ("S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
-           "S13", "S23")
+           "S13", "S23", "SX", "SY", "SXY", "SXZ", "SYZ")
 WORDS = {
     "S11": "stress along the fibres", "S22": "stress across the fibres", "S12": "in-plane shear stress", "Mises": "Mises stress",
     "Tresca": "Tresca stress", "Max. Principal": "largest principal stress", "Mid. Principal": "middle principal stress",
     "Min. Principal": "smallest principal stress", "Pressure": "pressure", "E11": "strain along the fibres",
     "E22": "strain across the fibres", "E12": "engineering shear strain",
     "S13": "shear stress through the thickness along the fibres", "S23": "shear stress through the thickness across the fibres",
+    "SX": "stress along x, in the laminate axes", "SY": "stress along y, in the laminate axes", "SXY": "in-plane shear stress, in the laminate axes",
+    "SXZ": "shear stress through the thickness on a face normal to x, in the laminate axes",
+    "SYZ": "shear stress through the thickness on a face normal to y, in the laminate axes",
 }
 THROUGH = ("S13", "S23")  # a shell's alone, written since ADR-0053 amendment 2
+LAMINATE = ("SX", "SY", "SXY")  # each ply's stress in the laminate axes, written with every result
+LAMINATE_THROUGH = ("SXZ", "SYZ")  # a shell's alone, in the laminate axes
 STRAINS = ("E11", "E22", "E12")
 INVARIANTS = {"Tresca": "tresca", "Max. Principal": "max_principal", "Mid. Principal": "mid_principal", "Min. Principal": "min_principal",
               "Pressure": "pressure"}
-UNSIGNED = frozenset({"S12", "E12", "Mises", "Tresca", "S13", "S23"})  # no sign to speak of: the extreme is the largest magnitude, whatever is asked
+UNSIGNED = frozenset({"S12", "E12", "Mises", "Tresca", "S13", "S23", "SXY", "SXZ", "SYZ"})  # no sign to speak of: the extreme is the largest magnitude, whatever is asked
 SENSES = ("largest", "smallest", "magnitude")
-NOTE = "Element centroids, no averaging, each ply in its own fibre axes."
+NOTE = "Element centroids, no averaging, each ply in its own fibre axes; SX, SY, SXY, SXZ and SYZ in the laminate axes x and y."
 
 
 class NotInResult(Exception):
@@ -66,6 +74,12 @@ def value_of(fields: dict, column: str, element: int, ply: int, face: int) -> fl
     elif column in THROUGH:
         table = per_ply.get("transverse_shear_12")
         found = None if table is None else on_face(fields, table[element][ply - 1], face)[THROUGH.index(column)]
+    elif column in LAMINATE:
+        table = per_ply.get("stress_xy")
+        found = None if table is None else on_face(fields, table[element][ply - 1], face)[LAMINATE.index(column)]
+    elif column in LAMINATE_THROUGH:
+        table = per_ply.get("transverse_shear_xy")
+        found = None if table is None else on_face(fields, table[element][ply - 1], face)[LAMINATE_THROUGH.index(column)]
     else:
         table = (per_ply.get("invariants") or {}).get(INVARIANTS[column])
         found = None if table is None else on_face(fields, table[element][ply - 1], face)
@@ -136,7 +150,7 @@ def asked_columns(quantities: list[str] | None, fields: dict | None = None) -> l
     if unknown:
         raise NotInResult(f"No quantity {', '.join(repr(q) for q in unknown)}. The quantities are: {', '.join(COLUMNS)}.")
     missing = through_missing(fields) if fields is not None else None
-    if missing and quantities and all(q in THROUGH for q in quantities):
+    if missing and quantities and all(q in THROUGH + LAMINATE_THROUGH for q in quantities):
         raise NotInResult(missing)  # the shear through the thickness alone, of results that hold none: why, not a column of nulls
     return [c for c in COLUMNS if c in quantities] if quantities else list(COLUMNS)
 
@@ -145,9 +159,10 @@ def through_missing(fields: dict) -> str | None:
     """Why these results hold no shear stress through the thickness (ADR-0053 amendment 2), or None when they hold it."""
     if fields["element"]["ply"].get("transverse_shear_12") is not None:
         return None
-    return ("These results were solved before the shear stress through the thickness was written. Run the analysis again to read S13 and S23."
-            if has_faces(fields) else
-            "This is a membrane result: its plies carry in-plane stress only, so the shear stress through the thickness (S13, S23) is not modelled.")
+    return ("These results were solved before the shear stress through the thickness was written. Run the analysis again to read S13, S23, "
+            "SXZ and SYZ." if has_faces(fields) else
+            "This is a membrane result: its plies carry in-plane stress only, so the shear stress through the thickness (S13, S23, SXZ, SYZ) "
+            "is not modelled.")
 
 
 def element_index(fields: dict, element: int) -> int:
@@ -274,7 +289,9 @@ def offer(fields: dict) -> dict:
     numbers = [int(n) for n in map(number_of, labels) if n.isdigit()]
     per_ply = fields["element"]["ply"]
     held = [c for c in COLUMNS if (c not in INVARIANTS or (per_ply.get("invariants") or {}).get(INVARIANTS[c]) is not None)
-            and (c not in THROUGH or per_ply.get("transverse_shear_12") is not None)]
+            and (c not in THROUGH or per_ply.get("transverse_shear_12") is not None)
+            and (c not in LAMINATE or per_ply.get("stress_xy") is not None)
+            and (c not in LAMINATE_THROUGH or per_ply.get("transverse_shear_xy") is not None)]
     return {"quantities": held, "plies": plies_of(fields), "faces": fields["mesh"].get("faces") or None, "elements": len(labels),
             "element_numbers": [min(numbers), max(numbers)] if numbers else None, "regions": list(fields["mesh"].get("element_sets", {})),
             "gauge_section": gauge_section(fields) is not None, "units": fields.get("labels", {})}

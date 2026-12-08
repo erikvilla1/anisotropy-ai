@@ -64,6 +64,20 @@ def test_a_shells_shear_through_the_thickness_is_offered_in_words_and_kept_when_
     assert reading.request["quantities"] == ["S13", "S23"] and reading.request["element"] == 12
 
 
+def test_the_laminate_axes_are_offered_by_their_own_names_and_the_fibre_axes_claim_no_mapping_to_them():
+    """ADR-0066 amendment 4: τxz is the laminate axes' SXZ. The words for S13 and S23 say they are the ply's fibre axes and point to SXZ and
+    SYZ, and name no angle on which they would be τxz: the page counts angles from the length axis y, so on a 0° ply τ₁₃ is τyz and τ₂₃ is
+    −τxz. A reading of "τxz" as SXZ is kept."""
+    view = model_view("τxz in ply 2 at element 12", ["S11", "S13", "S23", "SX", "SY", "SXY", "SXZ", "SYZ"], [{"ply": 1, "angle": 90}, {"ply": 2, "angle": 0}],
+                      gauge=False, picked=False)
+    words = {q["key"]: q["words"] for q in view["quantities"]}
+    assert "τxz" in words["SXZ"] and "laminate axes" in words["SXZ"] and "τyz" in words["SYZ"] and "σx" in words["SX"]
+    assert "fibre axes" in words["S13"] and "SXZ" in words["S13"] and "0°" not in words["S13"] + words["S23"]
+    reading = question_guard({"kind": "values", "quantities": ["SXZ"], "plies": [2], "element": 12, "here": False, "sense": None,
+                              "region": "default", "place": None, "question": None}, "τxz in ply 2 at element 12", view)
+    assert reading.request["quantities"] == ["SXZ"] and reading.request["plies"] == [2]
+
+
 # --------------------------------------------------------------------------------------------- the guard
 
 def test_a_reading_inside_the_offer_is_kept_in_the_offers_order():
