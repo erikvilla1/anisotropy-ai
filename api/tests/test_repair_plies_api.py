@@ -219,7 +219,7 @@ def test_through_the_queue_a_solver_makes_the_run_and_the_api_reads_its_report_b
     row = fetch_job(table, job_id)
     assert row.stored == {"repair_plies": job_output_key(str(job_id), "repair-plies.json")} and row.stored["repair_plies"] in store.objects
     status = client.get(f"{RUNS}/{job_id}").json()
-    assert status["state"] == "done" and status["headline"] == HEADLINE and status["report"]["model"]["given"] == ["540", "40000", "1"]
+    assert status["state"] == "done" and status["headline"] == HEADLINE and status["report"]["model"]["given"] == ["540", "40000", "1", True]
     run = fetch_run(table, uuid.UUID(status["run_id"]))
     assert run.endpoint == RUNS and run.status == "solved" and run.inputs["description"] == example() and run.response["job_id"] == str(job_id)
     assert client.get(f"/v1/coupon-jobs/{job_id}").json()["coupon"] is None, "the list of past analyses keeps coupon runs only (lib/run-history.ts)"
