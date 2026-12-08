@@ -279,7 +279,7 @@ class AgentPlanRow(Base):
 
 
 REQUEST_STATES = ("staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped")  # `orchestrator.STATES`
-REQUEST_KINDS = ("coupon", "plate", "wing")  # `orchestrator.KINDS`: the kept projects
+REQUEST_KINDS = ("coupon", "plate", "wing", "repair")  # `orchestrator.KINDS`: the kept projects, and a repair, which comes with each call
 
 
 class AgentRequestRow(Base):
@@ -292,7 +292,8 @@ class AgentRequestRow(Base):
     __tablename__ = "agent_requests"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    # none for a repair's request (migration 0025): a repair is no kept project, and the request is then the asker's (`owns_plan`)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
     user_email: Mapped[str | None] = mapped_column(String(320))
     actor: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -971,6 +972,13 @@ def fetch_request(engine: Engine, project_id: uuid.UUID, request_id: uuid.UUID) 
     with Session(engine, expire_on_commit=False) as session:
         row = session.get(AgentRequestRow, request_id)
         return row if row is not None and row.project_id == project_id else None
+
+
+def fetch_projectless_request(engine: Engine, request_id: uuid.UUID, kind: str) -> AgentRequestRow | None:
+    """A request of that kind that goes with no project (a repair's), by its id; None when there is none. Whose it is, `owns_plan` says."""
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.get(AgentRequestRow, request_id)
+        return row if row is not None and row.kind == kind and row.project_id is None else None
 
 
 def edit_request(engine: Engine, request_id: uuid.UUID, edit, now: dt.datetime) -> AgentRequestRow | None:
