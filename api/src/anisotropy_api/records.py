@@ -220,8 +220,8 @@ class ModelVersionRow(Base):
 PLAN_STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
 PLANS_UNCOUNTED = ("capped", "unavailable")
 # A draft, like a repair's plan, names no project (ADR-0163), and nor does a part's plan, whose map and setup the page holds (ADR-0171).
-PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft", "part")
-PROJECTLESS_KINDS = ("repair", "draft", "part")
+PLAN_KINDS = ("coupon", "plate", "wing", "repair", "draft", "part", "joint")
+PROJECTLESS_KINDS = ("repair", "draft", "part", "joint")
 
 
 class AgentPlanRow(Base):
@@ -231,7 +231,8 @@ class AgentPlanRow(Base):
     read, who wrote it, and the job and version its approval made. A coupon's, a plate's or a wing's goes with its project and is the
     project owner's (`owns_project`); a repair's names no project, since the page holds the repair, and is its asker's (`owns_plan`), and so
     does a first draft (ADR-0163, migration 0019), whose part is made on the CAD page only once the engineer applies it, and a part's plan
-    (ADR-0171, migration 0020), whose part map and setup the page holds."""
+    (ADR-0171, migration 0020), whose part map and setup the page holds, and a bonded joint's (ADR-0184 amendment 2, migration 0022),
+    whose table the page holds."""
 
     __tablename__ = "agent_plans"
 
@@ -800,6 +801,12 @@ def fetch_part_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
     return _projectless_plan(engine, plan_id, "part")
 
 
+def fetch_joint_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
+    """A bonded joint's plan by its id (ADR-0184 amendment 2); None when there is none or the plan is of another kind. Whose it is
+    (`owns_plan`) is the caller's to check."""
+    return _projectless_plan(engine, plan_id, "joint")
+
+
 def update_plan(engine: Engine, plan_id: uuid.UUID, **fields) -> AgentPlanRow:
     """A few columns of a plan moved: its state and steps as its approval runs them, its job."""
     with Session(engine, expire_on_commit=False) as session:
@@ -940,6 +947,7 @@ def approve_plan(engine: Engine, plan_id: uuid.UUID, project_id: uuid.UUID, *, b
 
 STALE_REPAIR = "The repair changed since this plan was made. Ask again for a new plan."
 STALE_PART = "The part map or its setup changed since this plan was made. Ask again for a new plan."
+STALE_JOINT = "The joint changed since this plan was made. Ask again for a new plan."
 
 
 def _approve_projectless(engine: Engine, plan_id: uuid.UUID, kind: str, stale: str, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
@@ -966,6 +974,12 @@ def approve_part_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: l
     """A part's plan approved, once (ADR-0171), as a repair's is: still `proposed`, worked out on the map and setup the approval carries
     (`base`, their digest), and set `approved` with its steps. The page holds the part's map and setup, so no project changes."""
     return _approve_projectless(engine, plan_id, "part", STALE_PART, base=base, steps=steps, now=now)
+
+
+def approve_joint_plan(engine: Engine, plan_id: uuid.UUID, *, base: str, steps: list, now: dt.datetime) -> AgentPlanRow:
+    """A bonded joint's plan approved, once (ADR-0184 amendment 2), as a repair's is: still `proposed`, worked out on the joint the
+    approval carries (`base`, its digest), and set `approved` with its steps. The page holds the joint, so no project changes."""
+    return _approve_projectless(engine, plan_id, "joint", STALE_JOINT, base=base, steps=steps, now=now)
 
 
 def fetch_version(engine: Engine, project_id: uuid.UUID, n: int | None) -> ModelVersionRow | None:

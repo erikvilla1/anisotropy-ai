@@ -136,11 +136,28 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         return {"kind": "repair", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
                 "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
 
+    def joint_plans(body: dict[str, Any]) -> dict[str, Any]:
+        """The plan `POST /v1/workspace/joint-plans` would answer for a sentence on the joint the page holds: the engine reads the table
+        first, as the route does, then one call, one more with the reasons (ADR-0184 amendment 2). Nothing is kept."""
+        from anisotropy_engine.joint import joint_from_dict
+
+        from anisotropy_api import joint_planner
+
+        try:
+            joint_from_dict(dict(body["joint"]))
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise RuntimeError(f"/v1/workspace/joint-plans would answer 422: {exc}") from exc
+        made = joint_planner.make_joint_plan(app.state.assistant, body["ask"], dict(body["joint"]), [])
+        return {"kind": "joint", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
+                "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
+
     def post(request: dict[str, Any]) -> dict[str, Any]:
         if request["reader"] == "plans":
             return coupon_plans(app.state.assistant, request["body"])
         if request["reader"] == "repair-plans":
             return repair_plans(request["body"])
+        if request["reader"] == "joint-plans":
+            return joint_plans(request["body"])
         if request["reader"] == "drafts":
             return drafts(request["body"])
         if request["reader"] == "part-plans":
