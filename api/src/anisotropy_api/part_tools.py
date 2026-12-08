@@ -83,7 +83,9 @@ SETUP = {"type": "object", "description": (
     "\"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the "
     "edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole "
     "(a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as "
-    "{\"piece\": \"C1\"}, and \"criterion\": max_stress, max_strain, "
+    "{\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or "
+    "\"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or "
+    "piece alone, and \"criterion\": max_stress, max_strain, "
     "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that "
     "check_part_setup or a run answered is passed back as it came")}
 DESIGN = {"type": "object", "description": (

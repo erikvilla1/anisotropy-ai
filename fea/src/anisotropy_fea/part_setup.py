@@ -20,6 +20,10 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   its `on`, as an Abaqus partition with its set, or an Ansys named selection, holds or loads only that piece: a bolt bearing on half
   its bore, a clamp along part of an edge. The solve splits the part's surfaces where each box's faces cross its edge or hole, so the
   mesh has nodes there;
+- `refine`, optional: where the mesh is made finer than the solve's one size (ADR-0188), each with its id (F1, F2, ...), `size_mm`,
+  the element size there, and the edge or hole of a wall ({"wall": "W1", "edge": "E2"} or {"wall": "W1", "hole": "H1"}) or the piece
+  ({"piece": "C1"}) it is made finer along, as an Abaqus local seed or an Ansys edge sizing does; the size grows back to the solve's
+  over three of the solve's elements;
 - `criterion`, the failure criterion of the strength ratios: optional, and the engine's own default, maximum stress, without one.
 
 An edge is named by its wall and its own id, {"wall": "W3", "edge": "E2"}, because an edge's id is unique only within its wall. Sizes are
@@ -105,6 +109,9 @@ MOST_SUPPORTS = 200
 MOST_LOADS = 200
 MOST_PROBES = 200
 MOST_PIECES = 200
+MOST_REFINED = 200
+FINEST_MM = 0.01  # an element size below ten micrometres is a typing error, as is one past a metre
+COARSEST_MM = 1000.0
 MOST_HOLES = 4000  # holes of one wall in the map
 PIECE = "piece"  # the first of a pair that names a piece, (PIECE, "C1"), where an edge's is (wall, edge)
 MOST_MATERIALS = 50
@@ -131,6 +138,7 @@ _LOAD_ID = re.compile(r"L[1-9][0-9]{0,5}")
 _PROBE_ID = re.compile(r"P[1-9][0-9]{0,5}")
 _PIECE_ID = re.compile(r"C[1-9][0-9]{0,5}")
 _HOLE_ID = re.compile(r"H[1-9][0-9]{0,5}")
+_REFINE_ID = re.compile(r"F[1-9][0-9]{0,5}")
 MATERIAL_ID = re.compile(r"M[1-9][0-9]{0,5}")
 _WALL_ID = re.compile(r"W[1-9][0-9]{0,5}")
 _EDGE_ID = re.compile(r"E[1-9][0-9]{0,5}")
@@ -214,6 +222,18 @@ class _Piece:
 
 
 @dataclass
+class _Refine:
+    """Where the mesh is made finer (ADR-0188): along an edge or a hole of a wall, or along a piece, at `size_mm`."""
+
+    id: str
+    wall: str | None
+    edge: str | None
+    hole: str | None
+    piece: str | None
+    size_mm: float
+
+
+@dataclass
 class _Probe:
     id: str
     name: str | None
@@ -245,6 +265,7 @@ class _Setup:
     probes: list[_Probe]
     materials: list[_Material]
     pieces: list[_Piece]
+    refine: list[_Refine]
 
 
 @dataclass
@@ -364,6 +385,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     thickness_of = {wall: layups[region].answer["thickness_mm"] for wall, region in region_of.items() if layups.get(region) is not None}
     _loads(stated.loads, walls, pieces, thickness_of, problem)
     _probes(stated.probes, walls, thickness_of, problem)
+    _refinements(stated.refine, walls, pieces, problem)
     _criterion(criterion, stated.regions, layups, problem, notes)
     for body in bodies:
         if body.kind == "block":
@@ -627,6 +649,37 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece
                 elif wall_id not in walls:
                     problem(load.id, f"{load.id} pushes on {wall_id}, which is not a wall of the part map")
                 seen.add(wall_id)
+
+
+def _refinements(refine: list[_Refine], walls: dict[str, _Wall], pieces: dict[str, _Piece], problem) -> None:
+    """Each place the mesh is made finer must be an edge or a hole the map holds, or a piece the setup states rightly, and be named once."""
+    seen: dict[tuple, str] = {}
+    for item in refine:
+        if item.piece is not None:
+            if item.piece not in pieces:
+                problem(item.id, f"{item.id} names piece {item.piece}, which is not a piece the setup states rightly: state it in pieces")
+                continue
+            key, what = ("piece", item.piece), f"piece {item.piece}"
+        else:
+            assert item.wall is not None
+            wall = walls.get(item.wall)
+            if wall is None:
+                problem(item.id, f"{item.id} is on {item.wall}, which is not a wall of the part map")
+                continue
+            if item.edge is not None and item.edge not in wall.edges:
+                problem(item.id, f"{item.id} names edge {item.edge} of {_named(wall)}, which has no such edge: "
+                                 + (f"its edges are {_and(list(wall.edges))}" if wall.edges else "it has none"))
+                continue
+            if item.hole is not None and item.hole not in wall.holes:
+                problem(item.id, f"{item.id} names hole {item.hole} of {_named(wall)}, which has no such hole: "
+                                 + (f"its holes are {_and(list(wall.holes))}" if wall.holes else "it has none"))
+                continue
+            key = (item.wall, item.edge, item.hole)
+            what = f"edge {item.edge} of {item.wall}" if item.edge is not None else f"hole {item.hole} of {item.wall}"
+        if key in seen:
+            problem(item.id, f"{what} is made finer by both {seen[key]} and {item.id}: state one size there")
+        else:
+            seen[key] = item.id
 
 
 def _probes(probes: list[_Probe], walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
@@ -929,7 +982,7 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
-    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces"))
+    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -939,8 +992,9 @@ def _read_setup(setup) -> _Setup:
     materials = [read_material(entry, n) for n, entry in
                  enumerate(_list(top.get("materials", []), "The setup's materials", MOST_MATERIALS), start=1)]
     pieces = [read_piece(entry, n) for n, entry in enumerate(_list(top.get("pieces", []), "The setup's pieces", MOST_PIECES), start=1)]
+    refine = [read_refine(entry, n) for n, entry in enumerate(_list(top.get("refine", []), "The setup's refine", MOST_REFINED), start=1)]
     for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes), ("materials", materials),
-                        ("pieces", pieces)):
+                        ("pieces", pieces), ("refine", refine)):
         ids = [item.id for item in items]
         twice = sorted({ident for ident in ids if ids.count(ident) > 1})
         if twice:
@@ -952,7 +1006,7 @@ def _read_setup(setup) -> _Setup:
         if not isinstance(word, str) or word not in known:
             raise PartSetupRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
         criterion = known[word]
-    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces)
+    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine)
 
 
 def _read_region(entry, n: int) -> _Region:
@@ -1046,6 +1100,24 @@ def read_piece(entry, n: int) -> _Piece:
                   edge=None if "edge" not in piece else _id(piece["edge"], _EDGE_ID, f"{ident}'s edge", "E1"),
                   hole=None if "hole" not in piece else _id(piece["hole"], _HOLE_ID, f"{ident}'s hole", "H1"), within_mm=box)
 
+
+
+def read_refine(entry, n: int) -> _Refine:
+    """Where the mesh is made finer (ADR-0188): {"id": "F1", "size_mm": 0.5, and "wall" with "edge" or "hole", or "piece"}."""
+    ident = _first_id(entry, f"The setup's refine {n}", _REFINE_ID, "F1")
+    item = _object(entry, ident, ("id", "size_mm"), ("wall", "edge", "hole", "piece"))
+    size = _number(item["size_mm"], f"{ident}'s size_mm")
+    if not FINEST_MM <= size <= COARSEST_MM:
+        raise PartSetupRefused(f"{ident}'s size_mm is an element size from {FINEST_MM:g} to {COARSEST_MM:g} mm")
+    if "piece" in item:
+        if {"wall", "edge", "hole"} & item.keys():
+            raise PartSetupRefused(f"{ident} names a piece, or a wall with its edge or hole, not both")
+        return _Refine(id=ident, wall=None, edge=None, hole=None, piece=_id(item["piece"], _PIECE_ID, f"{ident}'s piece", "C1"), size_mm=size)
+    if "wall" not in item or ("edge" in item) == ("hole" in item):
+        raise PartSetupRefused(f"{ident} names where the mesh is finer: a wall with one edge or one hole, or a piece")
+    return _Refine(id=ident, wall=_id(item["wall"], _WALL_ID, f"{ident}'s wall", "W1"),
+                   edge=None if "edge" not in item else _id(item["edge"], _EDGE_ID, f"{ident}'s edge", "E1"),
+                   hole=None if "hole" not in item else _id(item["hole"], _HOLE_ID, f"{ident}'s hole", "H1"), piece=None, size_mm=size)
 
 
 def _pairs(value, owner: str) -> list[tuple[str, str]]:

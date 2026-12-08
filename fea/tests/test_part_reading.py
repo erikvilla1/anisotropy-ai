@@ -239,3 +239,20 @@ def test_a_piece_pinned_along_a_line_leaves_the_turn_about_it_free_and_a_box_cle
     assert pinned["free"] == [{"is": "turn", "about": "+y", "through_mm": [0.0, 40.0, 0.0]}]
     clear = read_part_model(part("skin-panel-surface"), bolted(box=((5.0, 20.0, -1.0), (10.0, 60.0, 1.0))))
     assert clear["supports_and_loads"]["pieces"][0]["length_mm"] == 0.0 and not clear["supports_and_loads"]["rigid_body"]["held"]
+
+
+def test_a_mesh_made_finer_round_the_holes_is_no_longer_too_coarse_beside_them_and_the_reading_says_where_it_is_finer():
+    """ADR-0188. At the solve's own 2.8 mm the panel's holes take 12 and 18 elements where 64 are needed; made finer round them at
+    0.45 and 0.7 mm they take 70 and 72, and the count grows by the bands round them, not by the whole panel at the finer size."""
+    panel = part("skin-panel-surface")
+    stated = setup(supports=[held("clamped", ("W1", "E4"))], loads=[pull((1000, 0, 0), ("W1", "E2"))])
+    one_size = read_part_model(panel, stated)["mesh"]
+    stated["refine"] = [{"id": "F1", "wall": "W1", "hole": "H1", "size_mm": 0.45}, {"id": "F2", "wall": "W1", "hole": "H2", "size_mm": 0.7}]
+    reading = read_part_model(panel, stated)
+    mesh = reading["mesh"]
+    assert one_size["one_size_everywhere"] and one_size["refined"] == [] and len(one_size["coarse_beside"]) == 2
+    assert not mesh["one_size_everywhere"] and mesh["coarse_beside"] == [] and mesh["element_size_mm"] == 2.8
+    assert mesh["refined"] == [{"id": "F1", "on": "hole H1 of W1", "size_mm": 0.45}, {"id": "F2", "on": "hole H2 of W1", "size_mm": 0.7}]
+    assert one_size["elements_about"] < mesh["elements_about"] < 3 * one_size["elements_about"]
+    assert "Mesh: 2.8 mm elements (the solve’s own size), finer along hole H1 of W1 (0.45 mm) and hole H2 of W1 (0.7 mm), about " \
+           in reading["says"]

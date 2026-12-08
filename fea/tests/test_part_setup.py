@@ -233,6 +233,44 @@ def test_a_piece_that_is_not_one_is_refused_in_a_plain_sentence(maps, path, valu
     assert str(refused.value) == words
 
 
+def refined_panel() -> dict:
+    """The bolted panel with its mesh made finer round both holes and along the clamp's piece (ADR-0188)."""
+    return {**bolted_panel(), "refine": [{"id": "F1", "wall": "W1", "hole": "H1", "size_mm": 0.45},
+                                         {"id": "F2", "wall": "W1", "hole": "H2", "size_mm": 0.7},
+                                         {"id": "F3", "piece": "C1", "size_mm": 1.0}]}
+
+
+def test_a_mesh_made_finer_along_holes_and_a_piece_is_ready(maps):
+    assert said(checked(maps, "skin-panel-surface", refined_panel())) == []
+
+
+@pytest.mark.parametrize(("path", "value", "where", "words"), [
+    ("refine.0.hole", "H5", "F1", "F1 names hole H5 of W1 (Skin panel), which has no such hole: its holes are H1 and H2"),
+    ("refine.0", {"id": "F1", "wall": "W1", "edge": "E9", "size_mm": 1}, "F1",
+     "F1 names edge E9 of W1 (Skin panel), which has no such edge: its edges are E1, E2, E3 and E4"),
+    ("refine.0.wall", "W3", "F1", "F1 is on W3, which is not a wall of the part map"),
+    ("refine.2.piece", "C7", "F3", "F3 names piece C7, which is not a piece the setup states rightly: state it in pieces"),
+    ("refine.1.hole", "H1", "F2", "hole H1 of W1 is made finer by both F1 and F2: state one size there"),
+])
+def test_each_problem_with_a_finer_mesh_makes_the_setup_incomplete_and_says_where_it_is(maps, path, value, where, words):
+    answer = checked(maps, "skin-panel-surface", edit(refined_panel(), path, value))
+    assert answer["state"] == "incomplete" and (where, words) in said(answer), said(answer)
+
+
+@pytest.mark.parametrize(("path", "value", "words"), [
+    ("refine.0.size_mm", 0.001, "F1's size_mm is an element size from 0.01 to 1000 mm"),
+    ("refine.0", {"id": "F1", "wall": "W1", "piece": "C1", "size_mm": 1}, "F1 names a piece, or a wall with its edge or hole, not both"),
+    ("refine.0", {"id": "F1", "wall": "W1", "size_mm": 1}, "F1 names where the mesh is finer: a wall with one edge or one hole, or a piece"),
+    ("refine.0", {"id": "F1", "wall": "W1", "hole": "H1", "edge": "E1", "size_mm": 1},
+     "F1 names where the mesh is finer: a wall with one edge or one hole, or a piece"),
+    ("refine.0.id", "R9", "The setup's refine 1's id is not an id of the form F1"),
+])
+def test_a_finer_mesh_that_is_not_one_is_refused_in_a_plain_sentence(maps, path, value, words):
+    with pytest.raises(PartSetupRefused) as refused:
+        check_part_setup(copy.deepcopy(maps["skin-panel-surface"]), edit(refined_panel(), path, value))
+    assert str(refused.value) == words
+
+
 def edit(setup: dict, path: str, value) -> dict:
     """The setup with one value set (or a key removed, for `None` at the end of a path that names a key): `regions.0.plies.1.material`."""
     keys = [int(k) if k.isdigit() else k for k in path.split(".")]
@@ -476,7 +514,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
 
 @pytest.mark.parametrize(("path", "value", "words"), [
     ("schema", "anisotropy.part-setup.v2", "This is not a part setup this check reads: its schema is not anisotropy.part-setup.v1"),
-    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials, pieces'),
+    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials, pieces, refine'),
     ("loads", DELETE, "The setup has no loads"),
     ("materials", [{"id": "X1"}], "The setup's material 1's id is not an id of the form M1"),
     ("materials", [{"id": "M1", "name": "Tape", "E1_MPa": 1, "E2_MPa": 1, "G12_MPa": 1}], "M1 has no nu12"),

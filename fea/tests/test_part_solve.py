@@ -775,3 +775,37 @@ def test_an_edge_force_on_a_piece_of_a_strips_end_is_spread_over_that_piece_alon
     assert support["moment_N_mm"][2] == pytest.approx(-1000 * (10 - 7.3 / 2), rel=1e-6)
     loaded = solved.model.mesh.nodes[solved.model.edge_lines[("W1", "C1")].ravel()] * 1e3
     assert loaded[:, 1].max() == pytest.approx(7.3, abs=1e-5)
+
+
+# --- the mesh made finer along a hole, an edge or a piece (ADR-0188) -----------------------------------------------------------------
+
+@needs_gmsh
+@needs_ccx
+def test_holes_the_one_size_mesh_is_too_coarse_beside_pass_the_mesh_check_once_made_finer_there_and_the_rest_keeps_its_size(tmp_path):
+    """ADR-0188. The skin panel at its own 2.8 mm has 12 and 18 elements round its 10 and 16 mm holes, where 64 are needed. Made finer
+    round them, at 0.45 and 0.7 mm (70 and 72 round), the mesh check passes; the elements away from the holes keep the solve's size, so
+    the mesh holds fewer than three times as many elements, and the strength ratio read beside the 16 mm hole falls, as the check said
+    a coarse mesh there reads it high."""
+    path = Drawn(tmp_path).write(skin_panel_surface, "panel.step")
+    mapped = read_part_map(path)
+    edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", edges[0]["id"])), pulled((2000, 0, 0), ("W1", edges[-1]["id"])))
+    coarse = solve(path, mapped, stated)
+    finer = solve(path, mapped, {**stated, "refine": [{"id": "F1", "wall": "W1", "hole": "H1", "size_mm": 0.45},
+                                                      {"id": "F2", "wall": "W1", "hole": "H2", "size_mm": 0.7}]})
+    balanced(finer.answer)
+    assert not mesh_check(coarse.answer)["passed"] and mesh_check(finer.answer)["passed"]
+    assert {h["hole"]: h["elements"] for h in finer.model.holes} == {"H1": 70, "H2": 72}
+    assert finer.answer["mesh"]["element_size_mm"] == coarse.answer["mesh"]["element_size_mm"] == 2.8
+    assert finer.answer["mesh"]["refined"] == [{"id": "F1", "on": "hole H1 of W1", "size_mm": 0.45},
+                                               {"id": "F2", "on": "hole H2 of W1", "size_mm": 0.7}]
+    assert "refined" not in coarse.answer["mesh"]
+    assert len(coarse.model.mesh.elements) < len(finer.model.mesh.elements) < 3 * len(coarse.model.mesh.elements)
+    corners = finer.model.mesh.nodes[finer.model.mesh.elements[:, :4]] * 1e3
+    middles, sides = corners.mean(axis=1), np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2).mean(axis=1)
+    far = np.linalg.norm(middles[:, :2] - [100, 40], axis=1) < 10  # between the holes, more than 40 mm from either
+    assert np.median(sides[far]) == pytest.approx(2.8, rel=0.15)
+    ratio = {w["id"]: w["lowest_strength_ratio"] for w in finer.answer["walls"]}["W1"]
+    assert ratio < {w["id"]: w["lowest_strength_ratio"] for w in coarse.answer["walls"]}["W1"]
+    with pytest.raises(ValueError, match="The mesh was made finer in other places"):
+        solve(path, mapped, stated, model=finer.model)

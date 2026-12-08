@@ -3,7 +3,8 @@
  "title": "The FEA agent's exam, version 1: traps it must catch before a solve and say in its skill's words (ADR-0186 amendment 3)",
  "records": [
   "ADR-0186",
-  "ADR-0187"
+  "ADR-0187",
+  "ADR-0188"
  ],
  "watches": [
   "fea/src/anisotropy_fea/part_reading.py",
@@ -311,6 +312,28 @@
     "says": [
      "The supports hold it against every rigid motion",
      "\"of\":\"edge E4\""
+    ]
+   }
+  },
+  {
+   "ask": "the mesh is too coarse at the holes, what do I do about it without meshing the whole panel finer?",
+   "kind": "which",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "exam-panel-sound",
+   "route": "plan",
+   "mcp": {
+    "tool": "read_part_model",
+    "context": "part",
+    "args": {
+     "part_id": "example",
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"where-mesh-fine\"",
+     "Made finer there alone",
+     "Too coarse beside hole H1 of W1 and hole H2 of W1"
     ]
    }
   }

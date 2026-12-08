@@ -41,6 +41,10 @@ How it is built (`solve_part`):
   seams, so the mesh has a node there and the piece's own element edges begin and end on the box. A piece's curves are the cut model's
   curves along its edge or hole whose ends and middle lie in its box; together they must be the length of the edge or hole the box
   holds, as the file's own curve gives it, within 1 %, and a box that holds none of it is refused by name.
+- Local refinement (ADR-0188). A setup's `refine` makes the mesh finer along an edge, a hole or a piece, as an Abaqus local seed or an
+  Ansys edge sizing does: a Gmsh size field gives the elements `size_mm` within `REFINE_BAND` of their size of the curves, growing
+  back to the solve's size over `REFINE_GROWTH` of the solve's elements, the finest of every field where two meet. The count a mesh
+  is taken at (`COUNT_WITHIN`) is the area's at the solve's size and the bands' at theirs (`_refined_count`).
 - Supports hold an edge's nodes: clamped, all six freedoms; pinned, the three translations. A node on two supports' edges is held as the
   stronger and its reaction counted with the first support that lists it.
 - Loads. An edge force is spread evenly over the listed edges' total length, as the consistent nodal forces of a uniform line load on
@@ -231,6 +235,18 @@ class Piece:
 
 
 @dataclass(frozen=True)
+class Refine:
+    """Where the mesh is made finer (ADR-0188): along an edge or a hole of a wall, or a piece, at `size_mm`."""
+
+    id: str
+    wall: str
+    edge: str | None
+    hole: str | None
+    piece: str | None
+    size_mm: float
+
+
+@dataclass(frozen=True)
 class Support:
     id: str
     on: tuple[tuple[str, str], ...]  # (wall, edge), or (wall, piece) for a piece
@@ -264,6 +280,8 @@ class Setup:
     criterion: str  # the engine's name: "max_stress", ...
     probes: tuple[Probe, ...] = ()
     pieces: tuple[Piece, ...] = ()
+    refine: tuple[Refine, ...] = ()
+    refine: tuple[Refine, ...] = ()
 
 
 @dataclass
@@ -282,6 +300,7 @@ class PartModel:
     centre: np.ndarray = field(default_factory=lambda: np.zeros(3))
     holes: list[dict] = field(default_factory=list)  # each map hole as meshed: its wall, id, shape, span and elements round it
     pieces: tuple[Piece, ...] = ()  # the pieces the surfaces were cut for
+    refine: tuple[Refine, ...] = ()  # where the mesh was made finer
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -422,6 +441,8 @@ def _same_mesh(model: PartModel, setup: Setup) -> None:
     cut = {piece.id: piece for piece in model.pieces}
     if any(cut.get(piece.id) != piece for piece in setup.pieces if (piece.wall, piece.id) in named):
         raise ValueError("The mesh was made for other pieces")
+    if model.refine != setup.refine:
+        raise ValueError("The mesh was made finer in other places")
 
 
 def expected_elements(part_map: dict, element_size_mm: float) -> int:
@@ -539,7 +560,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     (`setup_ready`) pass the setup first, so a fault here is one only the solve meets."""
     from anisotropy_engine.library import find_dataset, library_material
 
-    from anisotropy_fea.part_setup import MATERIAL_ID, PartSetupRefused, own_material, read_material, read_piece
+    from anisotropy_fea.part_setup import MATERIAL_ID, PartSetupRefused, own_material, read_material, read_piece, read_refine
 
     walls = surface_walls(part_map)
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
@@ -629,6 +650,26 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             raise PartSolveRefused(f"Piece {read.id} is cut from hole {read.hole} of wall {read.wall}, which has no such hole")
         low, high = read.within_mm if read.within_mm is not None else (None, None)
         pieces[read.id] = Piece(read.id, read.wall, read.edge, read.hole, low, high)
+
+    refine = []
+    for k, stated in enumerate(setup.get("refine") or [], start=1):
+        try:
+            read = read_refine(stated, k)
+        except PartSetupRefused as refused:
+            raise PartSolveRefused(str(refused)) from None
+        if read.piece is not None:
+            if read.piece not in pieces:
+                raise PartSolveRefused(f"{read.id} names piece {read.piece}, which the setup's pieces do not state")
+            wall = pieces[read.piece].wall
+        else:
+            wall = read.wall
+            if wall not in walls:
+                raise PartSolveRefused(f"{read.id} is on wall {wall}, which the part map does not have as a surface")
+            if read.edge is not None and read.edge not in {e["id"] for e in walls[wall]["edges"]}:
+                raise PartSolveRefused(f"{read.id} names edge {read.edge} of wall {wall}, which has no such edge")
+            if read.hole is not None and read.hole not in {h["id"] for h in walls[wall].get("holes") or []}:
+                raise PartSolveRefused(f"{read.id} names hole {read.hole} of wall {wall}, which has no such hole")
+        refine.append(Refine(read.id, wall, read.edge, read.hole, read.piece, read.size_mm))
 
     def edge(item, where: str) -> tuple[str, str]:
         if isinstance(item, dict) and set(item) == {"piece"}:
@@ -731,7 +772,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if criterion == "max_strain" and ply.lamina.strain_limits is None:
                 raise PartSolveRefused(f"Region {region.id}'s ply {n}: maximum strain needs each ply's strain limits, which the library "
                                        f"does not state for {ply.material}: choose max-stress or tsai-hill")
-    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()))
+    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine))
 
 
 def _point_m(value, what: str, unit: float = MM) -> np.ndarray:
@@ -876,7 +917,8 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     # The pieces a support or a load names: where each box's faces cross its edge or hole, on the drawn model's curves (ADR-0187).
     wanted = {pair for support in setup.supports for pair in support.on}
     wanted |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
-    used_pieces = tuple(piece for piece in setup.pieces if (piece.wall, piece.id) in wanted)
+    refined_pieces = {item.piece for item in setup.refine if item.piece is not None}
+    used_pieces = tuple(piece for piece in setup.pieces if (piece.wall, piece.id) in wanted or piece.id in refined_pieces)
     piece_length, cuts = {}, []
     model.setCurrent("part-as-drawn")
     for piece in used_pieces:
@@ -898,7 +940,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         occ.fragment([(2, tag) for tag in sorted(face_of)], [(0, occ.addPoint(*p)) for p in cuts])
         occ.synchronize()
     pieces = [tag for _, tag in model.getEntities(2)]
-    _generate(gmsh, element_size_mm)
+    _generate(gmsh, element_size_mm, _refined_curves(model, walls, setup, used_pieces, piece_length, near))
 
     node_tags, coords, _ = model.mesh.getNodes()
     index = {int(tag): k for k, tag in enumerate(node_tags)}
@@ -957,9 +999,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     for wall, ident in sorted(wanted):
         piece = by_id.get(ident)
         edge = _piece_base(walls, piece) if piece is not None else next(e for e in walls[wall]["edges"] if e["id"] == ident)
-        found = [curve for curve, points in curve_points.items()
-                 if any(all(_distance(model, 1, original, p) <= near for p in points) for original in edge["curves"])
-                 and (piece is None or piece.low_mm is None or _in_box(points, piece, 2 * near).all())]
+        found = _along(model, curve_points, edge["curves"], piece, near)
         total = sum(float(np.linalg.norm(np.diff(nodes_mm[lines[c]], axis=1), axis=2).sum()) for c in found)
         length = piece_length[ident] if piece is not None else float(edge["length_mm"])
         if not found or abs(total - length) > 0.01 * length:
@@ -997,7 +1037,98 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
-                     centre=mesh.nodes.mean(axis=0), holes=holes, pieces=used_pieces)
+                     centre=mesh.nodes.mean(axis=0), holes=holes, pieces=used_pieces, refine=setup.refine)
+
+
+REFINE_BAND = 2.0  # a refined curve's elements keep their size this many of them away from it
+REFINE_GROWTH = 3.0  # and grow back to the solve's size over this many of the solve's elements
+
+
+def _along(model, curve_points: dict, originals, piece: Piece | None, near: float) -> list[int]:
+    """The cut model's curves, each by its ends and middle (`curve_points`), that lie along the drawn curves `originals`, and in the
+    piece's box when there is one. The drawn model is current."""
+    return [curve for curve, points in curve_points.items()
+            if any(all(_distance(model, 1, original, p) <= near for p in points) for original in originals)
+            and (piece is None or piece.low_mm is None or _in_box(points, piece, 2 * near).all())]
+
+
+def _refined_curves(model, walls: dict, setup: Setup, pieces: tuple[Piece, ...], piece_length: dict, near: float) -> list[tuple[list[int], float, float]]:
+    """Each place the setup makes the mesh finer (ADR-0188) as the cut model's curves along it, its size and its length (mm). The cut
+    model is current, and stays so."""
+    if not setup.refine:
+        return []
+    curve_points = {}
+    for _, curve in model.getEntities(1):
+        lo, hi = model.getParametrizationBounds(1, curve)
+        curve_points[curve] = np.asarray(model.getValue(1, curve, [lo[0], (lo[0] + hi[0]) / 2, hi[0]]), dtype=float).reshape(3, 3)
+    by_id = {piece.id: piece for piece in pieces}
+    places = []
+    model.setCurrent("part-as-drawn")
+    for item in setup.refine:
+        piece = by_id.get(item.piece) if item.piece is not None else None
+        if piece is not None:
+            base, length = _piece_base(walls, piece), piece_length[piece.id]
+        elif item.edge is not None:
+            base = next(e for e in walls[item.wall]["edges"] if e["id"] == item.edge)
+            length = float(base["length_mm"])
+        else:
+            base = _piece_base(walls, Piece(item.id, item.wall, None, item.hole, None, None))
+            length = float(base["length_mm"])
+        found = _along(model, curve_points, base["curves"], piece, near)
+        if not found:
+            raise PartSolveRefused(f"{item.id}'s place could not be followed through the cut surfaces")
+        places.append((found, item.size_mm, length))
+    model.setCurrent("part-solved")
+    return places
+
+
+def refined_mesh(model: PartModel) -> dict:
+    """Where the mesh was made finer, for a result's `mesh` (ADR-0188): `refined`, each place's id, where and size; nothing for a mesh of
+    one size everywhere, whose result is as it was."""
+    if not model.refine:
+        return {}
+    return {"refined": [{"id": item.id, "on": f"piece {item.piece}" if item.piece is not None else
+                         f"edge {item.edge} of {item.wall}" if item.edge is not None else f"hole {item.hole} of {item.wall}",
+                         "size_mm": item.size_mm} for item in model.refine]}
+
+
+def refined_count(area: float, size: float, places: list[tuple[list[int], float, float]]) -> float:
+    """About how many elements of `size` the area holds with each place made finer (`_size_fields`): within the band d of a curve
+    of length L the elements are s across, then grow linearly to S over T, which holds L*T/(s*S) of them; the bands are taken on one
+    side of each curve and apart from each other, as an estimate the count's check is loose enough to take."""
+    count = area / size**2
+    for _, s, length in places:
+        if s >= size:
+            continue
+        band, growth = REFINE_BAND * s, REFINE_GROWTH * size
+        count += length * (band / s**2 + growth / (s * size) - (band + growth) / size**2)
+    return count
+
+
+def _size_fields(gmsh, size: float, places: list[tuple[list[int], float, float]], scale: float) -> None:
+    """The size field of the places made finer (see the module), every size times `scale` (2 for a mesh made twice as coarse and
+    split); none when there are none."""
+    field = gmsh.model.mesh.field
+    for tag in field.list():
+        field.remove(tag)
+    thresholds = []
+    for curves, s, _ in places:
+        if s >= size:
+            continue
+        distance = field.add("Distance")
+        field.setNumbers(distance, "CurvesList", curves)
+        field.setNumber(distance, "Sampling", 100)
+        threshold = field.add("Threshold")
+        field.setNumber(threshold, "InField", distance)
+        field.setNumber(threshold, "SizeMin", scale * s)
+        field.setNumber(threshold, "SizeMax", scale * size)
+        field.setNumber(threshold, "DistMin", REFINE_BAND * s)
+        field.setNumber(threshold, "DistMax", REFINE_BAND * s + REFINE_GROWTH * size)
+        thresholds.append(threshold)
+    if thresholds:
+        finest = field.add("Min")
+        field.setNumbers(finest, "FieldsList", thresholds)
+        field.setAsBackgroundMesh(finest)
 
 
 CUT_SAMPLES = 512  # points along each curve where a piece's box is looked for: a box face crossed twice within 1/512 of it is missed
@@ -1095,24 +1226,28 @@ def _distance(model, dim: int, tag: int, point: np.ndarray) -> float:
     return float(np.linalg.norm(np.asarray(reached, dtype=float) - point))
 
 
-def _generate(gmsh, size_mm: float) -> None:
+def _generate(gmsh, size_mm: float, places: list[tuple[list[int], float, float]] | None = None) -> None:
     """Quadrilaterals of about `size_mm`, the first of `MESHINGS` that makes them well: frontal-Delaunay for quadrilaterals with
     full-quad Blossom recombination, then with plain Blossom; then frontal-Delaunay with Blossom, which meshes a closed surface such as
     a tube's that the first two cannot (the first refuses one, the second leaves a few elements wrapped round it); last, the wing's way
     (`wing_shape._mesh`), every element split into quadrilaterals from a mesh twice as coarse, which always gives quadrilaterals and
     shapes them less well. A mesh is taken when it holds only quadrilaterals, none turned inside out or nearly flat (Gmsh's minimum
-    scaled Jacobian above `LEAST_QUALITY`), and about as many as the area holds at that size (`COUNT_WITHIN`)."""
+    scaled Jacobian above `LEAST_QUALITY`), and about as many as the area holds at that size (`COUNT_WITHIN`). `places` are the curves
+    made finer, each with its size and length (ADR-0188, `_size_fields`)."""
     option, mesh = gmsh.option, gmsh.model.mesh
     option.setNumber("Mesh.MeshSizeFromPoints", 0)
     option.setNumber("Mesh.MeshSizeFromCurvature", 0)
     option.setNumber("Mesh.RecombineAll", 1)
     area = sum(float(gmsh.model.occ.getMass(2, tag)) for _, tag in gmsh.model.getEntities(2))
-    expected = area / size_mm**2
+    places = places or []
+    expected = refined_count(area, size_mm, places)
+    finest = min([size_mm, *(s for _, s, _ in places)])
     for algorithm, recombination, subdivision in MESHINGS:
         mesh.clear()
         coarse = 2.0 if subdivision else 1.0
+        _size_fields(gmsh, size_mm, places, coarse)
         option.setNumber("Mesh.Algorithm", algorithm)
-        option.setNumber("Mesh.MeshSizeMin", coarse * size_mm)
+        option.setNumber("Mesh.MeshSizeMin", coarse * finest)
         option.setNumber("Mesh.MeshSizeMax", coarse * size_mm)
         option.setNumber("Mesh.RecombinationAlgorithm", recombination)
         option.setNumber("Mesh.SubdivisionAlgorithm", subdivision)
@@ -1474,7 +1609,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "schema": SCHEMA,
         "state": "solved",
         "mesh": {"elements": int(nodes), "nodes": int(mesh.nodes.shape[0]), "element_size_mm": model.element_size_mm, "element": "S8R",
-                 "element_size_from": "the request" if model.size_rule is None else model.size_rule},
+                 "element_size_from": "the request" if model.size_rule is None else model.size_rule, **refined_mesh(model)},
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
