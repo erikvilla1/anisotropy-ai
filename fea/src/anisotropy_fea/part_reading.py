@@ -1,0 +1,576 @@
+"""The whole model of a part read at once, as an analyst's first look at the screen (ADR-0186, slice S1 of the FEA agent: its sight).
+
+The FEA agent sees a part through its map (`part_map`, ADR-0167) and its setup (`anisotropy.part-setup.v1`, ADR-0168). Each answers a
+part of the question "what is this model?": the map the shape, the setup's check (`part_setup.check_part_setup`) the problems and the
+engine's numbers of each layup. This reads them together into one answer, `anisotropy.part-reading.v1`, in six parts:
+
+- `shape`: what the part is and how large, each wall's role, shape, thickness, size and how wide it is against its thickness, its holes,
+  how walls join, where the thickness changes, and what the map could not read;
+- `regions`: each layup, the walls it is on, its plies from side A, its thickness, whether it is symmetric and balanced, its 0 degree
+  direction; the walls with no layup yet;
+- `supports_and_loads`: each support and load with where it acts; the total applied force and its moment about the middle of the part's
+  box; whether the supports leave the part free to move as a rigid body (`rigid_body`), and if they do, whether the loads push it that
+  way; the walls nothing holds or loads;
+- `mesh`: the element size the solve will take (the request's, or the solve's own rule, `part_solve.default_element_size`), about how many
+  elements, the shell that will answer, and the features a mesh of one size everywhere will be too coarse beside: a hole with fewer
+  elements round it than reading the stress beside it takes, a curve turned in too few, a wall too narrow, by the solve's own rules
+  (`part_solve.small_features`), read here before the solve;
+- `missing`: what stops the solve (the check's problems, and a part free to move as a rigid body) and what does not stop it but should be
+  said (the check's notes, a wall thick for a shell);
+- `says`: the whole reading in a few plain sentences.
+
+Nothing is computed that the engine computes (ADR-0001): the layups' numbers are the check's, read from it. What is worked here is
+geometry: the sums of forces and moments, and the rigid body motions the supports leave free.
+
+The rigid body check (`rigid_motions`). A rigid motion moves every point p by t + w x p (a translation t, a turn w). A pinned point
+stops it where t + w x p = 0; a clamped point also where w = 0. Each held edge is a straight piece from its middle along its direction,
+held at its two ends and its middle; the motions left are the null space of those equations, by a singular value decomposition, and are
+said as a translation along a direction or a turn about an axis through a point. The map keeps an edge's middle and length, not its ends:
+an edge's direction is found from its wall (a flat wall: across its normal from the side's facing, or from the wall's middle to the
+edge's; a curved wall: its length's direction, for an edge as long as the wall), and an edge whose direction cannot be found is held at
+its middle only. A held curved edge is read as its chord, which holds less than the edge does, so where an edge's direction was found
+from the wall's middle or not at all the answer says the motion "may" be free (`certain` false): the solve settles it.
+
+The loads' sums. An edge force acts at the middle of its edges (each edge's middle weighted by its length, as the solve spreads it); a
+point force at its point; a pressure on a flat wall is the pressure times the wall's area in the map, at the wall's middle, along its
+normal, pushing from the side named toward the other. A pressure on a curved wall is not summed here (the map gives no normal to
+integrate) and the answer says so.
+
+Names. The map keeps the names the file gives its parts; nothing here says one (R-11): a wall is its id, and the part's own words
+(`kind.says`) are left out when a name found its way into them, as the planner leaves them out.
+
+Sizes are in millimetres, forces in newtons, moments in newton millimetres, pressures in kilopascals and angles in degrees, as the map and
+the setup state them. A request that is not a map and a setup is refused by the check's own sentence (`part_setup.PartSetupRefused`).
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import re
+import unicodedata
+from typing import Any
+
+import numpy as np
+
+from .part_setup import PartSetupRefused, _object, _read_json, check_part_setup
+from .part_solve import (
+    FEWEST_ACROSS,
+    ROUND_A_HOLE,
+    TURN_A_CURVE_DEG,
+    answering_shell,
+    default_element_size,
+    expected_elements,
+)
+
+SCHEMA = "anisotropy.part-reading.v1"
+KPA_MM2_TO_N = 1e-3  # a pressure in kPa over an area in mm2 is this many newtons: 1e3 Pa x 1e-6 m2
+# A wall is thick for a shell below this span (its narrowest width) over its thickness: the shear through its thickness, which a shell
+# keeps to one fixed share, then matters (B03's thick plate missed mostly by that share, ADR-0186). A rule of thumb, said as one.
+THICK_SPAN = 10.0
+SNAP = math.cos(math.radians(10.0))  # a side whose direction from the wall's middle is this close to its wall's length or width runs along it
+SAME_LENGTH = 0.01  # an edge is as long as its wall when their lengths differ by less than this share: a straight edge along it
+RANK_SHARE = 1e-9  # a singular value under this share of the largest is zero: the motion it stands for is free
+SAME_THICKNESS = 0.01  # two walls joined at thicknesses that differ by this share or more are a change of thickness
+AXES = "xyz"
+ALIGNED = math.cos(math.radians(1.0))  # a direction this close to x, y or z is said as that axis
+ANGLES_LISTED = 24  # a layup's angles listed in its reading; past them, how many more
+
+
+def read_part_model(part_map: dict, setup: dict, element_size_mm: float | None = None) -> dict:
+    """The part's whole model read at once (see the module). The map and the setup are checked first by the setup's own check, whose
+    refusal (`PartSetupRefused`) is this one's. `element_size_mm` is the size a solve will be asked for, or None for the solve's own."""
+    checked = check_part_setup(nameless(part_map), setup)  # its problems name a wall by its id alone
+    walls = {wall["id"]: wall for wall in part_map["walls"]}
+    thickness = _thicknesses(walls, checked)
+    shape = _shape(part_map, walls, thickness)
+    regions = _regions(setup, checked, walls)
+    supports_and_loads = _supports_and_loads(part_map, setup, walls)
+    mesh = _mesh(part_map, walls, element_size_mm)
+    missing = _missing(checked, shape, supports_and_loads, mesh)
+    reading = {"schema": SCHEMA, "state": checked["state"], "shape": shape, "regions": regions,
+               "supports_and_loads": supports_and_loads, "mesh": mesh, "missing": missing}
+    reading["says"] = says(reading)
+    return reading
+
+
+def read_request(data: bytes) -> tuple[dict, dict, float | None]:
+    """The map, the setup and the element size of a request to read, `{"part_map", "setup", "element_size_mm"?}` as JSON in UTF-8 (the
+    studio tool's `part-reading`), read strictly as the setup's check reads its own (`part_setup.read_request`); the size, when given, a
+    number of millimetres above zero."""
+    top = _object(_read_json(data), "The request", ("part_map", "setup"), ("element_size_mm",))
+    size = top.get("element_size_mm")
+    if size is not None and (isinstance(size, bool) or not isinstance(size, (int, float)) or not math.isfinite(size) or size <= 0):
+        raise PartSetupRefused("The element size is a number of millimetres above zero")
+    return top["part_map"], top["setup"], None if size is None else float(size)
+
+
+# ===================================================================================================== the shape
+
+def nameless(part_map: Any) -> Any:
+    """A copy of a part map with no name in it: the part's, each wall's and each body's (R-11), as the part planner's checker is given
+    one (`api/src/anisotropy_api/part_planner.py`, `nameless`)."""
+    out = copy.deepcopy(part_map)
+    if not isinstance(out, dict):
+        return out
+    if "name" in out:
+        out["name"] = None
+    for key in ("walls", "bodies"):
+        for entry in out.get(key) if isinstance(out.get(key), list) else []:
+            if isinstance(entry, dict) and "name" in entry:
+                entry["name"] = None
+    return out
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).casefold()).strip()
+
+
+def _own_words(part_map: dict) -> str | None:
+    """The part's own words for itself (`kind.says`), unless a name of the file is in them."""
+    kind = part_map.get("kind") if isinstance(part_map.get("kind"), dict) else {}
+    return _nameless(kind.get("says"), part_map)
+
+
+def _nameless(says_: Any, part_map: dict) -> str | None:
+    """A text of the map's, unless a name the file gives the part, a body or a wall is in it."""
+    if not isinstance(says_, str) or not says_.strip():
+        return None
+    names = [entry.get("name") for key in ("walls", "bodies") for entry in part_map.get(key) or [] if isinstance(entry, dict)]
+    names.append(part_map.get("name"))
+    plain = _plain(says_)
+    for name in names:
+        if isinstance(name, str) and name.strip() and re.search(rf"(?<![a-z0-9]){re.escape(_plain(name))}(?![a-z0-9])", plain):
+            return None
+    return says_
+
+
+def _thicknesses(walls: dict[str, dict], checked: dict) -> dict[str, float | None]:
+    """Each wall's thickness: its layup's where it has one (a surface has no other), else the thickness the map measured."""
+    of_region = {region["id"]: region.get("thickness_mm") for region in checked.get("regions") or []}
+    out: dict[str, float | None] = {}
+    for entry in checked.get("walls") or []:
+        laid = of_region.get(entry.get("region"))
+        drawn = walls[entry["id"]].get("thickness_mm")
+        out[entry["id"]] = float(laid) if laid else (float(drawn) if drawn else None)
+    for wall_id, wall in walls.items():
+        out.setdefault(wall_id, float(wall["thickness_mm"]) if wall.get("thickness_mm") else None)
+    return out
+
+
+def _r(value: float | None, digits: int = 3) -> float | None:
+    """A value to `digits` significant figures."""
+    if value is None:
+        return None
+    return float(f"{value:.{digits}g}") + 0.0
+
+
+def _at(value: float) -> float:
+    """A coordinate or a sum to a thousandth of its unit (a micrometre, a thousandth of a newton), so a sum that is zero reads 0."""
+    return round(float(value), 3) + 0.0
+
+
+def _signed(v: np.ndarray) -> np.ndarray:
+    """A free motion's direction turned so that its largest component is positive: an axis said once, +y rather than -y."""
+    k = int(np.argmax(np.abs(v)))
+    return -v if v[k] < 0 else v
+
+
+def _shape(part_map: dict, walls: dict[str, dict], thickness: dict[str, float | None]) -> dict:
+    kind = part_map.get("kind") if isinstance(part_map.get("kind"), dict) else {}
+    lows, highs = [], []
+    for body in part_map.get("bodies") or []:
+        box = body.get("box_mm")
+        if isinstance(box, list) and len(box) == 2:
+            lows.append(box[0])
+            highs.append(box[1])
+    box = None
+    if lows:
+        low = [min(b[k] for b in lows) for k in range(3)]
+        high = [max(b[k] for b in highs) for k in range(3)]
+        box = {"from_mm": [_r(v, 6) for v in low], "to_mm": [_r(v, 6) for v in high],
+               "size_mm": [_r(high[k] - low[k], 6) for k in range(3)]}
+    listed = []
+    for wall_id, wall in walls.items():
+        t = thickness.get(wall_id)
+        narrowest = float(wall["size_mm"][1]) if len(wall.get("size_mm") or []) > 1 else None
+        span = narrowest / t if t and narrowest else None
+        shape = wall.get("shape") or {}
+        entry = {"id": wall_id, "role": (wall.get("role") or {}).get("is"), "shape": shape.get("is"),
+                 "drawn": "at its mid-surface" if wall.get("drawn_as") == "mid-surface" else "solid",
+                 "thickness_mm": _r(t), "thickness_from": ("its layup" if wall.get("drawn_as") == "mid-surface" else "the shape") if t else None,
+                 "tapers": wall.get("constant_thickness") is False, "size_mm": [_r(v, 6) for v in wall.get("size_mm") or []],
+                 "area_mm2": _r(float(wall["area_mm2"]), 6), "span_over_thickness": _r(span),
+                 "thick_for_a_shell": span is not None and span < THICK_SPAN,
+                 "holes": [{"id": hole["id"], "is": hole.get("is"),
+                            **({"diameter_mm": hole["diameter_mm"]} if hole.get("is") == "round" else {"size_mm": hole.get("size_mm")})}
+                           for hole in wall.get("holes") or []]}
+        if shape.get("radius_mm"):
+            entry["tightest_radius_mm"] = _r(float(min(shape["radius_mm"])), 6)
+        listed.append(entry)
+    joins = []
+    for join in part_map.get("wall_joins") or []:
+        a, b = join.get("wall"), join.get("with")
+        ta, tb = thickness.get(a), thickness.get(b)
+        changes = bool(ta and tb and abs(ta - tb) >= SAME_THICKNESS * max(ta, tb))
+        joins.append({"walls": [a, b], "is": join.get("is"), "angle_degrees": join.get("angle_degrees"),
+                      "length_mm": join.get("length_mm"), "thickness_changes": changes})
+    not_read = [{"body": body["id"], "faces": len(body.get("faces_not_read") or []), "is": body.get("is")}
+                for body in part_map.get("bodies") or []
+                if body.get("faces_not_read") or body.get("is") in ("block", "walls and more")]
+    return {"is": kind.get("is"), "says": _own_words(part_map), "open": [o for o in kind.get("open") or [] if _nameless(o, part_map)],
+            "box": box, "bodies": len(part_map.get("bodies") or []), "walls": listed, "joins": joins,
+            "holes": sum(len(w["holes"]) for w in listed), "not_read": not_read}
+
+
+# ===================================================================================================== the layups
+
+def _regions(setup: dict, checked: dict, walls: dict[str, dict]) -> dict:
+    stated = {region.get("id"): region for region in setup.get("regions") or [] if isinstance(region, dict)}
+    out = []
+    for region in checked.get("regions") or []:
+        plies = (stated.get(region["id"]) or {}).get("plies") or []
+        angles = [p.get("angle_degrees") for p in plies if isinstance(p, dict)]
+        zero = (stated.get(region["id"]) or {}).get("zero_degrees")
+        out.append({"id": region["id"], "walls": list(region.get("walls") or []), "plies": len(plies),
+                    "angles_from_side_a": angles[:ANGLES_LISTED], "angles_more": max(0, len(angles) - ANGLES_LISTED),
+                    "materials": sorted({str(p.get("material")) for p in plies if isinstance(p, dict)}),
+                    "thickness_mm": _r(region.get("thickness_mm")), "symmetric": region.get("symmetric"),
+                    "balanced": region.get("balanced"),
+                    "zero_degrees": zero, "zero_degrees_is": direction_words(zero) if _vector(zero) is not None else None})
+    laid = {wall_id for region in out for wall_id in region["walls"]}
+    return {"regions": out, "walls_without_layup": [w for w in walls if w not in laid], "criterion": checked.get("criterion"),
+            "criterion_stated": checked.get("criterion_stated")}
+
+
+# ===================================================================================================== supports and loads
+
+def _vector(value: Any) -> np.ndarray | None:
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        return None
+    try:
+        out = np.asarray([float(v) for v in value], dtype=float)
+    except (TypeError, ValueError):
+        return None
+    return out if np.all(np.isfinite(out)) else None
+
+
+def direction_words(value: Any) -> str:
+    """A direction said as an axis (+x) when it is within a degree of one, else as its unit vector to two places."""
+    v = _vector(value)
+    if v is None or not np.linalg.norm(v):
+        return "no direction"
+    u = v / np.linalg.norm(v)
+    for k, axis in enumerate(AXES):
+        if abs(u[k]) >= ALIGNED:
+            return ("+" if u[k] > 0 else "-") + axis
+    return "(" + ", ".join(f"{c:.2f}" for c in u) + ")"
+
+
+def _edge(walls: dict[str, dict], wall_id: str, edge_id: str) -> dict | None:
+    return next((e for e in walls[wall_id].get("edges") or [] if e.get("id") == edge_id), None) if wall_id in walls else None
+
+
+def edge_points(wall: dict, edge: dict) -> tuple[list[np.ndarray], bool]:
+    """An edge's ends and middle, as far as the map tells them, and whether the edge is known to be straight between them (see the
+    module): its middle alone when its direction cannot be found."""
+    centre = _vector(edge.get("centre_mm"))
+    length = float(edge.get("length_mm") or 0.0)
+    if centre is None:
+        return [], False
+    normal = _vector(wall.get("normal"))
+    along = _vector(wall.get("along"))
+    sizes = [float(s) for s in wall.get("size_mm") or []]
+    direction, straight = None, False
+    facing = _vector(edge.get("facing"))
+    if normal is not None and facing is not None and np.linalg.norm(np.cross(normal, facing)) > 0.5:
+        direction, straight = np.cross(normal, facing), True  # a plane side face of a flat solid wall: a straight edge
+    elif normal is not None:
+        middle = _vector(wall.get("centre_mm"))
+        if middle is not None:
+            out = centre - middle
+            out = out - np.dot(out, normal) * normal / np.dot(normal, normal)
+            if np.linalg.norm(out) > 1e-9:
+                direction = np.cross(normal, out)
+                direction = direction / np.linalg.norm(direction)
+                if along is not None:  # a side of a wall cut to a rectangle runs along it or across it: the nearer of the two
+                    across = np.cross(normal, along)
+                    nearer = max((along, across), key=lambda d: abs(float(np.dot(d, direction))) / float(np.linalg.norm(d)))
+                    if abs(float(np.dot(nearer, direction))) >= SNAP * float(np.linalg.norm(nearer)):
+                        direction = nearer
+                straight = any(abs(length - s) <= SAME_LENGTH * s for s in sizes if s > 0)  # a rectangle's side
+    elif along is not None and sizes and abs(length - sizes[0]) <= SAME_LENGTH * sizes[0]:
+        direction, straight = along, True  # a curved wall's edge as long as the wall: along its length
+    if direction is None or not length:
+        return [centre], False
+    direction = direction / np.linalg.norm(direction)
+    return [centre - direction * length / 2, centre, centre + direction * length / 2], straight
+
+
+def _cross_matrix(p: np.ndarray) -> np.ndarray:
+    return np.array([[0.0, -p[2], p[1]], [p[2], 0.0, -p[0]], [-p[1], p[0], 0.0]])
+
+
+def rigid_motions(held: list[tuple[np.ndarray, int]], origin: np.ndarray, scale: float) -> np.ndarray:
+    """The rigid motions (t, w) the held points leave free, as columns (6, k): each point held in its 3 translations, or 6 freedoms for a
+    clamped one (its turns too). Positions are taken from `origin` over `scale`, so the equations are of one size; a column's t is then
+    in `scale` units per unit turn."""
+    rows = []
+    for point, freedoms in held:
+        p = (point - origin) / scale
+        rows.append(np.hstack([np.eye(3), -_cross_matrix(p)]))  # t + w x p = t - [p]x w
+        if freedoms == 6:
+            rows.append(np.hstack([np.zeros((3, 3)), np.eye(3)]))
+    if not rows:
+        return np.eye(6)
+    a = np.vstack(rows)
+    _, s, vt = np.linalg.svd(a)
+    rank = int(np.sum(s > RANK_SHARE * s[0])) if s.size else 0
+    return vt[rank:].T
+
+
+def _motion_words(null: np.ndarray, origin: np.ndarray, scale: float) -> list[dict]:
+    """The free motions said plainly: first the translations (motions with no turn), then each turn about its axis through a point."""
+    if null.shape[1] == 0:
+        return []
+    t, w = null[:3], null[3:]
+    out = []
+    # the translations: combinations of the null space with no turn
+    _, s, vt = np.linalg.svd(w) if w.size else (None, np.zeros(0), np.eye(null.shape[1]))
+    rank = int(np.sum(s > RANK_SHARE * (s[0] if s.size and s[0] > 0 else 1.0)))
+    no_turn = vt[rank:].T
+    for k in range(no_turn.shape[1]):
+        move = _signed(t @ no_turn[:, k])
+        out.append({"is": "translation", "along": direction_words(move.tolist())})
+    turning = vt[:rank].T
+    for k in range(turning.shape[1]):
+        tk, wk = t @ turning[:, k], w @ turning[:, k]
+        axis_point = origin + scale * np.cross(wk, tk) / float(np.dot(wk, wk))
+        out.append({"is": "turn", "about": direction_words(_signed(wk).tolist()), "through_mm": [_at(v) for v in axis_point]})
+    return out
+
+
+def _words_of_motion(motion: dict) -> str:
+    if motion["is"] == "translation":
+        return f"move along {motion['along']}"
+    point = ", ".join(f"{v:g}" for v in motion["through_mm"])
+    return f"turn about an axis along {motion['about']} through ({point}) mm"
+
+
+def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict]) -> dict:
+    lows, highs = [], []
+    for body in part_map.get("bodies") or []:
+        box = body.get("box_mm")
+        if isinstance(box, list) and len(box) == 2 and _vector(box[0]) is not None and _vector(box[1]) is not None:
+            lows.append(_vector(box[0]))
+            highs.append(_vector(box[1]))
+    if lows:
+        origin = (np.min(lows, axis=0) + np.max(highs, axis=0)) / 2
+        scale = float(np.linalg.norm(np.max(highs, axis=0) - np.min(lows, axis=0))) or 1.0
+    else:
+        centres = [c for w in walls.values() if (c := _vector(w.get("centre_mm"))) is not None]
+        origin = np.mean(centres, axis=0) if centres else np.zeros(3)
+        scale = 1.0
+    supports, held, certain = [], [], True
+    touched: set[str] = set()
+    for support in setup.get("supports") or []:
+        if not isinstance(support, dict):
+            continue
+        on = [p for p in support.get("on") or [] if isinstance(p, dict)]
+        length = 0.0
+        for pair in on:
+            edge = _edge(walls, pair.get("wall"), pair.get("edge"))
+            if edge is None:
+                continue
+            touched.add(pair["wall"])
+            length += float(edge.get("length_mm") or 0.0)
+            points, straight = edge_points(walls[pair["wall"]], edge)
+            certain = certain and straight
+            held.extend((p, 6 if support.get("holds") == "clamped" else 3) for p in points)
+        supports.append({"id": support.get("id"), "holds": support.get("holds"), "edges": [f"{p.get('wall')} {p.get('edge')}" for p in on],
+                         "length_mm": _r(length, 6)})
+    loads, total_f, total_m, unsummed = [], np.zeros(3), np.zeros(3), []
+    for load in setup.get("loads") or []:
+        if not isinstance(load, dict):
+            continue
+        kind = load.get("is")
+        force, at, on_walls = None, None, []
+        if kind == "edge force":
+            weighted, length = np.zeros(3), 0.0
+            for pair in load.get("on") or []:
+                edge = _edge(walls, pair.get("wall"), pair.get("edge")) if isinstance(pair, dict) else None
+                centre = _vector(edge.get("centre_mm")) if edge else None
+                if centre is None:
+                    continue
+                on_walls.append(pair["wall"])
+                weighted += centre * float(edge["length_mm"])
+                length += float(edge["length_mm"])
+            force = _vector(load.get("force_N"))
+            at = weighted / length if length else None
+        elif kind == "point force":
+            force, at = _vector(load.get("force_N")), _vector(load.get("at_mm"))
+            on_walls = [load.get("wall")]
+        elif kind == "pressure":
+            on_walls = [w for w in load.get("on") or [] if w in walls]
+            force, moment_sum = np.zeros(3), np.zeros(3)
+            pressure = float(load.get("pressure_kPa") or 0.0)
+            sign = -1.0 if load.get("pushes_on") == "side_a" else 1.0  # side A's normal points out of it: pushed on A, it moves toward B
+            for wall_id in on_walls:
+                normal, centre = _vector(walls[wall_id].get("normal")), _vector(walls[wall_id].get("centre_mm"))
+                if normal is None or centre is None:
+                    unsummed.append(f"{load.get('id')} on {wall_id}")
+                    force = None
+                    break
+                f = sign * pressure * float(walls[wall_id]["area_mm2"]) * KPA_MM2_TO_N * normal / np.linalg.norm(normal)
+                force = force + f
+                moment_sum += np.cross(centre - origin, f)
+            if force is not None:
+                total_f += force
+                total_m += moment_sum
+            touched.update(on_walls)
+            loads.append({"id": load.get("id"), "is": kind, "walls": on_walls, "pressure_kPa": load.get("pressure_kPa"),
+                          "pushes_on": load.get("pushes_on"),
+                          "force_N": None if force is None else [_at(v) for v in force]})
+            continue
+        touched.update(w for w in on_walls if w)
+        if force is not None:
+            total_f += force
+            if at is not None:
+                total_m += np.cross(at - origin, force)
+            else:
+                unsummed.append(f"{load.get('id')}'s moment")
+        loads.append({"id": load.get("id"), "is": kind, "walls": [w for w in dict.fromkeys(on_walls) if w],
+                      "force_N": None if force is None else [_at(v) for v in force],
+                      "at_mm": None if at is None else [_at(v) for v in at]})
+    null = rigid_motions(held, origin, scale)
+    free = _motion_words(null, origin, scale)
+    pushed = False
+    if null.shape[1]:
+        f_scaled, m_scaled = total_f, total_m / scale  # the work a load does on each free motion, in one unit
+        work = np.hstack([f_scaled, m_scaled]) @ null
+        size = float(np.linalg.norm(f_scaled) + np.linalg.norm(m_scaled))
+        pushed = bool(size > 0 and np.max(np.abs(work)) > 1e-6 * size)
+    rigid = {"held": not free, "free": free, "free_words": [_words_of_motion(m) for m in free],
+             "certain": certain or not free, "loads_push_it": pushed}
+    return {"supports": supports, "loads": loads, "total_force_N": [_at(v) for v in total_f],
+            "total_moment_Nmm": [_at(v) for v in total_m], "moment_about_mm": [_at(v) for v in origin],
+            "not_summed": unsummed, "rigid_body": rigid,
+            "walls_untouched": [w for w in walls if w not in touched]}
+
+
+# ===================================================================================================== the mesh
+
+def _mesh(part_map: dict, walls: dict[str, dict], element_size_mm: float | None) -> dict:
+    if element_size_mm is None:
+        size, rule = default_element_size(part_map)
+    else:
+        size, rule = float(element_size_mm), "the request"
+    coarse = []
+    for wall_id, wall in walls.items():
+        for hole in wall.get("holes") or []:
+            across = float(hole["diameter_mm"]) if hole.get("is") == "round" else float(min(hole.get("size_mm") or [0.0]))
+            if across <= 0:
+                continue
+            perimeter = math.pi * across if hole.get("is") == "round" else 2.0 * sum(float(v) for v in hole.get("size_mm") or [])
+            longest = math.pi * across / ROUND_A_HOLE
+            needed = math.ceil(round(perimeter / longest, 6))
+            elements = perimeter / size
+            if elements < needed:
+                coarse.append({"wall": wall_id, "feature": f"hole {hole['id']}", "elements": _r(elements), "needed": needed,
+                               "size_there_mm": _r(longest)})
+        radius = (wall.get("shape") or {}).get("radius_mm")
+        if radius and float(min(radius)) > 0:
+            per_turn = 2 * math.pi * float(min(radius)) / size
+            needed = math.ceil(round(360.0 / TURN_A_CURVE_DEG, 6))
+            if round(per_turn, 2) < needed:
+                coarse.append({"wall": wall_id, "feature": "curve", "elements": _r(per_turn), "needed": needed,
+                               "size_there_mm": _r(2 * math.pi * float(min(radius)) / needed)})
+        narrowest = float(wall["size_mm"][1]) if len(wall.get("size_mm") or []) > 1 else None
+        if narrowest and narrowest / size < FEWEST_ACROSS:
+            coarse.append({"wall": wall_id, "feature": "width", "elements": _r(narrowest / size), "needed": FEWEST_ACROSS,
+                           "size_there_mm": _r(narrowest / FEWEST_ACROSS)})
+    surfaces = all(wall.get("drawn_as") == "mid-surface" for wall in walls.values())
+    shell = answering_shell(part_map) if surfaces else None
+    return {"element_size_mm": size, "size_from": rule, "elements_about": expected_elements(part_map, size),
+            "one_size_everywhere": True, "shell": {"ours": "our own shell (MITC4)", "calculix": "CalculiX (S8R)"}.get(shell) if shell else None,
+            "solved_here": surfaces, "coarse_beside": coarse}
+
+
+# ===================================================================================================== what is missing
+
+def _missing(checked: dict, shape: dict, loads: dict, mesh: dict) -> dict:
+    stops = [{"where": p.get("where"), "says": p.get("says")} for p in checked.get("problems") or []]
+    rigid = loads["rigid_body"]
+    if not rigid["held"]:
+        may = "" if rigid["certain"] else "may "
+        stops.append({"where": "supports", "says": (f"the supports {may}leave the part free to " + "; ".join(rigid["free_words"])
+                                                    + (", and the loads push it that way" if rigid["loads_push_it"] else ""))})
+    if not mesh["solved_here"]:
+        stops.append({"where": "walls", "says": "a part with solid walls is not solved here yet: only walls drawn as surfaces"})
+    said = [{"where": n.get("where"), "says": n.get("says")} for n in checked.get("notes") or []]
+    thick = [w["id"] for w in shape["walls"] if w["thick_for_a_shell"]]
+    if thick:
+        said.append({"where": ", ".join(thick), "says": (f"{_and(thick)} {'is' if len(thick) == 1 else 'are'} less than {THICK_SPAN:g} "
+                                                         "times as wide as thick: a shell holds their shear through the thickness to "
+                                                         "one fixed share, so their stresses can be off")})
+    for entry in mesh["coarse_beside"]:
+        said.append({"where": entry["wall"], "says": (f"{entry['feature']} of {entry['wall']} gets about {entry['elements']:g} elements "
+                                                      f"at {mesh['element_size_mm']:g} mm, where reading the stress there takes "
+                                                      f"{entry['needed']}")})
+    if loads["not_summed"]:
+        said.append({"where": "loads", "says": "not in the totals: " + ", ".join(loads["not_summed"])})
+    return {"stops_the_solve": stops, "to_say": said}
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _vec_words(v: list[float], unit: str) -> str:
+    return "(" + ", ".join(f"{x:.4g}" for x in v) + f") {unit}"
+
+
+def says(reading: dict) -> str:
+    """The reading in a few plain sentences, in the order an analyst looks: the part, its layups, how it is held and loaded, the mesh,
+    and what is missing."""
+    shape, regions, sl, mesh, missing = (reading[k] for k in ("shape", "regions", "supports_and_loads", "mesh", "missing"))
+    out = []
+    size = shape["box"]["size_mm"] if shape["box"] else None
+    named = shape["is"] or "part"
+    part = shape["says"] or f"{'an' if named[0] in 'aeiou' else 'a'} {named}"
+    out.append(f"The part is {part}" + (f", {' x '.join(f'{v:.4g}' for v in size if v > 0)} mm overall" if size else "") +
+               f": {len(shape['walls'])} wall{'s' if len(shape['walls']) != 1 else ''}, {shape['holes']} hole{'s' if shape['holes'] != 1 else ''}"
+               + (f", {len(shape['joins'])} join{'s' if len(shape['joins']) != 1 else ''}" if shape["joins"] else "") + ".")
+    laid = regions["regions"]
+    if laid:
+        out.append("Layups: " + "; ".join(f"{r['id']} on {_and(r['walls'])}, {r['plies']} plies, {r['thickness_mm']:g} mm"
+                                          + (", symmetric" if r["symmetric"] else ", not symmetric")
+                                          + (" and balanced" if r["balanced"] else ", not balanced")
+                                          + (f", 0 degrees along {r['zero_degrees_is']}" if r["zero_degrees_is"] else "")
+                                          for r in laid) + ".")
+    if regions["walls_without_layup"]:
+        out.append(f"No layup yet on {_and(regions['walls_without_layup'])}.")
+    if sl["supports"]:
+        out.append("Held: " + "; ".join(f"{s['id']} {s['holds']} on {_and(s['edges'])}" for s in sl["supports"]) + ".")
+    else:
+        out.append("Nothing holds the part.")
+    if sl["loads"]:
+        out.append(f"Loaded: {len(sl['loads'])} load{'s' if len(sl['loads']) != 1 else ''}, in all {_vec_words(sl['total_force_N'], 'N')}"
+                   f" and {_vec_words(sl['total_moment_Nmm'], 'N mm')} about the middle of the part"
+                   + (f", not counting {_and(sl['not_summed'])}." if sl["not_summed"] else "."))
+    else:
+        out.append("Nothing loads the part.")
+    rigid = sl["rigid_body"]
+    if sl["supports"]:
+        if rigid["held"]:
+            out.append("The supports hold it against every rigid motion.")
+        else:
+            out.append(f"The supports {'' if rigid['certain'] else 'may '}leave it free to {'; '.join(rigid['free_words'])}"
+                       + (", and the loads push it that way." if rigid["loads_push_it"] else "."))
+    out.append(f"Mesh: {mesh['element_size_mm']:g} mm elements everywhere ({mesh['size_from'] if mesh['size_from'] == 'the request' else 'the solve’s own size'}), "
+               f"about {mesh['elements_about']:,}" + (f", solved on {mesh['shell']}" if mesh["shell"] else "") + "."
+               + (f" Too coarse beside {_and([c['feature'] + ' of ' + c['wall'] for c in mesh['coarse_beside']])}." if mesh["coarse_beside"] else ""))
+    stops = missing["stops_the_solve"]
+    out.append("Nothing stops the solve." if not stops else
+               f"Before a solve: {'; '.join(s['says'].rstrip('.') for s in stops[:4])}" + (f"; and {len(stops) - 4} more." if len(stops) > 4 else "."))
+    return " ".join(out)

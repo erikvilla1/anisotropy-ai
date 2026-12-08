@@ -266,6 +266,12 @@ class FakeApi:
         if found is None:
             return not_held
         name, part = found
+        if path == "/v1/part-readings":  # the reading's own numbers are fea/tests/test_part_reading.py's: here, that it is passed on
+            if body["setup"] == part["setup"] and set(body) == {"part_map", "setup"}:
+                return httpx.Response(200, json={"run_id": None, "state": "read", "seconds": 0.2,
+                                                 "reading": {"schema": "anisotropy.part-reading.v1", "state": "ready",
+                                                             "says": "The part is a flat panel. Nothing stops the solve."}})
+            return not_held
         if path == "/v1/part-setups":
             if body["setup"] == part["setup"]:
                 return httpx.Response(200, json=part["check"])

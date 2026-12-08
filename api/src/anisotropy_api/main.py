@@ -71,7 +71,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -116,6 +116,7 @@ MAX_MODEL_BYTES = 20_000_000  # the deck as sent; the fea package's own limit (`
 IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP file for a plate's sizes, answered and not kept (ADR-0147)
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
+PART_READINGS = "/v1/part-readings"  # a part's whole model read at once, the FEA agent's first look, answered and not kept (ADR-0186)
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
 PART_DESIGNS = "/v1/part-designs"  # a part's layup design, a job like its solve (ADR-0174)
 PART_REPAIRS = "/v1/part-repairs"  # a repair on a wall of a part, a job like its solve (ADR-0176)
@@ -1131,6 +1132,59 @@ def check_part_setup(actor: Actor, request: Request, response: Response,
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return PartSetupResponse(run_id=None if run_id is None else str(run_id), state=found.state, check=check, seconds=seconds)
+
+
+async def _read_part_reading(request: Request) -> PartReadingRequest:
+    """The request of a part's whole model to read (ADR-0186), held to the size a setup's check is held to."""
+    return await _read_with_a_map(request, PartReadingRequest, "A part's setup with its part map")
+
+
+@app.post(PART_READINGS, response_model=PartReadingResponse)
+def read_part_model(actor: Actor, request: Request, response: Response,
+                    problem: Annotated[PartReadingRequest, Depends(_read_part_reading)]) -> PartReadingResponse:
+    """A part's whole model read at once (ADR-0186), the FEA agent's first look before it acts: the shape, the layups, the supports and
+    loads with their sums and whether the part can still move as a rigid body, the mesh a solve will make and where it is too coarse,
+    and what is missing, from `part_map` and `setup` as `/v1/part-setups` takes them and optionally `element_size_mm`. Read by the fea
+    package in a process of its own, as a setup is checked (`LiveSolver.read_part_model`), and answered `read` with the reading or
+    `refused` with the sentence that says why. Nothing is kept or changed; the run record holds the request's size and SHA-256 and the
+    reading's state and counts, or the refusal's sentence. 413, 422, 429 and 503 as for `/v1/part-setups`."""
+    body: dict[str, Any] = {"part_map": problem.part_map, "setup": problem.setup}
+    if problem.element_size_mm is not None:
+        body["element_size_mm"] = problem.element_size_mm
+    try:
+        data = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The part map or the setup holds a number that is not finite") from exc
+    receipt = PartSetupReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            found = live.read_part_model(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=SETUP_BUSY) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a part's model was not read: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=SETUP_NOT_CHECKED) from exc
+    seconds = round(found.seconds, 3)
+    reading = found.head.get("reading")
+    if found.state != "read" or not isinstance(reading, dict):
+        if found.head.get("stopped") == "time":
+            words = f"Reading this model took longer than {live.timeout_s:g} seconds, so it was stopped."
+        elif found.head.get("stopped") == "ended":
+            words = "This model could not be read: the reading stopped before it finished."
+        else:
+            words = str(found.head.get("problem") or "The model was not read").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
+        run_id = _record(request, actor, receipt, error=words)
+        if run_id is not None:
+            response.headers[RUN_ID_HEADER] = str(run_id)
+        return PartReadingResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
+    missing = reading.get("missing") or {}
+    run_id = _record(request, actor, receipt, response={
+        "state": "read", "setup": reading.get("state"), "walls": len((reading.get("shape") or {}).get("walls") or []),
+        "stops": len(missing.get("stops_the_solve") or []), "to_say": len(missing.get("to_say") or []), "seconds": seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PartReadingResponse(run_id=None if run_id is None else str(run_id), state="read", reading=reading, seconds=seconds)
 
 
 # ----------------------------------------------------------------------------- a part's solve, as a job (ADR-0170)
