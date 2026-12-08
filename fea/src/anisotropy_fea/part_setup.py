@@ -14,7 +14,8 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   displacement out of the wall's plane and along the edge held through the laminate's thickness, the edge free to turn about its own line
   and to slide across it in the wall's plane);
 - `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, or a
-  `pressure` on walls, pushing from the side `pushes_on` names toward the other;
+  `pressure` on walls, pushing from the side `pushes_on` names toward the other, uniform or, with `"distribution": "sine"`, its value at
+  the middle of its walls falling as a double half-sine to nothing on their sides, on flat walls that lie in one plane;
 - `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1);
 - `criterion`, the failure criterion of the strength ratios: optional, and the engine's own default, maximum stress, without one.
 
@@ -79,6 +80,9 @@ DEFAULT_CRITERION = "max_stress"
 CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
 HOLDS = ("clamped", "pinned", "simply supported")
 EDGE_FORCE, POINT_FORCE, PRESSURE = "edge force", "point force", "pressure"
+DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls
+SAME_PLANE = 1e-6  # a sine pressure's walls lie in one plane: their normals within this sine of each other (`part_solve.SAME_PLANE`)
+SAME_PLANE_MM = 1e-3  # and their middles within this of the first wall's plane
 LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE)
 SIDES = ("side_a", "side_b")
 # A ply's angle, from -90 to 90 degrees: a fibre at 135 degrees is the fibre at -45, and is asked for so.
@@ -188,6 +192,7 @@ class _Load:
     pressure_kPa: float | None
     pushes_on: str | None
     at_mm: tuple[float, float, float] | None = None  # a point force's point
+    distribution: str = "uniform"  # a pressure's
 
 
 @dataclass
@@ -567,6 +572,28 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], thickness_of: dict[str, 
                 elif wall_id not in walls:
                     problem(load.id, f"{load.id} pushes on {wall_id}, which is not a wall of the part map")
                 seen.add(wall_id)
+            if load.distribution == "sine":
+                _one_plane(load, walls, problem)
+
+
+def _one_plane(load: _Load, walls: dict[str, _Wall], problem) -> None:
+    """A sine pressure's walls: flat, drawn at their mid-surface, and in one plane, the surface whose sides the sine falls to nothing on."""
+    mapped = [walls[w] for w in dict.fromkeys(load.walls) if w in walls]
+    bent = [w.id for w in mapped if w.drawn_as != "mid-surface" or w.normal is None or w.centre_mm is None]
+    if bent:
+        problem(load.id, f"{load.id}'s sine pressure goes on flat walls drawn at their mid-surface, and {_and(bent)} "
+                         f"{'is' if len(bent) == 1 else 'are'} not")
+        return
+    if not mapped:
+        return
+    first = mapped[0]
+    for wall in mapped[1:]:
+        across = [a * b for a, b in zip(first.normal, wall.normal, strict=True)]
+        apart = abs(sum((a - c) * n for a, c, n in zip(wall.centre_mm, first.centre_mm, first.normal, strict=True)))
+        if (1 - abs(sum(across)) ** 2) ** 0.5 > SAME_PLANE or apart > SAME_PLANE_MM:
+            problem(load.id, f"{load.id}'s walls do not lie in one plane ({first.id} and {wall.id}): a sine pressure falls to nothing on the "
+                             "sides of one flat surface")
+            return
 
 
 def _probes(probes: list[_Probe], walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
@@ -907,12 +934,14 @@ def _read_load(entry, n: int) -> _Load:
         load = _object(entry, ident, ("id", "is", "on", "force_N"))
         return _Load(id=ident, kind=EDGE_FORCE, edges=_pairs(load["on"], ident), walls=[], force_N=_vector(load["force_N"], f"{ident}'s force_N"),
                      pressure_kPa=None, pushes_on=None)
-    load = _object(entry, ident, ("id", "is", "on", "pressure_kPa", "pushes_on"))
+    load = _object(entry, ident, ("id", "is", "on", "pressure_kPa", "pushes_on"), ("distribution",))
     if load["pushes_on"] not in SIDES:
         raise PartSetupRefused(f"{ident} pushes_on side_a or side_b")
+    if load.get("distribution", "uniform") not in DISTRIBUTIONS:
+        raise PartSetupRefused(f"{ident}'s distribution is uniform or sine")
     walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]
     return _Load(id=ident, kind=PRESSURE, edges=[], walls=walls, force_N=None, pressure_kPa=_number(load["pressure_kPa"], f"{ident}'s pressure_kPa"),
-                 pushes_on=load["pushes_on"])
+                 pushes_on=load["pushes_on"], distribution=load.get("distribution", "uniform"))
 
 
 def read_material(entry, n: int) -> _Material:
