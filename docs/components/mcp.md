@@ -28,6 +28,9 @@ Out, per tool, as compact JSON text:
 | `repair_results` | The repair worked by hand: the largest shear in the adhesive and its place, the load at the adhesive's elastic limit, the patch's forces; with `solve`, the solved slice too (the peel stress, each ply, what reaches its limit first) |
 | `preview_repair_change` | One change worked on a copy: the engine's sentence and the repair as it is beside the repair as changed. Nothing is applied |
 | `sweep_repair` | One quantity worked by hand over a range: `answer`, `cautions`, the rows, and with a load named the pick and the `check` of it by a solved slice |
+| `follow_repair_bond` | The bond followed past the adhesive's elastic limit until it lets go (ADR-0140, ADR-0107 amendment 7): the run's line, where the bond first softens and lets go, the checks, and that the load is what the slice carries in this model |
+| `carry_repair_plies` | Starts the run that carries the repair until its plies and its bond cannot hold the load (ADR-0141) as a job, answering its `job_id`; only when asked, not read-only |
+| `repair_plies_job` | A ply run as it stands: queued, running with its stage, then done with the load held and not held, what first softened, what had failed and the mesh study, or refused or stopped |
 | `search_repair_references` | The sections of the repair's theory and of the page "Bonded repairs" a question's words find, with their text |
 | `show_working` | The working of ADR-0103: each formula, the formula with the numbers put in, and its result; one step alone with `step` (ADR-0107 amendment 4) |
 | `read_plate` | A plate as the workspace reads it (ADR-0143): its units and size, every region it can be held and loaded on with where it lies and whether it is an end or a side, and what is held and loaded, one line each |

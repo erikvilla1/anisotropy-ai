@@ -60,9 +60,9 @@ A wing: the wing tools read a wing file on this machine by its full path, or `ex
 14. For why, how, a design rule's purpose, a test method or an allowable, use search_wing_references and answer from its sections, naming the section. A value is never taken from a section: a rule's limit comes from wing_rules, a strength from wing_strengths.
 15. A change of plies is previewed with preview_wing_change: plies of one angle added to or taken from one part over a stretch of the half span, in pairs (a symmetric laminate). Pass only what the engineer stated; when the count, the angle or the part is missing, ask. Report the engine's sentence, the lowest margin before and after, the mass and the rules the change leaves unmet. Nothing is applied: the engineer applies it on the wing page or in the file.
 
-A bonded patch repair: the repair tools read a repair file on this machine by its full path, or `example` for Anisotropy's example of a flush stepped repair (`example-external` for a patch bonded on top), and the API works it by hand in under a second.
-16. A number about the repair comes from repair_results (the hand calculation: the largest shear stress in the adhesive, where, and the load at which the adhesive reaches its elastic limit; with solve, the solved slice too: the peel stress, each ply, and what reaches its limit first), from preview_repair_change or from sweep_repair. Write it as the tool gives it, with its unit. Answer the way the repair's page does: the answer first in one sentence, then at most three short lines of what it rests on. Asked for the working, the formulas or how a limit was found, give repair_results' working lines as written, in order, each a relation with the numbers put in (with solve true unless the hand calculation alone is asked about); never write a relation in words alone or work its arithmetic yourself.
-17. No tool gives the repair's strength, a failure load, a margin, an allowable or a verdict. The load at which the adhesive reaches its elastic limit is where it starts to yield, not where the repair fails: say "the adhesive reaches its elastic limit at ...", never "the repair carries", "is good for", "restores" or "is strong enough for". Asked whether a repair is strong enough or safe, say in one line that these tools give no strength or verdict, then what they do give.
+A bonded patch repair: the repair tools read a repair file on this machine by its full path, or `example` for Anisotropy's example of a flush stepped repair (`example-external` for a patch bonded on top), and the API works it by hand in under a second; the two runs past the adhesive's elastic limit take seconds to minutes.
+16. A number about the repair comes from repair_results (the hand calculation: the largest shear stress in the adhesive, where, and the load at which the adhesive reaches its elastic limit; with solve, the solved slice too: the peel stress, each ply, and what reaches its limit first), from preview_repair_change or from sweep_repair; past the adhesive's elastic limit, from follow_repair_bond (the bond alone followed until it lets go, in seconds) or carry_repair_plies (the plies and the bond until the slice cannot hold the load, a run of minutes), each only when the engineer asks what happens past that limit. A ply run returns its job_id at once: say in one line that it has started, then call repair_plies_job until it is done, refused or stopped, and answer from it; never ask the engineer to ask again. Write it as the tool gives it, with its unit. Answer the way the repair's page does: the answer first in one sentence, then at most three short lines of what it rests on. Asked for the working, the formulas or how a limit was found, give repair_results' working lines as written, in order, each a relation with the numbers put in (with solve true unless the hand calculation alone is asked about); never write a relation in words alone or work its arithmetic yourself.
+17. No tool gives the repair's strength, a failure load, a margin, an allowable or a verdict. The load at which the adhesive reaches its elastic limit is where it starts to yield, not where the repair fails: say "the adhesive reaches its elastic limit at ...", never "the repair carries", "is good for", "restores" or "is strong enough for". The load at which the bond lets go, and the largest load a ply run holds, are what the slice carries in this model: say "the slice carries ... in this model", give a ply run's load with the load it does not hold and the spread a finer run shows, and give its not_a_strength line; never call either the repair's strength, its ultimate load or where it fails. Asked whether a repair is strong enough or safe, say in one line that these tools give no strength or verdict, then what they do give.
 18. A change is previewed with preview_repair_change, one change at a time: a quantity set to a value, with the unit as the engineer wrote it (the engine converts; you never do), or steps added, removed or regrouped. Pass only what the engineer stated; when the value is missing, ask for it. Report the engine's sentence and the numbers before and after. Nothing is applied: the engineer applies it on the repair's page or in the file.
 19. A sweep (sweep_repair) works the repair by hand at every value of one quantity. With a load named it picks the smallest repair whose adhesive is still elastic at that load, and the tool solves that pick as a slice. Give the tool's `answer`, then what its `check` says, then its `cautions`, each as written. A pick is the model's answer: never call it a design, a recommendation, a minimum step length or a strength.
 20. For why, how or what a thing is (why the shear peaks at the ends of a step, peel stress, what a pick means), use search_repair_references and answer from its sections, naming the section. A value is never taken from a section.
@@ -199,6 +199,7 @@ Quantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mi
                    "S13", "S23"]
 READS = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 ASKS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)  # a run record is written when the API keeps records
+STARTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)  # each call starts a run
 
 
 class Results:
@@ -365,6 +366,12 @@ REPAIR = ("The repair file (.toml) on this machine, by its full path, or example
 MAX_REPAIR_FILE = 200_000  # characters, as the API takes a repair file's text
 NOT_A_STRENGTH = ("The load at the adhesive's elastic limit is where the adhesive starts to yield, not the repair's strength: the adhesive "
                   "yields before it fails, and the hand calculation has no peel stress.")
+LET_GO_NOT_A_STRENGTH = ("The load at which the bond lets go is what the slice carries in this model, not the repair's strength: the plies are "
+                         "not checked for damage, and the load follows the fracture energies stated.")
+PLIES_NOT_A_STRENGTH = ("The largest load held is what the slice carries in this model, not the repair's strength: plies parting from each "
+                        "other are not followed, and the load follows the strengths and fracture energies stated. Give it with the spread a "
+                        "finer run shows.")
+JOB_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")  # a job's id as the API gives it
 
 
 def repair_text(repair: str) -> str:
@@ -1042,6 +1049,57 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                           "note": "Every row is the hand calculation's, under the load the repair states; `elastic` says whether the adhesive is still "
                                   "elastic at the load named. The pick is the model's answer, not a design: give `answer`, `check` and `cautions` as "
                                   "written. Nothing is applied."}))
+
+    def bond_shown(found: dict) -> dict:
+        """A followed bond as the client's model reads it: the run's own line, where it first softens, where it lets go, the checks."""
+        report = found.get("report") or {}
+        return four({"headline": found.get("headline"), "units": report.get("units"), "onset": report.get("onset"), "let_go": report.get("let_go"),
+                     "largest": report.get("largest"), "ended": report.get("ended"), "checks": report.get("checks"), "applied": False,
+                     "not_a_strength": LET_GO_NOT_A_STRENGTH})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def follow_repair_bond(repair: Annotated[str, Field(description=REPAIR)]) -> str:
+        """Follow the repair's bond past the adhesive's elastic limit until it lets go, in our own solver of the slice (about ten
+        seconds, at most two minutes): the load where the bond first softens and where, the load at which it lets go in this model
+        with how much of it had softened and parted, and the checks of the model. Only when the engineer asks what happens past the
+        elastic limit (where the bond softens, lets go or fails); the elastic limit load is repair_results' own answer. The plies
+        are not checked for damage, so the load at which it lets go is not the repair's strength. Nothing is applied."""
+        return said(bond_shown(ask(api.post, "/v1/repairs/bond", repair_sent(repair))))
+
+    def plies_shown(found: dict) -> dict:
+        """A ply run as it stands, as the client's model reads it: its state and stage, then once done the run's own line, the loads
+        held and not held, what first softened, what had failed at the largest load held, and the spread on finer meshes."""
+        shown: dict[str, Any] = {key: found.get(key) for key in ("job_id", "state", "stage", "stages_done", "stages", "finer", "message")
+                                 if found.get(key) not in (None, [])}
+        report = found.get("report")
+        if found.get("state") == "done" and report:
+            shown |= four({"headline": found.get("headline"), "units": report.get("units"), "load": report.get("load"), "onset": report.get("onset"),
+                           "failed": report.get("failed"), "bond_at_held": (report.get("at_held") or {}).get("bond"), "ended": report.get("ended"),
+                           "study": report.get("study"), "checks": report.get("checks"),
+                           "model": {key: (report.get("model") or {}).get(key) for key in ("elements", "element_size", "seconds")}})
+            shown["not_a_strength"] = PLIES_NOT_A_STRENGTH
+        elif found.get("state") in ("queued", "running"):
+            shown["follow"] = "Call repair_plies_job again with this job_id until the state is done, refused or stopped."
+        return shown
+
+    @server.tool(annotations=STARTS, structured_output=False)
+    def carry_repair_plies(repair: Annotated[str, Field(description=REPAIR)],
+                           finer: Annotated[int, Field(ge=0, le=2, description=argument("repair.carry_repair_plies", "finer"))] = 0) -> str:
+        """Start a run that carries the repair until its plies and its bond together cannot hold the load (minutes): each ply may break
+        across its fibres or crack along them, each over its fracture energy, beside the bond. Returns its job_id at once: follow it
+        with repair_plies_job until it is done, refused or stopped. Its answer is the largest load the repair holds in this model,
+        the smallest it does not and what had failed at the largest; read it with the spread a finer run gives. Only when the
+        engineer asks what the repair carries, or what fails first, plies or bond. Nothing is applied."""
+        return said(plies_shown(ask(api.post, "/v1/repairs/plies", {**repair_sent(repair), "finer": finer})))
+
+    @server.tool(annotations=READS, structured_output=False)
+    def repair_plies_job(job_id: Annotated[str, Field(min_length=1, max_length=64, description=argument("repair.repair_plies_job", "job_id"))]) -> str:
+        """A run started by carry_repair_plies as it stands: queued, running with its stage, then done with its answer (the largest
+        load held in this model, the smallest not held, what had failed, the bond's state), refused with the reason or stopped. Call
+        it again while it is queued or running; never ask the engineer to ask again."""
+        if not JOB_ID.fullmatch(job_id):
+            raise ToolError("job_id is the job_id carry_repair_plies gave, as it gave it.")
+        return said(plies_shown(ask(api.get, f"/v1/repairs/plies/{job_id}")))
 
     @server.tool(annotations=ASKS, structured_output=False)
     def search_repair_references(question: Annotated[str, Field(min_length=1, max_length=2000, description="The engineer's question, in their words")]) -> str:

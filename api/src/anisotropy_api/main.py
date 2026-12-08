@@ -4167,8 +4167,10 @@ def approve_a_repair_plan(plan_id: uuid.UUID, approval: RepairApproveRequest, ac
     description: each change made by the engine, the sweep worked by hand at every value (never solved there), the sweep's own pick
     taken as the repair, the slice solved (after the pick, the pick held to the load the sweep named, as the sweep's own check) and the
     bond followed. A step that cannot be carried (the sweep picks nothing, the solve needs a value, the solver refuses) stops the plan
-    there with the reason, and nothing after it runs. The answer is the plan, the description it leaves, which the page takes as its
-    repair, and each run's answer. 503 before anything is approved when a solve or a bond is planned and this server has no solver."""
+    there with the reason, and nothing after it runs. The plies' run, a job of minutes, is left planned: the page starts it on the
+    repair the plan leaves and reports it as it starts and ends, as a part's solve (ADR-0144 amendment 8). The answer is the plan, the
+    description it leaves, which the page takes as its repair, and each run's answer. 503 before anything is approved when a solve or a
+    bond is planned and this server has no solver."""
     engine, plan = _requesters_repair_plan(request, actor, plan_id)
     if plan.state != "proposed":
         raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
@@ -4285,8 +4287,9 @@ def _repair_runs(steps: list[dict[str, Any]], repair: dict[str, Any]) -> tuple[d
 
 @app.post(REPAIR_PLANS + "/{plan_id}/steps/{n}", response_model=PlanOutput)
 def report_repair_plan_step(plan_id: uuid.UUID, n: int, report: StepReport, actor: Actor, request: Request) -> PlanOutput:
-    """A step the page carries on a repair's plan reported as it goes: its answers. As a project's plan: a failed step stops the plan,
-    and 409 for a plan not yet approved, a step of the server's or a step that ended otherwise."""
+    """A step the page carries on a repair's plan reported as it goes: its plies' run (ADR-0144 amendment 8), as it starts and ends, and
+    its answers. As a project's plan: a failed step stops the plan, and 409 for a plan not yet approved, a step of the server's or a step
+    that ended otherwise."""
     engine, plan = _requesters_repair_plan(request, actor, plan_id)
     if plan.state not in ("approved", "running", "done", "stopped"):
         raise HTTPException(status_code=409, detail="This plan is not approved, so it has no step to report.")

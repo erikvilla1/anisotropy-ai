@@ -1,12 +1,13 @@
 """The tool list's `repair` group (ADR-0183 amendment 3): a stepped patch repair's tools, each defined once.
 
 - The repair planner's steps (ADR-0144 build step 5, ADR-0136): the engine's changes (`describe`, `set`, the five step changes), the
-  `sweep`, its `use_pick`, the slice's `solve`, the `bond` followed until it lets go, and the `answer`. Each is carried by its plan's
+  `sweep`, its `use_pick`, the slice's `solve`, the `bond` followed until it lets go, the `plies` carried until plies and bond cannot hold
+  the load (a job the page starts and follows, ADR-0141), and the `answer`. Each is carried by its plan's
   approval (`carries`: the engine's `RepairChange` action, or the run the approval starts), so it names no route of its own.
   `planner_kinds.REPAIR_TOOL_WORDS` is made from these words, so the planner shows them as they were before the move, byte for byte.
 - Five of those step changes are also the first draft's (`draft.py`), which shows them in its own words today (`words_for["draft"]`):
   one tool each, with both wordings kept until a change proved by both doors' question banks makes them one.
-- The MCP server's seven repair tools (ADR-0107 amendment 2, ADR-0151): their words are each tool's description as a client was shown it
+- The MCP server's ten repair tools (ADR-0107 amendment 2, ADR-0151; the bond's and the plies' runs, ADR-0183 amendment 7): their words are each tool's description as a client was shown it
   before the move, with its whitespace made single spaces, and their input is the schema the server's signature gives (its titles
   aside). The server writes each tool's body itself (`route.body` is None), so its code stays until the MCP tools are generated;
   `mcp-server/tests/test_repair_tool_list.py` holds every description and schema of the server to its entry here.
@@ -85,8 +86,12 @@ STEPS: tuple[Tool, ...] = (
     _step("bond", "starts_run", "bond",
           "Follow the repair's bond past its elastic limit until it lets go (up to a minute or so): the load where it first softens "
           "and where it lets go. Not for the elastic limit load itself, which the hand calculation gives.", {}),
+    _step("plies", "starts_run", "plies",
+          "Carry the repair until its plies and its bond together cannot hold the load (a run of minutes the page follows): the largest "
+          "load it holds in this model, the smallest it does not, and what had failed at the largest, a ply's fibres, a ply's matrix or "
+          "the bond. For what the whole repair carries or what fails first, plies or bond; the bond alone is the bond step.", {}),
     _step("answer", "reads", None,
-          "Answer a question about the result of the sweep, the solve or the bond, from the result's own values, after it.",
+          "Answer a question about the result of the sweep, the solve, the bond or the plies' run, from the result's own values, after it.",
           {"question": "the engineer's question about the result, in one short sentence"}),
 )
 
@@ -141,9 +146,9 @@ SHAPE_CHANGE = {
 }
 
 
-def _mcp(name: str, kind: str, path: str, words: str, input: dict[str, Any]) -> Tool:
+def _mcp(name: str, kind: str, path: str, words: str, input: dict[str, Any], method: str = "POST") -> Tool:
     """One of the MCP server's repair tools: written by hand there, so the list names its route and not the body it makes."""
-    return Tool(group="repair", name=name, kind=kind, fits=FITS, doors=MCP, words=words, input=input, route=Route("POST", path))
+    return Tool(group="repair", name=name, kind=kind, fits=FITS, doors=MCP, words=words, input=input, route=Route(method, path))
 
 
 MCP_TOOLS: tuple[Tool, ...] = (
@@ -195,6 +200,29 @@ MCP_TOOLS: tuple[Tool, ...] = (
                 load=_or_none(POSITIVE, "The load per unit width the adhesive is to stay elastic at, when the engineer names one: the sweep "
                                         "then picks the smallest repair that does"),
                 load_unit=_or_none(UNIT, "The unit the load was written in (N/mm, lb/in, ...); leave out for the file's own"))),
+    _mcp("follow_repair_bond", "starts_run", "/v1/repairs/bond",
+         "Follow the repair's bond past the adhesive's elastic limit until it lets go, in our own solver of the slice (about ten seconds, at "
+         "most two minutes): the load where the bond first softens and where, the load at which it lets go in this model with how much of "
+         "it had softened and parted, and the checks of the model. Only when the engineer asks what happens past the elastic limit (where "
+         "the bond softens, lets go or fails); the elastic limit load is repair_results' own answer. The plies are not checked for damage, "
+         "so the load at which it lets go is not the repair's strength. Nothing is applied.",
+         _input(["repair"], repair=REPAIR)),
+    _mcp("carry_repair_plies", "starts_run", "/v1/repairs/plies",
+         "Start a run that carries the repair until its plies and its bond together cannot hold the load (minutes): each ply may break "
+         "across its fibres or crack along them, each over its fracture energy, beside the bond. Returns its job_id at once: follow it with "
+         "repair_plies_job until it is done, refused or stopped. Its answer is the largest load the repair holds in this model, the smallest "
+         "it does not and what had failed at the largest; read it with the spread a finer run gives. Only when the engineer asks what the "
+         "repair carries, or what fails first, plies or bond. Nothing is applied.",
+         _input(["repair"], repair=REPAIR,
+                finer={"default": 0, "description": "How many steps finer than the run's own mesh (0, 1 or 2; each step's elements four "
+                                                   "fifths of the one before): 1 beside a done run of 0 shows how far the load moves with "
+                                                   "the mesh", "maximum": 2, "minimum": 0, "type": "integer"})),
+    _mcp("repair_plies_job", "polls", "/v1/repairs/plies/{job_id}",
+         "A run started by carry_repair_plies as it stands: queued, running with its stage, then done with its answer (the largest load "
+         "held in this model, the smallest not held, what had failed, the bond's state), refused with the reason or stopped. Call it again "
+         "while it is queued or running; never ask the engineer to ask again.",
+         _input(["job_id"], job_id={"description": "The job_id carry_repair_plies gave", "maxLength": 64, "minLength": 1, "type": "string"}),
+         method="GET"),
     _mcp("search_repair_references", "reads", "/v1/workspace/theory-sections",
          "The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved slice, "
          "and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing is: why "
