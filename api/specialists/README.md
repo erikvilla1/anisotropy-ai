@@ -27,11 +27,15 @@ project it plans for, its tools in the order the model is shown them, the agents
 | `layup/` | a whole layup, plies added or removed on the wing, a part's layup and its design | coupon-plate, wing, part |
 | `repair/` | every step of the repair page, the repair's step changes on the CAD page, a repair on a part's wall | repair, part |
 | `cad/` | the first draft's shape changes: sizes, features, ribs | first-draft |
+| `composite/` | reads only: the material library, a material's values, laminate theory (response, solve, moments for a curvature) | none yet |
+| `optimization/` | reads only: what to try next after a coupon, wing or repair result, a repair sweep's table | none yet |
 
 - `specialist.md`: front matter `name`, `shown_as`, `does`, `model`, `effort`, `tools` (ids), `skills`; then its words for each
   planner under a line `## <planner>`.
 - A tool is owned by one agent at most. A tool no agent owns yet is its planner's own (Composite and Optimization start read-only, so
   the coupon's `row` and the part's `material` stay with their planners).
+- Composite and Optimization are read-only: they own only tools of the kind `reads`, and no planner is made of them yet (the
+  orchestrator gives them a stage in slice 3). An agent with no words has no `## <planner>` section.
 
 ## Shared rules: `rules/`
 

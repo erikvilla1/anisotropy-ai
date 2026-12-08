@@ -24,7 +24,8 @@ WORDS = ROOT / "tests" / "fixtures" / "specialists" / "words.json"
 BANKS = ROOT / "tests" / "assistant-questions"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
 AGENTS = ("coupon-plate", "first-draft", "part", "repair", "wing")  # the planners
-WORK_AGENTS = ("cad", "fea", "layup", "repair")
+WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "repair")
+READ_ONLY = ("composite", "optimization")  # the plan: they start read-only, part of no planner yet
 
 
 def now() -> dict:
@@ -197,7 +198,8 @@ OWNERS = {
     "wing": {"add_plies": "layup", "remove_plies": "layup", "analyze": "fea", "check": "fea", "answer": "fea"},
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
-WORDS_ON = {"cad": ["first-draft"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "repair": ["part", "repair"]}
+WORDS_ON = {"cad": ["first-draft"], "composite": [], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
+            "repair": ["part", "repair"]}
 
 
 def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_owner():
@@ -213,7 +215,16 @@ def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_o
         for name in frame.agents:
             assert name in frame.owners().values(), f"{name} brings {frame.name} no tool"
     shown = {t.id for frame in specialists.every() for k in frame.kinds for t in tool_list.offered(frame.door, k)}  # type: ignore[arg-type]
-    assert set(owned) <= shown, "an agent owns only tools a planner shows today"
+    carrying = {tool for name in WORK_AGENTS if name not in READ_ONLY for tool in specialists.agent(name).tools}
+    assert carrying <= shown, "an agent that carries changes owns only tools a planner shows today"
+
+
+def test_composite_and_optimization_only_read_and_no_planner_is_made_of_them_yet():
+    for name in READ_ONLY:
+        spec = specialists.agent(name)
+        spec.check_tools()
+        assert {tool_list.tool(t).kind for t in spec.tools} == {"reads"}, f"{name} starts read-only"
+        assert spec.words == {} and not any(name in frame.agents for frame in specialists.every())
 
 
 def test_an_agents_words_are_placed_where_the_planner_names_it_and_its_version_follows_the_agent(folder):
