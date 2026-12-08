@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveLine, adhesiveName, JOINT_IS, JOINT_LEAVES_OUT, jointHeadline, NOT_A_STRENGTH,
-  type JointAnswer, type JointReport, type JointState, type JointTable,
+  adherendName, adhesiveLine, adhesiveName, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointHeadline, NOT_A_STRENGTH, stateOf, stepLoadsTable,
+  type JointAnswer, type JointBasis, type JointReport, type JointState, type JointTable, type JointTableShown,
 } from "@/lib/joint";
 import { shown, unitText } from "@/lib/repair";
 import { axisTicks } from "./repair-drawings";
@@ -12,10 +12,7 @@ import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { useJoint } from "./joint-context";
 
 const WIDTH = 720, LEFT = 64, RIGHT = 18;
-type Basis = "load" | "limit";
-
-/** The state an adhesive is shown in: under the load stated, or at its own elastic limit load. */
-const stateOf = (answer: JointReport["adhesives"][number], basis: Basis): JointState | null => (basis === "load" ? answer.at_load : answer.at_limit);
+type Basis = JointBasis;
 
 /** What the answer is and what it leaves out, before any number (ADR-0184). */
 export function JointScope({ testId = "joint-scope" }: { testId?: string }) {
@@ -149,17 +146,32 @@ function StationsTable({ report, basis }: { report: JointReport; basis: Basis })
   );
 }
 
-/** Each adherend's force per unit width at every step boundary; they add up to the load. */
-function ForcesTable({ report, basis }: { report: JointReport; basis: Basis }) {
-  const first = report.adhesives.map((a, i) => ({ a, i, state: stateOf(a, basis) })).find((s) => s.state !== null);
-  if (!first?.state) return null;
-  const force = unitText(report.units.force), length = unitText(report.units.length);
+/** Two rows of heads: the leading columns' heads over both rows, then each group's head over its columns, and their own heads under it. */
+function GroupedHead({ table }: { table: JointTableShown }) {
+  const groups = table.groups ?? [];
+  const lead = table.head.length - groups.reduce((sum, g) => sum + g.span, 0);
   return (
-    <table className="studio-table" data-testid="joint-forces">
-      <caption>Each adherend&apos;s force per unit width at the steps&apos; boundaries, {basis === "load" ? "under the load stated" : `at ${adhesiveName(first.a, first.i)}'s elastic limit load`}{report.adhesives.length > 1 ? `, with ${adhesiveName(first.a, first.i)}` : ""}.</caption>
-      <thead><tr><th scope="col">From the start ({length})</th><th scope="col">{adherendName(report, "load_in")} ({force})</th><th scope="col">{adherendName(report, "load_out")} ({force})</th></tr></thead>
-      <tbody>{first.state.boundaries.map((b, k) => <tr key={k}><td>{shown(b.x)}</td><td>{shown(b.load_in_force)}</td><td>{shown(b.load_out_force)}</td></tr>)}</tbody>
-    </table>
+    <>
+      <tr>
+        {table.head.slice(0, lead).map((h, k) => <th key={k} scope="col" rowSpan={2}>{h}</th>)}
+        {groups.map((g, k) => <th key={`g${k}`} scope="colgroup" colSpan={g.span}>{g.label}</th>)}
+      </tr>
+      <tr>{table.head.slice(lead).map((h, k) => <th key={k} scope="col">{h}</th>)}</tr>
+    </>
+  );
+}
+
+/** A table of the answer under Details, as `forcesTable` and `stepLoadsTable` word it (ADR-0184 amendment 5). */
+function ShownTable({ table, testId }: { table: JointTableShown | null; testId: string }) {
+  if (!table) return null;
+  return (
+    <div className="repair-scroll">
+      <table className={table.groups ? "studio-table joint-fit" : "studio-table"} data-testid={testId}>
+        <caption>{table.caption}</caption>
+        <thead>{table.groups ? <GroupedHead table={table} /> : <tr>{table.head.map((h, k) => <th key={k} scope="col">{h}</th>)}</tr>}</thead>
+        <tbody>{table.rows.map((row, r) => <tr key={r}>{row.map((cell, k) => <td key={k}>{cell}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
   );
 }
 
@@ -230,8 +242,14 @@ function Answer({ answer, stale, problem }: { answer: JointAnswer; stale: boolea
         </section>
         <section className="studio-panel">
           <h3>Forces at the steps&apos; boundaries</h3>
-          <ForcesTable report={report} basis={basis} />
+          <ShownTable table={forcesTable(report, basis)} testId="joint-forces" />
         </section>
+        {stepLoadsTable(report, basis) ? (
+          <section className="studio-panel">
+            <h3>The load each step passes</h3>
+            <ShownTable table={stepLoadsTable(report, basis)} testId="joint-step-loads" />
+          </section>
+        ) : null}
       </Slot>
     </div>
   );
