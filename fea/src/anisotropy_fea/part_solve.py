@@ -128,6 +128,7 @@ from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
 from .part_setup import PartSetupRefused, check_part_setup
+from .mesh_quality import mesh_quality
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
     ANGLE_STEP_DEG,
@@ -2086,7 +2087,8 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "mesh": {"elements": int(nodes), "nodes": int(mesh.nodes.shape[0]), "element_size_mm": model.element_size_mm,
                  "element": "S8R" if axis is None else "CPS8R",
                  "element_size_from": "the request" if model.size_rule is None else model.size_rule, "digest": mesh_digest(mesh),
-                 **refined_mesh(model)},
+                 **refined_mesh(model),
+                 "quality": mesh_quality(mesh.nodes / MM, mesh.elements, model.wall_of, {w["id"]: w["at_mm"] for w in walls_out})},
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,

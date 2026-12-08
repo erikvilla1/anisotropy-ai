@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from anisotropy_fea.mesh_quality import says as quality_says
 from anisotropy_fea.part_standing import SCHEMA, VERDICTS, PartStandingRefused, part_standing, standing_of
 
 FIXTURES = Path(__file__).parents[2] / "tests" / "fixtures" / "part-agent"
@@ -47,7 +48,7 @@ def point(force, at, wall="W1", ident="L1") -> dict:
 
 
 def result(walls=(("W1", 3.2, (100.0, 20.0, 1.5)),), largest=0.4, on="W1", balanced=True, solver="our shell", size=5.0,
-           mesh_passed=True, mesh_walls=(), twin=None) -> dict:
+           mesh_passed=True, mesh_walls=(), twin=None, quality="square") -> dict:
     """A part's result with the fields the standing reads: walls with their lowest ratio and its place, the largest displacement, the
     checks, the mesh and the solver."""
     checks = [{"name": "equilibrium", "passed": balanced, "says": "..."},
@@ -56,12 +57,26 @@ def result(walls=(("W1", 3.2, (100.0, 20.0, 1.5)),), largest=0.4, on="W1", balan
                "says": "at 5 mm the hole H1 on W1 has too few elements round it" if not mesh_passed else "at 5 mm every hole ..."}]
     if twin is not None:
         checks.append(twin)
-    return {"schema": "anisotropy.part-result.v1", "state": "solved",
-            "mesh": {"elements": 100, "nodes": 121, "element_size_mm": size, "element": "MITC4", "element_size_from": "the request"},
+    mesh = {"elements": 100, "nodes": 121, "element_size_mm": size, "element": "MITC4", "element_size_from": "the request"}
+    if quality == "square":
+        quality = shapes()
+    if quality is not None:
+        mesh["quality"] = quality
+    return {"schema": "anisotropy.part-result.v1", "state": "solved", "mesh": mesh,
             "displacement": {"largest_mm": largest, "at_mm": [200.0, 40.0, 0.0], "wall": on, "vector_mm": [0, 0, largest]},
             "walls": [{"id": w, "name": None, "lowest_strength_ratio": r, "ply": 3, "angle_degrees": -45.0, "at_mm": list(at),
                        "criterion": "max_stress", "mode": "shear", "region": "R1"} for w, r, at in walls],
             "supports": [], "loads": [], "probes": [], "checks": checks, "solver": {"name": solver, "version": "0.1.0"}}
+
+
+def shapes(poor_on=None, beside=(), least=90.0, most=90.0, aspect=1.0) -> dict:
+    """A mesh's quality as `mesh_quality` answers it: by default 100 square elements."""
+    q = {"elements": 100, "corner_angle_degrees": {"least": least, "least_wall": "W1", "most": most, "most_wall": "W1"},
+         "aspect_ratio": {"most": aspect, "wall": "W1", "at_mm": [0.0, 0.0, 0.0]},
+         "limits": {"aspect_ratio_most": 10.0, "corner_angle_least_degrees": 10.0, "corner_angle_most_degrees": 160.0},
+         "poor": sum((poor_on or {}).values()), "poor_on": dict(poor_on or {}), "beside_lowest": list(beside)}
+    q["says"] = quality_says(q)
+    return q
 
 
 def verdicts(standing: dict) -> dict[str, str]:
@@ -76,9 +91,10 @@ def test_a_result_whose_checks_all_hold_is_trusted_and_its_opening_leads_with_th
     standing = part_standing(result(), PLATE, CANTILEVER)
     assert standing["schema"] == SCHEMA and standing["trusted"] is True
     assert {c["verdict"] for c in standing["checks"]} <= set(VERDICTS)
-    assert [c["name"] for c in standing["checks"]] == ["balance", "held", "mesh at small features", "second solver", "singular point",
-                                                       "linear", "shell", "hand value", "solver warnings"]
-    assert verdicts(standing) == {"balance": "pass", "held": "pass", "mesh at small features": "pass", "second solver": "not run",
+    assert [c["name"] for c in standing["checks"]] == ["balance", "held", "mesh at small features", "mesh quality", "second solver",
+                                                       "singular point", "linear", "shell", "hand value", "solver warnings"]
+    assert verdicts(standing) == {"balance": "pass", "held": "pass", "mesh at small features": "pass", "mesh quality": "pass",
+                                  "second solver": "not run",
                                   "singular point": "pass", "linear": "pass", "shell": "pass", "hand value": "not run",
                                   "solver warnings": "not run"}
     assert standing["governing"] == {"wall": "W1", "ratio": 3.2, "ply": 3, "at_mm": [100.0, 20.0, 1.5], "criterion": "max_stress",
@@ -218,6 +234,10 @@ def test_the_strip_clamped_and_bent_by_our_shell_is_trusted_with_no_second_solve
     standing = part_standing(answer, mapped, stated)
     assert standing["trusted"] is True, standing["opening"]
     assert verdicts(standing)["second solver"] == "not run"  # the job runs the twin; a solve alone does not
+    quality = answer["mesh"]["quality"]
+    assert quality["elements"] == answer["mesh"]["elements"] and quality["poor"] == 0 and quality["beside_lowest"] == []
+    assert 80 <= quality["corner_angle_degrees"]["least"] <= 90 <= quality["corner_angle_degrees"]["most"] <= 100  # a strip: near squares
+    assert verdicts(standing)["mesh quality"] == "pass" and "well shaped" in next(c for c in standing["checks"] if c["name"] == "mesh quality")["says"]
     assert standing["governing"]["wall"] == "W1" and standing["governing"]["ratio"] == answer["walls"][0]["lowest_strength_ratio"]
 
 
@@ -297,3 +317,21 @@ def test_a_mesh_study_whose_numbers_settled_holds_and_one_whose_ratio_does_not_w
     line = next(c for c in short["checks"] if c["name"] == "mesh study")
     assert line["verdict"] == "warn" and line["says"].startswith("a mesh study on 1 mesh only: a finer mesh would pass the elements")
     assert "mesh study" not in verdicts(part_standing(result(), PLATE, CANTILEVER))  # no study asked for: no line
+
+
+def test_badly_shaped_elements_beside_the_governing_value_warn_and_ones_elsewhere_are_said_but_hold():
+    """A result with no measure says so; elements past a limit away from every lowest strength ratio are said, and the answer stands;
+    one beside the governing wall's lowest strength ratio warns there and the answer is not trusted."""
+    none = part_standing(result(quality=None), PLATE, CANTILEVER)
+    assert verdicts(none)["mesh quality"] == "not run" and none["trusted"] is True
+    elsewhere = part_standing(result(quality=shapes({"W1": 3}, least=8.2, most=171.0, aspect=12.5)), PLATE, CANTILEVER)
+    check = next(c for c in elsewhere["checks"] if c["name"] == "mesh quality")
+    assert check["verdict"] == "pass" and elsewhere["trusted"] is True
+    assert check["says"] == ("3 of the 100 elements are badly shaped (a corner under 10 or over 160 degrees, or sides past 10 to 1): 3 on "
+                             "W1; none lies beside a wall's lowest strength ratio; the worst have corners between 8.2 and 171 degrees, "
+                             "sides at most 12.5 to 1")
+    beside = part_standing(result(quality=shapes({"W1": 1}, beside=["W1"], least=7.0)), PLATE, CANTILEVER)
+    check = next(c for c in beside["checks"] if c["name"] == "mesh quality")
+    assert check["verdict"] == "warn" and check["walls"] == ["W1"] and beside["trusted"] is False
+    assert "one lies beside the lowest strength ratio of W1" in check["says"] and "mesh it again there" in check["says"]
+    assert "badly shaped" in beside["opening"]

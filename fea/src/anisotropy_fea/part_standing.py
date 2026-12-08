@@ -23,6 +23,9 @@ The checks, in the order they are said:
   not known from the mesh.
 - `mesh study`, where the result has one (`mesh_study`, asked for with the solve: `part_mesh_study`, ADR-0189): pass when every
   number it followed settled; otherwise a warning on the governing wall, naming each number that did not settle and why.
+- `mesh quality`: the result's element shapes (`mesh.quality`, `mesh_quality`, ADR-0190): pass when no element passes a limit, or
+  when none that does lies beside a wall's lowest strength ratio (said all the same); otherwise a warning on the walls whose lowest
+  strength ratio lies beside one. `not run` on a result that holds none.
 - `second solver`: the result's twin check (`part_shell.twin_check`): pass, warn where the two differ, `not run` with why, or `not run`
   where CalculiX answered (a part with a hole: no second solver yet).
 - `singular point`: a wall's lowest strength ratio lies within `NEAR_ELEMENTS` elements of a point force, an end of a held edge, or an
@@ -60,7 +63,7 @@ TWIN = "twin"
 CORNER_JOINS = ("corner", "tee", "crossing")  # joins at an angle; `smooth` runs on
 SHORT = {"balance": "the reactions balance the loads", "held": "the supports hold the part against every rigid motion",
          "mesh at small features": "the mesh is fine enough at its small features", "stress at holes": "the stress at its holes is known",
-         "mesh study": "a mesh study shows its numbers settled", "second solver": "a second solver agrees",
+         "mesh study": "a mesh study shows its numbers settled", "mesh quality": "its elements are well shaped", "second solver": "a second solver agrees",
          "singular point": "no lowest strength ratio sits on a singular point", "linear": "the deflection is small enough for a linear answer",
          "shell": "every wall is thin enough for a shell"}
 
@@ -198,6 +201,9 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     if isinstance(study, dict):
         checks.append(study_check(study))
 
+    # mesh quality
+    checks.append(quality_check((result.get("mesh") or {}).get("quality")))
+
     # second solver
     twin = checks_by_name.get(TWIN)
     solver = (result.get("solver") or {}).get("name")
@@ -305,6 +311,19 @@ def study_check(study: dict) -> dict[str, Any]:
         return _check("mesh study", "warn", f"{on} only: {why}, so nothing is estimated")
     walls = [str(meshes[-1]["wall"])] if meshes[-1].get("wall") and not next((n for n in numbers if n["name"] == "lowest strength ratio"), {}).get("settled") else []
     return _check("mesh study", "warn", f"{on}: {'; '.join(said)}", walls)
+
+
+def quality_check(quality: Any) -> dict[str, Any]:
+    """The standing's line for the elements' shapes (`mesh_quality`, ADR-0190)."""
+    if not isinstance(quality, dict) or "poor" not in quality:
+        return _check("mesh quality", "not run", "the result holds no measure of its elements' shapes")
+    says = str(quality.get("says") or "")
+    says = says[0].lower() + says[1:] if says else "the elements' shapes are measured"
+    beside = [str(w) for w in quality.get("beside_lowest") or []]
+    if beside:
+        return _check("mesh quality", "warn", f"{says}: a stress read in a badly shaped element can be off; mesh it again there, finer "
+                                              "or with another element size", beside)
+    return _check("mesh quality", "pass", says)
 
 
 def opening(result: dict, checks: list[dict], governing: dict | None, trusted: bool) -> str:

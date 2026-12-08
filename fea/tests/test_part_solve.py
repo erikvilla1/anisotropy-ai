@@ -181,7 +181,8 @@ def test_a_strip_clamped_at_one_end_and_bent_by_a_force_at_the_other_deflects_as
     assert support["force_N"] == pytest.approx([0.0, 0.0, -force], abs=1e-6)
     assert support["moment_N_mm"] == pytest.approx([0.0, force * LENGTH, 0.0], abs=1e-4)
     assert answer["mesh"] == {"elements": 160, "nodes": answer["mesh"]["nodes"], "element_size_mm": 5.0, "element": "S8R",
-                              "element_size_from": "the request", "digest": answer["mesh"]["digest"]}
+                              "element_size_from": "the request", "digest": answer["mesh"]["digest"], "quality": answer["mesh"]["quality"]}
+    assert answer["mesh"]["quality"]["elements"] == 160 and answer["mesh"]["quality"]["poor"] == 0  # the elements' shapes (ADR-0190)
     assert answer["solver"]["name"] == "CalculiX" and answer["solver"]["version"]
 
 
