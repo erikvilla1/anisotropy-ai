@@ -101,28 +101,36 @@ export async function changeStage(apiBase: string, project: string, request: str
     { method: "POST", body: JSON.stringify({ change }), signal }, "the change"));
 }
 
-/** A repair's requests (ADR-0191 amendment 10): a repair is no kept project, so the description the page holds goes with the sentence
- * and with every later call, as it goes with a repair's plan (ADR-0144, step 5). The answers are a project's request's. */
-const REPAIR_REQUESTS = "/v1/workspace/repair-requests";
-const repairRequestOf = (apiBase: string, request: string) => apiPath(apiBase, `${REPAIR_REQUESTS}/${encodeURIComponent(request)}`);
-
-export async function askRepairRequest(apiBase: string, ask: string, repair: unknown, signal?: AbortSignal): Promise<AgentRequest> {
-  return readAgentRequest(await studioCall(apiPath(apiBase, REPAIR_REQUESTS), { method: "POST", body: JSON.stringify({ ask, repair }), signal }, "the stages"));
+/** The requests of a page that keeps no project (ADR-0191 amendments 10 and 11): what the page holds goes with the sentence and with
+ * every later call (`held`: a repair's description; a part's map and setup), as it goes with that page's plans. The answers are a
+ * project's request's. */
+function heldRequests(path: string) {
+  const of = (apiBase: string, request: string) => apiPath(apiBase, `${path}/${encodeURIComponent(request)}`);
+  const post = (body: unknown, signal?: AbortSignal) => ({ method: "POST", body: JSON.stringify(body), signal });
+  return {
+    ask: async (apiBase: string, ask: string, held: object, signal?: AbortSignal): Promise<AgentRequest> =>
+      readAgentRequest(await studioCall(apiPath(apiBase, path), post({ ask, ...held }, signal), "the stages")),
+    read: async (apiBase: string, request: string, signal?: AbortSignal): Promise<AgentRequest> =>
+      readAgentRequest(await studioCall(of(apiBase, request), { method: "GET", signal }, "reading the stages")),
+    /** one step, on what the page holds now: the stage the request stands at is planned on it, or closed */
+    advance: async (apiBase: string, request: string, held: object, signal?: AbortSignal): Promise<AgentRequest> =>
+      readAgentRequest(await studioCall(`${of(apiBase, request)}/advance`, post(held, signal), "the next stage")),
+    change: async (apiBase: string, request: string, n: number, change: string, held: object, signal?: AbortSignal): Promise<AgentRequest> =>
+      readAgentRequest(await studioCall(`${of(apiBase, request)}/stages/${n}/change`, post({ ...held, change }, signal), "the change")),
+  };
 }
 
-export async function readRepairRequest(apiBase: string, request: string, signal?: AbortSignal): Promise<AgentRequest> {
-  return readAgentRequest(await studioCall(repairRequestOf(apiBase, request), { method: "GET", signal }, "reading the stages"));
-}
+const repairRequests = heldRequests("/v1/workspace/repair-requests");
+/** A bonded joint's requests (amendment 11): `held` is `{ joint }`. */
+export const jointRequests = heldRequests("/v1/workspace/joint-requests");
+/** A part's requests (amendment 11): `held` is `{ part_map, setup }`. */
+export const partRequests = heldRequests("/v1/part-requests");
 
-/** One step of a repair's request, on the repair as the page holds it now: the stage it stands at is planned on it, or closed. */
-export async function advanceRepairRequest(apiBase: string, request: string, repair: unknown, signal?: AbortSignal): Promise<AgentRequest> {
-  return readAgentRequest(await studioCall(`${repairRequestOf(apiBase, request)}/advance`, { method: "POST", body: JSON.stringify({ repair }), signal }, "the next stage"));
-}
-
-export async function changeRepairStage(apiBase: string, request: string, n: number, change: string, repair: unknown, signal?: AbortSignal): Promise<AgentRequest> {
-  return readAgentRequest(await studioCall(`${repairRequestOf(apiBase, request)}/stages/${n}/change`,
-    { method: "POST", body: JSON.stringify({ repair, change }), signal }, "the change"));
-}
+export const askRepairRequest = (apiBase: string, ask: string, repair: unknown, signal?: AbortSignal) => repairRequests.ask(apiBase, ask, { repair }, signal);
+export const readRepairRequest = (apiBase: string, request: string, signal?: AbortSignal) => repairRequests.read(apiBase, request, signal);
+export const advanceRepairRequest = (apiBase: string, request: string, repair: unknown, signal?: AbortSignal) => repairRequests.advance(apiBase, request, { repair }, signal);
+export const changeRepairStage = (apiBase: string, request: string, n: number, change: string, repair: unknown, signal?: AbortSignal) =>
+  repairRequests.change(apiBase, request, n, change, { repair }, signal);
 
 /** True when an answer means no request is worked as stages here: the page plans the sentence as before. */
 export const noStages = (error: unknown): boolean => error instanceof StudioError && (error.status === 404 || error.status === 503);

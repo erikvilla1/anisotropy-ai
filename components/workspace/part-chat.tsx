@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { MAX_MESSAGE, approvePartPlan, askPartPlan, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
+import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
+import { approvedOnward, currentStage, movesOn, noStages, partRequests, type AgentRequest } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
@@ -11,12 +12,16 @@ import { EXAMPLE_PART } from "@/lib/part-page";
 import { goTo } from "./go-to";
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
+import { StageCard } from "./stage-card";
 
 type Entry =
   /** a message sent; `pages` when it was answered from our pages rather than planned */
   | { id: number; role: "user"; text: string; pages?: true }
   /** a sentence planned by the API (ADR-0171), its card and where it stands */
   | { id: number; role: "plan"; flow: KindFlow }
+  /** a sentence worked as stages of agents (ADR-0191 amendment 11): the request as the API holds it, each working stage's plan as the
+   * page carries it, by the stage's number, and whether the engineer approved it (one approval a request, amendment 8) */
+  | { id: number; role: "request"; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean }
   /** a question of rules or theory, answered from the sections of our pages its words find, once the API answers (ADR-0127 amendment 1) */
   | { id: number; role: "reference"; sections: ReferenceSection[] | null }
   /** a plan that could not be made, in the page's words */
@@ -39,13 +44,32 @@ export function PartChat() {
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
+  const [stages, setStages] = useState(false); // the API works a sentence as stages of agents (ADR-0191)
+  const stagesOff = useRef(false); // requests are not worked as stages here after all: a sentence is planned as before
+  const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
+  // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
+  const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
+  useEffect(() => {
+    if (!apiBaseUrl) return;
+    let current = true;
+    void assistantInfo(apiBaseUrl).then((info) => { if (current) setStages(info?.stages === true); });
+    return () => { current = false; };
+  }, [apiBaseUrl]);
   const live = useRef({ entries, map, setup });
   live.current = { entries, map, setup };
   const nextId = () => { next.current += 1; return next.current; };
-  const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow) =>
-    setEntries((list) => list.map((e) => (e.id === id && e.role === "plan" ? { ...e, flow: change(e.flow) } : e))), []);
+  /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
+  const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
+    setEntries((list) => list.map((e) => {
+      if (e.id !== id) return e;
+      if (stage === undefined) return e.role === "plan" ? { ...e, flow: change(e.flow) } : e;
+      return e.role === "request" && e.flows[stage] ? { ...e, flows: { ...e.flows, [stage]: change(e.flows[stage]) } } : e;
+    })), []);
+  const updateFlowAt = updateFlow;
+  /** what the page holds of the part now, as it goes with every call of a request */
+  const held = () => ({ part_map: live.current.map, setup: live.current.setup });
   // a new part starts a new conversation: the plans before were of another part
-  useEffect(() => { setEntries([]); planAsking.current = null; }, [map]);
+  useEffect(() => { setEntries([]); planAsking.current = null; setChanging(null); }, [map]);
   // a message just sent is brought to the top of the column, so its answer is read from its first line as it arrives
   const newest = useRef<HTMLDivElement>(null);
   const asked = entries.filter((e) => e.role === "user").length;
@@ -56,6 +80,7 @@ export function PartChat() {
     const message = input.trim();
     if (!message) return;
     setInput("");
+    if (changing) { void changeFor(message, changing); return; }
     const asking = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;
     if (readPartAsk(message, !!asking).route === "part-reference") { answerFromPages(message); return; }
@@ -81,6 +106,21 @@ export function PartChat() {
       return;
     }
     setPlanning(true);
+    // where requests are worked as stages (ADR-0191 amendment 11), the sentence is listed as stages of agents first; one the
+    // orchestrator does not list is planned as before
+    if (stages && !stagesOff.current) {
+      let request: AgentRequest | null = null;
+      try { request = await partRequests.ask(apiBaseUrl, ask, held()); }
+      catch (error) { if (noStages(error)) stagesOff.current = true; }
+      if (request && (request.stages.length || request.state === "question")) {
+        setPlanning(false);
+        if (request.state === "question") planAsking.current = ask;
+        const id = nextId(), listed = request;
+        setEntries((list) => [...list, { id, role: "request", request: listed, flows: {}, problem: null, approved: false }]);
+        void drive(id, listed);
+        return;
+      }
+    }
     let plan: Plan;
     try {
       plan = await askPartPlan(apiBaseUrl, ask, part, live.current.setup);
@@ -102,11 +142,15 @@ export function PartChat() {
   /** The plan approved with the map and the setup the page holds: the server makes the changes and checks the setup they leave; the
    * page takes that setup and, when the plan solves, designs the layup or repairs a wall and its check passed, starts the solve, the
    * design or the repair with the file it holds (ADR-0172 amendments 2 and 3). A part or a setup changed since the plan (409) changes nothing. */
-  async function approve(id: number) {
+  async function approve(id: number, stageN?: number) {
     const entry = live.current.entries.find((e) => e.id === id);
     const part = live.current.map;
-    if (!entry || entry.role !== "plan" || entry.flow.stage !== "proposed" || !part) return;
-    const plan = entry.flow.plan;
+    const flow = entry?.role === "plan" && stageN === undefined ? entry.flow : entry?.role === "request" && stageN !== undefined ? entry.flows[stageN] : undefined;
+    if (!flow || flow.stage !== "proposed" || !part) return;
+    // one approval a request (ADR-0191 amendment 8): the stages after this one are approved by the page as their plans arrive
+    if (stageN !== undefined) setEntries((list) => list.map((e) => (e.id === id && e.role === "request" && !e.approved ? { ...e, approved: true } : e)));
+    const updateFlow = (at: number, change: (flow: KindFlow) => KindFlow) => updateFlowAt(at, change, stageN);
+    const plan = flow.plan;
     updateFlow(id, (f) => ({ ...f, stage: "approving", problem: null, since: Date.now() }));
     let approved: Awaited<ReturnType<typeof approvePartPlan>>;
     try {
@@ -176,6 +220,96 @@ export function PartChat() {
     }
   }
 
+  /** A request's next steps asked one at a time (ADR-0191), on the part's map and the setup the page holds at each step, until a stage's
+   * plan waits for the engineer or the request has ended. A request that moved on meanwhile (409) is read again. */
+  async function drive(id: number, from: AgentRequest) {
+    if (driving.current.has(id)) return;
+    driving.current.add(id);
+    let request = from;
+    const show = (now: AgentRequest, problem: string | null = null) => setEntries((list) => list.map((e) => {
+      if (e.id !== id || e.role !== "request") return e;
+      const flows = { ...e.flows };
+      for (const stage of now.stages) if (stage.plan && !flows[stage.n] && stage.plan.state === "proposed") flows[stage.n] = newKindFlow(stage.plan);
+      return { ...e, request: now, flows, problem };
+    }));
+    try {
+      for (let steps = 0; movesOn(request) && steps < 24; steps += 1) {
+        try { request = await partRequests.advance(apiBaseUrl, request.id, held()); }
+        catch (error) {
+          if (!(error instanceof StudioError && error.status === 409)) throw error;
+          request = await partRequests.read(apiBaseUrl, request.id);
+        }
+        show(request);
+      }
+      if (request.state === "question") planAsking.current = request.ask; // a stage's plan asked back: the answer lists the sentence again
+    } catch (error) {
+      show(request, error instanceof StudioError ? error.message : "The next stage could not be started. Try again.");
+    } finally {
+      driving.current.delete(id);
+    }
+  }
+
+  /** A waiting stage planned again with what the engineer typed (ADR-0191 amendment 7), on what the page holds: the plan that comes
+   * back takes the place of the one that waited. A change that could not be planned leaves the stage as it was, with the reason. */
+  async function changeFor(text: string, at: { id: number; n: number }) {
+    setChanging(null);
+    const entry = live.current.entries.find((e) => e.id === at.id);
+    if (!entry || entry.role !== "request") return;
+    setEntries((list) => [...list, { id: nextId(), role: "user", text }]);
+    setPlanning(true);
+    try {
+      const request = await partRequests.change(apiBaseUrl, entry.request.id, at.n, text, held());
+      const plan = request.stages.find((s) => s.n === at.n)?.plan;
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request"
+        ? { ...e, request, flows: plan ? { ...e.flows, [at.n]: newKindFlow(plan) } : e.flows, problem: null } : e)));
+    } catch (error) {
+      const problem = error instanceof StudioError ? error.message : "The change could not be planned. Try again.";
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request" ? { ...e, problem } : e)));
+    } finally {
+      setPlanning(false);
+    }
+  }
+
+  // a request the engineer approved goes on: each later working stage's plan is sent for approval once, as it arrives
+  const onward = useRef(new Set<string>());
+  useEffect(() => {
+    for (const e of entries) {
+      if (e.role !== "request") continue;
+      for (const n of approvedOnward(e.request, e.approved, e.flows)) {
+        if (onward.current.has(`${e.id}:${n}`)) continue;
+        onward.current.add(`${e.id}:${n}`);
+        void approve(e.id, n);
+      }
+    }
+  }, [entries]); // eslint-disable-line react-hooks/exhaustive-deps -- each stage once, as the entries change
+
+  /** "Change" on a waiting stage: the next message says what to change in it. */
+  function beginChange(id: number, n: number) {
+    setChanging({ id, n });
+    window.setTimeout(() => composer.current?.focus(), 0);
+  }
+
+  /** A stage's plan has ended on the page, every step reported: the request is asked to close the stage and go on, with the setup the
+   * plan left. The last report may still be on its way, so a stage found open is asked again a few times. */
+  async function closeStage(id: number, n: number) {
+    for (let tries = 0; tries < 6; tries += 1) {
+      const entry = live.current.entries.find((e) => e.id === id);
+      if (!entry || entry.role !== "request") return;
+      if (entry.request.state !== "waiting" || currentStage(entry.request)?.n !== n) return;
+      if (driving.current.has(id)) return;
+      let request: AgentRequest;
+      try { request = await partRequests.advance(apiBaseUrl, entry.request.id, held()); }
+      catch { await new Promise((resolve) => window.setTimeout(resolve, 1500)); continue; }
+      if (request.state !== "waiting" || currentStage(request)?.n !== n) {
+        const now = request;
+        if (movesOn(now)) void drive(id, now);
+        else setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, request: now } : e)));
+        return;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    }
+  }
+
   /** The sentence planned back in the message box, to change and send again. */
   function edit(id: number, said: string) {
     updateFlow(id, (f) => (f.stage === "proposed" ? { ...f, stage: "edited" } : f));
@@ -215,7 +349,14 @@ export function PartChat() {
               <div className="chat-assistant" key={e.id} data-testid="part-chat-answer" data-kind={e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
-                  {e.role === "plan" ? (
+                  {e.role === "request" ? (
+                    <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
+                      planOf={(stage) => (e.flows[stage.n] ? (
+                        <PartPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
+                          onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)}
+                          stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />
+                      ) : null)} />
+                  ) : e.role === "plan" ? (
                     <PartPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
                       onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} />
                   ) : e.role === "reference" ? <FromPages sections={e.sections} />
@@ -231,7 +372,7 @@ export function PartChat() {
         <div className="chat-foot">
           <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
             <textarea ref={composer} aria-label="Message the part assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-              placeholder={map ? "e.g. “IM7/8552 [45/-45/0/90]s on every wall, clamp one end, 2 kN on the other, solve”" : "Bring a part first"}
+              placeholder={changing ? `Say what to change in stage ${changing.n}` : map ? "e.g. “IM7/8552 [45/-45/0/90]s on every wall, clamp one end, 2 kN on the other, solve”" : "Bring a part first"}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             <div className="composer-footer">
               <span className="chat-note">Nothing changes until you approve</span>

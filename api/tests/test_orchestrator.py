@@ -28,6 +28,8 @@ from conftest import needs_test_database
 from schema_limits import assert_within_limits
 from test_planner import PLATE, calls, project, scripted
 from test_planner_kinds import args, kinds_api, plan, wing_step  # noqa: F401  (kinds_api is a fixture)
+from test_part_plans_api import parts_api  # noqa: F401  (a fixture)
+from test_joint_planner import joints_api  # noqa: F401  (a fixture)
 from test_wings_api import capped
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +37,8 @@ CONTRACT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "orchest
 PLATE_CONTRACT = CONTRACT.with_name("plate-request.json")
 CHANGE_CONTRACT = CONTRACT.with_name("wing-change.json")
 REPAIR_CONTRACT = CONTRACT.with_name("repair-request.json")
+PART_CONTRACT = CONTRACT.with_name("part-request.json")
+JOINT_CONTRACT = CONTRACT.with_name("joint-request.json")
 WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
@@ -580,3 +584,139 @@ def test_a_repairs_routes_do_not_exist_with_the_switch_off(kinds_api):  # noqa: 
     for answered in (client.post(at, json={"ask": REPAIR_ASK, "repair": repair()}), client.get(f"{at}/{uuid.uuid4()}"),
                      client.post(f"{at}/{uuid.uuid4()}/advance", json={"repair": repair()})):
         assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}
+
+
+# ------------------------------------------------------------------------------------------- a part's request (amendment 11)
+
+@needs_test_database
+def test_a_parts_sentence_is_worked_as_stages_on_the_map_and_setup_the_page_sends_and_the_request_is_the_askers(parts_api, monkeypatch):  # noqa: F811
+    from part_check import empty, part_map
+    from test_part_planner import WING_ASK, WING_PLAN
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    words = [step["quote"] for step in WING_PLAN["steps"]]
+    model = scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", words)), WING_PLAN)
+    client = parts_api.client
+    at = "/v1/part-requests"
+    held = {"part_map": part_map("product-wing"), "setup": empty()}
+    asked = client.post(at, json={"ask": WING_ASK, **held})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    rid = body["id"]
+    assert (body["state"], body["kind"], body["project"], len(body["stages"])) == ("staged", "part", None, 1)
+    shown = json.loads(model.asked[0]["messages"][0]["content"])
+    assert [a["name"] for a in shown["agents"]] == ["fea", "layup", "repair"] and shown["project"] == "part"
+    assert "Lower skin" not in json.dumps(shown) and "walls" not in shown, "nothing of the part is shown to list the stages"
+    [run] = [r for r in rows(parts_api.engine, "runs", rid) if r["endpoint"] == at]
+    assert set(run["inputs"]) == {"ask", "bytes", "sha256"}, "the run keeps the size and the digest of the map and the setup, never them"
+
+    # the stage is planned on the map and the setup sent with the step, as a part's plan, under the request's trace
+    moved = client.post(f"{at}/{rid}/advance", json=held)
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert moved.json()["state"] == "waiting" and one["plan"]["state"] == "proposed" and one["plan"]["kind"] == "part"
+    assert [s["tool"] for s in one["plan"]["steps"]][:3] == ["layup", "hold", "pressure"]
+    under = {s["tool"]: one["step_agents"][str(s["n"])] for s in one["plan"]["steps"]}
+    assert (under["layup"], under["hold"], under["pressure"], under["solve"]) == ("Layup", "FEA", "FEA", "FEA"), under  # the server's check stays under its role
+    [plan_row] = rows(parts_api.engine, "agent_plans", rid)
+    assert (str(plan_row["id"]), str(plan_row["parent_id"]), plan_row["project_id"]) == (one["plan"]["id"], one["id"], None)
+    assert client.get(f"{at}/{rid}").json()["stages"][0]["plan"]["id"] == one["plan"]["id"]
+    # the contract the part's page plays (tests/browser/part.spec.ts): the request listed, and its one stage planned and waiting
+    ours = {"staged": body, "planned": moved.json()}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        PART_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(PART_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and (kept[name]["state"], kept[name]["project"]) == (ours[name]["state"], None), f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+    # the stage's plan is approved through the part plan's own route, and the request then reads the stage as its plan stands
+    approved = client.post(f"/v1/part-plans/{one['plan']['id']}/approve", json={**held, "base": one["plan"]["base"]})
+    assert approved.status_code == 200, approved.text
+    after = client.post(f"{at}/{rid}/advance", json={"part_map": held["part_map"], "setup": approved.json()["setup"]})
+    assert after.status_code == 200 and after.json()["state"] == "waiting", "the solve is the page's to start and report: the stage stays open"
+
+    # a setup the check refuses is refused in its words, a body past the limit is not read, and another person has no such request
+    assert client.post(f"{at}/{rid}/stages/1/change", json={**held, "change": ""}).status_code == 422
+    from access_tokens import token
+    from anisotropy_api import access
+    stranger = {access.HEADER: token(email="someone.else@example.com")}
+    assert client.get(f"{at}/{rid}", headers=stranger).status_code == 404
+    assert client.post(f"{at}/{rid}/advance", json=held, headers=stranger).status_code == 404
+    assert client.get(f"/v1/workspace/repair-requests/{rid}").status_code == 404, "a part's request is not read as a repair's"
+
+
+@needs_test_database
+def test_a_parts_routes_do_not_exist_with_the_switch_off(parts_api):  # noqa: F811
+    from part_check import empty, part_map
+    from test_part_planner import WING_ASK
+    client = parts_api.client
+    at = "/v1/part-requests"
+    held = {"part_map": part_map("product-wing"), "setup": empty()}
+    for answered in (client.post(at, json={"ask": WING_ASK, **held}), client.get(f"{at}/{uuid.uuid4()}"),
+                     client.post(f"{at}/{uuid.uuid4()}/advance", json=held)):
+        assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}
+
+
+# ------------------------------------------------------------------------------------------- a joint's request (amendment 11)
+
+@needs_test_database
+def test_a_joints_sentence_is_worked_as_stages_on_the_table_the_page_sends_and_the_request_is_the_askers(joints_api, monkeypatch):  # noqa: F811
+    from test_joint_planner import GOOD as JOINT_GOOD, WHOLE_ASK, held
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    import re
+    words = [w.rstrip(".") for w in re.split(r"(?<=[.?]) (?=[A-Z])", WHOLE_ASK)]  # a quote is at most 400 characters: the sentence in its own sentences
+    model = scripted(monkeypatch, listed(stage(["fea"], "Describe the joint as stated and say where the shear stress is highest", words)), JOINT_GOOD)
+    client = joints_api.client
+    at = "/v1/workspace/joint-requests"
+    asked = client.post(at, json={"ask": WHOLE_ASK, "joint": held()})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    rid = body["id"]
+    assert (body["state"], body["kind"], body["project"], len(body["stages"])) == ("staged", "joint", None, 1)
+    shown = json.loads(model.asked[0]["messages"][0]["content"])
+    assert [a["name"] for a in shown["agents"]] == ["fea"] and "joint" not in {k for k in shown if k != "project"}, "nothing of the joint is shown to list the stages"
+
+    moved = client.post(f"{at}/{rid}/advance", json={"joint": held()})
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert moved.json()["state"] == "waiting" and one["plan"]["state"] == "proposed" and one["plan"]["kind"] == "joint"
+    assert [s["tool"] for s in one["plan"]["steps"]] == ["describe", "answer"] and set(one["step_agents"].values()) == {"FEA"}
+    [plan_row] = rows(joints_api.engine, "agent_plans", rid)
+    assert (str(plan_row["id"]), str(plan_row["parent_id"]), plan_row["project_id"]) == (one["plan"]["id"], one["id"], None)
+    # the contract the joint's page plays (tests/browser/joint.spec.ts): the request listed, and its one stage planned and waiting
+    ours = {"staged": body, "planned": moved.json()}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        JOINT_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(JOINT_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and (kept[name]["state"], kept[name]["project"]) == (ours[name]["state"], None), f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+    # approved through the joint plan's own route, answered by the page, and the next step closes the stage and the request
+    done = client.post(f"/v1/workspace/joint-plans/{one['plan']['id']}/approve", json={"joint": held(), "base": one["plan"]["base"]})
+    assert done.status_code == 200, done.text
+    left = done.json()["joint"]
+    assert client.post(f"{at}/{rid}/advance", json={"joint": left}).json()["state"] == "waiting", "the answer is the page's to give"
+    assert client.post(f"/v1/workspace/joint-plans/{one['plan']['id']}/steps/2", json={"state": "done", "note": "at the joint's start"}).status_code == 200
+    ended = client.post(f"{at}/{rid}/advance", json={"joint": left})
+    assert ended.status_code == 200 and (ended.json()["state"], ended.json()["stages"][0]["state"]) == ("done", "done")
+
+    assert client.post(f"{at}/{rid}/advance", json={"joint": {"units": "mm-MPa"}}).status_code == 422
+    from access_tokens import token
+    from anisotropy_api import access
+    stranger = {access.HEADER: token(email="someone.else@example.com")}
+    assert client.get(f"{at}/{rid}", headers=stranger).status_code == 404
+    assert client.get(f"/v1/workspace/repair-requests/{rid}").status_code == 404, "a joint's request is not read as a repair's"
+
+
+@needs_test_database
+def test_a_joints_routes_do_not_exist_with_the_switch_off(joints_api):  # noqa: F811
+    from test_joint_planner import WHOLE_ASK, held
+    client = joints_api.client
+    at = "/v1/workspace/joint-requests"
+    for answered in (client.post(at, json={"ask": WHOLE_ASK, "joint": held()}), client.get(f"{at}/{uuid.uuid4()}"),
+                     client.post(f"{at}/{uuid.uuid4()}/advance", json={"joint": held()})):
+        assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}
+
