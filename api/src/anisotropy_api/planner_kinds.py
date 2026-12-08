@@ -554,7 +554,40 @@ def _kept(path: str, written: str, unit: str | None, held: dict[str, tuple[Decim
     return {"path": path, "value": float(value), "unit": held_unit}
 
 
-def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]] | None = None) -> tuple[RepairChange | None, list[str]]:
+# A ply thickness written as another table's ("the laminate's"): the words that name each table whose plies a repair holds.
+TABLE_NAMED = {"parent": re.compile(r"\blaminate"), "cover": re.compile(r"\bcover")}
+
+
+def ply_thicknesses(repair: dict[str, Any]) -> dict[str, tuple[Decimal, str]]:
+    """The ply thickness of the laminate and of the cover plies as the repair holds them (a library material's from its record), in the
+    repair's unit of length: what "the laminate's" names when a description gives it as another table's ply thickness."""
+    try:
+        stated, _ = repair_from_dict(repair)
+    except REFUSALS:
+        return {}
+    factor, unit = _system(repair)["length"]
+    held = {}
+    for table, metres in (("parent", stated.ply_thickness_m), ("cover", getattr(stated, "cover_ply_thickness_m", None))):
+        if isinstance(metres, (int, float)) and metres > 0:
+            held[table] = (Decimal(format(metres / factor, ".10g")), unit)
+    return held
+
+
+def _named_table(path: str, written: str, unit: str | None, plies: dict[str, tuple[Decimal, str]]) -> dict[str, Any] | None:
+    """A ply thickness given as another table's, in words and with no number ("the laminate's"): that table's as the repair holds it,
+    a value of the repair's own and no number made up. None for anything else."""
+    table, _, key = path.partition(".")
+    if key != "ply_thickness" or numbers_written(written) or unit is not None:
+        return None
+    named = [other for other, words in TABLE_NAMED.items() if other != table and other in plies and words.search(written.lower())]
+    if len(named) != 1:
+        return None
+    value, held_unit = plies[named[0]]
+    return {"path": path, "value": float(value), "unit": held_unit}
+
+
+def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]] | None = None,
+               plies: dict[str, tuple[Decimal, str]] | None = None) -> tuple[RepairChange | None, list[str]]:
     """A description in the engine's form (`RepairChange` of `Stated` values): every path on offer, every number and count the
     sentence's with its unit as written, every name words of the sentence, a library material one the library holds; or why not. A
     number the sentence does not write is taken only as the repair holds it and the view shows it (`held`, `_kept`)."""
@@ -589,7 +622,7 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
             else:
                 stated.append({"path": path, "value": float(count)})
             continue
-        kept = _kept(path, written, unit, held or {})
+        kept = _kept(path, written, unit, held or {}) or _named_table(path, written, unit, plies or {})
         if kept is not None:
             stated.append(kept)
             continue
@@ -619,13 +652,13 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
         return None, [_first_error(exc)]
 
 
-def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[str, tuple[Decimal, str]] | None = None
-                   ) -> tuple[RepairChange | None, list[str]]:
+def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[str, tuple[Decimal, str]] | None = None,
+                   plies: dict[str, tuple[Decimal, str]] | None = None) -> tuple[RepairChange | None, list[str]]:
     """A step's change in the engine's form (`RepairChange`), every number the sentence's (a description's, or one the repair holds and
     the view shows, `held`); or why it cannot be made one."""
     reasons = []
     if tool == "describe":
-        return _described(args.get("stated"), sentence, held)
+        return _described(args.get("stated"), sentence, held, plies)
     if tool == "set":
         quantity = args.get("quantity")
         if quantity not in SET_QUANTITIES:
@@ -715,12 +748,38 @@ def _pick_change(found: dict[str, Any]) -> RepairChange:
 
 def tool_needs(tool: str, repair: dict[str, Any]) -> str | None:
     """What the solve or the bond still needs of the repair as it then stands, in the engine's words; None when nothing."""
+    needs = needs_of(tool, repair)
+    if not needs:
+        return None
+    head = "The solve of the slice needs" if tool == "solve" else "To follow the bond until it lets go the repair needs"
+    return f"{head}: " + "; ".join(need["words"] for need in needs) + "."
+
+
+def needs_of(tool: str, repair: dict[str, Any]) -> list[dict[str, str]]:
+    """The engine's list of what the solve or the bond still needs, each with its path in the repair file and its words."""
     stated, load = repair_from_dict(repair)
-    if tool == "solve":
-        needs = solve_needs(stated, load)
-        return None if not needs else "The solve of the slice needs: " + "; ".join(need["words"] for need in needs) + "."
-    needs = bond_needs(stated)
-    return None if not needs else "To follow the bond until it lets go the repair needs: " + "; ".join(need["words"] for need in needs) + "."
+    return solve_needs(stated, load) if tool == "solve" else bond_needs(stated)
+
+
+# How a sentence names a value a run needs, by its path: a sentence that names one gives it, and its plan is to state it, not to ask.
+NEED_NAMED = {"adhesive.poisson": re.compile(r"poisson|\bν\b|\bnu\b"), "applied.load": re.compile(r"\bload"),
+              "nu23": re.compile(r"nu\s*23|ν\s*23|through(?:[- ]the)?[- ]thickness")}
+
+
+def needs_question(tool: str, repair: dict[str, Any], sentence: str) -> str | None:
+    """The one question asked back when the run a plan ends with needs values the sentence does not name (a new adhesive's Poisson's
+    ratio, which the old adhesive's is not): in the engine's words, so no value is carried over or made up. None when the sentence
+    names one of them, or a need has no words to look for: the plan is then refused with its reason, and the model asked again."""
+    needs = needs_of(tool, repair)
+    text = _plain(sentence).lower()
+    for need in needs:
+        named = NEED_NAMED.get(need["path"]) or NEED_NAMED.get(need["path"].rpartition(".")[2])
+        if named is None or named.search(text):
+            return None
+    if not needs:
+        return None
+    them = "is it" if len(needs) == 1 else "are they"
+    return f"{tool_needs(tool, repair)[:-1]}, which the sentence does not give. What {them}?"
 
 
 def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
@@ -813,7 +872,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             if sweep is not None:
                 planned.append((index, tool, sweep, quote, None))
             continue
-        change, reasons = _repair_change(tool, args, own, held_values(repair))
+        change, reasons = _repair_change(tool, args, own, held_values(repair), ply_thicknesses(repair))
         for reason in reasons:
             refuse(reason)
         if change is not None:
@@ -846,6 +905,14 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 data, picked = found["picked"], True
             elif tool in ("solve", "bond"):
                 missing = tool_needs(tool, data)
+                asked = missing and needs_question(tool, data, own)
+                if asked:
+                    # asked back in the engine's words, the steps read kept beside the question (as a part's, ADR-0171 amendment 1):
+                    # a question is never approved, and the answer plans the sentence again with it
+                    for n, step in enumerate(kept, start=1):
+                        step["n"] = n
+                    out.steps, out.question = kept, asked
+                    return out
                 if missing:
                     out.reasons.append(f"step {index}: {missing}")
                     return out
