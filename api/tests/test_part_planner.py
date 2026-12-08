@@ -1172,6 +1172,9 @@ REFUSALS = [
     ("a simple support read as a pin", plan(step("hold", "simply support the end at x = 0", edges=["end-x-low"], holds="pinned")),
      "simply support the end at x = 0",
      "skin-panel-surface", ["step 1: the sentence does not say the edges are pinned; a support is set only as the sentence names it"]),
+    ("a sine the sentence does not say", plan(step("pressure", "press W1 with 2 kPa on side A", walls=["W1"], value="2", unit="kPa",
+                                                   side="side_a", distribution="sine")), "press W1 with 2 kPa on side A", "skin-panel-surface",
+     ["step 1: the sentence does not say the pressure varies as a sine; a pressure is uniform unless the sentence says so"]),
     ("a support of no kind", with_args(plan(PANEL_PLAN["steps"][1]), 1, holds=None), "clamp the end at x = 0", "skin-panel-surface",
      ["step 1: a support is clamped, pinned or simply supported, and this one names none of them"]),
     ("a support on no edge", with_args(plan(PANEL_PLAN["steps"][1]), 1, edges=None), "clamp the end at x = 0", "skin-panel-surface",
@@ -1309,6 +1312,22 @@ def test_a_simple_support_is_its_own_hold_never_a_pin():
     assert out.steps[0]["change"]["holds"] == "simply supported"
     setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
     assert setup["supports"] == [{"id": "S1", "on": out.steps[0]["change"]["on"], "holds": "simply supported"}]
+
+
+def test_a_sine_pressure_is_set_only_as_the_sentence_says_and_its_line_says_how_it_falls():
+    sentence = "press W1 with 2 kPa at its middle, varying as sin(pi x/a) sin(pi y/b), on side A"
+    out = checked(plan(step("pressure", sentence, walls=["W1"], value="2", unit="kPa", side="side_a", distribution="sine")), sentence)
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"].startswith("A pressure of 2 kPa at the middle of ")
+    assert ", falling as a double half-sine to nothing on its sides, pushing on its side A" in out.steps[0]["line"]
+    assert out.steps[0]["change"]["distribution"] == "sine"
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["loads"] == [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 2.0, "pushes_on": "side_a", "distribution": "sine"}]
+    uniform = checked(plan(step("pressure", "press W1 with 2 kPa on side A", walls=["W1"], value="2", unit="kPa", side="side_a")),
+                      "press W1 with 2 kPa on side A")
+    assert uniform.ok and "distribution" not in uniform.steps[0]["change"], "a uniform pressure's change is as it was"
+    assert ", pushing on its side A" in uniform.steps[0]["line"] and "sine" not in uniform.steps[0]["line"]
+    assert pp.part_view("x", offer("skin-panel-surface", setup))["setup"]["loads"][0]["distribution"] == "sine"
 
 
 def test_the_reasons_of_the_refusals_written_by_the_planners_own_words():

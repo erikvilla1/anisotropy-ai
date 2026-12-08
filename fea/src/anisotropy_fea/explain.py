@@ -17,7 +17,9 @@ from typing import Any
 
 from .audit import CRITERION
 
-NUMBER = re.compile(r"(?<![\w.\-+])[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?(?![\w.])")  # a number on its own, not the digits of a name like Coupon-1.1068
+# a number on its own, not the digits of a name like Coupon-1.1068; a full stop after it ends the sentence, not the number (as the
+# API's guard reads it, `anisotropy_api.assistant.NUMBER`)
+NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_][-+])[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?(?!\w)(?!\.\d)")
 MODE_WORDS = {  # the engine's governing modes, each with what it means for an engineer
     "longitudinal tension": "tension along the fibres (sigma_1 reaching F1t, a fibre-dominated mode)",
     "longitudinal compression": "compression along the fibres (sigma_1 reaching F1c, a fibre-dominated mode)",

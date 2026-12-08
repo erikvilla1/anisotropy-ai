@@ -24,7 +24,10 @@ from .planner import MAX_QUESTION
 from .proposals import UNREAD_REASONS
 from .verdict_guard import verdict_guard
 
-NUMBER = re.compile(r"(?<![\w.\-+])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.])")  # a number on its own, not the digits of a name
+# a number on its own, not the digits of a name (W1, IM7, Coupon-1.1068): never after a letter, a digit or a dot, nor after a sign that
+# follows a letter; never before a letter or a digit, nor before a dot and a digit. A full stop after it ends the sentence, not the
+# number ("The margin is 0.008."), and the second number of a range is read ("0.25-0.65")
+NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_][-+])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\w)(?!\.\d)")
 PROVIDER_ANTHROPIC = "anthropic"
 MAX_TOKENS = 2000
 EFFORT = "low"  # every call; its tokens and cost are kept per call (ADR-0120)
