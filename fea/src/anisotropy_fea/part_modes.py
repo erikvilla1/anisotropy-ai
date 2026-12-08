@@ -14,6 +14,20 @@ from the library or the setup, give its section's mass per area and its first an
 
 Its checks: the mass the modes move is the walls' areal mass times their area, and the mesh beside small features. Under the walls'
 answer, each wall lists only its region: a mode has no stress of its own, its shape's size being arbitrary.
+
+A part's buckling (ADR-0202 amendment 1): a setup's `"analysis": "buckling"` solves the loads on our shell, the answer a static
+solve's, and on the membrane forces that solve leaves in the walls finds the lowest `modes` factors that the loads times each would
+buckle the part at (`facet_modes.buckling_modes`). The answer adds `buckling`:
+
+- `modes`, lowest first: each one's `factor` and where its shape moves most (`moves_most`, as a natural mode's);
+- `lowest_factor`, the first one's factor, or null where the loads as stated buckle the part at none of the factors searched (a part
+  only pulled);
+- `reversed_lowest_factor`: the lowest factor of the loads reversed, where the search found one: a load that may come either way
+  buckles the part at the lower of the two.
+
+Its own check, `buckling`, passes where the lowest factor is above 1: the part carries its loads without buckling, as far as a linear
+buckling solve says, which is an upper bound for a real, slightly crooked part. At or below 1 the part buckles before its loads are
+reached, and the static answer does not stand.
 """
 
 from __future__ import annotations
@@ -24,10 +38,10 @@ from collections.abc import Callable
 import numpy as np
 
 from . import __version__
-from .facet_modes import natural_modes, section_inertia
+from .facet_modes import buckling_modes, natural_modes, section_inertia
 from .mesh import KernelError
 from .part_mesh_quality import mesh_quality
-from .part_shell import ELEMENT, SOLVER, our_holds, our_shell, solve_refusal
+from .part_shell import ELEMENT, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal
 from .part_solve import (
     MM,
     SCHEMA,
@@ -68,20 +82,9 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     seconds = time.perf_counter() - solving
     stage("read")
     mesh, shell = model.mesh, ours.shell
-    element_of_node = np.full(ours.corners, -1)
-    element_of_node[shell.elements.ravel()[::-1]] = np.repeat(np.arange(shell.element_count), 4)[::-1]
-    normals = _normals(shell)
-    out = []
-    for k in range(len(modes.hz)):
-        translation = modes.shapes[k][:, :3]
-        size = np.linalg.norm(translation, axis=1)
-        node = int(np.argmax(size))
-        element = int(element_of_node[node])
-        across = abs(float(normals[element] @ translation[node])) / max(float(size[node]), 1e-300) >= ACROSS
-        out.append({"mode": k + 1, "hz": _round(float(modes.hz[k])),
-                    "moves_most": {"wall": str(model.wall_of[element]), "at_mm": _mm_point(shell.nodes[node]),
-                                   "how": "across the wall" if across else "in the wall's plane"},
-                    "effective_mass_share": {axis: _share(modes.effective_mass_kg[k, a], modes.mass_kg[a]) for a, axis in enumerate(AXES)}})
+    out = [{"mode": k + 1, "hz": _round(float(modes.hz[k])), "moves_most": moves_most(model, shell, ours.corners, modes.shapes[k]),
+            "effective_mass_share": {axis: _share(modes.effective_mass_kg[k, a], modes.mass_kg[a]) for a, axis in enumerate(AXES)}}
+           for k in range(len(modes.hz))]
     covered = {axis: _share(modes.effective_mass_kg[:, a].sum(), modes.mass_kg[a]) for a, axis in enumerate(AXES)}
     areal = np.array([region.areal_mass_kg_m2 for region in stated.regions])[shell.section_of]
     corners = shell.nodes[shell.elements]
@@ -119,6 +122,65 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     points = Points(element=empty.astype(int), ply=empty.astype(int), place=np.zeros((0, 3)), height=empty, stress_12=np.zeros((0, 3)),
                     ratio=empty, point=empty.astype(int))
     return Solved(model, stated, Applied(np.zeros(mesh.nodes.shape), {}), first, points, answer)
+
+
+def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
+    """The part's answer to its loads on our shell and the lowest factors on them that buckle it (see the module): the stages `solve`
+    and `read` of `part_solve.solve`."""
+    solved, solution, held = solve_model_kept(model, stated, part_map, stage, began)
+    solving = time.perf_counter()
+    try:
+        found = buckling_modes(solution, list(held), stated.modes)
+    except KernelError as exc:
+        raise solve_refusal(exc) from exc
+    shell = solution.shell
+    corners = shell.node_count
+    modes = [{"mode": k + 1, "factor": _round(float(found.factors[k])), "moves_most": moves_most(model, shell, corners, found.shapes[k])}
+             for k in range(len(found.factors))]
+    lowest = modes[0]["factor"] if modes else None
+    reversed_lowest = None if found.reversed_lowest is None else _round(float(found.reversed_lowest))
+    answer = solved.answer
+    answer["analysis"] = "buckling"
+    answer["buckling"] = {"lowest_factor": lowest, "modes": modes, "reversed_lowest_factor": reversed_lowest}
+    answer["checks"].append(buckling_check(lowest, modes[0]["moves_most"] if modes else None, reversed_lowest))
+    answer["solver"]["seconds"] = round(answer["solver"]["seconds"] + time.perf_counter() - solving, 3)
+    answer["seconds"] = round(time.perf_counter() - began, 3)
+    return solved
+
+
+def buckling_check(lowest: float | None, moves: dict | None, reversed_lowest: float | None) -> dict:
+    """The result's own check of its buckling: passed where the loads times its lowest factor are more than the loads (see the module)."""
+    turned = ("" if reversed_lowest is None else
+              f"; the loads reversed would buckle it at {_said(reversed_lowest)} times, so a load that may come either way buckles it at "
+              f"the lower of the two")
+    if lowest is None:
+        return {"name": "buckling", "passed": True, "factor": None,
+                "says": f"the loads as stated buckle the part at none of the factors found: they pull more than they press{turned}"}
+    where = f"(mode 1, on {moves['wall']}, {moves['how']})"
+    if lowest > 1:
+        says = (f"the loads times {_said(lowest)} buckle the part {where}: it carries them without buckling, as far as a linear buckling "
+                f"solve says, an upper bound for a real part that is not perfectly straight{turned}")
+    else:
+        says = (f"the loads times {_said(lowest)} buckle the part {where}: it buckles before its loads are reached, so the stresses and "
+                f"displacements answered for the full loads do not stand{turned}")
+    return {"name": "buckling", "passed": bool(lowest > 1), "factor": lowest, "says": says}
+
+
+def _said(factor: float) -> str:
+    """A factor in words, four significant figures."""
+    return f"{factor:.4g}"
+
+
+def moves_most(model: PartModel, shell, corners: int, shape: np.ndarray) -> dict:
+    """Where a mode's shape (n, 6) moves most: its wall, the place and whether that motion is across the wall or in its plane."""
+    element_of_node = np.full(corners, -1)
+    element_of_node[shell.elements.ravel()[::-1]] = np.repeat(np.arange(shell.element_count), 4)[::-1]
+    translation = shape[:, :3]
+    size = np.linalg.norm(translation, axis=1)
+    node = int(np.argmax(size))
+    element = int(element_of_node[node])
+    across = abs(float(_normals(shell)[element] @ translation[node])) / max(float(size[node]), 1e-300) >= ACROSS
+    return {"wall": str(model.wall_of[element]), "at_mm": _mm_point(shell.nodes[node]), "how": "across the wall" if across else "in the wall's plane"}
 
 
 def _share(part: float, whole: float) -> float:

@@ -94,6 +94,11 @@ def headline(answer: dict) -> str:
     if answer.get("analysis") == "frequencies":  # ADR-0202
         hz = ", ".join(f"{mode['hz']:.4g}" for mode in answer["modes"])
         return f"Solved: the lowest natural frequencies are {hz} Hz"
+    if answer.get("analysis") == "buckling":  # the static answer's line, and its lowest buckling factor (ADR-0202 amendment 1)
+        lowest = (answer.get("buckling") or {}).get("lowest_factor")
+        said = (f"the lowest buckling factor is {lowest:.4g}" if lowest is not None
+                else "no buckling factor of the loads as stated: they pull more than they press")
+        return f"{headline({**answer, 'analysis': 'static'})}; {said}"
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     if not rated:
@@ -179,8 +184,9 @@ def main(argv: list[str] | None = None) -> int:
         answer["checks"].append(twin_not_run("a part's natural frequencies have no second solver here yet"))
     elif answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
         progress("twin")
+        static = {key: value for key, value in setup.items() if key not in ("analysis", "modes")}  # a buckling solve's static answer
         try:
-            answer["checks"].append(second_solver_check(solved, step, part_map, setup, args.most))
+            answer["checks"].append(second_solver_check(solved, step, part_map, static, args.most))
         except Exception:  # a fault of the twin's own: the answer stands, and the check says it was not run
             traceback.print_exc()
             answer["checks"].append(twin_not_run("it stopped on a fault of its own"))

@@ -42,6 +42,9 @@ The checks, in the order they are said:
   own stresses stand).
 - A part's natural frequencies (ADR-0202) have no loads and no stress: `mass` (the result's own check that the modes move the walls'
   whole mass) stands in place of `balance`, and `singular point` and `linear` are not said; the opening gives the lowest frequency.
+- A part's buckling (ADR-0202 amendment 1) is its static answer with one check more, `buckling`, the result's own: it fails where the
+  loads times the lowest buckling factor are at or below the loads, since the part buckles before they are reached and the static answer
+  does not stand; the opening gives the lowest factor after the governing value.
 - `hand value` and `solver warnings`: `not run`, with why (no hand value for a general part yet; the solvers' warnings are not read yet).
 
 Nothing here computes a stress or a strength ratio (ADR-0001): every number is the result's, the map's or the setup's, and the distances
@@ -72,7 +75,8 @@ SHORT = {"balance": "the reactions balance the loads", "held": "the supports hol
          "mesh at small features": "the mesh is fine enough at its small features", "stress at holes": "the stress at its holes is known",
          "mesh study": "a mesh study shows its numbers settled", "mesh quality": "its elements are well shaped", "second solver": "a second solver agrees",
          "singular point": "no lowest strength ratio sits on a singular point", "linear": "the deflection is small enough for a linear answer",
-         "shell": "every wall is thin enough for a shell", "mass": "the modes move the walls' whole mass", BRICK_CHECK: "its bricks are short enough for the stresses between plies"}
+         "shell": "every wall is thin enough for a shell", "mass": "the modes move the walls' whole mass",
+         "buckling": "it carries its loads without buckling", BRICK_CHECK: "its bricks are short enough for the stresses between plies"}
 
 
 class PartStandingRefused(ValueError):
@@ -305,6 +309,15 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     else:
         checks.append(_check("shell", "pass", f"every wall is at least {THICK_SPAN:g} times as wide as its laminate is thick"))
 
+    # buckling, where the solve found it (ADR-0202 amendment 1)
+    if result.get("analysis") == "buckling":
+        buckles = checks_by_name.get("buckling")
+        if buckles is None:
+            checks.append(_check("buckling", "not run", "the result holds no check of its buckling"))
+        else:
+            checks.append(_check("buckling", "pass" if buckles.get("passed") else "fail", str(buckles.get("says")),
+                                 [] if buckles.get("passed") else [w["id"] for w in result["walls"]]))
+
     checks.append(_check("hand value", "not run", "no hand value is worked for a part of any shape yet"))
     checks.append(_check("solver warnings", "not run", "the solvers' own warnings are not read yet"))
 
@@ -366,6 +379,15 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
     else:
         d = result.get("displacement") or {}
         first = f"Largest displacement {_num(float(d.get('largest_mm') or 0.0))} mm on {d.get('wall')}; no wall has a strength ratio."
+    buckling = result.get("buckling") if result.get("analysis") == "buckling" else None
+    if isinstance(buckling, dict):  # ADR-0202 amendment 1
+        lowest, modes = buckling.get("lowest_factor"), buckling.get("modes") or []
+        if lowest is None:
+            first += " No buckling factor of the loads as stated: they pull more than they press."
+        else:
+            moves = modes[0].get("moves_most") or {} if modes else {}
+            first += (f" Lowest buckling factor {_num(float(lowest), 4)} (mode 1; it moves most on {moves.get('wall')}, "
+                      f"{moves.get('how')}).")
     held = [SHORT[c["name"]] for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
     out = [first]
     if not trusted:

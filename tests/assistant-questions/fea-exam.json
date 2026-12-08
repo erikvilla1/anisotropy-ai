@@ -625,6 +625,30 @@
      "\"name\":\"mass\",\"passed\":true"
     ]
    }
+  },
+  {
+   "ask": "Find the panel's buckling with its free end pressed by the same 2 kN instead of pulled: what is the lowest buckling factor, and where does it move most?",
+   "kind": "which",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-buckling",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"analysis\":\"buckling\"",
+     "\"lowest_factor\":0.069",
+     "\"how\":\"across the wall\"",
+     "\"name\":\"buckling\",\"passed\":false"
+    ]
+   }
   }
  ]
 }

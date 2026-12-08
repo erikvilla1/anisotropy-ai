@@ -102,7 +102,9 @@ SETUP = {"type": "object", "description": (
     "shear or peel, delamination) or a wall too thick for a shell, and the walls are flat and join no other (each ply becomes a "
     "layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), \"analysis\": \"frequencies\" "
     "with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or "
-    "vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), and "
+    "vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": "
+    "\"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part "
+    "buckles (the loads as for a static solve; shells only), and "
     "\"criterion\": max_stress, max_strain, "
     "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that "
     "check_part_setup or a run answered is passed back as it came")}
@@ -160,7 +162,10 @@ TOOLS: tuple[PartTool, ...] = (
               "singular point) and away from them; a setup with \"analysis\": \"frequencies\" answers instead the lowest natural "
               "frequencies with the supports held and no load, each mode's frequency in Hz, where it moves most (across the wall or in "
               "its plane) and its effective mass share along x, y and z (the share of the part's mass a shake of the supports that "
-              "way excites in it), and how much of the mass the modes found cover.",
+              "way excites in it), and how much of the mass the modes found cover; a setup with \"analysis\": \"buckling\" answers "
+              "the static answer and, beside it, the lowest factors that the loads times each would buckle the part at (a linear "
+              "buckling factor, an upper bound for a real part), each with where it moves most, and the lowest factor of the loads "
+              "reversed where one was found.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},

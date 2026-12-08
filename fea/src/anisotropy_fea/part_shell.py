@@ -322,6 +322,12 @@ def solve_on_our_shell(step_path: Path | str, part_map: dict, setup: dict, eleme
 def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
     """A part flow's model, meshed and checked, solved on our shell: the stages `solve` and `read` of `solve_on_our_shell`, and of
     `part_solve.solve` when our shell answers the part (ADR-0182 amendment 4). `began` is when the solve began (`time.perf_counter`)."""
+    return solve_model_kept(model, stated, part_map, stage, began)[0]
+
+
+def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float
+                     ) -> tuple[Solved, FacetSolution, dict[tuple[int, int], float]]:
+    """`solve_model`, keeping our shell's solution and the freedoms it held, which a buckling analysis reads on (ADR-0202 amendment 1)."""
     ours = our_shell(model, stated)
     loads = our_loads(model, stated, ours)
     owned, held = our_holds(model, stated, ours)
@@ -346,7 +352,7 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
         couples = np.zeros(model.mesh.nodes.shape)
         couples[: ours.corners] = loads.forces[:, 3:]
     return Solved(model, stated, Applied(nodal, loads.by_load, loads.points, couples, loads.moments), displacements, points, answer, share,
-                  wall_shares)
+                  wall_shares), solution, held
 
 
 def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | None, dict[str, float | None]]:

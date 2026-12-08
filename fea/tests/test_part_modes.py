@@ -81,7 +81,7 @@ def test_what_a_frequencies_setup_does_not_take_is_said_by_name(strip):
                                                             "G12_MPa": 5000, "nu12": 0.3}])
     words = " ".join(p["says"] for p in check_part_setup(mapped, frequencies(unknown))["problems"])
     assert "W1's mass is not known" in words and "natural frequencies" in words
-    with pytest.raises(part_solve.PartSolveRefused, match="modes are a frequencies analysis's"):
+    with pytest.raises(part_solve.PartSolveRefused, match="modes are a frequencies or a buckling analysis's"):
         part_solve.setup_ready(mapped, {**setup(mapped, []), "modes": 3})
     with pytest.raises(part_solve.PartSolveRefused, match="whole number from 1 to 20"):
         part_solve.setup_ready(mapped, frequencies(setup(mapped, []), modes=21))
