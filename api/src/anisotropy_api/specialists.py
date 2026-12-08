@@ -26,8 +26,9 @@ There are two kinds of folder, each with a `specialist.md` that opens with a fro
       {{fea}}                          a line that is only an agent's name in braces: that agent's words for this planner
       ...
 
-- An agent by work, `api/specialists/<name>/` (`fea`, `layup`, `cad`, `repair`; `composite`, `optimization` read-only), owns tools of the
-  one tool list by id, across doors, and holds its words for each planner it is part of, under a line `## <planner>`:
+- An agent by work, `api/specialists/<name>/` (`fea`, `layup`, `cad`, `repair`; `composite`, `optimization` read-only; `report`, which
+  reads only and is asked in a call of its own), owns tools of the one tool list by id, across doors, and holds its words for each
+  planner it is part of, under a line `## <planner>`, and for a call of its own (`AGENT_CALLS`) under a line `## <call>`:
 
       ---
       name: fea
@@ -78,6 +79,9 @@ PLANNER_KEYS = ("name", "shown_as", "does", "door", "kinds", "model", "effort", 
 AGENT_KEYS = ("name", "shown_as", "does", "model", "effort", "tools", "skills")
 ORCHESTRATOR_KEYS = ("name", "shown_as", "does", "model", "effort", "rules")
 ORCHESTRATOR_CALLS = ("stages", "next")  # its two calls, each with words of its own under a line `## <call>`
+# An agent that is asked in a call of its own, not as part of a planner's, holds that call's words under a line `## <call>` (ADR-0192):
+# the Report agent writes a report in one call, `write`.
+AGENT_CALLS: dict[str, tuple[str, ...]] = {"report": ("write",)}
 SKILL_KEYS = ("name", "loads_when", "on")  # a skill's front matter (ADR-0186 amendment 2)
 LISTS = frozenset({"kinds", "agents", "tools", "skills", "rules", "on"})
 MODELS = ("site",)  # the deployment's model, as every call today (ADR-0052); naming one per agent is a later, proved change
@@ -299,6 +303,9 @@ def agent(name: str) -> Agent:
                 raise SpecialistFileError(f"{where}: its words come under a line ## <planner>")
         else:
             words[current].append(line)
+    unknown = [section for section in words if section not in names() and section not in AGENT_CALLS.get(name, ())]
+    if unknown:
+        raise SpecialistFileError(f"{where}: ## {unknown[0]} is neither a planner nor a call of its own")
     joined = {planner: _one_line("\n".join(lines).strip("\n"), f"{where}, ## {planner}") for planner, lines in words.items()}
     parts = ((f"{name}/{FILE}", data), *((f"{name}/skills/{s}.md", (folder / "skills" / f"{s}.md").read_bytes()) for s in found["skills"]))
     return Agent(name=name, shown_as=found["shown_as"], does=found["does"], model=found["model"], effort=found["effort"],

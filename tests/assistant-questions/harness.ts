@@ -85,7 +85,10 @@ export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR
  * on a result does once it is there ("next"). No page takes them until the stage card is in the workspace, so they are no route of
  * `ALL_ROUTES` yet and their bank waits; `api/tests/test_orchestrator_bank.py` and the real-model run read it meanwhile. */
 export const ORCHESTRATOR_ROUTES = ["stages", "next"] as const;
-export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number];
+/** The Report agent's call (ADR-0192): a report of a project written from its runs, with what the engineer asked of it. No page asks
+ * for one until the report view is in the workspace, so its bank waits; `api/tests/test_report_bank.py` and the real-model run read it. */
+export const REPORT_ROUTES = ["report"] as const;
+export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];
@@ -155,6 +158,8 @@ export type Live = {
   /** What a stage that waited on a result does (route "next"): go on carrying these spans of the facts and the sentence, or be skipped
    * or stop the request because of this sentence of the facts. */
   next?: { action: "go" | "skip" | "stop"; carries?: string[]; because?: string };
+  /** What a report holds (route "report", `scripts/report_bank.py`): it is the model's, and each section named says one of the spans. */
+  report?: { says: { section: "problem" | "method" | "results" | "checks" | "limits"; any: string[] }[] };
 };
 
 export type Question = {
@@ -208,6 +213,9 @@ export type Question = {
   /** For route "next": the list of stages the request holds, as the orchestrator wrote it, and the facts of each stage that has ended
    * (every stage but the last, which waits on them). */
   given?: { list: { agents: string[]; does: string; words: string[]; from_result: boolean }[]; facts: Record<string, unknown>[] };
+  /** For route "report": the project a report is asked of, on a wing's page: the example's finite element check when the project holds
+   * it ("example-check", the page's wing unchanged), and a change laid over the page's wing, table by table. */
+  report?: { check: "example-check" | null; change?: Record<string, unknown> };
   /** A known gap: the answer does not yet hold what is expected, by the skill's criterion. The bank fails when the gap closes, so the
    * mark comes off with the fix. A gap that opens "search:" is the theory search's (the API's test), "mcp:" the MCP server's, "plan:"
    * the API's planner's (`api/tests/test_planner_attacks.py`); any other is the page's. */

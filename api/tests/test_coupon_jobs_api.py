@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import sys
+import threading
 import time
 import uuid
 import zipfile
@@ -169,6 +170,27 @@ def test_a_report_asked_for_on_this_machine_is_written_into_the_package(jobs, tm
     later = zipfile.ZipFile(io.BytesIO(client.get(f"/v1/coupon-jobs/{job_id}/package").content)).namelist()
     assert "2026-10-27_IM7-UNT-L1/IM7-UNT-L1.pdf" in later
     assert client.post(f"/v1/coupon-jobs/{job_id}/document").status_code == 200
+
+
+def test_a_read_finds_the_report_being_written_or_written_never_both(jobs, tmp_path, monkeypatch):
+    """ADR-0064 amendment 3: the document is filed and the report lets go under one lock, so a read while the writer is held just after
+    filing (as a busy machine may hold it) finds the document and no report being written."""
+    stand_in_typesetter(tmp_path, monkeypatch)
+    filed, held, release = CouponJobs._file_document, threading.Event(), threading.Event()
+
+    def holds(self, job, pdf):
+        filed(self, job, pdf)
+        held.set()
+        release.wait(10)
+
+    monkeypatch.setattr(CouponJobs, "_file_document", holds)
+    job_id = client.post("/v1/coupon-jobs", json={"coupon": "REPORT", "run_by": "A. Engineer", "pdf": False}).json()["job_id"]
+    assert ended(job_id)["state"] == "done"
+    assert client.post(f"/v1/coupon-jobs/{job_id}/document").status_code == 202
+    assert held.wait(10)
+    status = client.get(f"/v1/coupon-jobs/{job_id}").json()
+    release.set()
+    assert "document" in status["outputs"] and status["report"] is None, status
 
 
 def test_one_job_runs_at_a_time(jobs):
