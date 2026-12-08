@@ -16,14 +16,14 @@ from pathlib import Path
 
 import pytest
 
-from anisotropy_api import assistant, draft, part_planner, planner, planner_kinds, specialists, tool_list
+from anisotropy_api import assistant, draft, joint_planner, part_planner, planner, planner_kinds, specialists, tool_list
 from anisotropy_api.specialists import SpecialistFileError
 
 ROOT = Path(__file__).resolve().parents[2]
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "words.json"
 BANKS = ROOT / "tests" / "assistant-questions"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
-AGENTS = ("coupon-plate", "first-draft", "part", "repair", "wing")  # the planners
+AGENTS = ("coupon-plate", "first-draft", "joint", "part", "repair", "wing")  # the planners
 WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "repair", "report")
 # The plan: they start read-only, part of no planner yet; the Report agent reads only, and is asked in a call of its own (ADR-0192).
 READ_ONLY = ("composite", "optimization", "report")
@@ -31,14 +31,14 @@ READ_ONLY = ("composite", "optimization", "report")
 
 def now() -> dict:
     """The words and tools as the planners give them now, in the fixture's shape."""
-    moved = {"PLAN_SYSTEM", "WING_PLAN_SYSTEM", "REPAIR_PLAN_SYSTEM", "PART_PLAN_SYSTEM", "DRAFT_SYSTEM"}
+    moved = {"PLAN_SYSTEM", "WING_PLAN_SYSTEM", "REPAIR_PLAN_SYSTEM", "PART_PLAN_SYSTEM", "DRAFT_SYSTEM", "JOINT_PLAN_SYSTEM"}
     return {
         "instructions": {"coupon-plate": assistant.PLAN_SYSTEM, "wing": planner_kinds.WING.instructions,
                          "repair": planner_kinds.REPAIR.instructions, "part": part_planner.SPECIALIST.instructions,
-                         "first-draft": draft.SPECIALIST.instructions},
+                         "first-draft": draft.SPECIALIST.instructions, "joint": joint_planner.SPECIALIST.instructions},
         "tools": {"coupon-plate": list(planner.OFFERED), "coupon": planner.tool_names({"form": {"test": "unnotched tension"}}),
                   "wing": list(planner_kinds.WING_TOOLS), "repair": list(planner_kinds.REPAIR_TOOLS), "part": list(part_planner.TOOLS),
-                  "first-draft": list(draft.TOOLS)},
+                  "first-draft": list(draft.TOOLS), "joint": list(joint_planner.JOINT_TOOLS)},
         "assistant": {k: v for k, v in sorted(vars(assistant).items()) if k.isupper() and isinstance(v, str) and k not in moved},
     }
 
@@ -60,6 +60,7 @@ def test_every_agent_is_a_folder_its_name_its_own_and_the_planner_reads_its_file
     assert planner.SPECIALIST is by_name["coupon-plate"] and assistant.PLAN_SYSTEM == by_name["coupon-plate"].instructions
     assert planner_kinds.WING is by_name["wing"] and planner_kinds.REPAIR is by_name["repair"]
     assert part_planner.SPECIALIST is by_name["part"] and draft.SPECIALIST is by_name["first-draft"]
+    assert joint_planner.SPECIALIST is by_name["joint"]
     doors = {s.door for s in by_name.values()}
     assert doors == set(tool_list.PLANNER_DOORS), "one agent for each planner's door of the one tool list"
 
@@ -180,7 +181,7 @@ def test_each_agents_bank_is_the_questions_its_planner_answers_and_each_such_que
                 assert (bank, n) not in claimed, f"{bank} question {n + 1} is {claimed[(bank, n)]}'s and {name}'s"
                 claimed[(bank, n)] = name
     planned = {(bank, n) for bank, qs in banks.items() for n, q in enumerate(qs)
-               if q.get("route") in ("plan", "wing-plan", "repair-plan", "draft")}
+               if q.get("route") in ("plan", "wing-plan", "repair-plan", "draft", "joint-plan")}
     assert planned == set(claimed), "every question a planner answers is one agent's"
 
 
@@ -197,6 +198,7 @@ OWNERS = {
     "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps",
                                            "sweep", "use_pick", "solve", "bond", "plies", "answer")},
     "wing": {"add_plies": "layup", "remove_plies": "layup", "analyze": "fea", "check": "fea", "answer": "fea"},
+    "joint": {"describe": "fea", "answer": "fea"},
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
 WORDS_ON = {"cad": ["first-draft"], "composite": [], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],

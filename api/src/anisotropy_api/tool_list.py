@@ -10,7 +10,7 @@ A record (`Tool`):
 - `name`: the name a model is shown. Two tools may share one (the planners' `answer`), never on one door for one kind of project.
 - `group`: who defines it (`GROUPS`): each group's tools are in its own module of `tool_groups/`, so groups never edit one file.
 - `kind`: `reads`, `checks`, `changes`, `starts_run` or `polls` (`KINDS`).
-- `fits`: the kinds of project it is offered on (`PROJECT_KINDS`, the planner's own `planner.KINDS`); a tool for every kind lists all five.
+- `fits`: the kinds of project it is offered on (`PROJECT_KINDS`, the planner's own `planner.KINDS`); the materials group's fit the five kinds before the bonded joint.
 - `doors`: who shows it to a model (`DOORS`): a planner of the API (one of four, or the first draft's) or the MCP server; none for a
   route only a page calls today, listed so an agent's file can name it (it then calls its route and has no door's own words).
 - `words`: the one sentence a model is shown; `words_for` a door's own sentence where that door shows another today. A planner step's
@@ -39,15 +39,16 @@ from typing import Any, Literal
 SCHEMA = "anisotropy.tool-list.v1"
 KINDS = ("reads", "checks", "changes", "starts_run", "polls")
 Kind = Literal["reads", "checks", "changes", "starts_run", "polls"]
-PROJECT_KINDS = ("coupon", "plate", "wing", "repair", "part")  # `planner.KINDS`; the test holds the two equal
-ProjectKind = Literal["coupon", "plate", "wing", "repair", "part"]
+PROJECT_KINDS = ("coupon", "plate", "wing", "repair", "part", "joint")  # `planner.KINDS`; the test holds the two equal
+ProjectKind = Literal["coupon", "plate", "wing", "repair", "part", "joint"]
 # Who shows a tool to a model: the coupon's and the plate's planner (`planner.py`), the wing's and the repair's (`planner_kinds.py`), the
-# part's (`part_planner.py`), the first draft's (`draft.py`), and the MCP server, the door for outside models.
-DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "mcp")
-Door = Literal["planner", "wing_planner", "repair_planner", "part_planner", "draft", "mcp"]
-PLANNER_DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft")
+# part's (`part_planner.py`), the first draft's (`draft.py`), the bonded joint's (`joint_planner.py`, ADR-0185 amendment 5), and the MCP
+# server, the door for outside models.
+DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "mcp")
+Door = Literal["planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "mcp"]
+PLANNER_DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner")
 # The groups that define tools, each in its own module `tool_groups/<group>.py`, in the order the list holds them.
-GROUPS = ("part", "coupon_plate", "wing", "repair", "materials", "report")
+GROUPS = ("part", "coupon_plate", "wing", "repair", "materials", "joint", "report")
 METHODS = ("GET", "POST", "PUT", "PATCH")
 # The ways a route's body is made from a tool's input (ADR-0177): an argument as given, a file at an argument's path, what the caller
 # holds under an id, a fixed value.
