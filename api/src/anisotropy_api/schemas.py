@@ -2743,12 +2743,14 @@ class ReportRow(Contract):
 
 
 class ReportSection(Contract):
-    """One of a report's five sections, as a page shows it: its heading; in the results, the verdict as the analysis gives it; the words;
-    the theory sections it rests on with their equations; the rows of its table."""
+    """One of a report's five sections, as a page shows it: its heading; in the results, the verdict as the analysis gives it; in the
+    limits, the record's limits as code states them (none in a report kept before they were); the words; the theory sections it rests
+    on with their equations; the rows of its table."""
 
     key: Literal["problem", "method", "results", "checks", "limits"]
     heading: str
     verdict: list[str]
+    stated: list[str] = []
     paragraphs: list[str]
     theory: list[ReportTheory]
     rows: list[ReportRow]

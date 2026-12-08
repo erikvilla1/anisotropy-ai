@@ -428,9 +428,10 @@ def main() -> int:
                 "question": q["ask"], "page": q["page"],
                 "what is graded": "Not a chat answer: the report an engineer hands a customer, written from the project's runs. The model wrote "
                                   "only the words of each section and chose the theory and the table rows by id; code placed the verdict, "
-                                  "every table value and every equation, and its checks refused any number the record does not hold.",
+                                  "the limits, every table value and every equation, and its checks refused any number the record does not hold.",
                 "the report": report_bank.judged(records[q["id"]], got), "a good answer": q["live"]["judge"],
-                "note": "Grade the words against 'a good answer' and the engineer's request; criteria about a chat's length do not apply."}
+                "note": "Grade the words against 'a good answer' and the engineer's request; criteria about a chat's length do not apply. "
+                        "A method's standard name (Schrenk's approximation, Tsai-Wu) names the method, not a person."}
             items.append((q, got, "report", f"{q['page']} page, report", line[:300], report_bank.faults(q["live"]["report"], got), item,
                           got["reason"] if got and got["withheld"] else ""))
         for _, _, _, _, _, faults, item, _ in items:

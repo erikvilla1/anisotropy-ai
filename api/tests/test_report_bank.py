@@ -67,12 +67,34 @@ def test_each_project_has_a_record_the_templates_report_serves_and_each_span_wan
     # the grader: the template's report is never the model's, and a report that says each span wanted holds
     got = bank.written_as_got(report.Written(template, "template", None, reason="no model"), 0)
     assert bank.faults(question["live"]["report"], got) == ["no report of the model's: no model"]
-    said = {s["section"]: " ".join(s["any"]) for s in question["live"]["report"]["says"]}
+    said: dict[str, str] = {}
+    for wanted in question["live"]["report"]["says"]:  # two spans may be wanted of one section
+        said[wanted["section"]] = " ".join([said.get(wanted["section"], ""), *wanted["any"]]).strip()
     written = [{**s, "paragraphs": [said[s["key"]]] if s["key"] in said else s["paragraphs"]} for s in template]
     assert bank.faults(question["live"]["report"], bank.written_as_got(report.Written(written, "anthropic", "m"), 1)) == []
     silent = [{**s, "paragraphs": ["Nothing to say."]} for s in template]
     assert bank.faults(question["live"]["report"], bank.written_as_got(report.Written(silent, "anthropic", "m"), 1))
     assert set(bank.judged(record, got)) == {heading for _, heading in report.SECTIONS}
+
+
+FIRST_CALLS = json.loads((Path(__file__).parent / "fixtures" / "report-first-calls.json").read_text(encoding="utf-8"))["reports"]
+
+
+@pytest.mark.parametrize("first", FIRST_CALLS, ids=[f["ask"][:40] for f in FIRST_CALLS])
+def test_the_real_models_first_reports_are_kept_now_but_the_one_that_answers_a_call_for_safe(first):
+    """The bank's second real-model run (2026-12-08): every first report was refused, for a row shown twice or theory named outside
+    the method, which code now settles itself (`report.tidied`). The one that told the customer the engineer had asked for "safe"
+    is still refused, for that word."""
+    question = next(q for q in QUESTIONS if q["ask"] == first["ask"])
+    record = bank.record(question)
+    made = report.check_report(first["first_report"], record)
+    if "safe" in question["ask"]:
+        assert not made.ok and all("“safe”" in r for r in made.reasons), made.reasons
+        return
+    assert made.ok, made.reasons
+    assert report.numbers_shown(record, made.sections) == []
+    judged = json.dumps(bank.judged(record, bank.written_as_got(report.Written(made.sections, "anthropic", "m"), 1)), ensure_ascii=False)
+    assert not report.PROGRAMS.search(judged), "the theory the judge reads is named with no program"
 
 
 def test_the_example_wing_on_its_page_is_the_wing_the_check_was_run_on():

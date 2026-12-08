@@ -134,11 +134,12 @@ def shown(got: dict[str, Any] | None) -> str:
 
 
 def judged(record: Any, got: dict[str, Any]) -> dict[str, Any]:
-    """The report as an engineer would read it, for the judge: each section's heading, the verdict where the page places it, the words,
-    the theory it rests on by name, and its table as the record prints it."""
+    """The report as an engineer would read it, for the judge: each section's heading, the verdict and the limits where the page places
+    them, the words, the theory it rests on by name, and its table as the record prints it."""
     from anisotropy_api import report
 
-    return {s["heading"]: {**({"verdict": s["verdict"]} if s["verdict"] else {}), "words": s["paragraphs"],
+    return {s["heading"]: {**({"verdict": s["verdict"]} if s["verdict"] else {}), **({"limits, as code states them": s["stated"]} if s["stated"] else {}),
+                           "words": s["paragraphs"],
                            **({"rests on": [t["cited"] for t in s["theory"]]} if s["theory"] else {}),
                            **({"table": [f"{r['label']}: {r['value']} {r['unit']}".strip() for r in s["rows"]]} if s["rows"] else {})}
             for s in report.shown(record, got["sections"])}
