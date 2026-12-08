@@ -320,9 +320,19 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await expect(probe).toContainText("S13 and S23 are not modelled (membrane state)");
   await expect(probe.getByTestId("probe-csv")).toHaveAttribute("download", /^probe-element-\d+\.csv$/);
+  // the same plies in the laminate axes x and y, which do not turn with the ply (ADR-0066 amendment 3)
+  await probe.getByTestId("probe-axes").selectOption("laminate");
+  await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Stress, laminate axes");
+  await expect(probe.getByTestId("probe-table").locator("thead")).not.toContainText("Tresca");
+  await expect(probe).toContainText("τxz and τyz are not modelled (membrane state)");
+  await probe.getByTestId("probe-axes").selectOption("fibre");
+  await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await openView(page);
   await page.getByLabel("Field", { exact: true }).selectOption("tresca");
   await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only: no display averages for an invariant
+  await page.getByLabel("Field", { exact: true }).selectOption("SX");
+  await expect(page.getByTestId("legend")).toContainText("Ply stress σx (ply 4, 90°)"); // the answer's ply, chosen by its row above
+  await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only, as the invariants
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-results.png", fullPage: true });
   expect(browserErrors).toEqual([]);

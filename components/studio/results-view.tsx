@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
-import { DEFAULT_CHOICE, elementReadout, fieldOptions, PROBE_COLUMNS, probeCsv, probeTable, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
+import { DEFAULT_CHOICE, elementReadout, fieldOptions, LAMINATE_COLUMNS, PROBE_COLUMNS, probeCsv, probeScales, probeTable, shownValue, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
 import { answerOf, answerStat, BASIS_WORDS, holeEdgeStat, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, previewBanner, setWords, shownSentence } from "@/lib/studio-copy";
@@ -644,20 +644,43 @@ const PROBE_GROUPS: { title: string; span: number; heads: string[] }[] = [
   { title: "Strain, fibre axes", span: 3, heads: ["ε₁", "ε₂", "γ₁₂"] },
   { title: "Shear through the thickness", span: 2, heads: ["τ₁₃", "τ₂₃"] }, // a shell's alone (ADR-0053 amendment 2)
 ];
+/** The same plies in the laminate axes x and y (ADR-0066 amendment 3), in the order of `LAMINATE_COLUMNS`: the axes do not turn with the ply,
+ * so τxz is read as a drawing's. Mises, Tresca, the principal stresses and the pressure are the same in any axes and stay on the fibre axes'
+ * view; the package writes the strains in the fibre axes alone. */
+const LAMINATE_GROUPS: { title: string; span: number; heads: string[] }[] = [
+  { title: "Stress, laminate axes", span: 3, heads: ["σx", "σy", "τxy"] },
+  { title: "Shear through the thickness, laminate axes", span: 2, heads: ["τxz", "τyz"] }, // a shell's alone
+];
 
-/** Every ply of the picked element (ADR-0066 amendment 2): the element's number, the centroid, no averaging, each ply in its fibre axes;
- * with a CSV of the same numbers. */
+/** Every ply of the picked element (ADR-0066 amendment 2): the element's number, the centroid, no averaging, each ply in its fibre axes,
+ * or in the laminate axes when the engineer chooses them (amendment 3); with a CSV of the same numbers, both axes. */
 function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fields; table: ProbeTable }) {
   const lab = fields.labels;
   const faces = table.rows.some((r) => r.face);
+  const [axes, setAxes] = useState<"fibre" | "laminate">("fibre");
+  const laminate = axes === "laminate";
   // a membrane solve, or a shell solved before them, has no shear through the thickness: its group and columns are left out
-  const groups = fields.element.ply.transverse_shear_12 ? PROBE_GROUPS : PROBE_GROUPS.slice(0, -1);
+  const groups = laminate
+    ? (fields.element.ply.transverse_shear_xy ? LAMINATE_GROUPS : LAMINATE_GROUPS.slice(0, -1))
+    : (fields.element.ply.transverse_shear_12 ? PROBE_GROUPS : PROBE_GROUPS.slice(0, -1));
   const shown = groups.reduce((sum, g) => sum + g.span, 0);
+  const columns = laminate ? LAMINATE_COLUMNS : PROBE_COLUMNS;
+  // round-off beside a quantity's largest size in the model shows as 0 (a plate's mid-plane), the CSV keeps the numbers as written
+  const scales = useMemo(() => probeScales(fields), [fields]);
+  const scale = laminate ? scales.laminate : scales.values;
   const href = `data:text/csv;charset=utf-8,${encodeURIComponent(probeCsv(fields, table))}`;
   return (
     <details className="studio-probe" data-testid="probe" open>
       <summary>Ply results at element {table.label}</summary>
-      <p className="studio-muted">{table.note}</p>
+      <div className="studio-controls">
+        <label>Axes
+          <select aria-label="Ply table axes" value={axes} onChange={(e) => setAxes(e.target.value as "fibre" | "laminate")} data-testid="probe-axes">
+            <option value="fibre">fibre axes: σ₁, σ₂, τ₁₂{fields.element.ply.transverse_shear_12 ? ", τ₁₃, τ₂₃" : ""}</option>
+            <option value="laminate">laminate axes: σx, σy, τxy{fields.element.ply.transverse_shear_xy ? ", τxz, τyz" : ""}</option>
+          </select>
+        </label>
+      </div>
+      <p className="studio-muted">{laminate ? table.laminateNote : table.note}</p>
       <div className="studio-table-scroll">
         <table className="studio-table studio-table-num studio-table-sticky studio-table-compact" data-testid="probe-table">
           <thead>
@@ -671,11 +694,12 @@ function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fiel
           </thead>
           <tbody>{table.rows.map((r) => (
             <tr key={`${r.ply}-${r.face ?? ""}`} data-ply={r.ply}><th scope="row">{r.ply} · {r.angle}°</th>{faces ? <td className="studio-text-cell">{r.face}</td> : null}
-              {r.values.slice(0, shown).map((v, i) => <td key={PROBE_COLUMNS[i]}>{v === null || v === undefined ? "–" : printed(v)}</td>)}</tr>
+              {(laminate ? r.laminate : r.values).slice(0, shown).map((v, i) => <td key={columns[i]}>{v === null || v === undefined ? "–" : printed(shownValue(v, scale[i]))}</td>)}</tr>
           ))}</tbody>
         </table>
       </div>
-      <p className="studio-muted">Mises, Tresca and the principal stresses are for comparison, not composite failure criteria.
+      <p className="studio-muted">{laminate ? "Mises, Tresca and the principal stresses do not change with the axes: they are on the fibre axes' table."
+        : "Mises, Tresca and the principal stresses are for comparison, not composite failure criteria."}
         {" "}<a href={href} download={`probe-element-${table.label}.csv`} data-testid="probe-csv">Export CSV</a></p>
     </details>
   );
