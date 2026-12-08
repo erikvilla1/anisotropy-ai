@@ -5,7 +5,7 @@ import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, overStrip, panelGauge, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
+  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, orderWords, overStrip, panelGauge, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -323,6 +323,33 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(open.card, "it carries at least 1,185 N/mm in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.");
   assert.equal(pliesWords({ ...report, ended: "time" }).bracket, "It holds 1,185 N/mm and does not hold 1,190 N/mm. The run reached the time it is given before the two were brought nearer.");
   assert.equal(pliesWords({ ...report, ended: "levels" }).short, `It does not carry 1,190 N/mm. The run reached its limit of loads tried before the two were brought nearer. ${CARRIES_IS_NOT_THE_STRENGTH}`);
+});
+
+test("the order in which a repair fails, in the page's words: the first softening at its own load, each other first between the two loads held it was found between, then the load it does not hold (ADR-0141 amendment 2)", () => {
+  const report = PLIES.report!;
+  // the example's own run: its bond softens first, then its laminate's 90 degree ply cracks, then a patch ply's fibres break
+  assert.deepEqual(orderWords(report), [
+    "At 208 N/mm, the bond first softens, 37.34 mm from the middle (the adhesive on the ledge of step 2).",
+    "Between 274.8 and 316 N/mm, laminate ply 5 (90°) is the first to crack along its fibres, 24.96 mm from the middle.",
+    "Between 1,112 and 1,154 N/mm, patch ply 4 (45°) is the first to break across its fibres, 37.44 mm from the middle.",
+    "It does not hold 1,190 N/mm: the slice comes apart under it.",
+  ]);
+  const order: PliesEvent[] = [
+    { what: "matrix", load: 52.66, after: null, place: { kind: "parent", ply: 3, angle: 90, r: 8.964 } },
+    { what: "bond_softens", load: 105.8, after: 92.02, place: { part: "Adhesive on the ledge of step 1", step: 1, r: 8.856 } },
+    { what: "fibre_compression", load: 480, after: 468.7, place: { kind: "patch", ply: 2, angle: -45, r: 4 } },
+    { what: "bond_parts", load: 485, after: 480, place: { part: "Adhesive on the ledge of step 1", step: 1, r: 9.1 } },
+  ];
+  assert.deepEqual(orderWords({ ...report, order }), [
+    "At 52.66 N/mm, laminate ply 3 (90°) is the first to crack along its fibres, 8.964 mm from the middle.",
+    "Between 92.02 and 105.8 N/mm, the bond first softens, 8.856 mm from the middle (the adhesive on the ledge of step 1).",
+    "Between 468.7 and 480 N/mm, patch ply 2 (−45°) is the first to be crushed along its fibres, 4 mm from the middle.",
+    "Between 480 and 485 N/mm, the bond first parts, 9.1 mm from the middle (the adhesive on the ledge of step 1).",
+    "It does not hold 1,190 N/mm: the slice comes apart under it.",
+  ]);
+  assert.equal(orderWords({ ...report, order, load: { ...report.load, why: "solves" } }).at(-1), "It does not hold 1,190 N/mm: its damage was still growing when the run's limit of turns came.");
+  assert.equal(orderWords({ ...report, order, load: { ...report.load, not_held: null, spread: null } }).length, 4);
+  assert.deepEqual(orderWords({ ...report, order: undefined }), [], "a run from before the order has none");
 });
 
 test("a ply run is a job: one line while it is under way, when it ends without an answer, when the repair has changed, and when it is done (ADR-0141 amendment 1)", () => {

@@ -809,6 +809,10 @@ The load at which anything first softens and what it was; the largest load the s
 
 <!-- code: run_plies, mesh_study, plies_report -->
 
+**The order in which it fails** (ADR-0141 amendment 2). Five firsts are followed as the load is raised: the bond softens, a ply cracks along its fibres, the bond parts, a ply's fibres break, and a ply's fibres are crushed. The first softening of anything is given at its own load, the run's onset: a ply's element, or the bond's pair whose law's index is highest just under it. Every other first is given at the first load held at which it shows, after the load held before it (not below the onset), at the element most damaged that way or, for the bond, at its most damaged pair or its first parted one. No load is solved for it alone, so a first is known to lie between those two loads, up to 15 % apart while the load is raised and within the closing half percent near the end. A first that shows only at the load the slice does not hold is not given, since that load leaves no state that rests. The order is computed by `failure_order`.
+
+<!-- code: failure_order -->
+
 ### 13.5 What the run leaves out
 
 A ply parting from its neighbour is not modelled, so a laminate that splits between its plies at a ledge is not seen. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. The strain across the width stays the undamaged laminate's. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.

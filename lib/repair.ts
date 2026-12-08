@@ -397,6 +397,11 @@ export type RepairBond = { run_id: string | null; headline: string; report: Bond
 /** Where an element of a ply is: the kind of part, the ply's number in it and its angle, and its distance from the repair's middle. */
 export type PliesPlace = { kind: RegionKind; ply: number; angle: number; r: number };
 export type PliesCrack = "fibre_tension" | "fibre_compression" | "matrix";
+/** One step of the order in which a repair fails as its load is raised (ADR-0141 amendment 2): what first happened, and where, at the
+ * load held at which it was first seen; it began after `after`, the load held before (null: the first softening, found at its own
+ * load). A ply's place is its element's; the bond's is the pair's stretch and its distance from the middle. */
+export type PliesEvent = { what: "bond_softens" | "bond_parts" | PliesCrack; load: number; after: number | null;
+  place: PliesPlace | { part: string; step: number | null; r: number } | null };
 /** A repair carried until its plies and its bond cannot hold the load (ADR-0141), in the repair file's units: the model, what first
  * softens and at what load, the largest load held and the smallest not held (null when the run's time came before one was found),
  * how the search `ended` ("closed", "levels" or "time"), what had failed at the largest load held, and every load held on the way. */
@@ -412,6 +417,7 @@ export type PliesReport = {
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
     plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[] };
   levels: { load: number; end_movement: number; bond_parted: number; bond_softening: number; matrix_cracked: number; fibre_broken: number; gauge_strain?: number }[];
+  order?: PliesEvent[];
   checks: { equilibrium: number };
 };
 /** A ply run as the analysis service has it (ADR-0141 amendment 1): a job, queued or running with its stage, then done with its
@@ -606,6 +612,32 @@ const CRACK_WORDS: Record<PliesCrack, string> = { fibre_tension: "broken across 
 export function plyName(place: PliesPlace): string {
   const part = place.kind === "parent" ? "Laminate" : place.kind === "patch" ? "Patch" : "Cover";
   return `${part} ply ${place.ply} (${place.angle < 0 ? "−" : ""}${shown(Math.abs(place.angle))}°)`;
+}
+
+const EVENT_WORDS: Record<PliesEvent["what"], string> = {
+  bond_softens: "the bond first softens", bond_parts: "the bond first parts", matrix: "is the first to crack along its fibres",
+  fibre_tension: "is the first to break across its fibres", fibre_compression: "is the first to be crushed along its fibres",
+};
+const NOT_HELD_WORDS: Record<string, string> = {
+  parted: "the slice comes apart under it", solves: "its damage was still growing when the run's limit of turns came",
+};
+
+/** The order in which a repair fails as its load is raised (ADR-0141 amendment 2), one line for each first: the first softening at its
+ * own load, each other between the two loads held it was found between, and where; then the load it does not hold, and why. Empty
+ * for a run that predates the order. */
+export function orderWords(report: PliesReport): string[] {
+  const force = unitText(report.units.force), length = unitText(report.units.length);
+  if (!report.order) return [];
+  const lines = report.order.map((event) => {
+    const place = event.place, from = place ? `, ${shown(place.r)} ${length} from the middle` : "";
+    const what = !place || !("kind" in place) ? `${EVENT_WORDS[event.what]}${from}${place ? ` (${inSentence(place.part)})` : ""}`
+      : `${inSentence(plyName(place))} ${EVENT_WORDS[event.what]}${from}`;
+    return event.after === null ? `At ${shown(event.load)} ${force}, ${what}.` : `Between ${shown(event.after)} and ${shown(event.load)} ${force}, ${what}.`;
+  });
+  const notHeld = report.load.not_held;
+  const why = NOT_HELD_WORDS[report.load.why];
+  if (notHeld !== null) lines.push(`It does not hold ${shown(notHeld)} ${force}${why ? `: ${why}` : ""}.`);
+  return lines;
 }
 
 /** How the slice is held, when the run says: a strip gripped at its ends and free to bend between them, stiffened by its own pull

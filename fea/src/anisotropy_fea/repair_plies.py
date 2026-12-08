@@ -193,6 +193,7 @@ class PliesState:
     fibre_compression: np.ndarray
     matrix: np.ndarray
     gauge_strain: float | None = None  # what a gripped strip's gauge reads (ADR-0196)
+    bond: np.ndarray | None = None  # each pair's damage, 0 whole to 1 parted (ADR-0141 amendment 2)
 
 
 @dataclass(frozen=True)
@@ -219,6 +220,8 @@ class PliesAnswer:
     ended: str = "closed"
     onset_place: dict | None = None
     onset_crack: str = "bond"
+    onset_event: str = "bond_softens"  # the first softening as `EVENTS` names it (ADR-0141 amendment 2)
+    onset_pair: int | None = None  # the pair at which the bond first softens, when it softens first
 
     @property
     def load(self) -> float:
@@ -236,7 +239,7 @@ def _state(built: RepairPliesModel, held: Held) -> PliesState:
     fibre_t, fibre_c, matrix = held.damage.plies
     return PliesState(float(held.load), float(built.built.end_load @ held.displacement),
                       float(weight[(bond > 0) & (bond < 1)].sum()), float(weight[bond >= 1].sum()),
-                      fibre_t.copy(), fibre_c.copy(), matrix.copy(), built.built.gauge_strain(held.displacement))
+                      fibre_t.copy(), fibre_c.copy(), matrix.copy(), built.built.gauge_strain(held.displacement), bond.copy())
 
 
 def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
@@ -286,14 +289,17 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     fibre, matrix = plies.nearness(plies.own_strain(holder.unit, 1.0), damage.plies)
     # the first softening is a ply's when a ply reaches its onset at the load the whole model first softens at
     ply_first = holder.onset_load >= min(1.0 / max(fibre.max(), 1e-300), 1.0 / max(matrix.max(), 1e-300)) * (1 - 1e-9)
-    place, crack = None, "bond"
+    place, crack, event, pair = None, "bond", "bond_softens", None
     if ply_first:
         element = int(np.argmax(np.where(fibre > matrix, fibre, matrix)))
         crack = "fibre" if fibre[element] > matrix[element] else "matrix"
         place = built.place(element)
         onset_words = ("a break across the fibres of " if crack == "fibre" else "a crack along the fibres of ") + built.where(element, units)
+        pulled = plies.own_strain(first.displacement, first.load)[element, 0] > 0
+        event = "matrix" if crack == "matrix" else "fibre_tension" if pulled else "fibre_compression"
     else:
         onset_words = "the bond, " + built.built.stretches[0].name if len(built.built.stretches) == 1 else "the bond"
+        pair = int(np.argmax(built.built.law.index(*built.model.jumps(first.displacement))))
     held, not_held, why, ended = [first], None, "held", "levels"
     stage("raise")
     for _ in range(most):
@@ -321,7 +327,47 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
                            f"(off by {error:.2e} of it)")
     return PliesAnswer(built, time.perf_counter() - started, holder.onset_load, onset_words, _state(built, top),
                        None if not_held is None else float(not_held), why, tuple(_state(built, one) for one in held), holder.solves, error,
-                       ended, place, crack)
+                       ended, place, crack, event, pair)
+
+
+EVENTS = ("bond_softens", "matrix", "bond_parts", "fibre_tension", "fibre_compression")  # the firsts the order follows
+
+
+def failure_order(answer: PliesAnswer) -> list[dict]:
+    """The order in which the repair fails as its load is raised (ADR-0141 amendment 2), in SI: for each of `EVENTS` that
+    happened at a load the slice holds, the load held at which it was first seen (N/m), `after` the load held before it (or
+    the first softening's, if higher), and where. The first softening is found at its own load, so its `after` is None.
+
+    Where: a ply's element (`RepairPliesModel.place`) is the one most damaged that way at that load; the bond's pair is the
+    one first softening (its law's index highest) or, once some has parted, the first parted pair in the model's order, with
+    its stretch's name and step and its distance from the repair's middle (m). A first seen only at the load the slice does
+    not hold is not in the order: the run keeps no state of that load."""
+    built, levels = answer.built, answer.levels
+    bond = built.built
+
+    def pair_place(pair: int) -> dict:
+        stretch = next(one for one in bond.stretches if pair in one.pairs)
+        return {"part": stretch.name, "step": stretch.step, "r": float(bond.pair_r_m[pair])}
+
+    first = {"bond_softens": None if answer.onset_pair is None else pair_place(answer.onset_pair), "matrix": answer.onset_place,
+             "fibre_tension": answer.onset_place, "fibre_compression": answer.onset_place}[answer.onset_event]
+    order = [{"what": answer.onset_event, "load": answer.onset, "after": None, "place": first}]
+    for index, state in enumerate(levels):
+        before = max(levels[index - 1].load, answer.onset) if index else answer.onset
+        for what in EVENTS:
+            if any(event["what"] == what for event in order):
+                continue
+            if what in ("bond_softens", "bond_parts"):
+                damage = np.zeros(1) if state.bond is None else state.bond
+                seen = damage > 0 if what == "bond_softens" else damage >= 1
+                if seen.any():
+                    pair = int(np.argmax(damage)) if what == "bond_softens" else int(np.flatnonzero(seen)[0])
+                    order.append({"what": what, "load": state.load, "after": before, "place": pair_place(pair)})
+            else:
+                damage = getattr(state, what)
+                if (damage > 0).any():
+                    order.append({"what": what, "load": state.load, "after": before, "place": built.place(int(np.argmax(damage)))})
+    return order
 
 
 def failed_table(answer: PliesAnswer) -> dict:
@@ -395,6 +441,9 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
                     "bond_softening": one.softening_m * length, "matrix_cracked": int((one.matrix > 0).sum()),
                     "fibre_broken": int((one.fibre_tension > 0).sum())} | ({} if one.gauge_strain is None else {"gauge_strain": one.gauge_strain})
                    for one in answer.levels],
+        "order": [{"what": one["what"], "load": one["load"] * force, "after": None if one["after"] is None else one["after"] * force,
+                   "place": None if one["place"] is None else {**one["place"], "r": one["place"]["r"] * length}}
+                  for one in failure_order(answer)],
         "checks": {"equilibrium": answer.equilibrium_error},
     }
     if study:

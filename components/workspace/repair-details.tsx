@@ -2,7 +2,7 @@
 
 import {
   bondModelWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, CRITERION_WORDS, inSentence, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, modelWords, PART_WORDS, pliesModelWords,
-  pliesWords, plyBefore, shown, sliceWords, unitText, type BondReport, type PliesReport, type RegionKind, type RepairReport, type SliceReport,
+  orderWords, pliesWords, plyBefore, shown, sliceWords, unitText, type BondReport, type PliesReport, type RegionKind, type RepairReport, type SliceReport,
 } from "@/lib/repair";
 
 /** The tables of a repair's answers (ADR-0135), for the repair's page and for its report. Every number is the engine's or the
@@ -178,7 +178,7 @@ export function BondResults({ bond, stale, slice = null }: { bond: BondReport; s
  * wherever it is read. */
 export function PliesResults({ plies, finer = null, stale }: { plies: PliesReport; finer?: PliesReport | null; stale: boolean }) {
   const force = unitText(plies.units.force), length = unitText(plies.units.length);
-  const words = pliesWords(plies, stale ? null : finer), gauged = plies.levels.some((level) => level.gauge_strain !== undefined);
+  const words = pliesWords(plies, stale ? null : finer), gauged = plies.levels.some((level) => level.gauge_strain !== undefined), order = orderWords(plies);
   return (
     <div className="repair-slice-results" data-testid="repair-plies-results" data-stale={stale ? "true" : "false"}>
       {stale ? <p className="studio-alert" role="status" data-testid="repair-plies-stale">This is the repair as it was when it was carried. It has changed since: carry it again.</p> : null}
@@ -193,6 +193,12 @@ export function PliesResults({ plies, finer = null, stale }: { plies: PliesRepor
         {words.gauge ? <li data-testid="repair-plies-gauge">{words.gauge}</li> : null}
         <li data-testid="repair-plies-mesh">{words.mesh}</li>
       </ul>
+      {order.length ? (
+        <div data-testid="repair-plies-order">
+          <p className="studio-muted">The order in which it fails as the load is raised:</p>
+          <ol className="repair-lines">{order.map((line) => <li key={line}>{line}</li>)}</ol>
+        </div>
+      ) : null}
       <p className="studio-hint" data-testid="repair-plies-not">{CARRIES_IS_NOT_THE_STRENGTH}</p>
       <div className="repair-scroll">
         <table className="studio-table" data-testid="repair-plies-table">

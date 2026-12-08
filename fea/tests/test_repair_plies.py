@@ -4,6 +4,7 @@ the run refuses, the answer's own check, and the same run with the plies kept wh
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import tomllib
 from pathlib import Path
@@ -16,12 +17,15 @@ from anisotropy_fea.bond_solver import BondModel
 from anisotropy_fea.ply_damage import Damage, Held, Holder, PlyDamage, largest_load
 from anisotropy_fea.repair_bond import build_bond_model, run_bond
 from anisotropy_fea.repair_plies import (
+    CRACKS,
+    EVENTS,
     MESH_STEP,
     OUTPUT_KEY,
     SHORTEN,
     STAGES,
     BondRunError,
     build_plies_model,
+    failure_order,
     headline,
     longest_element,
     main,
@@ -327,3 +331,74 @@ def test_the_example_repair_carries_less_once_its_plies_may_damage(answer) -> No
     bond = run_bond(repair, element_size_m=answer.built.element_size_m, fine_m=answer.built.built.fine_m)
     assert answer.held.load < bond.largest.load
     assert any("cracked along the fibres" in line for line in what_failed(answer))
+
+
+def _seen(state, what: str) -> np.ndarray:
+    """Where a state shows a first of the order (ADR-0141 amendment 2)."""
+    if what == "bond_softens":
+        return state.bond > 0
+    if what == "bond_parts":
+        return state.bond >= 1
+    return getattr(state, what) > 0
+
+
+def _check_order(answer) -> list[dict]:
+    """The order's own rules: the first softening at its own load and place, then each first at the load held at which it is
+    first seen, after the load held before (or the onset), where it is worst; each at most once, the loads rising."""
+    order, levels, built = failure_order(answer), answer.levels, answer.built
+    assert order[0]["what"] == answer.onset_event and order[0]["load"] == answer.onset and order[0]["after"] is None
+    assert len({event["what"] for event in order}) == len(order) and all(event["what"] in EVENTS for event in order)
+    assert [event["load"] for event in order] == sorted(event["load"] for event in order)
+    for event in order[1:]:
+        index = next(i for i, state in enumerate(levels) if state.load == event["load"])
+        assert _seen(levels[index], event["what"]).any() and not any(_seen(state, event["what"]).any() for state in levels[:index])
+        assert event["after"] == max(levels[index - 1].load, answer.onset) < event["load"]
+        if event["what"] in CRACKS:
+            assert event["place"] == built.place(int(np.argmax(getattr(levels[index], event["what"]))))
+    missing = [what for what in EVENTS if what not in {event["what"] for event in order}]
+    assert not any(_seen(state, what).any() for state in levels for what in missing if what != answer.onset_event)
+    return order
+
+
+def test_the_failure_order_begins_with_a_plys_crack_at_its_own_load_and_follows_each_first_seen(answer) -> None:
+    """The small repair's 90 degree ply cracks along its fibres before its bond softens: the order starts there, at the load
+    and the element the run's onset gives, and the bond's softening follows between two loads held."""
+    order = _check_order(answer)
+    assert [event["what"] for event in order][:2] == ["matrix", "bond_softens"]
+    assert order[0]["place"] == answer.onset_place and answer.onset_crack == "matrix"
+    stretch = next(one for one in answer.built.built.stretches if order[1]["place"]["part"] == one.name)
+    assert order[1]["place"]["step"] == stretch.step
+
+
+def test_a_bond_that_softens_first_is_placed_at_the_pair_nearest_its_strength() -> None:
+    """A weak bond softens first: at the run's onset, at the pair whose law's index is highest there, which has softened by
+    the next load held; the plies' cracks follow, and the fibres' break is seen in tension."""
+    answer = run_plies(repair_from_dict(small(adhesive={"shear_strength": 10.0, "peel_strength": 12.0}))[0])
+    order = _check_order(answer)
+    built = answer.built.built
+    assert answer.onset_crack == "bond" and order[0]["what"] == "bond_softens"
+    assert not answer.levels[0].bond.any() and answer.levels[1].bond[answer.onset_pair] > 0
+    assert order[0]["place"]["r"] == pytest.approx(float(built.pair_r_m[answer.onset_pair]), rel=1e-12)
+    assert [event["what"] for event in order] == ["bond_softens", "matrix", "fibre_tension"]
+
+
+def test_a_bond_parted_at_a_load_held_is_in_the_order_at_its_first_parted_pair(answer) -> None:
+    """When some of the bond has parted at a load the slice holds, the order says so there, at the first pair parted."""
+    levels = list(answer.levels)
+    bond = levels[-1].bond.copy()
+    bond[[3, 5]] = 1.0
+    levels[-1] = dataclasses.replace(levels[-1], bond=bond)
+    order = _check_order(dataclasses.replace(answer, levels=tuple(levels)))
+    parts = next(event for event in order if event["what"] == "bond_parts")
+    assert parts["load"] == levels[-1].load and parts["after"] == levels[-2].load
+    assert parts["place"]["r"] == pytest.approx(float(answer.built.built.pair_r_m[3]), rel=1e-12)
+
+
+def test_the_report_gives_the_order_in_the_files_units(answer) -> None:
+    report, order = plies_report(answer, "mm-MPa"), failure_order(answer)
+    assert len(report["order"]) == len(order)
+    for kept, event in zip(report["order"], order):
+        assert kept["what"] == event["what"] and kept["load"] == pytest.approx(event["load"] / 1e3, rel=1e-12)
+        assert kept["after"] is None if event["after"] is None else kept["after"] == pytest.approx(event["after"] / 1e3, rel=1e-12)
+        assert kept["place"]["r"] == pytest.approx(event["place"]["r"] * 1e3, rel=1e-12)
+    json.dumps(report)

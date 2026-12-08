@@ -1,6 +1,6 @@
 # ADR-0141: A repair's plies damage beside its bond: a fibre break and a matrix crack, each softening over a fracture energy in a band one element wide, and the load is raised until the slice cannot hold it
 
-- Status: Proposed; built 2026-11-24; the panel's end moves as one, the run is a job of the page on one mesh at a time, and the page, the report and the chat since amendment 1
+- Status: Proposed; built 2026-11-24; the panel's end moves as one, the run is a job of the page on one mesh at a time, and the page, the report and the chat since amendment 1; the order in which it fails since amendment 2 (proposed)
 - Date: 2026-11-24
 - Decided by: Founder, 2026-11-24 ("ok start it", the plan's seventh slice, read as damage in the plies of the same plane slice as the sixth, with the three-dimensional model left for later) ; Founder, 2026-11-24 (chose "Softens over a fracture energy" on the card asking how a ply loses its stiffness once it reaches a strength) ; Founder, 2026-11-25 (chose "Run the chat check, then merge" on the card asking whether to merge the ply damage pull request; the choice named confirming amendment 1) | Drafted by: Claude Code
 - Related: [ADR-0140](ADR-0140-a-repairs-bond-is-followed-to-failure-in-a-plane-solver-of-our-own-a-traction-separation-law-across-the-bondline-the-path-followed-by-the-energy-the-bond-spends-checked-against-exact-fracture-answers-and-moose.md), [ADR-0132](ADR-0132-a-repairs-slice-is-solved-in-calculix-as-a-plane-of-eight-node-elements-held-flat-with-the-laminates-far-field-width-strain-and-its-bondline-and-plies-are-read-back-as-means-by-the-engine.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0003](ADR-0003-reject-invalid-input.md), `fea/src/anisotropy_fea/ply_damage.py`, `fea/src/anisotropy_fea/repair_plies.py`
@@ -144,3 +144,35 @@ UNVERIFIED, and said so wherever it is used: no comparison with a test of a repa
 **No evidence yet**: the run's time on the hosted container (UNVERIFIED; if the example does not finish in 540 s there, the page will say the time came first and give a floor), and everything this record already lists.
 
 **The real-model check (2026-11-25, on the founder's card choice).** The Assistant check was run for the repair's bank on this branch (run 45674109890, $0.26 of a $1.00 budget). The seventeen questions this amendment adds are answered by the page's own patterns, so no model reads them and the run could not ask them; what it asked is the eight questions of the bank that a client's model reads through the MCP server, none of them new. Two hold, six are weak and none fails. Each weak one is the client's model leaving out a line the tool gives it (how a change is applied, which calculation a number is from) or adding one that was not asked; none touches a number. They are not changed here.
+
+## Amendment 2, 2026-12-08 (the order in which the repair fails as its load is raised; proposed)
+
+**Context.** A test of a repair coupon tells what failed first and what followed, not only the load the coupon carried. An engineer setting the model beside such a test compares that order. The run already passes each first as it raises the load, but it reported only the first softening and what had failed at the largest load held. The founder, 8 December 2026, on how reports show the product's values: "our reports should have the software getting the values".
+
+**Options.**
+1. Find each first's own load by solving again, as the first softening's is found. Rejected for now: each would be a search as long as the run, which already takes minutes, and the bracket between two loads held says the same to within the run's steps.
+2. Give each first at the first load held at which it shows, with the load held before it. Chosen: it needs no solve, and the page says "between".
+3. Leave the table of counts at every load held to say it. Rejected: the table says how many elements had failed, not which kind of damage came first or where.
+
+**Decision.** The run gives the order of five firsts (`repair_plies.EVENTS`): the bond softens, a ply cracks along its fibres, the bond parts, a ply's fibres break, and a ply's fibres are crushed.
+- The first softening is given at its own load and place. For a ply that is its element, now with whether its fibres are pulled or crushed (`PliesAnswer.onset_event`). For the bond it is the pair whose law's index is highest just under it (`PliesAnswer.onset_pair`).
+- Every other first is given at the first load held at which it shows, with `after` the load held before it (not below the first softening). Its place is the element most damaged that way, or the bond's most damaged pair, or the bond's first parted pair.
+- Each load held now keeps every pair's damage (`PliesState.bond`).
+- A first that shows only at the load the slice does not hold is not given, since that load leaves no state that rests.
+- The report carries the order (`failure_order`, report `order`). The page lists it under the plies' lines (`orderWords`), then the load not held and why.
+
+**Evidence.**
+- `fea/tests/test_repair_plies.py`, on the tests' small repair: its 90° ply cracks first, at the onset and the element the run gives, and the bond softens next, between two loads held.
+- With a weaker bond, the bond softens first, at the pair its law reads highest, and that pair has softened by the next load held. The plies' crack and then a fibre break in tension follow.
+- A bond parted by hand at the last load held is given there, at its first parted pair.
+- Every first is shown at its load and at none before it.
+- On the example repair the order is:
+  - the bond softens at 208.0 N/mm, 37.34 mm from the middle, on the ledge of step 2;
+  - the laminate's ply 5 (90°) cracks along its fibres between 274.8 and 316.0 N/mm, 24.96 mm from the middle;
+  - the patch's ply 4 (45°) breaks across its fibres between 1,112 and 1,154 N/mm, 37.44 mm from the middle;
+  - it holds 1,185 N/mm and comes apart under 1,190.
+
+  No load moved: the stored runs were written again (`scripts/repair-choices.py --plies`) and differ only by the order.
+- `tests/repair.test.ts` holds the page's words.
+
+**How we will know it was wrong.** A test whose order is known, with the model's loads otherwise right, fails in another order than the one given. Or a first lies far from its bracket when found by solving again: then option 1 is built for it.
