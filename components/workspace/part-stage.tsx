@@ -193,6 +193,7 @@ export function PartStage() {
             {words.holes && !words.holes.known ? (
               <p className="cv-answer-note studio-alert" role="status" data-testid="part-holes" data-walls={words.holes.walls.join(" ")}>{words.holes.line}</p>
             ) : null}
+            {words.settle?.note ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-settle">{words.settle.note}</p> : null}
             {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
             {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
@@ -252,6 +253,23 @@ export function PartStage() {
               ) : null}
               {words.holes.estimate ? <p className="studio-muted" data-testid="part-holes-estimate">Error left in the last, estimated: {words.holes.estimate}.</p> : null}
               <p className="studio-muted">{words.holes.line}</p>
+            </section>
+          ) : null}
+          {words.settle ? (
+            <section className="studio-panel" data-testid="part-settle-details">
+              <h3>The displacement as the mesh is refined</h3>
+              {words.settle.meshes.length ? (
+                <div className="studio-table-scroll">
+                  <table className="studio-table studio-table-compact" data-testid="part-settle-series">
+                    <thead><tr><th scope="col" className="studio-num-head">Element size</th><th scope="col" className="studio-num-head">Rows across a narrow wall</th>
+                      <th scope="col" className="studio-num-head">Elements</th><th scope="col" className="studio-num-head">Largest displacement</th></tr></thead>
+                    <tbody>{words.settle.meshes.map((m) => (
+                      <tr key={m.size}><td className="studio-num">{m.size}</td><td className="studio-num">{m.rows}</td><td className="studio-num">{m.elements}</td><td className="studio-num">{m.largest}</td></tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              ) : null}
+              <p className="studio-muted">{words.settle.line}</p>
             </section>
           ) : null}
           <section className="studio-panel">

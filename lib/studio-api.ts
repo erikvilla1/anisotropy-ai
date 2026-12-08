@@ -1597,9 +1597,15 @@ export type PartResultCheck = { name: string; passed: boolean; says: string; wal
   series?: { round: number; elements_round: number; elements: number; ratio: number; wall: string; seconds: number }[];
   estimate?: { ratio: number | null; order: number | null; left: number | null; monotone: boolean } | null;
   settled?: boolean; at_the_limit?: boolean; swung?: boolean; capped?: boolean; fails_all_the_same?: boolean; mark?: number;
+  /** The displacement (`displacement`, ADR-0182 amendment 10): the meshes the study of a part our shell answers judged, its whole mesh
+   * refined (each element size, rows across a narrow wall, elements, the largest displacement read away from point forces and each
+   * probe's), the error it estimates is left in the last as a share of that largest (null when it cannot estimate one), the order the
+   * series showed, whether that estimate is rough (an order below 1), and how far from a point force the largest is read. */
+  meshes?: { size_mm: number; rows: number; elements: number; seconds: number; largest_mm: number; probes_mm: Record<string, number> }[];
+  left?: number | null; order?: number | null; rough?: boolean; clear_mm?: number | null; largest_away_mm?: number | null;
   run?: boolean; why?: string; not_compared?: string };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
-/** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a flat sheet's holes, or twin, the second solver's check), its result once done, why it was
+/** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a part's holes, refine, the study of its displacement, or twin, the second solver's check), its result once done, why it was
  * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
 export type PartSolve = { job_id: string; state: (typeof PART_SOLVE_STATES)[number]; stage: string | null; stages_done: string[]; stages: string[];
   message: string | null; result: PartResult | null; problem: string | null };

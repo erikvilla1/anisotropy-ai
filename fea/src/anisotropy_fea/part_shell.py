@@ -123,7 +123,11 @@ PEAK_MEASURED = 3.4538  # the sharpest peak beside a hole (`part_solve.laminate_
 # peaks most and bent by a pressure (ADR-0182 amendment 8), [0/45/-45/90/0]s, 3.4538, read 0.96 % and 0.78 % high, and every laminate
 # below it 0.97 % high at most. [0/45/0/-45]s pulled where it peaks most, 3.6354, read 1.07 % high bent, and [0/90]2s, 5.458, 6.7 %
 # high pulled. One mesh past it is not known; the study refines it (`part_hole_study`), as a job always does
-BALANCE = 1e-9  # our solve keeps every digit: the reactions balance the loads to this share of the forces (and moments) added up
+BALANCE = 1e-7  # our solve keeps every digit: the reactions balance the loads to this share of the forces (and moments) added up, up to
+# the round-off of a stiffness whose elements are long and thin beside the laminate's thickness. Measured on the meshes the study of the
+# displacement makes (ADR-0182 amendment 10): 1.6e-9 on a 200 by 20 mm strip of 8 plies laid in 48 rows 0.42 mm wide, a third of its
+# thickness, and 1.3e-11 at most on a closed box and a plate at up to 52,000 elements; 1e-9 before, set on the answer's own meshes. A
+# fault of the solve's, a load or support lost, misses by a share of the whole
 
 
 @dataclass(frozen=True)

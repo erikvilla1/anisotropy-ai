@@ -132,9 +132,10 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
 }
 
 /** The solve's stages in plain words, as the job names them; `settle`, the study of a part's holes (ADR-0169 amendment 6, ADR-0182
- * amendment 8). */
+ * amendment 8); `refine`, the study of its displacement (ADR-0182 amendment 10). */
 const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
-  settle: "Refining the mesh round the holes until the answer settles", twin: "Checking with a second solver" };
+  settle: "Refining the mesh round the holes until the answer settles", refine: "Refining the whole mesh until the displacement settles",
+  twin: "Checking with a second solver" };
 
 /** Why a solve did not end done, fit to show: the solve's own sentence (a part past the elements a solve here takes, a setup that leaves
  * the part free to move), or, when that names a tool or a path, what to do. */
@@ -180,6 +181,8 @@ export type ResultWords = {
   /** The stress at the holes (ADR-0169 amendment 6): its sentence, whether it is known, and the series the study solved; null when the
    * part has no hole or the result was solved before the check. */
   holes: HoleStress | null;
+  /** Whether the displacement settled as the whole mesh was refined (ADR-0182 amendment 10); null for a result with no such study. */
+  settle: DisplacementSettle | null;
   /** Said when walls solved as shells have plies at angles other than 0 and 90 degrees beside a hole or a free edge, where each ply's
    * stress can differ from laminate theory (ADR-0169 amendment 7); null when none has. It names no direction and leaves the verdict. */
   edges: { line: string; walls: string[] } | null;
@@ -237,6 +240,28 @@ export function holeStress(result: PartResult): HoleStress | null {
   };
 }
 
+/** The displacement check's name in the part-result (`part_mesh_study.DISPLACEMENT_CHECK`, ADR-0182 amendment 10). */
+export const DISPLACEMENT_CHECK = "displacement";
+
+/** The displacement as the study of a part our shell answers leaves it, its whole mesh refined (ADR-0182 amendment 10): the check's
+ * sentence; `settled` when it settled; `left`, the error it estimates is left ("about 3.4 %"), null when it settled or cannot estimate
+ * one; `rough` when that estimate is rough; `note`, the line said beside the answer when it has not settled; and the meshes it judged. */
+export type DisplacementSettle = { line: string; settled: boolean; left: string | null; rough: boolean; note: string | null;
+  meshes: { size: string; rows: string; elements: string; largest: string }[] };
+
+export function displacementSettle(result: PartResult): DisplacementSettle | null {
+  const check = result.checks.find((c) => c.name === DISPLACEMENT_CHECK);
+  if (!check) return null;
+  const rough = check.rough === true;
+  const left = !check.passed && typeof check.left === "number" ? `about ${shown(100 * check.left, 2)} %` : null;
+  const note = check.passed ? null
+    : left ? `The displacement has not settled: ${left} may remain${rough ? ", a rough estimate, since the meshes close on it slowly" : ""}.`
+    : "The displacement is not known from this mesh: the meshes refined did not settle on it.";
+  return { line: `${capital(check.says)}.`, settled: check.passed, left, rough, note,
+    meshes: (check.meshes ?? []).map((m) => ({ size: `${shown(m.size_mm, 3)} mm`, rows: m.rows ? String(m.rows) : "–",
+      elements: m.elements.toLocaleString("en-US"), largest: `${shown(m.largest_mm, 5)} mm` })) };
+}
+
 /** The walls beside whose holes and free edges each ply's stress can differ from laminate theory, and the answer's sentence: a part
  * solved as shells whose laminate there has plies at angles other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is
  * one, or the result was made before the answer said it. */
@@ -275,6 +300,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
       : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },
     mesh,
     holes,
+    settle: displacementSettle(result),
     edges: edgePlies(result),
     second: secondSolver(result),
     basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
@@ -312,7 +338,9 @@ export function solvedLine(result: PartResult): string {
   const ratio = lowest && lowest.lowest_strength_ratio !== null ? `lowest strength ratio ${ratioText(lowest.lowest_strength_ratio)} on ${lowest.id}, ply ${lowest.ply}; ` : "";
   const coarse = coarseMesh(result);
   const unknown = unknownPast(holeStress(result), coarse);
+  const moving = displacementSettle(result);
   return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
+    + (moving && !moving.settled ? (moving.left ? `; the displacement has not settled: ${moving.left} may remain` : "; the displacement is not known from this mesh") : "")
     + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "")
     + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "");
 }
@@ -378,9 +406,10 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;
     const probes = words.probes.map((p) => `${p.id}, ${p.where}: ${p.moved} along x, y and z.`);
-    if (probes.length === 1) return { state: "done", heading: probes[0], more: [largest], note: "Static, linear: the displacement scales with the loads." };
-    if (probes.length) return { state: "done", heading: "How far each point read moves, along x, y and z:", more: [...probes, largest], note: "Static, linear: the displacement scales with the loads." };
-    return { state: "done", heading: largest, more: [], note: "Static, linear: the displacement scales with the loads." };
+    const moving = words.settle?.note ? [words.settle.note] : [];
+    if (probes.length === 1) return { state: "done", heading: probes[0], more: [...moving, largest], note: "Static, linear: the displacement scales with the loads." };
+    if (probes.length) return { state: "done", heading: "How far each point read moves, along x, y and z:", more: [...moving, ...probes, largest], note: "Static, linear: the displacement scales with the loads." };
+    return { state: "done", heading: largest, more: moving, note: "Static, linear: the displacement scales with the loads." };
   }
   if (/(reaction|support|root|clamp|force|moment)/.test(q) && words.supports.length) {
     return { state: "done", heading: words.supports.map((s) => `${s.id}: ${s.force}`).join("; "),

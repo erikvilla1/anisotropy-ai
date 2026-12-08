@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  coarseMesh, DISPLACEMENT_CHECK, displacementSettle, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
   setupRows, solvedLine, solveWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -192,6 +192,43 @@ test("the stress at the holes: a study that settled is said with its series; one
   assert.equal(peak.estimate, null, "one mesh has no series");
   assert.match(peak.line, /past the 4\.266 that 64 elements round a hole are measured to read within 1 %/);
   for (const line of [known.line, unknown.line, peak.line, verdict.after, holds.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("the displacement as the whole mesh is refined: one that settled adds nothing beside the answer; one that did not says the error left, rough where the meshes close slowly, or that it is not known (ADR-0182 amendment 10)", () => {
+  // The study's own checks on two parts of our own (written from part_mesh_study.settle on fea/tests' parts): the 200 mm [0/90]2s plate
+  // pinned under a pressure settles; the rib-less box clamped at its root and pushed up at a tip corner closes at order 0.45 and stops
+  // at the ceiling of its 14-ply covers.
+  const studied = JSON.parse(readFileSync("tests/fixtures/part-page/displacement-study.json", "utf8"));
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(displacementSettle(before), null, "a result solved before the study says nothing of it");
+  const withCheck = (check: PartResult["checks"][number]): PartResult => ({ ...before, checks: [...before.checks, check] });
+
+  const plate = withCheck(studied.plate.check);
+  assert.equal(studied.plate.check.name, DISPLACEMENT_CHECK);
+  const settled = displacementSettle(plate)!;
+  assert.deepEqual([settled.settled, settled.left, settled.note], [true, null, null]);
+  assert.deepEqual(settled.meshes.map((m) => [m.size, m.elements]), [["4.4 mm", "2,116"], ["2.93 mm", "4,900"], ["1.96 mm", "10,816"]]);
+  assert.match(settled.line, /^Refined whole, its elements 1\.5 times smaller at each step, until the displacement settled: the largest displacement read 5\.2072 mm, 5\.2096 mm, 5\.2115 mm with elements of 4\.4, 2\.93, 1\.96 mm, and the error left in the last is estimated at 0\.42 % of it, under the 0\.5 % taken as settled\.$/);
+  assert.doesNotMatch(solvedLine(plate), /settled|not known/);
+
+  const box = withCheck(studied.box.check);
+  const open = displacementSettle(box)!;
+  assert.deepEqual([open.settled, open.left, open.rough], [false, "about 3.6 %", true]);
+  assert.equal(open.note, "The displacement has not settled: about 3.6 % may remain, a rough estimate, since the meshes close on it slowly.");
+  assert.deepEqual(open.meshes.map((m) => [m.rows, m.largest]), [["22", "1.1466 mm"], ["32", "1.1504 mm"], ["48", "1.1535 mm"]]);
+  assert.match(open.line, /^Refined whole as far as 26,115 elements allow, the displacement has not settled: the largest displacement more than 15 mm from a point force read .* a rough estimate, since the series closes slowly \(at order 0\.45, below 1\)\.$/);
+  assert.match(solvedLine(box), /; the displacement has not settled: about 3\.6 % may remain$/);
+  assert.equal(resultWords(box, map).settle?.note, open.note);
+  assert.equal(partPlanAnswer("How far does the tip move?", box, map).more[0], open.note);
+  assert.equal(partVerdict(box, map).lead, partVerdict(before, map).lead, "the strength's verdict is the stress's, not the displacement's");
+
+  const unknown = displacementSettle(withCheck({ ...studied.box.check, left: null }))!;
+  assert.equal(unknown.note, "The displacement is not known from this mesh: the meshes refined did not settle on it.");
+  assert.match(solvedLine(withCheck({ ...studied.box.check, left: null })), /; the displacement is not known from this mesh$/);
+  for (const line of [settled.line, open.line, open.note!, unknown.note!]) assert.deepEqual(bannedIn(line), [], line);
+  assert.equal(solveWords({ ...polls(WING)[0], state: "running", stage: "refine", stages_done: ["check", "mesh", "solve", "read"],
+    stages: ["check", "mesh", "solve", "read", "settle", "refine", "twin"] }), "Refining the whole mesh until the displacement settles (6 of 7)");
 });
 
 test("a ratio read at a hole's edge says so, and a part solved as one layer in its plane says its elements plainly (ADR-0169 amendment 5)", () => {

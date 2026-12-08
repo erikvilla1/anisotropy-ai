@@ -682,7 +682,7 @@ def part_solve(request_path: Path, out: Path, shell: str | None = None) -> str:
     `anisotropy.part-result.v1`: the largest displacement, each wall's lowest strength ratio, each support's reaction, the checks),
     `refused` (the request, the setup or the part cannot be solved as they stand: the reason says why) or `unavailable` (no Gmsh or no
     CalculiX here). Nothing is kept or changed. `shell` None solves on the shell that answers the part (`part_solve.answering_shell`):
-    our own, on one mesh (a job refines a hole's rings, `part_hole_study`); "calculix" or "ours" on the one named (`part_shell.solve_on_our_shell` needs no CalculiX);
+    our own, on one mesh (a job refines a hole's rings, `part_hole_study`, then the whole mesh, `part_mesh_study`); "calculix" or "ours" on the one named (`part_shell.solve_on_our_shell` needs no CalculiX);
     "twin" on both, answers ours with the twin check among its checks and writes twin.json, the check and CalculiX's answer
     (`part_shell.twin_check`, amendments 3 and 4)."""
     from anisotropy_fea.calculix import CalculixError
