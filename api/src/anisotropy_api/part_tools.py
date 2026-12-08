@@ -74,7 +74,7 @@ SETUP = {"type": "object", "description": (
     "0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., "
     "\"G12_MPa\": ..., \"nu12\": ..., \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": "
     "optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives "
-    "displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" or \"pinned\"}], "
+    "displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], "
     "\"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the "
     "total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a "
     "point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the "
