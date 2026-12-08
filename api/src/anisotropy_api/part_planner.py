@@ -82,7 +82,7 @@ MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type,
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
-HOLDS = ("clamped", "pinned")
+HOLDS = ("clamped", "pinned", "simply supported")
 CRITERIA = ("max_stress", "tsai_hill")  # the criteria the setup's check works for a ply's strengths; the others need what a setup lacks
 CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "max_strain": "maximum strain", "tsai_wu": "Tsai-Wu",
                    "hashin": "Hashin"}  # a setup may hold a criterion the planner does not set (the page's `criterionWords`)
@@ -195,7 +195,8 @@ STRESS_UNITS = {"MPa": Decimal(1), "GPa": Decimal(1000), "kPa": Decimal("0.001")
 # The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
 HOLD_NAMED = {
     "clamped": re.compile(r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*)"),
-    "pinned": re.compile(r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging|simpl[ey][\s-]*support\w*)\b"),
+    "pinned": re.compile(r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging)\b"),
+    "simply supported": re.compile(r"\bsimpl[ey][\s-]*support\w*"),
 }
 CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b")}
 UP = re.compile(r"\b(?:up|upward|upwards|lift\w*)\b")
@@ -301,10 +302,11 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
                              "otherwise", "zero_degrees":
                "the direction 0 degrees points, by id, when the sentence names one; null for the part's own rule (its first axis, and "
                "on a flat wall that axis stands on, the wall's own length)"}),
-    "hold": ("Hold edges, clamped (every translation and turn held) or pinned (the translations held); it takes the place of the support "
-             "those edges had.",
+    "hold": ("Hold edges, clamped (every translation and turn held), pinned (the translations held) or simply supported (held out of the "
+             "wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it); it takes the "
+             "place of the support those edges had.",
              {"edges": "the edge groups, by id", "walls": "the walls whose edges in those groups are held, or null for all of them",
-              "holds": "clamped or pinned, as the sentence says"}),
+              "holds": "clamped, pinned or simply supported, as the sentence says"}),
     "force": ("A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.",
               {"edges": "the edge groups, by id", "walls": "the walls whose edges in those groups carry it, or null for all of them",
                "value": "the force as the sentence writes it", "unit": "the unit written beside it",
@@ -1289,11 +1291,12 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
     if tool == "hold":
         holds = args.get("holds")
         if holds not in HOLDS:
-            out.reasons.append("a support is clamped or pinned, and this one names neither")
+            out.reasons.append("a support is clamped, pinned or simply supported, and this one names none of them")
         elif not HOLD_NAMED[holds].search(text):
             out.reasons.append(f"the sentence does not say the edges are {holds}; a support is set only as the sentence names it")
         else:
-            out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{'Clamp' if holds == 'clamped' else 'Pin'} {where}"
+            verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support"}[holds]
+            out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{verb} {where}"
         return out
     number, newtons, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
     direction = args.get("direction")

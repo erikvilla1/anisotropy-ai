@@ -35,8 +35,19 @@ How it is built (`solve_part`):
   theta turns from it about the normal out of side A (right hand). A wall where the direction comes within `ZERO_LEANS_DEGREES` of an
   element's normal is refused by name. Elements of one region whose normals agree within half of `ANGLE_STEP_DEG` share an orientation
   (`wing_model.fibre_axes`), as the wing's curved skins do, so a fibre lies within a degree of where the rule puts it.
-- Supports hold an edge's nodes: clamped, all six freedoms; pinned, the three translations. A node on two supports' edges is held as the
-  stronger and its reaction counted with the first support that lists it.
+- Supports hold an edge's nodes: clamped, all six freedoms; pinned, the three translations; simply supported, the displacement out of
+  the wall's plane and along the edge, and the turning about the wall's in-plane normal to the edge, so that every point through the
+  laminate's thickness keeps its place along the edge while the edge turns about its own line and slides across it in the wall's plane
+  (the edge of Navier's plate in first-order theory; `held_nodes`). A node on several supports' edges is held by all of them together
+  and its reaction counted with the first support that lists it. Each held node's freedoms are written in the part's axes where its
+  held directions lie along them; otherwise in the node's own axes (`*TRANSFORM`), as on an edge that runs along no axis of the
+  drawing. CalculiX holds a shell node's freedom in the part's axes at the node's own place on the
+  mid-surface, but a freedom in a node's own axes, by a transform or an equation alike, at the mean of the two faces of the brick it
+  expands the shell into, leaving the brick's middle free to move through the thickness. A thick wall's edge sinks there: an IM7/8552
+  [0/90/0/90]s square plate simply supported under a uniform pressure, drawn turned in space, deflected 15 % more than drawn along the
+  axes at a span of four thicknesses, 1.1 % at ten, 0.09 % at twenty and 0.002 % at fifty (CalculiX 2.21, 16 by 16 elements,
+  2026-12-05); drawn along the axes and held with a transform it equals itself turned to the digit, so the transform holds the
+  directions and the turning it should. The answer says so where it applies (`AXES_CHECK`).
 - Loads. An edge force is spread evenly over the listed edges' total length, as the consistent nodal forces of a uniform line load on
   each quadratic element edge (1/6, 4/6, 1/6 of the edge's share). A point force goes on the element of its wall that holds its point,
   as each of the element's eight nodes' shape function there times the force (`place_on_wall`): the forces add up to the force, and
@@ -164,7 +175,14 @@ PLACE_STEPS = 50  # Gauss-Newton steps that find a point's place in an element: 
 POINT_REACH = 0.1  # a point stated on a wall may lie this share of the element size off its mesh, besides half the laminate's thickness:
 # a curved wall's straight-edged element stands up to h^2 / 8R off the surface drawn, under a tenth of h where the radius R is 1.25 h or more
 PROBLEMS_SAID = 3  # a setup that is not ready is refused naming this many of its problems, and how many more the check lists
-HOLDS = {"pinned": 3, "clamped": 6}  # the freedoms a support holds
+SIMPLY_SUPPORTED = "simply supported"
+HOLDS = ("clamped", "pinned", SIMPLY_SUPPORTED)  # what a support holds (see the module)
+AXIS_ALIGNED = 1e-9  # a held direction lies along an axis of the part when its other two components are this small
+SPAN_RANK = 1e-6  # held directions span a dimension when its singular value is this share of the largest
+# Above this ratio of a wall's laminate thickness to the length of an edge held in its own axes, the edge's sinking through the thickness
+# (see the module) is past about 1 % of the deflection: 1.1 % at a tenth on the plate measured
+THICK_FOR_OWN_AXES = 0.1
+AXES_CHECK = "edges held in their own axes"
 SIDES = ("side_a", "side_b")
 SOLVER_TIMEOUT_S = 600.0
 MESHINGS = ((8, 3, 0), (8, 1, 0), (6, 1, 0), (6, 1, 1))  # Gmsh's Mesh.Algorithm, RecombinationAlgorithm, SubdivisionAlgorithm (`_generate`)
@@ -373,7 +391,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
           model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
           plane: bool = True, across: int | None = None, drilling: float | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
-    names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4): our shell takes
+    names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4), CalculiX
+    when a support holds an edge that runs along none of the part's axes (ADR-0169 amendment 8, which our shell refuses): our shell takes
     the mesh made here and needs no CalculiX (`part_shell.solve_model`), so `workdir` and `ccx` are CalculiX's alone. With
     `most_elements`, a part whose surfaces take more elements than that at the element size is refused, a ceiling stated for
     `CEILING_PLIES` plies and lowered for more (`most_elements_for`): before it is meshed, by its area at that size
@@ -395,7 +414,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     surface_walls(part_map)
     setup_ready(part_map, setup)
     stated = read_setup(part_map, setup)
-    shell = answering_shell(part_map) if shell is None else shell
+    chosen = shell is None
+    shell = answering_shell(part_map) if chosen else shell
     if shell not in SHELLS:
         raise ValueError(f"No shell {shell!r}: the shells are {SHELLS}")
     if model is not None:
@@ -428,6 +448,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         most = most_elements_for(most_elements, plies)
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
+    if shell == "ours" and chosen and any(hold.axes is not None for hold in held_nodes(model, stated)[1].values()):
+        shell = "calculix"  # our shell holds a node only along the part's axes; CalculiX holds an edge in its own (ADR-0169 amendment 8)
     if shell == "ours":
         from .part_shell import solve_model  # it reads this module's model and answer: imported here, so neither imports the other first
         return solve_model(model, stated, part_map, stage, began, drilling)
@@ -741,7 +763,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         seen.add(ident)
         holds = support.get("holds")
         if holds not in HOLDS:
-            raise PartSolveRefused(f"Support {ident} holds its edges clamped or pinned, not {holds!r}")
+            raise PartSolveRefused(f"Support {ident} holds its edges clamped, pinned or simply supported, not {holds!r}")
         on = support.get("on")
         if not isinstance(on, list) or not on:
             raise PartSolveRefused(f"Support {ident} names no edge")
@@ -1460,18 +1482,109 @@ def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
 
 # ------------------------------------------------------------------------------------------------------------------------- the deck
 
-def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], np.ndarray]:
-    """Each support's nodes (a node on two supports' edges counted with the first that lists it) and every node's hold: 0 free, 3
-    pinned, 6 clamped, the stronger where two supports hold one node."""
-    hold = np.zeros(model.mesh.nodes.shape[0], dtype=np.int64)
+@dataclass(frozen=True)
+class Hold:
+    """How a node is held: CalculiX's freedoms (1 to 3 the translations, 4 to 6 the turnings) along `axes`, whose rows are unit vectors,
+    or along the part's own axes when `axes` is None."""
+    freedoms: tuple[int, ...]
+    axes: np.ndarray | None = None
+
+
+def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], dict[int, Hold]]:
+    """Each support's nodes (a node on two supports' edges counted with the first that lists it) and every held node's `Hold`: the
+    directions all the supports at it hold (`held_directions`), in the part's axes where they lie along them (`node_hold`)."""
     owned, taken = {}, set()
+    moves: dict[int, list[np.ndarray]] = defaultdict(list)
+    turns: dict[int, list[np.ndarray]] = defaultdict(list)
     for support in setup.supports:
         nodes = np.unique(np.concatenate([model.edge_lines[pair].ravel() for pair in support.on]))
-        hold[nodes] = np.maximum(hold[nodes], HOLDS[support.holds])
+        for node, (held_moves, held_turns) in held_directions(model, support).items():
+            moves[node] += held_moves
+            turns[node] += held_turns
         mine = np.array([n for n in nodes.tolist() if n not in taken], dtype=np.int64)
         taken.update(mine.tolist())
         owned[support.id] = mine
-    return owned, hold
+    return owned, {node: node_hold(moves[node], turns[node], node) for node in moves}
+
+
+def held_directions(model: PartModel, support: Support) -> dict[int, tuple[list[np.ndarray], list[np.ndarray]]]:
+    """The directions a support holds at each node of its edges, the displacements' and the turnings': clamped, every one; pinned, every
+    displacement; simply supported, the wall's normal and the edge's tangent, and the turning about the wall's in-plane normal to the edge
+    (their cross product). The tangent at a node is the quadratic segment's own there, averaged over the segments that meet at it."""
+    every = list(np.eye(3))
+    out: dict[int, tuple[list, list]] = {}
+    for pair in support.on:
+        segments = model.edge_lines[pair]
+        if support.holds != SIMPLY_SUPPORTED:
+            for node in np.unique(segments).tolist():
+                out[node] = (every, every if support.holds == "clamped" else [])
+            continue
+        along: dict[int, np.ndarray] = {}
+        for first, middle, last in segments.tolist():
+            p0, pm, p2 = model.mesh.nodes[[first, middle, last]]
+            for node, tangent in ((first, -3 * p0 + 4 * pm - p2), (middle, p2 - p0), (last, p0 - 4 * pm + 3 * p2)):
+                tangent = tangent / np.linalg.norm(tangent)
+                if node in along:
+                    along[node] = along[node] + (tangent if float(along[node] @ tangent) >= 0 else -tangent)
+                else:
+                    along[node] = tangent
+        on_wall = np.nonzero(model.wall_of == pair[0])[0]
+        for node, tangent in along.items():
+            touching = on_wall[(model.mesh.elements[on_wall] == node).any(axis=1)]
+            normal = model.normals[touching].sum(axis=0)
+            normal = normal / np.linalg.norm(normal)
+            tangent = tangent - (tangent @ normal) * normal
+            tangent = tangent / np.linalg.norm(tangent)
+            moves, turns = out.get(node, ([], []))
+            out[node] = (moves + [normal, tangent], turns + [np.cross(tangent, normal)])
+    return out
+
+
+def _span(directions: list[np.ndarray]) -> np.ndarray:
+    """An orthonormal basis of the directions' span, its rows: the part's own axes where as many of them lie in it as it has dimensions."""
+    if not directions:
+        return np.zeros((0, 3))
+    _, values, rows = np.linalg.svd(np.asarray(directions, dtype=float))
+    rows = rows[: int((values > SPAN_RANK * values[0]).sum())]
+    inside = [axis for axis in np.eye(3) if np.linalg.norm(rows @ axis) > 1 - AXIS_ALIGNED]
+    return np.array(inside) if len(inside) == rows.shape[0] else rows
+
+
+def node_hold(moves: list[np.ndarray], turns: list[np.ndarray], node: int = -1) -> Hold:
+    """The freedoms that hold every direction given, and the axes they are along: the part's own where each held direction lies along one
+    of them, as on an edge drawn along an axis; otherwise axes whose first ones span the held directions. Every displacement held and a
+    turning about one or two directions: those directions first. A displacement in two directions held (a simply supported edge): the
+    free one first, so that the freedoms are the second and third, and the turning about the free one, the first."""
+    held_moves, held_turns = _span(moves), _span(turns)
+    if held_moves.shape[0] == 3:
+        if held_turns.shape[0] in (0, 3):
+            return Hold((1, 2, 3, 4, 5, 6) if held_turns.shape[0] else (1, 2, 3))
+        if held_turns.shape[0] == 1:
+            first = held_turns[0]
+            second = np.cross(first, np.eye(3)[int(np.argmin(np.abs(first)))])
+            axes = np.array([first, second / np.linalg.norm(second), np.cross(first, second / np.linalg.norm(second))])
+            return _in_part_axes(Hold((1, 2, 3, 4), axes))
+        third = np.cross(held_turns[0], held_turns[1])
+        axes = np.array([held_turns[0], np.cross(third, held_turns[0]) / np.linalg.norm(third), third / np.linalg.norm(third)])
+        return _in_part_axes(Hold((1, 2, 3, 4, 5), axes))
+    if held_moves.shape[0] == 2:
+        free = np.cross(held_moves[0], held_moves[1])
+        free = free / np.linalg.norm(free)
+        if held_turns.shape[0] > 1 or (held_turns.shape[0] == 1 and abs(float(held_turns[0] @ free)) < 1 - SPAN_RANK):
+            raise PartSolveRefused(f"The supports at node {node + 1} hold it in ways that cannot be put together: the turnings they hold "
+                                   "are not about the one direction its displacements are free in")
+        axes = np.array([free, held_moves[0], np.cross(free, held_moves[0])])
+        return _in_part_axes(Hold((2, 3, 4) if held_turns.shape[0] else (2, 3), axes))
+    raise PartSolveRefused(f"The supports at node {node + 1} hold its displacement in fewer than two directions")
+
+
+def _in_part_axes(hold: Hold) -> Hold:
+    """The hold in the part's own axes, when each of its axes lies along one of them: the same freedoms, renumbered."""
+    lying = np.abs(hold.axes) > 1 - AXIS_ALIGNED
+    if not (lying.sum(axis=1) == 1).all():
+        return hold
+    part_axis = lying.argmax(axis=1)
+    return Hold(tuple(sorted(int(part_axis[(f - 1) % 3]) + 1 + (3 if f > 3 else 0) for f in hold.freedoms)))
 
 
 def membrane_axis(model: PartModel, setup: Setup) -> int | None:
@@ -1497,6 +1610,8 @@ def membrane_axis(model: PartModel, setup: Setup) -> int | None:
             if (a.material != b.material or abs(a.angle_deg - b.angle_deg) > FLAT_SHARE
                     or abs(a.thickness_m - b.thickness_m) > FLAT_SHARE * a.thickness_m):
                 return None
+    if any(hold.axes is not None for hold in held_nodes(model, setup)[1].values()):
+        return None  # an edge held in its own axes (amendment 8): the plane deck holds only along the drawing's
     return axis
 
 
@@ -1534,26 +1649,72 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
         out.append(f"*SHELL SECTION, ELSET={group.name}, COMPOSITE")
         for ply in reversed(region.plies):  # CalculiX's first layer is on the element's negative-normal side: side B
             out.append(f"{_num(ply.thickness_m / MM)}, , {materials[ply.material]}, {group.name}_{_angle_name(ply.angle_deg)}")
-    owned, hold = held_nodes(model, setup)
+    owned, holds = held_nodes(model, setup)
     for k, support in enumerate(setup.supports, start=1):
         out.append(f"*NSET, NSET=SUPPORT{k}")
         out += _rows(owned[support.id] + 1)
-    for freedoms in (6, 3):
-        chosen = np.nonzero(hold == freedoms)[0]
-        if chosen.size:
-            out.append(f"*NSET, NSET=HELD{freedoms}")
-            out += _rows(chosen + 1)
-            out += ["*BOUNDARY", f"HELD{freedoms}, 1, {freedoms}"]
+    out += _held_sets(holds)
     out += ["*STEP", "*STATIC"]
     nodal = applied.nodal
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(3) if nodal[n, d] != 0.0]
     if lines:
         out += ["*CLOAD"] + lines
-    out += ["*NODE PRINT, NSET=NALL", "U"]
+    out += ["*NODE PRINT, NSET=NALL, GLOBAL=YES", "U"]  # in the part's axes, also at a node held in its own (`*TRANSFORM`)
     for k in range(1, len(setup.supports) + 1):
-        out += [f"*NODE PRINT, NSET=SUPPORT{k}", "RF"]
+        out += [f"*NODE PRINT, NSET=SUPPORT{k}, GLOBAL=YES", "RF"]
     out += ["*EL PRINT, ELSET=EALL, GLOBAL=YES", "S", "*END STEP"]
     return "\n".join(out) + "\n"
+
+
+@dataclass(frozen=True)
+class HeldGroup:
+    """Held nodes that share their freedoms and axes: `name` the set's name in every file we write (HELD6 clamped, HELD3 pinned,
+    HELD<freedoms> in the part's axes, OWNAXES<k> in their own), `axes` None in the part's axes."""
+    name: str
+    freedoms: tuple[int, ...]
+    axes: np.ndarray | None
+    nodes: np.ndarray
+
+
+def held_groups(holds: dict[int, Hold]) -> list[HeldGroup]:
+    """The held nodes in groups, each held one way: in the part's axes by the freedoms they hold, most freedoms first, and in their own
+    axes one group for each freedoms and axes (a straight edge's nodes share one)."""
+    in_part: dict[tuple[int, ...], list[int]] = defaultdict(list)
+    turned: dict[tuple, tuple[tuple[int, ...], np.ndarray, list[int]]] = {}
+    for node, hold in sorted(holds.items()):
+        if hold.axes is None:
+            in_part[hold.freedoms].append(node)
+        else:
+            key = (hold.freedoms, *np.round(hold.axes[:2].ravel(), 9).tolist())
+            turned.setdefault(key, (hold.freedoms, hold.axes, []))[2].append(node)
+    named = {(1, 2, 3, 4, 5, 6): "HELD6", (1, 2, 3): "HELD3"}
+    groups = [HeldGroup(named.get(freedoms, f"HELD{''.join(map(str, freedoms))}"), freedoms, None, np.asarray(nodes))
+              for freedoms, nodes in sorted(in_part.items(), key=lambda item: (-len(item[0]), item[0]))]
+    groups += [HeldGroup(f"OWNAXES{k}", freedoms, axes, np.asarray(nodes)) for k, (freedoms, axes, nodes) in enumerate(turned.values(), start=1)]
+    return groups
+
+
+def _held_sets(holds: dict[int, Hold]) -> list[str]:
+    """The held nodes' sets and their *BOUNDARY (`held_groups`), each in its own axes with its *TRANSFORM."""
+    out: list[str] = []
+    for group in held_groups(holds):
+        out.append(f"*NSET, NSET={group.name}")
+        out += _rows(group.nodes + 1)
+        if group.axes is not None:
+            out += [f"*TRANSFORM, NSET={group.name}, TYPE=R", ", ".join(_num(v) for v in (*group.axes[0], *group.axes[1]))]
+        out += ["*BOUNDARY"] + [f"{group.name}, {first}, {last}" for first, last in runs(group.freedoms)]
+    return out
+
+
+def runs(freedoms: tuple[int, ...]) -> list[tuple[int, int]]:
+    """Consecutive freedoms as (first, last) runs: (1, 2, 3, 5) as (1, 3) and (5, 5)."""
+    runs: list[list[int]] = []
+    for f in freedoms:
+        if runs and f == runs[-1][1] + 1:
+            runs[-1][1] = f
+        else:
+            runs.append([f, f])
+    return [(a, b) for a, b in runs]
 
 
 # ------------------------------------------------------------------------------------------------------- a sheet loaded in its plane
@@ -1617,13 +1778,11 @@ def write_plane_deck(model: PartModel, setup: Setup, applied: Applied, axis: int
         out.append(", ".join(_num(v) for v in (*fibre[cols], *across[cols])))
         out.append(f"*SOLID SECTION, ELSET={group.name}, MATERIAL=L{group.section + 1}, ORIENTATION={group.name}_0")
         out.append(_num(region.thickness_m / MM))
-    owned, hold = held_nodes(model, setup)
+    owned, holds = held_nodes(model, setup)
     for k, support in enumerate(setup.supports, start=1):
         out.append(f"*NSET, NSET=SUPPORT{k}")
         out += _rows(owned[support.id] + 1)
-    held = np.nonzero(hold > 0)[0]
-    if held.size:
-        out += ["*NSET, NSET=HELD"] + _rows(held + 1) + ["*BOUNDARY", "HELD, 1, 2"]
+    out += _plane_held_sets(holds, cols)
     out += ["*STEP", "*STATIC"]
     nodal = applied.nodal[:, cols]
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(2) if nodal[n, d] != 0.0]
@@ -1635,6 +1794,25 @@ def write_plane_deck(model: PartModel, setup: Setup, applied: Applied, axis: int
     out += ["*EL PRINT, ELSET=EALL, GLOBAL=YES", "S", "*END STEP"]
     return "\n".join(out) + "\n"
 
+
+def _plane_held_sets(holds: dict[int, Hold], cols: list[int]) -> list[str]:
+    """The held nodes' sets and *BOUNDARY in the plane deck: each node holds the plane's translations its supports hold, the drawing's
+    axes `cols[0]` and `cols[1]` written as CalculiX's x and y (HELD both, as a clamped or pinned edge does; HELD1 or HELD2 one, as a
+    simply supported edge along the other does). A hold in an edge's own axes never reaches here: `membrane_axis` sends its part to
+    the shells."""
+    sets: dict[tuple[int, ...], list[int]] = defaultdict(list)
+    for node, hold in sorted(holds.items()):
+        if hold.axes is not None:
+            raise PartSolveRefused("A sheet loaded in its plane is held only along the drawing's axes")
+        written = tuple(k + 1 for k in range(2) if cols[k] + 1 in hold.freedoms)
+        if written:
+            sets[written].append(node)
+    out: list[str] = []
+    for written, nodes in sorted(sets.items(), key=lambda item: (-len(item[0]), item[0])):
+        name = "HELD" if len(written) == 2 else f"HELD{written[0]}"
+        out += [f"*NSET, NSET={name}"] + _rows(np.asarray(nodes) + 1) + ["*BOUNDARY"]
+        out += [f"{name}, {first}, {last}" for first, last in runs(written)]
+    return out
 
 def material_names(setup: Setup) -> dict[str, str]:
     """A CalculiX material name for each library material the plies use, in the order they first appear."""
@@ -1898,7 +2076,9 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
 
     ratio, material_of = _ratios(model, setup, element, ply, local)
     # The stress at a hole's edge, taken there from the points beside it, read with them (ADR-0169 amendment 5).
-    acted = np.nonzero((held_nodes(model, setup)[1] > 0) | (np.abs(applied.nodal).sum(axis=1) > 0))[0]  # held or loaded nodes
+    is_held = np.zeros(mesh.nodes.shape[0], dtype=bool)
+    is_held[list(held_nodes(model, setup)[1])] = True
+    acted = np.nonzero(is_held | (np.abs(applied.nodal).sum(axis=1) > 0))[0]  # held or loaded nodes
     e_element, e_ply, e_places, _, e_local, e_hole = hole_edge_faces(model, element, ply, heights, local, under, corners_of, acted)
     e_ratio, e_material = _ratios(model, setup, e_element, e_ply, e_local)
     laminae = {p.material: p.lamina for region in setup.regions for p in region.plies}
@@ -2253,7 +2433,36 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         says = (f"the forces the elements put on the supports differ from the reactions CalculiX prints by up to {apart:.1e} of a "
                 "node's forces")
     checks.append({"name": "printed reactions", "passed": bool(apart <= REACTION_AGREES), "says": says})
+    own = own_axes_check(model, setup)
+    if own is not None:
+        checks.append(own)
     return out, checks
+
+
+def own_axes_check(model: PartModel, setup: Setup) -> dict | None:
+    """Where a support holds an edge in the edge's own axes (see the module), a check that says so, and fails where the wall's laminate is
+    thicker than `THICK_FOR_OWN_AXES` of that edge's length; None where every held node is held in the part's axes."""
+    _, holds = held_nodes(model, setup)
+    turned = {node for node, hold in holds.items() if hold.axes is not None}
+    if not turned:
+        return None
+    named, thick = [], []
+    for support in setup.supports:
+        for wall, edge in support.on:
+            segments = model.edge_lines[(wall, edge)]
+            if not turned.intersection(segments.ravel().tolist()):
+                continue
+            named.append(f"{support.id} on {wall} {edge}")
+            length = float(np.linalg.norm(model.mesh.nodes[segments[:, 2]] - model.mesh.nodes[segments[:, 0]], axis=1).sum())
+            region = setup.regions[model.region_of[np.nonzero(model.wall_of == wall)[0][0]]]
+            if region.thickness_m > THICK_FOR_OWN_AXES * length:
+                thick.append(f"{wall} {edge} ({_round(region.thickness_m / MM)} mm thick, {_round(length / MM)} mm long)")
+    says = (f"{_and(named)} {'runs' if len(named) == 1 else 'run'} along no axis of the drawing, so CalculiX holds {'it' if len(named) == 1 else 'them'} "
+            "at the two faces of the brick it expands the shell into, not at the mid-surface, and a wall's edge can sink through its "
+            "thickness there: on a square plate this added 0.09 % to the deflection at a span of 20 thicknesses, 1.1 % at 10 and 15 % at 4")
+    if thick:
+        says += f"; {_and(thick)} {'is' if len(thick) == 1 else 'are'} thicker than a tenth of {'its' if len(thick) == 1 else 'their'} length, so the answer may be too soft by a percent or more"
+    return {"name": AXES_CHECK, "passed": not thick, "says": says}
 
 
 def plane_check(u: np.ndarray, axis: int) -> dict:
