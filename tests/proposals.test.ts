@@ -113,7 +113,7 @@ test("what the model could not use is read with a reason by name, and the page w
   assert.deepEqual(unreadLines(read.unread), [
     { quote: "same thing", words: "each message is read on its own, so say the whole change" },
     { quote: "compresion", words: "not something you can set here yet" },
-    { quote: "16 plys", words: "names no value to enter; state the value itself, for example a layup as [0/90]2s" },
+    { quote: "16 plys", words: "says what to change but not what to set it to; say that too" },
   ]);
   // a reason the model phrased, or a part with no words, is not an answer the page shows
   assert.throws(() => readProposalAnswer({ ...good, unread: [{ quote: "compresion", reason: "the workspace is limited" }] }), /could not be read/);

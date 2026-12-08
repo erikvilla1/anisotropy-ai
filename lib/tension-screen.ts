@@ -17,10 +17,11 @@ export const TENSION_INPUT = "tension";
 export const PLATE_INPUT = "plate";
 export const D3039 = "ASTM D3039/D3039M-17";
 
-/** The engineer's own material: the constants, the source, and the ply thickness the library would otherwise give; G13 and G23 optional. */
+/** The engineer's own material: the constants, the source, and the ply thickness the library would otherwise give; G13 and G23 optional.
+ * The name and the source are the engineer's to give, and the package writes them when only the constants are (ADR-0090 amendment 3). */
 export const OWN_MATERIAL_KEYS = ["own_name", "own_E1", "own_E2", "own_G12", "own_nu12", "own_F1t", "own_F1c", "own_F2t", "own_F2c", "own_F6", "own_source",
   "ply_thickness", "G13", "G23"];
-export const OWN_REQUIRED = ["own_name", "own_E1", "own_E2", "own_G12", "own_nu12", "own_source", "ply_thickness"];
+export const OWN_REQUIRED = ["own_E1", "own_E2", "own_G12", "own_nu12", "ply_thickness"];
 /** What "Change a choice" offers besides the own material (Erik, 2026-11-11): the pull or force, the size and tabs, the element size. */
 export const LOAD_KEYS = ["control", "value"];
 export const SIZE_KEYS = ["length", "width", "tab_length"];
@@ -119,7 +120,7 @@ const LEFT_AT_DEFAULT = ["element_size", "overhang"];
 export function tensionMissing(form: StudioForm): string[] {
   const missing: string[] = [];
   if (isOwnMaterial(form)) {
-    if (!OWN_REQUIRED.some((key) => filled(form, key))) missing.push("the material");
+    if (!OWN_MATERIAL_KEYS.some((key) => filled(form, key))) missing.push("the material"); // a name typed alone begins it too
     else for (const key of OWN_REQUIRED) if (!filled(form, key)) missing.push(tensionLabel(key));
   } else if (needsPlyThickness(form) && !filled(form, "ply_thickness")) missing.push(fieldByKey.ply_thickness?.label ?? "ply_thickness");
   if (!filled(form, "ply_1") || !filled(form, "symmetric")) missing.push("the layup");
@@ -183,10 +184,11 @@ export function plateTreeReady(form: StudioForm, lists: PlateLists): boolean {
 export type BuiltRow = { row: string; value: unknown; reason: string };
 export type BuiltLine = { key: string; label: string; value: string; reason: string };
 
-/** The rows "Model settings" shows: the engineering choices (audit fea-run-15). Who set the coupon up, the day, where its size is recorded
- * from and the grip region are the record's bookkeeping, kept in the checklist and the package, not shown here. */
+/** The rows "Model settings" shows: the engineering choices (audit fea-run-15), and an own material's name and source when the package
+ * wrote them (ADR-0090 amendment 3), since the engineer would otherwise type them. Who set the coupon up, the day, where its size is
+ * recorded from and the grip region are the record's bookkeeping, kept in the checklist and the package, not shown here. */
 export const SHOWN_BUILT = ["test", "units", "standard", "width", "length", "tab_length", "overhang", "strain_device", "strain_length", "grips", "control", "value",
-  "element_size", "G13", "G23", "criteria"];
+  "element_size", "own_name", "own_source", "G13", "G23", "criteria"];
 /** The package's values in words, not codes (audit fea-run-12): "nodal" grips hold every node of each tab, which an engineer calls clamped. */
 const VALUE_WORDS: Record<string, Record<string, string>> = {
   grips: { nodal: "Clamped", coupling: "Through a reference point" },

@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, setupRows, solvedLine, solveWords, usedRgb, vectorShown,
-  wallList, wallWords,
+  coarseMesh, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  setupRows, solvedLine, solveWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
 import { bannedIn } from "../lib/studio-copy";
@@ -61,7 +61,7 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   const words = resultWords(result, map);
   assert.equal(words.displacement, "18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
   assert.equal(words.lowest?.id, "W2");
-  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", lowest: true, coarse: false });
+  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false, unknown: false });
   assert.equal(words.walls.length, 9);
   const ratios = words.walls.map((w) => result.walls.find((r) => r.id === w.id)!.lowest_strength_ratio!);
   assert.deepEqual(ratios, [...ratios].sort((a, b) => a - b), "lowest first");
@@ -75,6 +75,28 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   assert.equal(unbalanced.balance.passed, false);
   // what the engineer reads names no tool: the checks' own sentences, which do, are never shown
   for (const line of [words.displacement, words.balance.line, words.basis, ...words.walls.map((w) => w.mode)]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("the second solver's check is said in the product's words: checked, differs, or not checked and why; never with a tool or a count", () => {
+  // ADR-0182 amendment 4: our shell answers a part with no hole, and the job adds CalculiX's check of it on the same mesh, `twin`
+  const map = mapOf(WING);
+  const result = resultOf(WING);
+  assert.equal(resultWords(result, map).second, null, "an answer made before the switch has no second solver's check");
+  const apart = "this answer and the second solver's are not compared within two elements of a support, a force, a joint between walls or a free edge: at "
+    + "the first three both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle move against "
+    + "each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more";
+  const twin = { name: TWIN_CHECK, passed: true, says: "on the same mesh this answer's displacements are within 0.20 % of a second solver's largest", not_compared: apart };
+  const checked = resultWords({ ...result, checks: [...result.checks, twin] }, map).second!;
+  assert.deepEqual(checked, { line: "Checked by a second solver.", verified: true, apart: `T${apart.slice(1)}.` });
+  const differs = secondSolver({ ...result, checks: [...result.checks, { ...twin, passed: false }] })!;
+  assert.equal(differs.line, "A second solver differs on some values: treat this result with care.");
+  assert.equal(differs.verified, false);
+  const missing = secondSolver({ ...result, checks: [...result.checks, { name: TWIN_CHECK, passed: false, run: false, why: "it is not installed where this ran",
+    says: "a second solver could not check this answer: it is not installed where this ran" }] })!;
+  assert.deepEqual(missing, { line: "Not checked by a second solver: it is not installed where this ran.", verified: false, apart: null });
+  for (const line of [checked.line, checked.apart!, differs.line, missing.line]) assert.deepEqual(bannedIn(line), [], line);
+  assert.equal(solveWords({ ...polls(WING)[0], state: "running", stage: "twin", stages_done: ["check", "mesh", "solve", "read"],
+    stages: ["check", "mesh", "solve", "read", "twin"] }), "Checking with a second solver (5 of 5)");
 });
 
 test("the walls are coloured by strength used, one over the lowest ratio, on the wing's scale; a ply that fails is red; a wall with none is grey", () => {
@@ -125,6 +147,64 @@ test("a mesh too coarse beside a small feature is said plainly: not Holds, not Y
   assert.equal(resultWords(passed, map).mesh, null);
   assert.equal(partVerdict(passed, map).lead, "Holds.");
   for (const line of [words.mesh?.line ?? "", verdict.after, holds.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("the stress at the holes: a study that settled is said with its series; one that did not, and one mesh past its peak, are not known (ADR-0169 amendment 6)", () => {
+  // The checks of the skin panel's [0/90]2s, from the study and the solve themselves (fea/tests/part_library.py): settled within 30,000
+  // elements, held to 8,000 where it does not settle, and solved once.
+  const studied = JSON.parse(readFileSync("tests/fixtures/part-page/skin-panel-hole-study.json", "utf8"));
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(holeStress(before), null, "a result solved before the check says nothing of it");
+  const withCheck = (entry: { check: PartResult["checks"][number]; walls?: PartResult["walls"] }): PartResult =>
+    ({ ...before, mesh: { ...before.mesh, element: "CPS8R" }, walls: entry.walls ?? before.walls, checks: [...before.checks, entry.check] });
+
+  const settled = withCheck(studied.settled);
+  assert.equal(studied.settled.check.name, HOLE_CHECK);
+  const known = holeStress(settled)!;
+  assert.equal(known.known, true);
+  assert.deepEqual(known.series.map((e) => e.round), [64, 96, 144, 216, 324]);
+  assert.match(known.line, /^Refined round the holes until the answer settled: the lowest strength ratio of W1 read 6\.12 at 144, 6\.087 at 216, 6\.071 at 324 elements round each hole, and the error left in the last is estimated at 0\.25 %, under the 0\.5 % taken as settled\.$/);
+  assert.equal(known.estimate, "0.25 %");
+  assert.equal(partVerdict(settled, map).lead, "Holds.");
+  assert.equal(resultWords(settled, map).walls[0].unknown, false);
+
+  const open = withCheck(studied.not_settled);
+  const unknown = holeStress(open)!;
+  assert.equal(unknown.known, false);
+  assert.deepEqual(unknown.walls, ["W1"]);
+  assert.match(unknown.line, /^Refined round the holes as far as 8,000 elements allow, the lowest strength ratio of W1 has not settled: it read 6\.231 at 64, 6\.182 at 91, 6\.165 at 137 elements round each hole, .* so it is not known from this mesh\.$/);
+  const verdict = partVerdict(open, map);
+  assert.equal(verdict.tone, "none");
+  assert.equal(`${verdict.lead} ${verdict.text}${verdict.value}${verdict.after}`,
+    "Not known yet. Lowest strength ratio 6.16, on W1 (Skin panel), but the stress at the holes of W1 is not known from this mesh.");
+  assert.equal(resultWords(open, map).walls[0].unknown, true);
+  const holds = partPlanAnswer("Does it hold?", open, map);
+  assert.equal(holds.heading, "Not known from this mesh: the lowest strength ratio is 6.16, on W1 (Skin panel), but the stress at the holes of W1 is not known from it.");
+  assert.equal(holds.more[0], unknown.line);
+  assert.match(solvedLine(open), /; the stress at the holes of W1 is not known from this mesh$/);
+  const failing: PartResult = { ...open, checks: [...before.checks, { ...studied.not_settled.check, fails_all_the_same: true }] };
+  assert.notEqual(partVerdict({ ...failing, walls: [{ ...failing.walls[0], lowest_strength_ratio: 0.8 }] }, map).lead, "Not known yet.", "a ply that fails all the same fails");
+
+  const once: PartResult = { ...before, checks: [...before.checks, studied.one_mesh.check] };
+  const peak = holeStress(once)!;
+  assert.equal(peak.known, false);
+  assert.equal(peak.estimate, null, "one mesh has no series");
+  assert.match(peak.line, /past the 4\.266 that 64 elements round a hole are measured to read within 1 %/);
+  for (const line of [known.line, unknown.line, peak.line, verdict.after, holds.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("a ratio read at a hole's edge says so, and a part solved as one layer in its plane says its elements plainly (ADR-0169 amendment 5)", () => {
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(resultWords(before, map).walls[0].where, "", "a result read before the hole's edge was read says nothing of it");
+  const result: PartResult = { ...before, mesh: { ...before.mesh, element: "CPS8R" }, walls: [{ ...before.walls[0], at_hole_edge: "H1" }] };
+  const words = resultWords(result, map);
+  assert.equal(words.walls[0].where, "at the edge of hole H1");
+  assert.match(words.basis, /^Maximum stress criterion, first ply to fail · [\d,]+ plane-stress elements, the laminate as one layer in its plane, of [\d.]+ mm · static, linear$/);
+  const lowest = partPlanAnswer("Which wall has the lowest strength ratio?", result, map);
+  assert.match(lowest.more[0], /, by maximum stress, read at the edge of hole H1\.$/);
+  for (const line of [words.basis, words.walls[0].where, lowest.more[0]]) assert.deepEqual(bannedIn(line), [], line);
 });
 
 test("the setup is listed read-only: each region's walls and layup, each support, each load, the criterion as checked", () => {

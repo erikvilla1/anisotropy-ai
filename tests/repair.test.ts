@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
-  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
+  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
+  withTypedMaterial, withValue, WHY_TWO_ANSWERS, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -95,11 +95,26 @@ test("cover plies are the patch's material unless they name their own, and steps
   assert.equal(statedGroups(EXAMPLE_REPAIR).find((g) => g.title === "Cover plies")?.rows[0].join(": "), "Ply material: The patch's");
 });
 
+test("when the solved slice and the hand calculation differ, the page says both, by how much and why (ADR-0135 amendment 1)", () => {
+  const slice = SOLVE.report;
+  assert.equal(twoAnswersDiffer(slice), "The two answers differ here: the adhesive's largest shear is 12.65 MPa by hand and 11.55 MPa on the slice; "
+    + "its elastic limit in shear 237.1 N/mm by hand and 259.8 N/mm on the slice, 10 % higher. " + WHY_TWO_ANSWERS);
+  assert.ok(WHY_TWO_ANSWERS.includes("bars joined by an adhesive in shear") && WHY_TWO_ANSWERS.includes("peel stress"));
+  const same = { ...slice, hand: { peak_shear: slice.bond.peak_shear.value * 1.005, elastic_limit_load: (slice.elastic_limit_load ?? 0) * 0.995 } };
+  assert.equal(twoAnswersDiffer(same), null, "within 1 % in both, nothing is said");
+  const noLimit = { ...slice, hand: { ...slice.hand, elastic_limit_load: null } };
+  assert.equal(twoAnswersDiffer(noLimit), "The two answers differ here: the adhesive's largest shear is 12.65 MPa by hand and 11.55 MPa on the slice. " + WHY_TWO_ANSWERS);
+});
+
 test("the project card's verdict: elastic at the load or not, and the first limit of the most complete model run so far (results plan, slice 2)", () => {
   const line = (v: ReturnType<typeof repairVerdict>) => `${v.lead} ${v.text}${v.value ?? ""}${v.after}`;
   const report = ANSWER.report, slice = SOLVE.report, bond = BOND.report;
   assert.equal(line(repairVerdict(report)), "The adhesive is elastic at 100 N/mm. By hand, the adhesive reaches its elastic limit at 237.1 N/mm.");
-  assert.equal(line(repairVerdict(report, { slice })), "Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice.");
+  assert.equal(line(repairVerdict(report, { slice })),
+    "Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice; by hand, 237.1 N/mm.");
+  const agree = { ...slice, hand: { ...slice.hand, elastic_limit_load: 259.0 } };
+  assert.equal(line(repairVerdict(report, { slice: agree })), "Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice.",
+    "within 1 %, one answer");
   assert.equal(slice.first?.load, slice.elastic_limit_load, "the slice's first limit is its adhesive's");
   assert.deepEqual(repairVerdict(report, { slice, bond }), { lead: "Elastic at 100 N/mm.", text: "The bond starts to soften first, at ", value: "182.8 N/mm", after: ".", tone: "holds" });
   assert.equal(line(repairVerdict(report, { bond })), "Elastic at 100 N/mm. The bond starts to soften first, at 182.8 N/mm.");

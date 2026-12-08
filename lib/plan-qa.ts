@@ -8,7 +8,7 @@
 import type { Fields, HoleGroup, JobStatus } from "./studio-api";
 import { BASIS_WORDS, heldOf } from "./studio-answer";
 import { printed } from "./studio-colors";
-import { customerText, verificationOf } from "./studio-copy";
+import { customerText, firstMeshOf, verificationOf } from "./studio-copy";
 
 export type QaVerdict = "pass" | "warning" | "stop";
 export type QaCheck = { id: "reference" | "mesh" | "equilibrium" | "place"; verdict: QaVerdict; line: string };
@@ -30,7 +30,7 @@ export function qaReady(job: Pick<JobStatus, "state" | "outputs"> | null, fields
 
 /** The reference solver: the job's line of how many recorded values agree, as the results card says it. */
 function reference(job: Pick<JobStatus, "result">, fields: Fields): QaCheck {
-  const found = verificationOf(job.result, fields.summary.calculix ?? null);
+  const found = verificationOf(job.result, fields.summary.calculix ?? null, false, firstMeshOf(fields.summary));
   if (!found) return { id: "reference", verdict: "warning", line: "Reference solver: no second solver checked this result" };
   return { id: "reference", verdict: found.verified ? "pass" : "warning", line: found.line };
 }

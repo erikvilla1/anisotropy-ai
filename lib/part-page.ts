@@ -131,8 +131,9 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
   return { walls, edges };
 }
 
-/** The solve's stages in plain words, as the job names them. */
-const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result" };
+/** The solve's stages in plain words, as the job names them; `settle`, the study of a flat sheet's holes (ADR-0169 amendment 6). */
+const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
+  settle: "Refining the mesh round the holes until the answer settles", twin: "Checking with a second solver" };
 
 /** Why a solve did not end done, fit to show: the solve's own sentence (a part past the elements a solve here takes, a setup that leaves
  * the part free to move), or, when that names a tool or a path, what to do. */
@@ -169,13 +170,38 @@ export type ResultWords = {
   displacement: string;
   probes: { id: string; where: string; moved: string }[];
   lowest: PartResultWall | null;
-  walls: { id: string; name: string; ratio: string; ply: string; mode: string; lowest: boolean; coarse: boolean }[];
+  /** `where` says where a wall's ratio was read when that is at a hole's edge ("at the edge of hole H1"), else it is empty. */
+  walls: { id: string; name: string; ratio: string; ply: string; mode: string; where: string; lowest: boolean; coarse: boolean; unknown: boolean }[];
   supports: { id: string; holds: string; force: string; moment: string }[];
   balance: { passed: boolean; line: string };
   /** Said when the mesh is too coarse beside a small feature to trust the stress there (ADR-0169 amendment 3); null when it is not. */
   mesh: { line: string; walls: string[] } | null;
+  /** The stress at the holes (ADR-0169 amendment 6): its sentence, whether it is known, and the series the study solved; null when the
+   * part has no hole or the result was solved before the check. */
+  holes: HoleStress | null;
+  /** Whether a second solver agrees with the answer (ADR-0182 amendment 4); null for an answer it does not check. */
+  second: SecondSolver | null;
   basis: string;
 };
+
+/** The second solver's check's name in the part-result (`part_shell.twin_check`, ADR-0182 amendment 4). */
+export const TWIN_CHECK = "twin";
+
+/** The second solver's check in the product's words (ADR-0091: no tool and no counts, as a coupon's says it): checked, differs on some
+ * values, or not checked and why; and, for the details, where the two are not compared and why, so a difference beside a free edge is
+ * never read as a fault of the answer. */
+export type SecondSolver = { line: string; verified: boolean; apart: string | null };
+
+/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole), or one made
+ * before the switch. */
+export function secondSolver(result: PartResult): SecondSolver | null {
+  const check = result.checks.find((c) => c.name === TWIN_CHECK);
+  if (!check) return null;
+  if (check.run === false) return { line: `Not checked by a second solver: ${check.why ?? "it could not run"}.`, verified: false, apart: null };
+  const apart = check.not_compared ? `${capital(check.not_compared)}.` : null;
+  return check.passed ? { line: "Checked by a second solver.", verified: true, apart }
+    : { line: "A second solver differs on some values: treat this result with care.", verified: false, apart };
+}
 
 /** The mesh check's name in the part-result (`part_solve.MESH_CHECK`). */
 export const MESH_CHECK = "mesh at small features";
@@ -187,6 +213,29 @@ export function coarseMesh(result: PartResult): { line: string; walls: string[] 
   return check && !check.passed ? { line: `${capital(check.says)}.`, walls: check.walls ?? [] } : null;
 }
 
+/** The stress-at-holes check's name in the part-result (`part_solve.HOLE_CHECK`). */
+export const HOLE_CHECK = "stress at holes";
+
+/** The stress at a part's holes as the page says it: the check's sentence; `known` when it passed (the study settled, or one mesh's
+ * laminates peak no sharper than it is measured for); `walls`, those whose ratio is not known when it did not; `failsAllTheSame` when a
+ * ply fails however the holes are read; and the series the study solved, each count round a hole with its elements and lowest ratio. */
+export type HoleStress = { line: string; known: boolean; walls: string[]; failsAllTheSame: boolean;
+  series: { round: number; elements: string; ratio: string }[]; estimate: string | null };
+
+export function holeStress(result: PartResult): HoleStress | null {
+  const check = result.checks.find((c) => c.name === HOLE_CHECK);
+  if (!check) return null;
+  const left = check.estimate?.left;
+  return {
+    line: `${capital(check.says)}.`, known: check.passed, walls: check.passed ? [] : check.walls ?? [], failsAllTheSame: check.fails_all_the_same === true,
+    series: (check.series ?? []).map((e) => ({ round: e.round, elements: e.elements.toLocaleString("en-US"), ratio: ratioText(e.ratio) })),
+    estimate: check.series ? (typeof left === "number" ? `${shown(100 * left, 2)} %` : "cannot be estimated: the last three do not move one way") : null,
+  };
+}
+
+/** Whether the answer is not known from this result's holes: the check did not pass and no ply fails all the same. */
+const holesUnknown = (holes: HoleStress | null): holes is HoleStress => holes !== null && !holes.known && !holes.failsAllTheSame;
+
 export function resultWords(result: PartResult, map: PartMap): ResultWords {
   const named = new Map(map.walls.map((w) => [w.id, w]));
   const d = result.displacement;
@@ -196,6 +245,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
   const balanced = result.checks.filter((c) => c.name === "equilibrium" || c.name === "moment equilibrium");
   const passed = balanced.length > 0 && balanced.every((c) => c.passed);
   const mesh = coarseMesh(result);
+  const holes = holeStress(result);
   return {
     displacement: `${shown(d.largest_mm, 3)} mm, on ${wallName(named.get(d.wall), d.wall)} at ${at(d.at_mm)}`,
     probes: (result.probes ?? []).map((p) => ({ id: p.id, where: `${p.name ? `${p.name}, ` : ""}${wallName(named.get(p.wall), p.wall)} at ${at(p.at_mm)}`,
@@ -203,8 +253,8 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     lowest,
     walls: sorted.map((w) => ({
       id: w.id, name: named.get(w.id)?.name ?? "", ratio: ratioText(w.lowest_strength_ratio),
-      ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", lowest: w === lowest,
-      coarse: mesh?.walls.includes(w.id) ?? false,
+      ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", where: holeEdge(w), lowest: w === lowest,
+      coarse: mesh?.walls.includes(w.id) ?? false, unknown: holesUnknown(holes) && holes.walls.includes(w.id),
     })),
     supports: result.supports.map((s) => ({
       id: s.id, holds: capital(s.holds), force: `(${vectorShown(s.force_N)}) N`, moment: `(${vectorShown(s.moment_N_mm)}) N·mm`,
@@ -212,9 +262,20 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     balance: passed ? { passed, line: "The supports' reactions balance the loads, in force and in moment." }
       : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },
     mesh,
-    basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} shell elements of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
+    holes,
+    second: secondSolver(result),
+    basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
   };
 }
+
+/** Where a wall's lowest strength ratio was read, when that is at a hole's edge (ADR-0169 amendment 5): the stress there is taken out
+ * to the hole's edge from the points inside its elements, since a stress beside a hole is highest at its edge. Empty otherwise. */
+export const holeEdge = (wall: PartResultWall): string => (wall.at_hole_edge ? `at the edge of hole ${wall.at_hole_edge}` : "");
+
+/** The elements a part was solved with, in words: shell elements, or, for a flat part loaded only in its plane (ADR-0169 amendment 5),
+ * plane-stress elements of the laminate as one layer in its plane. */
+const elementWords = (result: PartResult): string =>
+  (result.mesh.element === "CPS8R" ? "plane-stress elements, the laminate as one layer in its plane," : "shell elements");
 
 /** A vector's components as the page shows them: each to the place of the largest component's fourth figure, so a component that is
  * the solver's residue beside the others (a reaction of 10⁻⁶ N beside one of 400 N) reads 0, as an engineer reads it. Only rounded:
@@ -237,9 +298,15 @@ export function solvedLine(result: PartResult): string {
   const d = result.displacement;
   const ratio = lowest && lowest.lowest_strength_ratio !== null ? `lowest strength ratio ${ratioText(lowest.lowest_strength_ratio)} on ${lowest.id}, ply ${lowest.ply}; ` : "";
   const coarse = coarseMesh(result);
+  const unknown = unknownPast(holeStress(result), coarse);
   return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
-    + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "");
+    + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "")
+    + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "");
 }
+
+/** The walls whose stress at the holes is not known, past those the mesh check already names: a wall is named once in a line. */
+const unknownPast = (holes: HoleStress | null, coarse: { walls: string[] } | null): string[] =>
+  (holesUnknown(holes) ? holes.walls.filter((w) => !(coarse?.walls ?? []).includes(w)) : []);
 
 /** The verdict on the project card: the lowest strength ratio, and whether a ply fails under the loads stated. */
 export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
@@ -251,6 +318,12 @@ export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
   const r = lowest.lowest_strength_ratio;
   const where = wallName(map.walls.find((w) => w.id === lowest.id), lowest.id);
   const coarse = coarseMesh(result);
+  const holes = holeStress(result);
+  // The stress at a hole not settled, or one mesh's past the peak it is measured for: not known, unless a ply fails all the same.
+  if (holesUnknown(holes)) {
+    return { lead: "Not known yet.", text: "Lowest strength ratio ", value: ratioText(r),
+      after: `, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from this mesh.`, tone: "none" };
+  }
   // A ratio read on a mesh too coarse beside a small feature reads high: below 1 a ply still fails, but 1 or more is not known to hold.
   if (coarse && r >= 1) {
     return { lead: "Not known yet.", text: "Lowest strength ratio ", value: ratioText(r),
@@ -271,19 +344,23 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const words = resultWords(result, map);
   const lowest = words.lowest;
   const where = lowest ? wallName(map.walls.find((w) => w.id === lowest.id), lowest.id) : "";
-  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterionWords(lowest.criterion)}.` : "";
+  const edge = lowest ? holeEdge(lowest) : "";
+  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterionWords(lowest.criterion)}${edge ? `, read ${edge}` : ""}.` : "";
   const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
   const coarse = words.mesh;
+  const holes = holesUnknown(words.holes) ? words.holes : null;
+  const said = [...(holes ? [holes.line] : []), ...(coarse ? [coarse.line] : [])];
   if (/\b(holds?|fails?|safe|survives?|breaks?|ok)\b/.test(q) && lowest) {
     const r = lowest.lowest_strength_ratio ?? 0;
-    const heading = r < 1 ? `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`
+    const heading = holes ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`
+      : r < 1 ? `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`
       : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
       : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
-    return { state: "done", heading, more: [...(coarse ? [coarse.line] : []), ratioLine, ...more], note: FIRST_PLY };
+    return { state: "done", heading, more: [...said, ratioLine, ...more], note: FIRST_PLY };
   }
   if (/(strength|ratio|weak|critical|lowest|most loaded|reserve|margin)/.test(q) && lowest) {
     return { state: "done", heading: `${where} has the lowest strength ratio, ${ratioText(lowest.lowest_strength_ratio)}.`,
-      more: [...(coarse ? [coarse.line] : []), ratioLine, ...more], note: FIRST_PLY };
+      more: [...said, ratioLine, ...more], note: FIRST_PLY };
   }
   if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;
