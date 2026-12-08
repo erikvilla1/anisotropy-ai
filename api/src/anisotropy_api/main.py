@@ -72,7 +72,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -1224,7 +1224,7 @@ PART_REPAIR_REFUSED = "repair refused"  # (its own name: REPAIR_REFUSED below is
 REPAIR_NOT_READ = "The repair could not be read here"  # a 503: the setup's check answered with no reading of the repair
 
 
-async def _read_part_job(request: Request, model: type[PartSolveRequest], too_large_words: str) -> PartSolveRequest:
+async def _read_part_job(request: Request, model: type[PartJobRequest], too_large_words: str) -> PartJobRequest:
     """The request of a part's solve or layup design (ADR-0170, ADR-0174), refused past `PART_SOLVE_BODY_LIMIT` before more of it is
     read, whatever the request declares, and only then parsed; then held to the STEP file's own limit, as `/v1/part-maps` holds it."""
     too_large = HTTPException(status_code=413, detail=too_large_words)
@@ -1381,7 +1381,7 @@ def _start_part_job(request: Request, response: Response, start: Callable[[Coupo
     return output(jobs, job)
 
 
-def _part_data(problem: PartSolveRequest, too_large: str, beside: dict[str, Any] | None = None) -> tuple[bytes, bytes]:
+def _part_data(problem: PartJobRequest, too_large: str, beside: dict[str, Any] | None = None) -> tuple[bytes, bytes]:
     """The map and the setup as the checker reads them (JSON with no number that is not finite, which the check would refuse in any
     case), and the same with what is asked beside them when there is one (`{"design": ...}` or `{"repair": ...}`): what is digested,
     and what is checked."""

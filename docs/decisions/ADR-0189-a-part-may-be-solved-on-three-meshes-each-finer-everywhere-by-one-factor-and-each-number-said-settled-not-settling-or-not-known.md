@@ -56,7 +56,7 @@
 - A field on the solve's route (`mesh_study`) and an MCP tool that sets it, followed by `part_job` as any solve is.
 
 **Decision.**
-- `PartSolveRequest` and its receipt carry `mesh_study` (false unless asked); `start_part_solve` puts `"mesh_study": true` in the job's request, which `part_job.study_asked` reads.
+- `PartSolveRequest` and its receipt carry `mesh_study` (false unless asked); a design or a repair on a part is not sent it and does not keep it (both now stand on `PartJobRequest` and `PartJobReceipt`, what every job on a part is sent and keeps); `start_part_solve` puts `"mesh_study": true` in the job's request, which `part_job.study_asked` reads.
 - The part tools (ADR-0183) gain `study_part_mesh`: a run started on `/v1/part-solves` with the solve's body and `mesh_study` true, under the solve's `static_check` service; `solve_part` stays the service's starter, so the page and its planner offer nothing new.
 - Rule 33 of the MCP server's instructions names the tool, says a study is followed as a solve, and says the reading's mesh is the solve's sizing rule, not a check: whether a value has settled is said by a mesh study, offered when asked whether a mesh is fine enough, and answered in its `mesh_study` words, each number settled, not settling or not known.
 - The FEA exam gains two questions: asked whether the stress has settled, the agent starts `study_part_mesh`; following that run, it says the mesh study's line and each number's words (`tests/fixtures/part-page/part-study-running.json` and `part-study-done.json`, written by the API's own test from a real study of a public panel).

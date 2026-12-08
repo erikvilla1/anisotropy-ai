@@ -1706,17 +1706,15 @@ PART_SOLVE_BODY_LIMIT = STEP_BASE64_LIMIT + PART_SETUP_LIMIT_BYTES + VALUES_LIMI
 # base64, the map with its setup, and the JSON around them
 
 
-class PartSolveRequest(Contract):
-    """A part's solve started as a job (ADR-0170): the STEP file as base64, its part map as `/v1/part-maps` answered it and the setup
+class PartJobRequest(Contract):
+    """What every job on a part is sent (ADR-0170): the STEP file as base64, its part map as `/v1/part-maps` answered it and the setup
     (`anisotropy.part-setup.v1`), as `/v1/part-setups` takes them, and optionally the element size in millimetres (without it, the solve's
-    own: about 2000 elements over the part) and `mesh_study`: true solves the part on three meshes, each finer everywhere by 1.5, and
-    answers with the study (ADR-0189). The file's name is not sent: nothing here uses it."""
+    own: about 2000 elements over the part). The file's name is not sent: nothing here uses it."""
 
     file_base64: Annotated[str, Field(min_length=1, max_length=STEP_BASE64_LIMIT)]
     part_map: dict[str, Any]
     setup: dict[str, Any]
     element_size_mm: Annotated[float, Field(gt=0)] | None = None
-    mesh_study: bool = False
     _file: bytes = PrivateAttr(default=b"")
 
     @model_validator(mode="after")
@@ -1732,16 +1730,28 @@ class PartSolveRequest(Contract):
         return self._file
 
 
-class PartSolveReceipt(Contract):
-    """What a part's solve keeps of its request (ADR-0170), in its job's row and its run record: the STEP file's size and SHA-256, the
-    SHA-256 of its map and setup as the setup's check read them (the `/v1/part-setups` record's own digest), and the element size asked
-    for, never the file, its name, the map or the setup, and whether a mesh study was asked for (ADR-0189). The record of a solve that
-    ran adds the counts of walls and regions."""
+class PartSolveRequest(PartJobRequest):
+    """A part's solve started as a job (ADR-0170): what every job on a part is sent, and `mesh_study`: true solves the part on three
+    meshes, each finer everywhere by 1.5, and answers with the study (ADR-0189). A design or a repair is not sent it."""
+
+    mesh_study: bool = False
+
+
+class PartJobReceipt(Contract):
+    """What every job on a part keeps of its request (ADR-0170), in its job's row and its run record: the STEP file's size and SHA-256,
+    the SHA-256 of its map and setup as the setup's check read them (the `/v1/part-setups` record's own digest), and the element size
+    asked for, never the file, its name, the map or the setup. The record of a solve that ran adds the counts of walls and regions."""
 
     bytes: int
     sha256: str
     setup_sha256: str
     element_size_mm: float | None
+
+
+class PartSolveReceipt(PartJobReceipt):
+    """What a part's solve keeps of its request (ADR-0170): what every job on a part keeps, and whether a mesh study was asked for
+    (ADR-0189)."""
+
     mesh_study: bool = False
 
 
@@ -1765,7 +1775,7 @@ class PartSolveOutput(Contract):
     problem: str | None = None
 
 
-class PartDesignRequest(PartSolveRequest):
+class PartDesignRequest(PartJobRequest):
     """A part's layup design started as a job (ADR-0174): a part's solve's request and `design`, the design ADR-0173 reads
     (`target_strength_ratio`, `material`, `dataset`, `ply_thickness_mm`, `most_plies`, `angles_degrees`, `regions`), judged by the fea
     package's own reader before any job starts, never here."""
@@ -1773,7 +1783,7 @@ class PartDesignRequest(PartSolveRequest):
     design: dict[str, Any]
 
 
-class PartDesignReceipt(PartSolveReceipt):
+class PartDesignReceipt(PartJobReceipt):
     """What a part's layup design keeps of its request (ADR-0174), as a part's solve keeps its own, and the SHA-256 of the design as
     sent: never the file, the map, the setup or the design."""
 
@@ -1787,7 +1797,7 @@ class PartDesignOutput(PartSolveOutput):
     `problem`, the design's or the solve's own sentence, or `stopped` with what to do."""
 
 
-class PartRepairRequest(PartSolveRequest):
+class PartRepairRequest(PartJobRequest):
     """A repair on a wall of a part started as a job (ADR-0176): a part's solve's request and `repair`, the repair ADR-0175 reads (`wall`,
     `at`, `damage_diameter_mm`, `kind`, `cut_from`, `steps`, `step_length_mm`, `plies_per_step`, `cover`, `patch`, `adhesive`), judged by
     the fea package's own reader (`part_repair.read_repair`) before any job starts, never here."""
@@ -1795,7 +1805,7 @@ class PartRepairRequest(PartSolveRequest):
     repair: dict[str, Any]
 
 
-class PartRepairReceipt(PartSolveReceipt):
+class PartRepairReceipt(PartJobReceipt):
     """What a repair on a wall of a part keeps of its request (ADR-0176), as a part's solve keeps its own, and the SHA-256 of the repair
     as sent: never the file, the map, the setup or the repair."""
 
