@@ -819,7 +819,7 @@ def test_a_flat_sheets_rings_are_refined_until_its_answer_settles_on_lekhnitskii
         ply["angle_degrees"] = float(angle)
     reference = lekhnitskii_lowest(CROSS_PLY, 100e6)
     stages = []
-    solved = part_hole_study.settle(path, mapped, stated, most_elements=30_000, on_stage=stages.append)
+    solved = part_hole_study.settle(path, mapped, stated, most_elements=30_000, on_stage=stages.append, solve_at=solve)  # CalculiX's layer
     check = solved.answer["checks"][-1]
     assert check["name"] == HOLE_CHECK and check["passed"] and check["settled"] and not check["at_the_limit"], check["says"]
     series = check["series"]
@@ -863,7 +863,8 @@ def test_a_wall_solved_as_shells_whose_laminate_peaks_past_what_its_ring_is_meas
     edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
     pressed = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 10.0, "pushes_on": "side_a"}]
     for angles, passed in ((QUASI, True), (CROSS_PLY, False)):
-        solved = part_hole_study.settle(path, mapped, setup(["W1"], angles, clamped(("W1", edges[0]["id"]), ("W1", edges[-1]["id"])), pressed))
+        solved = part_hole_study.settle(path, mapped, setup(["W1"], angles, clamped(("W1", edges[0]["id"]), ("W1", edges[-1]["id"])), pressed),
+                                        solve_at=solve)  # CalculiX's shells, which since ADR-0182 amendment 8 only check a part's answer
         answer = solved.answer
         assert answer["mesh"]["element"] == "S8R" and solved.model.round_a_hole == 64
         (check,) = [c for c in answer["checks"] if c["name"] == HOLE_CHECK]
