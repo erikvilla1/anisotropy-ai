@@ -56,7 +56,8 @@ CODE = re.compile(r"`|\b\w+\.(?:py|ts|tsx|js|toml|json|md|inp|frd|dat|cdb|csv)\b
 # word of passing or failing anywhere, or the whole said to hold; how a support holds the root, or a ply's failure by a criterion, is no
 # verdict.
 VERDICT = re.compile(r"\b(?:pass|passes|passed|passing|fails|failed|adequate|acceptable|sufficient)\b"
-                     r"|\b(?:wing|design|structure|part|laminate|box|it|case|cases)\b[^.;:!?]{0,40}?\b(?:holds|survives|withstands)\b",
+                     r"|\b(?:wing|design|structure|part|laminate|box|it|case|cases|coupon|coupons|plate|plates|specimen|specimens|panel|panels)\b"
+                     r"[^.;:!?]{0,40}?\b(?:holds|survives|withstands)\b",
                      re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 # a span in quotation marks: a sentence may quote the verdict or a limit inside sentences of its own words (the bank's first run, 2026-12-08)
