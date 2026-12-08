@@ -32,7 +32,7 @@
   - Every ply's faces from the bricks' two levels of points, the stress being linear through a ply. Strength ratios, probes, paths and low places are read as on a shell.
   - Each probe gains `interfaces`: tau_xz, tau_yz and sigma_zz in the wall's axes between every two plies, read at the middle of the probe's element (the mean of its four in-plane points). Not by the bilinear field a face is read by: near a support or a load a reduced-integration brick's four points swing about the true value by a spurious slope, on the clamped strip up to 2.5 times the beam's shear at one point and half of it at the next, and the mean cancels it. Each wall's largest is read at element middles too.
   - Each wall gains `interlaminar`: the largest of each anywhere, with what it lies `beside` (a support, a load or a free edge). Such a peak is a singular point: it is marked `value_known` false, with why, since its number grows as the mesh is refined. The largest away from them is read beyond lengths of the laminate, never of the mesh, so it is a value a finer mesh settles on. Those lengths are 6 Saint-Venant decay lengths h / pi sqrt(E1 / G13) from a support or a load (Horgan, e^-6 left) and 2 laminate thicknesses from a free edge (Pipes and Pagano), printed as `away_means_mm`.
-  - A check `bricks through the plies` warns when the element size passes 15 thinnest-ply thicknesses. The rule comes from this slice's measurement near a support: 18 mm from a clamp, past the away length, the mid-plane shear between plies read within 3 % of bricks 6.8 plies long at 13.7 ply thicknesses and 5 % off at 27. At mid-span it reads within 1.2 % up to 55. The warning says the stresses between plies are not known to 1 % there, and gives the size that would be. The standing shows it and does not count it against the displacements and the plies' own stresses, which bending carries and which stand.
+  - A check `bricks through the plies` warns when the element size passes 15 thinnest-ply thicknesses. The rule and what passing it buys come from this slice's three-size study (below): about 1 % where the stresses between plies change slowly along the wall, and about 2 % just past the away length from a support or a load, where they had not settled to 1 %. The passing check says so in those words and tells the reader to solve again at half the size for a value there to 1 %. The warning gives the size that passes. The standing shows it and does not count it against the displacements and the plies' own stresses, which bending carries and which stand.
   - There is no second solver and no Abaqus or Ansys file of a solid yet (both say so).
 - A solid's ceiling is a quarter of the shells' elements (`SOLID_COSTS`).
 - The MCP door's setup words name `elements` and when to ask for it; solve_part says what a solid adds. The page's planner and the part page do not change. The FEA exam gains one question on the panel solved as solid layers.
@@ -42,6 +42,18 @@
 - `cd fea && uv run --extra mesh pytest -q tests/test_part_solid.py`: 7 passed (2026-12-08). The strip is 200 by 20 mm of IM7/8552.
   - A [0/90/0/90]s cantilever under 1 N on its tip: tip deflection F L^3 d11 / (3 b) within 1 % (measured 0.05 %). Equilibrium holds to 1e-9. The clamp's moment is F L.
   - The same under 100 N at 2.5 mm: tau_xz at every interface at mid-span is the laminated beam's, (V / b) times the integral of sigma_x per unit Mx up to the interface, within 2 % (1 % measured). At 5, 7.5 and 10 mm (27, 41 and 55 ply thicknesses) mid-span stays within 1.2 %. A first reading by the bilinear field read 8.5 % high at 27 and swung between 0.3 and 2.5 times the beam's value near the clamp; the element-middle reading replaced it.
+  - Three sizes, read at element middles, mid-plane tau_xz along the middle of the clamped strip under 100 N (the beam's is 4.697 MPa; the away length from the clamp is 16.2 mm):
+
+    | From the clamp | 5 mm (27 plies) | 2.5 mm (13.7) | 1.25 mm (6.8) |
+    |---|---|---|---|
+    | 16.25 mm | 4.648 | 4.557 | 4.486 |
+    | 20 mm | 4.608 | 4.516 | 4.454 |
+    | 25 mm | 4.649 | 4.575 | 4.536 |
+    | 30 mm | 4.695 | 4.639 | 4.616 |
+    | 40 mm | 4.726 | 4.686 | 4.677 |
+    | 50 mm | 4.720 | 4.686 | 4.682 |
+
+    Past the away length the step from 2.5 to 1.25 mm is up to 1.6 % and the observed order there is below 1, so the value is not settled to 1 % at any of the three; from 30 mm on the sizes agree within 1 %. Tightening the rule could not buy 1 % there at a size the panel can afford (the 1.25 mm strip is already 20,480 bricks), so the rule stays at 15 and the check states what it buys. Its sizes per brick count: 1,280 bricks 1.6 s, 5,120 9.8 s, 20,480 75 s.
   - The largest tau_xz lies at the clamp, named as beside S1. The largest away from it is the beam's mid-plane value within 2 % (0.1 % measured).
   - A [0/90/0/90/0] strip (odd), pinned on its middle line at both ends under 1 kPa: mid-span deflection 5 p L^4 d11 / 384 within 2 %. The reactions sum to the pressure's force.
   - The same as a cantilever with its tip held in z and pushed 2 mm: the tip force 3 EI delta / L^3 within 2 %. A pinned tip pushed through the odd laminate's tied middle gives the same.

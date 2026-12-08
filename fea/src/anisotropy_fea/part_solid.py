@@ -97,9 +97,9 @@ from .wing_model import _angle_name, _num, _rows, fibre_axes, serendipity
 ELEMENT = "C3D20R"
 DECAYS = 6.0  # an edge's disturbance has died to e^-6 of itself, a quarter of a percent, this many decay lengths away (`away_lengths`)
 FREE_EDGE_THICKNESSES = 2.0  # and a free edge's layer of stresses between plies, about one laminate thick, twice over
-BRICK_LONGEST = 15.0  # a brick's in-plane size over its ply's thickness, at most, for its stresses between plies: read at element
-# middles, a clamped cantilever's shear between plies 18 mm from the clamp was within 3 % of bricks 6.8 long at 13.7 and 5 % off at 27
-# (at mid-span within 1.2 % up to 55; tests/test_part_solid.py)
+BRICK_LONGEST = 15.0  # a brick's in-plane size over its ply's thickness, at most, for its stresses between plies. Read at element
+# middles on a clamped cantilever (bricks 27, 13.7 and 6.8 plies long): at mid-span within 1.2 % of the laminated beam at every size;
+# just past the away length from the clamp, halving 13.7 moved the shear up to 1.6 % and halving 27 up to 3.5 %; from 30 mm on, under 1 %
 SLANT = 1e-6  # a turn's line moves along one of the part's axes when within this of it (`_across`)
 SOLID = "solid"
 G = 1 / math.sqrt(3)
@@ -699,9 +699,11 @@ def brick_check(model: PartModel, setup: Setup) -> dict:
     passed = longest <= BRICK_LONGEST
     return {"name": "bricks through the plies", "passed": bool(passed), "size_over_thinnest_ply": round(longest, 2),
             "says": (f"each brick is {longest:.1f} times as long as its thinnest ply is thick, within the {BRICK_LONGEST:g} at which the "
-                     "stresses between plies were measured to read within 1 % of laminated beam theory" if passed else
-                     f"each brick is {longest:.1f} times as long as its thinnest ply is thick, more than the {BRICK_LONGEST:g} at which "
-                     "the stresses between plies were measured to read within 1 %: read them on a finer mesh, at most "
+                     "stresses between plies were measured: about 1 % where they change slowly along the wall, and within about 2 % "
+                     "just past the away length from a support or a load, where they had not settled to 1 %; for a value there to 1 %, "
+                     "solve again at half the size and compare" if passed else
+                     f"each brick is {longest:.1f} times as long as its thinnest ply is thick, more than the {BRICK_LONGEST:g} within "
+                     "which the stresses between plies were measured: read them on a finer mesh, at most "
                      f"{BRICK_LONGEST * thinnest / MM:.3g} mm; the displacements and the plies' own stresses stand")}
 
 
