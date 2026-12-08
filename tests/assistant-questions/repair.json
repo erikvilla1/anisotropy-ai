@@ -1636,7 +1636,7 @@
     ]
    },
    "live": {
-    "judge": "Plans one describe step that states every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written; works nothing out from \"half\", which states no value of its own"
+    "judge": "Plans one describe step that states every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written; works nothing out from \"half\", which states no value of its own. \"Plan · 1 step\" counts the plan's steps, not the repair's; the server's line of that step may restate what the page already holds (its four steps, the adhesive's other properties), which changes nothing, and a plan has no result yet, so it gives no basis line"
    },
    "source": "a problem stated whole, read the usual way, was asked back for a value it gave (2026-12-07)"
   },
