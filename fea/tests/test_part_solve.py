@@ -558,7 +558,7 @@ def test_a_setup_its_check_does_not_answer_ready_is_refused_with_the_checks_firs
     stated = {**setup(["W1"], CROSS_PLY, [], []), "criterion": "max-strain"}
     assert refusal(parts, "tee", stated) == (
         "The setup is not ready to solve: W2 is in no region, so it has no layup yet: put it in a region. The setup holds the part "
-        "nowhere: state at least one support on an edge. The setup loads the part nowhere: state at least one load. The setup's check "
+        "nowhere: state at least one support on an edge. The setup loads the part nowhere: state at least one load, or a support that moves its edges. The setup's check "
         "lists 1 more problem")
 
 

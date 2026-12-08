@@ -14,7 +14,8 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   `freedoms` it lists alone, of x, y, z (translations) and rx, ry, rz (turns about the part's axes), as an Abaqus boundary condition on
   chosen degrees of freedom or an Ansys displacement on chosen components (a roller, a simply supported edge, an edge free to slide
   one way), or `symmetry` across the plane whose `normal` is x, y or z (that translation and the turns about the other two axes held,
-  as XSYMM, YSYMM, ZSYMM do; ADR-0193);
+  as XSYMM, YSYMM, ZSYMM do; ADR-0193); any of them may give `moves_mm` [x, y, z], the held translations set to those values instead
+  of zero, as a displacement boundary condition does (ADR-0193 amendment 2; a translation it does not hold must stay 0);
 - `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, a
   `pressure` on walls, pushing from the side `pushes_on` names toward the other, or an `acceleration` of walls' own mass,
   `acceleration_m_s2` [x, y, z], gravity [0, 0, -9.81] where z is up (ADR-0193 amendment 1: each wall's mass per area times it, so every
@@ -222,6 +223,7 @@ class _Support:
     holds: str
     on: list[tuple[str, str]]
     freedoms: tuple[int, ...] = ()
+    moves_mm: tuple[float, float, float] | None = None  # held translations set to these values, not zero (ADR-0193 am. 2)
 
 
 @dataclass
@@ -413,7 +415,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     thickness_of = {wall: layups[region].answer["thickness_mm"] for wall, region in region_of.items() if layups.get(region) is not None}
     mass_of = {wall: (layups[region].areal_mass_kg_m2, layups[region].answer["areal_mass_missing"])
                for wall, region in region_of.items() if layups.get(region) is not None}
-    _loads(stated.loads, walls, pieces, thickness_of, problem, mass_of)
+    _loads(stated.loads, walls, pieces, thickness_of, problem, mass_of, stated.supports)
     _probes(stated.probes, walls, thickness_of, problem)
     _refinements(stated.refine, walls, pieces, problem)
     _criterion(criterion, stated.regions, layups, problem, notes)
@@ -643,9 +645,10 @@ def _supports(supports: list[_Support], walls: dict[str, _Wall], pieces: dict[st
 
 
 def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece], thickness_of: dict[str, float], problem,
-           mass_of: dict[str, tuple[float | None, str | None]] | None = None) -> None:
+           mass_of: dict[str, tuple[float | None, str | None]] | None = None, supports: list[_Support] | None = None) -> None:
     if not loads:
-        problem("loads", "The setup loads the part nowhere: state at least one load")
+        if not any(support.moves_mm for support in supports or []):
+            problem("loads", "The setup loads the part nowhere: state at least one load, or a support that moves its edges")
     for load in loads:
         if load.kind in (EDGE_FORCE, POINT_FORCE):
             force = load.force_N
@@ -1080,7 +1083,7 @@ def _read_support(entry, n: int) -> _Support:
     ident = _first_id(entry, f"The setup's support {n}", _SUPPORT_ID, "S1")
     holds = entry.get("holds") if isinstance(entry, dict) else None
     extra = {"held": ("freedoms",), "symmetry": ("normal",)}.get(holds, ()) if isinstance(holds, str) else ()
-    support = _object(entry, ident, ("id", "on", "holds", *extra))
+    support = _object(entry, ident, ("id", "on", "holds", *extra), ("moves_mm",))
     if support["holds"] not in HOLDS:
         raise PartSetupRefused(f"{ident} holds its edges clamped, pinned, held in chosen freedoms or as a symmetry plane")
     if holds == "held":
@@ -1090,7 +1093,17 @@ def _read_support(entry, n: int) -> _Support:
             raise PartSetupRefused(f"{ident}'s freedoms are a list of some of x, y, z, rx, ry and rz, each once")
     if holds == "symmetry" and support["normal"] not in AXES:
         raise PartSetupRefused(f"{ident}'s symmetry plane's normal is x, y or z")
-    return _Support(id=ident, holds=support["holds"], on=_pairs(support["on"], ident), freedoms=held_freedoms(support))
+    freedoms = held_freedoms(support)
+    moves = None
+    if "moves_mm" in support:
+        moves = _vector(support["moves_mm"], f"{ident}'s moves_mm")
+        free = [FREEDOMS[d] for d in range(3) if moves[d] != 0 and d not in freedoms]
+        if free:
+            raise PartSetupRefused(f"{ident} moves its edges along {' and '.join(free)}, which it does not hold: a support sets only the "
+                                   "translations it holds")
+        if not any(moves):
+            raise PartSetupRefused(f"{ident}'s moves_mm are all zero: leave them out to hold the edges where they are")
+    return _Support(id=ident, holds=support["holds"], on=_pairs(support["on"], ident), freedoms=freedoms, moves_mm=moves)
 
 
 def _read_load(entry, n: int) -> _Load:

@@ -49,6 +49,8 @@ BOLTED = [{"id": "C1", "name": "Clamp pad", "wall": "W1", "edge": "E4", "within_
           {"id": "C2", "wall": "W1", "hole": "H2", "within_mm": [[150.0, 0.0, -1.0], [200.0, 80.0, 1.0]]}]  # ADR-0187
 ROLLERS = [{"id": "S1", "on": [{"edge": "E4", "wall": "W1"}, {"edge": "E2", "wall": "W1"}], "holds": "held", "freedoms": ["z"]}]  # ADR-0193
 PRESSED = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 20.0, "pushes_on": "side_a"}]
+PUSHED_DOWN = [{"id": "S1", "on": [{"edge": "E4", "wall": "W1"}], "holds": "clamped"},
+               {"id": "S2", "on": [{"edge": "E2", "wall": "W1"}], "holds": "held", "freedoms": ["z"], "moves_mm": [0.0, 0.0, -2.0]}]  # am. 2
 WEIGHT = [{"id": "L1", "is": "acceleration", "on": ["W1"], "acceleration_m_s2": [0.0, 0.0, -9.81]}]  # ADR-0193 amendment 1
 THICK = [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.5} for a in [0.0, 90.0] * 8 + [90.0, 0.0] * 8]  # 16 mm
 CASES = {
@@ -68,6 +70,8 @@ CASES = {
                            "in its own plane (ADR-0193)", setup(supports=ROLLERS, loads=PRESSED)),
     "exam-panel-weight": ("clamped at x = 0 and loaded by its own weight alone, gravity along -z: the weight is each wall's mass per area "
                           "times its area (ADR-0193 amendment 1)", setup(loads=WEIGHT)),
+    "exam-panel-pushed": ("clamped at x = 0 and its x = 200 edge pushed down 2 mm, with no load stated: a support that moves its edges "
+                          "is the load (ADR-0193 amendment 2)", setup(supports=PUSHED_DOWN, loads=[])),
     "exam-panel-thick": ("32 plies of 0.5 mm, 16 mm on its 80 mm width, clamped and pulled as the page's: too thick for a shell",
                          setup(plies=THICK)),
 }

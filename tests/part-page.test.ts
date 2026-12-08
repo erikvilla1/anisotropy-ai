@@ -414,6 +414,7 @@ test("a support says how it holds: clamped and pinned as named, an edge held in 
   assert.equal(holdWords({ holds: "held", freedoms: ["z"] }), "Held in z");
   assert.equal(holdWords({ holds: "symmetry", normal: "x" }), "Symmetry plane, normal x");
   assert.equal(holdWords({ holds: "symmetry", freedoms: ["x", "ry", "rz"] }), "Symmetry plane, held in x, ry, rz"); // as the result names it
+  assert.equal(holdWords({ holds: "held", freedoms: ["z"], moves_mm: [0, 0, -2] }), "Held in z, moved (0, 0, −2) mm"); // ADR-0193 am. 2
 });
 
 test("an acceleration of the part's own mass is listed by its acceleration, as the setup states it (ADR-0193 amendment 1)", () => {

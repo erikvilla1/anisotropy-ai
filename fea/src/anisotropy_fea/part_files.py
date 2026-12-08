@@ -48,7 +48,7 @@ from pathlib import Path
 import numpy as np
 
 from .abaqus_dat import AbaqusDatError, parse_abaqus_dat
-from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_nodes, held_sets, probe_places
+from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_nodes, held_sets, moved_lines, probe_places
 from .write_abaqus import number
 from .write_ansys import _block, _comment, _real, ascii_text
 
@@ -147,6 +147,9 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
     for name, _, runs in sets:
         out += [f"{name}, {first}, {last}" for first, last in runs]
     out += ["*Step, name=Load, nlgeom=NO", "*Static"]
+    moved = moved_lines(setup)
+    if moved:  # a support that moves its edges, in mm, replacing the held zeros on its own nodes (ADR-0193 amendment 2)
+        out += ["*Boundary"] + [f"{name}, {d}, {d}, {number(value)}" for name, d, value in moved]
     lines = [f"{n + 1}, {d + 1}, {number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
              if applied.nodal[n, d] != 0.0]
     if lines:
@@ -251,6 +254,10 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
             out.append("D,N_HELD6,ALL,0.")
         else:
             out += [f"D,N_{name},{labels_of[d - 1]},0." for first, last in runs for d in range(first, last + 1)]
+    moved = moved_lines(setup)
+    if moved:
+        out += _comment("A support that moves its edges, mm: these replace its nodes' zeros above.")
+        out += [f"D,N_{name},{labels_of[d - 1]},{number(value)}" for name, d, value in moved]
     labels = ("FX", "FY", "FZ")
     lines = [f"F,{n + 1},{labels[d]},{number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
              if applied.nodal[n, d] != 0.0]

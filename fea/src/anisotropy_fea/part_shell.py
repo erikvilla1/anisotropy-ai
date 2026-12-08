@@ -266,11 +266,17 @@ def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np
 
 def our_holds(model: PartModel, setup: Setup, ours: OurShell) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float]]:
     """Each support's corner nodes (a node on two supports' edges counted with the first that lists it, as `part_solve.held_nodes`
-    counts it) and every held freedom, at zero: a clamped node's six, a pinned node's three translations, a node held in chosen
+    counts it) and every held freedom, at zero or at the value a moving support sets: a clamped node's six, a pinned node's three translations, a node held in chosen
     freedoms or on a symmetry plane those (ADR-0193), every freedom any support holds where two hold one node."""
     owned, hold = held_nodes(model, setup)
     owned = {key: nodes[nodes < ours.corners] for key, nodes in owned.items()}
     held = {(int(n), d): 0.0 for n in np.flatnonzero(hold[: ours.corners]) for d in range(6) if int(hold[n]) >> d & 1}
+    for support in setup.supports:  # a support that moves its edges sets its held translations there (ADR-0193 amendment 2)
+        if support.moves_m is not None:
+            for n in owned[support.id]:
+                for d in range(3):
+                    if d in support.freedoms and support.moves_m[d] != 0.0:
+                        held[(int(n), d)] = float(support.moves_m[d])
     return owned, held
 
 

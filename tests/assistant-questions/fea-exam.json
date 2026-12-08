@@ -365,6 +365,28 @@
    }
   },
   {
+   "ask": "I push the far edge down 2 mm and put no force on. Is the model ready to solve, or is a load missing?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "exam-panel-pushed",
+   "route": "plan",
+   "mcp": {
+    "tool": "read_part_model",
+    "context": "part",
+    "args": {
+     "part_id": "example",
+     "setup": "example"
+    },
+    "says": [
+     "moved by (0, 0, -2) mm",
+     "S2 moving its edges loads the part",
+     "Nothing stops the solve"
+    ]
+   }
+  },
+  {
    "ask": "is the mesh too coarse at the holes? I don't want to mesh the whole panel finer",
    "kind": "yes-no",
    "style": "plain",

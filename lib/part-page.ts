@@ -35,10 +35,11 @@ export function usedRgb(wall: PartResultWall | undefined): readonly [number, num
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 /** How a support holds its edges in words: clamped and pinned as named; an edge held in some freedoms, by them ("Held in z"); a
  * symmetry plane by its normal when the setup names it, or by the freedoms the result names (ADR-0193). */
-export function holdWords(s: { holds: string; freedoms?: readonly string[]; normal?: string }): string {
-  if (s.holds === "symmetry") return s.normal ? `Symmetry plane, normal ${s.normal}` : s.freedoms?.length ? `Symmetry plane, held in ${s.freedoms.join(", ")}` : "Symmetry plane";
-  if (s.holds === "held" && s.freedoms?.length) return `Held in ${s.freedoms.join(", ")}`;
-  return capital(s.holds);
+export function holdWords(s: { holds: string; freedoms?: readonly string[]; normal?: string; moves_mm?: readonly number[] }): string {
+  const moved = s.moves_mm?.some((v) => v !== 0) ? `, moved (${s.moves_mm.map((v) => shown(v, 4)).join(", ")}) mm` : ""; // ADR-0193 am. 2
+  if (s.holds === "symmetry") return (s.normal ? `Symmetry plane, normal ${s.normal}` : s.freedoms?.length ? `Symmetry plane, held in ${s.freedoms.join(", ")}` : "Symmetry plane") + moved;
+  if (s.holds === "held" && s.freedoms?.length) return `Held in ${s.freedoms.join(", ")}${moved}`;
+  return capital(s.holds) + moved;
 }
 
 /** A wall as the page names it: its id, and the file's name for it when the file has one. */

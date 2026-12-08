@@ -308,6 +308,7 @@ class Support:
     on: tuple[tuple[str, str], ...]  # (wall, edge), or (wall, piece) for a piece
     holds: str
     freedoms: tuple[int, ...] = (0, 1, 2, 3, 4, 5)  # the freedoms held, 0 to 2 the translations, 3 to 5 the turns (ADR-0193)
+    moves_m: np.ndarray | None = None  # the held translations set to these, in metres, instead of zero (ADR-0193 amendment 2)
 
 
 @dataclass(frozen=True)
@@ -814,7 +815,12 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         pairs = tuple(edge(item, f"Support {ident}") for item in on)
         if len(set(pairs)) != len(pairs):
             raise PartSolveRefused(f"Support {ident} names an edge twice")
-        supports.append(Support(ident, pairs, holds, freedoms))
+        moves = support.get("moves_mm")
+        if moves is not None:
+            moves = _point_m(moves, f"Support {ident}'s moves_mm")
+            if any(moves[d] != 0 and d not in freedoms for d in range(3)) or not np.any(moves):
+                raise PartSolveRefused(f"Support {ident} moves only the translations it holds, and by something other than zero")
+        supports.append(Support(ident, pairs, holds, freedoms, moves))
     if not supports:
         raise PartSolveRefused("The setup holds the part nowhere: a solve needs at least one support")
 
@@ -875,7 +881,8 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         else:
             raise PartSolveRefused(f"Load {ident} is an edge force, a point force, a pressure or an acceleration, not {kind!r}")
     if not loads:
-        raise PartSolveRefused("The setup puts no load on the part")
+        if not any(support.moves_m is not None for support in supports):
+            raise PartSolveRefused("The setup puts no load on the part")
     probes = []
     for k, probe in enumerate(setup.get("probes") or []):
         ident = _text(probe.get("id") if isinstance(probe, dict) else None, f"probe {k + 1}'s id")
@@ -1686,7 +1693,24 @@ def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], n
 def support_named(support: Support) -> dict:
     """What a part-result's support says beyond how it holds: the freedoms a held edge or a symmetry plane holds, named (ADR-0193);
     nothing for clamped and pinned, whose answers stay as they were."""
-    return {"freedoms": [FREEDOMS[d] for d in support.freedoms]} if support.holds in ("held", "symmetry") else {}
+    named = {"freedoms": [FREEDOMS[d] for d in support.freedoms]} if support.holds in ("held", "symmetry") else {}
+    if support.moves_m is not None:  # and what a moving support sets its held translations to, mm (ADR-0193 amendment 2)
+        named["moves_mm"] = [_round(float(v) / MM) for v in support.moves_m]
+    return named
+
+
+def moved_lines(setup: Setup, cols: tuple[int, ...] = (0, 1, 2)) -> list[tuple[str, int, float]]:
+    """Each support that moves its edges (ADR-0193 amendment 2) as (its node set, SUPPORTk; the freedom, one-based in `cols`; the value
+    in mm), one per held translation it sets to other than zero. A deck writes them in its step, after the held sets' zeros, so they
+    replace those zeros on the support's own nodes."""
+    out = []
+    for k, support in enumerate(setup.supports, start=1):
+        if support.moves_m is None:
+            continue
+        for j, d in enumerate(cols):
+            if d < 3 and d in support.freedoms and support.moves_m[d] != 0.0:
+                out.append((f"SUPPORT{k}", j + 1, float(support.moves_m[d] / MM)))
+    return out
 
 
 def held_sets(hold: np.ndarray) -> list[tuple[str, np.ndarray, list[tuple[int, int]]]]:
@@ -1721,6 +1745,8 @@ def membrane_axis(model: PartModel, setup: Setup) -> int | None:
     size = float(np.linalg.norm(nodes.max(axis=0) - nodes.min(axis=0)))
     if float(np.ptp(nodes[:, axis])) > FLAT_SHARE * size:
         return None
+    if any(s.moves_m is not None and abs(float(s.moves_m[axis])) > 0.0 for s in setup.supports):
+        return None  # a support moved across the sheet bends it
     for load in setup.loads:
         if load.kind not in ("edge force", "point force") or load.force_N is None:
             return None
@@ -1777,6 +1803,9 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
         out += _rows(chosen + 1)
         out += ["*BOUNDARY"] + [f"{name}, {first}, {last}" for first, last in runs]
     out += ["*STEP", "*STATIC"]
+    moved = moved_lines(setup)
+    if moved:
+        out += ["*BOUNDARY"] + [f"{name}, {d}, {d}, {_num(value)}" for name, d, value in moved]
     nodal = applied.nodal
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(3) if nodal[n, d] != 0.0]
     if lines:
@@ -1860,6 +1889,9 @@ def write_plane_deck(model: PartModel, setup: Setup, applied: Applied, axis: int
         if held.size:
             out += [f"*NSET, NSET={name}"] + _rows(held + 1) + ["*BOUNDARY", f"{name}, {1 if mask & 1 else 2}, {2 if mask & 2 else 1}"]
     out += ["*STEP", "*STATIC"]
+    moved = moved_lines(setup, cols=tuple(cols))
+    if moved:
+        out += ["*BOUNDARY"] + [f"{name}, {d}, {d}, {_num(value)}" for name, d, value in moved]
     nodal = applied.nodal[:, cols]
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(2) if nodal[n, d] != 0.0]
     if lines:
