@@ -69,7 +69,7 @@ from .facet_shell import (
     solve_facet,
 )
 from .fields import THICK_FROM
-from .mesh_quality import mesh_quality
+from .part_mesh_quality import mesh_quality
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     MM,

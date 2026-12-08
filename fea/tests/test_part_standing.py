@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from anisotropy_fea.mesh_quality import says as quality_says
+from anisotropy_fea.part_mesh_quality import says as quality_says
 from anisotropy_fea.part_standing import SCHEMA, VERDICTS, PartStandingRefused, part_standing, standing_of
 
 FIXTURES = Path(__file__).parents[2] / "tests" / "fixtures" / "part-agent"
