@@ -32,9 +32,12 @@ reached, and the static answer does not stand.
 The second solver (ADR-0202 amendment 2): CalculiX's composite shells solve the same mesh, materials, plies and supports with a
 `*FREQUENCY` step, or with a `*BUCKLE` step of the same loads (`part_solve.write_deck`), and `modes_twin_check` compares its
 frequencies or its factors with ours, mode by mode in order, within `TWIN_MODES`. For buckling it is the factors' check; the static
-answer they are read on has the static twin of its own. CalculiX's buckle step finds the factors nearest 1, not the lowest, so its
-loads are ours times our lowest factor and its factors are scaled back. A support that moves its edges is not compared in a buckle
-step.
+answer they are read on has the static twin of its own. CalculiX's buckle step, as we measured it, finds the factors nearest 1, not
+the lowest: its manual describes a shifted solve, K - sigma K_G, that starts again with a new shift when the factor found lies
+outside 5 sigma to 50000 sigma, and on a panel pressed at 14 times its buckling load it returned 0.61 and 0.95 and missed 0.07 and
+0.40. So it solves the loads times our lowest factor, and a tenth and a hundredth of that (`BELOW_SCALES`), and its factors from all
+three, scaled back and each mode once, are compared with ours: a mode below our lowest, which our solve missed, is found at the
+smaller scales and fails the check. A support that moves its edges is not compared in a buckle step.
 """
 
 from __future__ import annotations
@@ -81,6 +84,8 @@ MASS_AGREES = 1e-9  # the mass the modes move and the walls' areal mass times th
 AXES = ("x", "y", "z")
 TWIN_MODES = 0.03  # the second solver's frequencies or buckling factors agree with ours within 3 % mode by mode (0.1 % on the strip's
 # bending modes at 5 mm, 1.3 % on its twist: the eight-node and the four-node shell differ most where a wall twists)
+BELOW_SCALES = (1.0, 0.1, 0.01)  # the buckle twin's loads: ours times our lowest factor, a tenth and a hundredth of that
+SAME_MODE = 0.005  # two of the twin's factors within 0.5 % are one mode found twice
 NONE_SHARE = 1e-6  # a mode's share of the mass below this is roundoff: a mode that moves only across a flat wall moves none of it in plane
 
 
@@ -221,6 +226,15 @@ def _normals(shell) -> np.ndarray:
 FLOAT = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 
 
+def _distinct(values: list[float]) -> list[float]:
+    """Sorted factors, one of each: the runs at three load scales find some modes more than once, a hair apart."""
+    out: list[float] = []
+    for value in values:
+        if not out or value > out[-1] * (1 + SAME_MODE):
+            out.append(value)
+    return out
+
+
 def read_frequencies(dat: str) -> list[float]:
     """The natural frequencies (Hz, CYCLES/TIME) CalculiX prints under its eigenvalue output, lowest first."""
     start = dat.find("E I G E N V A L U E   O U T P U T")
@@ -255,38 +269,41 @@ def _modes_twin(ours: Solved, ccx: str | None) -> dict:
     frequencies = setup.analysis == "frequencies"
     if not frequencies and any(support.moves_m is not None for support in setup.supports):
         return twin_not_run("a support that moves its edges is not compared in a buckling step")
-    # CalculiX's buckle step finds the factors nearest 1, not the lowest (a panel pressed at 14 times its buckling load had its two
-    # lowest missed): its loads are our lowest factor times the part's, so that the factors it finds are ours over that factor.
+    # CalculiX's buckle step, as measured, finds the factors nearest 1, not the lowest (`BELOW_SCALES`): it solves the loads times our
+    # lowest factor, and a tenth and a hundredth of that, so that a mode below ours is found whether or not ours is right.
     lowest = None if frequencies else answer["buckling"]["lowest_factor"]
-    scale = 1.0 if lowest is None else float(lowest)
-    if frequencies:
-        applied = Applied(np.zeros(ours.model.mesh.nodes.shape), {})
-    else:  # the deck's own loads on all eight nodes, as the static twin writes them
-        written = applied_forces(ours.model, setup)
-        applied = replace(written, nodal=written.nodal * scale, couples=None if written.couples is None else written.couples * scale)
-    deck = write_deck(ours.model, setup, applied, plane=False, step="frequency" if frequencies else "buckle")
-    folder = Path(tempfile.mkdtemp(prefix="part-modes-"))
-    try:
-        (folder / "part.inp").write_text(deck, encoding="utf-8")
+    base = 1.0 if lowest is None else float(lowest)
+    written = None if frequencies else applied_forces(ours.model, setup)  # the deck's own loads on all eight nodes
+    found: list[float] = []
+    for scale in ((1.0,) if frequencies else tuple(base * share for share in BELOW_SCALES)):
+        if frequencies:
+            applied = Applied(np.zeros(ours.model.mesh.nodes.shape), {})
+        else:
+            applied = replace(written, nodal=written.nodal * scale, couples=None if written.couples is None else written.couples * scale)
+        deck = write_deck(ours.model, setup, applied, plane=False, step="frequency" if frequencies else "buckle")
+        folder = Path(tempfile.mkdtemp(prefix="part-modes-"))
         try:
-            run = run_calculix(folder / "part.inp", ccx=ccx, workdir=folder, timeout_s=SOLVER_TIMEOUT_S, threads=SOLVER_THREADS)
-        except CalculixError as exc:
-            said = str(exc)
-            if "not found" in said:
-                return twin_not_run("it is not installed where this ran")
-            if "did not finish" in said:
-                return twin_not_run("it did not finish within its time on this mesh")
-            return twin_not_run("it could not solve this mesh as the part is held")
-        dat = run.dat_text
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
+            (folder / "part.inp").write_text(deck, encoding="utf-8")
+            try:
+                run = run_calculix(folder / "part.inp", ccx=ccx, workdir=folder, timeout_s=SOLVER_TIMEOUT_S, threads=SOLVER_THREADS)
+            except CalculixError as exc:
+                said = str(exc)
+                if "not found" in said:
+                    return twin_not_run("it is not installed where this ran")
+                if "did not finish" in said:
+                    return twin_not_run("it did not finish within its time on this mesh")
+                return twin_not_run("it could not solve this mesh as the part is held")
+            dat = run.dat_text
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        found += read_frequencies(dat) if frequencies else [f * scale for f in read_buckling_factors(dat) if f > 0]
     if frequencies:
         mine = [float(mode["hz"]) for mode in answer["modes"]]
-        theirs = read_frequencies(dat)
+        theirs = found
         what, unit = "natural frequencies", " Hz"
     else:
         mine = [float(mode["factor"]) for mode in answer["buckling"]["modes"]]
-        theirs = sorted(f * scale for f in read_buckling_factors(dat) if f > 0)
+        theirs = _distinct(sorted(found))
         what, unit = "buckling factors", ""
     compared = min(len(mine), len(theirs))
     if compared == 0:

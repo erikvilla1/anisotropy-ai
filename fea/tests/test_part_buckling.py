@@ -125,3 +125,24 @@ def test_the_second_solver_finds_the_lowest_factors_however_far_past_them_the_lo
     checked = modes_twin_check(solved)
     assert checked["name"] == BUCKLING_TWIN and checked["passed"] and checked["compared"] == 2, checked
     assert checked["theirs"][0] == pytest.approx(0.05, rel=0.01) and checked["theirs"][1] == pytest.approx(0.45, rel=0.02)
+
+
+def test_the_second_solver_fails_an_answer_that_missed_the_lowest_mode(strip):  # noqa: F811
+    """The twin exists to catch a lowest mode our solve missed: handed an answer whose first mode is the strip's second (0.45 at 20
+    times Euler's load, the true lowest 0.05 left out), its runs at a tenth and a hundredth of that load find 0.05 and it fails."""
+    import copy
+    from dataclasses import replace
+
+    from anisotropy_fea.calculix import find_ccx
+    from anisotropy_fea.part_modes import modes_twin_check
+
+    if find_ccx() is None:
+        pytest.skip("CalculiX is not available")
+    path, mapped = strip
+    solved = part_solve.solve(path, mapped, pressed(mapped, 20 * euler(), modes=2), element_size_mm=5.0)
+    wrong = copy.deepcopy(solved.answer)
+    wrong["buckling"]["modes"] = [{**wrong["buckling"]["modes"][1], "mode": 1}]
+    wrong["buckling"]["lowest_factor"] = wrong["buckling"]["modes"][0]["factor"]
+    checked = modes_twin_check(replace(solved, answer=wrong))
+    assert checked["run"] and not checked["passed"], checked
+    assert checked["theirs"][0] == pytest.approx(0.05, rel=0.01)

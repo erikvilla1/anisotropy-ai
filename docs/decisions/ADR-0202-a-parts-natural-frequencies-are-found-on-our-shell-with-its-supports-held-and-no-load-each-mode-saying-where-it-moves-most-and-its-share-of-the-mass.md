@@ -94,18 +94,20 @@ If CalculiX's frequency step on the same mesh, once added as the second solver, 
     - Frequencies: it is the check `twin`, and the standing's second-solver line is its words.
     - Buckling: it is `buckling twin`, beside the static answer's own `twin`. The standing adds it to the second-solver line, which warns where the factors differ.
     - A buckling setup with a moving support is not compared, said with why.
-  - CalculiX's buckle step finds the factors nearest 1, not the lowest. On the skin panel pressed with 2 kN, 14 times its buckling load, it found 0.609, 0.948, 1.69 and 2.02 and missed our 0.0698 and 0.401. Pressed with 100 N it found all four of ours within 1 %. The twin's loads are therefore the part's loads times our lowest factor, and its factors are scaled back.
+  - CalculiX's buckle step finds the factors nearest 1, not the lowest. This is measured, not documented. Its manual (the buckling section of the CalculiX ccx manual) describes a shifted solve of K − σK_G in ARPACK's buckling mode that starts again with σ = factor/500 when the factor found lies outside 5σ to 50000σ; that alone would not miss a lower factor. On the skin panel pressed with 2 kN, 14 times its buckling load, CalculiX 2.21 found 0.609, 0.948, 1.69 and 2.02 and missed our 0.0698 and 0.401. Pressed with 100 N it found all four of ours within 1 %.
+  - The twin therefore solves three buckle steps: the part's loads times our lowest factor, and a tenth and a hundredth of that (`BELOW_SCALES`). Each run's factors are scaled back to the part's loads, the three lists are merged with each mode once (factors within 0.5 % are one mode), and the lowest are compared with ours. Scaling by our factor alone would only look where our solve already looked: a mode below ours that our solve missed would be dropped, and the twin would pass a wrong answer (the benchmark thread's review). At a tenth and a hundredth, a mode below ours lies nearer CalculiX's shift and is found, so the check fails.
   - The job runs the frequency twin where it said "not run", and the factors' twin after the static twin of a buckling answer.
 - Why (evidence):
-  - `cd fea && uv run --extra mesh pytest -q tests/test_part_modes.py tests/test_part_buckling.py`: 9 passed (CalculiX 2.21).
+  - `cd fea && uv run --extra mesh pytest -q tests/test_part_modes.py tests/test_part_buckling.py`: 10 passed (CalculiX 2.21).
     - The strip's four lowest frequencies at 5 mm: within 0.1 % on its bends and 1.3 % on its twist.
     - Its buckling factor: within 0.3 %.
-    - Pressed at 20 times Euler's load, the scaled buckle step finds 0.05 and 0.45.
+    - Pressed at 20 times Euler's load, the scaled buckle steps find 0.05 and 0.45.
+    - Handed an answer whose first mode is the strip's second (0.45, the true lowest 0.05 left out), the twin finds 0.05 and fails it. With one run at our factor alone it passed that wrong answer.
   - The skin panel through the API:
     - frequencies within 0.16 % on all six modes;
     - buckling factors 0.06985, 0.3986, 0.6086 and 0.9487 against our 0.06983, 0.4007, 0.6083 and 0.9511 (0.53 % at most).
 - Consequences:
   - Both new kinds of answer now have the second solver every static answer has.
-  - The twin costs one more CalculiX run per answer, about 2 s on the panel.
+  - The twin costs one more CalculiX run per frequencies answer and three per buckling answer, about 2 s each on the panel.
   - The Abaqus and Ansys files of a frequency or a buckle step are still owed. With them, `write_deck`'s step is the model those files state.
-- How we will know it was wrong: if a part's modes and CalculiX's differ by more than 3 % where the mesh is fine enough for both, on a part whose shells are thin. Or if the scaled buckle step misses a mode below our lowest factor that a finer mesh of ours then finds.
+- How we will know it was wrong: if a part's modes and CalculiX's differ by more than 3 % where the mesh is fine enough for both, on a part whose shells are thin. Or if a mode below our lowest factor, more than a hundred times lower, is missed by both solvers and found later.

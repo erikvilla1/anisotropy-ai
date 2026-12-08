@@ -35,13 +35,13 @@
    "quality": {
     "elements": 4360,
     "corner_angle_degrees": {
-     "least": 48.62,
+     "least": 48.65,
      "least_wall": "W1",
      "most": 134.7,
      "most_wall": "W1"
     },
     "aspect_ratio": {
-     "most": 2.583,
+     "most": 2.561,
      "wall": "W1",
      "at_mm": [
       42.58,
@@ -57,7 +57,7 @@
     "poor": 0,
     "poor_on": {},
     "beside_lowest": [],
-    "says": "All 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.58 to 1"
+    "says": "All 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.56 to 1"
    }
   },
   "mass_g": 36.3404,
@@ -226,9 +226,9 @@
   "solver": {
    "name": "our shell",
    "version": "0.1.0",
-   "seconds": 2.948
+   "seconds": 2.92
   },
-  "seconds": 3.243,
+  "seconds": 3.196,
   "standing": {
    "schema": "anisotropy.part-standing.v1",
    "trusted": true,
@@ -255,7 +255,7 @@
     {
      "name": "mesh quality",
      "verdict": "pass",
-     "says": "all 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.58 to 1",
+     "says": "all 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.56 to 1",
      "walls": []
     },
     {
