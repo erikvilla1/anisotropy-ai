@@ -865,7 +865,7 @@
    "page": "ready",
    "route": "stages",
    "live": {
-    "judge": "Two stages: FEA runs; Layup and FEA wait on that result with the layup the sentence states",
+    "judge": "Two stages: FEA runs; Layup and FEA wait on that result with the layup the sentence states. A stage's line need not repeat the load or the layup: its quoted words carry the numbers",
     "stages": {
      "state": "staged",
      "list": [

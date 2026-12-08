@@ -1,0 +1,215 @@
+{
+ "staged": {
+  "id": "9b7a5be1-cc05-4d2e-8ca8-54f0876cf90d",
+  "kind": "plate",
+  "project": "2ec02775-5317-4b8c-b067-f76713628c7f",
+  "ask": "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds",
+  "state": "staged",
+  "stages": [
+   {
+    "n": 1,
+    "id": "6da1bd0d-887f-41d3-80d3-2fd5bf0fb1cc",
+    "agents": [
+     "fea"
+    ],
+    "shown": [
+     "FEA"
+    ],
+    "does": "Hold the bottom edge, pull the top edge, run and answer",
+    "words": [
+     "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds"
+    ],
+    "from_result": false,
+    "only_reads": false,
+    "approval": "engineer",
+    "state": "planned",
+    "plan": null,
+    "step_agents": {},
+    "run": null,
+    "facts": null,
+    "note": null
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 1,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 30,
+  "created_at": "2026-12-08T08:06:16.184059+00:00",
+  "withheld": false,
+  "run_id": "65befd1b-6c90-4e2d-8daa-c5d6e93c5f27"
+ },
+ "planned": {
+  "id": "9b7a5be1-cc05-4d2e-8ca8-54f0876cf90d",
+  "kind": "plate",
+  "project": "2ec02775-5317-4b8c-b067-f76713628c7f",
+  "ask": "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds",
+  "state": "waiting",
+  "stages": [
+   {
+    "n": 1,
+    "id": "6da1bd0d-887f-41d3-80d3-2fd5bf0fb1cc",
+    "agents": [
+     "fea"
+    ],
+    "shown": [
+     "FEA"
+    ],
+    "does": "Hold the bottom edge, pull the top edge, run and answer",
+    "words": [
+     "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds"
+    ],
+    "from_result": false,
+    "only_reads": false,
+    "approval": "engineer",
+    "state": "waiting",
+    "plan": {
+     "id": "ea47f3ae-1837-444a-9ca7-d9334da48773",
+     "kind": "plate",
+     "project": "2ec02775-5317-4b8c-b067-f76713628c7f",
+     "ask": "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds.",
+     "state": "proposed",
+     "steps": [
+      {
+       "n": 1,
+       "role": "Setup",
+       "tool": "hold",
+       "line": "Edge-Bottom: fixed (encastre)",
+       "quote": "clamp the bottom edge",
+       "regions": [
+        "Edge-Bottom"
+       ],
+       "change": {
+        "dofs": [
+         1,
+         2,
+         3,
+         4,
+         5,
+         6
+        ],
+        "action": "hold",
+        "region": "Edge-Bottom"
+       },
+       "question": null,
+       "state": "planned",
+       "note": null
+      },
+      {
+       "n": 2,
+       "role": "Setup",
+       "tool": "force",
+       "line": "Edge-Top: force of 2000 N along y (tension)",
+       "quote": "pull the top edge with 2 kN",
+       "regions": [
+        "Edge-Top"
+       ],
+       "change": {
+        "unit": "kN",
+        "sense": "tension",
+        "value": "2",
+        "action": "force",
+        "region": "Edge-Top"
+       },
+       "question": null,
+       "state": "planned",
+       "note": null
+      },
+      {
+       "n": 3,
+       "role": "Solver",
+       "tool": "check",
+       "line": "Check the setup before the run",
+       "quote": null,
+       "regions": [],
+       "change": null,
+       "question": null,
+       "state": "planned",
+       "note": null
+      },
+      {
+       "n": 4,
+       "role": "Solver",
+       "tool": "run",
+       "line": "Run the analysis",
+       "quote": "tell me if it holds",
+       "regions": [],
+       "change": null,
+       "question": null,
+       "state": "planned",
+       "note": null
+      },
+      {
+       "n": 5,
+       "role": "QA",
+       "tool": "qa",
+       "line": "Check the result: reference solver, mesh study, equilibrium, held corners",
+       "quote": null,
+       "regions": [],
+       "change": null,
+       "question": null,
+       "state": "planned",
+       "note": null
+      },
+      {
+       "n": 6,
+       "role": "Report",
+       "tool": "answer",
+       "line": "Answer: does it hold at 2 kN?",
+       "quote": "tell me if it holds",
+       "regions": [],
+       "change": null,
+       "question": "Does it hold at 2 kN?",
+       "state": "planned",
+       "note": null
+      }
+     ],
+     "done": [
+      "Edge-Bottom: fixed (encastre)",
+      "Edge-Top: force of 2000 N along y (tension)"
+     ],
+     "base": "8adfa134bc1d1b3b04853e5ba7350268be93e34a75e6c3ae6dbb614f2789a007",
+     "question": null,
+     "unread": [],
+     "reason": null,
+     "writer": "anthropic",
+     "model": "claude-opus-5-5",
+     "job": null,
+     "version": null,
+     "requests_left": 29,
+     "created_at": "2026-12-08T08:06:16.225519+00:00",
+     "approved_at": null,
+     "withheld": false,
+     "run_id": null,
+     "cases": [],
+     "case": null
+    },
+    "step_agents": {
+     "1": "FEA",
+     "2": "FEA",
+     "3": "Solver",
+     "4": "FEA",
+     "5": "QA",
+     "6": "FEA"
+    },
+    "run": null,
+    "facts": null,
+    "note": null
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 2,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 29,
+  "created_at": "2026-12-08T08:06:16.184059+00:00",
+  "withheld": false,
+  "run_id": "fe6c038f-cd35-4910-99bf-def5b175b9eb"
+ }
+}

@@ -16,11 +16,19 @@ write its steps.
 Give as few stages as the sentence needs. A sentence one stage can carry is one stage: never split work for
 show. Agents that set up, run or answer on the same model go in one stage together, so their steps are one
 plan and one approval. Open a new stage only where the work needs the result of an earlier stage, or where
-an agent that only reads must read first; an agent that only reads has a stage of its own.
+an agent that only reads must read first; an agent that only reads has a stage of its own. An agent that
+only reads works on the model as it stands, by itself: put no stage before it unless the sentence asks for
+that work too.
 
-For each stage give its agents by name, in one line what the stage does, with no number the sentence does
-not write, and its words: the quotes of the sentence this stage is to carry, each copied exactly, character
-for character. Never write words of your own for a stage to carry. When a stage's work is not in the
+A step the sentence makes depend on a result ("if it fails", "if the deflection is over 150 mm") goes in a
+stage of its own after the stage that gives that result, with from_result true, even when the sentence
+states what to change: never put the condition and the work it waits on in one stage.
+
+For each stage give its agents by name, in one line what the stage does, and its words. The line is short
+and plain, at most 160 characters, with no number the sentence does not write; it says what the stage will
+do ("Work the wing and say whether it passes"), never a result or a verdict, since nothing has run. A long
+sentence does not need a long line: the words carry the detail. The words are the quotes of the sentence
+this stage is to carry, each copied exactly, character for character. Never write words of your own for a stage to carry. When a stage's work is not in the
 sentence but will be in what an earlier stage finds (the change an earlier stage suggests), set from_result
 to true and quote only what the sentence itself says for that stage, or nothing; what it carries is chosen
 from that result once it is there. Otherwise from_result is false.

@@ -86,15 +86,23 @@ def spans_of(request: Any, plans: list[Any], runs: list[Any], calls: list[Any]) 
         if span.id != root.id and (span.parent is None or span.parent not in spans or span.parent == span.id):
             span.parent = root.id
     # each span reaches over what hangs under it: deepest first, so a stage takes its plan's and its runs' times
+    # a stage has no clock of its own, so it takes the times of what hangs under it and nothing of the request's start
     depth = {key: _depth(spans, key) for key in spans}
+    stages = {uuid.UUID(stage["id"]) for stage in request.stages}
+    timed: set[uuid.UUID] = set()
     for key in sorted(spans, key=lambda k: -depth[k]):
         span = spans[key]
-        if span.parent is not None:
-            parent = spans[span.parent]
+        if span.parent is None or (key in stages and key not in timed):
+            continue
+        parent = spans[span.parent]
+        if parent.id in stages and parent.id not in timed:
+            parent.start, parent.end = span.start, span.end
+            timed.add(parent.id)
+        else:
             parent.start, parent.end = min(parent.start, span.start), max(parent.end, span.end)
     for span in spans.values():  # a stage with nothing under it sits at its request's start; none ends before it begins
         span.end = max(span.end, span.start)
-    return sorted(spans.values(), key=lambda s: (depth[s.id], s.start, str(s.id)))
+    return sorted(spans.values(), key=lambda s: (depth[s.id], s.attributes.get("stage.n", 0), s.start, str(s.id)))
 
 
 def _depth(spans: dict[uuid.UUID, Span], key: uuid.UUID) -> int:

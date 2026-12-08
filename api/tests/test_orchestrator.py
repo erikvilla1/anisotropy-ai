@@ -32,6 +32,7 @@ from test_wings_api import capped
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "orchestrator" / "wing-request.json"
+PLATE_CONTRACT = CONTRACT.with_name("plate-request.json")
 WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
@@ -69,6 +70,8 @@ def test_the_orchestrators_file_is_read_and_its_words_are_the_fixtures():
     assert json.loads(WORDS.read_text(encoding="utf-8")) == ours, f"the orchestrator's words changed: run with {WRITE}=1 and run its questions"
     for call in specialists.ORCHESTRATOR_CALLS:
         assert spec.instructions(call).endswith(specialists.rule("decides")) and "  " not in spec.instructions(call)
+    # a limit the code holds a list to is stated in the words: a line too long was refused twice by a real model that was never told it
+    assert f"at most {orchestrator.MAX_DOES} characters" in spec.instructions("stages")
 
 
 def test_the_model_sees_the_sentence_the_kind_and_the_agents_with_their_tools_and_nothing_of_the_project():
@@ -444,6 +447,15 @@ def test_a_request_is_its_projects_owners_and_a_plate_is_planned_in_one_stage(st
     moved = client.post(f"/v1/projects/{pid}/requests/{body['id']}/advance").json()
     assert moved["state"] == "waiting" and moved["stages"][0]["plan"]["state"] == "proposed" and moved["stages"][0]["plan"]["ask"] == sentence + "."
     assert set(moved["stages"][0]["step_agents"].values()) <= {"FEA", "Solver", "QA", "Report", "Setup"}
+    # the contract the plate's page plays (tests/browser/workspace.spec.ts): the request listed, and its one stage planned and waiting
+    ours = {"staged": body, "planned": moved}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        PLATE_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(PLATE_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
     other = project(client, {"wing": capped()}, kind="wing")
     assert client.get(f"/v1/projects/{other}/requests/{body['id']}").status_code == 404, "a request is read under its own project"
     from access_tokens import token
