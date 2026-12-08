@@ -255,3 +255,17 @@ def test_a_governing_value_at_an_end_of_a_clamped_piece_of_an_edge_warns_where_t
         assert (check["verdict"] == "warn") is warns, check
         if warns:
             assert "an end of the clamped piece W1 C1" in check["says"]
+
+
+def test_the_stress_at_holes_check_of_a_settled_study_holds_and_one_not_known_warns_on_its_walls():
+    """ADR-0169 amendment 6 read into the standing: a study of a flat sheet's holes that settled passes; one not known from the mesh
+    warns on the walls it names, so a governing value there is not trusted; a result with no such check has no such line."""
+    base = result(walls=[("W1", 3.2, (100.0, 20.0, 1.5))])
+    assert "stress at holes" not in verdicts(part_standing(base, PLATE, CANTILEVER))
+    for passed, verdict, trusted in ((True, "pass", True), (False, "warn", False)):
+        found = copy.deepcopy(base)
+        found["checks"].append({"name": "stress at holes", "passed": passed, "walls": [] if passed else ["W1"],
+                                "says": "the stress at the holes settled" if passed else "the stress at the holes of W1 is not known from this mesh"})
+        standing = part_standing(found, PLATE, CANTILEVER)
+        assert verdicts(standing)["stress at holes"] == verdict and standing["trusted"] is trusted
+        assert ("unsettled" in standing["situations"]) is (not passed)

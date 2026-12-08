@@ -342,4 +342,6 @@ def test_each_trap_of_the_fea_exam_carries_the_skills_its_situations_load():
     assert len(exams) == 6
     for path in exams:
         reading = json.loads(path.read_text(encoding="utf-8"))["reading"]["reading"]
-        assert reading["situations"] and reading["skills"] == specialists.skills_for("fea", reading["situations"]), path.name
+        assert reading["skills"] == specialists.skills_for("fea", reading["situations"]), path.name
+        # the panel as the page holds it sets no trap, nor the bolted one now each hole is ringed (ADR-0169 amendment 6)
+        assert reading["situations"] or path.stem in ("exam-panel-sound", "exam-panel-bolted"), path.name

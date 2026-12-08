@@ -121,16 +121,28 @@ def test_no_name_the_file_gives_its_parts_is_said():
     assert not [n for n in names if n in text]
 
 
-def test_a_hole_too_small_for_the_solves_element_is_said_before_the_solve_and_a_finer_size_given_clears_it():
+def test_each_hole_of_a_surface_is_read_ringed_as_the_solve_rings_it_and_a_size_finer_than_the_ring_meshes_it_alone():
+    """ADR-0169 amendment 6: the solve rings every hole of a surface with `ROUND_A_HOLE` elements (`ring_edge`) when they are finer than
+    the size elsewhere, so the reading says the rings and finds no hole too coarse; a size asked finer than a ring meshes the hole alone."""
     panel = part("skin-panel-surface")  # holes of 10 and 16 mm
     reading = read_part_model(panel, setup(supports=[held("clamped", ("W1", "E4"))], loads=[pull((100, 0, 0), ("W1", "E2"))]))
     mesh = reading["mesh"]
-    assert mesh["size_from"] != "the request" and mesh["one_size_everywhere"]
-    assert {c["feature"] for c in mesh["coarse_beside"]} == {"hole H1", "hole H2"}
-    assert all(c["needed"] == 64 for c in mesh["coarse_beside"])
+    assert mesh["size_from"] != "the request" and not mesh["one_size_everywhere"]
+    assert mesh["rings"] == [{"wall": "W1", "hole": "H1", "elements": 64, "size_mm": round(math.pi * 10 / 64, 3)},
+                             {"wall": "W1", "hole": "H2", "elements": 64, "size_mm": round(math.pi * 16 / 64, 3)}]
+    assert mesh["coarse_beside"] == [] and "in rings of 64 elements round each hole" in reading["says"]
     fine = read_part_model(panel, setup(supports=[held("clamped", ("W1", "E4"))], loads=[pull((100, 0, 0), ("W1", "E2"))]),
                            element_size_mm=0.45)
-    assert fine["mesh"]["size_from"] == "the request" and fine["mesh"]["coarse_beside"] == []
+    assert fine["mesh"]["size_from"] == "the request" and fine["mesh"]["rings"] == [] and fine["mesh"]["one_size_everywhere"]
+    assert fine["mesh"]["coarse_beside"] == []
+
+
+def test_a_wall_too_narrow_for_the_size_asked_is_said_before_the_solve():
+    panel = part("skin-panel-surface")  # 80 mm wide: 50 mm elements leave it under two across
+    coarse = read_part_model(panel, setup(supports=[held("clamped", ("W1", "E4"))], loads=[pull((100, 0, 0), ("W1", "E2"))]),
+                             element_size_mm=50)
+    assert coarse["mesh"]["coarse_beside"] == [{"wall": "W1", "feature": "width", "elements": 1.6, "needed": 2, "size_there_mm": 40.0}]
+    assert "Too coarse beside width of W1." in coarse["says"] and "coarse-at-feature" in coarse["situations"]
 
 
 def test_walls_with_no_layup_and_walls_nothing_touches_are_listed():
@@ -181,10 +193,10 @@ def test_a_reading_names_the_situations_the_part_is_in_each_one_a_skill_of_the_f
 
     free = read_part_model(part("skin-panel-surface"), setup(supports=[held("pinned", ("W1", "E4"))],
                                                              loads=[{"id": "L1", "is": "point force", "wall": "W1", "force_N": [0, 0, -5],
-                                                                     "at_mm": [100.0, 20.0, 0.0]}]))
+                                                                     "at_mm": [100.0, 20.0, 0.0]}]), element_size_mm=50)
     assert free["situations"] == ["coarse-at-feature", "free-to-move", "point-force"]
     clamped = read_part_model(part("skin-panel-surface"), setup(supports=[held("clamped", ("W1", "E4"))],
-                                                                loads=[pull((1000, 0, 0), ("W1", "E2"))]), element_size_mm=0.45)
+                                                                loads=[pull((1000, 0, 0), ("W1", "E2"))]))
     assert clamped["situations"] == []
     skills = Path(__file__).parents[2] / "api" / "specialists" / "fea" / "skills"
     named = set()

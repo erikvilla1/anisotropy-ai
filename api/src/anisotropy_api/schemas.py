@@ -2040,19 +2040,31 @@ class RepairPlanRequest(PlanRequest):
 
     @model_validator(mode="after")
     def stated(self) -> Self:
-        if not self.repair:
-            raise ValueError("repair holds the repair's description as the page holds it; the object is empty")
-        size = len(json.dumps(self.repair, ensure_ascii=False).encode("utf-8"))
-        if size > VALUES_LIMIT_BYTES:
-            raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
+        repair_stated(self.repair)
         return self
 
 
+def repair_stated(repair: dict[str, Any]) -> None:
+    """A repair's description as a request carries it: not empty, and no bigger than a repair's description can be."""
+    if not repair:
+        raise ValueError("repair holds the repair's description as the page holds it; the object is empty")
+    size = len(json.dumps(repair, ensure_ascii=False).encode("utf-8"))
+    if size > VALUES_LIMIT_BYTES:
+        raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
+
+
 class RepairApproveRequest(Contract):
-    """A repair's plan approved: the description as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+    """A repair's plan approved: the description as the page holds it now, whose digest must be the plan's `base`, and that `base`.
+    The description is held to the plan request's rule (not empty, and no bigger than a repair's description), checked before the
+    digest is worked out."""
 
     repair: dict[str, Any]
     base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        repair_stated(self.repair)
+        return self
 
 
 class RepairApproveOutput(Contract):
@@ -2430,6 +2442,31 @@ class RepairAnswer(Contract):
     needs: list[dict[str, str]]
     bond_needs: list[dict[str, str]] = []
     ply_needs: list[dict[str, str]] = []
+
+
+class JointRequest(Contract):
+    """A bonded joint to work by hand (ADR-0184): its table as a JSON object, or its TOML text, in its own units. The engine reads it with
+    its own rules (`anisotropy_engine.joint`) and refuses anything unknown or missing."""
+
+    joint: dict[str, Any] | None = None
+    toml: Annotated[str, Field(min_length=1, max_length=200_000)] | None = None
+
+    @model_validator(mode="after")
+    def exactly_one_form(self) -> Self:
+        if (self.joint is None) == (self.toml is None):
+            raise ValueError("Give exactly one of joint (a JSON object) or toml (the joint's table as text)")
+        return self
+
+
+class JointAnswer(Contract):
+    """A bonded joint worked by hand (ADR-0184): the table as the engine read it and `joint_report` in its units: for each adhesive, the
+    joint under the load stated and at the adhesive's elastic limit load, with the shear stress at the stations and each adherend's
+    force at every step boundary."""
+
+    run_id: str | None = None
+    engine_version: str
+    joint: dict[str, Any]
+    report: dict[str, Any]
 
 
 class RepairSolveAnswer(Contract):

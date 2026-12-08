@@ -11,8 +11,9 @@ engine's numbers of each layup. This reads them together into one answer, `aniso
 - `supports_and_loads`: each support and load with where it acts; the total applied force and its moment about the middle of the part's
   box; whether the supports leave the part free to move as a rigid body (`rigid_body`), and if they do, whether the loads push it that
   way; the walls nothing holds or loads;
-- `mesh`: the element size the solve will take (the request's, or the solve's own rule, `part_solve.default_element_size`), about how many
-  elements, the shell that will answer, and the features a mesh of one size everywhere will be too coarse beside: a hole with fewer
+- `mesh`: the element size the solve will take (the request's, or the solve's own rule, `part_solve.default_element_size`), the rings
+  of elements the solve lays round each hole of a surface (`part_solve.ring_edge`, ADR-0169 amendment 6), about how many elements, the
+  shell that will answer, and the features the mesh will be too coarse beside: a hole with fewer
   elements round it than reading the stress beside it takes, a curve turned in too few, a wall too narrow, by the solve's own rules
   (`part_solve.small_features`), read here before the solve;
 - `missing`: what stops the solve (the check's problems, and a part free to move as a rigid body) and what does not stop it but should be
@@ -67,6 +68,7 @@ from .part_solve import (
     answering_shell,
     default_element_size,
     expected_elements,
+    ring_edge,
 )
 
 SCHEMA = "anisotropy.part-reading.v1"
@@ -601,7 +603,8 @@ def _mesh(part_map: dict, walls: dict[str, dict], element_size_mm: float | None)
         size, rule = default_element_size(part_map)
     else:
         size, rule = float(element_size_mm), "the request"
-    coarse = []
+    surfaces = all(wall.get("drawn_as") == "mid-surface" for wall in walls.values())
+    coarse, rings = [], []
     for wall_id, wall in walls.items():
         for hole in wall.get("holes") or []:
             across = float(hole["diameter_mm"]) if hole.get("is") == "round" else float(min(hole.get("size_mm") or [0.0]))
@@ -610,7 +613,11 @@ def _mesh(part_map: dict, walls: dict[str, dict], element_size_mm: float | None)
             perimeter = math.pi * across if hole.get("is") == "round" else 2.0 * sum(float(v) for v in hole.get("size_mm") or [])
             longest = math.pi * across / ROUND_A_HOLE
             needed = math.ceil(round(perimeter / longest, 6))
-            elements = perimeter / size
+            edge = ring_edge(hole)  # the solve rings a hole of a surface with elements this long (ADR-0169 amendment 6)
+            ringed = surfaces and edge < size
+            if ringed:
+                rings.append({"wall": wall_id, "hole": hole["id"], "elements": math.ceil(round(perimeter / edge, 6)), "size_mm": _r(edge)})
+            elements = perimeter / (edge if ringed else size)
             if elements < needed:
                 coarse.append({"wall": wall_id, "feature": f"hole {hole['id']}", "elements": _r(elements), "needed": needed,
                                "size_there_mm": _r(longest)})
@@ -625,10 +632,9 @@ def _mesh(part_map: dict, walls: dict[str, dict], element_size_mm: float | None)
         if narrowest and narrowest / size < FEWEST_ACROSS:
             coarse.append({"wall": wall_id, "feature": "width", "elements": _r(narrowest / size), "needed": FEWEST_ACROSS,
                            "size_there_mm": _r(narrowest / FEWEST_ACROSS)})
-    surfaces = all(wall.get("drawn_as") == "mid-surface" for wall in walls.values())
     shell = answering_shell(part_map) if surfaces else None
     return {"element_size_mm": size, "size_from": rule, "elements_about": expected_elements(part_map, size),
-            "one_size_everywhere": True, "shell": {"ours": "our own shell (MITC4)", "calculix": "CalculiX (S8R)"}.get(shell) if shell else None,
+            "one_size_everywhere": not rings, "rings": rings, "shell": {"ours": "our own shell (MITC4)", "calculix": "CalculiX (S8R)"}.get(shell) if shell else None,
             "solved_here": surfaces, "coarse_beside": coarse}
 
 
@@ -711,7 +717,11 @@ def says(reading: dict) -> str:
         else:
             out.append(f"The supports {'' if rigid['certain'] else 'may '}leave it free to {'; '.join(rigid['free_words'])}"
                        + (", and the loads push it that way." if rigid["loads_push_it"] else "."))
-    out.append(f"Mesh: {mesh['element_size_mm']:g} mm elements everywhere ({mesh['size_from'] if mesh['size_from'] == 'the request' else 'the solve’s own size'}), "
+    counts = sorted({r["elements"] for r in mesh["rings"]})
+    rings = ("" if not counts else f", in rings of {counts[0]} elements round each hole" if len(counts) == 1 else
+             ", in rings round each hole (" + _and([f"{r['elements']} round hole {r['hole']} of {r['wall']}" for r in mesh["rings"]]) + ")")
+    out.append(f"Mesh: {mesh['element_size_mm']:g} mm elements{' everywhere' if not rings else ''} "
+               f"({mesh['size_from'] if mesh['size_from'] == 'the request' else 'the solve’s own size'}){rings}, "
                f"about {mesh['elements_about']:,}" + (f", solved on {mesh['shell']}" if mesh["shell"] else "") + "."
                + (f" Too coarse beside {_and([c['feature'] + ' of ' + c['wall'] for c in mesh['coarse_beside']])}." if mesh["coarse_beside"] else ""))
     thick = [w for w in shape["walls"] if w["thick_for_a_shell"]]
