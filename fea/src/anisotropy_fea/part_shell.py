@@ -3,9 +3,9 @@ shell on walls in space (`facet_shell`) instead of CalculiX's composite S8R shel
 (`anisotropy.part-result.v1`). Theory: `fea/docs/theory.md`, Section 20.
 
 Since the switch (amendment 4, `part_solve.SHELL`) the part flow answers from this shell (`solve_model`, through `part_solve.solve`),
-except a part with a hole, which CalculiX answers until our rings round a hole are refined until the answer settles; CalculiX's shell
-is the twin that checks our answer on the same mesh (`second_solver_check`, run by `part_job`). It reads the part as the part flow
-reads it and solves the same mesh:
+and since amendment 8 a part with a hole too, its rings round a hole refined until the answer settles (`part_hole_study`); CalculiX's
+shell is the twin that checks our answer on the same mesh (`second_solver_check`, run by `part_job`). It reads the part as the part
+flow reads it and solves the same mesh:
 
 - The model. `build_model` meshes the part in four-node quadrilaterals and promotes them to S8R by adding a node at the middle of every
   edge (`wing_model.quadratic`), which keeps the corner nodes first. Our shell takes the corners alone: the same elements, each listed
@@ -27,9 +27,11 @@ reads it and solves the same mesh:
   (`facet_shell.recovered_curvature`, amendment 5) so a moment that changes along a wall is read at the point, and their strength ratios (`facet_shell.facet_strength_ratios`), given in the part flow's form
   (`part_solve.Points`): plies counted from side A, the faces of a ply bottom (side B's) then top. The middle nodes' displacements are
   their edges' means, as the bilinear element moves, so everything that reads a solve of the part flow reads this one.
-- The stress at the free edges, a hole's among them, read at the edge itself (`edge_faces`, amendment 3): the Gauss points lie a
-  fifth of an element inside, where an edge's peak reads low. A wall's lowest ratio is the lower of the two readings, and the answer
-  says when it lies at a free edge and names the hole.
+- The stress at the free edges read at the edge itself (`edge_faces`, amendment 3): the Gauss points lie a fifth of an element inside,
+  where an edge's peak reads low. A hole's edge is read from the sides along it (`hole_edge_faces`, amendment 8): the one force and
+  one moment along a free edge, from each side's own stretch and bending. A wall's lowest ratio is the lower of the readings, and the
+  answer says when it lies at a free edge and names the hole. One mesh's check of the stress at holes is `part_solve.hole_peaks` with
+  the peak our shell is measured for (`PEAK_MEASURED`).
 - The twin check (`twin_check`, amendment 3): our shell beside CalculiX on one mesh, displacements and ply stresses away from the
   features where the two differ by design, in words that name no tool; a twin CalculiX cannot solve here is said with why
   (`twin_not_run`, amendment 4).
@@ -52,7 +54,8 @@ import numpy as np
 
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.laminate import Ply as EnginePly
-from anisotropy_engine.laminate import abd_matrices
+from anisotropy_engine.laminate import abd_matrices, ply_interfaces
+from anisotropy_engine.response import ply_surface_arrays
 
 from . import __version__
 from .calculix import CalculixError
@@ -88,6 +91,7 @@ from .part_solve import (
     _where,
     build_model,
     held_nodes,
+    hole_peaks,
     read_setup,
     setup_ready,
     small_features,
@@ -113,6 +117,12 @@ NOT_COMPARED = ("this answer and the second solver's are not compared within two
                 "a free edge: at the first three "
                 "both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle "
                 "move against each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more")
+PEAK_MEASURED = 3.4538  # the sharpest peak beside a hole (`part_solve.laminate_peak`, the largest over every direction of pull) that our
+# shell, its hole's edge read from the sides along it (`hole_edge_faces`), is measured to read within 1 % of a refined mesh at
+# `part_solve.ROUND_A_HOLE` elements round the hole: on the open-hole plate of our own, each laminate pulled in its plane where it
+# peaks most and bent by a pressure (ADR-0182 amendment 8), [0/45/-45/90/0]s, 3.4538, read 0.96 % and 0.78 % high, and every laminate
+# below it 0.97 % high at most. [0/45/0/-45]s pulled where it peaks most, 3.6354, read 1.07 % high bent, and [0/90]2s, 5.458, 6.7 %
+# high pulled. One mesh past it is not known; the study refines it (`part_hole_study`), as a job always does
 BALANCE = 1e-9  # our solve keeps every digit: the reactions balance the loads to this share of the forces (and moments) added up
 
 
@@ -240,6 +250,72 @@ def edge_faces(solution: FacetSolution, plies, acted: np.ndarray, corner_curvatu
     rows = np.flatnonzero(on)[first]
     return (PlyFaces(element=element[rows], point=faces.point[rows], ply=faces.ply[rows], face=faces.face[rows],
                      height=faces.height[rows], place=faces.place[rows], stress_12=stress), node[rows])
+
+
+def hole_edge_faces(model: PartModel, solution: FacetSolution, plies, acted: np.ndarray) -> tuple[PlyFaces, np.ndarray]:
+    """Every ply face's stress at the middle of each element side along a hole's edge, read from that side's own stretch and bending
+    (ADR-0182 amendment 8, theory Section 20.9). A free edge carries no force and no moment across it, so the laminate's state at the
+    edge is one force per length and one moment along it, N_tt and M_tt. The side's ends give two of its strains: the stretch along it,
+    (u_b - u_a).(x_b - x_a) / L^2, and the curvature along it, the turn of the normal (theta x n) from end to end over L, along the
+    side. The laminate's compliance (the inverse of its ABD) with N and M along the side alone ties those two strains to N_tt and M_tt,
+    and gives every strain and curvature at the side's middle, through the engine's plies to each ply's faces. The corners' own strain
+    (`edge_faces`) is a bilinear element's, read where it is least accurate, and closes on the edge's stress at first order as a hole's
+    ring is refined; the nodes' displacements and rotations close at second. A side with an end held, or where a force acts, is not
+    read so (`edge_faces`). Answers the faces, one row a side, laminate, ply and face (`point` the side, from its element's corner
+    `point` to the next), and each row's first node."""
+    shell, frames = solution.shell, solution.frames
+    sides = np.stack([shell.elements, np.roll(shell.elements, -1, axis=1)], axis=2).reshape(-1, 2)  # element k's side j at 4 k + j
+    _, inverse, counts = np.unique(np.sort(sides, axis=1), axis=0, return_inverse=True, return_counts=True)
+    touched = np.zeros(shell.node_count, dtype=bool)
+    touched[np.asarray(acted, dtype=np.int64)] = True
+    candidates = np.flatnonzero((counts[inverse.ravel()] == 1) & ~touched[sides].any(axis=1))
+    element = candidates // 4
+    start = hole_of(model, shell.nodes, sides[candidates, 0], element)
+    end = hole_of(model, shell.nodes, sides[candidates, 1], element)
+    along = np.array([a is not None and a == b for a, b in zip(start, end)], dtype=bool)
+    index, element = candidates[along], element[along]
+    if not index.size:
+        return (PlyFaces(*(np.zeros(0, dtype=np.int64) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3))),
+                np.zeros(0, dtype=np.int64))
+    a, b = sides[index, 0], sides[index, 1]
+    moved, turned = np.asarray(solution.displacement)[:, :3], np.asarray(solution.displacement)[:, 3:6]
+    span = shell.nodes[b] - shell.nodes[a]
+    length = np.linalg.norm(span, axis=1)
+    tangent = span / length[:, None]
+    normal = frames.rotation[element, 2]
+    stretch = ((moved[b] - moved[a]) * span).sum(axis=1) / length**2
+    bend = (np.cross(turned[b] - turned[a], normal) * tangent).sum(axis=1) / length
+    local = np.einsum("kij,kj->ki", frames.rotation[element], tangent)  # the side's direction in its element's axes
+    along_side = np.column_stack([local[:, 0] ** 2, local[:, 1] ** 2, local[:, 0] * local[:, 1]])  # N = N_tt (c^2, s^2, cs)
+    middle = (shell.nodes[a] + shell.nodes[b]) / 2
+    section_of = np.asarray(shell.section_of)[element]
+    rows = []
+    for s, laminate in enumerate(shell.sections):
+        members = np.flatnonzero(section_of == s)
+        if not members.size:
+            continue
+        compliance = np.linalg.inv(np.block([[laminate.A, laminate.B], [laminate.B, laminate.D]]))
+        t = along_side[members]
+        tied = np.einsum("ki,ij,kj->k", t, compliance[:3, :3], t), np.einsum("ki,ij,kj->k", t, compliance[:3, 3:], t), \
+            np.einsum("ki,ij,kj->k", t, compliance[3:, :3], t), np.einsum("ki,ij,kj->k", t, compliance[3:, 3:], t)
+        aa, ab, ba, bb = tied
+        det = aa * bb - ab * ba
+        force = (bb * stretch[members] - ab * bend[members]) / det
+        moment = (aa * bend[members] - ba * stretch[members]) / det
+        resultants = np.hstack([t * force[:, None], t * moment[:, None]])  # (k, 6): N then M in the element's axes
+        state = resultants @ compliance.T
+        stack = list(plies[s])
+        count = len(stack)
+        _, _, _, stress_12 = ply_surface_arrays(stack, state[:, :3], state[:, 3:])
+        z = ply_interfaces(stack)
+        ply = np.tile(np.repeat(np.arange(count), 2), members.size)
+        face = np.tile([0, 1], members.size * count)
+        height = z[ply + face]
+        each = np.repeat(members, count * 2)
+        rows.append((element[each], (index % 4)[each], ply, face, height, middle[each] + height[:, None] * normal[each],
+                     stress_12.reshape(-1, 3), a[each]))
+    columns = [np.concatenate(column) for column in zip(*rows)]
+    return PlyFaces(*columns[:7]), columns[7]
 
 
 def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np.ndarray) -> np.ndarray:
@@ -476,7 +552,13 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
 
     # The stress at the free edges, a hole's among them, read at the edge itself (ADR-0182 amendment 3).
     acted = np.concatenate([*owned.values(), np.flatnonzero(np.abs(loads.forces).sum(axis=1) > 0)]).astype(np.int64)
-    edge, edge_node = edge_faces(solution, ours.plies, acted, corner_curvature)
+    # At a hole's edge, read from the sides along it (amendment 8): the free edges elsewhere keep their corners' reading.
+    corner, corner_node = edge_faces(solution, ours.plies, acted, corner_curvature)
+    off_holes = np.array([hole is None for hole in hole_of(model, shell.nodes, corner_node, corner.element)], dtype=bool)
+    sided, sided_node = hole_edge_faces(model, solution, ours.plies, acted)
+    edge = PlyFaces(*(np.concatenate([np.asarray(getattr(corner, name))[off_holes], np.asarray(getattr(sided, name))])
+                      for name in PlyFaces.__dataclass_fields__))
+    edge_node = np.concatenate([corner_node[off_holes], sided_node])
     edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion)
     edge_hole = hole_of(model, shell.nodes, edge_node, edge.element)
 
@@ -514,6 +596,9 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     first = int(np.flatnonzero((mesh.elements == worst).any(axis=1))[0])
     supports_out, checks = our_reactions(model, setup, ours, loads, owned, solution)
     checks.append(small_features(model, part_map, walls_out))
+    peaks = hole_peaks(model, setup, walls_out, PEAK_MEASURED)  # one mesh's check; the study puts its own in its place
+    if peaks is not None:
+        checks.append(peaks)
     answer = {
         "schema": SCHEMA,
         "state": "solved",

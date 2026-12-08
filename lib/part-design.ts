@@ -14,7 +14,8 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 const plural = (word: string): string => (word.endsWith("s") ? word : `${word}s`);
 const angle = (a: number): string => `${a < 0 ? "−" : ""}${shown(Math.abs(a), 3)}`;
 
-/** The design's stages in plain words, as its job names them: the check, the mesh, then each round's solve and sizing. */
+/** The design's stages in plain words, as its job names them: the check, the mesh, then each round's solve and sizing, and for a part
+ * with a hole the study of the verifying solve's holes (`settle`, ADR-0182 amendment 8). */
 export function designWords(job: PartDesignJob): string {
   if (job.state === "queued") return "Waiting for a solver";
   if (job.state === "running") {
@@ -25,6 +26,7 @@ export function designWords(job: PartDesignJob): string {
     if (round?.[1] === "size") return `Sizing the layups, round ${round[2]}`;
     if (stage === "check") return "Checking the setup";
     if (stage === "mesh") return "Meshing the walls";
+    if (stage === "settle") return "Refining the mesh round the holes until the answer settles";
     return capital(stage);
   }
   if (job.state === "done") return job.result?.state === "fell short" ? "Fell short" : "Designed";
