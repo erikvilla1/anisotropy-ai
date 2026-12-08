@@ -22,6 +22,7 @@ import copy
 import importlib.util
 import json
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -60,6 +61,7 @@ from anisotropy_fea.part_solve import (
     hole_edge_faces,
     laminate_peak,
     read_setup,
+    wall_depth,
 )
 
 FEA = Path(__file__).parents[1]
@@ -630,6 +632,49 @@ def test_a_curve_whose_elements_span_too_much_of_its_turn_and_a_wall_too_narrow_
     assert narrow["features"] == [{"wall": "W1", "feature": "width", "elements": 1.67, "needed": 2, "beside_lowest": None}]
     assert "W1 is 1.7 elements across its 20 mm, and bending across a wall takes 2" in narrow["says"]
 
+
+
+@needs_gmsh
+def test_a_walls_depth_at_a_place_is_the_widest_circle_inside_it_that_holds_that_place(tmp_path):
+    """ADR-0182 amendment 6. A strip 20 mm wide is 20 mm deep everywhere along it, at its clamped corner as in its middle; a triangle
+    100 mm along its base and 40 mm high is as deep as its base is long, near its square corner, and under a millimetre or two near its
+    sharp tip, under one element of 5 mm: a place there is too shallow to bend across, however wide the wall is overall."""
+    drawn = Drawn(tmp_path)
+
+    def triangle(occ):
+        corners = [occ.addPoint(x, y, 0) for x, y in ((0, 0), (100, 0), (0, 40))]
+        occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(corners[i], corners[(i + 1) % 3]) for i in range(3)])])
+
+    depths = {}
+    for name, draw in (("strip", lambda occ: occ.addRectangle(0, 0, 0, 100, 20)), ("triangle", triangle)):
+        path = drawn.write(draw, f"{name}.step")
+        mapped = read_part_map(path)
+        edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+        stated = read_setup(mapped, setup(["W1"], CROSS_PLY, clamped(("W1", edges[0]["id"])), pulled((100, 0, 0), ("W1", edges[-1]["id"]))))
+        model = build_model(path, mapped, stated, 5.0 if name == "triangle" else 10.0)
+        depths[name] = [wall_depth(model, "W1", at, 4 * model.element_size_mm) for at in ((2, 2, 0), (50, 10, 0), (95, 1, 0))]
+    assert depths["strip"] == pytest.approx([20.0, 20.0, 20.0], abs=1e-9)
+    near_corner, middle, tip = depths["triangle"]
+    assert near_corner > 2 * 5.0 and middle >= 4 * 5.0 and 0 < tip < 2.0
+
+
+@needs_gmsh
+def test_a_wall_whose_lowest_ratio_lies_where_it_is_shallower_than_two_elements_is_named(tmp_path):
+    """ADR-0182 amendment 6. The example wing's ribs, 47 mm deep, are 3.1 elements across at 15 mm and pass the rule on a wall's
+    narrowest; their lowest ratio lies in their tail behind the rear spar, where the skins close on it and it is 6 to 9 mm deep, under one
+    element, and each is named for it. The tip rib's lowest lies where it is deep; the rear spar, 29.7 mm, is 1.98 elements across."""
+    step = tmp_path / "wing.step"
+    mapped, stated = clamped_wing(step)
+    check = mesh_check(solve(step, mapped, stated, element_size_mm=15.0).answer)
+    assert not check["passed"] and check["walls"] == ["W4", "W6", "W7", "W8"]
+    named = {entry["wall"]: entry for entry in check["features"]}
+    assert named["W4"]["feature"] == "width" and named["W4"]["elements"] == 1.98
+    for rib in ("W6", "W7", "W8"):
+        assert named[rib]["feature"] == "depth" and named[rib]["beside_lowest"] and named[rib]["needed"] == 2
+        assert 0.3 < named[rib]["elements"] < 1
+    # the lowest's place in the tail moves among near-equal points from one solve to the next, and the depth with it
+    assert re.search(r"W6 is 0\.\d+ elements across where its lowest strength ratio lies \(\d\.?\d? mm\), and bending across a wall "
+                     r"takes 2", check["says"])
 
 def test_the_default_element_size_covers_the_part_with_about_two_thousand_elements_and_four_across_its_narrowest_wall():
     size, rule = default_element_size({"walls": [{"area_mm2": 4000.0, "size_mm": [200.0, 20.0]}]})

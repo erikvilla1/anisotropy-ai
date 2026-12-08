@@ -179,6 +179,11 @@ TURN_A_CURVE_DEG = 360.0 / 32  # the most of a curved wall's turn one element sp
 # tube 40 mm across under an inside pressure, solved here, read its hoop ply's stress away from its ends 6.5 % above that of 96
 # elements round at 16 round, 0.9 % at 24 and 0.1 % at 32 (2026-12-04, ADR-0169 amendment 3)
 FEATURE_REACH = 2  # a wall's lowest strength ratio lies beside a feature when within this many elements of its edge
+DEPTH_SAMPLES = 4  # steps a side across each element, its corners and edges included, at whose points the circles that measure a wall's
+# depth are centred (`wall_depth`): a quarter of an element apart, so a strip's middle line is a centre at any count of elements across. A wall narrows where its outline does (a rib's tail between two
+# skins, a gusset's tip), so its overall narrowest can leave the place of its lowest ratio under one element deep: the example wing's
+# ribs, 47 mm deep, are 5 mm deep where their lowest ratio lies at 8.5 mm elements, and our shell read it 66.8 there and 80.3 at 6 mm
+# (CalculiX 77.7 at 6 mm), 2026-12-07
 MESH_CHECK = "mesh at small features"
 RING_GROWTH = 0.1  # beside a hole, elements of the hole's own size (`ring_edge`) grow by this share of their distance from it to the
 # solve's size, so a hole takes its elements round it however coarse the rest; at 0.2 the hole's edge read up to half a percent either
@@ -1829,13 +1834,54 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     return answer, u, Points(element, ply, places, heights, local, ratio, under)
 
 
+def _to_segments(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Each of (k, 3) points' distance to the nearest of the segments from a to b, (s, 3) each."""
+    ab = b - a
+    length2 = np.einsum("si,si->s", ab, ab)
+    t = np.clip(np.einsum("ksi,si->ks", points[:, None, :] - a[None], ab) / np.where(length2 > 0, length2, 1.0), 0.0, 1.0)
+    return np.linalg.norm(points[:, None, :] - (a[None] + t[..., None] * ab[None]), axis=2).min(axis=1)
+
+
+def wall_depth(model: PartModel, wall: str, at_mm, reach_mm: float) -> float:
+    """A wall's depth at a place, in mm, up to `reach_mm`: the diameter of the widest circle inside the wall that holds the middle of
+    its element nearest `at_mm` (ADR-0182 amendment 6). The circles are centred on a grid of `DEPTH_SAMPLES` steps a side through each
+    of the wall's elements within `reach_mm` / 2 of that middle, corners and edges included, each as wide as its centre's distance to
+    the wall's edge: the edges of its elements that no other of its elements shares, a free edge or a joint with another wall. In a
+    strip it is the strip's width; at a corner of a wide wall about three elements; in a rib's tail between two skins, the depth
+    between them."""
+    chosen = np.flatnonzero(model.wall_of == wall)
+    corners = model.mesh.elements[chosen, :4]
+    points = model.mesh.nodes[corners] * 1e3  # (k, 4, 3) mm
+    middles = points.mean(axis=1)
+    middle = middles[int(np.argmin(np.linalg.norm(middles - np.asarray(at_mm, dtype=float), axis=1)))]
+    radius = reach_mm / 2
+    edges = np.sort(np.stack([corners, np.roll(corners, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
+    unique, counts = np.unique(edges, axis=0, return_counts=True)
+    a, b = model.mesh.nodes[unique[counts == 1, 0]] * 1e3, model.mesh.nodes[unique[counts == 1, 1]] * 1e3
+    near = np.linalg.norm((a + b) / 2 - middle, axis=1) <= 2 * radius + np.linalg.norm(b - a, axis=1)
+    if not near.any():
+        return reach_mm
+    spread = np.linalg.norm(points - middles[:, None, :], axis=2).max(axis=1)
+    close = np.linalg.norm(middles - middle, axis=1) <= radius + spread
+    s = np.linspace(0.0, 1.0, DEPTH_SAMPLES + 1)
+    xi, eta = (grid.ravel() for grid in np.meshgrid(s, s))
+    weights = np.stack([(1 - xi) * (1 - eta), xi * (1 - eta), xi * eta, (1 - xi) * eta], axis=1)  # the bilinear shape functions
+    centres = np.einsum("qa,kai->kqi", weights, points[close]).reshape(-1, 3)
+    away = np.linalg.norm(centres - middle, axis=1)
+    centres, away = centres[away <= radius], away[away <= radius]
+    to_edge = np.minimum(_to_segments(centres, a[near], b[near]), radius)
+    holds = to_edge >= away
+    return float(min(2 * to_edge[holds].max(), reach_mm)) if holds.any() else 0.0
+
+
 def small_features(model: PartModel, part_map: dict, walls_out: list[dict]) -> dict:
     """Whether the mesh is fine enough beside the part's small features to trust the stress there (ADR-0169 amendment 3): every hole
     with elements along its edge no longer than a round hole of its narrowest span takes (`ROUND_A_HOLE` round it), every curved wall
     with elements spanning no more than `TURN_A_CURVE_DEG` of its turn at its tightest radius, and every wall `FEWEST_ACROSS` elements
-    across or more. The check names each feature that falls short, how many elements it has and how many it takes, and the walls whose
-    strength ratio it leaves untrusted (`walls`), saying where a wall's lowest ratio lies beside it. A rule on the mesh alone: it holds
-    for any part, and needs no answer to compare with."""
+    across or more, overall and where its lowest strength ratio lies (`wall_depth`, ADR-0182 amendment 6). The check names each feature
+    that falls short, how many elements it has and how many it takes, and the walls whose strength ratio it leaves untrusted (`walls`),
+    saying where a wall's lowest ratio lies beside it. A rule on the mesh alone: it holds for any part, and needs no answer to compare
+    with."""
     size = model.element_size_mm
     short, untrusted = [], []
     lowest = {wall["id"]: wall for wall in walls_out}
@@ -1870,6 +1916,16 @@ def small_features(model: PartModel, part_map: dict, walls_out: list[dict]) -> d
                           f"{FEWEST_ACROSS}", {"wall": wall["id"], "feature": "width", "elements": round(narrowest / size, 2),
                                                "needed": FEWEST_ACROSS, "beside_lowest": None}))
             untrusted.append(wall["id"])
+            continue
+        at = lowest.get(wall["id"], {}).get("at_mm")
+        if at is not None:
+            depth = wall_depth(model, wall["id"], at, 2 * FEWEST_ACROSS * size)
+            if round(depth / size, 2) < FEWEST_ACROSS:
+                short.append((f"{wall['id']} is {depth / size:.2g} elements across where its lowest strength ratio lies ({depth:.2g} mm), "
+                              f"and bending across a wall takes {FEWEST_ACROSS}",
+                              {"wall": wall["id"], "feature": "depth", "elements": round(depth / size, 2), "needed": FEWEST_ACROSS,
+                               "beside_lowest": True}))
+                untrusted.append(wall["id"])
     if not short:
         return {"name": MESH_CHECK, "passed": True, "features": [], "walls": [],
                 "says": (f"at {size:g} mm every hole has the elements round it that reading the stress beside it takes, every curve "
