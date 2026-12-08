@@ -34,13 +34,13 @@
    "quality": {
     "elements": 4360,
     "corner_angle_degrees": {
-     "least": 48.65,
+     "least": 48.62,
      "least_wall": "W1",
      "most": 134.7,
      "most_wall": "W1"
     },
     "aspect_ratio": {
-     "most": 2.561,
+     "most": 2.583,
      "wall": "W1",
      "at_mm": [
       42.58,
@@ -56,7 +56,7 @@
     "poor": 0,
     "poor_on": {},
     "beside_lowest": [],
-    "says": "All 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.56 to 1"
+    "says": "All 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.58 to 1"
    }
   },
   "displacement": {
@@ -77,7 +77,7 @@
    {
     "id": "W1",
     "name": "Skin panel",
-    "lowest_strength_ratio": 9.1091,
+    "lowest_strength_ratio": 9.10912,
     "ply": 1,
     "angle_degrees": 0.0,
     "at_mm": [
@@ -92,7 +92,7 @@
     "at_hole_edge": "H2",
     "hot_spots": [
      {
-      "lowest_strength_ratio": 9.1091,
+      "lowest_strength_ratio": 9.10912,
       "ply": 1,
       "angle_degrees": 0.0,
       "mode": "in-plane shear",
@@ -110,40 +110,40 @@
       "mode": "in-plane shear",
       "at_mm": [
        152.500688,
-       32.331207,
+       32.331208,
        0.73152
       ]
      },
      {
-      "lowest_strength_ratio": 10.7869,
+      "lowest_strength_ratio": 10.7868,
       "ply": 6,
       "angle_degrees": 0.0,
       "mode": "in-plane shear",
       "at_mm": [
-       48.436767,
-       44.792938,
+       48.436776,
+       44.792897,
        -0.18288
       ]
      },
      {
-      "lowest_strength_ratio": 10.7951,
+      "lowest_strength_ratio": 10.7945,
       "ply": 6,
       "angle_degrees": 0.0,
       "mode": "in-plane shear",
       "at_mm": [
-       48.43672,
-       35.20709,
+       48.436707,
+       35.207067,
        -0.18288
       ]
      },
      {
-      "lowest_strength_ratio": 18.3206,
-      "ply": 1,
-      "angle_degrees": 0.0,
+      "lowest_strength_ratio": 18.3149,
+      "ply": 2,
+      "angle_degrees": 90.0,
       "mode": "in-plane shear",
       "at_mm": [
-       144.105464,
-       33.115251,
+       144.105869,
+       33.115672,
        0.54864
       ]
      }
@@ -196,13 +196,13 @@
     "holds": "clamped",
     "force_N": [
      2000.0,
-     4.34042e-12,
-     -2.82825e-25
+     2.07701e-12,
+     -1.30252e-25
     ],
     "moment_N_mm": [
-     8.86711e-25,
-     4.11452e-23,
-     1.36285e-09
+     1.23119e-24,
+     1.82169e-23,
+     -1.00552e-09
     ],
     "about_mm": [
      0.0,
@@ -226,12 +226,12 @@
    {
     "name": "equilibrium",
     "passed": true,
-    "says": "the supports' reactions balance the applied loads to 4.1e-15 of the forces added up"
+    "says": "the supports' reactions balance the applied loads to 2.9e-14 of the forces added up"
    },
    {
     "name": "moment equilibrium",
     "passed": true,
-    "says": "the supports' moments balance the loads' moments about the part's middle to 1.2e-14 of the moments added up"
+    "says": "the supports' moments balance the loads' moments about the part's middle to 1.4e-14 of the moments added up"
    },
    {
     "name": "mesh at small features",
@@ -251,21 +251,35 @@
     "passed": true,
     "displacement": 0.00226,
     "stress_median": 0.000859,
-    "stress_95th": 0.010761,
-    "stress_largest": 0.055245,
+    "stress_95th": 0.010768,
+    "stress_largest": 0.055228,
     "faces": 237568,
     "elements_away": 3712,
     "thick": [],
     "says": "on the same mesh this answer's displacements are within 0.23 % of a second solver's largest, and its ply stresses away from supports, forces, joints and free edges within 1.08 % of the second solver's largest stress at 95 % of 237568 faces (median 0.09 %, largest 5.52 %)",
     "not_compared": "this answer and the second solver's are not compared within two elements of a support, a force, a joint between walls or a free edge: at the first three both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle move against each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more"
+   },
+   {
+    "name": "buckling twin",
+    "passed": true,
+    "run": true,
+    "difference": 0.00528065,
+    "compared": 4,
+    "theirs": [
+     0.0698538,
+     0.398598,
+     0.608638,
+     0.948725
+    ],
+    "says": "a second solver, on the same mesh, finds the buckling factors 0.06985, 0.3986, 0.6086, 0.9487: mode 2 differs most, by 0.53 % (within 3 %)"
    }
   ],
   "solver": {
    "name": "our shell",
    "version": "0.1.0",
-   "seconds": 6.155
+   "seconds": 4.81
   },
-  "seconds": 6.916,
+  "seconds": 5.535,
   "analysis": "buckling",
   "buckling": {
    "lowest_factor": 0.0698256,
@@ -330,7 +344,7 @@
    "trusted": false,
    "governing": {
     "wall": "W1",
-    "ratio": 9.1091,
+    "ratio": 9.10912,
     "ply": 1,
     "at_mm": [
      152.322015,
@@ -362,13 +376,13 @@
     {
      "name": "mesh quality",
      "verdict": "pass",
-     "says": "all 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.56 to 1",
+     "says": "all 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.58 to 1",
      "walls": []
     },
     {
      "name": "second solver",
      "verdict": "pass",
-     "says": "a second solver gives the same displacements and stresses away from supports, loads, joints and free edges",
+     "says": "a second solver gives the same displacements and stresses away from supports, loads, joints and free edges; it also finds the buckling factors 0.06985, 0.3986, 0.6086, 0.9487: mode 2 differs most, by 0.53 % (within 3 %)",
      "walls": []
     },
     {

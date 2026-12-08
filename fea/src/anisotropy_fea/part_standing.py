@@ -27,7 +27,9 @@ The checks, in the order they are said:
   when none that does lies beside a wall's lowest strength ratio (said all the same); otherwise a warning on the walls whose lowest
   strength ratio lies beside one. `not run` on a result that holds none.
 - `second solver`: the result's twin check (`part_shell.twin_check`): pass, warn where the two differ, `not run` with why, or `not run`
-  where CalculiX answered (a part with a hole, or solved as solid layers: no second solver yet).
+  where CalculiX answered (a part with a hole, or solved as solid layers: no second solver yet). A part's natural frequencies are
+  compared mode by mode, and a buckling answer adds its factors' comparison to the line (`part_modes.modes_twin_check`): the line warns
+  where the factors differ, and says so where they were not compared.
 - `singular point`: a wall's lowest strength ratio lies within `NEAR_ELEMENTS` elements of a point force, an end of a held edge, or an
   edge where walls meet at an angle. A stress there rises each time the mesh is refined (a point load, the corner of a support, a sharp
   joint): the value is the mesh's, not the part's. It warns, and names the place; reading a short distance away is the agent's skill (S3).
@@ -68,6 +70,7 @@ BALANCE = ("equilibrium", "moment equilibrium")
 MESH_CHECK = "mesh at small features"
 HOLE_CHECK = "stress at holes"  # `part_solve.HOLE_CHECK`
 TWIN = "twin"
+BUCKLING_TWIN = "buckling twin"  # a buckling answer's factors by a second solver (part_modes.BUCKLING_TWIN, ADR-0202 amendment 2)
 SOLID_ELEMENT = "C3D20R"  # the element of a part solved as solid layers (part_solid.ELEMENT, ADR-0201)
 BRICK_CHECK = "bricks through the plies"  # its check (part_solid.brick_check)
 CORNER_JOINS = ("corner", "tee", "crossing")  # joins at an angle; `smooth` runs on
@@ -234,12 +237,26 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
         checks.append(_check("second solver", "not run", why))
     elif twin.get("run") is False:
         checks.append(_check("second solver", "not run", str(twin.get("why") or "it could not run")))
+    elif modes:  # its natural frequencies, mode by mode (ADR-0202 amendment 2)
+        checks.append(_check("second solver", "pass" if twin.get("passed") else "warn", str(twin.get("says")),
+                             [] if twin.get("passed") else [w["id"] for w in result["walls"]]))
     elif twin.get("passed"):
         checks.append(_check("second solver", "pass", "a second solver gives the same displacements and stresses away from supports, loads, "
                                                       "joints and free edges"))
     else:
         checks.append(_check("second solver", "warn", "a second solver differs on some values: treat this answer with care",
                              [w["id"] for w in result["walls"]]))
+    factors = checks_by_name.get(BUCKLING_TWIN) if result.get("analysis") == "buckling" else None
+    if factors is not None:  # and a buckling answer's factors, by CalculiX's buckle step (ADR-0202 amendment 2)
+        line = checks[-1]
+        if factors.get("run") is False:
+            line["says"] += f"; its buckling factors were not compared: {factors.get('why')}"
+        else:
+            found = str(factors.get("says")).replace("a second solver, on the same mesh, finds", "it also finds", 1)
+            if factors.get("passed"):
+                line["says"] += f"; {found}"
+            else:
+                line.update(verdict="warn", says=f"{line['says']}; but {found}", walls=[w["id"] for w in result["walls"]])
 
     # singular point
     if modes:

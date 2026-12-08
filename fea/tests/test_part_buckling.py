@@ -77,7 +77,7 @@ def test_a_buckling_setup_states_its_modes_and_needs_a_load(strip):  # noqa: F81
         part_solve.setup_ready(mapped, pressed(mapped, 10.0, modes=0))
 
 
-def test_the_job_checks_a_buckling_solves_static_answer_with_the_second_solver_and_writes_no_files(strip, tmp_path):  # noqa: F811
+def test_the_job_checks_a_buckling_solves_static_answer_and_its_factors_with_the_second_solver_and_writes_no_files(strip, tmp_path):  # noqa: F811
     import json
     import subprocess
     import sys
@@ -105,5 +105,23 @@ def test_the_job_checks_a_buckling_solves_static_answer_with_the_second_solver_a
     assert outcome["message"].endswith(f"; the lowest buckling factor is {lowest:.4g}")
     twin = next(c for c in written["checks"] if c["name"] == "twin")
     assert twin["passed"], twin  # the second solver checks the static answer the factors are read on
-    verdicts = {c["name"]: c["verdict"] for c in written["standing"]["checks"]}
-    assert verdicts["buckling"] == "pass" and verdicts["second solver"] == "pass"
+    factors = next(c for c in written["checks"] if c["name"] == "buckling twin")
+    assert factors["passed"] and factors["compared"] == 1 and factors["difference"] < 0.003, factors  # and the factors themselves
+    verdicts = {c["name"]: c for c in written["standing"]["checks"]}
+    assert verdicts["buckling"]["verdict"] == "pass" and verdicts["second solver"]["verdict"] == "pass"
+    assert "; it also finds the buckling factors" in verdicts["second solver"]["says"]
+
+
+def test_the_second_solver_finds_the_lowest_factors_however_far_past_them_the_loads_are(strip):  # noqa: F811
+    """CalculiX's buckle step finds the factors nearest 1, not the lowest: pressed at 20 times Euler's load, it would miss the first two
+    (0.05 and 0.45) for the third; its loads are scaled by our lowest factor first, so it finds them."""
+    from anisotropy_fea.calculix import find_ccx
+    from anisotropy_fea.part_modes import BUCKLING_TWIN, modes_twin_check
+
+    if find_ccx() is None:
+        pytest.skip("CalculiX is not available")
+    path, mapped = strip
+    solved = part_solve.solve(path, mapped, pressed(mapped, 20 * euler(), modes=2), element_size_mm=5.0)
+    checked = modes_twin_check(solved)
+    assert checked["name"] == BUCKLING_TWIN and checked["passed"] and checked["compared"] == 2, checked
+    assert checked["theirs"][0] == pytest.approx(0.05, rel=0.01) and checked["theirs"][1] == pytest.approx(0.45, rel=0.02)

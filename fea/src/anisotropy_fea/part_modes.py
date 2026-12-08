@@ -28,6 +28,13 @@ buckle the part at (`facet_modes.buckling_modes`). The answer adds `buckling`:
 Its own check, `buckling`, passes where the lowest factor is above 1: the part carries its loads without buckling, as far as a linear
 buckling solve says, which is an upper bound for a real, slightly crooked part. At or below 1 the part buckles before its loads are
 reached, and the static answer does not stand.
+
+The second solver (ADR-0202 amendment 2): CalculiX's composite shells solve the same mesh, materials, plies and supports with a
+`*FREQUENCY` step, or with a `*BUCKLE` step of the same loads (`part_solve.write_deck`), and `modes_twin_check` compares its
+frequencies or its factors with ours, mode by mode in order, within `TWIN_MODES`. For buckling it is the factors' check; the static
+answer they are read on has the static twin of its own. CalculiX's buckle step finds the factors nearest 1, not the lowest, so its
+loads are ours times our lowest factor and its factors are scaled back. A support that moves its edges is not compared in a buckle
+step.
 """
 
 from __future__ import annotations
@@ -37,14 +44,23 @@ from collections.abc import Callable
 
 import numpy as np
 
+import re
+import shutil
+from dataclasses import replace
+import tempfile
+from pathlib import Path
+
 from . import __version__
+from .calculix import CalculixError, run_calculix
 from .facet_modes import buckling_modes, natural_modes, section_inertia
 from .mesh import KernelError
 from .part_mesh_quality import mesh_quality
-from .part_shell import ELEMENT, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal
+from .part_shell import ELEMENT, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal, twin_not_run
 from .part_solve import (
     MM,
     SCHEMA,
+    SOLVER_THREADS,
+    SOLVER_TIMEOUT_S,
     Applied,
     PartModel,
     PartSolveRefused,
@@ -53,14 +69,18 @@ from .part_solve import (
     Solved,
     _mm_point,
     _round,
+    applied_forces,
     refined_mesh,
     small_features,
     support_named,
+    write_deck,
 )
 
 ACROSS = 0.7  # a mode moves across its wall where its largest motion lies within 45 degrees of the wall's normal (cos 45 = 0.71)
 MASS_AGREES = 1e-9  # the mass the modes move and the walls' areal mass times their area agree to this share
 AXES = ("x", "y", "z")
+TWIN_MODES = 0.03  # the second solver's frequencies or buckling factors agree with ours within 3 % mode by mode (0.1 % on the strip's
+# bending modes at 5 mm, 1.3 % on its twist: the eight-node and the four-node shell differ most where a wall twists)
 NONE_SHARE = 1e-6  # a mode's share of the mass below this is roundoff: a mode that moves only across a flat wall moves none of it in plane
 
 
@@ -194,3 +214,91 @@ def _normals(shell) -> np.ndarray:
     corners = shell.nodes[shell.elements]
     normal = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1])
     return normal / np.linalg.norm(normal, axis=1)[:, None]
+
+
+# ------------------------------------------------------------------------------------------------------------------- the second solver
+
+FLOAT = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
+
+
+def read_frequencies(dat: str) -> list[float]:
+    """The natural frequencies (Hz, CYCLES/TIME) CalculiX prints under its eigenvalue output, lowest first."""
+    start = dat.find("E I G E N V A L U E   O U T P U T")
+    if start < 0:
+        return []
+    end = dat.find("P A R T I C I P A T I O N", start)
+    rows = re.findall(rf"^\s*\d+\s+({FLOAT})\s+({FLOAT})\s+({FLOAT})\s+({FLOAT})\s*$", dat[start: end if end > 0 else None], re.M)
+    return [float(row[2].replace("D", "E")) for row in rows]
+
+
+def read_buckling_factors(dat: str) -> list[float]:
+    """The buckling factors CalculiX prints under its buckling factor output, as it orders them."""
+    start = dat.find("B U C K L I N G   F A C T O R   O U T P U T")
+    if start < 0:
+        return []
+    return [float(f.replace("D", "E")) for f in re.findall(rf"^\s*\d+\s+({FLOAT})\s*$", dat[start:], re.M)]
+
+
+BUCKLING_TWIN = "buckling twin"  # the check of a buckling answer's factors; its static answer's check is the twin
+
+
+def modes_twin_check(ours: Solved, ccx: str | None = None) -> dict:
+    """The twin of a part's natural frequencies (the check `twin`) or buckling factors (`BUCKLING_TWIN`), see the module: CalculiX on
+    the answer's own mesh, compared mode by mode. Said with why, never as a pass, when CalculiX cannot run it here."""
+    setup = ours.setup
+    checked = _modes_twin(ours, ccx)
+    return checked if setup.analysis == "frequencies" else {**checked, "name": BUCKLING_TWIN}
+
+
+def _modes_twin(ours: Solved, ccx: str | None) -> dict:
+    setup, answer = ours.setup, ours.answer
+    frequencies = setup.analysis == "frequencies"
+    if not frequencies and any(support.moves_m is not None for support in setup.supports):
+        return twin_not_run("a support that moves its edges is not compared in a buckling step")
+    # CalculiX's buckle step finds the factors nearest 1, not the lowest (a panel pressed at 14 times its buckling load had its two
+    # lowest missed): its loads are our lowest factor times the part's, so that the factors it finds are ours over that factor.
+    lowest = None if frequencies else answer["buckling"]["lowest_factor"]
+    scale = 1.0 if lowest is None else float(lowest)
+    if frequencies:
+        applied = Applied(np.zeros(ours.model.mesh.nodes.shape), {})
+    else:  # the deck's own loads on all eight nodes, as the static twin writes them
+        written = applied_forces(ours.model, setup)
+        applied = replace(written, nodal=written.nodal * scale, couples=None if written.couples is None else written.couples * scale)
+    deck = write_deck(ours.model, setup, applied, plane=False, step="frequency" if frequencies else "buckle")
+    folder = Path(tempfile.mkdtemp(prefix="part-modes-"))
+    try:
+        (folder / "part.inp").write_text(deck, encoding="utf-8")
+        try:
+            run = run_calculix(folder / "part.inp", ccx=ccx, workdir=folder, timeout_s=SOLVER_TIMEOUT_S, threads=SOLVER_THREADS)
+        except CalculixError as exc:
+            said = str(exc)
+            if "not found" in said:
+                return twin_not_run("it is not installed where this ran")
+            if "did not finish" in said:
+                return twin_not_run("it did not finish within its time on this mesh")
+            return twin_not_run("it could not solve this mesh as the part is held")
+        dat = run.dat_text
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if frequencies:
+        mine = [float(mode["hz"]) for mode in answer["modes"]]
+        theirs = read_frequencies(dat)
+        what, unit = "natural frequencies", " Hz"
+    else:
+        mine = [float(mode["factor"]) for mode in answer["buckling"]["modes"]]
+        theirs = sorted(f * scale for f in read_buckling_factors(dat) if f > 0)
+        what, unit = "buckling factors", ""
+    compared = min(len(mine), len(theirs))
+    if compared == 0:
+        if not mine and not theirs:
+            return {"name": "twin", "passed": True, "run": True, "difference": 0.0, "compared": 0, "theirs": [],
+                    "says": f"a second solver, on the same mesh, finds no {what} of the loads as stated either"}
+        return twin_not_run(f"it found no {what} to compare")
+    gaps = [abs(theirs[k] - mine[k]) / max(abs(mine[k]), 1e-300) for k in range(compared)]
+    worst = int(np.argmax(gaps))
+    passed = bool(gaps[worst] <= TWIN_MODES)
+    said = ", ".join(f"{value:.4g}" for value in theirs[:compared])
+    says = (f"a second solver, on the same mesh, finds the {what} {said}{unit}: mode {worst + 1} differs most, by "
+            f"{100 * gaps[worst]:.2g} % ({'within' if passed else 'past'} {100 * TWIN_MODES:g} %)")
+    return {"name": "twin", "passed": passed, "run": True, "difference": _round(gaps[worst]), "compared": compared,
+            "theirs": [_round(value) for value in theirs[:compared]], "says": says}

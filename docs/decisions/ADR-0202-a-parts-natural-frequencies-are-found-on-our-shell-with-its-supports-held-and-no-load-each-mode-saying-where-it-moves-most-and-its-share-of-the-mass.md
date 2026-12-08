@@ -83,3 +83,29 @@ If CalculiX's frequency step on the same mesh, once added as the second solver, 
   - `cd fea && uv run --extra mesh pytest -q tests/test_part_buckling.py`: 4 passed. The part flow's strip buckles at Euler's load within 0.03 % at 5 and 2.5 mm, its next two modes at 8.98 and 24.8 times it (a column's 9 and 25); pressed at twice Euler's load its factor is 0.5 and the standing fails it; the job's second solver passes the static answer.
 - Consequences: an agent can answer "will it buckle, and at what load" on any part solved as shells. The geometric stiffness also gives stress-stiffened natural frequencies (a preloaded part's modes), not offered yet. CalculiX's buckle step as the second solver of the factors, the Abaqus and Ansys files of a buckle step, a follower pressure's load stiffness and a large deflection solve past buckling are owed.
 - How we will know it was wrong: if CalculiX's buckle step on the same mesh, once added as the second solver, differs from ours by more than the mesh accounts for; or if a tested panel buckles clearly above the load we give, a load that linear buckling should bound from above.
+
+## Amendment 2 (2026-12-08): CalculiX checks a part's frequencies and buckling factors
+
+- Status: Proposed; slice F6c of the FEA agent. It changes what a frequencies or buckling answer's checks say, so it merges on the founder's word with amendments 0 and 1.
+- Context: the decision and amendment 1 left both new answers with our shell alone. Every static answer of our shell has CalculiX's composite shells as its twin (ADR-0182 amendment 4). The modes and the factors had none.
+- Decision:
+  - `part_solve.write_deck` gains `step`. With "frequency" it writes each material's density (kg/m³ × 1e-12, tonnes per mm³) and one `*FREQUENCY` step of the setup's modes with no load. With "buckle" it writes one `*BUCKLE` step of the setup's modes on the deck's own loads. Nothing else is printed: CalculiX prints the frequencies or the factors itself.
+  - `part_modes.modes_twin_check` runs it on the answer's own mesh. It compares the frequencies, or the positive factors, with ours mode by mode in order, within `TWIN_MODES` (3 %).
+    - Frequencies: it is the check `twin`, and the standing's second-solver line is its words.
+    - Buckling: it is `buckling twin`, beside the static answer's own `twin`. The standing adds it to the second-solver line, which warns where the factors differ.
+    - A buckling setup with a moving support is not compared, said with why.
+  - CalculiX's buckle step finds the factors nearest 1, not the lowest. On the skin panel pressed with 2 kN, 14 times its buckling load, it found 0.609, 0.948, 1.69 and 2.02 and missed our 0.0698 and 0.401. Pressed with 100 N it found all four of ours within 1 %. The twin's loads are therefore the part's loads times our lowest factor, and its factors are scaled back.
+  - The job runs the frequency twin where it said "not run", and the factors' twin after the static twin of a buckling answer.
+- Why (evidence):
+  - `cd fea && uv run --extra mesh pytest -q tests/test_part_modes.py tests/test_part_buckling.py`: 9 passed (CalculiX 2.21).
+    - The strip's four lowest frequencies at 5 mm: within 0.1 % on its bends and 1.3 % on its twist.
+    - Its buckling factor: within 0.3 %.
+    - Pressed at 20 times Euler's load, the scaled buckle step finds 0.05 and 0.45.
+  - The skin panel through the API:
+    - frequencies within 0.16 % on all six modes;
+    - buckling factors 0.06985, 0.3986, 0.6086 and 0.9487 against our 0.06983, 0.4007, 0.6083 and 0.9511 (0.53 % at most).
+- Consequences:
+  - Both new kinds of answer now have the second solver every static answer has.
+  - The twin costs one more CalculiX run per answer, about 2 s on the panel.
+  - The Abaqus and Ansys files of a frequency or a buckle step are still owed. With them, `write_deck`'s step is the model those files state.
+- How we will know it was wrong: if a part's modes and CalculiX's differ by more than 3 % where the mesh is fine enough for both, on a part whose shells are thin. Or if the scaled buckle step misses a mode below our lowest factor that a finer mesh of ours then finds.

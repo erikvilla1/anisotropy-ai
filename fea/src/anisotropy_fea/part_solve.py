@@ -153,6 +153,7 @@ SCHEMA = "anisotropy.part-result.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
 MM = 1e-3  # metres per millimetre
 MPA = 1e6
+KG_M3_TO_T_MM3 = 1e-12  # a density in kg/m^3 as CalculiX reads it in a deck in mm, N and MPa: tonnes per cubic mm
 KPA = 1e3
 TARGET_ELEMENTS = 2000  # the default element size covers the part's area with about this many elements: seconds in CalculiX
 ACROSS_NARROWEST = 4  # and puts at least this many elements across its narrowest wall
@@ -1839,12 +1840,17 @@ def membrane_axis(model: PartModel, setup: Setup) -> int | None:
     return axis
 
 
-def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = True) -> str:
+def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = True, step: str = "static") -> str:
     """The CalculiX deck in mm, N and MPa: nodes, S8R elements, one material per library material, one composite section per
     orientation group with the plies from side B up (see the module), the supports, every load as its nodal forces (`*CLOAD`, see the
     module) and the print requests. A sheet loaded in its plane (`membrane_axis`) is written as one plane-stress layer instead
-    (`write_plane_deck`), unless `plane` is False."""
-    axis = membrane_axis(model, setup) if plane else None
+    (`write_plane_deck`), unless `plane` is False. With `step` "frequency" or "buckle" the deck is the second solver's of a part's
+    natural frequencies or buckling (ADR-0202 amendment 2): each material with its density (tonnes per cubic mm), and one `*FREQUENCY`
+    step of `setup.modes` modes with no load, or one `*BUCKLE` step of `setup.modes` factors on the loads; nothing is printed but the
+    frequencies or the factors, which CalculiX prints of itself."""
+    if step not in ("static", "frequency", "buckle"):
+        raise ValueError(f"No step {step!r}")
+    axis = membrane_axis(model, setup) if plane and step == "static" else None
     if axis is not None:
         return write_plane_deck(model, setup, applied, axis)
     mesh = model.mesh
@@ -1862,6 +1868,10 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
                 ", ".join(_num(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.E2 / MPA, lamina.nu12, 0.0, 0.0, lamina.G12 / MPA,
                                             lamina.G12 / MPA)),
                 f"{_num(lamina.E2 / 3 / MPA)}, 293."]
+        if step != "static":  # the mass a frequency step needs
+            density = next((ply.density_kg_m3 for region in setup.regions for ply in region.plies if ply.material == key), None)
+            if density is not None:
+                out += ["*DENSITY", _num(density * KG_M3_TO_T_MM3)]
     for group in model.groups:
         region = setup.regions[group.section]
         out.append(f"*ELSET, ELSET={group.name}")
@@ -1881,7 +1891,9 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
         out.append(f"*NSET, NSET={name}")
         out += _rows(chosen + 1)
         out += ["*BOUNDARY"] + [f"{name}, {first}, {last}" for first, last in runs]
-    out += ["*STEP", "*STATIC"]
+    if step == "frequency":
+        return "\n".join(out + ["*STEP", "*FREQUENCY", str(setup.modes), "*END STEP"]) + "\n"
+    out += ["*STEP", "*BUCKLE" if step == "buckle" else "*STATIC"] + ([str(setup.modes)] if step == "buckle" else [])
     moved = moved_lines(setup)
     if moved:
         out += ["*BOUNDARY"] + [f"{name}, {d}, {d}, {_num(value)}" for name, d, value in moved]
@@ -1892,6 +1904,8 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
                   if applied.couples[n, d] != 0.0]
     if lines:
         out += ["*CLOAD"] + lines
+    if step == "buckle":
+        return "\n".join(out + ["*END STEP"]) + "\n"
     out += ["*NODE PRINT, NSET=NALL", "U"]
     for k in range(1, len(setup.supports) + 1):
         out += [f"*NODE PRINT, NSET=SUPPORT{k}", "RF"]
