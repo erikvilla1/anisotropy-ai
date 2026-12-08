@@ -18,7 +18,7 @@ export type Tab = { id: TabId; title: string; keys: string[]; items: string[]; b
 export const MODEL_TREE: readonly Tab[] = [
   { id: "test", title: "Test", keys: ["standard"], items: ["standard", "identity", "units"], built: ["test", "units", "standard"] },
   { id: "geometry", title: "Geometry", keys: SIZE_KEYS, items: ["geometry"], built: ["width", "length", "tab_length", "strain_device", "strain_length"] },
-  { id: "material", title: "Material", keys: ["library", ...OWN_MATERIAL_KEYS], items: ["material", "criterion"], built: ["G13", "G23", "criteria"] },
+  { id: "material", title: "Material", keys: ["library", ...OWN_MATERIAL_KEYS], items: ["material", "criterion"], built: ["own_name", "own_source", "G13", "G23", "criteria"] },
   { id: "layup", title: "Layup", keys: [...PLY_KEYS, "symmetric"], items: ["laminate"], built: [] },
   { id: "step", title: "Analysis step", keys: [], items: [], built: [] },
   // a tension coupon's boundary conditions are its test's: listed and drawn, changed by no row (a blank form's grip row is the Excel form's,

@@ -292,8 +292,8 @@ export function peakSpots(report: RepairReport, values: BondValues | null, slice
     const out: { key: "shear" | "peel"; at: [number, number, number]; words: string }[] = [];
     const s = slice.bond.peak_shear, p = slice.bond.peak_peel;
     const zs = middle(s.part), zp = middle(p.part);
-    if (zs !== null) out.push({ key: "shear", at: [s.r, 0, zs], words: `Peak shear ${shown(Math.abs(s.value))} ${stress}` });
-    if (zp !== null) out.push({ key: "peel", at: [p.r, 0, zp], words: `Peak peel ${shown(p.value)} ${stress}` });
+    if (zs !== null) out.push({ key: "shear", at: [s.r, 0, zs], words: `Peak shear ${shown(Math.abs(s.value))} ${stress}, solved slice` });
+    if (zp !== null) out.push({ key: "peel", at: [p.r, 0, zp], words: `Peak peel ${shown(p.value)} ${stress}, solved slice` });
     return out;
   }
   const answer = report.lap.answer;
