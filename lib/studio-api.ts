@@ -125,11 +125,16 @@ export type HoleMesh = { nodes: number; rings: number; elements: number };
  * rows it began on (the second solver's mesh), how many meshes were solved, whether the last series is the finest the element limit
  * allows, and the series the estimate is made on. The rows the answer is on carry their rings' growth, which the run's files are
  * written with (ADR-0129 amendment 7). */
-export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number }; first: HoleMesh; meshes: number;
+export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number; ring?: number }; first: HoleMesh; meshes: number;
   at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[];
   /** What settled (ADR-0030 amendment 14): the answer's factor, or with no criterion the peak stress at the hole, in the result's stress
    * unit; absent on a result written before it, which is the factor. */
-  on?: "factor" | "peak" };
+  on?: "factor" | "peak";
+  /** The refined ring round the hole (ADR-0030 amendment 15), in hole radii: as built and as used, the wider ring of the last check
+   * (null where the ring reached the plate's sides or no check was made), how far the answer moved there (a fraction, signed; null
+   * where it was not solved), whether that held, and how many checks were made. Absent on a result solved before it. */
+  ring?: HoleRing };
+export type HoleRing = { built: number; used: number; checked: number | null; moved: number | null; held: boolean | null; checks: number };
 
 export type Fields = {
   units: string; labels: Record<string, string>; coupon: Partial<Preview["coupon"]>; kernel?: string;
