@@ -5,8 +5,9 @@ The part map (`part_map.read_part_map`, ADR-0167) says what a STEP file shows: w
 material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consultant or the agent states on that map:
 
 - `materials`, optional: ply materials of the setup's own, each stated by its elastic constants (ADR-0168 amendment 2): `id` (M1,
-  M2, ...), `name`, `E1_MPa`, `E2_MPa`, `G12_MPa` and `nu12`, and optionally `strengths_MPa` (F1t, F1c, F2t, F2c and F6, all five or
-  none), `density_kg_m3` and `source`, where the values come from;
+  M2, ...), `name`, `E1_MPa`, `E2_MPa`, `G12_MPa` and `nu12`, and optionally `G13_MPa` and `G23_MPa`, the transverse shear moduli
+  (ADR-0168 amendment 3; each one not stated takes the solve's rule, G13 = G12 and G23 = E2 / 3), `strengths_MPa` (F1t, F1c, F2t, F2c
+  and F6, all five or none), `density_kg_m3` and `source`, where the values come from;
 - `regions`: each gives its walls one layup. Its plies are listed from side A to side B, each a material of the engine's library
   (with an optional dataset) or of the setup's own `materials` (by its id), an angle and a thickness; `zero_degrees` is a direction in the part's axes whose projection on a wall is
   the wall's 0 degree fibre direction, and a positive angle turns from it about the normal out of side A. A wall is in one region;
@@ -216,6 +217,8 @@ class _Material:
     strengths_MPa: dict[str, float] | None
     density_kg_m3: float | None
     source: str | None
+    G13_MPa: float | None = None  # the transverse shear moduli when stated (ADR-0168 amendment 3)
+    G23_MPa: float | None = None
 
 
 @dataclass
@@ -709,7 +712,8 @@ def own_material(material: _Material) -> LibraryMaterial | str:
     constants in SI, its strengths when stated, no ply thickness of its own (each ply states one), and the source as its citation; or
     the sentence saying why its constants make no ply."""
     reasons = [f"{key} is {value:g} MPa, and a modulus is above zero" for key, value in
-               (("E1", material.E1_MPa), ("E2", material.E2_MPa), ("G12", material.G12_MPa)) if not value > 0]
+               (("E1", material.E1_MPa), ("E2", material.E2_MPa), ("G12", material.G12_MPa), ("G13", material.G13_MPa),
+                ("G23", material.G23_MPa)) if value is not None and not value > 0]
     if material.strengths_MPa is not None:
         reasons += [f"{key} is {value:g} MPa, and a strength is above zero, stated as a positive number"
                     for key, value in material.strengths_MPa.items() if not value > 0]
@@ -946,9 +950,12 @@ def _read_load(entry, n: int) -> _Load:
 
 def read_material(entry, n: int) -> _Material:
     """A ply material of the setup's own (ADR-0168 amendment 2): {"id": "M1", "name", "E1_MPa", "E2_MPa", "G12_MPa", "nu12",
-    "strengths_MPa"?: {"F1t", "F1c", "F2t", "F2c", "F6"}, "density_kg_m3"?, "source"?}. Whether its values make a ply is the check's."""
+    "G13_MPa"?, "G23_MPa"? (amendment 3), "strengths_MPa"?: {"F1t", "F1c", "F2t", "F2c", "F6"}, "density_kg_m3"?, "source"?}. Whether its
+    values make a ply is the check's."""
     ident = _first_id(entry, f"The setup's material {n}", MATERIAL_ID, "M1")
-    material = _object(entry, ident, ("id", "name", "E1_MPa", "E2_MPa", "G12_MPa", "nu12"), ("strengths_MPa", "density_kg_m3", "source"))
+    material = _object(entry, ident, ("id", "name", "E1_MPa", "E2_MPa", "G12_MPa", "nu12"),
+                       ("G13_MPa", "G23_MPa", "strengths_MPa", "density_kg_m3", "source"))
+    shear = {key: None if material.get(key) is None else _number(material[key], f"{ident}'s {key}") for key in ("G13_MPa", "G23_MPa")}
     strengths = material.get("strengths_MPa")
     if strengths is not None:
         stated = _object(strengths, f"{ident}'s strengths_MPa", STRENGTH_KEYS)
@@ -959,7 +966,7 @@ def read_material(entry, n: int) -> _Material:
                      E1_MPa=_number(material["E1_MPa"], f"{ident}'s E1_MPa"), E2_MPa=_number(material["E2_MPa"], f"{ident}'s E2_MPa"),
                      G12_MPa=_number(material["G12_MPa"], f"{ident}'s G12_MPa"), nu12=_number(material["nu12"], f"{ident}'s nu12"),
                      strengths_MPa=strengths, density_kg_m3=None if density is None else _number(density, f"{ident}'s density_kg_m3"),
-                     source=None if source is None else _word(source, f"{ident}'s source", SOURCE_LONGEST))
+                     source=None if source is None else _word(source, f"{ident}'s source", SOURCE_LONGEST), **shear)
 
 
 def _read_probe(entry, n: int) -> _Probe:
