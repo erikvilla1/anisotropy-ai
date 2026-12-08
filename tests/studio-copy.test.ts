@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   bannedIn, checkText, CUSTOMER_DOWNLOADS, customerText, downloadable, downloadName, DOWNLOAD_LABELS, downloadsFor, FILE_URL_KEY, heldWords, loadWords, queueAhead,
-  previewBanner, previewNote, previewSentence, REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
+  holeSettles, previewBanner, previewNote, previewSentence, REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
   BY_DESIGN, checkShownOf, shareWords, thickShellLine,
 } from "../lib/studio-copy";
 
@@ -138,6 +138,20 @@ test("a preview says the run verifies it, and an open-hole coupon's that the run
   assert.equal(previewBanner({ coupon: { kind: "open_hole_tension" } }, false),
     "This is on the first mesh round the hole: Run analysis refines it until the answer settles, then verifies it and writes the report.");
   assert.match(previewBanner({ coupon: { kind: "tension" } }, true), /^Nonlinear geometry is on: Run analysis follows the plate's shape/);
+});
+
+test("with no failure criterion an open-hole coupon's preview says the run refines its hole's mesh until the peak stress at the hole settles, which is what it then does (ADR-0030 amendment 14)", () => {
+  // no criterion, no verdict: the run settles the peak stress at the hole, never an answer the result does not give
+  const none = { coupon: { kind: "open_hole_tension" }, summary: { verdict: null } };
+  assert.equal(previewNote(none), "preview on the first mesh round the hole: the run refines it until the peak stress at the hole settles");
+  assert.equal(previewSentence(none), "Preview on the first mesh round the hole: the run refines it until the peak stress at the hole settles.");
+  assert.equal(previewBanner(none, false),
+    "This is on the first mesh round the hole: Run analysis refines it until the peak stress at the hole settles, then verifies it and writes the report.");
+  // with a criterion the answer settles, as before
+  const judged = { coupon: { kind: "open_hole_tension" }, summary: { verdict: { fails: false } } };
+  assert.equal(previewNote(judged), "preview on the first mesh round the hole: the run refines it until the answer settles");
+  assert.equal(holeSettles(judged), "the answer");
+  assert.equal(holeSettles({ coupon: { kind: "tension" }, summary: { verdict: null } }), null);
 });
 
 test("files are offered once the run has ended, never while they are still being written (ADR-0064 amendment 2)", () => {

@@ -118,6 +118,16 @@ def test_an_open_hole_coupons_rows_are_a_check_and_the_second_solver_says_it_com
         assert not any(re.search(rf"\b{word}\b", found["message"]) for word in FORBIDDEN)
 
 
+def test_with_no_criterion_the_check_of_the_holes_rows_says_the_peak_stress_at_the_hole_settled_not_the_answer():
+    """ADR-0030 amendment 14: with no criterion the study settles the peak stress at the hole, and the check names what settled."""
+    peak = {**hole(True), "on": "peak"}
+    passed, warned = hole_check(peak), hole_check({**hole(False), "on": "peak"})
+    assert passed["verdict"] == "pass" and passed["evidence"]["on"] == "peak" and hole_check(hole(True))["evidence"]["on"] == "factor"
+    assert passed["message"].startswith("The mesh round the hole was refined until the peak stress at the hole settled: 3 meshes")
+    assert warned["verdict"] == "warn" and "and the peak stress at the hole did not settle within 0.5 %" in warned["message"]
+    assert "answer" not in passed["message"] + warned["message"]
+
+
 def window(estimate: float | None, step: float, nodes: int = 64) -> dict:
     """One window of `hole_study.watch`: three meshes in a row from `nodes` round the hole, and the next."""
     return {"meshes": [{"nodes": nodes, "rings": 12}, {"nodes": nodes * 3 // 2, "rings": 18}, {"nodes": nodes * 9 // 4, "rings": 27}],

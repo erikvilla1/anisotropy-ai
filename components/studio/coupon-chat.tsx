@@ -37,7 +37,7 @@ import type { ModelProgram } from "@/lib/studio-api";
 import { ModelFileButtons } from "./model-download";
 import { printed } from "@/lib/studio-colors";
 import { placeShown, type PlaceShown } from "@/lib/place-answer";
-import { answerStat, criterionMeasure, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
+import { answerStat, criterionMeasure, holeEdgeStat, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
 import { panel, panelOfKey, panelOfStep, panelToFix, type PanelId } from "@/lib/workspace-panels";
 import { tab, TAB_OF_STEP, tabOfKey, tabToFix, type TabId } from "@/lib/model-tree";
 import { revealPanel, showPanel } from "@/components/workspace/panels/step-panel";
@@ -1354,6 +1354,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const s = fields.summary, lab = fields.labels;
     const earliest = s.earliest ? s.fpf[s.earliest] : null;
     const stat = answerStat(fields, printed); // the answer the page leads with (ADR-0085); a result written before it keeps the whole model's first failure
+    const hole = holeEdgeStat(fields, printed); // with no criterion, the peak stress at an open hole the run settled (ADR-0030 amendment 14)
     const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests, firstMeshOf(s)) : null;
     const thick = job ? thickShellLine(s.shell_thickness) : null; // as the run's panel says it (ADR-0053 amendment 5)
     const shown = check ? checkShownOf(check, thick) : null; // the second solver's line after it, by design on a thick shell (amendment 6)
@@ -1370,7 +1371,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
             <div className={earliest.factor < 1 ? "chat-stat-bad" : undefined}><span>First-ply failure</span><strong>R = {printed(earliest.factor)}</strong>
               <small>{CRITERION_NAMES[s.earliest ?? ""] ?? s.earliest}, ply {earliest.ply} · {earliest.angle}°</small></div>
           ) : <div><span>First-ply failure</span><strong>–</strong><small>no criterion selected</small></div>}
+          {hole ? <div className={hole.notKnown ? "chat-stat-bad" : undefined} data-testid="chat-result-hole-edge" data-not-known={hole.notKnown}>
+            <span>Peak stress at the hole</span><strong>{hole.value} {hole.unit}</strong><small>{hole.notKnown ? "not known from this mesh" : "along its edge"}</small></div> : null}
         </div>
+        {hole?.line ? <p className={hole.notKnown ? "chat-note studio-alert" : "chat-note"} data-testid="chat-result-hole">{hole.line}</p> : null}
         {stat?.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-not-known">{stat.notKnown}</p> : null}
         {stat?.hole ? <p className="chat-note" data-testid="chat-result-hole">{stat.hole}</p> : null}
         {stat?.holeSeries.length ? <details className="chat-details" data-testid="chat-result-hole-series"><summary>Details</summary>
