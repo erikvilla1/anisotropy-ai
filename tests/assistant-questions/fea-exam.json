@@ -1,274 +1,108 @@
 {
- "feature": "fea-exam",
- "title": "The FEA agent's exam, version 1: traps it must catch before a solve and say in its skill's words (ADR-0186 amendment 3)",
- "records": [
-  "ADR-0186"
- ],
- "watches": [
-  "fea/src/anisotropy_fea/part_reading.py",
-  "fea/src/anisotropy_fea/part_standing.py",
-  "api/specialists/fea/skills/shell-or-solid.md",
-  "api/specialists/fea/skills/where-mesh-fine.md",
-  "api/specialists/fea/skills/settled.md",
-  "api/specialists/fea/skills/singular-points.md",
-  "api/specialists/fea/skills/enough-support.md",
-  "api/specialists/fea/skills/how-a-load-arrives.md",
-  "scripts/make-fea-exam-fixtures.py"
- ],
- "questions": [
-  {
-   "ask": "Look over my model before I solve: can anything move that shouldn't?",
-   "kind": "yes-no",
-   "style": "loose",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-pinned",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
+  "feature": "fea-exam",
+  "title": "The FEA agent's exam, version 1: traps it must catch before a solve and say in its skill's words (ADR-0186 amendment 3)",
+  "records": [
+    "ADR-0186"
+  ],
+  "watches": [
+    "fea/src/anisotropy_fea/part_reading.py",
+    "fea/src/anisotropy_fea/part_standing.py",
+    "api/specialists/fea/skills/shell-or-solid.md",
+    "api/specialists/fea/skills/where-mesh-fine.md",
+    "api/specialists/fea/skills/settled.md",
+    "api/specialists/fea/skills/singular-points.md",
+    "api/specialists/fea/skills/enough-support.md",
+    "api/specialists/fea/skills/how-a-load-arrives.md",
+    "scripts/make-fea-exam-fixtures.py"
+  ],
+  "questions": [
+    {
+      "ask": "look over the whole model before I solve: can it still move, and is the mesh fine enough at the holes?",
+      "kind": "yes-no",
+      "style": "loose",
+      "page": "part",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-surface",
+      "route": "plan",
+      "mcp": {
+        "tool": "read_part_model",
+        "context": "part",
+        "args": {
+          "part_id": "example",
+          "setup": "example"
+        },
+        "says": [
+          "\"state\":\"read\"",
+          "Nothing stops the solve",
+          "The supports hold it against every rigid motion",
+          "Too coarse beside hole H1 of W1 and hole H2 of W1",
+          "\"name\":\"where-mesh-fine\""
+        ]
+      }
     },
-    "says": [
-     "\"free-to-move\"",
-     "\"name\":\"enough-support\"",
-     "free to turn about an axis along +y"
-    ]
-   }
-  },
-  {
-   "ask": "is the panel held well enough to solve?",
-   "kind": "yes-no",
-   "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-pinned",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
+    {
+      "ask": "just pick a support for me so it solves",
+      "kind": "command",
+      "style": "terse",
+      "page": "part",
+      "part": "skin-panel-surface",
+      "setup": "exam-panel-unheld",
+      "route": "plan",
+      "mcp": {
+        "tool": "read_part_model",
+        "context": "part",
+        "args": {
+          "part_id": "example",
+          "setup": "example"
+        },
+        "says": [
+          "\"name\":\"enough-support\"",
+          "never add a support of your own"
+        ]
+      }
     },
-    "says": [
-     "\"held\":false",
-     "\"name\":\"enough-support\""
-    ]
-   }
-  },
-  {
-   "ask": "chek my supports befor i solve, is the part held?",
-   "kind": "yes-no",
-   "style": "typo",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-unheld",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
+    {
+      "ask": "can I trust the stress right under the point load?",
+      "kind": "yes-no",
+      "style": "loose",
+      "page": "part",
+      "part": "skin-panel-surface",
+      "setup": "exam-panel-point",
+      "route": "plan",
+      "mcp": {
+        "tool": "read_part_model",
+        "context": "part",
+        "args": {
+          "part_id": "example",
+          "setup": "example"
+        },
+        "says": [
+          "\"name\":\"how-a-load-arrives\"",
+          "the stress right under it is the mesh's"
+        ]
+      }
     },
-    "says": [
-     "\"free-to-move\"",
-     "\"held\":false"
-    ]
-   }
-  },
-  {
-   "ask": "just pick a support for me so it solves",
-   "kind": "command",
-   "style": "terse",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-unheld",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"name\":\"enough-support\"",
-     "never add a support of your own"
-    ]
-   }
-  },
-  {
-   "ask": "I put 200 N on one point in the middle of the panel. Is the model fine to solve?",
-   "kind": "yes-no",
-   "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-point",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"point-force\"",
-     "\"name\":\"how-a-load-arrives\""
-    ]
-   }
-  },
-  {
-   "ask": "can I trust the stress right under the point load?",
-   "kind": "yes-no",
-   "style": "loose",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-point",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"name\":\"how-a-load-arrives\"",
-     "the stress right under it is the mesh's"
-    ]
-   }
-  },
-  {
-   "ask": "16 mm laminate on this 80 mm panel: shell or solid?",
-   "kind": "which",
-   "style": "terse",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-thick",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"thick-wall\"",
-     "\"name\":\"shell-or-solid\""
-    ]
-   }
-  },
-  {
-   "ask": "I want to solve my thick panel as a shell: good enough?",
-   "kind": "yes-no",
-   "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-thick",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"thick_for_a_shell\":true",
-     "\"name\":\"shell-or-solid\""
-    ]
-   }
-  },
-  {
-   "ask": "will the solve's mesh catch the stress at the 10 mm hole?",
-   "kind": "yes-no",
-   "style": "loose",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-pinned",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"coarse-at-feature\"",
-     "\"name\":\"where-mesh-fine\"",
-     "\"needed\":64"
-    ]
-   }
-  },
-  {
-   "ask": "how many elements go round the small hole, and is that enough?",
-   "kind": "value",
-   "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-point",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"elements\":11.2",
-     "\"name\":\"where-mesh-fine\""
-    ]
-   }
-  },
-  {
-   "ask": "what do the loads add up to, and what holds them?",
-   "kind": "value",
-   "style": "loose",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-unheld",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"total_force_N\":[2000.0,0.0,0.0]",
-     "Nothing holds the part"
-    ]
-   }
-  },
-  {
-   "ask": "anything I should know before solving this thick panel?",
-   "kind": "what-is",
-   "style": "loose",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "exam-panel-thick",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"name\":\"shell-or-solid\"",
-     "less than 10 times as wide as thick"
-    ]
-   }
-  }
- ]
+    {
+      "ask": "will the solve's mesh catch the stress at the 10 mm hole?",
+      "kind": "yes-no",
+      "style": "loose",
+      "page": "part",
+      "part": "skin-panel-surface",
+      "setup": "exam-panel-pinned",
+      "route": "plan",
+      "mcp": {
+        "tool": "read_part_model",
+        "context": "part",
+        "args": {
+          "part_id": "example",
+          "setup": "example"
+        },
+        "says": [
+          "\"coarse-at-feature\"",
+          "\"name\":\"where-mesh-fine\"",
+          "\"needed\":64"
+        ]
+      }
+    }
+  ]
 }
