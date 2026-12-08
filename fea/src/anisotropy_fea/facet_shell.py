@@ -22,8 +22,9 @@ rotation, so it is tied to the in-plane rotation of the membrane by the penalty 
 72, 1989, 105-121): the energy DRILLING * A66 / 2 times the square of theta_z - (v,x - u,y) / 2 over the element, at the same four
 Gauss points, the rotation of the nodes' own displacements (the incompatible modes, inside the element, are not in it). A rigid
 rotation makes it vanish, so the element keeps exactly its six rigid motions. Beside a fold, where two elements' planes meet at more
-than FOLD_DEGREES, the tie is FOLD_GRIP (D11 + D22) / 2 over the element's area instead (`fold_elements`): a tie of a fixed stiffness per
-area loosens a joint between walls as its elements shrink, and this one holds it the same at every mesh (ADR-0182 amendment 11).
+than FOLD_DEGREES, the tie is FOLD_GRIP times the laminate's bending stiffness averaged over every direction in its plane
+(`rotational_mean`) over the element's area instead (`fold_elements`): a tie of a fixed stiffness per area loosens a joint between walls
+as its elements shrink, and this one holds it the same at every mesh, however the laminate's zero is stated (ADR-0182 amendment 11).
 
 Loads are nodal forces and moments in the global axes, and pressures and tractions on elements as their consistent nodal forces.
 Supports hold a node's dofs in the global axes at given values. The reactions are K u - f at the held dofs, moments included, so a
@@ -56,9 +57,8 @@ DRILLING = 0.01  # the drilling penalty per unit area, as a share of the laminat
 # `tests/test_facet_shell.py` move by 0.3 % or less when it is ten times larger or smaller.
 FOLD_DEGREES = 20.0  # a node where two elements' planes lie more than this apart is on a fold: where walls meet at an angle, not
 # where a curved wall's facets turn a little (the curved checks' facets turn 11 degrees at the most at their coarsest meshes)
-FOLD_GRIP = 0.01  # beta of the tie beside a fold, gamma = beta (D11 + D22) / 2 over the element's area: a model parameter for how firmly
-# a fold holds, not a numerical device. On the laminated test box from 0.001 to 0.03 the series settles, each at its own value within
-# about 1 %, and from 0.1 up it drifts; 0.01 is the smallest at which it closes at order 2 or better (Section 19.3)
+FOLD_GRIP = 0.01  # beta of the tie beside a fold, gamma = beta rotational_mean(D) over the element's area: a model parameter for how
+# firmly a fold holds, not a numerical device (theory Section 19.3, where its sweep is)
 INCOMPATIBLE = True  # the membrane carries the four incompatible modes of Wilson and Taylor (`incompatible_stiffness`): a wall bent in
 # its own plane is then read within 1 % with one element across it, where the bilinear membrane alone read a [+-45] web 52 % stiff
 # with two (ADR-0182 amendment 3). False gives the flat kernels' bilinear membrane, element for element (`tests/test_facet_shell.py`).
@@ -259,6 +259,12 @@ def facet_links(frames: Frames) -> np.ndarray:
     return L
 
 
+def rotational_mean(M: np.ndarray) -> np.ndarray:
+    """A laminate stiffness's 11 term averaged over every direction in its plane, (3 M11 + 3 M22 + 2 M12 + 4 M66) / 8, of each (..., 3, 3)
+    matrix: the same however the laminate's zero is stated, where M11 + M22 is not (an isotropic sheet's is its own M11)."""
+    return (3.0 * M[..., 0, 0] + 3.0 * M[..., 1, 1] + 2.0 * M[..., 0, 1] + 4.0 * M[..., 2, 2]) / 8.0
+
+
 def fold_elements(shell: FacetShell) -> np.ndarray:
     """(ne,) True for each element with a node where two elements' planes lie more than FOLD_DEGREES apart, whichever way their
     normals point: the elements beside a fold. At a fold one wall's rotation about its normal is the other wall's bending rotation,
@@ -283,7 +289,7 @@ def element_stiffness_facet(shell: FacetShell, elements: np.ndarray, frames: Fra
     corners in its plane (`shell.shell_rows_all`, the operations of `shell.element_stiffness_shell`) less the incompatible modes'
     k_au^T k_aa^-1 k_au (`incompatible_stiffness`), and k_drill the sum over the Gauss points of w det J gamma B_d^T B_d
     (`drilling_rows_all`): gamma is DRILLING A66, and on an element beside a fold (`fold_elements`; `at_fold`, which elements of
-    those listed are, else found) FOLD_GRIP (D11 + D22) / 2 over its area."""
+    those listed are, else found) FOLD_GRIP `rotational_mean(D)` over its area."""
     points = [(float(xi), float(eta)) for xi, eta in GAUSS_POINTS]
     J, det = jacobians_all(frames.xy, points)
     inverted = first_inverted(det)
@@ -297,7 +303,7 @@ def element_stiffness_facet(shell: FacetShell, elements: np.ndarray, frames: Fra
     at_fold = fold_elements(shell)[elements] if at_fold is None else np.asarray(at_fold, dtype=bool)
     if at_fold.any():  # beside a fold the tie keeps its grip as the element shrinks: FOLD_GRIP times the bending stiffness over the area
         area = sum(weight * det[g] for g, weight in enumerate(GAUSS_WEIGHTS))
-        gamma = np.where(at_fold, FOLD_GRIP * (D[:, 0, 0] + D[:, 1, 1]) / 2.0 / area, gamma)
+        gamma = np.where(at_fold, FOLD_GRIP * rotational_mean(D) / area, gamma)
     k_plate = np.zeros((len(elements), 4 * PLATE, 4 * PLATE))
     k_drill = np.zeros((len(elements), ELEMENT_DOFS, ELEMENT_DOFS))
     for g, weight in enumerate(GAUSS_WEIGHTS):

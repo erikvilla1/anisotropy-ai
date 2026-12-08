@@ -367,10 +367,11 @@ def test_a_tube_clamped_at_one_end_bends_there_as_the_shear_deformable_closed_fo
     assert swell == pytest.approx(p * R**2 / (section.A[1, 1] - section.A[0, 1] ** 2 / section.A[0, 0]), rel=2e-3)
 
 
-def box_beam(along: int, across: int, turn: np.ndarray | None = None, section: Laminate | None = None):
+def box_beam(along: int, across: int, turn: np.ndarray | None = None, section: Laminate | None = None, zero_turned: float = 0.0):
     """A square tube 100 mm wide on its walls' mid-lines, 2 mm thick, 2 m long, clamped at one end, 1 kN across it at the other spread
     over its two side walls' end nodes. Answers the end's mean movement along the load, and N_x at the middle of the top wall at
-    half-length, turned back from `turn`."""
+    half-length, turned back from `turn`. `zero_turned` states the laminate from a zero turned that many degrees in each wall from the
+    tube's axis toward the wall's normal crossed with it."""
     b, t, L, P = 0.1, 2e-3, 2.0, 1000.0
     turn = np.eye(3) if turn is None else turn
     section = section or isotropic(70e9, 0.3, t)
@@ -379,7 +380,13 @@ def box_beam(along: int, across: int, turn: np.ndarray | None = None, section: L
     shell, index, m = tube(section, 1.0, np.linspace(0.0, L, along + 1), 4 * across, quarter=False)
     nodes = np.array([(x, y, z) for x in np.linspace(0.0, L, along + 1) for (y, z) in ring])
     elements = outward(nodes, shell.elements, lambda c: c * np.array([1.0, 0.0, 0.0]))
-    turned = FacetShell(nodes @ turn.T, elements, shell.section_of, shell.sections, turn @ np.array([1.0, 0.0, 0.0]))
+    zero = turn @ np.array([1.0, 0.0, 0.0])
+    if zero_turned:
+        corners = (nodes @ turn.T)[elements]
+        normal = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1])
+        normal /= np.linalg.norm(normal, axis=1)[:, None]
+        zero = math.cos(math.radians(zero_turned)) * zero + math.sin(math.radians(zero_turned)) * np.cross(normal, zero)
+    turned = FacetShell(nodes @ turn.T, elements, shell.section_of, shell.sections, zero)
     held = {(n, d): 0.0 for n in range(m) for d in range(DOFS)}
     forces = np.zeros((len(nodes), DOFS))
     sides = [index(along, j) for j in range(m) if abs(abs(ring[j, 0]) - b / 2) < 1e-12]
@@ -447,6 +454,21 @@ def test_the_curved_answers_do_not_depend_on_the_folds_grip(monkeypatch, factor)
     roof, sphere = scordelis_lo(16), hemisphere(16)
     monkeypatch.setattr(facet_shell, "FOLD_GRIP", facet_shell.FOLD_GRIP * factor)
     assert scordelis_lo(16) == roof and hemisphere(16) == sphere
+
+
+def test_a_fold_holds_the_same_plies_alike_however_their_zero_is_stated():
+    """The fold's grip is the rotational mean of the bending stiffness (`facet_shell.rotational_mean`), so the same plies stated from two
+    zeros give one answer: a box beam of [0/90/90/0] walls two elements across, every element beside a fold, and the same plies stated
+    from a zero turned 45 degrees in each wall ([-45/45/45/-45]) sag the same to 1e-9 (4e-12 measured), where (D11 + D22) / 2, 1.7 times
+    larger as first stated, read them 4e-8 apart. The second laminate's transverse shear stiffness is the first's turned as a tensor:
+    the plies' rule for it is read along the stated axes (Section 19.3)."""
+    first = laminate([0, 90, 90, 0], 0.5e-3)
+    stated = laminate([-45, 45, 45, -45], 0.5e-3)
+    c = s = math.sqrt(0.5)
+    turn = np.array([[c, -s], [s, c]])
+    second = Laminate(A=stated.A, B=stated.B, D=stated.D, H=turn.T @ first.H @ turn)
+    assert facet_shell.rotational_mean(first.D) == pytest.approx(facet_shell.rotational_mean(second.D), rel=1e-12)
+    assert box_beam(20, 2, section=second, zero_turned=45.0)[0] == pytest.approx(box_beam(20, 2, section=first)[0], rel=1e-9)
 
 
 def strip_sway(across: int, section: Laminate) -> float:
