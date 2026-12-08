@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, PROBE_COLUMNS, probeCsv, probeTable, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
-import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
+import { answerOf, answerStat, BASIS_WORDS, holeEdgeStat, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, previewBanner, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
@@ -686,10 +686,16 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
   const s = fields.summary, lab = fields.labels;
   const more = <DetailsToggle open={details} onToggle={onDetails} />;
   if (!a || !stat) {
+    const hole = holeEdgeStat(fields, printed); // with no criterion, the peak stress at an open hole the run settled (ADR-0030 amendment 14)
     return (
       <div className="cv-answer-short" data-testid="answer-short">
         <h3 className="cv-verdict">Reaction {printed(Math.abs(s.reaction.value))} {lab.force}</h3>
         <p className="cv-answer-line">Largest displacement {printed(s.max_displacement.value)} {lab.length}{s.followed ? ` with nonlinear geometry, ${printed(Math.abs(s.followed.linear.largest))} ${lab.length} linear` : ""}.</p>
+        {hole ? (
+          <p className={hole.notKnown ? "cv-answer-note studio-alert" : "cv-answer-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
+            Peak stress at the hole {hole.value} {hole.unit}, along its edge.{hole.line ? ` ${hole.line}` : ""}
+          </p>
+        ) : null}
         <p className="cv-answer-labels">No failure criterion chosen</p>
         <div className="cv-answer-actions">{more}</div>
       </div>
