@@ -1,6 +1,6 @@
 # ADR-0184: A bonded joint is an analysis of its own, worked by hand on the stepped lap's shear-lag model: two adherends of any material, steps of their own, and each adhesive answered
 
-- Status: Proposed; its page under FEA since amendment 1; a joint stated in words is planned since amendment 2
+- Status: Proposed; its page under FEA since amendment 1; a joint stated in words is planned since amendment 2; a joint's words open its page from every start since amendment 3
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-08 ("Offer bonded joints directly", his choice on the card asking whether a customer who states a bonded joint is offered one directly or only through the repair). The table's form, its words, the answer's contents, the slices and what is left for later are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0002](ADR-0002-si-units-inside-the-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0026](ADR-0026-run-record-contents-and-startup-policy.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `engine/src/anisotropy_engine/joint.py`, `engine/tests/test_joint.py`, `api/tests/test_joints_api.py`, `engine/docs/theory.md` Section 16
@@ -82,3 +82,18 @@
 - Bank `tests/assistant-questions/joint.json`: 14 questions on joints of our own.
 
 **Evidence.** `cd engine && uv run pytest -q tests/test_joint.py`: 36 passed. `cd api && uv run pytest -q tests/test_joint_planner.py tests/test_assistant_questions.py`: 62 passed. `npx tsx --test tests/joint-chat.test.ts tests/assistant-questions.test.ts`: all pass. `BROWSER_CHANNEL=chromium npx playwright test --config playwright.studio.config.ts tests/browser/joint.spec.ts tests/browser/plan-kinds.spec.ts`: 8 passed (2026-12-08). No real-model run yet: the joint bank's `live` questions wait for the Assistant check.
+
+## Amendment 3, 2026-12-08 (a joint's words open its page)
+
+**Context.** Until now the words for a bonded joint led nowhere of its own. The FEA start, the start box and the CAD assistant read "a step-lap joint" as a patch repair (ADR-0135's repair words named it), and a sentence that stated a joint was sent to the start box's draft, which has no joint template, or was read as a plate by its panel. The joint's page, with its own planner since amendment 2, was reached only by its pick in the FEA start's tree. The founder chose to offer bonded joints directly (2026-12-08 00:13 UTC, decision card), and the build's terms say to route by what is joined: a scarf or stepped repair is still a repair.
+
+**Options.** (1) Keep a step-lap joint a repair's words, and reach the joint by its pick only: rejected, since a customer who states a joint is taken to a repair page that cannot hold it. (2) Teach the model reading a question (`/v1/workspace/questions`) the joint as a kind to offer: not now, since that model is offered only coupon and wing today (`ASKED_KINDS`) and a repair is reached by fixed words too. (3) Fixed words for a bonded joint, read after a repair's, everywhere a repair's are read: chosen.
+
+**Decision.** `readJoint` in `lib/work-intent.ts` reads a bonded joint's own words: a bonded or adhesive joint, a lap joint or splice (single, double or stepped), a strap joint, an adherend, "joint" said alone, and "jiont". A repair's words win: `readRepair` is tried first, and a stepped lap or a scarf said with what it mends (repair, patch, damage) is a repair; a scarf joint stays a repair's, since the joint's page has no scarf. As before, a statement asks for the work and a question only names it.
+- The FEA start opens the joint's page for a statement and offers it under the answer to a question; a sentence that says more than the kind goes with it, and the joint's chat sends it once, as typed, when it knows whether a model reads.
+- The start box sends a joint to the FEA start with the sentence, never to a draft: its panel is not a plate to draft.
+- The CAD assistant opens the joint's page too: a joint has no shape to make there.
+- Every kind is offered as words at the FEA start (`SAID_KINDS`), the joint's "Set up a bonded joint" among them. The model reading a question is still offered coupon and wing only.
+
+**Evidence.** `npx tsx --test tests/work-intent.test.ts tests/draft.test.ts tests/cad-shape.test.ts tests/assistant-questions.test.ts`: all pass, the repair's words (ADR-0135's own test) still read as a repair. `BROWSER_CHANNEL=chromium npx playwright test --config playwright.studio.config.ts tests/browser/joint.spec.ts tests/browser/repair.spec.ts`: 26 passed (2026-12-08). Questions: `sections.json` (5), `draft.json` (1), `cad-page.json` (1).
+

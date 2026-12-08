@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
+import { takeHandoff } from "@/lib/handoff";
 import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, noPlanner, readJointPlan, reportJointPlanStep, StudioError, type AssistantInfo,
   type Plan } from "@/lib/studio-api";
 import { jointAnswer, jointHelp, jointQuestion, routeJointAsk, type JointSaid } from "@/lib/joint-chat";
 import { kindReports, kindViews, newKindFlow, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
+import { tabStorage } from "@/components/studio/project-context";
 import { useJoint } from "./joint-context";
 
 type Entry =
@@ -26,6 +28,7 @@ export function JointChat() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
+  const [modelKnown, setModelKnown] = useState(!apiBaseUrl);
   const [planning, setPlanning] = useState(false);
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -40,14 +43,23 @@ export function JointChat() {
   useEffect(() => {
     if (!apiBaseUrl) return;
     let current = true;
-    void assistantInfo(apiBaseUrl).then((info) => { if (current) setModel(info); });
+    void assistantInfo(apiBaseUrl).then((info) => { if (current) { setModel(info); setModelKnown(true); } });
     return () => { current = false; };
   }, [apiBaseUrl]);
 
-  function send() {
-    const message = input.trim();
+  // a sentence carried from the start (ADR-0184 amendment 3) is sent once, as typed here, when the page knows whether a model reads here
+  const carried = useRef(false);
+  useEffect(() => {
+    if (carried.current || !modelKnown) return;
+    carried.current = true;
+    const { prompt } = takeHandoff(tabStorage());
+    if (prompt) send(prompt);
+  }, [modelKnown]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function send(typed?: string) {
+    const message = (typed ?? input).trim();
     if (!message) return;
-    setInput("");
+    if (typed === undefined) setInput("");
     const planner = !!apiBaseUrl && !!model?.proposes && !plannerOff.current;
     const asking = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;

@@ -146,3 +146,37 @@ test("with a model reading, a joint stated in words is planned, approved once, b
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("a joint stated at the FEA start opens the joint's page, and its sentence is planned there once, as typed (ADR-0184 amendment 3)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const proposed = planner("joint-plan-proposed");
+  const asked: { ask: string }[] = [];
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path === "/v1/joints/analyze") return reply(200, { ...LOADED, joint: (request.postDataJSON() as Sent).joint });
+    if (path === "/v1/workspace/joint-plans") { asked.push(request.postDataJSON()); return reply(200, proposed); }
+    return reply(404, { detail: "not in this scenario" });
+  });
+  await page.goto("/workspace/fea");
+  const said = "a steel strap bonded into a carbon panel with a stepped lap joint, three steps 0.4 in long, 2500 lb/in";
+  const box = page.getByLabel("Message the FEA assistant");
+  await box.fill(said);
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/workspace\/joint\/?$/); // a joint, though a panel is a plate's word too
+  const chat = page.getByTestId("joint-chat");
+  await expect(chat.getByTestId("plan-card").last()).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+  await expect(chat.locator(".chat-user").first()).toHaveText(said);
+  expect(asked.map((a) => a.ask)).toEqual([said]);
+
+  // the pick says the kind only: the page opens with its example and nothing is asked
+  await page.goto("/workspace/fea");
+  await page.locator(".ws-start-kind[data-kind=joint]").click();
+  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  expect(asked).toHaveLength(1);
+  expect(errors).toEqual([]);
+});

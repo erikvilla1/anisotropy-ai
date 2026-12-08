@@ -10,7 +10,7 @@ import { MAX_MESSAGE, answerGeneral, StudioError, type GeneralAnswer } from "@/l
 import { generalLines } from "@/lib/result-why";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
-import { readRepair, routeStart, saysMore, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
+import { readJoint, readRepair, routeStart, saysMore, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { privateAnswerOnStart } from "@/lib/chat-private";
 import { ASKED_KINDS, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
@@ -22,14 +22,15 @@ const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), da
 /** Sets the open FEA project up for a kind of work in place (ADR-0124): its name and history stay, the kind's own chat takes over with
  * the message that set it up at its head, and the message itself when it says more than the kind. A wing is a project of its own kind
  * (ADR-0122): it opens on its own page under FEA, this blank project left as it was (ADR-0118 amendment 1). A patch repair opens on
- * its own page too, with the repair this browser holds or the example (ADR-0135). */
+ * its own page too, with the repair this browser holds or the example (ADR-0135), and a bonded joint with its sentence (ADR-0184). */
 function useSetUp() {
   const { setAnalysis } = useProject();
   const router = useRouter();
   return useCallback((kind: FeaKind["id"], said: string) => {
     if (kind === "wing") { goTo("wing", {}, router.push); return; }
     if (kind === "repair") { router.push(REPAIR_HREF); return; }
-    if (kind === "joint") { router.push(JOINT_HREF); return; }
+    // a bonded joint on its own page too (ADR-0184), with the sentence when it says more than the kind: the joint's assistant plans it
+    if (kind === "joint") { putHandoff(tabStorage(), { prompt: saysMore(said) ? said : "" }); router.push(JOINT_HREF); return; }
     putHandoff(tabStorage(), { setUp: said, prompt: saysMore(said, couponReads) ? said : "" });
     setAnalysis(kind);
   }, [setAnalysis, router]);
@@ -119,13 +120,14 @@ export function FeaStartChat() {
         <div className="chat-chips">{offer("coupon")}{offer("wing")}</div></> });
   }
 
-  /** The repair's page, offered under an answer to a question that names a patch repair: it has no chat to answer it yet (ADR-0135). */
-  const offerRepair = () => (
-    <button type="button" key="repair" data-testid="fea-start-offer" data-target="repair" onClick={() => setUp("repair", feaKind("repair").title)}><Plus size={14} /> Open {feaKind("repair").title}</button>
+  /** A page of its own, offered under an answer to a question that names a patch repair or a bonded joint: the model reading the question
+   * is not taught either (ADR-0135, ADR-0184). */
+  const offerPage = (kind: "repair" | "joint") => (
+    <button type="button" key={kind} data-testid="fea-start-offer" data-target={kind} onClick={() => setUp(kind, feaKind(kind).title)}><Plus size={14} /> Open {feaKind(kind).title}</button>
   );
 
   async function ask(text: string, named: WorkTarget | null) {
-    const repair = readRepair(text) === "about";
+    const page = readRepair(text) === "about" ? "repair" : readJoint(text) === "about" ? "joint" : null;
     if (!apiBaseUrl) {
       add({ role: "assistant", title: "Answers are not available on this page", testId: "fea-start-answer",
         body: <><p>Questions are answered by the analysis service, which this page cannot reach. You can still set up a model.</p>
@@ -150,7 +152,7 @@ export function FeaStartChat() {
         {prose.length ? prose.map((line, i) => <p key={i}>{line}</p>)
           : sources.length ? <p>Our theory pages hold this. Read:</p> : <p>Our theory pages do not cover that yet.</p>}
         {sources.length ? <ul className="chat-understood" data-testid="fea-start-sources">{sources.map((s) => <li key={s}>{s}</li>)}</ul> : null}
-        {offered || repair ? <div className="chat-chips">{offered ? offer(offered) : null}{repair ? offerRepair() : null}</div> : null}
+        {offered || page ? <div className="chat-chips">{offered ? offer(offered) : null}{page ? offerPage(page) : null}</div> : null}
       </div>
     ) });
   }
