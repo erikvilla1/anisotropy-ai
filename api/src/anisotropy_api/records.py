@@ -257,8 +257,14 @@ class AgentPlanRow(Base):
     # a sentence of several cases, planned one case at a time (ADR-0144 amendment 5, migration 0021): the words of each, and this plan's
     cases: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
     case_words: Mapped[str | None] = mapped_column(Text)
+    # the words its model was given, when a model was asked (ADR-0185 amendment 4, migration 0023): the planner (a folder of
+    # api/specialists/planners/), the digest of its files, and each agent it is made of with the digest of that agent's files
+    planner: Mapped[str | None] = mapped_column(String(40))
+    planner_version: Mapped[str | None] = mapped_column(String(12))
+    agents: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(PLAN_STATES)})", name="agent_plans_state_known"),
+                      CheckConstraint("(planner IS NULL) = (planner_version IS NULL)", name="agent_plans_planner_versioned"),
                       CheckConstraint(f"kind IN ({_sql_list(PLAN_KINDS)})", name="agent_plans_kind_known"),
                       CheckConstraint(f"(kind IN ({_sql_list(PROJECTLESS_KINDS)})) = (project_id IS NULL)", name="agent_plans_project_by_kind"))
 

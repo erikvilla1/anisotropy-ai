@@ -26,7 +26,7 @@ There are two kinds of folder, each with a `specialist.md` that opens with a fro
       {{fea}}                          a line that is only an agent's name in braces: that agent's words for this planner
       ...
 
-- An agent by work, `api/specialists/<name>/` (`fea`, `layup`, `cad`, `repair`; later `composite`, `optimization`), owns tools of the
+- An agent by work, `api/specialists/<name>/` (`fea`, `layup`, `cad`, `repair`; `composite`, `optimization` read-only), owns tools of the
   one tool list by id, across doors, and holds its words for each planner it is part of, under a line `## <planner>`:
 
       ---
@@ -49,7 +49,9 @@ So what a model is given is the planner's instructions as they were in `assistan
 A file may narrow, never loosen. A planner's tool must be one the one tool list offers through its door on one of its kinds; an
 agent's tool must be an id of the list; a tool a planner shows is owned by at most one of its agents, and one no agent owns yet is the
 planner's own until it is regrouped. The guards stay in code. `version` is the digest of every file the words are made from (the
-planner's, each agent's it is made of, each rule and skill), so a record can name the exact words.
+planner's, each agent's it is made of with the agent's skills, each rule and skill), so a record can name the exact words; an agent has
+a version of its own, the digest of its file and its skills, and a plan's row keeps the planner, its version and each agent's
+(`Specialist.record`, ADR-0185 amendment 4).
 
 Nothing here imports the tool list until tools are checked: `assistant.py` reads the shared rules from here, and the tool list's
 groups import modules that import `assistant.py`.
@@ -100,6 +102,8 @@ class Agent:
     skills: tuple[str, ...]
     words: dict[str, str]  # planner -> its words there, as one line
     data: bytes
+    parts: tuple[tuple[str, bytes], ...]  # its file and its skills, the files its words are made from
+    version: str  # their digest
 
     def check_tools(self) -> None:
         """Every tool it owns is an id of the one tool list."""
@@ -111,7 +115,7 @@ class Agent:
 
     def listed(self) -> dict[str, Any]:
         return {"name": self.name, "shown_as": self.shown_as, "does": self.does, "model": self.model, "effort": self.effort,
-                "tools": list(self.tools), "skills": list(self.skills), "planners": sorted(self.words)}
+                "tools": list(self.tools), "skills": list(self.skills), "planners": sorted(self.words), "version": self.version}
 
 
 @dataclass(frozen=True)
@@ -169,6 +173,11 @@ class Specialist:
                         raise SpecialistFileError(f"{self.name}: {name_here} is owned by {found[name_here]} and by {name}")
                     found[name_here] = name
         return found
+
+    def record(self) -> dict[str, Any]:
+        """What a plan's row keeps of the words its model was given (ADR-0185 amendment 4): this planner, its version, and each agent
+        it is made of with that agent's version."""
+        return {"planner": self.name, "planner_version": self.version, "agents": {a: agent(a).version for a in self.agents}}
 
     def listed(self) -> dict[str, Any]:
         return {"name": self.name, "shown_as": self.shown_as, "does": self.does, "door": self.door, "kinds": list(self.kinds),
@@ -285,8 +294,9 @@ def agent(name: str) -> Agent:
         else:
             words[current].append(line)
     joined = {planner: _one_line("\n".join(lines).strip("\n"), f"{where}, ## {planner}") for planner, lines in words.items()}
+    parts = ((f"{name}/{FILE}", data), *((f"{name}/skills/{s}.md", (folder / "skills" / f"{s}.md").read_bytes()) for s in found["skills"]))
     return Agent(name=name, shown_as=found["shown_as"], does=found["does"], model=found["model"], effort=found["effort"],
-                 tools=found["tools"], skills=found["skills"], words=joined, data=data)
+                 tools=found["tools"], skills=found["skills"], words=joined, data=data, parts=parts, version=_version(list(parts)))
 
 
 def _version(parts: list[tuple[str, bytes]]) -> str:
@@ -333,7 +343,7 @@ def load(name: str) -> Specialist:
     unplaced = [a for a, spec in agents.items() if name in spec.words and a not in placed]
     if unplaced:
         raise SpecialistFileError(f"{where}: {', '.join(unplaced)} has words for {name} that are placed nowhere (a line {{{{agent}}}})")
-    parts = [(f"planners/{name}/{FILE}", data), *((f"{a}/{FILE}", agents[a].data) for a in found["agents"]),
+    parts = [(f"planners/{name}/{FILE}", data), *(part for a in found["agents"] for part in agents[a].parts),
              *((f"rules/{r}.md", (RULES / f"{r}.md").read_bytes()) for r in found["rules"]),
              *((f"planners/{name}/skills/{s}.md", (folder / "skills" / f"{s}.md").read_bytes()) for s in found["skills"])]
     return Specialist(name=name, shown_as=found["shown_as"], does=found["does"], door=found["door"], kinds=found["kinds"],

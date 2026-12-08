@@ -41,6 +41,12 @@ project it plans for, its tools in the order the model is shown them, the agents
 
 `plan-steps`, `voice`, `decides`: words several planners end with; `voice` and `decides` are also every other writer's.
 
+## Versions and the plan's record
+
+A planner's `version` is the digest of its file, its agents' files and skills, its rules and its skills; an agent's is the digest of its
+file and its skills. A plan made with a model keeps the planner, its version and each agent's version (`agent_plans.planner`,
+`planner_version`, `agents`; ADR-0185 amendment 4), so a plan can be traced to the exact words.
+
 ## What the model is given
 
 A planner's words, each `{{agent}}` line replaced by that agent's words, as one line (each line break and blank line is one space),

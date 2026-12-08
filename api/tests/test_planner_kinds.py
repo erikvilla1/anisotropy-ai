@@ -452,6 +452,9 @@ def test_the_founders_wing_example_end_to_end(kinds_api, monkeypatch):
     assert "spar_caps" in shown and capped()["title"] not in shown and EMAIL not in shown and pid not in shown  # R-11
     [call] = calls(kinds_api.engine)
     assert (call.feature, call.user_email, str(call.run_id)) == ("plan_steps", EMAIL, body["run_id"])
+    with kinds_api.engine.connect() as connection:  # the words its model was given (ADR-0185 amendment 4)
+        named = connection.execute(text("SELECT planner, planner_version, agents FROM agent_plans WHERE id = :id"), {"id": body["id"]}).one()
+    assert tuple(named) == tuple(kinds.WING.record().values())
 
     approved = client.post(f"/v1/projects/{pid}/plans/{body['id']}/approve", json={"base": body["base"]})
     assert approved.status_code == 200, approved.text
@@ -715,6 +718,9 @@ def test_a_repair_plans_answer_is_reported_by_the_page_and_the_plan_is_its_owner
     client = kinds_api.client
     body = a_repair_plan(client, ask=ask).json()
     assert body["state"] == "proposed", body["reason"]
+    with kinds_api.engine.connect() as connection:  # the words its model was given (ADR-0185 amendment 4)
+        named = connection.execute(text("SELECT planner, planner_version, agents FROM agent_plans WHERE id = :id"), {"id": body["id"]}).one()
+    assert tuple(named) == tuple(kinds.REPAIR.record().values())
     theirs = {access.HEADER: token(email="other@example.com")}
     assert client.get(f"{PLANS}/{body['id']}", headers=theirs).status_code == 404
     assert client.post(f"{PLANS}/{body['id']}/approve", json={"repair": repair(), "base": body["base"]}, headers=theirs).status_code == 404

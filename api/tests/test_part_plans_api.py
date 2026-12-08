@@ -485,6 +485,9 @@ def test_a_plan_is_its_owners_and_a_service_token_is_not_counted(parts_api, monk
     scripted(monkeypatch, WING_PLAN)
     client = parts_api.client
     body = asked(client).json()
+    with parts_api.engine.connect() as connection:  # the words its model was given (ADR-0185 amendment 4)
+        named = connection.execute(text("SELECT planner, planner_version, agents FROM agent_plans WHERE id = :id"), {"id": body["id"]}).one()
+    assert tuple(named) == tuple(pp.SPECIALIST.record().values())
     theirs = {access.HEADER: token(email="other@example.com")}
     assert client.get(f"{PART_PLANS}/{body['id']}", headers=theirs).status_code == 404
     assert client.post(f"{PART_PLANS}/{body['id']}/approve", json={"part_map": part_map("product-wing"), "setup": empty(), "base": body["base"]},
