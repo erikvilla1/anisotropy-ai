@@ -2082,10 +2082,11 @@ def _settle_run(request: Request, engine, plan):
 
 
 def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str, project_id: uuid.UUID | None, base: str,
-                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist) -> PlanOutput:
+                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist | None) -> PlanOutput:
     """One planned request of any kind, kept as a row: `capped` with no call past the day's planned requests (every kind counted together),
     else the plan `make` makes with the request's writer. When a model was asked (a call is in `calls`), the row names the planner
-    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4). The answer says how many are left today."""
+    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4); a bonded joint's planner is not a file yet,
+    so its row names none. The answer says how many are left today."""
     email = _email(request)
     left = _plans_left(request, engine, email)
     if left is not None and left <= 0:
@@ -2094,7 +2095,7 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
     else:
         made = make(_assistant(request, actor))
     now = dt.datetime.now(dt.timezone.utc)
-    words = specialist.record() if calls else {}  # a model was asked: the words it was given, by planner, agents and versions
+    words = specialist.record() if calls and specialist is not None else {}  # a model was asked: the words it was given, by planner, agents and versions
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
@@ -3661,7 +3662,8 @@ def plan_a_joint(problem: JointPlanRequest, actor: Actor, request: Request, resp
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
         return _plan_and_keep(request, actor, engine, problem.ask, kind="joint", project_id=None, base=joint_planner.joint_digest(joint),
-                              make=lambda assistant: joint_planner.make_joint_plan(assistant, problem.ask, joint, calls), calls=calls)
+                              make=lambda assistant: joint_planner.make_joint_plan(assistant, problem.ask, joint, calls), calls=calls,
+                              specialist=None)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=JOINT_PLANS)
 
