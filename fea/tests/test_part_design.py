@@ -277,10 +277,13 @@ def test_a_clamped_strip_is_designed_to_the_hand_sizing_at_its_root_moment(parts
     assert region["start"]["count"] == 8 and region["start"]["lowest_strength_ratio"] < TARGET
     assert answer["solves"] == 2 and answer["settled"] and [r["round"] for r in answer["rounds"]] == [1, 2]
     assert [r["regions"][0]["changed"] for r in answer["rounds"]] == [True, False]
-    # The ratio the sizing gave the chosen stack on the verifying solve's resultants, at its Gauss points, is the solve's own there; the
-    # solve reads its lowest at the clamped root itself since ADR-0182 amendment 14, 6.2 % lower (2.0309 against 2.1645), where the
-    # clamp holds the stack's bending and twist across: the sizing does not see the edge
-    assert region["lowest_strength_ratio"] / answer["rounds"][-1]["regions"][0]["chosen_ratio"] == pytest.approx(0.9383, abs=0.0005)
+    # The ratio the sizing gave the chosen stack on the verifying solve's resultants is the solve's own: sized where the answer reads,
+    # at the clamped root itself (ADR-0182 amendment 14, ADR-0173 amendment 3); at the Gauss points alone it read 6.6 % higher there
+    # (2.1645 against 2.0309), where the clamp holds the stack's bending and twist across
+    last = answer["rounds"][-1]["regions"][0]
+    assert last["chosen_ratio"] == pytest.approx(region["lowest_strength_ratio"], rel=1e-5)
+    assert region["lowest_strength_ratio"] == pytest.approx(2.0309, abs=1e-4)
+    assert region["at_mm"][0] == 0.0  # at the root
     # The masses are the setup's check's, of the walls before and after, in proportion to the plies.
     assert answer["mass_g"]["after"] / answer["mass_g"]["before"] == pytest.approx(12 / 8)
     assert answer["says"].startswith("Designed: R1 reaches a strength ratio of 1.5 (max_stress) in the verifying solve; the walls weigh")

@@ -628,7 +628,7 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving
     stage("read")
-    answer, displacements, points = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
+    answer, displacements, points, edges = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
     checks = answer["checks"]  # after the mesh check, before the holes' (which their study puts last)
     checks.insert(next((i + 1 for i, c in enumerate(checks) if c["name"] == MESH_CHECK), len(checks)), curved_walls_check(model, solution))
     answer["solver"] = {"name": SOLVER, "version": __version__, "seconds": round(seconds, 3)}
@@ -636,7 +636,7 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     nodal = np.zeros(model.mesh.nodes.shape)
     nodal[: ours.corners] = loads.nodal
     share, wall_shares = shear_shares(model, solution)
-    return Solved(model, stated, Applied(nodal, loads.by_load, loads.points), displacements, points, answer, share, wall_shares)
+    return Solved(model, stated, Applied(nodal, loads.by_load, loads.points), displacements, points, answer, share, wall_shares, edges)
 
 
 def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | None, dict[str, float | None]]:
@@ -800,9 +800,9 @@ def solve_refusal(exc: KernelError) -> PartSolveRefused:
 
 
 def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],
-                    solution: FacetSolution, probes: dict[str, Placed]) -> tuple[dict, np.ndarray, Points]:
-    """The part-result from our solve (see the module), every node's displacement (m), the middle nodes' their edges' means, and every
-    ply face in the part flow's form."""
+                    solution: FacetSolution, probes: dict[str, Placed]) -> tuple[dict, np.ndarray, Points, Points]:
+    """The part-result from our solve (see the module), every node's displacement (m), the middle nodes' their edges' means, every
+    ply face at the Gauss points in the part flow's form, and every ply face read at an edge, `point` the index of the place read."""
     mesh, shell = model.mesh, ours.shell
     u = np.zeros(mesh.nodes.shape)
     u[: ours.corners] = solution.displacement[:, :3]
@@ -836,6 +836,12 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                                       np.asarray(getattr(carried, name))]) for name in PlyFaces.__dataclass_fields__))
     edge_node = np.concatenate([corner_node[off_holes], sided_node, carried_node])
     edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion)
+    # each place read at an edge, its faces through the thickness: a corner's node, a hole's side, a clamped side
+    source = np.repeat([0, 1, 2], [int(off_holes.sum()), len(sided_node), len(carried_node)])
+    place_read = np.unique(np.column_stack([source, edge.element, edge.point]), axis=0, return_inverse=True)[1].ravel()
+    edge_counts = np.array([len(stack) for stack in ours.plies])[model.region_of[edge.element]]
+    edges = Points(element=edge.element, ply=edge_counts - 1 - edge.ply, place=edge.place, height=edge.height, stress_12=edge.stress_12,
+                   ratio=edge_ratio, point=place_read)
     edge_hole = hole_of(model, shell.nodes, edge_node, edge.element)
 
     named = np.where(singular >= 0, singular, len(SINGULAR))
@@ -913,7 +919,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                    for probe in setup.probes],
         "checks": checks,
     }
-    return answer, u, points
+    return answer, u, points, edges
 
 
 def our_reactions(model: PartModel, setup: Setup, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],

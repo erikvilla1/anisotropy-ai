@@ -388,6 +388,9 @@ class Solved:
     answer: dict
     shear_share: float | None = None  # our shell's: the energy stored in shear through the thickness over that in bending, the part's
     wall_shear_shares: dict[str, float | None] = field(default_factory=dict)  # and each wall's (`part_shell.shear_shares`)
+    # our shell's: every ply face it reads at an edge, a free edge's corners, a hole's sides and a clamped edge's sides (ADR-0182
+    # amendments 3, 8 and 14), `point` the index of the place read (each place's faces taken through the thickness together)
+    edges: Points | None = None
 
 
 def answering_shell(part_map: dict) -> str:
