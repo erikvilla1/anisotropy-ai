@@ -699,9 +699,9 @@ def brick_check(model: PartModel, setup: Setup) -> dict:
     passed = longest <= BRICK_LONGEST
     return {"name": "bricks through the plies", "passed": bool(passed), "size_over_thinnest_ply": round(longest, 2),
             "says": (f"each brick is {longest:.1f} times as long as its thinnest ply is thick, within the {BRICK_LONGEST:g} at which the "
-                     "stresses between plies were measured: about 1 % where they change slowly along the wall, and within about 2 % "
-                     "just past the away length from a support or a load, where they had not settled to 1 %; for a value there to 1 %, "
-                     "solve again at half the size and compare" if passed else
+                     "stresses between plies were measured: about 1 % where they change slowly along the wall; just past the away "
+                     "length from a support or a load they had not settled, halving the bricks still moving them by up to 2 %, so the "
+                     "error there is 2 % or more; for a value there, solve again at half the size and compare" if passed else
                      f"each brick is {longest:.1f} times as long as its thinnest ply is thick, more than the {BRICK_LONGEST:g} within "
                      "which the stresses between plies were measured: read them on a finer mesh, at most "
                      f"{BRICK_LONGEST * thinnest / MM:.3g} mm; the displacements and the plies' own stresses stand")}
