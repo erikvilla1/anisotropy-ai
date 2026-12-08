@@ -31,7 +31,7 @@
    "element_size_mm": 1.2444444444444445,
    "element": "CPS8R",
    "element_size_from": "the request",
-   "digest": "028e3bef405d3205",
+   "digest": "e72ab6fa7f479438",
    "quality": {
     "elements": 15366,
     "corner_angle_degrees": {
@@ -78,7 +78,7 @@
    {
     "id": "W1",
     "name": "Skin panel",
-    "lowest_strength_ratio": 6.12021,
+    "lowest_strength_ratio": 6.12025,
     "ply": 2,
     "angle_degrees": 90.0,
     "at_mm": [
@@ -100,13 +100,13 @@
     "holds": "clamped",
     "force_N": [
      -2000.0,
-     -5.00451e-07,
+     -5.10742e-07,
      0.0
     ],
     "moment_N_mm": [
      0.0,
      0.0,
-     7.1269e-05
+     7.12658e-05
     ],
     "about_mm": [
      0.0,
@@ -175,9 +175,9 @@
   "solver": {
    "name": "CalculiX",
    "version": "2.21",
-   "seconds": 7.109
+   "seconds": 8.028
   },
-  "seconds": 9.867,
+  "seconds": 12.458,
   "mesh_study": {
    "schema": "anisotropy.part-mesh-study.v1",
    "ratio": 1.5,
@@ -187,51 +187,51 @@
      "round_a_hole": 64,
      "elements_round": 64,
      "elements": 4360,
-     "lowest_strength_ratio": 6.23115,
+     "lowest_strength_ratio": 6.23134,
      "wall": "W1",
      "largest_displacement_mm": 0.0484706,
-     "seconds": 2.47
+     "seconds": 3.44
     },
     {
      "element_size_mm": 1.8666666666666665,
      "round_a_hole": 96,
      "elements_round": 96,
      "elements": 8114,
-     "lowest_strength_ratio": 6.1693,
+     "lowest_strength_ratio": 6.16921,
      "wall": "W1",
      "largest_displacement_mm": 0.0484776,
-     "seconds": 4.9
+     "seconds": 5.54
     },
     {
      "element_size_mm": 1.2444444444444445,
      "round_a_hole": 144,
      "elements_round": 144,
      "elements": 15366,
-     "lowest_strength_ratio": 6.12021,
+     "lowest_strength_ratio": 6.12025,
      "wall": "W1",
      "largest_displacement_mm": 0.0484807,
-     "seconds": 9.87
+     "seconds": 12.46
     }
    ],
    "numbers": [
     {
      "name": "lowest strength ratio",
      "values": [
-      6.23115,
-      6.1693,
-      6.12021
+      6.23134,
+      6.16921,
+      6.12025
      ],
      "estimate": {
-      "ratio": 0.7936944219886684,
-      "order": 0.5698560644259294,
-      "order_used": 0.5698560644259294,
+      "ratio": 0.7880251086431465,
+      "order": 0.587535946022779,
+      "order_used": 0.587535946022779,
       "safety": 3.0,
-      "left": 0.09257427518045039,
+      "left": 0.08921731222175679,
       "monotone": true
      },
      "settled": false,
      "singular": true,
-     "left": 0.09257427518045039
+     "left": 0.08921731222175679
     },
     {
      "name": "largest displacement",
@@ -259,7 +259,7 @@
    "most": 30000,
    "mark": 0.005,
    "shells_may_differ": false,
-   "seconds": 17.2,
+   "seconds": 21.5,
    "says": "Solved on 3 meshes, the elements 2.8, 1.867 and 1.244 mm (4360, 8114 and 15366 elements). The lowest strength ratio read 6.231, 6.169, 6.12 and is not settling: it keeps moving as a value at a singular point does, where the mesh decides the value, not the part. The largest displacement read 0.04847, 0.04848, 0.04848 and has settled: the error left in the last is estimated at 0.0064 %, under the 0.5 % taken as settled."
   },
   "standing": {
@@ -267,7 +267,7 @@
    "trusted": false,
    "governing": {
     "wall": "W1",
-    "ratio": 6.12021,
+    "ratio": 6.12025,
     "ply": 2,
     "at_mm": [
      149.999664,
@@ -363,7 +363,7 @@
     {
      "name": "settled",
      "when": "a result's value may still move with the mesh, or a second solver differs",
-     "says": "A value is settled when one more refinement of the mesh moves it by less than the stated mark. A value beside a coarse feature, on a singular point, or one a second solver does not agree with has not been shown settled. Never report an unsettled value as the answer: give it as what this mesh reads, say what would settle it, and ask before a finer solve is run. Say: \"This mesh reads <value>, but it is not shown settled: <why>. A solve at <size> mm would show whether it moves. Shall I run it?\""
+     "says": "A value is settled when one more refinement moves it by less than the stated mark. A value beside a coarse feature, on a singular point, or one a second solver disputes is not shown settled. Never report it as the answer: give it as what this mesh reads, say what would settle it, and ask before a finer solve. <size> is the finest solved mesh's element size over 1.5, worked out, never asked. Say: \"This mesh reads <value>, but it is not shown settled: <why>. A solve at <size> mm would show whether it moves. Shall I run it?\""
     }
    ]
   }
