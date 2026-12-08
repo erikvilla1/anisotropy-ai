@@ -98,7 +98,9 @@ def test_the_sections_of_a_part_read_from_a_step_file_are_read_but_kept_out_of_a
     # Section 17, whose heading names `part_repair.py`; no chat answers a question about such a part yet, and "holds" (a support holds
     # an edge) is a coupon's word too
     part = of_subject("part")
-    assert len(part) == 23 and all(s.source == "fea" and s.id.startswith(("fea:15-a-part-s-surfaces-solved-in-calculix",
+    # every heading of Sections 15 to 17 on the page is one section, counted from the page so that a new subsection needs no edit here
+    headings = re.findall(r"^#{2,3} 1[5-7][. ]", (REPO / "fea" / "docs" / "theory.md").read_text(encoding="utf-8"), flags=re.MULTILINE)
+    assert len(headings) >= 23 and len(part) == len(headings) and all(s.source == "fea" and s.id.startswith(("fea:15-a-part-s-surfaces-solved-in-calculix",
                                                                           "fea:16-a-part-s-layup-designed-for-its-loads",
                                                                           "fea:17-a-repair-on-any-wall-of-a-part")) for s in part)
     assert find("why are the support reactions taken from the elements' forces?", among=part)[0][0].id.endswith("15-6-the-supports-reactions")
