@@ -13,7 +13,6 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from anisotropy_api import access, draft
-from anisotropy_api.assistant import DRAFT_SYSTEM
 from anisotropy_api.main import app
 
 from access_tokens import service_token
@@ -74,7 +73,7 @@ def test_the_model_sees_each_template_as_the_cad_page_starts_it_and_every_tool()
     assert "plate" not in {t["id"] for t in draft.draft_view(WING, draft.starts(plates=False), every=True)["templates"]}
     schema = draft.draft_schema(OFFERED)
     assert schema["properties"]["template"]["anyOf"][0]["enum"] == list(OFFERED)
-    assert "never choose a value for the engineer" in DRAFT_SYSTEM and "never convert, compute" in DRAFT_SYSTEM
+    assert "never choose a value for the engineer" in draft.SPECIALIST.instructions and "never convert, compute" in draft.SPECIALIST.instructions
 
 
 def test_the_coupon_starts_blank_with_its_test_as_the_page_starts_it():
@@ -232,7 +231,7 @@ def test_a_draft_is_proposed_kept_with_no_project_and_its_call_kept(planning, mo
     assert [s["tool"] for s in body["steps"]] == ["template", "set", "fea"]
     assert body["base"] == draft.starts_digest(draft.starts(plates=True))
     asked = model.asked[0]
-    assert asked["system"][0]["text"] == DRAFT_SYSTEM if isinstance(asked["system"], list) else asked["system"] == DRAFT_SYSTEM
+    assert asked["system"][0]["text"] == draft.SPECIALIST.instructions if isinstance(asked["system"], list) else asked["system"] == draft.SPECIALIST.instructions
     assert json.loads(asked["messages"][0]["content"])["sentence"] == WING if isinstance(asked["messages"][0]["content"], str) else True
     assert [c.feature for c in calls(planning.engine)] == ["plan_steps"]
     with planning.engine.connect() as connection:

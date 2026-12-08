@@ -33,8 +33,7 @@ from pydantic import ValidationError
 
 from anisotropy_engine.wing.shape_changes import WingShapeChange, change_wing_shape, wing_shape_map
 
-from . import repair_shape_tools, setup_tools, shape_tools, tool_list, wing_shape_tools
-from .assistant import DRAFT_SYSTEM
+from . import repair_shape_tools, setup_tools, shape_tools, specialists, tool_list, wing_shape_tools
 from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, plan_with, said_back,
                       shown_numbers)
 from .planner_kinds import _count, _first_error, _number, _step
@@ -67,7 +66,10 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     "repair": (*SIZE_ACTIONS, "feature", *repair_shape_tools.STEP_ACTIONS),
     "repair_on_top": (*SIZE_ACTIONS, "feature", *repair_shape_tools.STEP_ACTIONS),
 }
-TOOLS = tuple(dict.fromkeys(a for actions in ACTIONS.values() for a in actions))
+# The first draft is an agent's file (ADR-0185, api/specialists/first-draft/): its instructions and its tools, in the order the model is
+# shown them; each template's tools above are among them (held by the tests).
+SPECIALIST = specialists.load("first-draft")
+TOOLS = SPECIALIST.tools_offered()
 ARGS = ("size", "value", "unit", "percent", "grow", "times", "feature", "on", "sizes", "rib", "at", "by", "count", "angles")
 MAX_FEA = 6  # the spans of the sentence carried to FEA
 # A multiple written as a word, by a fixed table: the factor is the table's, never the model's.
@@ -546,5 +548,5 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
 def make_draft(assistant: Any, sentence: str, offered: dict[str, dict[str, Any]], every: bool, calls: list) -> Planned:
     """The draft for a sentence: one call to the model and one more try with the reasons (`planner.plan_with`)."""
     return plan_with(assistant, calls, view=lambda refused: draft_view(sentence, offered, every, refused), schema=draft_schema(offered),
-                     check=lambda raw: check_draft(raw, sentence, offered, every), system=DRAFT_SYSTEM)
+                     check=lambda raw: check_draft(raw, sentence, offered, every), system=SPECIALIST.instructions)
 
