@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { fetchExplanation, fetchFields, getJob, isActive, POLL_MS, StudioError, type Explanation, type Fields, type JobStatus } from "@/lib/studio-api";
+import { firstMeshOf } from "@/lib/studio-copy";
 import { JobProgress } from "./job-progress";
 import { ResultsView } from "./results-view";
 import { useOffered } from "./project-context";
@@ -52,7 +53,8 @@ export function StudioViewer({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <div className="studio-viewer">
       {message ? <p className="studio-alert" role="alert">{message}</p> : null}
-      {job ? <JobProgress job={job} brief={!offered.all} beside={fields?.summary.calculix ?? null} thickness={fields?.summary.shell_thickness ?? null} /> : null}
+      {job ? <JobProgress job={job} brief={!offered.all} beside={fields?.summary.calculix ?? null} thickness={fields?.summary.shell_thickness ?? null}
+        firstMesh={firstMeshOf(fields?.summary)} /> : null}
       {/* a problem replaces the loading line, so a gone job does not say it is still loading (audit fea-screens-2) */}
       {fields ? <ResultsView fields={fields} explanation={explanation} job={job} apiBase={apiBaseUrl} preview={null} />
         : message ? null : <p className="studio-status" role="status">Loading results…</p>}

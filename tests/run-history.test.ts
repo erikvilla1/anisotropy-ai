@@ -37,10 +37,11 @@ test("the answer's words are the package's values, picked and printed: nothing i
   assert.deepEqual(answerWords(readJobAnswer({ ...ANSWER, fails: true, factor: 0.9274, basis: "whole", criterion: "max_stress", face: "top", ply: 1, angle: -45 }), printed),
     { verdict: "Fails", loading: "0.9274 × the applied load", facts: ["ply 1 (-45°), top face", "Maximum stress", "whole model"] });
   assert.equal(answerWords(null, printed), null);
-  // an open-hole coupon whose peak beside the hole is past what its mesh is measured for (ADR-0030 amendment 12)
+  // an open-hole coupon whose answer is not known from its mesh (ADR-0030 amendments 12 and 13), whether a ply fails as read or not
   assert.deepEqual(readJobAnswer({ ...ANSWER, not_known: true }), { ...ANSWER, not_known: true });
   assert.equal(answerWords(readJobAnswer({ ...ANSWER, not_known: true }), printed)?.verdict, "Not known yet");
-  assert.equal(answerWords(readJobAnswer({ ...ANSWER, not_known: true, fails: true, factor: 0.9274 }), printed)?.verdict, "Fails");
+  assert.equal(answerWords(readJobAnswer({ ...ANSWER, not_known: true, fails: true, factor: 0.9274 }), printed)?.verdict, "Not known yet");
+  assert.equal(answerWords(readJobAnswer({ ...ANSWER, fails: true, factor: 0.9274 }), printed)?.verdict, "Fails");
 });
 
 test("a run's time is the reader's own date and time, and nothing for a stamp that is not one", () => {
