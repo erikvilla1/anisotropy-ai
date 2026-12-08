@@ -89,6 +89,8 @@ from .schemas import (
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
+from .records import fetch_projectless_request
+from .schemas import RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import draft, joint_planner, orchestrator, part_planner, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
@@ -3682,7 +3684,7 @@ def _stage_names_plan(engine, row, plan) -> None:
     if trace is None:
         return
     try:
-        kept = fetch_request(engine, row.id, trace)
+        kept = fetch_projectless_request(engine, trace, plan.kind) if row is None else fetch_request(engine, row.id, trace)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     if kept is not None and any(str(plan.id) in stage.get("replaced", []) for stage in kept.stages):
@@ -3728,7 +3730,7 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
         made, _ = trace_calls(engine, kept.id)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    return AgentRequestOutput(id=str(kept.id), kind=kept.kind, project=str(kept.project_id), ask=kept.ask, state=kept.state, stages=stages,
+    return AgentRequestOutput(id=str(kept.id), kind=kept.kind, project=None if kept.project_id is None else str(kept.project_id), ask=kept.ask, state=kept.state, stages=stages,
                               question=kept.question, reason=kept.reason, writer=kept.writer, model=kept.model, calls=made,
                               most_calls=orchestrator.MAX_CALLS, most_stages=orchestrator.MAX_STAGES,
                               requests_left=_plans_left(request, engine, _email(request)), created_at=kept.created_at.isoformat(),
@@ -3808,14 +3810,14 @@ def _wing_suggestion_facts(request: Request, actor: str, content: dict[str, Any]
              "mass_unit": (answer.units or {}).get("mass")}, answer.run_id)
 
 
-def _report_facts(request: Request, actor: str, row, stage: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+def _report_facts(request: Request, actor: str, kept, content: dict[str, Any], stage: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
     """The Report agent's stage (the read tool `report.write_report`, ADR-0192): the project's report written as its own route writes
     and records it, with the stage's words as what the engineer asked of it. What the stage keeps as its facts is which report it is,
     who wrote it and the verdict it carries, never its words; the report is its own row's."""
     request.state.route_as = REPORTS  # the report's run is recorded under its own route, not the request's (`_record`)
     try:
         asked = orchestrator.sentence_of(stage["words"])[:MAX_REPORT_ASK] or None
-        written = write_a_report(row.id, ReportRequest(ask=asked), actor, request, Response())
+        written = write_a_report(kept.project_id, ReportRequest(ask=asked), actor, request, Response())
     finally:
         request.state.route_as = None
     results = next(s for s in written.sections if s.key == "results")
@@ -3824,9 +3826,10 @@ def _report_facts(request: Request, actor: str, row, stage: dict[str, Any]) -> t
 
 
 # The read tools a stage runs on the kept project, by id in the one tool list: every id `orchestrator.READS` names, and no other. Each
-# is given the request, who asked, the project's row and the stage, and gives what the stage keeps as its facts and the run that read it.
-STAGE_READERS: dict[str, Callable[[Request, str, Any, dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
-    "materials.suggest_wing_change": lambda request, actor, row, stage: _wing_suggestion_facts(request, actor, dict(row.content)),
+# is given the request, who asked, the kept request, what the stage is read from and the stage, and gives what the stage keeps as its
+# facts and the run that read it.
+STAGE_READERS: dict[str, Callable[[Request, str, Any, dict[str, Any], dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
+    "materials.suggest_wing_change": lambda request, actor, kept, content, stage: _wing_suggestion_facts(request, actor, content),
     "report.write_report": _report_facts,
 }
 
@@ -3836,10 +3839,10 @@ def _fail(stage: dict[str, Any], note: str | None) -> dict[str, Any]:
     return {"state": "stopped", "reason": note}
 
 
-def _advance(request: Request, actor: str, engine, row, kept, stages: list[dict[str, Any]], stage: dict[str, Any],
-             calls: list[ModelCall]) -> dict[str, Any]:
-    """One step of a request, on a copy of its stages: the fields of the request that change beside them (`advance_a_request`)."""
-    content = dict(row.content)
+def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, Any]], stage: dict[str, Any], calls: list[ModelCall],
+             content: dict[str, Any], plan_stage: Callable[[str], PlanOutput]) -> dict[str, Any]:
+    """One step of a request, on a copy of its stages: the fields of the request that change beside them (`_advance_request`).
+    `content` is what a stage that only reads is read from, and `plan_stage` plans a working stage's sentence as a plan of its kind."""
     if stage["state"] == "waiting":  # its plan is the engineer's to approve and the page's to carry: read how it stands
         plan = fetch_any_plan(engine, uuid.UUID(stage["plan"]))
         if plan is None:
@@ -3859,7 +3862,7 @@ def _advance(request: Request, actor: str, engine, row, kept, stages: list[dict[
             if capped:
                 return {"state": "capped", "reason": capped}
         try:
-            stage["facts"], stage["run"] = STAGE_READERS[tool_id](request, actor, row, stage)
+            stage["facts"], stage["run"] = STAGE_READERS[tool_id](request, actor, kept, content, stage)
         except ValidationError as exc:
             return _fail(stage, f"The project cannot be read for this stage: {_first_line(exc)}")
         except HTTPException as exc:
@@ -3890,7 +3893,7 @@ def _advance(request: Request, actor: str, engine, row, kept, stages: list[dict[
         capped = orchestrator.capped_reason(made + len(calls), spent, kept.cost_cap_usd)
         if capped:
             return {"state": "capped", "reason": capped}
-    plan = _plan_on_project(request, actor, engine, row, content, orchestrator.sentence_of(stage["words"]), calls)
+    plan = plan_stage(orchestrator.sentence_of(stage["words"]))
     stage["plan"] = str(plan.id)
     if plan.state == "proposed":
         stage["state"] = "waiting"
@@ -3911,18 +3914,9 @@ def _first_line(exc: Exception) -> str:
     return str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
 
 
-@app.post(REQUESTS + "/{request_id}/advance", response_model=AgentRequestOutput)
-def advance_a_request(project_id: uuid.UUID, request_id: uuid.UUID, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
-    """One step of a request worked as stages (ADR-0191), at the stage it stands at. A stage not started: one that only reads runs its
-    read tool on the project as it stands, at once, and keeps what it found; any other is planned by the project's planner on the words
-    it carries, as a plan like any other, which the engineer approves and the page carries through the plan's own routes (a stage that
-    waits on a result first asks the model, once more with the reasons, for quotes of what was found; it may be skipped, or the request
-    stopped, with the fact that shows why). A stage whose plan is open: the plan is read, and the stage ends as it ended. A request that
-    has ended is answered as it stands. Before a call to the model the request's calls and their cost are counted, and past `MAX_CALLS`
-    or the cost cap it is `capped`. 409 when the request moved on meanwhile. Recorded as a run; every plan, run and call it makes names
-    the request and the stage."""
-    _orchestrator_on(request)
-    engine, row, kept = _requesters_request(request, actor, project_id, request_id)
+def _advance_request(request: Request, response: Response, actor: str, engine, kept, body: BaseModel | None, endpoint: str,
+                     content: dict[str, Any], plan_stage: Callable[[str, list[ModelCall]], PlanOutput]) -> AgentRequestOutput:
+    """One step of a request of any kind, kept and recorded (`advance_a_request`, `advance_a_repair_request`)."""
     if kept.state in orchestrator.ENDED:
         return _request_output(request, engine, kept)
     before = [dict(stage) for stage in kept.stages]
@@ -3933,7 +3927,8 @@ def advance_a_request(project_id: uuid.UUID, request_id: uuid.UUID, actor: Actor
     receipt = AdvanceReceipt(request=str(kept.id), stage=None if stage is None else stage["n"])
 
     def compute() -> AgentRequestOutput:
-        fields = {"state": "done"} if stage is None else _advance(request, actor, engine, row, kept, stages, stage, calls)
+        fields = {"state": "done"} if stage is None else _advance(request, actor, engine, kept, stages, stage, calls, content,
+                                                                  lambda sentence: plan_stage(sentence, calls))
 
         def edit(live: list[dict[str, Any]]) -> dict[str, Any]:
             if live != before:
@@ -3948,25 +3943,33 @@ def advance_a_request(project_id: uuid.UUID, request_id: uuid.UUID, actor: Actor
         except SQLAlchemyError as exc:
             raise _database_error(exc) from exc
         if edited is None:
-            raise HTTPException(status_code=404, detail=f"No request {request_id} of yours")
+            raise HTTPException(status_code=404, detail=f"No request {kept.id} of yours")
         made = _request_output(request, engine, edited)
         return made.model_copy(update={"calls": made.calls + len(calls)})
 
-    return _deliver(request, response, actor, receipt, compute, calls=calls, endpoint=REQUESTS + "/{request_id}/advance",
-                    recorded=_request_summary)
+    return _deliver(request, response, actor, receipt, compute, calls=calls, endpoint=endpoint, recorded=_request_summary)
 
 
-@app.post(REQUESTS + "/{request_id}/stages/{n}/change", response_model=AgentRequestOutput)
-def change_a_stage(project_id: uuid.UUID, request_id: uuid.UUID, n: int, problem: StageChangeIn, actor: Actor, request: Request,
-                   response: Response) -> AgentRequestOutput:
-    """A stage that waits for the engineer's approval, planned again with what they want changed (ADR-0191 amendment 7). The change is
-    the engineer's own sentence, so the stage carries it after the words it had; the project's planner plans the stage's words again,
-    and a plan it proposes takes the place of the one that waited, which can no longer be approved. Anything else (a question back, a
-    refusal, no model, the day's planned requests used) leaves the stage as it was, answered 422 with the planner's words. 409 when the
-    request moved on, the stage is not the one waiting, or its plan was approved already; `capped` reasons are answered 409 too, with
-    nothing planned. Counts in the request's calls and cost and in the day's planned requests. Recorded as a run under the stage."""
+@app.post(REQUESTS + "/{request_id}/advance", response_model=AgentRequestOutput)
+def advance_a_request(project_id: uuid.UUID, request_id: uuid.UUID, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
+    """One step of a request worked as stages (ADR-0191), at the stage it stands at. A stage not started: one that only reads runs its
+    read tool on the project as it stands, at once, and keeps what it found; any other is planned by the project's planner on the words
+    it carries, as a plan like any other, which the engineer approves and the page carries through the plan's own routes (a stage that
+    waits on a result first asks the model, once more with the reasons, for quotes of what was found; it may be skipped, or the request
+    stopped, with the fact that shows why). A stage whose plan is open: the plan is read, and the stage ends as it ended. A request that
+    has ended is answered as it stands. Before a call to the model the request's calls and their cost are counted, and past `MAX_CALLS`
+    or the cost cap it is `capped`. 409 when the request moved on meanwhile. Recorded as a run; every plan, run and call it makes names
+    the request and the stage."""
     _orchestrator_on(request)
     engine, row, kept = _requesters_request(request, actor, project_id, request_id)
+    content = dict(row.content)
+    return _advance_request(request, response, actor, engine, kept, None, REQUESTS + "/{request_id}/advance", content,
+                            lambda sentence, calls: _plan_on_project(request, actor, engine, row, content, sentence, calls))
+
+
+def _change_stage(request: Request, response: Response, actor: str, engine, kept, n: int, said: str, endpoint: str,
+                  plan_stage: Callable[[str, list[ModelCall]], PlanOutput]) -> AgentRequestOutput:
+    """A waiting stage of a request of any kind planned again with the engineer's change (`change_a_stage`, `change_a_repair_stage`)."""
     before = [dict(stage) for stage in kept.stages]
     stages = [dict(stage) for stage in kept.stages]
     stage = orchestrator.current(stages)
@@ -3984,16 +3987,16 @@ def change_a_stage(project_id: uuid.UUID, request_id: uuid.UUID, n: int, problem
         raise HTTPException(status_code=409, detail=capped)
     request.state.trace = Trace(kept.id, uuid.UUID(stage["id"]))
     calls: list[ModelCall] = []
-    change = problem.change.strip()
+    change = said.strip()
     if not change:
         raise HTTPException(status_code=422, detail="Say what to change in this stage.")
 
     def compute() -> AgentRequestOutput:
         words = [*stage["words"], change]
-        plan = _plan_on_project(request, actor, engine, row, dict(row.content), orchestrator.sentence_of(words), calls)
+        plan = plan_stage(orchestrator.sentence_of(words), calls)
         if plan.state != "proposed":
-            said = plan.question if plan.state == "question" else plan.reason
-            raise HTTPException(status_code=422, detail=" ".join(part for part in (CHANGE_NOT_PLANNED, said) if part))
+            told = plan.question if plan.state == "question" else plan.reason
+            raise HTTPException(status_code=422, detail=" ".join(part for part in (CHANGE_NOT_PLANNED, told) if part))
         stage.update(words=words, plan=str(plan.id), changes=[*stage.get("changes", []), change],
                      replaced=[*stage.get("replaced", []), str(waiting.id)])
 
@@ -4010,13 +4013,128 @@ def change_a_stage(project_id: uuid.UUID, request_id: uuid.UUID, n: int, problem
         except SQLAlchemyError as exc:
             raise _database_error(exc) from exc
         if edited is None:
-            raise HTTPException(status_code=404, detail=f"No request {request_id} of yours")
+            raise HTTPException(status_code=404, detail=f"No request {kept.id} of yours")
         shown = _request_output(request, engine, edited)
         return shown.model_copy(update={"calls": shown.calls + len(calls)})
 
     receipt = AdvanceReceipt(request=str(kept.id), stage=n)
-    return _deliver(request, response, actor, receipt, compute, calls=calls, endpoint=REQUESTS + "/{request_id}/stages/{n}/change",
-                    recorded=_request_summary)
+    return _deliver(request, response, actor, receipt, compute, calls=calls, endpoint=endpoint, recorded=_request_summary)
+
+
+@app.post(REQUESTS + "/{request_id}/stages/{n}/change", response_model=AgentRequestOutput)
+def change_a_stage(project_id: uuid.UUID, request_id: uuid.UUID, n: int, problem: StageChangeIn, actor: Actor, request: Request,
+                   response: Response) -> AgentRequestOutput:
+    """A stage that waits for the engineer's approval, planned again with what they want changed (ADR-0191 amendment 7). The change is
+    the engineer's own sentence, so the stage carries it after the words it had; the project's planner plans the stage's words again,
+    and a plan it proposes takes the place of the one that waited, which can no longer be approved. Anything else (a question back, a
+    refusal, no model, the day's planned requests used) leaves the stage as it was, answered 422 with the planner's words. 409 when the
+    request moved on, the stage is not the one waiting, or its plan was approved already; `capped` reasons are answered 409 too, with
+    nothing planned. Counts in the request's calls and cost and in the day's planned requests. Recorded as a run under the stage."""
+    _orchestrator_on(request)
+    engine, row, kept = _requesters_request(request, actor, project_id, request_id)
+    return _change_stage(request, response, actor, engine, kept, n, problem.change, REQUESTS + "/{request_id}/stages/{n}/change",
+                         lambda sentence, calls: _plan_on_project(request, actor, engine, row, dict(row.content), sentence, calls))
+
+
+# ----------------------------------------------------------------------------- a repair's requests (ADR-0191 amendment 10)
+
+REPAIR_REQUESTS = "/v1/workspace/repair-requests"
+
+
+def _requesters_repair_request(request: Request, actor: str, request_id: uuid.UUID):
+    """A repair's request when it is the requester's (`owns_plan`); 404 otherwise, in the same words for another's as for none."""
+    engine = _records_engine(request)
+    try:
+        kept = fetch_projectless_request(engine, request_id, "repair")
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if kept is None or not owns_plan(kept, actor, _email(request)):
+        raise HTTPException(status_code=404, detail=f"No request {request_id} of yours")
+    return engine, kept
+
+
+def _read_repair(repair: dict[str, Any]) -> None:
+    try:
+        repair_from_dict(repair)
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
+
+
+def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, Any]) -> Callable[[str, list[ModelCall]], PlanOutput]:
+    """A stage's sentence planned on the repair the page holds, as the repair's own plan route plans one."""
+    return lambda sentence, calls: _plan_and_keep(
+        request, actor, engine, sentence, kind="repair", project_id=None, base=planner_kinds.repair_digest(repair),
+        make=lambda assistant: planner_kinds.make_repair_plan(assistant, sentence, repair, calls, []), calls=calls,
+        specialist=planner_kinds.REPAIR)
+
+
+@app.post(REPAIR_REQUESTS, response_model=AgentRequestOutput)
+def work_a_repair_request(problem: RepairPlanRequest, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
+    """An engineer's sentence on a repair listed as stages (ADR-0191 amendment 10), as a project's request is: one call to the model,
+    one more with the reasons, then `staged`, `question` or `refused`; `unavailable` with no model, `capped` past the day's planned
+    requests. A repair is no kept project, so the description comes with the sentence and with every later call; the engine reads it
+    first and refuses it in its words (422). The request is the asker's. Nothing is planned, changed or run here."""
+    _orchestrator_on(request)
+    engine = _records_engine(request)
+    repair = dict(problem.repair)
+    calls: list[ModelCall] = []
+    request_id = uuid.uuid4()
+    request.state.trace = Trace(request_id, request_id)
+
+    def compute() -> AgentRequestOutput:
+        _read_repair(repair)
+        left = _plans_left(request, engine, _email(request))
+        if left is not None and left <= 0:
+            made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
+        else:
+            made = orchestrator.make_stages(_assistant(request, actor), problem.ask, "repair", calls)
+        now = dt.datetime.now(dt.timezone.utc)
+        settings = getattr(request.app.state, "settings", None)
+        try:
+            kept = add_request(engine, id=request_id, project_id=None, kind="repair", user_email=_email(request), actor=actor, ask=problem.ask,
+                               state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
+                               model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
+                               cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
+                               created_at=now, updated_at=now)
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        return _request_output(request, engine, kept).model_copy(update={"calls": len(calls)})
+
+    return _deliver(request, response, actor, problem, compute, llm_of=_request_llm, calls=calls, endpoint=REPAIR_REQUESTS, recorded=_request_summary)
+
+
+@app.get(REPAIR_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
+def read_repair_request(request_id: uuid.UUID, actor: Actor, request: Request) -> AgentRequestOutput:
+    """A repair's request as it stands: its stages, each with its plan as the repair's plan route answers it now."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id)
+    return _request_output(request, engine, kept)
+
+
+@app.post(REPAIR_REQUESTS + "/{request_id}/advance", response_model=AgentRequestOutput)
+def advance_a_repair_request(request_id: uuid.UUID, problem: RepairAdvanceIn, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
+    """One step of a repair's request, as a project's (`advance_a_request`), on the description the page holds now: a stage not started
+    is planned on it by the repair's planner, as a repair's plan, which the engineer approves and the page carries through the repair
+    plan's own routes; a stage whose plan is open is read, and ends as its plan ended. No stage of a repair only reads today."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id)
+    repair = dict(problem.repair)
+    _read_repair(repair)
+    return _advance_request(request, response, actor, engine, kept, None, REPAIR_REQUESTS + "/{request_id}/advance", {},
+                            _plan_repair_stage(request, actor, engine, repair))
+
+
+@app.post(REPAIR_REQUESTS + "/{request_id}/stages/{n}/change", response_model=AgentRequestOutput)
+def change_a_repair_stage(request_id: uuid.UUID, n: int, problem: RepairStageChangeIn, actor: Actor, request: Request,
+                          response: Response) -> AgentRequestOutput:
+    """A repair's stage that waits for approval planned again with the engineer's change (`change_a_stage`), on the description the
+    page holds now."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id)
+    repair = dict(problem.repair)
+    _read_repair(repair)
+    return _change_stage(request, response, actor, engine, kept, n, problem.change, REPAIR_REQUESTS + "/{request_id}/stages/{n}/change",
+                         _plan_repair_stage(request, actor, engine, repair))
 
 
 # ----------------------------------------------------------------------------- a report of a project (ADR-0192)
@@ -4769,6 +4887,7 @@ def approve_a_repair_plan(plan_id: uuid.UUID, approval: RepairApproveRequest, ac
         raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
     if approval.base != plan.base or planner_kinds.repair_digest(approval.repair) != plan.base:
         raise HTTPException(status_code=409, detail=STALE_REPAIR)
+    _stage_names_plan(engine, None, plan)
     steps = [dict(step) for step in plan.steps]
     for tool, command in (("solve", repair_model_command), ("bond", repair_bond_command)):
         if planner.step_of(steps, tool) is not None and command() is None:
