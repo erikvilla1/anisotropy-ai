@@ -92,7 +92,7 @@ export function WingPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onU
   const beside = checkState === "done" ? ", with the finite element check beside it" : checkState === "planned" || checkState === "running" ? ", and the finite element check as it runs" : "";
   return (
     <PlanFrame plan={plan} stage={stage} views={views} problem={flow.problem} reasons={reasons.length ? reasons : undefined}
-      approveLabel={inStage ? "Approve this stage" : checks ? "Approve and run" : "Approve"} agents={inStage?.agents} inStage={!!inStage} waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />}
+      approveLabel={inStage ? "Approve this stage" : checks ? "Approve and run" : "Approve"} agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined} waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />}
       onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain} onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
       {stage === "approved" && runs.analyze ? (
         <p className="chat-note" data-testid="plan-run-analyze">The results show the changed wing, worked by hand{beside}.</p>

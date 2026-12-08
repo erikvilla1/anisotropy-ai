@@ -86,7 +86,7 @@ from .schemas import (
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
     JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
-    AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageOutput,
+    AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import draft, joint_planner, orchestrator, part_planner, part_tools, repair_shape_tools, specialists, tool_list
@@ -2190,6 +2190,7 @@ def approve_a_plan(project_id: uuid.UUID, plan_id: uuid.UUID, approval: ApproveR
     engine, row, plan = _requesters_plan(request, actor, project_id, plan_id)
     if plan.state != "proposed":
         raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+    _stage_names_plan(engine, row, plan)
     content = dict(row.content)
     if approval.base != plan.base or setup_tools.content_digest(content) != plan.base:
         raise HTTPException(status_code=409, detail=STALE_WING if plan.kind == "wing" else "The model changed since this plan was made. Ask again for a new plan.")
@@ -3659,6 +3660,9 @@ def analyze_joint_endpoint(problem: JointRequest, actor: Actor, request: Request
 # ----------------------------------------------------------------------------- a request worked as stages (ADR-0191)
 
 REQUESTS = PROJECTS + "/{project_id}/requests"
+PLAN_REPLACED = "This plan was replaced by a changed one. Approve the stage's plan as it is now."
+STAGE_NOT_WAITING = "This stage is not waiting for your approval, so it cannot be changed."
+CHANGE_NOT_PLANNED = "That change could not be planned, so the stage is as it was."
 REQUEST_MOVED = "This request moved on meanwhile. Read it again."
 STAGE_PLAN_GONE = "The plan of this stage is gone, so the request stopped."
 STAGE_STOPPED = "This stage's plan stopped before it finished."
@@ -3668,6 +3672,20 @@ def _orchestrator_on(request: Request) -> None:
     """404, as for a route that does not exist, unless the deployment offers requests worked as stages (`ANISOTROPY_ORCHESTRATOR`)."""
     if not getattr(getattr(request.app.state, "settings", None), "orchestrator", False):
         raise HTTPException(status_code=404, detail="Not Found")
+
+
+def _stage_names_plan(engine, row, plan) -> None:
+    """409 for a plan made for a stage of a request that the stage no longer names: the engineer changed the stage, and the plan it
+    was replaced by is the one to approve (ADR-0191 amendment 7). A plan of no request passes."""
+    trace = getattr(plan, "trace_id", None)
+    if trace is None:
+        return
+    try:
+        kept = fetch_request(engine, row.id, trace)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if kept is not None and any(str(plan.id) in stage.get("replaced", []) for stage in kept.stages):
+        raise HTTPException(status_code=409, detail=PLAN_REPLACED)
 
 
 def _request_kind(row, content: dict[str, Any]) -> str:
@@ -3850,7 +3868,7 @@ def _advance(request: Request, actor: str, engine, row, kept, stages: list[dict[
         if capped:
             return {"state": "capped", "reason": capped}
     plan = _plan_on_project(request, actor, engine, row, content, orchestrator.sentence_of(stage["words"]), calls)
-    stage["plan"] = plan.id
+    stage["plan"] = str(plan.id)
     if plan.state == "proposed":
         stage["state"] = "waiting"
         return {"state": "waiting"}
@@ -3912,6 +3930,69 @@ def advance_a_request(project_id: uuid.UUID, request_id: uuid.UUID, actor: Actor
         return made.model_copy(update={"calls": made.calls + len(calls)})
 
     return _deliver(request, response, actor, receipt, compute, calls=calls, endpoint=REQUESTS + "/{request_id}/advance",
+                    recorded=_request_summary)
+
+
+@app.post(REQUESTS + "/{request_id}/stages/{n}/change", response_model=AgentRequestOutput)
+def change_a_stage(project_id: uuid.UUID, request_id: uuid.UUID, n: int, problem: StageChangeIn, actor: Actor, request: Request,
+                   response: Response) -> AgentRequestOutput:
+    """A stage that waits for the engineer's approval, planned again with what they want changed (ADR-0191 amendment 7). The change is
+    the engineer's own sentence, so the stage carries it after the words it had; the project's planner plans the stage's words again,
+    and a plan it proposes takes the place of the one that waited, which can no longer be approved. Anything else (a question back, a
+    refusal, no model, the day's planned requests used) leaves the stage as it was, answered 422 with the planner's words. 409 when the
+    request moved on, the stage is not the one waiting, or its plan was approved already; `capped` reasons are answered 409 too, with
+    nothing planned. Counts in the request's calls and cost and in the day's planned requests. Recorded as a run under the stage."""
+    _orchestrator_on(request)
+    engine, row, kept = _requesters_request(request, actor, project_id, request_id)
+    before = [dict(stage) for stage in kept.stages]
+    stages = [dict(stage) for stage in kept.stages]
+    stage = orchestrator.current(stages)
+    if kept.state != "waiting" or stage is None or stage["n"] != n or stage["state"] != "waiting" or not stage.get("plan"):
+        raise HTTPException(status_code=409, detail=STAGE_NOT_WAITING)
+    try:
+        waiting = fetch_any_plan(engine, uuid.UUID(stage["plan"]))
+        made, cost = trace_calls(engine, kept.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if waiting is None or waiting.state != "proposed":
+        raise HTTPException(status_code=409, detail=STAGE_NOT_WAITING)
+    capped = orchestrator.capped_reason(made, cost, kept.cost_cap_usd)
+    if capped:
+        raise HTTPException(status_code=409, detail=capped)
+    request.state.trace = Trace(kept.id, uuid.UUID(stage["id"]))
+    calls: list[ModelCall] = []
+    change = problem.change.strip()
+    if not change:
+        raise HTTPException(status_code=422, detail="Say what to change in this stage.")
+
+    def compute() -> AgentRequestOutput:
+        words = [*stage["words"], change]
+        plan = _plan_on_project(request, actor, engine, row, dict(row.content), orchestrator.sentence_of(words), calls)
+        if plan.state != "proposed":
+            said = plan.question if plan.state == "question" else plan.reason
+            raise HTTPException(status_code=422, detail=" ".join(part for part in (CHANGE_NOT_PLANNED, said) if part))
+        stage.update(words=words, plan=str(plan.id), changes=[*stage.get("changes", []), change],
+                     replaced=[*stage.get("replaced", []), str(waiting.id)])
+
+        def edit(live: list[dict[str, Any]]) -> dict[str, Any]:
+            if live != before:
+                raise _Moved
+            live[:] = stages
+            return {"state": "waiting"}
+
+        try:
+            edited = edit_request(engine, kept.id, edit, dt.datetime.now(dt.timezone.utc))
+        except _Moved as exc:
+            raise HTTPException(status_code=409, detail=REQUEST_MOVED) from exc
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        if edited is None:
+            raise HTTPException(status_code=404, detail=f"No request {request_id} of yours")
+        shown = _request_output(request, engine, edited)
+        return shown.model_copy(update={"calls": shown.calls + len(calls)})
+
+    receipt = AdvanceReceipt(request=str(kept.id), stage=n)
+    return _deliver(request, response, actor, receipt, compute, calls=calls, endpoint=REQUESTS + "/{request_id}/stages/{n}/change",
                     recorded=_request_summary)
 
 

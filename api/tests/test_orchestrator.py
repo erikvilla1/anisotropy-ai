@@ -33,6 +33,7 @@ from test_wings_api import capped
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "orchestrator" / "wing-request.json"
 PLATE_CONTRACT = CONTRACT.with_name("plate-request.json")
+CHANGE_CONTRACT = CONTRACT.with_name("wing-change.json")
 WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
@@ -464,3 +465,61 @@ def test_a_request_is_its_projects_owners_and_a_plate_is_planned_in_one_stage(st
     assert client.get(f"/v1/projects/{pid}/requests/{body['id']}", headers=stranger).status_code == 404
     assert client.post(f"/v1/projects/{pid}/requests/{body['id']}/advance", headers=stranger).status_code == 404
     assert client.post(f"/v1/projects/{pid}/requests", json={"ask": sentence}, headers=stranger).status_code == 404
+
+
+@needs_test_database
+def test_a_waiting_stage_is_planned_again_with_the_engineers_change_and_the_plan_it_replaced_cannot_be_approved(staged, monkeypatch):
+    more = "make it 4 plies instead of 2"
+    changed = plan(wing_step("add_plies", more, part="spar_caps", angle="0", count="4", **{"from": "root", "to": "25"}),
+                   wing_step("check", "check it with the finite element model"),
+                   wing_step("answer", "tell me what governs", question="What governs?"))
+    asks_back = {**plan(), "question": "Which part do you mean?"}
+    model = scripted(monkeypatch, GOOD, GO, WING_PLAN, asks_back, changed)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    at = f"/v1/projects/{pid}/requests/{rid}"
+    assert client.post(f"{at}/stages/1/change", json={"change": more}).status_code == 409, "a stage not waiting is not changed"
+    client.post(f"{at}/advance")
+    waiting = client.post(f"{at}/advance").json()
+    first = waiting["stages"][1]["plan"]
+    assert waiting["state"] == "waiting" and first["state"] == "proposed"
+    assert client.post(f"{at}/stages/1/change", json={"change": more}).status_code == 409, "only the stage that waits"
+    assert client.post(f"{at}/stages/2/change", json={"change": " "}).status_code == 422 and len(model.asked) == 3, "a change says something"
+
+    # a change the planner asks back on leaves the stage as it was, in the planner's words
+    asked = client.post(f"{at}/stages/2/change", json={"change": "more plies there"})
+    assert asked.status_code == 422 and asked.json()["detail"] == f"{main_module.CHANGE_NOT_PLANNED} Which part do you mean?"
+    same = client.get(at).json()
+    assert same["state"] == "waiting" and same["stages"][1]["plan"]["id"] == first["id"] and same["stages"][1]["changes"] == []
+
+    # the change planned: the stage carries the engineer's sentence after its words, and its plan is the new one
+    done = client.post(f"{at}/stages/2/change", json={"change": more})
+    assert done.status_code == 200, done.text
+    two = done.json()["stages"][1]
+    assert done.json()["state"] == "waiting" and two["state"] == "waiting"
+    assert two["words"] == [CHANGE, "check it with the finite element model", "tell me what governs", more]
+    assert (two["changes"], two["replaced"]) == ([more], [first["id"]])
+    assert two["plan"]["id"] != first["id"] and two["plan"]["state"] == "proposed"
+    assert two["plan"]["steps"][0]["change"]["count"] == 4
+    assert json.loads(model.asked[-1]["messages"][0]["content"])["sentence"].endswith(f"{more}.")
+    assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == capped(), "nothing changed before the approval"
+    run = next(r for r in rows(staged.engine, "runs", rid) if r["endpoint"].endswith("/change") and (r["response"] or {}).get("state") == "waiting")
+    assert str(run["parent_id"]) == two["id"] and run["inputs"] == {"request": rid, "stage": 2}, "the change's words stay in the request, not the run"
+
+    # the contract the page's test plays (tests/browser/stage-card.spec.ts): the request waiting, and after the change
+    ours = {"waiting": waiting, "changed": done.json()}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        CHANGE_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(CHANGE_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["state"], s["words"], s["changes"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(set(s), s["state"], s["words"], s["changes"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+    # the plan that was replaced can no longer be approved; the stage's own plan can
+    old = client.post(f"/v1/projects/{pid}/plans/{first['id']}/approve", json={"base": first["base"]})
+    assert old.status_code == 409 and old.json()["detail"] == main_module.PLAN_REPLACED
+    new = client.post(f"/v1/projects/{pid}/plans/{two['plan']['id']}/approve", json={"base": two["plan"]["base"]})
+    assert new.status_code == 200, new.text
+    assert client.post(f"{at}/stages/2/change", json={"change": more}).status_code == 409, "an approved stage is not changed"

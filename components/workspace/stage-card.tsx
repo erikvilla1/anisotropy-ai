@@ -16,12 +16,16 @@ function Mark({ state }: { state: ReturnType<typeof stageMark> }) {
 /** A request worked as stages (ADR-0191), on one card in the assistant's chat: each stage under its agents' names with one line of
  * what it does, ticking off as the request goes. A stage that only reads shows what it found, in the engine's words, and needs no
  * tap. A stage that changes or runs the model shows its plan (`planOf`), approved once for the stage; nothing changes before that. */
-export function StageCard({ request, planOf, problem }: {
+export function StageCard({ request, planOf, problem, changing = null, onKeep }: {
   request: AgentRequest;
   /** the plan of a working stage as the page carries it, drawn inside the stage's row; null while the stage has none */
   planOf: (stage: Stage) => ReactNode;
   /** a step of the request the page could not ask for, in its words */
   problem: string | null;
+  /** the number of the waiting stage whose change the engineer is about to type in the message box (ADR-0191 amendment 7) */
+  changing?: number | null;
+  /** the stage kept as it is: no change is typed after all */
+  onKeep?: () => void;
 }) {
   const { heading, aside } = stageHeading(request);
   const ended = endedWords(request);
@@ -54,7 +58,12 @@ export function StageCard({ request, planOf, problem }: {
                 {facts?.more.map((line) => <p key={line} className="chat-note">{line}</p>)}
                 {stage.onlyReads && stage.state === "done" ? <p className="chat-note" data-testid="stage-read-only">Read only: nothing was changed.</p> : null}
                 {stage.note && stage.state !== "done" ? <p className="chat-note" data-testid="stage-note">{stage.state === "skipped" ? "Skipped: " : ""}{stage.note}</p> : null}
+                {stage.changes.map((said, i) => <p key={i} className="chat-note" data-testid="stage-changed">Changed by you: “{said}”</p>)}
                 {plan}
+                {changing === stage.n && stage.state === "waiting" ? (
+                  <p className="chat-note stage-changing" data-testid="stage-changing">Say what to change in the message box. This stage is planned again with it, and nothing changes until you approve.{" "}
+                    {onKeep ? <button type="button" className="chat-link" data-testid="stage-keep" onClick={onKeep}>Keep it as it is</button> : null}</p>
+                ) : null}
               </div>
             </li>
           );
