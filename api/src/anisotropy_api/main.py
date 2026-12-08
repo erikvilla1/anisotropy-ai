@@ -2103,11 +2103,10 @@ def _settle_run(request: Request, engine, plan):
 
 
 def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str, project_id: uuid.UUID | None, base: str,
-                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist | None) -> PlanOutput:
+                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist) -> PlanOutput:
     """One planned request of any kind, kept as a row: `capped` with no call past the day's planned requests (every kind counted together),
     else the plan `make` makes with the request's writer. When a model was asked (a call is in `calls`), the row names the planner
-    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4); a bonded joint's planner is not a file yet,
-    so its row names none. The answer says how many are left today."""
+    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4). The answer says how many are left today."""
     email = _email(request)
     left = _plans_left(request, engine, email)
     if left is not None and left <= 0:
@@ -2116,7 +2115,7 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
     else:
         made = make(_assistant(request, actor))
     now = dt.datetime.now(dt.timezone.utc)
-    words = specialist.record() if calls and specialist is not None else {}  # a model was asked: the words it was given, by planner, agents and versions
+    words = specialist.record() if calls else {}  # a model was asked: the words it was given, by planner, agents and versions
     trace = _trace(request)
     if trace is not None:  # a stage's plan names the request it is part of and its stage (ADR-0191)
         words = {**words, "trace_id": trace.trace_id, "parent_id": trace.parent_id}
@@ -4183,7 +4182,7 @@ def plan_a_joint(problem: JointPlanRequest, actor: Actor, request: Request, resp
             raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
         return _plan_and_keep(request, actor, engine, problem.ask, kind="joint", project_id=None, base=joint_planner.joint_digest(joint),
                               make=lambda assistant: joint_planner.make_joint_plan(assistant, problem.ask, joint, calls), calls=calls,
-                              specialist=None)
+                              specialist=joint_planner.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=JOINT_PLANS)
 
