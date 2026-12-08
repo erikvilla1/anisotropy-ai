@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from test_facet_shell import grid, isotropic, laminate
+from test_facet_shell import IM7, grid, isotropic, laminate
+
+from anisotropy_engine.laminate import Ply
+from anisotropy_fea.facet_modes import buckling_modes, natural_modes, section_inertia
 
 from anisotropy_fea.facet_shell import DOFS, FacetShell, Tie, solve_facet, tie_transform
 from anisotropy_fea.mesh import KernelError
@@ -165,3 +168,25 @@ def test_an_isotropic_pair_bonded_is_one_sheet_of_twice_the_thickness():
     beam = 4 * LENGTH**3 / (70e9 * WIDTH * (2e-3) ** 3) * abs(force[2])  # F L^3 / 3EI, I = b h^3 / 12 (plate stiffening aside)
     assert w_pair == pytest.approx(w_one, rel=2e-3)
     assert abs(w_one) == pytest.approx(beam, rel=0.1)
+
+
+def test_bonded_strips_vibrate_and_buckle_as_the_one_strip_of_both_stacks():
+    """The natural frequencies and the buckling factor of the bonded pair (`natural_modes`, `buckling_modes` with the ties) are the one
+    strip's: the tie is the stiffness's, the mass's and the geometric stiffness's alike."""
+    shell, ties, at = bonded(20, 20)
+    plies = lambda angles: [Ply(material=IM7, angle_deg=a, thickness_m=PLY) for a in angles]  # noqa: E731
+    held = clamped_root(at["index"])
+    pair = natural_modes(shell, [section_inertia(plies(LOWER), [1600.0] * 8), section_inertia(plies(UPPER), [1600.0] * 4)], list(held),
+                         count=3, ties=ties)
+    one, index = combined(20)
+    single = natural_modes(one, [section_inertia(plies(LOWER + UPPER), [1600.0] * 12)], list(clamped_root(index)), count=3)
+    assert pair.hz == pytest.approx(single.hz, rel=2e-3)
+    assert pair.mass_kg == pytest.approx(single.mass_kg, rel=1e-12)
+    # pressed along its length at the lower's mid-surface: the one strip pressed at its middle with the offset's moment
+    force = np.array([-1.0, 0.0, 0.0])
+    pressed = solve_facet(shell, held, forces=tip_forces(shell.node_count, at["index"], 20, force), ties=ties)
+    offset = np.array([0.0, 0.0, -len(UPPER) * PLY / 2])
+    alone = solve_facet(one, clamped_root(index), forces=tip_forces(one.node_count, index, 20, force, np.cross(offset, force)))
+    ours = buckling_modes(pressed, list(held), count=1, ties=ties).factors[0]
+    theirs = buckling_modes(alone, list(clamped_root(index)), count=1).factors[0]
+    assert ours == pytest.approx(theirs, rel=5e-3)

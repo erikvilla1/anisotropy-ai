@@ -152,6 +152,21 @@ def tie_transform(node_count: int, ties: Sequence[Tie]) -> tuple[csr_matrix, np.
     return T, kept
 
 
+def tied_space(node_count: int, held_dofs: np.ndarray, ties: Sequence[Tie]) -> tuple[csr_matrix | None, np.ndarray, np.ndarray]:
+    """The space a solve works in (ADR-0203): `tie_transform`'s T (None without ties), the kept dofs, and the held dofs' places among
+    them, sorted. A tied node's dofs are not kept, so it cannot be held: the wall it is bonded to is held instead."""
+    if not ties:
+        return None, np.arange(DOFS * node_count), np.sort(np.asarray(held_dofs, dtype=int))
+    T, kept = tie_transform(node_count, ties)
+    position = np.full(DOFS * node_count, -1, dtype=int)
+    position[kept] = np.arange(kept.size)
+    held_dofs = np.asarray(held_dofs, dtype=int)
+    if held_dofs.size and (position[held_dofs] < 0).any():
+        raise KernelError(f"node {int(held_dofs[position[held_dofs] < 0][0]) // DOFS} is tied to another wall and held: hold the wall it "
+                          "is bonded to instead")
+    return T, kept, np.sort(position[held_dofs])
+
+
 @dataclass(frozen=True)
 class Frames:
     """Each element's axes and its corners in them: `rotation` turns a global vector into the element's axes (rows e1, e2, e3);
@@ -433,24 +448,11 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
     if held_dofs.size and (held_dofs.min() < 0 or held_dofs.max() >= size or any(not 0 <= dof < DOFS for _, dof in held)):
         raise KernelError("a held dof is not a dof of the shell")
     load_all = f.ravel()
-    if ties:  # the tied nodes' dofs eliminated (ADR-0203): the solve is of T' K T on the dofs kept
-        T, kept = tie_transform(n, ties)
-        position = np.full(size, -1, dtype=int)
-        position[kept] = np.arange(kept.size)
-        if held_dofs.size and (position[held_dofs] < 0).any():
-            raise KernelError(f"node {int(held_dofs[position[held_dofs] < 0][0]) // DOFS} is tied to another wall and held: hold the wall "
-                              "it is bonded to instead")
-        K = (T.T @ K_all @ T).tocsr()
-        load = T.T @ load_all
-        fixed = position[held_dofs]
-        values = np.array([held[(int(r) // DOFS, int(r) % DOFS)] for r in held_dofs], dtype=float)
-        order = np.argsort(fixed)
-        fixed, values = fixed[order], values[order]
-        size_kept = kept.size
-    else:
-        T, K, load, size_kept = None, K_all, load_all, size
-        fixed = held_dofs
-        values = np.array([held[(int(r) // DOFS, int(r) % DOFS)] for r in fixed], dtype=float)
+    T, kept, fixed = tied_space(n, held_dofs, ties)
+    K = (T.T @ K_all @ T).tocsr() if T is not None else K_all  # the tied nodes' dofs eliminated (ADR-0203): T' K T on the dofs kept
+    load = T.T @ load_all if T is not None else load_all
+    values = np.array([held[(int(kept[r]) // DOFS, int(kept[r]) % DOFS)] for r in fixed], dtype=float)
+    size_kept = kept.size
     u = np.zeros(size_kept)
     u[fixed] = values
     free = np.setdiff1d(np.arange(size_kept), fixed)
