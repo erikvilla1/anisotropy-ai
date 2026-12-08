@@ -7,6 +7,8 @@
  "repair.preview_repair_change": ["engine"],
  "repair.preview_repair_change.repair": [".toml"],
  "repair.sweep_repair.repair": [".toml"],
+ "repair.follow_repair_bond.repair": [".toml"],
+ "repair.carry_repair_plies.repair": [".toml"],
  "repair.read_repair_shape": ["engine"],
  "repair.read_repair_shape.repair": [".toml"],
  "repair.preview_repair_shape_change": ["engine"],

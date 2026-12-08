@@ -7,7 +7,7 @@ kinds: [repair]
 model: site
 effort: low
 agents: [repair]
-tools: [describe, set, add_steps, remove_steps, set_steps, regroup, regroup_steps, sweep, use_pick, solve, bond, answer]
+tools: [describe, set, add_steps, remove_steps, set_steps, regroup, regroup_steps, sweep, use_pick, solve, bond, plies, answer]
 skills: []
 rules: [plan-steps, voice, decides]
 ---

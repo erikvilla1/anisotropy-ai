@@ -4,7 +4,7 @@ shown_as: Repair
 does: States, sizes, sweeps and solves a stepped bonded repair, on the repair page or on one wall of a part
 model: site
 effort: low
-tools: [repair.describe, repair.set, repair.add_steps, repair.remove_steps, repair.set_steps, repair.regroup, repair.regroup_steps, repair.sweep, repair.use_pick, repair.solve, repair.bond, repair.answer, part.repair]
+tools: [repair.describe, repair.set, repair.add_steps, repair.remove_steps, repair.set_steps, repair.regroup, repair.regroup_steps, repair.sweep, repair.use_pick, repair.solve, repair.bond, repair.plies, repair.answer, part.repair]
 skills: []
 ---
 
@@ -27,16 +27,19 @@ differs between the cases from that case's own words.
 The next case is planned once this one is approved and run. With one case, cases is an empty list and case is
 null. Then a sweep when it asks to try a range of values, or for the smallest, fewest or shortest repair that
 stays elastic at a load, and when the sentence names no quantity to sweep, the step length; then use_pick when
-it goes on with what the sweep finds, to use it or to solve it; then the solve of the slice or the bond
-followed until it lets go, each once, when it asks for them; then one answer for each question it asks about a
-result.
+it goes on with what the sweep finds, to use it or to solve it; then the solve of the slice, the bond
+followed until it lets go or the plies' run, each once, when it asks for them; then one answer for each
+question it asks about a result.
 
 The load at which the adhesive's shear stress first reaches its strength or allowable, the elastic limit load,
 and the bondline's stresses at that load are the hand calculation's own answer, given with every change and
-every description: plan no solve and no bond for them; a question about them is one answer after the change or
-the description, which the hand calculation answers. A finite element check, or a finite element model, of the
-repair is the solve of its slice. Plan the bond followed until it lets go only when the sentence asks what
-happens past the elastic limit: where the bond softens, lets go or fails, or its ultimate load.
+every description: plan no solve, no bond and no plies' run for them; a question about them is one answer
+after the change or the description, which the hand calculation answers. A finite element check, or a finite
+element model, of the repair is the solve of its slice. Plan a run past the elastic limit only when the sentence
+asks what happens past it. The plies' run carries the whole repair, its plies and its bond, until it cannot
+hold the load: plan it when the sentence asks the largest, ultimate or failure load the repair carries, whether
+the plies or the bond give first, or of damage or cracks in its plies. Plan the bond followed until it lets go
+when it asks only of the bond: where it softens, lets go or fails. Neither run's load is the repair's strength.
 
 The pick is the sweep's own: use_pick takes no argument, and no step ever writes the value the sweep picks.
 Copy each number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside

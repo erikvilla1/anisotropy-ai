@@ -30,9 +30,9 @@ def test_the_repair_planner_shows_its_model_the_steps_it_showed_before_the_move_
 
 def test_the_planners_changes_and_runs_are_read_from_the_list_as_they_were():
     assert kinds.REPAIR_TOOLS == ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick",
-                                  "solve", "bond", "answer")
+                                  "solve", "bond", "plies", "answer")
     assert kinds.REPAIR_CHANGES == ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps")
-    assert kinds.REPAIR_RUNS == ("sweep", "solve", "bond")
+    assert kinds.REPAIR_RUNS == ("sweep", "solve", "bond", "plies")
     assert [t.id for t in tool_list.offered("repair_planner")] == [f"repair.{name}" for name in kinds.REPAIR_TOOLS]
 
 
@@ -42,7 +42,7 @@ def test_each_step_is_carried_as_the_engines_own_change_or_the_run_its_approval_
         assert t.route is None and t.fits == ("repair",), t.id
         if t.kind == "changes":
             assert t.carries in actions or t.carries == "use_pick", t.id
-        elif t.kind == "starts_run":
+        elif t.kind == "starts_run":  # carried by the approval, or (the plies' run) started by the page and reported (ADR-0144 am. 8)
             assert t.carries == t.name and t.name in kinds.REPAIR_RUNS, t.id
         else:
             assert (t.kind, t.carries) == ("reads", None) and t.name in kinds.REPAIR_REPORTED, t.id
@@ -61,4 +61,5 @@ def test_every_mcp_repair_tool_names_the_route_its_code_calls():
     for t in group.MCP_TOOLS:
         assert t.doors == ("mcp",) and not t.generated and t.route.body is None, t.id
         assert f'"{t.route.path}"' in MCP_SERVER, f"{t.id}: the server calls no {t.route.path}"
-        assert t.input["properties"]["repair" if "repair" in t.input["properties"] else "question"]["description"], t.id
+        named = next(name for name in ("repair", "job_id", "question") if name in t.input["properties"])  # what the tool is about
+        assert t.input["properties"][named]["description"], t.id

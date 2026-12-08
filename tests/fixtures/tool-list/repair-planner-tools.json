@@ -1,5 +1,5 @@
 {
- "about": "The repair planner's tools as its model was shown them on main before they moved into the tool list (ADR-0183 amendment 3), from planner_kinds.repair_view at 189683c: the list must keep showing exactly these.",
+ "about": "The repair planner's tools as its model was shown them on main before they moved into the tool list (ADR-0183 amendment 3), from planner_kinds.repair_view at 189683c: the list must keep showing exactly these. Amended on purpose (ADR-0183 amendment 7, ADR-0144 amendment 8): the plies' run joins the steps after the bond, and the answer step names it.",
  "tools": [
   {
    "name": "describe",
@@ -84,8 +84,13 @@
    "takes": {}
   },
   {
+   "name": "plies",
+   "does": "Carry the repair until its plies and its bond together cannot hold the load (a run of minutes the page follows): the largest load it holds in this model, the smallest it does not, and what had failed at the largest, a ply's fibres, a ply's matrix or the bond. For what the whole repair carries or what fails first, plies or bond; the bond alone is the bond step.",
+   "takes": {}
+  },
+  {
    "name": "answer",
-   "does": "Answer a question about the result of the sweep, the solve or the bond, from the result's own values, after it.",
+   "does": "Answer a question about the result of the sweep, the solve, the bond or the plies' run, from the result's own values, after it.",
    "takes": {
     "question": "the engineer's question about the result, in one short sentence"
    }

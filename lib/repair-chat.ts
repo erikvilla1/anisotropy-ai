@@ -433,9 +433,11 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
 }
 
 /** The verbs that open the second half of a planned request on a repair: a sweep, the solve, the bond, an answer, the pick used, or a change. */
-const REPAIR_STEP_VERBS = String.raw`re-?solve|solve|follow|run|sweep|find|use|apply|take|keep|tell|show|give|let|see|check|report|set|make|change|add|remove|increase|reduce|regroup|cut|pick|choose`;
+const REPAIR_STEP_VERBS = String.raw`re-?solve|solve|follow|run|sweep|find|use|apply|take|keep|tell|show|give|let|see|check|report|set|make|change|add|remove|increase|reduce|regroup|cut|pick|choose|carry`;
 const SOLVES = /^(?:please\s+)?(?:re-?)?solve\b|\bsolve (?:it|that|this|the (?:slice|pick|repair|result))\b|\b(?:run|do) (?:the )?(?:slice|solve)\b/;
 const BONDS = /\bfollow (?:the |its )?bond\b|\b(?:until|till|where|when) (?:it|the bond) lets? go\b|\bde-?bond|\bbond (?:to failure|until)\b/;
+/** The repair carried until its plies and its bond cannot hold the load (ADR-0141), as a plan's step (ADR-0144 amendment 8). */
+const CARRIED = /^(?:please\s+)?carry (?:it|the repair|this|the slice)\b|\buntil it (?:cannot|can't|can not|no longer) (?:hold|carry|carries|holds)\b|\b(?:ply damage|pl(?:y|ies)'? damag\w*|damage in the plies)\b/;
 /** The sweep's pick taken as the repair: "use it", "apply the pick". */
 const USES = /^(?:please\s+)?(?:use|apply|take|keep)(?: it| that| this| the pick| its pick| that one)?$/;
 
@@ -453,9 +455,9 @@ export function describesRepair(message: string): boolean {
 }
 
 /** Whether a sentence asks for a change or a sweep and, in the same breath, another step: the sweep's pick used, the solve of the slice,
- * the bond followed until it lets go, or an answer ("find the smallest repair that stays elastic at 300 N/mm, then solve it", "add a
- * step and follow the bond"), or describes the repair in values (`describesRepair`). The API plans it where a model reads (ADR-0144,
- * step 5). A single change, a sweep alone and a command alone stay with the page's patterns, and a question is never a plan. */
+ * the bond followed until it lets go, the repair carried until it cannot hold the load, or an answer ("find the smallest repair that
+ * stays elastic at 300 N/mm, then solve it", "add a step and follow the bond", "add a step and carry it until it cannot hold the
+ * load"), or describes the repair in values (`describesRepair`). The API plans it where a model reads (ADR-0144, step 5). A single change, a sweep alone and a command alone stay with the page's patterns, and a question is never a plan. */
 export function asksRepairPlan(message: string, kind: RepairKind = "flush"): boolean {
   if (isQuestion(plain(message))) return false;
   if (describesRepair(message)) return true;
@@ -465,11 +467,12 @@ export function asksRepairPlan(message: string, kind: RepairKind = "flush"): boo
     if (sweepOf(part, kind)) return "sweep";
     if (SOLVES.test(part)) return "solve";
     if (BONDS.test(part)) return "bond";
+    if (CARRIED.test(part)) return "plies";
     if (ANSWERS.test(part)) return "answer";
     const changed = changeOf(part, kind);
     return changed?.route === "repair-change" && (changed.change !== null || changed.asks) ? "change" : null;
   }));
-  const runs = asks.has("solve") || asks.has("bond") || asks.has("answer");
+  const runs = asks.has("solve") || asks.has("bond") || asks.has("plies") || asks.has("answer");
   return ((asks.has("change") || asks.has("use")) && (asks.has("sweep") || runs)) || (asks.has("sweep") && runs);
 }
 

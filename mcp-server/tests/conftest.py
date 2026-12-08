@@ -209,6 +209,14 @@ class FakeApi:
             if self.no_solver:
                 return httpx.Response(503, json={"detail": "The slice cannot be solved right now. Try again in a minute."})
             return httpx.Response(200, json=fixture("example-solve.json", REPAIR))
+        if path == "/v1/repairs/bond":  # the example's bond followed until it lets go, whatever repair file is sent
+            return httpx.Response(200, json=fixture("example-bond.json", REPAIR))
+        if path == "/v1/repairs/plies":  # a ply run started: queued at once, as the API answers it
+            done = fixture("example-plies.json", REPAIR)
+            return httpx.Response(202, json={**done, "state": "queued", "stage": None, "stages_done": [], "finished_at": None, "run_id": None,
+                                             "headline": None, "report": None, "finer": body.get("finer", 0)})
+        if path == "/v1/repairs/plies/" + fixture("example-plies.json", REPAIR)["job_id"]:  # the same run, once done
+            return httpx.Response(200, json=fixture("example-plies.json", REPAIR))
         if path == "/v1/repairs/changes":  # the changes the fixtures hold, of the flush example and of the one bonded on top
             change, kind = plain_change(body["change"], "preview_repair_change"), repair_kind(body)
             for held in fixture("repair-shape.json", FIXTURES)["changes"]:  # the API's own answers, the bank's questions' (ADR-0151)
