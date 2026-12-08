@@ -84,7 +84,8 @@ const edgeList = (on: readonly (string | { wall: string; edge: string })[]): str
 
 function loadWords(load: PartLoad): string {
   if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
-    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
+    const sine = load.distribution === "sine" ? " at the middle, falling as a double half-sine to nothing on the sides" : "";
+    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${sine}${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
   }
   if (Array.isArray(load.force_N)) return `${capital(load.is)} (${load.force_N.map((v) => shown(v, 4)).join(", ")}) N`;
   return capital(load.is);

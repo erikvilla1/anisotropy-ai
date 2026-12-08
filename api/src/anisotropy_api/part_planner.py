@@ -75,9 +75,10 @@ TOOLS = (*CHANGES, "solve", "design", "repair", "answer", "coupon")  # what a mo
 RUNS = ("solve", "design", "repair")
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
-        "target", "most_plies", "angles", "quantities", "at")
+        "target", "most_plies", "angles", "quantities", "at", "distribution")
 # never null in the schema (`part_schema`): empty where a step takes none
-EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": []}
+EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": ""}
+DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (`part_setup.DISTRIBUTIONS`)
 MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
@@ -199,6 +200,7 @@ HOLD_NAMED = {
     "simply supported": re.compile(r"\bsimpl[ey][\s-]*support\w*"),
 }
 CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b")}
+SINE_NAMED = re.compile(r"\bsin(?:e[sd]?|usoid\w*)?\b|\bsin\s*\(")  # a sine, a sinusoidal pressure, sin(pi x / a)
 UP = re.compile(r"\b(?:up|upward|upwards|lift\w*)\b")
 DOWN = re.compile(r"\b(?:down|downward|downwards)\b")
 VERTICAL = re.compile(r"\bvertical(?:ly)?\b")
@@ -317,7 +319,9 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
                      "unit": "the unit written beside it", "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"}),
     "pressure": ("A pressure on walls, pushing on the side named toward the other; it takes the place of the pressure those walls had.",
                  {"walls": "the walls, by id, or [\"all\"]", "value": "the pressure as the sentence writes it, with a minus sign for suction",
-                  "unit": "the unit written beside it", "side": "side_a or side_b, the side it pushes on"}),
+                  "unit": "the unit written beside it", "side": "side_a or side_b, the side it pushes on",
+                  "distribution": "sine when the sentence says the pressure varies as a sine over the walls, the value written at their "
+                                  "middle and nothing on their sides (flat walls in one plane); uniform otherwise"}),
     "criterion": ("The failure criterion of the strength ratios; with none stated the solve takes maximum stress.",
                   {"criterion": "max_stress or tsai_hill, as the sentence names it"}),
     "free": ("Take the supports off edges.", {"edges": "the edge groups, by id", "walls": "the walls whose edges in those groups are "
@@ -935,7 +939,7 @@ def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
             continue
         if load.get("is") == "pressure":
             loads.append({"id": load.get("id"), "is": "pressure", "walls": list(load.get("on") or []), "pressure_kPa": load.get("pressure_kPa"),
-                          "pushes_on": load.get("pushes_on")})
+                          "pushes_on": load.get("pushes_on"), **({"distribution": "sine"} if load.get("distribution") == "sine" else {})})
         elif load.get("is") == "point force":
             loads.append({"id": load.get("id"), "is": "point force", "walls": [load.get("wall")], "at_mm": load.get("at_mm"),
                           "force_N": load.get("force_N")})
@@ -1015,7 +1019,8 @@ def part_schema(offer: Offer) -> dict[str, Any]:
         "quantities": {"type": "array", "items": {"type": "object", "properties": {"what": {"type": "string", "enum": list(QUANTITIES)},
                                                                                  "text": text},
                                                   "required": ["what", "text"], "additionalProperties": False}},
-        "at": {"type": "array", "items": text}})
+        "at": {"type": "array", "items": text},
+        "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]}})
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -1610,6 +1615,11 @@ def _pressure(args: dict[str, Any], walls: list[str], sentence: str, offer: Offe
     side = args.get("side")
     if side not in SIDES:
         out.reasons.append("a pressure names the side it pushes on: side_a or side_b")
+    distribution = "uniform" if _blank(args.get("distribution")) else args.get("distribution")
+    if distribution not in DISTRIBUTIONS:
+        out.reasons.append("a pressure is uniform or a sine")
+    elif distribution == "sine" and not SINE_NAMED.search(_plain(sentence)):
+        out.reasons.append("the sentence does not say the pressure varies as a sine; a pressure is uniform unless the sentence says so")
     if out.reasons:
         return out
     if kpa < 0:  # suction: the same pressure pushing on the other side
@@ -1619,7 +1629,12 @@ def _pressure(args: dict[str, Any], walls: list[str], sentence: str, offer: Offe
     out.change = {"action": "pressure", "on": list(walls), "pressure_kPa": float(kpa), "pushes_on": side}
     face = _side_words(walls, side, offer)
     face = f" ({face})" if face else ""
-    out.line = f"A pressure of {words} on {_walls_words(walls, sentence, offer)}, pushing on {whose} side {pushed}{face} toward side {other}"
+    where = f"on {_walls_words(walls, sentence, offer)},"
+    if distribution == "sine":
+        out.change["distribution"] = "sine"
+        where = (f"at the middle of {_walls_words(walls, sentence, offer)}, falling as a double half-sine to nothing on "
+                 f"{'its' if len(walls) == 1 else 'their'} sides,")
+    out.line = f"A pressure of {words} {where} pushing on {whose} side {pushed}{face} toward side {other}"
     return out
 
 
@@ -2593,7 +2608,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
             loads[:] = _take(loads, partial(_off_pressed_walls, walls), emptied, changed)
             ident = _next_id(setup.get("loads") or [], "L", made_ids)
             loads.append({"id": ident, "is": "pressure", "on": list(change["on"]), "pressure_kPa": change["pressure_kPa"],
-                          "pushes_on": change["pushes_on"]})
+                          "pushes_on": change["pushes_on"], **({"distribution": "sine"} if change.get("distribution") == "sine" else {})})
             made.append(ident)
             made_ids.append(ident)
         elif action == "criterion":

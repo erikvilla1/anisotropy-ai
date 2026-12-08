@@ -8,6 +8,7 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
     [[adhesives]]  shear_modulus, thickness, shear_strength (optional), name (optional)
     [applied]   load (optional)      # per unit width, tension positive
     [stations]  divisions (optional) # equal parts of every step whose ends are reported; 1, the steps' ends alone, when not stated
+                at (optional)        # places reported besides, each {step, fraction} (0 its start, 1 its end) or {x, unit (optional)}
 
 x runs along the joint from its start, where the load-out adherend's tip is and the load-in adherend carries the whole load, to
 its far end, where the load-in adherend ends and the load-out adherend carries it all. The steps are listed from x = 0. In the
@@ -18,8 +19,9 @@ modulus, where it is stated, replaces the adherend's in that step.
 Each adhesive is answered under the load stated, and at its own elastic limit load when its shear strength is stated: the model
 is linear, so the shear stress and the forces at that load are those under any load scaled by the same factor. The answer
 gives, for each, the largest shear stress and its place, the shear stress at the stations (both ends of every step and the
-points that divide each step into `divisions` equal parts), each adherend's force at every step boundary, and the shear stress at
-24 equal parts of every step to draw it by.
+points that divide each step into `divisions` equal parts), each adherend's force at every step boundary, the load each step's
+adhesive passes from the load-in adherend to the load-out one, the shear stress and both forces at each place asked for (`at`),
+and the shear stress at 24 equal parts of every step to draw it by.
 
 The model is elastic: the adhesive only shears, uniformly through its thickness, and the adherends only stretch. Not covered:
 peel and the bending from the load path's offset, a yielding adhesive, the stress concentration at the bondline's ends through
@@ -43,6 +45,7 @@ TOP_KEYS = {"units", "adherends", "steps", "adhesives", "applied", "stations"}
 MAX_STEPS = 50
 MAX_ADHESIVES = 8
 MAX_DIVISIONS = 20
+MAX_PLACES = 20
 CURVE_PARTS = 24  # the drawing's points: each step cut into this many equal parts, whatever stations are asked for
 
 
@@ -125,11 +128,54 @@ class Joint:
 
         stations = data.get("stations")
         self.divisions = 1
+        self.places: list[tuple[int, float]] = []  # each place asked for: its step (from 0) and how far along it, 0 to 1
         if stations is not None:
-            divisions = _table(stations, "The stations", {"divisions"}, {"divisions"})["divisions"]
+            stations = _table(stations, "The stations", {"divisions", "at"}, set())
+            divisions = stations.get("divisions", 1)
             if isinstance(divisions, bool) or not isinstance(divisions, int) or not 1 <= divisions <= MAX_DIVISIONS:
                 raise ValueError(f"The stations' divisions must be a whole number from 1 to {MAX_DIVISIONS}, got {divisions!r}")
             self.divisions = divisions
+            self.places = self._places(stations.get("at", []), system)
+
+    def _places(self, given: object, system: dict) -> list[tuple[int, float]]:
+        """The places asked for, each as its step and how far along it: a step and a fraction of it, or a distance from the joint's start in
+        the table's length unit or the unit it names. A distance on a boundary between two steps is the end of the first, as the stations
+        list it; the shear stress and the forces are continuous there (ADR-0130)."""
+        if not isinstance(given, list):
+            raise ValueError("The places asked for (at) must be a list")
+        if len(given) > MAX_PLACES:
+            raise ValueError(f"At most {MAX_PLACES} places are reported besides the stations, got {len(given)}")
+        length_unit = system["length"]
+        total = sum(step.length_m for step in self.steps)
+        places = []
+        for number, place in enumerate(given, 1):
+            name = f"Place {number}"
+            if not isinstance(place, dict):
+                raise ValueError(f"{name} must be a step and a fraction of it, or a distance x")
+            if "x" in place:
+                place = _table(place, name, {"x", "unit"}, {"x"})
+                unit = place.get("unit", length_unit[1])
+                if unit not in units_of("length"):
+                    raise ValueError(f"{name} is in {unit!r}, which is not one of its units: {', '.join(units_of('length'))}")
+                x = to_si(_number(place["x"], f"{name}'s x", positive=False), unit, "length")
+                if x < 0 or x > total * (1 + 1e-9):
+                    raise ValueError(f"{name}, x = {place['x']:g} {unit}, is not on the joint: it runs from 0 to "
+                                     f"{_tidy(total / length_unit[0]):g} {length_unit[1]}")
+                k, start = 0, 0.0
+                while k < len(self.steps) - 1 and x > start + self.steps[k].length_m * (1 + 1e-12):
+                    start += self.steps[k].length_m
+                    k += 1
+                places.append((k, min(1.0, max(0.0, (x - start) / self.steps[k].length_m))))
+                continue
+            place = _table(place, name, {"step", "fraction"}, {"step", "fraction"})
+            step, fraction = place["step"], place["fraction"]
+            if isinstance(step, bool) or not isinstance(step, int) or not 1 <= step <= len(self.steps):
+                raise ValueError(f"{name}'s step must be a whole number from 1 to {len(self.steps)}, got {step!r}")
+            fraction = _number(fraction, f"{name}'s fraction", positive=False)
+            if not 0 <= fraction <= 1:
+                raise ValueError(f"{name}'s fraction must be from 0, the step's start, to 1, its end, got {fraction:g}")
+            places.append((step - 1, fraction))
+        return places
 
 
 def _along(lap: StepLap, scale: float, divisions: int, length: float, stress: float) -> list[dict]:
@@ -144,10 +190,11 @@ def _along(lap: StepLap, scale: float, divisions: int, length: float, stress: fl
     return places
 
 
-def _state(lap: StepLap, scale: float, divisions: int, system: dict) -> dict:
+def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: list[tuple[int, float]] = ()) -> dict:
     """The joint under the lap's load times `scale`, in a unit system: the load, the largest shear stress and its place, the shear
-    stress at the stations, each adherend's force at every step boundary, and the shear stress at `CURVE_PARTS` equal parts of every
-    step (`curve`), for drawing it; the stations are the places reported."""
+    stress at the stations, each adherend's force at every step boundary, the load each step's adhesive passes from the load-in
+    adherend to the load-out one (`step_loads`), the shear stress and both forces at each place asked for (`places`), and the shear
+    stress at `CURVE_PARTS` equal parts of every step (`curve`), for drawing it; the stations and the places are what is reported."""
     force, stress, length = system["N"][0], system["stress"][0], system["length"][0]
     starts = lap.starts
     value, step, end = lap.peak_shear
@@ -156,9 +203,17 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict) -> dict:
     load = lap.load_n_per_m * scale
     boundaries = [{"x": float(starts[k]) / length, "load_in_force": (load - float(out) * scale) / force, "load_out_force": float(out) * scale / force}
                   for k, out in enumerate(lap.forces)]
+    step_loads = [{"step": k + 1, "load": float(lap.forces[k + 1] - lap.forces[k]) * scale / force} for k in range(len(lap.steps))]
+    asked = []
+    for k, fraction in places:
+        part = lap.steps[k]
+        local = -part.length_m / 2 + part.length_m * fraction
+        out = lap.outer_force(k, local) * scale
+        asked.append({"x": float(starts[k] + part.length_m * fraction) / length, "step": k + 1, "fraction": fraction,
+                      "shear": lap.shear(k, local) * scale / stress, "load_in_force": (load - out) / force, "load_out_force": out / force})
     return {"load": load / force, "peak_shear": {"value": value * scale / stress, "step": step + 1, "end": end,
                                                  "x": float(starts[step] + (0 if end == "start" else lap.steps[step].length_m)) / length},
-            "stations": stations, "boundaries": boundaries, "curve": curve}
+            "stations": stations, "boundaries": boundaries, "step_loads": step_loads, "places": asked, "curve": curve}
 
 
 def joint_report(joint: Joint) -> dict:
@@ -174,9 +229,9 @@ def joint_report(joint: Joint) -> dict:
         limit = elastic_limit_load(lap) if adhesive.shear_strength_pa is not None else None
         answers.append({
             "name": name,
-            "at_load": None if joint.load_n_per_m is None else _state(lap, 1.0, joint.divisions, system),
+            "at_load": None if joint.load_n_per_m is None else _state(lap, 1.0, joint.divisions, system, joint.places),
             "elastic_limit_load": None if limit is None else limit / system["N"][0],
-            "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system),
+            "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system, joint.places),
         })
     return {
         "units": {"force": system["N"][1], "stress": system["stress"][1], "length": system["length"][1], "modulus": system["modulus"][1]},
@@ -263,6 +318,10 @@ def _in_units(data: dict, units: str) -> dict:
                 convert(row, _GROUPS[table])
     if isinstance(out.get("applied"), dict):
         convert(out["applied"], {"load": "N"})
+    stations = out.get("stations")
+    for place in (stations.get("at") if isinstance(stations, dict) else None) or []:
+        if isinstance(place, dict) and "unit" not in place:  # a distance in the table's own unit; one with its unit is kept as stated
+            convert(place, {"x": "length"})
     return out
 
 

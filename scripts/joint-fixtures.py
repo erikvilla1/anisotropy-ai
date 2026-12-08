@@ -22,11 +22,17 @@ def answer(joint: dict) -> dict:
     return {"run_id": None, "engine_version": version("anisotropy-engine"), "joint": joint, "report": joint_report(joint_from_dict(joint))}
 
 
+# the places the page asks the engine for, one question at a time (ADR-0184 amendment 4): a step's middle, and a distance in another unit
+PLACES = {"example-at": [{"step": 2, "fraction": 0.5}], "example-at-x": [{"x": 0.5, "unit": "in"}]}
+
+
 def fixtures() -> dict[str, dict]:
-    """Each fixture's name and its answer: the example under its load, and the example with no load (each adhesive at its limit)."""
+    """Each fixture's name and its answer: the example under its load, the example with no load (each adhesive at its limit), and the
+    example with a place asked for (`PLACES`)."""
     joint = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     unloaded = {key: value for key, value in joint.items() if key != "applied"}
-    return {"example-answer": answer(joint), "example-limit": answer(unloaded)}
+    asked = {name: answer({**joint, "stations": {**joint.get("stations", {}), "at": at}}) for name, at in PLACES.items()}
+    return {"example-answer": answer(joint), "example-limit": answer(unloaded), **asked}
 
 
 def main() -> None:
