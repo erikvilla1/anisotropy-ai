@@ -24,7 +24,8 @@ reads it and solves the same mesh:
   and moment come out of the solve, K u - f at its held freedoms, moments included: there is no expanded brick to integrate and no
   printed reaction to compare with, and the reactions balance the loads to roundoff.
 - Every ply's faces at each element's four Gauss points (`facet_shell.facet_ply_faces`), stressed by the engine's laminate theory of
-  the point's strain and curvature, and their strength ratios (`facet_shell.facet_strength_ratios`), given in the part flow's form
+  the point's strain and curvature, the curvature recovered across the elements of one wall and one laminate
+  (`facet_shell.recovered_curvature`, amendment 5) so a moment that changes along a wall is read at the point, and their strength ratios (`facet_shell.facet_strength_ratios`), given in the part flow's form
   (`part_solve.Points`): plies counted from side A, the faces of a ply bottom (side B's) then top. The middle nodes' displacements are
   their edges' means, as the bilinear element moves, so everything that reads a solve of the part flow reads this one.
 - The stress at the free edges, a hole's among them, read at the edge itself (`edge_faces`, amendment 3): the Gauss points lie a
@@ -65,6 +66,7 @@ from .facet_shell import (
     facet_ply_faces,
     facet_pressure_loads,
     facet_strength_ratios,
+    recovered_curvature,
     solve_facet,
 )
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
@@ -198,9 +200,10 @@ def free_edge_nodes(elements: np.ndarray) -> np.ndarray:
     return np.unique(unique[counts == 1])
 
 
-def edge_faces(solution: FacetSolution, plies, acted: np.ndarray) -> tuple[PlyFaces, np.ndarray]:
-    """Every ply face's stress at the shell's free edges (`free_edge_nodes`): the element's own strain and curvature at its corners on
-    a free edge (`facet_ply_faces` at the corners, the membrane's incompatible modes included), and the elements that meet at a node, of
+def edge_faces(solution: FacetSolution, plies, acted: np.ndarray, corner_curvature: np.ndarray | None = None) -> tuple[PlyFaces, np.ndarray]:
+    """Every ply face's stress at the shell's free edges (`free_edge_nodes`): the element's own strain at its corners on a free edge
+    (`facet_ply_faces` at the corners, the membrane's incompatible modes included) and the curvature recovered there,
+    `corner_curvature` when given and else `recovered_curvature` with the whole shell one wall, and the elements that meet at a node, of
     one laminate, averaged there, as a solver's nodal stress is. A free edge is where a wall's stress peaks (a hole's edge, the edge of a
     web bent in its plane) and the Gauss points lie a fifth of an element inside it (ADR-0182 amendment 3). An element with a node in
     `acted` (held, or a force put on it) is not read so: at a support's corner or a force's point the stress grows as the mesh is
@@ -215,7 +218,8 @@ def edge_faces(solution: FacetSolution, plies, acted: np.ndarray) -> tuple[PlyFa
     if not chosen.size:
         return (PlyFaces(*(np.zeros(0, dtype=np.int64) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3))),
                 np.zeros(0, dtype=np.int64))
-    faces = facet_ply_faces(solution, plies, points=CORNERS, elements=chosen)
+    corner_curvature = recovered_curvature(solution) if corner_curvature is None else corner_curvature
+    faces = facet_ply_faces(solution, plies, points=CORNERS, elements=chosen, corner_curvature=corner_curvature)
     element = faces.element
     node = shell.elements[element, faces.point]
     on = free[node]
@@ -423,7 +427,10 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         raise PartSolveRefused("The part moves without bound under the loads: the supports leave it free to move one way or turn about an "
                                "edge, so add a support or clamp one")
 
-    faces = facet_ply_faces(solution, ours.plies)
+    # The curvature at the points recovered across the elements of one wall and one laminate (theory Section 19.8).
+    walls = np.unique(model.wall_of, return_inverse=True)[1].ravel()
+    corner_curvature = recovered_curvature(solution, walls)
+    faces = facet_ply_faces(solution, ours.plies, corner_curvature=corner_curvature)
     ratio = facet_strength_ratios(faces, solution, ours.plies, setup.criterion)
     counts = np.array([len(stack) for stack in ours.plies])[model.region_of[faces.element]]
     ply = counts - 1 - faces.ply  # counted from side A, as the setup lists them
@@ -432,7 +439,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
 
     # The stress at the free edges, a hole's among them, read at the edge itself (ADR-0182 amendment 3).
     acted = np.concatenate([*owned.values(), np.flatnonzero(np.abs(loads.forces).sum(axis=1) > 0)]).astype(np.int64)
-    edge, edge_node = edge_faces(solution, ours.plies, acted)
+    edge, edge_node = edge_faces(solution, ours.plies, acted, corner_curvature)
     edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion)
     edge_hole = hole_of(model, shell.nodes, edge_node, edge.element)
 
