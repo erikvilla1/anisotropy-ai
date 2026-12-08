@@ -1,7 +1,8 @@
 """The real-model check of the assistant (ADR-0121, check 2): every question of the banks that a model reads on the hosted site is put to
 the API's own readers with the site's model, the page's answer is drawn from what they return, and a small judge model grades the
 answers a bank describes in words. The orchestrator's questions (ADR-0191 amendment 1) are put to its two calls as the API makes them
-and graded by code first (`scripts/orchestrator_bank.py`). Questions an MCP client answers with our tools go through `assistant-live-mcp.py`. The report says,
+and graded by code first (`scripts/orchestrator_bank.py`), and so are the Report agent's (ADR-0192, `scripts/report_bank.py`). Questions an
+MCP client answers with our tools go through `assistant-live-mcp.py`. The report says,
 feature by feature, what holds, what is weak and what fails, and what changed since the last run.
 
 What keeps it cheap: an answer is stored under the exact request, so a run pays only for requests whose question, instructions, schema
@@ -29,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import orchestrator_bank  # noqa: E402
+import report_bank  # noqa: E402
 from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Store, judge_request, key_of, reply, resolve  # noqa: E402
 
 READERS_MODEL = "claude-opus-5-5"  # the hosted site's (ANISOTROPY_ASSISTANT_MODEL there)
@@ -254,6 +256,33 @@ def ask_orchestrator(questions: list[dict[str, Any]], store: Store, spend: Spend
     return answers, {}
 
 
+def ask_reports(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Each of the Report agent's questions through its own call, as the reports route makes it (`report.write`): the record of the
+    question's project, the engineer's words, one call and one more with the reasons when the checks refuse the first. Nothing is kept:
+    the route keeps a report in the database, which this run has none of. Returns what was written by question (none where the model
+    gave no answer); on a dry run, the first round's requests still to pay for."""
+    from anisotropy_api import report
+    from anisotropy_api.assistant import ClaudeAssistant
+
+    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    records = {q["id"]: report_bank.record(q) for q in questions}
+    answers: dict[str, Any] = {q["id"]: None for q in questions}
+    for _ in range(3):  # a report refused by the checks is asked once more with the reasons, captured on the replay
+        wanted: dict[str, dict[str, Any]] = {}
+        for q in questions:
+            calls: list[Any] = []
+            try:
+                answers[q["id"]] = report_bank.written_as_got(report.write(assistant, records[q["id"]], calls, q["ask"]), len(calls))
+            except Capture as capture:
+                wanted[capture.key] = capture.params
+        if dry:
+            return answers, {k: p for k, p in wanted.items() if store.get(k) is None}
+        if not wanted:
+            break
+        resolve(client, wanted, store, spend, batch=batch)
+    return answers, {"records": records}
+
+
 def mcp_good(asked: dict[str, Any]) -> str:
     """What the judge is told a good MCP answer rests on when the bank says no more: the bank's tool, or another it takes as well (`also`),
     each answering rightly; and, where the bank expects a refusal, the refusal told, or asked back once for what only the engineer can
@@ -328,7 +357,8 @@ def main() -> int:
     wanted = {f.strip() for f in args.features.split(",") if f.strip()}
     questions = [q for q in node("requests.ts") if not wanted or q["feature"] in wanted]
     staged = orchestrator_bank.questions() if not wanted or orchestrator_bank.FEATURE in wanted else []
-    unknown = wanted - {q["feature"] for q in questions} - {q["feature"] for q in staged}
+    reported = report_bank.questions() if not wanted or report_bank.FEATURE in wanted else []
+    unknown = wanted - {q["feature"] for q in questions} - {q["feature"] for q in staged} - {q["feature"] for q in reported}
     if unknown:
         print(f"No live question in a bank named {', '.join(sorted(unknown))}.", file=sys.stderr)
         return 2
@@ -343,10 +373,13 @@ def main() -> int:
     try:
         readings, still = ask_readers(readers, store, spend, client, batch=not args.now, dry=args.dry_run)
         chosen, still_staged = ask_orchestrator(staged, store, spend, client, batch=not args.now, dry=args.dry_run) if staged else ({}, {})
-        still = {**still, **still_staged}
+        written, still_reported = ask_reports(reported, store, spend, client, batch=not args.now, dry=args.dry_run) if reported else ({}, {})
+        records = still_reported.pop("records", {}) if not args.dry_run else {}
+        still = {**still, **still_staged, **still_reported}
         if args.dry_run:
             dollars = sum(Spend.estimate(p, batch=not args.now) for p in still.values())
-            print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator and {len(mcp)} for an MCP client. {len(still)} of the readers' first requests "
+            print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator, {len(reported)} for the Report agent and "
+                  f"{len(mcp)} for an MCP client. {len(still)} of the readers' first requests "
                   f"are not stored yet, about ${dollars:.2f} on the high side; a question of the results the model reads as none adds a "
                   "proposals request, and each MCP question takes two to four turns of its client's model. Nothing was sent.")
             return 0
@@ -388,6 +421,18 @@ def main() -> int:
                     "it chose": line, "a good answer": q["live"]["judge"],
                     "note": "Grade the choice against 'a good answer' only; criteria about values, units and results apply to nothing here."}
             items.append((q, got, "orchestrator", f"{q['project']} project, {q['route']}", line[:300], orchestrator_faults(q, got), item, ""))
+        for q in reported:
+            got = written[q["id"]]
+            line = report_bank.shown(got)
+            item = None if got is None or got["writer"] == "template" else {
+                "question": q["ask"], "page": q["page"],
+                "what is graded": "Not a chat answer: the report an engineer hands a customer, written from the project's runs. The model wrote "
+                                  "only the words of each section and chose the theory and the table rows by id; code placed the verdict, "
+                                  "every table value and every equation, and its checks refused any number the record does not hold.",
+                "the report": report_bank.judged(records[q["id"]], got), "a good answer": q["live"]["judge"],
+                "note": "Grade the words against 'a good answer' and the engineer's request; criteria about a chat's length do not apply."}
+            items.append((q, got, "report", f"{q['page']} page, report", line[:300], report_bank.faults(q["live"]["report"], got), item,
+                          got["reason"] if got and got["withheld"] else ""))
         for _, _, _, _, _, faults, item, _ in items:
             if item is not None and not faults:
                 request = judge_request(JUDGE_MODEL, item)

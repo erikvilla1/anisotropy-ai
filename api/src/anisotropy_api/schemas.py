@@ -2707,6 +2707,86 @@ class RepairShapeAnswer(Contract):
 
 # ----------------------------------------------------------------------------------------------- a request worked as stages (ADR-0191)
 
+MAX_REPORT_ASK = 1000
+
+
+class ReportRequest(Contract):
+    """A report asked of a kept project (ADR-0192): the project is the route's, and the report is written of it as it stands; `ask` is
+    what the engineer asked of the report in their own words, if anything (its reader, its length, what it dwells on)."""
+
+    ask: Annotated[str | None, Field(max_length=MAX_REPORT_ASK)] = None
+
+
+class ReportReceipt(Contract):
+    """What a report was asked of, as its run record keeps it: the project, the report's id and the engineer's words, if any."""
+
+    project: str
+    report: str
+    ask: str | None = None
+
+
+class ReportTheory(Contract):
+    """A theory section a report's method rests on: its id, how the report names it, and its equations as its page prints them (TeX)."""
+
+    id: str
+    cited: str
+    equations: list[str]
+
+
+class ReportRow(Contract):
+    """One row of a report's table: a fact of the record by its id, its label, and its value and unit as the record prints them."""
+
+    id: str
+    label: str
+    value: str
+    unit: str
+
+
+class ReportSection(Contract):
+    """One of a report's five sections, as a page shows it: its heading; in the results, the verdict as the analysis gives it; the words;
+    the theory sections it rests on with their equations; the rows of its table."""
+
+    key: Literal["problem", "method", "results", "checks", "limits"]
+    heading: str
+    verdict: list[str]
+    paragraphs: list[str]
+    theory: list[ReportTheory]
+    rows: list[ReportRow]
+
+
+class ReportOutput(Contract):
+    """A report of a project (ADR-0192): its id, the project and its kind, the title, when it was written, its sections, who wrote the
+    words (`template` when code wrote them from the record alone) and the model, whether a model's words were set aside and why, the
+    version of the Report agent's file, the digest of the record, the runs it was read from, and the record itself (its facts, the
+    verdict and the limits as the product wrote them)."""
+
+    id: str
+    project: str
+    kind: Literal["wing"]
+    title: str
+    written_at: str
+    sections: list[ReportSection]
+    writer: str
+    model: str | None
+    withheld: bool
+    reason: str | None
+    agent_version: str
+    record_sha256: str
+    runs: list[dict[str, Any]]
+    record: dict[str, Any]
+    run_id: str | None = None
+
+
+class ReportSummary(Contract):
+    """One report in a project's list: enough to pick it."""
+
+    id: str
+    title: str
+    written_at: str
+    writer: str
+    withheld: bool
+
+
 class AgentRequestIn(Contract):
     """An engineer's sentence for the orchestrator (ADR-0191): one call to the model lists the stages, each the work of the agents it names."""
 

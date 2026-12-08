@@ -128,6 +128,7 @@ def tool_choice_schema(names: list[str]) -> dict[str, Any]:
 # given again.
 PLAN_MAX_TOKENS = 4000
 STAGES_MAX_TOKENS = 2000  # a list of at most six stages, each a few quotes and one line (ADR-0191)
+REPORT_MAX_TOKENS = 4000  # five sections of at most three short paragraphs, with the ids of their theory and rows (ADR-0192)
 PLAN_SYSTEM = specialists.load("coupon-plate").instructions
 PLAN_STEPS = " " + specialists.rule("plan-steps")
 
@@ -288,6 +289,8 @@ class Assistant(Protocol):
 
     def stages(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading: ...
 
+    def report(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading: ...
+
 
 def numbers_in(text: str) -> list[str]:
     return NUMBER.findall(text)
@@ -392,6 +395,10 @@ class TemplateAssistant:
         """The template chooses no stages: the request is `unavailable` and the page asks the open page's planner as before (ADR-0191)."""
         return Reading(None, "template", None)
 
+    def report(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        """The template writes no words of a report: code's report from the record alone stands (`report.template_report`, ADR-0192)."""
+        return Reading(None, "template", None)
+
 
 # The models the real-model Assistant check (ADR-0121, check 2) has been run with over every bank, by id, with the run (ADR-0121
 # amendment 8). A model joins only by pull request, after a run with it (the workflow's `model` input) fails no more answers than the
@@ -447,6 +454,9 @@ class LimitedAssistant(TemplateAssistant):
         return self._reading()
 
     def stages(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        return self._reading()
+
+    def report(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
         return self._reading()
 
 
@@ -588,6 +598,13 @@ class ClaudeAssistant:
         the sentence, the kind of project, the agents on offer with their tools, and the facts of the stages that ended. Never a name,
         a note, an email or another project (R-11). `system` is the orchestrator's file's words for the call."""
         return self._read("plan_stages", system, view, schema, STAGES_MAX_TOKENS)
+
+    def report(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        """The Report agent's words for a report (ADR-0192), as JSON in the schema asked for and not yet judged: the report's checks read
+        it. `view` is what the model may see: the record of the project's runs as facts by id, the verdict and the limits in the product's
+        sentences, and the theory sections on offer. Never a name, a note, an email or another project (R-11). `system` is the Report
+        agent's file's words for its call."""
+        return self._read("write_report", system, view, schema, REPORT_MAX_TOKENS)
 
     def choose_tools(self, view: dict[str, Any]) -> Reading:
         """The model's choice among the tools on offer (ADR-0094, part 8), in a schema that holds their names and nothing else. `view` is
