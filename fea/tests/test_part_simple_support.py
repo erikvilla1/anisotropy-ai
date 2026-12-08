@@ -22,7 +22,8 @@ from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_files import FIRST_SYSTEM, abaqus_file, ansys_file, system_axes
 from anisotropy_fea.part_solve import (
-    AXES_CHECK, MESH_CHECK, SCHEMA, Hold, PartSolveRefused, held_groups, held_nodes, node_hold, runs, solve, write_deck,
+    AXES_CHECK, MESH_CHECK, PLANE_COLUMNS, SCHEMA, Hold, PartSolveRefused, _plane_held_sets, held_groups, held_nodes, node_hold, runs,
+    solve, write_deck,
 )
 
 X, Y, Z = np.eye(3)
@@ -123,6 +124,19 @@ def test_a_simply_supported_edge_along_an_axis_is_held_in_the_parts_axes_and_one
     with pytest.raises(PartSolveRefused, match="cannot be put together"):
         node_hold([Z, Y], [Y], node=6)
 
+
+
+def test_a_sheet_loaded_in_its_plane_holds_at_a_simply_supported_edge_only_the_plane_translation_along_it():
+    # a sheet across z: CalculiX's x and y are the drawing's; a clamped or pinned node holds both, an edge along y the y, along x the x
+    holds = {0: Hold((1, 2, 3)), 1: Hold((2, 3, 4)), 2: Hold((1, 3, 5)), 3: Hold((1, 2, 3, 4, 5)), 4: Hold((1, 2, 3, 4, 5, 6))}
+    deck = _plane_held_sets(holds, list(PLANE_COLUMNS[2]))
+    assert deck == ["*NSET, NSET=HELD", "1, 4, 5", "*BOUNDARY", "HELD, 1, 2",
+                    "*NSET, NSET=HELD1", "3", "*BOUNDARY", "HELD1, 1, 1", "*NSET, NSET=HELD2", "2", "*BOUNDARY", "HELD2, 2, 2"]
+    # a sheet across x: the drawing's y and z written as CalculiX's x and y, so an edge along z (holding x, z) holds CalculiX's y
+    assert _plane_held_sets({7: Hold((1, 3, 6))}, list(PLANE_COLUMNS[0])) == ["*NSET, NSET=HELD2", "8", "*BOUNDARY", "HELD2, 2, 2"]
+    # an edge held in its own axes is never written in the plane deck: its part goes to the shells
+    with pytest.raises(PartSolveRefused, match="only along the drawing's axes"):
+        _plane_held_sets({0: Hold((2, 3, 4), np.eye(3))}, list(PLANE_COLUMNS[2]))
 
 # --- the physics --------------------------------------------------------------------------------------------------------------------
 
