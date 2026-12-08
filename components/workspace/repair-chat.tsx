@@ -53,6 +53,9 @@ type Entry =
   | { id: number; role: "problem"; title: string; text: string };
 type Said = Extract<Entry, { role: "assistant" }>;
 
+/** The answer to words that only asked for a patch repair: the page they opened is it. */
+const OPENED: RepairSaid = { kind: "opened", heading: "Patch repair", lines: ["Say what to change in the repair shown here, or ask about it."], data: {} };
+
 /** The repair's chat (ADR-0136), under the answer in words: a change is read from the message and previewed by the engine on a copy of
  * the repair, which changes only when the engineer taps Apply, and an applied change can be undone; a sweep is worked by hand at every
  * value, and its pick, solved as a slice, is applied the same way; a question about the result is answered from the report and the
@@ -131,13 +134,19 @@ export function RepairChat() {
     return last;
   }
 
-  // a message carried from another page (a first draft applied on the CAD page, ADR-0163, or "send it to FEA" with more said) is sent
-  // once, as typed here, when the page knows whether a model reads here
+  // a message carried from another page (a first draft applied on the CAD page, ADR-0163, "send it to FEA" with more said, or the start
+  // box's words, ADR-0124 amendment 1) is sent once, as typed here, when the page knows whether a model reads here; words that only
+  // asked for a repair head the talk, answered by the page they opened
   const carried = useRef(false);
   useEffect(() => {
     if (carried.current || !modelKnown) return;
     carried.current = true;
-    const { prompt } = takeHandoff(tabStorage());
+    const { prompt, setUp } = takeHandoff(tabStorage());
+    if (setUp && setUp !== prompt) {
+      next.current += 2;
+      const id = next.current;
+      setEntries((list) => [...list, { id: id - 1, role: "user", text: setUp }, { id, role: "assistant", message: setUp, said: OPENED }]);
+    }
     if (prompt) send(prompt);
   }, [modelKnown]); // eslint-disable-line react-hooks/exhaustive-deps
 

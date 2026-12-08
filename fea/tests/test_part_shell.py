@@ -120,6 +120,24 @@ def test_a_strip_clamped_and_bent_by_a_force_at_its_end_deflects_as_the_engines_
     assert answer["mesh"] == {"elements": 160, "nodes": 205, "element_size_mm": 5.0, "element": ELEMENT, "element_size_from": "the request"}
 
 
+
+@needs_gmsh
+@needs_ccx
+@pytest.mark.parametrize("size, within", [(10.0, 0.015), (5.0, 0.01)], ids=["10 mm", "5 mm"])
+def test_the_clamped_strips_lowest_ratio_at_its_root_is_read_where_and_nearly_as_calculix_reads_it(parts, size, within):
+    """The strip clamped and pushed at its end, both shells on one mesh, the wall's lowest strength ratio by maximum stress: at the
+    same Gauss point of the root's elements, ours within 1.5 % of CalculiX's at 10 mm and 1 % at 5 mm, above it (+1.2 % and +0.8 %
+    measured; +1.9 % and +1.2 % with the element's own curvature, the moment of its middle, before it was recovered across the
+    elements, theory Section 19.8). Both fall as the mesh is refined: the clamp also holds the strip's bending across."""
+    path, mapped = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W1", "E2")), criterion="max_stress")
+    ours = solve_on_our_shell(path, mapped, stated, element_size_mm=size)
+    theirs = solve(path, mapped, stated, model=ours.model, shell="calculix")
+    (wall,), (their_wall,) = ours.answer["walls"], theirs.answer["walls"]
+    (x, y, z), (their_x, their_y, their_z) = wall["at_mm"], their_wall["at_mm"]
+    assert (x, abs(y - WIDTH / 2), z) == pytest.approx((their_x, abs(their_y - WIDTH / 2), their_z), abs=1e-6)  # the strip is symmetric
+    assert 0.0 < wall["lowest_strength_ratio"] / their_wall["lowest_strength_ratio"] - 1.0 < within
+
 @needs_gmsh
 def test_a_point_force_between_nodes_bends_the_strip_as_a_cantilever_loaded_there_and_probes_read_it(parts):
     """The force goes on the four corners of the element that holds its point, each its bilinear shape function there: they add up
@@ -407,8 +425,8 @@ def test_the_example_wing_on_our_shell_is_calculixs_on_the_same_mesh_and_balance
     one mesh at 30 mm, and the twin check between them (`twin_check`): every node moves as CalculiX's within 0.3 % of the largest
     movement (0.20 % measured; 0.34 % on the bilinear membrane), and away from supports, forces, joints and free edges (two elements)
     the ply faces at the same Gauss points read within 0.3 % of the largest stress at the median and 2 % at the 95th percentile, every
-    one within 10 % (0.22 %, 1.1 % and 6.2 % measured). At the clamped root and where walls meet the two shells differ more, both
-    changing with the mesh; that is where the twin check does not look."""
+    one within 10 % (0.23 %, 1.1 % and 4.5 % measured; 0.22 %, 1.1 % and 6.2 % with the element's own curvature). At the clamped root
+    and where walls meet the two shells differ more, both changing with the mesh; that is where the twin check does not look."""
     step = tmp_path / "wing.step"
     mapped, stated = clamped_wing(step)
     ours = solve_on_our_shell(step, mapped, stated, element_size_mm=30.0)

@@ -182,6 +182,31 @@ def test_the_material_steps_estimates_are_the_ones_the_coupon_is_built_with_and_
 
 
 
+OWN_ONLY = {"own_E1": 80000, "own_E2": 80000, "own_G12": 5100, "own_nu12": 0.06, "ply_thickness": 0.2, "angles": [0, 45], "symmetric": "yes"}
+
+
+@pytest.mark.parametrize("test", ["unnotched tension", "three-point bending", "plate"])
+def test_an_own_material_given_by_its_constants_alone_is_named_and_sourced_and_says_so(tmp_path, monkeypatch, test):
+    """A problem stated in words gives a ply material by its constants alone (ADR-0090 amendment 3): the software names it for the model's
+    files and writes its source as the constants given, each with its reason; a name or a source given is kept, and a library material
+    gets neither. The setup check then finds the coupon ready with the list closed."""
+    given = {**OWN_ONLY, "test": test, "length": 80.0, "width": 15.0,
+             **({"span": 64.0} if test == "three-point bending" else {"length": 150.0, "tab_length": 20.0} if test == "unnotched tension" else {})}
+    complete = complete_plate if test == "plate" else complete_tension
+    values, built = complete(given, DAY)
+    picked = {b.row: b for b in built}
+    assert (values["own_name"], values["own_source"]) == ("OWN-PLY", "the constants as you gave them")
+    assert "no name was given" in picked["own_name"].reason and "no source was given" in picked["own_source"].reason
+    kept, built = complete({**given, "own_name": "PREPREG-01", "own_source": "a datasheet"}, DAY)
+    assert (kept["own_name"], kept["own_source"]) == ("PREPREG-01", "a datasheet") and not {"own_name", "own_source"} & {b.row for b in built}
+    library, built = complete({**{k: v for k, v in given.items() if not k.startswith("own_")}, "library": "im7-8552"}, DAY)
+    assert "own_name" not in library and not {"own_name", "own_source"} & {b.row for b in built}
+    if test != "plate":  # a plate is refused by the check until it is held and loaded, which this test does not give
+        monkeypatch.setenv(enabled.ALL_TESTS_VARIABLE, "off")
+        answer = setup_checklist(read_values(values_file(tmp_path, given)), tmp_path / "none", **TOOLS)[0]
+        assert answer.state == "ready", answer.problems
+
+
 def test_a_coupon_stated_in_inches_is_completed_in_inches(tmp_path):
     """The screen sends its units when they are not mm-MPa (ADR-0090 amendment 2): Table 2's own inch sizes, our choices converted, so the
     mesh is the 2 mm one and not 2 mm read as inches (the second site check, 2026-11-25: "switch to inches" sent a 0.0787 in mesh read as

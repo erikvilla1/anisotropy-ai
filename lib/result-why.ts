@@ -43,8 +43,9 @@ export type WhyLines = {
 
 /** What the page shows of an answer: its sentences in the product's own words (a sentence that names a program is left out, ADR-0091), the
  * first as the heading; one short line saying where the result is read (the fact sheet's `basis`, ADR-0102 amendment 2) and what the answer
- * rests on, the sections by document and title folded under it; or why there is none. */
-export function whyLines(answer: ResultAnswer, preview: boolean, place: string | null = null): WhyLines {
+ * rests on, the sections by document and title folded under it; or why there is none. `preview` is true for a preview, or the preview's own
+ * sentence where the page words it (an open-hole coupon's, ADR-0030 amendment 13). */
+export function whyLines(answer: ResultAnswer, preview: boolean | string, place: string | null = null): WhyLines {
   const prose = answer.prose.map(shownSentence).filter((sentence): sentence is string => sentence !== null);
   const sources = answer.sources.map((s) => `${s.document}, ${s.title}`);
   if (!prose.length) {
@@ -56,7 +57,7 @@ export function whyLines(answer: ResultAnswer, preview: boolean, place: string |
   const basis = covered ? "From the results and our theory pages." : "From the results only.";
   const read = place ? `Read in ${place}. ` : "";
   return { prose, ...headed(prose, "Answered in words from the results"), sources: covered ? sources : [],
-    note: `${read}${basis}${preview ? " Preview: run the analysis to verify." : ""}` };
+    note: `${read}${basis}${preview ? ` ${preview === true ? "Preview: run the analysis to verify." : preview}` : ""}` };
 }
 
 /** What the FEA assistant of a blank project shows of an answer to a question (ADR-0124): its sentences in the product's own words, as

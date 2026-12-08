@@ -9,7 +9,7 @@ import { QALine } from "./qa-line";
  * `lib/studio-copy.ts`; under each finished step the seconds it took, and once the run is done how long it took in all (ADR-0064
  * amendment 1); one line on what is happening, the verification line once the reference solver has run, and a stopped run in plain
  * words. The pipeline's stage names and console stay in the job's record. */
-export function JobProgress({ job, brief = false, apiBase, beside = null, thickness = null }: {
+export function JobProgress({ job, brief = false, apiBase, beside = null, thickness = null, firstMesh = null }: {
   job: JobStatus;
   /** the done run's shell thickness (`fields.summary.shell_thickness`): a thick laminate is said so, and the second solver's warning says
    *  that both are shell models (ADR-0053 amendment 5) */
@@ -18,6 +18,8 @@ export function JobProgress({ job, brief = false, apiBase, beside = null, thickn
    *  that differ (ADR-0137 amendment 1); the development view keeps the job's own line */
   beside?: CalculixBeside | null;
   /** the product's view: the second solver's check without its counts */ brief?: boolean;
+  /** the study's first mesh, the second solver's, where the run refined the hole's rows past it (`firstMeshOf`, ADR-0030 amendment 13) */
+  firstMesh?: number | null;
   /** the API to read a done run's quality checks from (ADR-0137); without it, no quality line */ apiBase?: string;
 }) {
   const steps = runSteps(job);
@@ -25,7 +27,7 @@ export function JobProgress({ job, brief = false, apiBase, beside = null, thickn
   const problem = runProblem(job);
   const detail = runDetail(job);
   const took = runTook(job);
-  const check = job.state === "running" || job.state === "done" ? verificationOf(job.result ?? (job.state === "done" ? job.message : null), brief && job.state === "done" ? beside : null, brief) : null;
+  const check = job.state === "running" || job.state === "done" ? verificationOf(job.result ?? (job.state === "done" ? job.message : null), brief && job.state === "done" ? beside : null, brief, firstMesh) : null;
   // once the result is in (its fields read, so while the report is still being written too)
   const thick = job.state === "running" || job.state === "done" ? thickShellLine(thickness) : null;
   return (
