@@ -7,6 +7,7 @@ api/tests/test_planner.py does: nothing here calls a model or a solver."""
 import copy
 import dataclasses
 import json
+import os
 import re
 import tomllib
 import uuid
@@ -33,8 +34,31 @@ ROOT = Path(__file__).resolve().parents[2]
 WING = ROOT / "tests" / "fixtures" / "wing" / "example-saved.toml"
 CHECK = ROOT / "tests" / "fixtures" / "wing" / "example-check.json"
 STUDIO_COPY = ROOT / "lib" / "studio-copy.ts"
+CONTRACTS = ROOT / "tests" / "fixtures" / "report"
+WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 TEMPLATE_THEORY = ["engine:13-wing-section", "engine:13-wing-checks-of-every-case", "engine:5-failure",
                    "fea:10-the-wing-in-calculix-10-3-margins-deflection-and-twist"]
+
+
+def contract(name: str, ours: dict) -> None:
+    """The API's answers the page's tests read (tests/agent-reports.test.ts and tests/browser/report-view.spec.ts), kept beside them:
+    written with WRITE_CONTRACT=1, and otherwise checked to hold the same keys, sections, headings and verdict."""
+    path = CONTRACTS / f"{name}.json"
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    assert list(kept) == list(ours), f"run with {WRITE_CONTRACT}=1"
+    for key, body in ours.items():
+        if isinstance(body, list):
+            assert [set(r) for r in kept[key]] == [set(r) for r in body], f"{name} {key}: run with {WRITE_CONTRACT}=1"
+            continue
+        assert set(kept[key]) == set(body), f"{name} {key}: run with {WRITE_CONTRACT}=1"
+        if "sections" not in body:
+            assert kept[key] == body, f"{name} {key}: run with {WRITE_CONTRACT}=1"
+            continue
+        shape = lambda sections: [(s["key"], s["heading"], s["verdict"], sorted(s)) for s in sections]  # noqa: E731
+        assert shape(kept[key]["sections"]) == shape(body["sections"]), f"{name} {key}: run with {WRITE_CONTRACT}=1"
 
 
 def wing() -> dict:
@@ -344,6 +368,7 @@ def test_with_no_model_the_templates_report_is_kept_listed_and_read_as_it_was_wr
     assert [(r["id"], r["writer"], r["withheld"]) for r in listed] == [(body["id"], "template", False)]
     read = client.get(f"/v1/projects/{pid}/reports/{body['id']}")
     assert read.status_code == 200 and {**read.json(), "run_id": body["run_id"]} == body
+    contract("wing-report", {"written": body, "listed": listed})
     with reports.engine.connect() as connection:
         run = connection.execute(text("SELECT endpoint, inputs, response FROM runs WHERE id = :id"), {"id": body["run_id"]}).mappings().one()
     assert run["endpoint"] == "/v1/projects/{project_id}/reports" and run["inputs"] == {"project": pid, "report": body["id"], "ask": None}
@@ -526,6 +551,7 @@ def test_a_coupons_report_reads_its_latest_run_of_the_model_as_it_stands_and_non
     assert results["verdict"][0] == "Holds, R = 1.032." and [r["id"] for r in results["rows"]][:4] == [
         "reaction", "max_displacement", "first_ply", "first_ply_where"]
     assert client.get(f"/v1/projects/{pid}/reports/{body['id']}").json()["sections"] == body["sections"]
+    contract("coupon-report", {"written": body, "refused": refused.json()})
     changed = {**COUPON, "form": {**COUPON["form"], "ply_1": "45"}}
     assert client.put(f"/v1/projects/{pid}", json={"kind": "fea", "name": "Coupon", "content": changed}).status_code == 200
     again = client.post(f"/v1/projects/{pid}/reports", json={})

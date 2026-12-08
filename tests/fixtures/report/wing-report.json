@@ -1,0 +1,655 @@
+{
+ "written": {
+  "id": "e5ad63b7-5d24-4a63-b83c-ce857f1272be",
+  "project": "d902ba90-6ba2-457f-90c3-63bb3d8fc26d",
+  "kind": "wing",
+  "title": "Example straight wing",
+  "written_at": "2026-12-08T09:52:46.719685+00:00",
+  "sections": [
+   {
+    "key": "problem",
+    "heading": "The problem",
+    "verdict": [],
+    "paragraphs": [],
+    "theory": [],
+    "rows": [
+     {
+      "id": "half_span",
+      "label": "Half span",
+      "value": "2",
+      "unit": "m"
+     },
+     {
+      "id": "chord",
+      "label": "Chord",
+      "value": "0.45",
+      "unit": "m"
+     },
+     {
+      "id": "airfoil",
+      "label": "Airfoil",
+      "value": "NACA 2412",
+      "unit": ""
+     },
+     {
+      "id": "front_spar",
+      "label": "Front spar, as a share of the chord",
+      "value": "0.25",
+      "unit": ""
+     },
+     {
+      "id": "rear_spar",
+      "label": "Rear spar, as a share of the chord",
+      "value": "0.65",
+      "unit": ""
+     },
+     {
+      "id": "rib_spacing",
+      "label": "Rib spacing",
+      "value": "0.5",
+      "unit": "m"
+     },
+     {
+      "id": "material",
+      "label": "Ply material",
+      "value": "IM7 / 8552",
+      "unit": ""
+     },
+     {
+      "id": "strength_basis",
+      "label": "Strengths",
+      "value": "B-basis",
+      "unit": ""
+     },
+     {
+      "id": "skin_layup",
+      "label": "Skin layup",
+      "value": "[0/45/-45/0]s",
+      "unit": ""
+     },
+     {
+      "id": "skin_core",
+      "label": "Skin core",
+      "value": "6 mm Divinycell H45",
+      "unit": ""
+     },
+     {
+      "id": "spar_layup",
+      "label": "Spar web layup",
+      "value": "[45/-45/0/0]s",
+      "unit": ""
+     },
+     {
+      "id": "rib_layup",
+      "label": "Rib layup",
+      "value": "[45/-45]s",
+      "unit": ""
+     },
+     {
+      "id": "cases",
+      "label": "Flight cases worked",
+      "value": "34",
+      "unit": ""
+     },
+     {
+      "id": "ultimate_factor",
+      "label": "Ultimate factor",
+      "value": "1.5",
+      "unit": ""
+     },
+     {
+      "id": "proof_factor",
+      "label": "Proof factor",
+      "value": "1.25",
+      "unit": ""
+     },
+     {
+      "id": "criterion",
+      "label": "Ply failure criterion",
+      "value": "maximum stress",
+      "unit": ""
+     },
+     {
+      "id": "load_factor_positive",
+      "label": "Positive load factor",
+      "value": "3.8",
+      "unit": ""
+     },
+     {
+      "id": "load_factor_negative",
+      "label": "Negative load factor",
+      "value": "-1.52",
+      "unit": ""
+     },
+     {
+      "id": "gross_weight",
+      "label": "Gross weight",
+      "value": "2700",
+      "unit": "N"
+     },
+     {
+      "id": "altitudes",
+      "label": "Altitudes",
+      "value": "0 and 3000 m",
+      "unit": ""
+     }
+    ]
+   },
+   {
+    "key": "method",
+    "heading": "How it was analysed",
+    "verdict": [],
+    "paragraphs": [],
+    "theory": [
+     {
+      "id": "engine:13-wing-section",
+      "cited": "Laminate theory, 13. Wing: Section",
+      "equations": [
+       "E_x = \\frac{1}{t\\,a_{11}}, \\qquad G_{xy} = \\frac{1}{t\\,a_{66}}, \\qquad\n\\boldsymbol{\\sigma}_{12}^{\\theta} = \\mathbf{T}_\\sigma(\\theta)\\,\\bar{\\mathbf{Q}}(\\theta)\\left(\\mathbf{a}\\begin{bmatrix}N_x & 0 & N_{xy}\\end{bmatrix}^T \\pm \\zeta_\\theta\\,\\frac{\\mathbf{d}_{\\cdot 1}}{d_{11}}\\,k_x\\right)",
+       "\\begin{bmatrix}x_m \\\\ z_m\\end{bmatrix} = \\begin{bmatrix}x \\\\ z\\end{bmatrix} - \\frac{h}{2}\\,\\mathbf{n}",
+       "\\bar{x} = \\frac{\\oint E t\\,x\\,ds}{\\oint E t\\,ds}, \\quad \\bar{z} = \\frac{\\oint E t\\,z\\,ds}{\\oint E t\\,ds}, \\qquad\nEI_{zz} = \\oint E t\\,(z - \\bar{z})^2 ds, \\quad EI_{xx} = \\oint E t\\,(x - \\bar{x})^2 ds, \\quad EI_{xz} = \\oint E t\\,(x - \\bar{x})(z - \\bar{z})\\,ds",
+       "\\kappa = \\frac{M}{EI}, \\quad EI = EI_{zz} - \\frac{EI_{xz}^2}{EI_{xx}}, \\qquad \\varepsilon = -\\kappa\\left[(z - \\bar{z}) - r\\,(x - \\bar{x})\\right], \\qquad N_x = E_x t\\,\\varepsilon, \\quad k_x = -\\kappa\\,(n_z - r\\,n_x)",
+       "q_b(s) = -\\frac{V}{EI}\\int_0^s E t\\left[(z - \\bar{z}) - r\\,(x - \\bar{x})\\right]ds, \\qquad q = q_b + q_0, \\quad q_0 = -\\frac{\\oint q_b\\,ds/(G t)}{\\oint ds/(G t)}, \\qquad V x_{sc} = -\\oint q\\,(z\\,e_x - x\\,e_z)\\,ds",
+       "q_T = -\\frac{T}{2A_c}, \\qquad GJ = \\frac{4A_c^2}{\\oint \\dfrac{ds}{G\\,t}}",
+       "f_1 = \\frac{\\beta_1^2}{2\\pi}\\sqrt{\\frac{EI}{m' L^4}}",
+       "N_{cr} = \\frac{2\\pi^2}{b^2}\\left[\\sqrt{D_{11}D_{22}} + D_{12} + 2D_{66}\\right]"
+      ]
+     },
+     {
+      "id": "engine:13-wing-checks-of-every-case",
+      "cited": "Laminate theory, 13. Wing: Checks of every case",
+      "equations": [
+       "N_{xy} = q(s) + q_T",
+       "\\delta(y) = \\int_0^y\\!\\!\\int_0^{s} \\kappa\\,dr\\,ds, \\qquad \\phi(y) = \\int_0^y \\frac{T}{GJ}\\,ds",
+       "MS = \\frac{R}{FS} - 1",
+       "q_{cr} = \\min_{\\pm}\\,\\lambda\\!\\left(\\mathbf{D}_{web},\\ \\min(s, 5h),\\ h,\\ (0, 0, \\pm 1)\\right)"
+      ]
+     },
+     {
+      "id": "engine:5-failure",
+      "cited": "Laminate theory, 5. Failure",
+      "equations": [
+       "R = \\min\\left\\{ \\frac{F_{1t}}{\\sigma_1}\\Big|_{\\sigma_1>0},\\; \\frac{F_{1c}}{-\\sigma_1}\\Big|_{\\sigma_1<0},\\; \\frac{F_{2t}}{\\sigma_2}\\Big|_{\\sigma_2>0},\\; \\frac{F_{2c}}{-\\sigma_2}\\Big|_{\\sigma_2<0},\\; \\frac{F_6}{|\\tau_{12}|} \\right\\}",
+       "R = \\min\\left\\{ \\frac{\\varepsilon_{1t}^{u}}{\\varepsilon_1}\\Big|_{\\varepsilon_1>0},\\; \\frac{\\varepsilon_{1c}^{u}}{-\\varepsilon_1}\\Big|_{\\varepsilon_1<0},\\; \\frac{\\varepsilon_{2t}^{u}}{\\varepsilon_2}\\Big|_{\\varepsilon_2>0},\\; \\frac{\\varepsilon_{2c}^{u}}{-\\varepsilon_2}\\Big|_{\\varepsilon_2<0},\\; \\frac{\\gamma_{12}^{u}}{|\\gamma_{12}|} \\right\\}",
+       "\\mathrm{FI} = \\left(\\frac{\\sigma_1}{X}\\right)^2 - \\frac{\\sigma_1\\sigma_2}{X^2} + \\left(\\frac{\\sigma_2}{Y}\\right)^2 + \\left(\\frac{\\tau_{12}}{F_6}\\right)^2,\n\\qquad X = \\begin{cases} F_{1t} & \\sigma_1 \\ge 0 \\\\ F_{1c} & \\sigma_1 < 0 \\end{cases},\\quad\nY = \\begin{cases} F_{2t} & \\sigma_2 \\ge 0 \\\\ F_{2c} & \\sigma_2 < 0 \\end{cases},\n\\qquad R = \\frac{1}{\\sqrt{\\mathrm{FI}}}",
+       "f_1\\sigma_1 + f_2\\sigma_2 + f_{11}\\sigma_1^2 + f_{22}\\sigma_2^2 + f_{66}\\tau_{12}^2 + 2f_{12}\\sigma_1\\sigma_2 = 1",
+       "\\begin{gathered}\nf_1 = \\frac{1}{F_{1t}} - \\frac{1}{F_{1c}}, \\qquad\nf_2 = \\frac{1}{F_{2t}} - \\frac{1}{F_{2c}}, \\qquad\nf_{66} = \\frac{1}{F_6^2},\\\\[6pt]\nf_{11} = \\frac{1}{F_{1t}F_{1c}}, \\qquad\nf_{22} = \\frac{1}{F_{2t}F_{2c}}, \\qquad\nf_{12} = f_{12}^{*}\\sqrt{f_{11}f_{22}}\n\\end{gathered}",
+       "aR^2 + bR - 1 = 0, \\qquad\na = f_{11}\\sigma_1^2 + f_{22}\\sigma_2^2 + f_{66}\\tau_{12}^2 + 2f_{12}\\sigma_1\\sigma_2, \\qquad\nb = f_1\\sigma_1 + f_2\\sigma_2",
+       "R = \\frac{-b + \\sqrt{b^2 + 4a}}{2a} = \\frac{2}{b + \\sqrt{b^2 + 4a}}",
+       "MS = \\frac{R}{FS} - 1, \\qquad \\text{pass when } MS \\ge 0",
+       "R_{\\text{FPF}} = \\min_{k,\\ \\text{faces}} R\\big(\\boldsymbol{\\sigma}_{12}\\big),\n\\qquad\n\\mathbf{N}_{\\text{FPF}} = R_{\\text{FPF}}\\,\\mathbf{N},\n\\qquad\n\\mathbf{M}_{\\text{FPF}} = R_{\\text{FPF}}\\,\\mathbf{M}"
+      ]
+     }
+    ],
+    "rows": []
+   },
+   {
+    "key": "results",
+    "heading": "Results",
+    "verdict": [
+     "Passes the 34 cases run.",
+     "Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, case 6 (Positive high angle of attack)."
+    ],
+    "paragraphs": [],
+    "theory": [],
+    "rows": [
+     {
+      "id": "lowest_margin",
+      "label": "Lowest margin at ultimate load, by hand",
+      "value": "+0.061",
+      "unit": ""
+     },
+     {
+      "id": "lowest_where",
+      "label": "Where the lowest margin is, by hand",
+      "value": "skin strength, upper skin, at the root, 0° ply, longitudinal compression, case 6 (Positive high angle of attack)",
+      "unit": ""
+     },
+     {
+      "id": "mass",
+      "label": "Mass of one side's walls",
+      "value": "2.225",
+      "unit": "kg"
+     },
+     {
+      "id": "strength_ratio",
+      "label": "Strength ratio of that ply at limit load: the lowest margin is it over the ultimate factor, less one",
+      "value": "1.592",
+      "unit": ""
+     },
+     {
+      "id": "lowest_skin_plies",
+      "label": "Lowest margin, skin strength, by hand",
+      "value": "+0.061",
+      "unit": ""
+     },
+     {
+      "id": "lowest_spar_plies",
+      "label": "Lowest margin, spar web strength, by hand",
+      "value": "+0.238",
+      "unit": ""
+     },
+     {
+      "id": "lowest_skin_buckling",
+      "label": "Lowest margin, skin buckling, by hand",
+      "value": "+0.366",
+      "unit": ""
+     },
+     {
+      "id": "lowest_web_buckling",
+      "label": "Lowest margin, web buckling, by hand",
+      "value": "+1.573",
+      "unit": ""
+     },
+     {
+      "id": "tip_deflection",
+      "label": "Largest tip deflection, by hand",
+      "value": "212.0",
+      "unit": "mm"
+     },
+     {
+      "id": "first_bending_frequency",
+      "label": "First bending frequency, by hand",
+      "value": "19.43",
+      "unit": "Hz"
+     },
+     {
+      "id": "divergence_speed",
+      "label": "Divergence speed, by hand",
+      "value": "291.4",
+      "unit": "m/s"
+     },
+     {
+      "id": "reversal_speed",
+      "label": "Aileron reversal speed, by hand",
+      "value": "258.9",
+      "unit": "m/s"
+     }
+    ]
+   },
+   {
+    "key": "checks",
+    "heading": "Checks",
+    "verdict": [],
+    "paragraphs": [],
+    "theory": [],
+    "rows": [
+     {
+      "id": "rules_not_met",
+      "label": "Design rules not met, counted once for each layup, stretch and ply drop",
+      "value": "3",
+      "unit": ""
+     }
+    ]
+   },
+   {
+    "key": "limits",
+    "heading": "Limits",
+    "verdict": [],
+    "paragraphs": [
+     "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
+     "Design rule not met by the skin and spar web layups, 2 times over their stretches and ply drops: No plies at 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
+     "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %."
+    ],
+    "theory": [],
+    "rows": []
+   }
+  ],
+  "writer": "template",
+  "model": null,
+  "withheld": false,
+  "reason": null,
+  "agent_version": "58d5d80c7767",
+  "record_sha256": "3e30a44a7a4c2fb3e439ffbf9d0ca580dc3abe5b82c9222858c06f94ccb2a0e5",
+  "runs": [
+   {
+    "what": "hand calculation",
+    "engine_version": "0.1.0"
+   }
+  ],
+  "record": {
+   "kind": "wing",
+   "title": "Example straight wing",
+   "facts": [
+    {
+     "id": "half_span",
+     "part": "problem",
+     "label": "Half span",
+     "shown": "2",
+     "value": 2.0,
+     "unit": "m",
+     "key": false
+    },
+    {
+     "id": "chord",
+     "part": "problem",
+     "label": "Chord",
+     "shown": "0.45",
+     "value": 0.45,
+     "unit": "m",
+     "key": false
+    },
+    {
+     "id": "airfoil",
+     "part": "problem",
+     "label": "Airfoil",
+     "shown": "NACA 2412",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "front_spar",
+     "part": "problem",
+     "label": "Front spar, as a share of the chord",
+     "shown": "0.25",
+     "value": 0.25,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "rear_spar",
+     "part": "problem",
+     "label": "Rear spar, as a share of the chord",
+     "shown": "0.65",
+     "value": 0.65,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "rib_spacing",
+     "part": "problem",
+     "label": "Rib spacing",
+     "shown": "0.5",
+     "value": 0.5,
+     "unit": "m",
+     "key": false
+    },
+    {
+     "id": "material",
+     "part": "problem",
+     "label": "Ply material",
+     "shown": "IM7 / 8552",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "strength_basis",
+     "part": "problem",
+     "label": "Strengths",
+     "shown": "B-basis",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "skin_layup",
+     "part": "problem",
+     "label": "Skin layup",
+     "shown": "[0/45/-45/0]s",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "skin_core",
+     "part": "problem",
+     "label": "Skin core",
+     "shown": "6 mm Divinycell H45",
+     "value": 6.0,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "spar_layup",
+     "part": "problem",
+     "label": "Spar web layup",
+     "shown": "[45/-45/0/0]s",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "rib_layup",
+     "part": "problem",
+     "label": "Rib layup",
+     "shown": "[45/-45]s",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "cases",
+     "part": "problem",
+     "label": "Flight cases worked",
+     "shown": "34",
+     "value": 34.0,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "ultimate_factor",
+     "part": "problem",
+     "label": "Ultimate factor",
+     "shown": "1.5",
+     "value": 1.5,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "proof_factor",
+     "part": "problem",
+     "label": "Proof factor",
+     "shown": "1.25",
+     "value": 1.25,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "criterion",
+     "part": "problem",
+     "label": "Ply failure criterion",
+     "shown": "maximum stress",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "load_factor_positive",
+     "part": "problem",
+     "label": "Positive load factor",
+     "shown": "3.8",
+     "value": 3.8,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "load_factor_negative",
+     "part": "problem",
+     "label": "Negative load factor",
+     "shown": "-1.52",
+     "value": -1.52,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "gross_weight",
+     "part": "problem",
+     "label": "Gross weight",
+     "shown": "2700",
+     "value": 2700.0,
+     "unit": "N",
+     "key": false
+    },
+    {
+     "id": "altitudes",
+     "part": "problem",
+     "label": "Altitudes",
+     "shown": "0 and 3000 m",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "lowest_margin",
+     "part": "results",
+     "label": "Lowest margin at ultimate load, by hand",
+     "shown": "+0.061",
+     "value": 0.06116104464991423,
+     "unit": "",
+     "key": true
+    },
+    {
+     "id": "lowest_where",
+     "part": "results",
+     "label": "Where the lowest margin is, by hand",
+     "shown": "skin strength, upper skin, at the root, 0° ply, longitudinal compression, case 6 (Positive high angle of attack)",
+     "value": null,
+     "unit": "",
+     "key": true
+    },
+    {
+     "id": "strength_ratio",
+     "part": "results",
+     "label": "Strength ratio of that ply at limit load: the lowest margin is it over the ultimate factor, less one",
+     "shown": "1.592",
+     "value": 1.5917415669748713,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "lowest_skin_plies",
+     "part": "results",
+     "label": "Lowest margin, skin strength, by hand",
+     "shown": "+0.061",
+     "value": 0.06116104464991423,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "lowest_spar_plies",
+     "part": "results",
+     "label": "Lowest margin, spar web strength, by hand",
+     "shown": "+0.238",
+     "value": 0.2381161594097918,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "lowest_skin_buckling",
+     "part": "results",
+     "label": "Lowest margin, skin buckling, by hand",
+     "shown": "+0.366",
+     "value": 0.3657648956846904,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "lowest_web_buckling",
+     "part": "results",
+     "label": "Lowest margin, web buckling, by hand",
+     "shown": "+1.573",
+     "value": 1.5729228993549684,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "mass",
+     "part": "results",
+     "label": "Mass of one side's walls",
+     "shown": "2.225",
+     "value": 2.2250849396272634,
+     "unit": "kg",
+     "key": true
+    },
+    {
+     "id": "tip_deflection",
+     "part": "results",
+     "label": "Largest tip deflection, by hand",
+     "shown": "212.0",
+     "value": 211.96163479302083,
+     "unit": "mm",
+     "key": false
+    },
+    {
+     "id": "first_bending_frequency",
+     "part": "results",
+     "label": "First bending frequency, by hand",
+     "shown": "19.43",
+     "value": 19.431489469604212,
+     "unit": "Hz",
+     "key": false
+    },
+    {
+     "id": "divergence_speed",
+     "part": "results",
+     "label": "Divergence speed, by hand",
+     "shown": "291.4",
+     "value": 291.429348238875,
+     "unit": "m/s",
+     "key": false
+    },
+    {
+     "id": "reversal_speed",
+     "part": "results",
+     "label": "Aileron reversal speed, by hand",
+     "shown": "258.9",
+     "value": 258.9304560534374,
+     "unit": "m/s",
+     "key": false
+    },
+    {
+     "id": "rules_not_met",
+     "part": "checks",
+     "label": "Design rules not met, counted once for each layup, stretch and ply drop",
+     "shown": "3",
+     "value": 3.0,
+     "unit": "",
+     "key": false
+    }
+   ],
+   "verdict": [
+    "Passes the 34 cases run.",
+    "Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, case 6 (Positive high angle of attack)."
+   ],
+   "limits": [
+    "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
+    "Design rule not met by the skin and spar web layups, 2 times over their stretches and ply drops: No plies at 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
+    "Design rule not met by the rib layup: No plies at 0° or 90°: each of 0°, +45°, −45° and 90° should have at least 10 %.",
+    "The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load in the hand calculation."
+   ],
+   "theory": [
+    "engine:13-wing",
+    "engine:13-wing-airfoil",
+    "engine:13-wing-air-density-and-dynamic-pressure",
+    "engine:13-wing-load-cases",
+    "engine:13-wing-loads-along-the-span",
+    "engine:13-wing-section",
+    "engine:13-wing-checks-of-every-case",
+    "engine:13-wing-divergence-and-aileron-reversal",
+    "engine:13-wing-flutter-estimate",
+    "engine:15-spar-caps-and-layups-that-change-along-the-span",
+    "engine:5-failure",
+    "engine:6-laminate-engineering-constants",
+    "engine:14-design-rules-of-a-stack"
+   ],
+   "runs": [
+    {
+     "what": "hand calculation",
+     "engine_version": "0.1.0"
+    }
+   ]
+  },
+  "run_id": "1c63799d-b027-42ec-afa4-4aea9f697849"
+ },
+ "listed": [
+  {
+   "id": "e5ad63b7-5d24-4a63-b83c-ce857f1272be",
+   "title": "Example straight wing",
+   "written_at": "2026-12-08T09:52:46.719685+00:00",
+   "writer": "template",
+   "withheld": false
+  }
+ ]
+}
