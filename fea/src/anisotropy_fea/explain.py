@@ -193,6 +193,12 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
             face = flexure[side]
             facts.update({f"flex_{side}_ply": int(face["ply"]), f"flex_{side}_angle": printed(float(face["angle"])),
                           **{f"flex_{side}_{name}": printed(float(face[name])) for name in ("S11", "S22", "S12")}})
+        for name, pick in (("S11", "tension"), ("S11", "compression")):  # the largest stress along the fibres on the nose's line (ADR-0085 am. 3)
+            e = ((flexure.get("nose_line") or {}).get(name) or {}).get(pick)
+            if e:
+                key = f"flex_line_{name}_{pick}"
+                facts.update({key: printed(float(e["value"])), f"{key}_ply": int(e["ply"]), f"{key}_angle": printed(float(e["angle"])),
+                              f"{key}_face": e["face"], f"{key}_x": printed(float(e["xy"][0])), f"{key}_y": printed(float(e["xy"][1]))})
         shear = flexure.get("shear")
         if shear:  # the shear between the plies halfway along each shear span: the largest, and each interface while they are few
             top = shear["largest"]
@@ -423,6 +429,15 @@ def flexure_sentence(facts: dict[str, Any]) -> str:
 
     said = (f"On the coupon's centre line {facts['flex_place']} ({number(facts['flex_x'])} {L} across, {number(facts['flex_y'])} {L} along), the "
             f"deflection is {number(facts['flex_deflection'])} {L}; {face('bottom', 'bottom')}; {face('top', 'top')}.")
+    line = [(name, pick) for name, pick in EXTREME_WORDS if name == "S11" and f"flex_line_{name}_{pick}" in facts]
+    if line:  # the line itself, across the whole width, where the strength check reads it too (ADR-0085 amendment 4): the stress along
+        # the fibres, which the moment drives; the rest of the line's extremes are in the summary, and the strength check reads them all
+        said += (" Along the loading nose's line, across the whole width and read from the elements either side of it, as the strength "
+                 "check reads it: "
+                 + "; ".join(f"{EXTREME_WORDS[(name, pick)]} is {number(facts[f'flex_line_{name}_{pick}'])} {S} in ply "
+                             f"{facts[f'flex_line_{name}_{pick}_ply']} ({number(facts[f'flex_line_{name}_{pick}_angle'])} degrees)"
+                             f"{_face(facts[f'flex_line_{name}_{pick}_face'])} at ({number(facts[f'flex_line_{name}_{pick}_x'])}, "
+                             f"{number(facts[f'flex_line_{name}_{pick}_y'])} {L})" for name, pick in line) + ".")
     if "flex_shear_max" not in facts:
         return said
     said += (f" {facts['flex_shear_place'][:1].upper() + facts['flex_shear_place'][1:]} ({number(facts['flex_shear_y_left'])} and "
