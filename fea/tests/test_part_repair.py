@@ -566,7 +566,8 @@ def test_a_repair_past_a_holes_edge_or_a_walls_edge_is_refused_naming_it_and_a_p
 @needs_ccx
 def test_a_repair_at_the_lowest_strength_ratio_is_put_where_the_solve_finds_it_and_refused_when_that_is_at_an_edge(parts):
     """A cross-ply plate pinned on its four edges under a pressure is weakest near its middle (at (98.2, 98.2) mm on a 10 mm mesh): the
-    site is the mid-surface under the solve's lowest ratio, and the answer states that ratio. (A [45/-45]s plate is weakest at a corner.) The strip pulled is weakest at its clamp, on its edge: a repair there does not fit."""
+    site is the mid-surface under the solve's lowest ratio, and the answer states that ratio. (A [45/-45]s plate is weakest at a corner.) The strip pulled is weakest at its clamp, at a corner of it: a repair there does not
+    fit, and the edge named is the clamp or the side, whichever the ply face's point lies nearer."""
     path, mapped = parts["plate"]
     edges = [{"wall": "W1", "edge": e["id"]} for e in mapped["walls"][0]["edges"]]
     stated = one_region(["W1"], [0, 90, 90, 0], [{"id": "S1", "on": edges, "holds": "pinned"}],
@@ -579,7 +580,7 @@ def test_a_repair_at_the_lowest_strength_ratio_is_put_where_the_solve_finds_it_a
     assert answer["site"]["at_mm"][:2] == pytest.approx(wall["at_mm"][:2], abs=1e-9) and answer["site"]["at_mm"][2] == pytest.approx(0.0, abs=1e-9)
     assert "the site being the place of its lowest strength ratio in the solve" in answer["basis"]
     path, mapped = parts["strip"]
-    with pytest.raises(PartRepairRefused, match=r"does not fit on wall W1 there: its edge E4, which meets no other wall, is ([\d.]+) mm from the site") as refused:
+    with pytest.raises(PartRepairRefused, match=r"does not fit on wall W1 there: its edge E[34], which meets no other wall, is ([\d.]+) mm from the site") as refused:
         repair_part(path, mapped, strip_setup(), asked(at={"lowest_strength_ratio": True}), element_size_mm=5.0)
     assert float(re.search(r"is ([\d.]+) mm from the site", str(refused.value)).group(1)) < 2.5  # the ply face's point nearest the clamp
 

@@ -445,7 +445,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
     ("regions.0.walls", ["wall 1"], "R1's wall 1 is not an id of the form W1"),
     ("supports.0.on", ["W1"], 'S1\'s edge 1 is not an edge: an edge is named by its wall and its own id, as {"wall": "W1", "edge": "E1"}'),
     ("supports.0.on.0", {"wall": "W1", "edge": "H1"}, "S1's edge 1's edge is not an id of the form E1"),
-    ("supports.0.holds", "fixed", "S1 holds its edges clamped or pinned"),
+    ("supports.0.holds", "fixed", "S1 holds its edges clamped, pinned or simply supported"),
     ("loads.0.is", "moment", "L1 is an edge force, a point force or a pressure"),
     ("loads.0.pressure_kPa", 3.0, 'L1 has "pressure_kPa", which it does not take: it takes id, is, on, force_N'),
     ("loads.1.pushes_on", "top", "L2 pushes_on side_a or side_b"),

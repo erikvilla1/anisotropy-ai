@@ -1,7 +1,7 @@
 """Our laminate shell on walls in space (`facet_shell.py`, ADR-0182; fea/docs/theory.md, Section 19): the element alone, its membrane's
 patch test and a web bent in its own plane, the flat kernel's cases in the plane, a sheet pulled in its plane beside a hole, two curved
 shells of MacNeal and Harder's standard set, a laminated tube under pressure, a tube clamped at one end against the shear-deformable
-closed form, and a box beam against beam theory, turned in space."""
+closed form, a box beam against beam theory, turned in space, and a strip bent across its width against the law of its elements."""
 
 import math
 import tomllib
@@ -12,7 +12,7 @@ import pytest
 
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.lamina import Lamina
-from anisotropy_fea import facet_shell, paths
+from anisotropy_fea import facet_shell, part_solve, paths
 from anisotropy_fea.abaqus_reader import read_deck
 from anisotropy_fea.facet_shell import (DOFS, IN_PLANE, FacetShell, Laminate, element_frames, element_stiffness_facet, facet_ply_faces,
                                         facet_pressure_loads, facet_states, facet_traction_loads, recovered_curvature, solve_facet)
@@ -416,6 +416,38 @@ def test_the_curved_and_folded_answers_hardly_depend_on_the_drilling_penalty(mon
     assert scordelis_lo(32) == pytest.approx(roof, rel=0.003)
     assert hemisphere(32) == pytest.approx(sphere, rel=0.003)
     assert box_beam(40, 4)[0] == pytest.approx(box, rel=0.003)
+
+
+def strip_sway(across: int, section: Laminate) -> float:
+    """A strip 600 mm long and 60 mm wide, 20 elements along and `across` across, bent across its width only (cylindrical bending): one
+    long edge held, the other moved 1 mm out of the strip's plane, both edges' rotations held, the in-plane movements and the rotation
+    about the width held everywhere. Answers the moved edge's force per metre of length at mid-length over that of Timoshenko's strip,
+    12 D22 / b^3 / (1 + 12 D22 / (H22 b^2)) a metre, less one."""
+    L, b, along, moved = 0.6, 0.06, 20, 1e-3
+    nodes, elements, index = grid(along, across, lambda s, t: (L * s, b * t, 0.0))
+    shell = FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (section,), np.array([1.0, 0.0, 0.0]))
+    held = {(k, d): 0.0 for k in range(len(nodes)) for d in (0, 1, 4, 5)}
+    for i in range(along + 1):
+        held.update({(index(i, 0), 2): 0.0, (index(i, 0), 3): 0.0, (index(i, across), 2): moved, (index(i, across), 3): 0.0})
+    force = solve_facet(shell, held).reaction[index(along // 2, across), 2] / (L / along) / moved
+    D22, H22 = section.D[1, 1], section.H[1, 1]
+    return force / (12.0 * D22 / b**3 / (1.0 + 12.0 * D22 / (H22 * b**2))) - 1.0
+
+
+@pytest.mark.parametrize("angles", [[45, -45, -45, 45], [60, -60, -60, 60], [0, 90, 90, 0], [30, 90, 30, 45, 90, 45, 90, 90, 45, 90, 45, 30, 90, 30]],
+                         ids=["+-45", "+-60", "cross-ply", "unbalanced"])
+def test_a_strip_bent_across_its_width_is_stiff_by_at_most_one_over_n_squared_less_one(angles):
+    """A wall bent across its span, as a closed box's walls are when it racks (Section 20.10), bends there as a beam of n linear elements
+    with one shear strain each: against a sway of one edge with both edges' rotations held, 1 / (n^2 - 1) stiff, 6.7 % at the 4 elements
+    across the size rule gives (`ACROSS_NARROWEST`) and 0.23 % at 21 (`ACROSS_OURS`), the fewest under a quarter of the 1 % pass mark. The
+    strips read 80 to 100 % of that, never more (6.43 to 6.66 % at 4 and 0.194 to 0.227 % at 21 measured, the unbalanced laminate's and
+    the [+-45]'s the least); an isotropic strip reads the law within a thousandth of itself."""
+    plies = laminate(angles, 0.18288e-3)
+    for across in (part_solve.ACROSS_NARROWEST, part_solve.ACROSS_OURS):
+        law = 1.0 / (across**2 - 1)
+        assert 0.8 * law <= strip_sway(across, plies) <= law
+    assert strip_sway(4, isotropic(70e9, 0.3, 0.73e-3)) == pytest.approx(1.0 / 15.0, rel=1e-3)
+    assert 1.0 / (part_solve.ACROSS_OURS**2 - 1) < 0.0025 < 1.0 / ((part_solve.ACROSS_OURS - 1) ** 2 - 1)
 
 
 # ------------------------------------------------------------------------------------------------------- the curvature recovered at the nodes

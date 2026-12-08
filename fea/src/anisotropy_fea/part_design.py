@@ -64,6 +64,7 @@ from .part_solve import (
     default_element_size,
     expected_elements,
     most_elements_for,
+    narrow_floor,
     read_setup,
     setup_ready,
     size_within_ceiling,
@@ -485,7 +486,7 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
 
     # The element size, for the thickest stack allowed, kept through every round.
     region_of_wall = {wall: k for k, region in enumerate(stated.regions) for wall in region.walls}
-    size_rule = None
+    size_rule, across = None, None
     if most_elements is not None:
         plies = [thickest[region_of_wall[wall["id"]]] for wall in part_map["walls"]]
         most = most_elements_for(most_elements, plies, [float(wall["area_mm2"]) for wall in part_map["walls"]])
@@ -499,10 +500,11 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
         expected = expected_elements(part_map, element_size_mm)
         if expected > most:
             raise too_many_elements(expected, most, element_size_mm, about=True, plies=lowered)
+        across = narrow_floor(part_map, element_size_mm, most - expected)  # our shell's rows across narrow walls (ADR-0182 amendment 9)
     elif element_size_mm is None:
         element_size_mm, size_rule = default_element_size(part_map)
     tell("mesh", None)
-    model = build_model(Path(step_path), part_map, stated, float(element_size_mm), size_rule)
+    model = build_model(Path(step_path), part_map, stated, float(element_size_mm), size_rule, across=across)
     if most_elements is not None:
         per_element = np.array(thickest)[model.region_of]
         most = most_elements_for(most_elements, per_element)
