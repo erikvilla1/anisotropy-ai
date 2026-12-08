@@ -171,3 +171,98 @@ def test_the_working_of_an_answer_at_a_hole_starts_from_the_strain_carried_to_it
         results = {e["result"]["symbol"]: e["result"]["value"] for e in chain["steps"][1]["equations"] if e["result"]}
         assert results[r"\sigma_1"] == printed(stress[0] / 1e6) and results[r"\sigma_2"] == printed(stress[1] / 1e6)  # MPa
         assert chain["factor"] == printed(entry["factor"])
+
+
+# ---------------------------------------------------------------------------------------------------------------- a plate's held edge
+
+ISOTROPIC_CLAMPED = {"form_version": FORM_VERSION, "test": "plate", "units": "mm-MPa", "filled_by": "a test", "date": "2026-12-08",
+                     "size_from": "a test", "length": 200.0, "width": 200.0, "angles": [0], "symmetric": "no", "ply_thickness": 2.0,
+                     "own_name": "Nominal-Alloy", "own_E1": 70000.0, "own_E2": 70000.0, "own_G12": 70000.0 / 2.6, "own_nu12": 0.3,
+                     "own_source": "nominal isotropic values, not a cited material", "G13": 70000.0 / 2.6, "G23": 70000.0 / 2.6,
+                     "criteria": "none", "element_size": 10.0,
+                     "supports": [{"region": r, "dofs": [1, 2, 3, 4, 5, 6]} for r in ("Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top")],
+                     "loads": [{"region": "Face", "pressure": 0.03}]}
+TIMOSHENKO_EDGE_MOMENT = 0.0513  # a clamped square plate's bending moment at the middle of an edge over q a^2, Poisson's ratio 0.3
+# (Timoshenko and Woinowsky-Krieger, Theory of Plates and Shells, 2nd ed., 1959, Table 35)
+
+
+def test_a_clamped_isotropic_plate_is_answered_at_its_edge_within_one_percent_of_the_closed_form(tmp_path):
+    """ADR-0108 amendment 7: the bending stress at the middle of a clamped edge, 6 M / t^2 with M = 0.0513 q a^2, is read at the edge
+    itself, carried there from the three centroids behind it, within 1 % on a 20 x 20 mesh; the first row's centroids read it half an
+    element in, more than a tenth low, which is what the answer read before."""
+    deck, solution = plate(tmp_path, ISOTROPIC_CLAMPED)
+    q, a, t = 0.03, 200.0, 2.0
+    expected = 6.0 * TIMOSHENKO_EDGE_MOMENT * q * a**2 / t**2  # MPa
+    edges = fields.answer_edges(deck, solution)
+    held = [p for p in range(edges.count) if edges.held(p)]
+    assert held and edges.on_held is not None
+    bottom = [p for p in held if edges.xy[p][1] < 1e-9]
+    assert bottom
+    carried = max(float(np.max(np.abs(edges.stress_12[p][..., :2]))) for p in bottom) / 1e6
+    assert carried == pytest.approx(expected, rel=0.01)
+    centroids = np.asarray(solution.mesh.xy)[np.asarray(solution.mesh.connectivity)[:, :4]].mean(axis=1)
+    first_row = [e for e in range(solution.mesh.element_count) if centroids[e][1] < 10.0]
+    states = fields.element_ply_states(solution)
+    at_centroids = max(float(np.max(np.abs(np.asarray(states.stress_12[e])[..., :2]))) for e in first_row) / 1e6
+    assert at_centroids < 0.9 * expected
+
+
+def studio_clamped(element_size: float) -> dict:
+    """The workspace's own clamped plate (tests/fixtures/studio-followed/page-values.json), solved linear at an element size."""
+    values = json.loads((paths.ROOT / "tests/fixtures/studio-followed/page-values.json").read_text(encoding="utf-8"))
+    return {**values, "nonlinear_geometry": False, "element_size": element_size}
+
+
+def test_a_clamped_plates_answer_on_its_default_mesh_is_read_at_the_edge_within_five_percent_of_a_fine_mesh(tmp_path):
+    """The workspace's clamped [45/0/-45/90]s plate: its first-ply failure lies at the middle of a clamped edge, read there (a held
+    point, ADR-0108 amendment 7), and its factor on the default 25 mm mesh is within 5 % of the factor on a 42 x 42 mesh. Read at the
+    centroids alone, the default mesh's factor was nearly twice the fine one's. The working starts from the strain carried to the held edge."""
+    found = {}
+    for size in (25.0, 200.0 / 42):
+        folder = tmp_path / f"{size:g}"
+        folder.mkdir()
+        deck, solution = plate(folder, studio_clamped(size))
+        summary = fields.field_data(deck, solution, UNITS)["summary"]
+        edges = fields.answer_edges(deck, solution)
+        verdict = summary["verdict"]
+        entry = summary["fpf"][verdict["earliest"]]
+        assert entry["edge_point"] is not None and edges.held(entry["edge_point"])
+        old = fields.failures_of(deck, solution, fields.element_ply_states(solution), None, no_edges(deck, solution))
+        found[size] = (float(entry["factor"]), min(float(f.factor) for f in old.values()))
+        if size == 25.0:
+            chain = summary["working"]["criteria"][verdict["earliest"]]
+            assert "carried to the held edge" in chain["steps"][0]["text"]
+    (coarse, coarse_old), (fine, _) = found[25.0], found[200.0 / 42]
+    assert coarse == pytest.approx(fine, rel=0.05)
+    assert coarse_old > 1.5 * fine
+
+
+def test_a_simply_supported_plate_has_no_held_point_and_keeps_its_answer_to_the_digit(tmp_path):
+    """A plate whose edges are held out of the plane and free to turn across them carries no bending moment across its edges: no held
+    point is read and its answer is what the centroids read."""
+    values = {**studio_clamped(25.0), "supports": [{"region": "Edge-Left", "dofs": [2, 3, 4]}, {"region": "Edge-Right", "dofs": [2, 3, 4]},
+                                                   {"region": "Edge-Bottom", "dofs": [1, 3, 5]}, {"region": "Edge-Top", "dofs": [1, 3, 5]}]}
+    deck, solution = plate(tmp_path, values)
+    edges = fields.answer_edges(deck, solution)
+    assert not any(edges.held(p) for p in range(edges.count))
+    field = fields.element_ply_states(solution)
+    old = fields.failures_of(deck, solution, field, None, no_edges(deck, solution))
+    new = fields.failures_of(deck, solution, field, None, edges)
+    assert {c: f.factor for c, f in new.items()} == {c: f.factor for c, f in old.items()}
+
+
+def test_no_held_point_is_read_beside_a_corner_where_two_held_edges_meet(tmp_path):
+    """A column beside a corner of a clamped plate would cross the other edge's held nodes: the elements there are read at their
+    centroids as before, so no held point's element touches two edges."""
+    deck, solution = plate(tmp_path, studio_clamped(25.0))
+    edges = fields.answer_edges(deck, solution)
+    mesh = solution.mesh
+    corners = np.asarray(mesh.connectivity)[:, :4]
+    low, high = mesh.xy.min(axis=0), mesh.xy.max(axis=0)
+    for p in range(edges.count):
+        if not edges.held(p):
+            continue
+        xy = mesh.xy[corners[int(edges.element[p])]]
+        on_x = np.isclose(xy[:, 0], low[0]) | np.isclose(xy[:, 0], high[0])
+        on_y = np.isclose(xy[:, 1], low[1]) | np.isclose(xy[:, 1], high[1])
+        assert not (on_x.any() and on_y.any())
