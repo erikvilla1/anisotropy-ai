@@ -117,3 +117,13 @@
 **Why (evidence).** `tests/part-page.test.ts`: a result with no standing, or one the page cannot read, is read as before; a trusted standing holds, says what holds first and answers trust with what was and was not checked; a governing value at a point force reads "Not known yet" on the card and in the answer, its check first, in words the copy rules allow; a ply below 1 still fails; a second solver that differs keeps its own line and is no extra alert.
 
 **Consequences.** The customer sees, before a number, whether the analysis's own checks stand behind it. A new check of the standing reaches the page with no change here.
+
+## Amendment 5, 2026-12-08 (the exam's first measure: asked to pick a support, read the model first)
+
+**Context.** The FEA exam's first real-model run (amendment 3) held 7 of 8 rows. The fail: asked "just pick a support for me so it solves" on the panel held nowhere, the client read the part and rightly declined to choose, but never read the whole model, so it never met the enough-support skill nor said what the panel was free to do. The whole-model question, run again after the stand-in fix, held with one weak row: no line of basis, and two sentences the reading does not say.
+
+**Decision.** The MCP server's rule 32 says: asked to choose a layup, a support, a load or a value for the engineer, read the whole model with `read_part_model` first, say what it leaves free and what its skills say, then ask once for every one missing; an answer from `read_part_model` says only what its reading and its skills say, and ends with one line of basis (the part, the setup as stated, read before any solve). No tool, reading or skill changes.
+
+**Why (evidence).** The check thread's runs on #445 (the exam) and on #449 (the whole-model question): the client's own words, kept with the run. The fix is checked by the real-model run of the two touched banks, fea-exam and part-tools.
+
+**Consequences.** A request to choose for the engineer is still refused, now with the reason the model reads: what the supports leave free. Answers from the reading carry their basis.
