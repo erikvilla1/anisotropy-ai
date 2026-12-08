@@ -1,4 +1,4 @@
-# ADR-0200: A part's flat walls may be solved as solid layers, one twenty-node brick through each ply, and read the stresses between plies
+# ADR-0201: A part's flat walls may be solved as solid layers, one twenty-node brick through each ply, and read the stresses between plies
 
 - Status: Proposed; slice F3a of the FEA agent (element choice). A solver change: it merges on the founder's word.
 - Date: 2026-12-08

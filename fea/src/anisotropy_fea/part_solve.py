@@ -183,7 +183,7 @@ COUNT_WITHIN = (0.5, 2.0)  # a mesh holds between these shares of the elements i
 # Blossom 1180
 SOLVER_THREADS = 4
 SOLID_COSTS = 4  # a part solved as solid layers takes this share of the ceiling's elements (in-plane): each ply's bricks carry about
-# four times the unknowns of CalculiX's shell, which it expands to one brick through the laminate (ADR-0200)
+# four times the unknowns of CalculiX's shell, which it expands to one brick through the laminate (ADR-0201)
 # The mesh beside a part's small features (ADR-0169 amendment 3, `small_features`). The mesh is one size everywhere, so a hole, a tight
 # curve or a narrow wall gets the solve's element however small it is, and a stress that rises over a short length beside it is read
 # low where that element is too large for it: the strength ratio there reads high, on the unsafe side, and the answer said nothing.
@@ -358,7 +358,7 @@ class Setup:
     pieces: tuple[Piece, ...] = ()
     refine: tuple[Refine, ...] = ()
     paths: tuple[PathLine, ...] = ()  # straight lines on walls read at evenly spaced points (ADR-0198 amendment 1)
-    elements: str = "shell"  # "shell", or "solid": each ply a layer of bricks, solved in CalculiX (`part_solid`, ADR-0200)
+    elements: str = "shell"  # "shell", or "solid": each ply a layer of bricks, solved in CalculiX (`part_solid`, ADR-0201)
 
 
 @dataclass
@@ -463,7 +463,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
                                         or not math.isfinite(element_size_mm) or element_size_mm <= 0):
         raise PartSolveRefused("The element size must be a positive number of millimetres")
     round_a_hole = ROUND_A_HOLE if round_a_hole is None else int(round_a_hole)
-    if most_elements is not None and stated.elements == "solid":  # a brick per ply costs more than a shell's ply (ADR-0200)
+    if most_elements is not None and stated.elements == "solid":  # a brick per ply costs more than a shell's ply (ADR-0201)
         most_elements = max(1, most_elements // SOLID_COSTS)
     if most_elements is not None:
         plies_of = {wall: len(region.plies) for region in stated.regions for wall in region.walls}
@@ -484,7 +484,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         most = most_elements_for(most_elements, plies)
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
-    if stated.elements == "solid":  # the walls as solid layers, in CalculiX whichever shell would answer them (ADR-0200)
+    if stated.elements == "solid":  # the walls as solid layers, in CalculiX whichever shell would answer them (ADR-0201)
         from .part_solid import solve_solid
 
         return solve_solid(model, stated, part_map, stage, began, workdir, ccx)

@@ -1,4 +1,4 @@
-"""A part's flat walls solved as solid layers in CalculiX (ADR-0200, slice F3a of the FEA agent).
+"""A part's flat walls solved as solid layers in CalculiX (ADR-0201, slice F3a of the FEA agent).
 
 A shell stands for a wall much wider than it is thick: it takes the stress through the thickness to be nil (sigma_33) or of a set shape
 (the transverse shears), which is what lets it be one element through the laminate. A thick laminate, a short span, a stress the plies
@@ -390,7 +390,7 @@ def write_solid_deck(model: PartModel, solid: SolidModel, setup: Setup, applied:
     """The CalculiX deck in mm, N and MPa: the bricks' nodes and elements, the materials (the shell's constants), one solid section
     per orientation group and ply with that ply's fibre axes, every support's held translations (and their set values), the loads as
     nodal forces and the print requests."""
-    out = ["*HEADING", "A part's walls as solid plies: written by anisotropy_fea.part_solid (ADR-0200); units mm, N, MPa",
+    out = ["*HEADING", "A part's walls as solid plies: written by anisotropy_fea.part_solid (ADR-0201); units mm, N, MPa",
            f"** {solid.bricks.shape[0]} C3D20R bricks, one per ply of each of {model.mesh.elements.shape[0]} elements at "
            f"{model.element_size_mm:g} mm", "*NODE, NSET=NALL"]
     out += [f"{k + 1}, {_num(x / MM)}, {_num(y / MM)}, {_num(z / MM)}" for k, (x, y, z) in enumerate(solid.nodes)]
@@ -613,7 +613,7 @@ def _between(tensor: np.ndarray, axes: np.ndarray) -> np.ndarray:
 
 
 def between_plies(model: PartModel, setup: Setup, points: Points, tensor: np.ndarray, placed: Placed) -> list[dict]:
-    """The stresses between plies at a probe (ADR-0200), as an analyst reads interlaminar shear and peel through the thickness: at each
+    """The stresses between plies at a probe (ADR-0201), as an analyst reads interlaminar shear and peel through the thickness: at each
     interface, from side A, tau_xz, tau_yz and sigma_zz in the wall's axes (`wall_axes`), the mean of the two plies' faces there, each
     taken at the probe's place by the bilinear field through the element's four in-plane points, as `probe_reading` takes a face."""
     rows = np.flatnonzero(points.element == placed.element)

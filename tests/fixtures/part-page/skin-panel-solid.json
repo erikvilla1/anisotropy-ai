@@ -1,5 +1,5 @@
 {
- "about": "The skin panel as its page holds it, its walls solved as solid layers with a probe at its middle: the setup the MCP server's stand-in solves into part-solid-running.json and part-solid-done.json (ADR-0200)",
+ "about": "The skin panel as its page holds it, its walls solved as solid layers with a probe at its middle: the setup the MCP server's stand-in solves into part-solid-running.json and part-solid-done.json (ADR-0201)",
  "read": {
   "map": {
    "schema": "anisotropy.part-map.v1",

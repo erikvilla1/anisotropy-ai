@@ -1037,7 +1037,7 @@ A part that CalculiX answers (a part with a hole, Section 20.8) and that is not 
 
 <!-- code: edge_plies -->
 
-### 15.12 A wall solved as solid layers (`part_solid.py`, ADR-0200)
+### 15.12 A wall solved as solid layers (`part_solid.py`, ADR-0201)
 
 A shell takes the stress through the thickness to be nil, and its transverse shear to be of a set shape, which lets one element span the whole laminate. A thick laminate, a short span, and the stresses the plies pass between them (the interlaminar shear tau_xz, tau_yz and the peel sigma_zz, where delamination starts) need the wall built as a solid: each ply its own layer of twenty-node bricks (C3D20R) stacked along the normal, as an analyst models it with C3D20R in Abaqus or SOLID186 layered in Ansys. A setup asks for it with `"elements": "solid"`.
 

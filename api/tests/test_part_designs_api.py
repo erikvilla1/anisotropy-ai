@@ -556,7 +556,7 @@ def test_a_public_panel_solved_with_a_probe_reads_its_plies_through_the_thicknes
 
 @pytest.mark.skipif(not READY, reason="the fea environment with Gmsh (uv sync --extra mesh in fea/) and CalculiX are not both installed")
 def test_a_public_panel_solved_as_solid_layers_reads_the_stresses_between_its_plies_and_its_fixtures_are_its_answers(tmp_path, monkeypatch):
-    """ADR-0200: the skin panel set up as the page holds it, its walls solved as solid layers (one brick through each ply) with a
+    """ADR-0201: the skin panel set up as the page holds it, its walls solved as solid layers (one brick through each ply) with a
     probe at its middle, solved through /v1/part-solves by the solve's own tool: the probe reads the stresses between every two plies
     as well as their own, and the wall its largest stresses between plies, beside the holes and supports and away from them. The
     numbers are fea/tests/test_part_solid.py's to judge. The MCP server's stand-in answers a solve of that setup with this test's
@@ -600,7 +600,7 @@ def test_a_public_panel_solved_as_solid_layers_reads_the_stresses_between_its_pl
     assert any(c["name"] == "bricks through the plies" for c in result["checks"])
     running = [poll for poll in polls if poll["state"] == "running"][-1]
     solid = {"about": "The skin panel as its page holds it, its walls solved as solid layers with a probe at its middle: the setup the MCP server's "
-                      "stand-in solves into part-solid-running.json and part-solid-done.json (ADR-0200)", "read": {"map": page["read"]["map"]},
+                      "stand-in solves into part-solid-running.json and part-solid-done.json (ADR-0201)", "read": {"map": page["read"]["map"]},
              "setup": {**page["setup"], "probes": PANEL_PROBE, "elements": "solid"}}
     for name, body in (("skin-panel-solid.json", solid), ("part-solid-running.json", running), ("part-solid-done.json", status)):
         ours = fixed(body)

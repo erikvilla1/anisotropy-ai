@@ -75,7 +75,7 @@ def parts() -> dict[str, dict]:
     panel, `fixtures/part-answers.json` adds the API's answers to a setup with no load, to a refused design and to an unknown job,
     written by `test_part_tools.py` from a running API, and its mesh study's polls are the API's real study (ADR-0189,
     `part-study-*.json`, written by api/tests/test_part_designs_api.py), as its solve with a probe at its middle is (ADR-0198,
-    `part-probe-*.json` of the setup in `skin-panel-probed.json`), and its solve as solid layers (ADR-0200, `part-solid-*.json` of
+    `part-probe-*.json` of the setup in `skin-panel-probed.json`), and its solve as solid layers (ADR-0201, `part-solid-*.json` of
     the setup in `skin-panel-solid.json`)."""
     panel, wing = fixture("skin-panel-surface.json", PART_PAGE), fixture("product-wing.json", PART_PAGE)
     repaired = fixture("part-approve-repair-wing.json", PLANNER)
@@ -324,7 +324,7 @@ class FakeApi:
             held = "study"
         elif probed:  # the panel solved with a probe at its middle (ADR-0198)
             held = "probe"
-        elif solid:  # the panel solved as solid layers (ADR-0200)
+        elif solid:  # the panel solved as solid layers (ADR-0201)
             held = "solid"
         if asked is not None and stated(body.get(asked)) != stated(part.get(f"{held}_asked")):
             if name == "skin-panel-surface" and asked == "design" and stated(body["design"]) == stated({**PANEL_DESIGN, "most_plies": 99}):

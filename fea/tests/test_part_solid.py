@@ -1,4 +1,4 @@
-"""A part's flat walls solved as solid layers, one twenty-node brick through each ply (ADR-0200, slice F3a of the FEA agent). A thin
+"""A part's flat walls solved as solid layers, one twenty-node brick through each ply (ADR-0201, slice F3a of the FEA agent). A thin
 cantilever strip of the cross-ply laminate bends as laminate theory's beam, F L^3 d11 / (3 b) at its tip; the shear its plies pass
 between them at mid-span is the laminated beam's, (V / b) times the integral of the plies' bending stress per unit moment from the
 face up to the interface; a strip simply supported on its middle line under a pressure deflects 5 p L^4 d11 / 384; and a tip pushed

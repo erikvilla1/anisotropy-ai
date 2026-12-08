@@ -98,7 +98,7 @@ CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain
 HOLDS = ("clamped", "pinned", "held", "symmetry")
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a node's six freedoms in the part's axes, as a support names them (ADR-0193)
 AXES = ("x", "y", "z")
-ELEMENTS = ("shell", "solid")  # how a setup has its walls solved (ADR-0200): shells, or each ply a layer of solid bricks
+ELEMENTS = ("shell", "solid")  # how a setup has its walls solved (ADR-0201): shells, or each ply a layer of solid bricks
 
 
 def held_freedoms(support: dict) -> tuple[int, ...]:
@@ -318,7 +318,7 @@ class _Setup:
     pieces: list[_Piece]
     refine: list[_Refine]
     paths: list[_Path] = field(default_factory=list)
-    elements: str = "shell"  # how the walls are solved: "shell", or "solid", each ply a layer of bricks (ADR-0200)
+    elements: str = "shell"  # how the walls are solved: "shell", or "solid", each ply a layer of bricks (ADR-0201)
 
 
 @dataclass
@@ -823,7 +823,7 @@ def _edges(owner: str, pairs: list[tuple[str, str]], walls: dict[str, _Wall], pi
 # ------------------------------------------------------------------------------------------------------------------- solid walls
 
 def _solid(part_map: dict, stated: _Setup, problem) -> None:
-    """What walls solved as solid layers do not take yet (ADR-0200): a wall that is not flat, or one that joins another, and a moment on
+    """What walls solved as solid layers do not take yet (ADR-0201): a wall that is not flat, or one that joins another, and a moment on
     edges. A hold of turns alone is the supports' own problem."""
     for entry in part_map.get("walls") or []:
         ident = entry.get("id")

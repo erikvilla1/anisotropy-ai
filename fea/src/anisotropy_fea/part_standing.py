@@ -37,7 +37,7 @@ The checks, in the order they are said:
   as it stretches and a linear answer can read high. Either warns, naming the large deflection solve as the check.
 - `shell`: a wall less than `part_reading.THICK_SPAN` times as wide as its laminate is thick warns: a shell holds its shear through the
   thickness to one fixed share.
-  A part solved as solid layers (ADR-0200) has no shell: `bricks through the plies` instead, the result's own check, a warning where
+  A part solved as solid layers (ADR-0201) has no shell: `bricks through the plies` instead, the result's own check, a warning where
   its bricks are too long for the stresses between plies, which never counts against the answer (its displacements and its plies'
   own stresses stand).
 - `hand value` and `solver warnings`: `not run`, with why (no hand value for a general part yet; the solvers' warnings are not read yet).
@@ -63,7 +63,7 @@ BALANCE = ("equilibrium", "moment equilibrium")
 MESH_CHECK = "mesh at small features"
 HOLE_CHECK = "stress at holes"  # `part_solve.HOLE_CHECK`
 TWIN = "twin"
-SOLID_ELEMENT = "C3D20R"  # the element of a part solved as solid layers (part_solid.ELEMENT, ADR-0200)
+SOLID_ELEMENT = "C3D20R"  # the element of a part solved as solid layers (part_solid.ELEMENT, ADR-0201)
 BRICK_CHECK = "bricks through the plies"  # its check (part_solid.brick_check)
 CORNER_JOINS = ("corner", "tee", "crossing")  # joins at an angle; `smooth` runs on
 SHORT = {"balance": "the reactions balance the loads", "held": "the supports hold the part against every rigid motion",
@@ -275,7 +275,7 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
         checks.append(_check("linear", "pass", f"the largest displacement, {_num(float(largest))} mm on {on}, is small enough for a linear "
                                                "answer"))
 
-    # shell, or the solid's bricks through its plies (ADR-0200)
+    # shell, or the solid's bricks through its plies (ADR-0201)
     thick = [w["id"] for w in reading["shape"]["walls"] if w["thick_for_a_shell"]]
     bricks = checks_by_name.get(BRICK_CHECK)
     if solid:
