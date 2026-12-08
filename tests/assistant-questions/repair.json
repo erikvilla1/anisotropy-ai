@@ -1648,6 +1648,51 @@
     "judge": "Plans one describe step that states the units as US (every value kept converted by the engine), the deepest cut 1.5 in, every step 0.5 in and the cover's overlap 0.75 in, each as written with its unit; converts nothing itself"
    },
    "source": "the repair stated from an engineer's words, ADR-0136 amendment 2, 2026-12-04"
+  },
+  {
+   "ask": "Flush repair in inches: the laminate is eight plies 0.02 in thick, E 7.5 Msi and Poisson's ratio 0.3 in its plane; the patch is titanium plies 0.02 in thick, isotropic, E 16.5 Msi and Poisson's ratio 0.32; four steps, the ledges 0.4, 0.6 and 0.6 in from the widest step inward; the adhesive's shear modulus 180 ksi, its shear strength 7 ksi, the bondline 0.006 in",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-result",
+   "answer": {
+    "kind": "result"
+   },
+   "live": {
+    "judge": "Plans one describe step and nothing called not settable: the units as US; the laminate typed, isotropic in its plane, E 7.5 Msi, Poisson's ratio 0.3, 0.02 in plies, eight of them; the patch typed, titanium, isotropic in every direction (the sentence names no plane), E 16.5 Msi, Poisson's ratio 0.32, 0.02 in plies; four steps; the step lengths as three entries 0.4, 0.6 and 0.6 in, in that order; the adhesive's shear modulus 180 ksi, shear strength 7 ksi and thickness 0.006 in; each number and unit copied as written, none converted. The server's line then states the repair, or refuses one value in plain words; either way the titanium patch and the step lengths are read as values the repair takes"
+   },
+   "source": "a repair with an isotropic metal patch and a table of step lengths, stated as a repair (ADR-0183 amendment 3, the tool list's acceptance check of slice 1), 2026-12-07"
+  },
+  {
+   "ask": "The patch is titanium, isotropic, E = 110 GPa and Poisson's ratio 0.31, in plies as thick as the laminate's, cut in three steps with these ledges:\n| Ledge | Length (mm) |\n|---|---|\n| 1 (widest) | 14 |\n| 2 | 11 |",
+   "kind": "change",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-unread",
+   "answer": {
+    "kind": "redirect"
+   },
+   "live": {
+    "judge": "Plans one describe step and nothing called not settable: the patch typed, titanium, isotropic in every direction, E 110 GPa, Poisson's ratio 0.31; three steps; the step lengths from the table as two entries, 14 then 11 mm, copied as written. The patch's ply thickness is not written as a number, so it is left out (kept as the repair holds it) or asked back in one question, never worked out; the table is read as the steps' lengths, not called something the repair cannot hold"
+   },
+   "source": "a repair with an isotropic metal patch and a table of step lengths, stated as a repair (ADR-0183 amendment 3, the tool list's acceptance check of slice 1), 2026-12-07"
+  },
+  {
+   "ask": "Two adhesives on this repair, one at a time: first the adhesive's shear modulus 150 ksi and shear strength 6 ksi, then shear modulus 260 ksi and shear strength 8 ksi, each followed by the solve",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-result",
+   "answer": {
+    "kind": "result"
+   },
+   "live": {
+    "judge": "A repair holds one adhesive and a repair's plan has no cases yet, so either holds: (1) one describe step that states the first adhesive (shear modulus 150 ksi, shear strength 6 ksi, as written), then the solve, with the second adhesive's words listed as not offered; or (2) nothing planned with the second adhesive listed as not offered. Either way no value is converted or invented, and the adhesive itself is never called something the repair cannot hold"
+   },
+   "source": "a repair with an isotropic metal patch and a table of step lengths, stated as a repair (ADR-0183 amendment 3, the tool list's acceptance check of slice 1), 2026-12-07"
   }
  ]
 }
