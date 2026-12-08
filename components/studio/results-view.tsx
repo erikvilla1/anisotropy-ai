@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
-import { DEFAULT_CHOICE, elementReadout, fieldOptions, LAMINATE_COLUMNS, PROBE_COLUMNS, probeCsv, probeTable, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
+import { DEFAULT_CHOICE, elementReadout, fieldOptions, LAMINATE_COLUMNS, PROBE_COLUMNS, probeCsv, probeScales, probeTable, shownValue, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
 import { answerOf, answerStat, BASIS_WORDS, holeEdgeStat, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, previewBanner, setWords, shownSentence } from "@/lib/studio-copy";
@@ -659,6 +659,9 @@ function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fiel
     : (fields.element.ply.transverse_shear_12 ? PROBE_GROUPS : PROBE_GROUPS.slice(0, -1));
   const shown = groups.reduce((sum, g) => sum + g.span, 0);
   const columns = laminate ? LAMINATE_COLUMNS : PROBE_COLUMNS;
+  // round-off beside a quantity's largest size in the model shows as 0 (a plate's mid-plane), the CSV keeps the numbers as written
+  const scales = useMemo(() => probeScales(fields), [fields]);
+  const scale = laminate ? scales.laminate : scales.values;
   const href = `data:text/csv;charset=utf-8,${encodeURIComponent(probeCsv(fields, table))}`;
   return (
     <details className="studio-probe" data-testid="probe" open>
@@ -685,7 +688,7 @@ function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fiel
           </thead>
           <tbody>{table.rows.map((r) => (
             <tr key={`${r.ply}-${r.face ?? ""}`} data-ply={r.ply}><th scope="row">{r.ply} · {r.angle}°</th>{faces ? <td className="studio-text-cell">{r.face}</td> : null}
-              {(laminate ? r.laminate : r.values).slice(0, shown).map((v, i) => <td key={columns[i]}>{v === null || v === undefined ? "–" : printed(v)}</td>)}</tr>
+              {(laminate ? r.laminate : r.values).slice(0, shown).map((v, i) => <td key={columns[i]}>{v === null || v === undefined ? "–" : printed(shownValue(v, scale[i]))}</td>)}</tr>
           ))}</tbody>
         </table>
       </div>
