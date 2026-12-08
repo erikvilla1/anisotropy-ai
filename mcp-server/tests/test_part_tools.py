@@ -412,7 +412,7 @@ def test_a_done_solve_whose_result_has_a_standing_is_told_to_open_with_it_and_on
     found = {"job_id": "j", "state": "done", "result": {"schema": "anisotropy.part-result.v1", "walls": [], "standing": standing}}
     told = part_tools.job_answer(found, "part_job")
     assert told["result"]["standing"] == standing
-    assert "your first sentences are its opening, word for word" in told["note"] and "not to be trusted yet" in told["note"]
+    assert "your first sentence is its opening's first sentence, word for word" in told["note"] and "no bullets" in told["note"] and "not to be trusted yet" in told["note"]
     bare = part_tools.job_answer({**found, "result": {"schema": "anisotropy.part-result.v1", "walls": []}}, "part_job")
     assert "standing" not in bare["note"] and bare["note"] == told["note"].split(" The result's standing")[0]
 
