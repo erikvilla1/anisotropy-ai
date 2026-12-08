@@ -50,7 +50,15 @@ from .write_abaqus import write_abaqus
 RATIO = 1.5  # each step of the series: the rows times this, to the nearest whole rows
 SETTLED = 0.005  # the estimated error left at which the answer has settled, as a fraction of the last answer
 FORMAL_ORDER = 2.0  # the order the answer read at the hole's edge closes at as the rows shrink: the strain at a bilinear element's centre
-# is second order on the O-grid's even rows, and carried to the edge by a quadratic (ADR-0085 amendment 2)
+# is second order on the O-grid's even rows, and carried to the edge by a quadratic (ADR-0085 amendment 2); the highest an estimate takes
+HOLE_EDGE = "hole edge"  # the answer, or with no criterion the peak stress, read at a hole's edge: a coupon's (amendment 13) or a part's
+# The order each quantity a study settles closes at in theory, stated in this one place (ADR-0030 amendment 16). A quantity not named here
+# has none, and its estimate always takes the unsure branch of `order_and_safety`, until someone shows its order and names it here.
+FORMAL_ORDERS: dict[str, float] = {
+    HOLE_EDGE: FORMAL_ORDER,
+    "nose deflection": 2.0,  # a bending coupon's deflection under its nose: a bilinear element's displacement (amendment 16)
+    "nose force": 2.0,  # the force a bending coupon's nose moved by a set travel carries: those displacements' reactions (amendment 16)
+}
 ORDER_AGREES = 0.1  # the order a series shows agrees with the formal order when within this share of it
 SAFETY = 1.25  # then the estimate is the grid convergence index with the formal order and this factor of safety; otherwise
 SAFETY_UNSURE = 3.0  # with this factor, and the order the series shows held between LEAST_ORDER and the formal order: the form reported
@@ -58,6 +66,9 @@ LEAST_ORDER = 0.5  # for Roache's index, the window and the floor our reading of
 # (ADR-0030 amendment 13). It stands on the amendment's regression cases and the watch row. It replaces a factor of 1.5 measured on them:
 # a ninth, a part's free mesh, showed an order of 5.3 on a lucky step and "settled" 2.7 % from the closed form, and with the order held
 # to 2 the [0/15/0/-15]s coupon's estimate fell under its own error
+OSCILLATES = -1.0  # a quantity with no formal order whose last step turns back and is shorter than the one before (OSCILLATES < ratio < 0)
+# closes by oscillating, and its error left is the range of its last three times SAFETY_UNSURE (`oscillating`, amendment 16)
+TURNS_FROM = 4  # the fewest answers such a series must have before it may say settled: three cannot show where an oscillation turns
 STILL = 1e-9  # a step below this fraction of the answer is no step: the answer does not depend on the hole's rows there
 FEWEST_NODES = 8  # the fewest nodes round a hole the spec takes; a series never goes below them
 ORDER_ITERATIONS = 200  # the most steps of the fixed point that finds the order a series shows
@@ -150,14 +161,16 @@ def size(nodes: int, rings: int) -> float:
     return 1.0 / math.sqrt(nodes * rings)
 
 
-def estimate(answers: list[float], sizes: list[float] | None = None) -> dict[str, Any] | None:
+def estimate(answers: list[float], sizes: list[float] | None = None, *, quantity: str) -> dict[str, Any] | None:
     """The estimate of the error left in the last of the last three answers, by the grid convergence index of Celik et al. (2008), which
     allows the uneven steps that whole rows make: with the sizes h1 > h2 > h3 of the three meshes (`size`; steps of `RATIO` when not
     given), the steps d1 = a2 - a1 and d2 = a3 - a2 and the refinement ratios r32 = h1 / h2 and r21 = h2 / h3, the order p the series
     shows solves p = |ln|d1 / d2| + ln((r21^p - 1) / (r32^p - 1))| / ln r21, and the error left is Fs |d2| / (r21^q - 1) as a fraction of
     |a3|, with the order q and the factor of safety Fs that `order_and_safety` takes from p (`order` is p, `order_used` q, `safety` Fs). `monotone` when the three
     move one way and the order is positive (the steps shrink as the mesh does), the only case the estimate holds for. Two steps of no
-    size (below `STILL`) are a settled answer: the hole's rows do not move it. None for fewer than three answers."""
+    size (below `STILL`) are a settled answer: the hole's rows do not move it. `quantity` names what the answers are, and so the order
+    it closes at in theory (`FORMAL_ORDERS`; none for a quantity it does not name, ADR-0030 amendment 16). A quantity with none whose
+    last step turns back is estimated by `oscillating` instead. None for fewer than three answers."""
     if len(answers) < 3:
         return None
     a1, a2, a3 = answers[-3:]
@@ -171,22 +184,43 @@ def estimate(answers: list[float], sizes: list[float] | None = None) -> dict[str
     ratio = d2 / d1
     if abs(d2) <= STILL * scale:
         return {"ratio": float(ratio), "order": None, "left": 0.0, "monotone": True}  # the last step is no step: nothing is left to move
+    if ratio < 0.0 and FORMAL_ORDERS.get(quantity) is None:
+        return oscillating([a1, a2, a3], ratio, scale, len(answers))
     order = observed_order(d1, d2, h1 / h2, h2 / h3) if ratio > 0.0 else None
     if order is None:
         return {"ratio": float(ratio), "order": None, "left": None, "monotone": False}
-    used, safety = order_and_safety(order)
+    used, safety = order_and_safety(order, FORMAL_ORDERS.get(quantity))
     left = safety * abs(d2) / ((h2 / h3) ** used - 1.0) / scale
     return {"ratio": float(ratio), "order": float(order), "order_used": float(used), "safety": float(safety), "left": float(left),
             "monotone": True}
 
 
-def order_and_safety(order: float) -> tuple[float, float]:
+def oscillating(three: list[float], ratio: float, scale: float, count: int) -> dict[str, Any]:
+    """The estimate for a quantity with no formal order whose last step turns back (ratio d2 / d1 below zero; ADR-0030 amendment 16):
+    one read at a point that moves as the mesh is refined, as a bending coupon's answer moves along its nose's line, closes by turns from
+    either side, so its steps give no order. Where the turn is shorter than the step before (`OSCILLATES` < ratio), the error left in the
+    last is the whole range of the three times `SAFETY_UNSURE`, as a fraction of the last: the wider of two published forms for a series
+    that does not move one way, half the range with no factor (Stern et al. 2001, J. Fluids Eng. 123, 793) and three times the largest
+    difference among the solutions (Eca and Hoekstra), both UNVERIFIED: our reading, the sources not yet read. A series of fewer than
+    `TURNS_FROM` answers has no estimate, since three cannot show where an oscillation turns; nor has a turn as long as the step before,
+    or longer, which does not close. `monotone` is False and `oscillating` says which."""
+    if ratio <= OSCILLATES:
+        return {"ratio": float(ratio), "order": None, "left": None, "monotone": False, "oscillating": False}
+    if count < TURNS_FROM:
+        return {"ratio": float(ratio), "order": None, "left": None, "monotone": False, "oscillating": True}
+    left = SAFETY_UNSURE * (max(three) - min(three)) / scale
+    return {"ratio": float(ratio), "order": None, "safety": SAFETY_UNSURE, "left": float(left), "monotone": False, "oscillating": True}
+
+
+def order_and_safety(order: float, formal: float | None) -> tuple[float, float]:
     """The order the estimate is made with and its factor of safety, from the order a series shows: where it agrees with the formal
     order within `ORDER_AGREES`, the formal order and `SAFETY`; otherwise that order held between `LEAST_ORDER` and the formal order,
-    and `SAFETY_UNSURE`. A series whose steps shrink faster by chance shows a higher order and would make an estimate too small."""
-    if abs(order - FORMAL_ORDER) <= ORDER_AGREES * FORMAL_ORDER:
-        return FORMAL_ORDER, SAFETY
-    return min(max(LEAST_ORDER, order), FORMAL_ORDER), SAFETY_UNSURE
+    and `SAFETY_UNSURE`. A series whose steps shrink faster by chance shows a higher order and would make an estimate too small. A
+    quantity with no formal order (`formal` None: a bending coupon's answer, ADR-0030 amendment 16) has nothing for the order it shows
+    to agree with, so it is always the second: that order held between `LEAST_ORDER` and `FORMAL_ORDER`, and `SAFETY_UNSURE`."""
+    if formal is not None and abs(order - formal) <= ORDER_AGREES * formal:
+        return formal, SAFETY
+    return min(max(LEAST_ORDER, order), FORMAL_ORDER if formal is None else formal), SAFETY_UNSURE
 
 
 def observed_order(d1: float, d2: float, r32: float, r21: float) -> float | None:
@@ -216,7 +250,7 @@ def watch(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
     found = []
     for k in range(3, len(series)):
         three, fourth = series[k - 3:k], series[k]
-        made = estimate([e["factor"] for e in three], sizes(three))
+        made = estimate([e["factor"] for e in three], sizes(three), quantity=HOLE_EDGE)
         third, second = three[-1]["factor"], three[-2]["factor"]
         step = abs(fourth["factor"] - third) / (abs(third) or 1.0)
         left = None if made is None else made["left"]
@@ -227,7 +261,9 @@ def watch(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def settled(found: dict[str, Any] | None) -> bool:
-    return bool(found and found["monotone"] and found["left"] is not None and found["left"] < SETTLED)
+    """The estimate is under `SETTLED`, made on three that move one way or, for a quantity with no formal order, close by turns
+    (`oscillating`)."""
+    return bool(found and (found["monotone"] or found.get("oscillating")) and found["left"] is not None and found["left"] < SETTLED)
 
 
 class Peak(float):
@@ -307,7 +343,7 @@ def settle(spec: CouponSpec, solve: Callable[[CouponSpec], float | None] = answe
             if entry is None:
                 return "no answer to settle: no criterion, and no point on the hole's edge"
             series.append(entry)
-            found = estimate([e["factor"] for e in series], sizes(series))
+            found = estimate([e["factor"] for e in series], sizes(series), quantity=HOLE_EDGE)
             if settled(found):
                 return series, found, False, series
             if not fits(scaled(start, factor * RATIO), most):
@@ -318,13 +354,13 @@ def settle(spec: CouponSpec, solve: Callable[[CouponSpec], float | None] = answe
         for step in (RATIO**2, RATIO, 1.0):
             level = scaled(start, finest / step) if finest is not None else None
             if level is None:
-                return series, estimate([e["factor"] for e in series], sizes(series)), False, series
+                return series, estimate([e["factor"] for e in series], sizes(series), quantity=HOLE_EDGE), False, series
             entry = answer(level)
             if entry is None:
                 return "no answer to settle: no criterion, and no point on the hole's edge"
             if not last or (entry["nodes"], entry["rings"]) != (last[-1]["nodes"], last[-1]["rings"]):
                 last.append(entry)
-        return last, estimate([e["factor"] for e in last], sizes(last)), True, series
+        return last, estimate([e["factor"] for e in last], sizes(last), quantity=HOLE_EDGE), True, series
 
     if not fits(spec, most):
         return {"applies": False, "why": f"the rows as built pass {most:,} elements", "solves": [], "series": []}

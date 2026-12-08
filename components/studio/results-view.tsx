@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, LAMINATE_COLUMNS, PROBE_COLUMNS, probeCsv, probeScales, probeTable, shownValue, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
-import { answerOf, answerStat, BASIS_WORDS, holeEdgeStat, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
+import { answerOf, answerStat, BASIS_WORDS, bendNotKnown, bendStudyWords, holeEdgeStat, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, previewBanner, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
@@ -103,7 +103,9 @@ export function SummaryPanel({ fields, onShow }: { fields: Fields; onShow: (elem
           <PeaksTable s={s} cx={cx} lab={lab} criterion={s.earliest ?? ""} onShow={onShow} />
         </>
       ) : <OlderPeaks fields={fields} onShow={onShow} />}
-      {s.convergence ? <ConvergenceTable study={s.convergence} lab={lab} /> : null}
+      {s.bend_study && !s.convergence?.studied // a bending coupon's mesh is studied by its run, not by the table (ADR-0030 amendment 16)
+        ? <p className="studio-muted" data-testid="convergence-bend">Mesh convergence: {bendStudyWords(s.bend_study, bendNotKnown(s), printed)}</p>
+        : s.convergence ? <ConvergenceTable study={s.convergence} lab={lab} /> : null}
       <details className="studio-fpf-details" data-testid="fpf-details" open={answerOf(fields) === null}>
       <summary>First-ply failure, all criteria</summary>
       <h4>Whole model</h4>

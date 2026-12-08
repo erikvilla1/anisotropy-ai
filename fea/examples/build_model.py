@@ -25,7 +25,7 @@ from anisotropy_fea.test_quantities import method_inputs
 from anisotropy_fea.abaqus_reader import read_deck
 from anisotropy_fea.explain import explanation
 from anisotropy_fea.femodel import build_model
-from anisotropy_fea.fields import field_data, hole_summary
+from anisotropy_fea.fields import bend_summary, field_data, hole_summary
 from anisotropy_fea.kernel import solve_deck
 from anisotropy_fea.mesh import KernelError
 from anisotropy_fea.mesher import MeshError
@@ -99,6 +99,8 @@ def main() -> None:
                         help="which decks to write: the Abaqus-dialect deck our kernel reads, the CalculiX deck (S8R; the mesh is promoted to order 2), or both")
     parser.add_argument("--hole-study", type=Path, help="the study that refined the hole's rows until the answer settled (tools/run_coupon.py, "
                         "ADR-0030 amendment 13): written into the fields' summary as `hole_study`")
+    parser.add_argument("--bend-study", type=Path, help="the study that refined a bending coupon's mesh until its answer and its bend settled "
+                        "(tools/run_coupon.py, ADR-0030 amendment 16): written into the fields' summary as `bend_study`")
     parser.add_argument("--drawings", choices=["with", "without", "only"], default="with",
                         help="the pictures and the ParaView file (<spec>-model.png, <spec>-solved.png, <spec>.vtu): with the rest (default), "
                              "without them, or only them, from the deck an earlier run wrote in --out")
@@ -184,6 +186,8 @@ def main() -> None:
                           hole=spec.geometry.hole_diameter)  # the peak stress at an open hole, with a standard or none (ADR-0030 amendment 14)
         if args.hole_study is not None:  # the rows the answer is on, and how it settled there (ADR-0030 amendment 13)
             data["summary"]["hole_study"] = hole_summary(json.loads(args.hole_study.read_text(encoding="utf-8")))
+        if args.bend_study is not None:  # the mesh a bending coupon's answer is on, and how it settled there (ADR-0030 amendment 16)
+            data["summary"]["bend_study"] = bend_summary(json.loads(args.bend_study.read_text(encoding="utf-8")), spec.units)
         fields_path = args.out / f"{stem}-fields.json"
         fields_path.write_text(json.dumps(data), encoding="utf-8")
         print("written", fields_path)

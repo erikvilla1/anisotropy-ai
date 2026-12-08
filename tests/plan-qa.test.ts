@@ -46,6 +46,16 @@ test("the plate's result: no second solver and no mesh study yet are warnings, t
   assert.equal(qa.headline, "Pass with 2 warnings");
 });
 
+test("a bending coupon's mesh study is its run's study of the mesh, not the table's note that it covers gripped coupons only", () => {
+  const bend = JSON.parse(readFileSync("tests/fixtures/studio-bending/bend-studies.json", "utf8"));
+  const notCovered = { ...coupon.summary.convergence!, studied: false, reason: "these values come from one mesh; the automatic mesh study refines gripped in-plane coupons only" };
+  const settled = readQa(done, withSummary(coupon, { convergence: notCovered, bend_study: bend.settled })).checks.find((c) => c.id === "mesh")!;
+  assert.deepEqual([settled.verdict, settled.line], ["pass", "Mesh study: the mesh was refined until the answer and the force on the loading nose settled: 5 meshes, from 180 to 5016 elements, within an estimated 0.4199 %"]);
+  const open = readQa(done, withSummary(coupon, { convergence: notCovered, bend_study: bend.unsettled })).checks.find((c) => c.id === "mesh")!;
+  assert.equal(open.verdict, "warning");
+  assert.match(open.line, /^Mesh study: the mesh was refined to the finest the element limit allows \(6 meshes, from 180 to 1080 elements\) and the answer and the force on the loading nose did not both settle/);
+});
+
 test("a result whose forces do not balance stops the plan; a slight imbalance is a warning", () => {
   const off = readQa(done, withSummary(coupon, { equilibrium_residual: 50 }));
   assert.equal(off.verdict, "stop");

@@ -136,6 +136,17 @@ export type HoleStudy = { settled: boolean; left: number | null; mark: number; r
   ring?: HoleRing };
 export type HoleRing = { built: number; used: number; checked: number | null; moved: number | null; held: boolean | null; checks: number };
 
+/** A mesh of a bending coupon (ADR-0030 amendment 16): its element size, its columns across the width, its rows in each span between the
+ * partition lines (the supports' and the nose's), those lines, and its elements; lengths in the result's length unit. */
+export type BendMesh = { size: number; nx: number; y_seeds: number[]; partitions: number[]; elements: number };
+/** The study of a bending coupon's mesh (ADR-0030 amendment 16), as `fields.bend_summary` writes it: what it settled (`on`: the answer's
+ * factor, or with no criterion the largest sigma_1 on the loading nose's line; `bend`: the deflection under the nose, or under a set
+ * travel the force the nose carries), whether both settled, the larger estimated error left (a fraction; null where a series did not move
+ * one way with shrinking steps), the mesh the answer is on and the one it began on (the second solver's), how many meshes were solved,
+ * whether the last series is the finest the element limit allows, and the series the estimates are made on. */
+export type BendStudy = { on: "factor" | "peak"; bend: "deflection" | "force"; settled: boolean; left: number | null; mark: number; mesh: BendMesh;
+  first: BendMesh; meshes: number; at_the_limit: boolean; most: number; series: { size: number; elements: number; factor: number; bend_value: number }[] };
+
 export type Fields = {
   units: string; labels: Record<string, string>; coupon: Partial<Preview["coupon"]>; kernel?: string;
   mesh: { nodes: number[][]; quads: number[][]; node_labels: string[]; element_labels: string[]; node_sets: Record<string, number[]>;
@@ -194,6 +205,9 @@ export type Fields = {
     /** A run's study of an open-hole coupon's hole rows, refined until the answer settled or to the finest the element limit allows
      * (ADR-0030 amendment 13); absent on a quick solve and on a run of before it. */
     hole_study?: HoleStudy | null;
+    /** A run's study of a bending coupon's mesh, refined until its answer and its bend settled or to the finest the element limit allows
+     * (ADR-0030 amendment 16); absent on a quick solve and on a run of before it. */
+    bend_study?: BendStudy | null;
     /** An open-hole coupon's peak stress at its hole (ADR-0030 amendment 14): the laminate's stress along the hole's edge, its plies'
      * mean through the thickness, read where the strength check reads the edge; null where no point lies on a hole. */
     hole_edge?: { value: number; element: number; label: string; xy: number[] } | null;
