@@ -29,8 +29,10 @@ PANEL = json.loads((OUT / "skin-panel-surface.json").read_text(encoding="utf-8")
 BASE = PANEL["setup"]  # [0/90]2s of IM7/8552, clamped at x = 0 and pulled 2000 N at x = 200
 
 
-def setup(supports=None, loads=None, plies=None) -> dict:
+def setup(supports=None, loads=None, plies=None, pieces=None) -> dict:
     made = copy.deepcopy(BASE)
+    if pieces is not None:
+        made["pieces"] = pieces
     if supports is not None:
         made["supports"] = supports
     if loads is not None:
@@ -43,6 +45,8 @@ def setup(supports=None, loads=None, plies=None) -> dict:
 PINNED = [{"id": "S1", "on": [{"edge": "E4", "wall": "W1"}], "holds": "pinned"}]
 PUSHED = [{"id": "L1", "is": "edge force", "on": [{"edge": "E2", "wall": "W1"}], "force_N": [0.0, 0.0, -50.0]}]
 POINT = [{"id": "L1", "is": "point force", "wall": "W1", "force_N": [0.0, 0.0, -200.0], "at_mm": [100.0, 40.0, 0.0]}]
+BOLTED = [{"id": "C1", "name": "Clamp pad", "wall": "W1", "edge": "E4", "within_mm": [[-1.0, 20.0, -1.0], [1.0, 60.0, 1.0]]},
+          {"id": "C2", "wall": "W1", "hole": "H2", "within_mm": [[150.0, 0.0, -1.0], [200.0, 80.0, 1.0]]}]  # ADR-0187
 THICK = [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.5} for a in [0.0, 90.0] * 8 + [90.0, 0.0] * 8]  # 16 mm
 CASES = {
     "exam-panel-sound": ("clamped at x = 0 and pulled 2000 N at x = 200, as the page holds it: held, nothing stops the solve, the holes "
@@ -52,6 +56,11 @@ CASES = {
     "exam-panel-unheld": ("held nowhere and pulled 2000 N along its length: free to move every way", setup(supports=[])),
     "exam-panel-point": ("clamped at x = 0 and pushed down 200 N at one point in its middle: a load on one point",
                          setup(loads=POINT)),
+    "exam-panel-bolted": ("clamped on the middle 40 mm of its x = 0 edge and pulled 3000 N by a bolt bearing on the far half of its 16 mm "
+                          "hole: two pieces (ADR-0187)",
+                          setup(supports=[{"id": "S1", "on": [{"piece": "C1"}], "holds": "clamped"}],
+                                loads=[{"id": "L1", "is": "edge force", "on": [{"piece": "C2"}], "force_N": [3000.0, 0.0, 0.0]}],
+                                pieces=BOLTED)),
     "exam-panel-thick": ("32 plies of 0.5 mm, 16 mm on its 80 mm width, clamped and pulled as the page's: too thick for a shell",
                          setup(plies=THICK)),
 }
