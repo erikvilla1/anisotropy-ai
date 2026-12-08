@@ -3,33 +3,133 @@
  "adherends": {
   "load_in": {
    "name": "left laminate",
-   "modulus": 60000
+   "modulus": 60000,
+   "library": "im7-8552",
+   "ply_thickness": 0.125,
+   "layup": [
+    45,
+    0,
+    -45,
+    90,
+    45,
+    0,
+    -45,
+    90,
+    90,
+    -45,
+    0,
+    45,
+    90,
+    -45,
+    0,
+    45
+   ]
   },
   "load_out": {
    "name": "right laminate",
-   "modulus": 60000
+   "modulus": 60000,
+   "library": "im7-8552",
+   "ply_thickness": 0.125,
+   "layup": [
+    45,
+    0,
+    -45,
+    90,
+    45,
+    0,
+    -45,
+    90,
+    90,
+    -45,
+    0,
+    45,
+    90,
+    -45,
+    0,
+    45
+   ]
   }
  },
  "steps": [
   {
    "length": 8,
    "load_in_thickness": 2.0,
-   "load_out_thickness": 0.5
+   "load_out_thickness": 0.5,
+   "load_out_layup": [
+    45,
+    0,
+    -45,
+    90
+   ]
   },
   {
    "length": 8,
    "load_in_thickness": 1.5,
-   "load_out_thickness": 1.0
+   "load_out_thickness": 1.0,
+   "load_in_layup": [
+    45,
+    0,
+    -45,
+    90,
+    45,
+    0,
+    -45,
+    90,
+    90,
+    -45,
+    0,
+    45
+   ],
+   "load_out_layup": [
+    45,
+    0,
+    -45,
+    90,
+    45,
+    0,
+    -45,
+    90
+   ]
   },
   {
    "length": 8,
    "load_in_thickness": 1.0,
-   "load_out_thickness": 1.5
+   "load_out_thickness": 1.5,
+   "load_in_layup": [
+    45,
+    0,
+    -45,
+    90,
+    45,
+    0,
+    -45,
+    90
+   ],
+   "load_out_layup": [
+    45,
+    0,
+    -45,
+    90,
+    45,
+    0,
+    -45,
+    90,
+    90,
+    -45,
+    0,
+    45
+   ]
   },
   {
    "length": 8,
    "load_in_thickness": 0.5,
-   "load_out_thickness": 2.0
+   "load_out_thickness": 2.0,
+   "load_in_layup": [
+    45,
+    0,
+    -45,
+    90
+   ]
   }
  ],
  "adhesives": [

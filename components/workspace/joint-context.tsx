@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { analyzeJoint, StudioError } from "@/lib/studio-api";
 import {
   EXAMPLE_JOINT, JOINT_STORAGE_KEY, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
-  type JointAnswer, type JointTable, type JointValue,
+  type JointAnswer, type JointHeld, type JointTable,
 } from "@/lib/joint";
 import { browserStorage } from "@/components/studio/project-context";
 
@@ -19,7 +19,7 @@ export type JointContextValue = {
   /** Counts the times the table's shape or the whole table changed (a step or an adhesive added or taken out, the example), so the
    * fields show their new values. */
   revision: number;
-  setValue(path: string, value: JointValue | undefined): void;
+  setValue(path: string, value: JointHeld | undefined): void;
   addStep(): void;
   removeStep(index: number): void;
   addAdhesive(): void;

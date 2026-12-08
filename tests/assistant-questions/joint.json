@@ -415,6 +415,68 @@
     "kind": "place"
    },
    "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "which ply fails first in the joint?",
+   "kind": "which",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Ply 4 (90°) of the right laminate fails first, at 815.2 N/mm",
+    "says": [
+     "step 1",
+     "transverse tension by maximum stress",
+     "strength ratio 3.261",
+     "Tied with",
+     "elastic limit"
+    ]
+   },
+   "source": "the four core questions, ply check of the adherends, ADR-0184 amendment 6, 2026-12-08"
+  },
+  {
+   "ask": "whcih ply breaks first",
+   "kind": "which",
+   "style": "typo",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Ply 4 (90°) of the right laminate fails first, at 815.2 N/mm"
+   },
+   "source": "the four core questions, ply check of the adherends, ADR-0184 amendment 6, 2026-12-08"
+  },
+  {
+   "ask": "at what load does the first ply fail?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Ply 4 (90°) of the right laminate fails first, at 815.2 N/mm",
+    "says": [
+     "815.2 N/mm"
+    ]
+   },
+   "source": "the four core questions, ply check of the adherends, ADR-0184 amendment 6, 2026-12-08"
+  },
+  {
+   "ask": "what is the tsai-wu in the adherend plies?",
+   "kind": "value",
+   "style": "jargon",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Not by Tsai-Wu: the plies are checked by maximum stress",
+    "says": [
+     "under Check",
+     "f12*"
+    ]
+   },
+   "source": "the four core questions, ply check of the adherends, ADR-0184 amendment 6, 2026-12-08"
   }
  ]
 }

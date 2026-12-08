@@ -12,8 +12,15 @@ export const JOINT_UNIT_WORDS = REPAIR_UNIT_WORDS;
 
 /** The joint's table as the engine reads it (`anisotropy_engine.joint`): a value the engineer has emptied is left out, and the engine
  * says what is missing. */
-export type JointAdherend = { modulus?: number; name?: string };
-export type JointStep = { length?: number; load_in_thickness?: number; load_out_thickness?: number; load_in_modulus?: number; load_out_modulus?: number };
+/** An adherend: its modulus along the load, or its plies (ADR-0184 amendment 6): a layup, bottom face first, and a ply material by the
+ * library (with its ply thickness if wanted) or typed in full; with plies the modulus may be left out. */
+export type JointAdherend = {
+  modulus?: number; name?: string; layup?: number[]; library?: string; dataset?: string; ply_thickness?: number;
+  E1?: number; E2?: number; G12?: number; nu12?: number; F1t?: number; F1c?: number; F2t?: number; F2c?: number; F6?: number;
+};
+export type JointStep = { length?: number; load_in_thickness?: number; load_out_thickness?: number; load_in_modulus?: number; load_out_modulus?: number;
+  /** the plies a step holds where its adherend is not the whole layup (amendment 6) */
+  load_in_layup?: number[]; load_out_layup?: number[] };
 export type JointAdhesive = { shear_modulus?: number; thickness?: number; shear_strength?: number; name?: string };
 export type JointTable = {
   units: JointUnits;
@@ -24,9 +31,16 @@ export type JointTable = {
   /** `at`: places reported besides the stations (ADR-0184 amendment 4), each a step and how far along it, or a distance from the joint's
    * start in the table's length unit or the unit it names. The page asks for one only to answer a question, never in the table it keeps. */
   stations?: { divisions?: number; at?: JointPlace[] };
+  /** how the adherends' plies are checked (amendment 6): maximum stress unless stated; Tsai-Wu needs f12* */
+  check?: { criterion?: JointCriterion; f12_star?: number };
 };
+export const JOINT_CRITERIA = ["max_stress", "tsai_hill", "tsai_wu"] as const;
+export type JointCriterion = (typeof JOINT_CRITERIA)[number] | "max_strain";
+export const CRITERION_WORDS: Record<JointCriterion, string> = { max_stress: "maximum stress", max_strain: "maximum strain", tsai_hill: "Tsai-Hill", tsai_wu: "Tsai-Wu" };
 export type JointPlace = { step: number; fraction: number } | { x: number; unit?: string };
 export type JointValue = number | string;
+/** What a path of the table may hold: a value, or a layup's angles. */
+export type JointHeld = JointValue | number[];
 
 /** The joint this page keeps: its name, which the engine never reads, and its table. */
 export type KeptJoint = { title: string; joint: JointTable };
@@ -69,8 +83,45 @@ export function valueAt(joint: JointTable, path: string): JointValue | undefined
   return typeof here === "number" || typeof here === "string" ? here : undefined;
 }
 
+/** A layup at a path of the table ("adherends.load_in.layup", "steps.1.load_in_layup"), or undefined. */
+export function layupAt(joint: JointTable, path: string): number[] | undefined {
+  let here: unknown = joint;
+  for (const key of path.split(".")) {
+    if (Array.isArray(here)) here = here[Number(key)];
+    else if (isObject(here)) here = here[key];
+    else return undefined;
+  }
+  return Array.isArray(here) && here.every((a) => typeof a === "number") ? here as number[] : undefined;
+}
+
+/** A layup typed as angles, bottom face first: "0, 45, -45, 90", "0/45/-45/90" or "[0/±45/90]" (±45 is 45 then -45); null when it does not
+ * read. A trailing "s" mirrors it: "[0/45/-45/90]s" is the eight plies. */
+export function readLayup(text: string): number[] | null {
+  const trimmed = text.trim().replace(/−/g, "-");
+  const mirrored = /\]\s*s$/i.test(trimmed);
+  const body = trimmed.replace(/^\[/, "").replace(/\]\s*s?$/i, "");
+  const parts = body.split(/[\s,/]+/).filter(Boolean);
+  if (!parts.length) return null;
+  const angles: number[] = [];
+  for (const part of parts) {
+    const pm = /^(?:±|\+-|\+\/-)(\d+(?:\.\d+)?)$/.exec(part);
+    if (pm) { angles.push(Number(pm[1]), -Number(pm[1])); continue; }
+    if (!/^-?\d+(?:\.\d+)?$/.test(part)) return null;
+    const angle = Number(part);
+    if (Math.abs(angle) > 90) return null;
+    angles.push(angle);
+  }
+  return mirrored ? [...angles, ...[...angles].reverse()] : angles;
+}
+
+/** A layup as the page shows it: the angles, bottom face first, with a minus sign. */
+export const layupText = (angles: number[] | undefined): string => (angles ?? []).map((a) => String(a).replace("-", "−")).join(", ");
+
+/** Whether an adherend is stated by its plies (amendment 6). */
+export const hasPlies = (joint: JointTable, side: "load_in" | "load_out"): boolean => Array.isArray(joint.adherends[side]?.layup);
+
 /** The table with one value set, or left out when `value` is undefined; the load and the stations, emptied, leave their table out. */
-export function withValue(joint: JointTable, path: string, value: JointValue | undefined): JointTable {
+export function withValue(joint: JointTable, path: string, value: JointHeld | undefined): JointTable {
   const keys = path.split(".");
   const set = (here: unknown, depth: number): unknown => {
     const key = keys[depth];
@@ -91,7 +142,7 @@ export function withValue(joint: JointTable, path: string, value: JointValue | u
     return copy;
   };
   const next = set(joint, 0) as JointTable;
-  for (const table of ["applied", "stations"] as const) {
+  for (const table of ["applied", "stations", "check"] as const) {
     const held = next[table];
     if (held && Object.keys(held).length === 0) delete next[table];
   }
@@ -134,7 +185,16 @@ export type JointPlaceAnswer = { x: number; step: number; fraction: number; shea
 export type JointStepLoad = { step: number; load: number };
 export type JointState = { load: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: { x: number; shear: number }[];
   step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[] };
-export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null };
+/** One step's plies of one adherend, checked (amendment 6): the ply nearest a strength over the step's two ends, the adherend's force
+ * there, the ply's place in the step's layup (from 1, bottom face first) and its stresses, its strength ratio on the load stated (or
+ * one unit of load) and the load it reaches its strength at. */
+export type JointPlyRow = { step: number; adherend: "load_in" | "load_out"; end: "start" | "end"; x: number; force: number; ply: number; plies: number;
+  angle: number; mode: string | null; strength_ratio: number; load: number; stress: [number, number, number] };
+export type JointPlies = { criterion: JointCriterion; f12_star: number | null; under: "load" | "unit"; steps: JointPlyRow[];
+  first: (JointPlyRow & { name: string | null; material: string }) | null };
+export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null;
+  /** the adherends' plies checked, null when no adherend is stated by its plies (amendment 6) */
+  plies?: JointPlies | null };
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
   adherends: { load_in: string | null; load_out: string | null };
@@ -259,5 +319,43 @@ export function stepLoadsTable(report: JointReport, basis: JointBasis): JointTab
     caption: `The load each step passes from ${adherendName(report, "load_in").replace(/^The /, "the ")} to ${adherendName(report, "load_out").replace(/^The /, "the ")}, per unit width, ${basisWords(basis, several, adhesiveName(states[0].a, states[0].i))}.`,
     head: ["Step", ...states.map((s) => (several ? `${adhesiveName(s.a, s.i)} (${force})` : `Load passed (${force})`))],
     rows: loads.map((l, k) => [String(l.step), ...states.map((s) => shown(s.state.step_loads?.[k]?.load))]),
+  };
+}
+
+/** What the ply check leaves out, said with every answer from it (amendment 6). */
+export const PLY_CHECK_IS = "The plies are checked in-plane, the adherend held flat as the lap holds it: the bending from the load path's offset and the stresses through the plies' thickness at the bondline's ends are not in this check.";
+
+/** A ply's place in words (amendment 6): "ply 4 (90°) of the right laminate". */
+export function plyPlace(row: JointPlyRow, report: JointReport): string {
+  const name = adherendName(report, row.adherend);
+  return `ply ${row.ply} (${String(row.angle).replace("-", "−")}°) of ${/^the\b/i.test(name) ? `the${name.slice(3)}` : `the ${name}`}`;
+}
+
+/** The ply check the page shows: the first adhesive's, as each adhesive passes the load its own way (amendment 6). */
+export const pliesOf = (report: JointReport): JointPlies | null => report.adhesives[0]?.plies ?? null;
+
+/** One line for the answer card (amendment 6): the first ply to reach its strength, at what load, where and by which criterion. */
+export function firstPlyLine(report: JointReport): string | null {
+  const check = pliesOf(report);
+  const first = check?.first;
+  if (!check || !first) return null;
+  const F = unitText(report.units.force), L = unitText(report.units.length);
+  return `First ply to fail: ${plyPlace(first, report)}, at ${shown(first.load)} ${F}, at the ${first.end} of step ${first.step} (${shown(first.x)} ${L}): `
+    + `${first.mode ?? "its strength"} by ${CRITERION_WORDS[check.criterion] ?? check.criterion}`;
+}
+
+/** Each step's plies of each adherend, checked at both the step's ends (amendment 6), under Details: the ply nearest its strength, the
+ * adherend's force there, the mode, the strength ratio on the load stated and the load the ply reaches its strength at. */
+export function pliesTable(report: JointReport): JointTableShown | null {
+  const check = pliesOf(report);
+  if (!check || !check.steps.length) return null;
+  const F = unitText(report.units.force), L = unitText(report.units.length);
+  const onLoad = check.under === "load";
+  const criterion = CRITERION_WORDS[check.criterion] ?? check.criterion;
+  return {
+    caption: `Each step's plies, checked at both its ends by ${criterion}${onLoad ? ", under the load stated" : ""}: the ply nearest its strength in each adherend, with the load it reaches it at.`,
+    head: ["Step", `End (${L} from the start)`, "Adherend", `Force (${F})`, "Ply", "Mode", ...(onLoad ? ["Strength ratio"] : []), `Fails at (${F})`],
+    rows: check.steps.map((r) => [String(r.step), `${r.end}, ${shown(r.x)}`, adherendName(report, r.adherend), shown(Math.abs(r.force)),
+      `${r.ply} of ${r.plies} (${String(r.angle).replace("-", "−")}°)`, r.mode ?? "", ...(onLoad ? [shown(r.strength_ratio)] : []), shown(r.load)]),
   };
 }

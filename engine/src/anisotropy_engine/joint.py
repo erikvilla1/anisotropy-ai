@@ -4,7 +4,10 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
     units = "mm-MPa"                 # or "SI", "US", "psi": the systems of units.py
     [adherends.load_in]   modulus, name (optional)    # the adherend the load comes in through; it ends at the joint's far end
     [adherends.load_out]  modulus, name (optional)    # the adherend the load leaves through; its tip is at the joint's start
-    [[steps]]   length, load_in_thickness, load_out_thickness, load_in_modulus (optional), load_out_modulus (optional)
+                          layup and a ply material (optional): see "The plies" below
+    [[steps]]   length, load_in_thickness, load_out_thickness, load_in_modulus (optional), load_out_modulus (optional),
+                load_in_layup, load_out_layup (optional)
+    [check]     criterion (optional), f12_star (optional)   # how the adherends' plies are checked
     [[adhesives]]  shear_modulus, thickness, shear_strength (optional), name (optional)
     [applied]   load (optional)      # per unit width, tension positive
     [stations]  divisions (optional) # equal parts of every step whose ends are reported; 1, the steps' ends alone, when not stated
@@ -23,6 +26,17 @@ points that divide each step into `divisions` equal parts), each adherend's forc
 adhesive passes from the load-in adherend to the load-out one, the shear stress and both forces at each place asked for (`at`),
 and the shear stress at 24 equal parts of every step to draw it by.
 
+The plies (ADR-0184 amendment 6). An adherend of plies states its `layup` (degrees from the load, bottom face first, the whole
+adherend) and its ply material: `library` (with `dataset` and `ply_thickness` if wanted), or `E1`, `E2`, `G12`, `nu12` and
+`ply_thickness` typed, with all of the strengths `F1t`, `F1c`, `F2t`, `F2c`, `F6` or none (a library material brings its own). A step
+whose adherend is not the whole layup states the plies it holds there (`load_in_layup`, `load_out_layup`); a step that states none
+holds the whole layup, and its thickness must be that layup's, within 1 %, or it is refused in words. With plies, the adherend's
+modulus may be left out: each step's is then its plies' own along the load. Each step's plies are checked at both of its ends under
+the adherend's force there, by `[check] criterion` (maximum stress unless stated; Tsai-Wu needs `f12_star`), the adherend held flat as
+the lap holds it: the strength ratio of every ply, and the first ply to reach a strength with the load it does so at, which is the
+load stated times its strength ratio (the model is linear). Not covered beside what follows: the bending from the load path's offset
+and the stress through the plies' thickness, which load the plies at the bondline's ends.
+
 The model is elastic: the adhesive only shears, uniformly through its thickness, and the adherends only stretch. Not covered:
 peel and the bending from the load path's offset, a yielding adhesive, the stress concentration at the bondline's ends through
 its thickness, residual stresses, and any change across the width (ADR-0130). Nothing is guessed: a missing value, an unknown
@@ -33,7 +47,14 @@ import copy
 import math
 import re
 
+import numpy as np
+
+from .failure import CRITERIA, check_criterion, scaled_strength_ratios
+from .lamina import Lamina, Strengths
+from .laminate import Ply, abd_matrices
+from .library import library_material
 from .repair.step_lap import Adhesive, Step, StepLap, elastic_limit_load, step_lap
+from .rotation import stress_transformation, transformed_reduced_stiffness
 from .units import UNIT_SYSTEMS, to_si, units_of
 
 ADHEREND_KEYS = {"modulus": "modulus", "name": None}
@@ -41,7 +62,15 @@ STEP_KEYS = {"length": "length", "load_in_thickness": "length", "load_out_thickn
              "load_out_modulus": "modulus"}
 STEP_REQUIRED = {"length", "load_in_thickness", "load_out_thickness"}
 ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "name": None}
-TOP_KEYS = {"units", "adherends", "steps", "adhesives", "applied", "stations"}
+TOP_KEYS = {"units", "adherends", "steps", "adhesives", "applied", "stations", "check"}
+# An adherend of plies (amendment 6): its ply material, by the library or typed, and its layup; each value's quantity, None for words
+PLY_MATERIAL_KEYS = {"library": None, "dataset": None, "ply_thickness": "length", "E1": "modulus", "E2": "modulus", "G12": "modulus", "nu12": None,
+                     "F1t": "stress", "F1c": "stress", "F2t": "stress", "F2c": "stress", "F6": "stress"}
+STRENGTH_KEYS = ("F1t", "F1c", "F2t", "F2c", "F6")
+TYPED_PLY = ("E1", "E2", "G12", "nu12", "ply_thickness")
+STEP_LAYUP_KEYS = {"load_in_layup", "load_out_layup"}
+MAX_PLIES = 200
+LAYUP_TOLERANCE = 0.01  # how far a step's stated thickness may be from its plies' before it is refused
 MAX_STEPS = 50
 MAX_ADHESIVES = 8
 MAX_DIVISIONS = 20
@@ -75,6 +104,84 @@ def _name(value: object, name: str) -> str | None:
     return value.strip()
 
 
+def _adherend_plies(row: dict, where: str, si) -> tuple[str, Lamina, float, list[float]] | None:
+    """An adherend's ply material and its whole layup (amendment 6): (the material's name, its ply, its ply thickness in m, the angles
+    bottom face first); None when the adherend states neither. A layup without its material, or a material without its layup, is refused."""
+    has_material = "library" in row or any(key in row for key in TYPED_PLY + STRENGTH_KEYS + ("dataset",))
+    if "layup" not in row and not has_material:
+        return None
+    if "layup" not in row:
+        raise ValueError(f"{where} states a ply material: state its layup too, the angles from the load, bottom face first")
+    if not has_material:
+        raise ValueError(f"{where} states a layup: state its ply material too, by the library or E1, E2, G12, nu12 and ply_thickness")
+    angles = _layup(row["layup"], f"{where}'s layup")
+    if "library" in row:
+        typed = sorted(key for key in TYPED_PLY[:4] + STRENGTH_KEYS if key in row)
+        if typed:
+            raise ValueError(f"{where} names a library material and types {', '.join(typed)}: name it, or type it in full")
+        record = library_material(row["library"], row.get("dataset"))
+        thickness = si(row["ply_thickness"], "length", f"{where}'s ply thickness") if "ply_thickness" in row else record.ply_thickness_m
+        if thickness is None:
+            raise ValueError(f"The library record of {row['library']!r} has no ply thickness: state {where.lower()}'s ply_thickness")
+        return record.name, record.lamina, thickness, angles
+    missing = [key for key in TYPED_PLY if key not in row]
+    if missing:
+        raise ValueError(f"{where}'s ply material is missing: {', '.join(missing)}")
+    strengths = [key for key in STRENGTH_KEYS if key in row]
+    if strengths and len(strengths) != len(STRENGTH_KEYS):
+        raise ValueError(f"{where}'s ply material gives some strengths: give all of {', '.join(STRENGTH_KEYS)} or none")
+    nu12 = _number(row["nu12"], f"{where}'s nu12", positive=False)
+    lamina = Lamina(E1=si(row["E1"], "modulus", f"{where}'s E1"), E2=si(row["E2"], "modulus", f"{where}'s E2"), G12=si(row["G12"], "modulus", f"{where}'s G12"),
+                    nu12=nu12, strengths=Strengths(**{key: si(row[key], "stress", f"{where}'s {key}") for key in STRENGTH_KEYS}) if strengths else None)
+    return "the typed ply", lamina, si(row["ply_thickness"], "length", f"{where}'s ply thickness"), angles
+
+
+def _layup(value: object, where: str) -> list[float]:
+    """A layup as a list of angles in degrees."""
+    if not isinstance(value, list) or not value:
+        raise ValueError(f"{where} must be a list of ply angles in degrees, bottom face first")
+    if len(value) > MAX_PLIES:
+        raise ValueError(f"{where} has at most {MAX_PLIES} plies, got {len(value)}")
+    angles = [_number(angle, f"{where}'s angle", positive=False) for angle in value]
+    if any(abs(angle) > 90 for angle in angles):
+        raise ValueError(f"{where}'s angles are from -90 to 90 degrees")
+    return angles
+
+
+def _step_plies(plies: tuple[str, Lamina, float, list[float]] | None, stated: object, thickness: float, number: int, side: str,
+                system: dict) -> list[Ply] | None:
+    """A step's plies of one adherend: the layup the step states, else the adherend's whole layup; the step's thickness must be the
+    plies' within `LAYUP_TOLERANCE`, or it is refused with both thicknesses in the table's unit."""
+    words = side.replace("_", "-")
+    if plies is None:
+        if stated is not None:
+            raise ValueError(f"Step {number} states its {words} layup: state the {words} adherend's ply material and layup too")
+        return None
+    _, lamina, ply_thickness, whole = plies
+    angles = whole if stated is None else _layup(stated, f"Step {number}'s {words} layup")
+    total = ply_thickness * len(angles)
+    if abs(total - thickness) > LAYUP_TOLERANCE * thickness:
+        unit = system["length"]
+        raise ValueError(f"Step {number}'s {words} thickness, {_tidy(thickness / unit[0]):g} {unit[1]}, is not its {len(angles)} plies' "
+                         f"{_tidy(total / unit[0]):g} {unit[1]}: state the plies the step holds as {side}_layup, or its thickness")
+    return [Ply(material=lamina, angle_deg=angle, thickness_m=ply_thickness) for angle in angles]
+
+
+def _modulus_along(plies: list[Ply] | None) -> float:
+    """A laminate's modulus along the load, held flat: 1 / (h a11), a = A^-1 (amendment 6)."""
+    a, _, _ = abd_matrices(plies)
+    h = sum(ply.thickness_m for ply in plies)
+    return float(1 / (h * np.linalg.inv(a)[0, 0]))
+
+
+def _ply_stresses(plies: list[Ply], force: float) -> np.ndarray:
+    """Each ply's [sigma1, sigma2, tau12] in Pa under a force per unit width along the load, the laminate held flat (its curvature
+    restrained, as the lap holds an adherend): strains a = A^-1 [N, 0, 0], the same through the thickness."""
+    a, _, _ = abd_matrices(plies)
+    strain = np.linalg.solve(a, np.array([force, 0.0, 0.0]))
+    return np.array([stress_transformation(ply.angle_deg) @ (transformed_reduced_stiffness(ply.material, ply.angle_deg) @ strain) for ply in plies])
+
+
 class Joint:
     """A joint as its table states it, in SI: its adherends' names, its steps, its adhesives with their names, the load (N/m, or
     None) and the stations' divisions."""
@@ -88,11 +195,18 @@ class Joint:
         si = lambda value, quantity, name, positive=True: _number(value, name, positive) * system[quantity][0]  # noqa: E731
 
         adherends = _table(data["adherends"], "The adherends", {"load_in", "load_out"}, {"load_in", "load_out"})
-        load_in = _table(adherends["load_in"], "The adherend the load comes in through", set(ADHEREND_KEYS), {"modulus"})
-        load_out = _table(adherends["load_out"], "The adherend the load leaves through", set(ADHEREND_KEYS), {"modulus"})
+        allowed = set(ADHEREND_KEYS) | set(PLY_MATERIAL_KEYS) | {"layup"}
+        load_in = _table(adherends["load_in"], "The adherend the load comes in through", allowed, set())
+        load_out = _table(adherends["load_out"], "The adherend the load leaves through", allowed, set())
         self.names = {"load_in": _name(load_in.get("name"), "The load-in adherend"), "load_out": _name(load_out.get("name"), "The load-out adherend")}
-        moduli = {"load_in": si(load_in["modulus"], "modulus", "The load-in adherend's modulus"),
-                  "load_out": si(load_out["modulus"], "modulus", "The load-out adherend's modulus")}
+        # each adherend's plies (amendment 6): its ply material and its whole layup, or None for an adherend stated by its modulus alone
+        self.plies: dict[str, tuple[str, Lamina, float, list[float]] | None] = {
+            side: _adherend_plies(row, f"The {side.replace('_', '-')} adherend", si) for side, row in (("load_in", load_in), ("load_out", load_out))}
+        moduli = {side: si(row["modulus"], "modulus", f"The {side.replace('_', '-')} adherend's modulus") if "modulus" in row else None
+                  for side, row in (("load_in", load_in), ("load_out", load_out))}
+        for side, modulus in moduli.items():
+            if modulus is None and self.plies[side] is None:
+                raise ValueError(f"The {side.replace('_', '-')} adherend is missing: modulus, or a layup and its ply material")
 
         rows = data["steps"]
         if not isinstance(rows, list) or not rows:
@@ -100,11 +214,34 @@ class Joint:
         if len(rows) > MAX_STEPS:
             raise ValueError(f"A joint has at most {MAX_STEPS} steps, got {len(rows)}")
         self.steps: list[Step] = []
+        # each step's plies of each adherend (amendment 6), bottom face first, as the engine's laminate takes them; None without plies
+        self.step_plies: list[dict[str, list[Ply] | None]] = []
         for number, row in enumerate(rows, 1):
-            stated = _table(row, f"Step {number}", set(STEP_KEYS), STEP_REQUIRED)
+            stated = _table(row, f"Step {number}", set(STEP_KEYS) | STEP_LAYUP_KEYS, STEP_REQUIRED)
             value = {key: si(stated[key], quantity, f"Step {number}'s {key.replace('_', ' ')}") for key, quantity in STEP_KEYS.items() if key in stated}
+            held: dict[str, list[Ply] | None] = {}
+            for side in ("load_in", "load_out"):
+                held[side] = _step_plies(self.plies[side], stated.get(f"{side}_layup"), value[f"{side}_thickness"], number, side, system)
+                if f"{side}_modulus" not in value and moduli[side] is None:
+                    value[f"{side}_modulus"] = _modulus_along(held[side])
+            self.step_plies.append(held)
             self.steps.append(Step(value["length"], value["load_out_thickness"], value.get("load_out_modulus", moduli["load_out"]),
                                    value["load_in_thickness"], value.get("load_in_modulus", moduli["load_in"])))
+
+        check = _table(data.get("check", {}), "The check", {"criterion", "f12_star"}, set())
+        self.criterion = check.get("criterion", "max_stress")
+        if self.criterion not in CRITERIA:
+            raise ValueError(f"The check's criterion must be one of {', '.join(CRITERIA)}, got {self.criterion!r}")
+        self.f12_star = None if "f12_star" not in check else _number(check["f12_star"], "The check's f12_star", positive=False)
+        if "check" in data and not any(self.plies.values()):
+            raise ValueError("The check needs an adherend of plies: state an adherend's layup and its ply material")
+        for side, plies in self.plies.items():
+            if plies is not None:
+                every = [ply for held in self.step_plies for ply in (held[side] or [])]
+                if self.criterion != "max_strain" and plies[1].strengths is None:
+                    raise ValueError(f"The {side.replace('_', '-')} adherend's ply material states no strengths, so its plies cannot be checked: "
+                                     "pick a dataset that has them, or type F1t, F1c, F2t, F2c and F6")
+                check_criterion(every, self.criterion, self.f12_star)
 
         given = data["adhesives"]
         if not isinstance(given, list) or not given:
@@ -216,6 +353,44 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: lis
             "stations": stations, "boundaries": boundaries, "step_loads": step_loads, "places": asked, "curve": curve}
 
 
+def _plies_check(joint: Joint, lap: StepLap, system: dict) -> dict | None:
+    """The adherends' plies under the load stated, or one unit of load when none is (amendment 6): for each step and adherend of
+    plies, its ply nearest a strength over the step's two ends, held flat under the adherend's force there; and the first of them, with
+    the load it reaches its strength at (the load times its strength ratio: the model is linear). None without an adherend of plies."""
+    if not any(joint.plies.values()):
+        return None
+    force_unit, stress_unit, length_unit = system["N"][0], system["stress"][0], system["length"][0]
+    load = lap.load_n_per_m
+    rows = []
+    for k, held in enumerate(joint.step_plies):
+        for side in ("load_in", "load_out"):
+            plies = held[side]
+            if plies is None:
+                continue
+            best = None
+            for end, index in (("start", k), ("end", k + 1)):
+                out = float(lap.forces[index])
+                force = load - out if side == "load_in" else out
+                if abs(force) <= 1e-12 * abs(load):
+                    continue
+                stress = _ply_stresses(plies, force)
+                ratios, modes = scaled_strength_ratios(joint.criterion, plies[0].material, stress, joint.f12_star)
+                i = int(np.argmin(ratios))
+                if math.isfinite(float(ratios[i])) and (best is None or ratios[i] < best["ratio"]):
+                    best = {"ratio": float(ratios[i]), "end": end, "x": float(lap.starts[k] + (0 if end == "start" else lap.steps[k].length_m)),
+                            "force": force, "ply": i, "angle": plies[i].angle_deg, "mode": modes[i] if modes else None, "stress": stress[i]}
+            if best is not None:
+                rows.append({"step": k + 1, "adherend": side, "end": best["end"], "x": best["x"] / length_unit, "force": best["force"] / force_unit,
+                             "ply": best["ply"] + 1, "plies": len(plies), "angle": best["angle"], "mode": best["mode"],
+                             "strength_ratio": best["ratio"], "load": best["ratio"] * load / force_unit,
+                             "stress": [float(v) / stress_unit for v in best["stress"]]})
+    first = min(rows, key=lambda row: row["strength_ratio"]) if rows else None
+    stated = joint.load_n_per_m is not None
+    return {"criterion": joint.criterion, "f12_star": joint.f12_star, "under": "load" if stated else "unit",
+            "steps": rows, "first": None if first is None else {**first, "name": joint.names[first["adherend"]],
+                                                                 "material": joint.plies[first["adherend"]][0]}}
+
+
 def joint_report(joint: Joint) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
@@ -232,6 +407,7 @@ def joint_report(joint: Joint) -> dict:
             "at_load": None if joint.load_n_per_m is None else _state(lap, 1.0, joint.divisions, system, joint.places),
             "elastic_limit_load": None if limit is None else limit / system["N"][0],
             "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system, joint.places),
+            "plies": _plies_check(joint, lap, system),
         })
     return {
         "units": {"force": system["N"][1], "stress": system["stress"][1], "length": system["length"][1], "modulus": system["modulus"][1]},
@@ -311,7 +487,7 @@ def _in_units(data: dict, units: str) -> dict:
 
     for row in (out.get("adherends") or {}).values():
         if isinstance(row, dict):
-            convert(row, ADHEREND_KEYS)
+            convert(row, {**ADHEREND_KEYS, **PLY_MATERIAL_KEYS})
     for table in ("steps", "adhesives"):
         for row in out.get(table) or []:
             if isinstance(row, dict):
