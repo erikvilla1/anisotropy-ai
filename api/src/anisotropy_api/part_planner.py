@@ -128,7 +128,8 @@ REPAIR_QUANTITIES = ("damage", "at", "steps", "step_length", "plies_per_step", "
                      "patch_layup", "patch_overlap", "cover_layup", "cover_overlap")
 # A ply material the sentence states by its constants (ADR-0171 amendment 4): each value copied with the label that says what it is
 # ("E11 = 20.1 Msi"), the label and the number side by side in the sentence; the name as written. A layup's total thickness likewise.
-MATERIAL_QUANTITIES = ("name", "E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6", "density")
+MATERIAL_QUANTITIES = ("name", "E1", "E2", "G12", "nu12", "G13", "G23", "F1t", "F1c", "F2t", "F2c", "F6", "density")
+MATERIAL_SHEAR = ("G13", "G23")  # the transverse shear moduli, taken when written (ADR-0168 amendment 3), else the solve's rule
 MATERIAL_NEEDS = ("E1", "E2", "G12", "nu12")
 MATERIAL_STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
 QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness")
@@ -140,6 +141,8 @@ MATERIAL_LABELS: dict[str, re.Pattern] = {
     "E2": re.compile(rf"(?<![a-z0-9])e\s*_?\s*[{{(]?\s*(?:22|2|t){_LABEL_END}|\btransverse\s+(?:young'?s\s+)?modul\w*|"
                      r"\bmodul\w*\s+(?:across|perpendicular\s+to|transverse\s+to)\s+the\s+fib\w*"),
     "G12": re.compile(rf"(?<![a-z0-9])g\s*_?\s*[{{(]?\s*(?:12|lt){_LABEL_END}|\b(?:in[\s-]*plane\s+)?shear\s+modul\w*"),
+    "G13": re.compile(rf"(?<![a-z0-9])g\s*_?\s*[{{(]?\s*(?:13|31){_LABEL_END}"),
+    "G23": re.compile(rf"(?<![a-z0-9])g\s*_?\s*[{{(]?\s*(?:23|32){_LABEL_END}"),
     "nu12": re.compile(rf"(?<![a-z0-9])(?:nu|ν)\s*_?\s*[{{(]?\s*(?:12|lt)?{_LABEL_END}|(?<![a-z0-9])v\s*_?\s*[{{(]?\s*(?:12|lt){_LABEL_END}|"
                        r"\b(?:major\s+)?poisson'?s?\s+ratio"),
     "F1t": re.compile(rf"(?<![a-z0-9])(?:f\s*_?\s*[{{(]?\s*1\s*t|x\s*_?\s*[{{(]?\s*t){_LABEL_END}|"
@@ -153,7 +156,7 @@ MATERIAL_LABELS: dict[str, re.Pattern] = {
     "F6": re.compile(rf"(?<![a-z0-9])(?:f\s*_?\s*[{{(]?\s*6|s\s*_?\s*[{{(]?\s*(?:12|lt)?){_LABEL_END}|\b(?:in[\s-]*plane\s+)?shear\s+strength"),
     "density": re.compile(r"\bdensity\b|(?<![a-z])rho(?![a-z])|ρ"),
 }
-MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "nu12", "F1t": "F1t", "F1c": "F1c", "F2t": "F2t",
+MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "nu12", "G13": "G13", "G23": "G23", "F1t": "F1t", "F1c": "F1c", "F2t": "F2t",
                   "F2c": "F2c", "F6": "F6", "density": "its density", "total_thickness": "the layup's total thickness"}
 # a density's unit, as written: kg/m^3, g/cm^3 (or g/cc) and lb/in^3, to kg/m^3
 DENSITY_UNIT = re.compile(r"\s*(kg\s*/\s*m\s*(?:\^?\s*3|³)|g\s*/\s*(?:cm\s*(?:\^?\s*3|³)|cc)|lbm?\s*/\s*in\s*(?:\^?\s*3|³))(?![a-z0-9])")
@@ -285,10 +288,10 @@ AT_WORDS = ("the point's x, y and z in the part's axes, three values each copied
 
 TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "material": ("State the ply material the sentence gives by its constants rather than by a material listed: its E1, E2, G12 and "
-                 "nu12, and its five strengths and its density when the sentence gives them. A layup step after it names it as its "
+                 "nu12, and its G13 and G23, its five strengths and its density when the sentence gives them. A layup step after it names it as its "
                  "material by \"stated\".",
                  {"quantities": "each value as the sentence writes it, by what it is, copied exactly with the label that says what it is "
-                                "and its unit: E1 (such as \"E11 = 150 GPa\"), E2, G12, nu12, F1t, F1c, F2t, F2c and F6 (the strengths), "
+                                "and its unit: E1 (such as \"E11 = 150 GPa\"), E2, G12, nu12, G13 and G23 (the transverse shear moduli), F1t, F1c, F2t, F2c and F6 (the strengths), "
                                 "density, and name (the material's name as written, without its values); leave out what it does not "
                                 "write, and [] for any other tool"}),
     "layup": ("Give walls one layup: plies of one material, listed from side A to side B as the sentence writes the "
@@ -1512,9 +1515,10 @@ def _labelled(what: str, text: str) -> tuple[Decimal | None, str, str]:
 
 
 def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
-    """A ply material the sentence states by its constants (ADR-0171 amendment 4): E1, E2, G12 and nu12, the five strengths or none,
-    and a density, each copied with the label that says what it is and converted by the server's tables (MPa, kg/m^3); its name as
-    written. A value the sentence does not write is not taken, and nothing is guessed: with no strengths its walls get no strength ratio."""
+    """A ply material the sentence states by its constants (ADR-0171 amendment 4): E1, E2, G12 and nu12, G13 and G23 when written
+    (ADR-0168 amendment 3: each one not written is the solve's rule, and the line says which), the five strengths or none, and a
+    density, each copied with the label that says what it is and converted by the server's tables (MPa, kg/m^3); its name as written.
+    A value the sentence does not write is not taken, and nothing is guessed: with no strengths its walls get no strength ratio."""
     given, reasons = _copied(args.get("quantities"), sentence, MATERIAL_QUANTITIES, "a material step")
     out.reasons += reasons
     missing = [MATERIAL_WORDS[what] for what in MATERIAL_NEEDS if what not in given]
@@ -1528,7 +1532,8 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
         return out
     material: dict[str, Any] = {"name": given.get("name") or "the stated ply material"}
     words = []
-    for what in (*MATERIAL_NEEDS, *strengths, *(["density"] if "density" in given else [])):
+    shear = [what for what in MATERIAL_SHEAR if what in given]
+    for what in (*MATERIAL_NEEDS, *shear, *strengths, *(["density"] if "density" in given else [])):
         number, unit, reason = _labelled(what, given[what])
         if reason:
             out.reasons.append(reason)
@@ -1558,8 +1563,9 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
         return out
     out.change = {"action": "material", "material": material}
     strength_words = "" if strengths else "; no strengths, so its plies get no strength ratio"
+    rule = ["E3 = E2", *(["G13 = G12"] if "G13" not in shear else []), *(["G23 = E2 / 3"] if "G23" not in shear else [])]
     out.line = (f"The ply material the sentence states, {material['name']}: {', '.join(words)}{strength_words}. Taken as written, not "
-                f"checked against a library; through the thickness the solve takes E3 = E2, G13 = G12, G23 = E2 / 3 and nu13 = nu23 = 0")
+                f"checked against a library; through the thickness the solve takes {', '.join(rule)} and nu13 = nu23 = 0")
     return out
 
 
