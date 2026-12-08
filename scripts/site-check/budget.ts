@@ -1,12 +1,13 @@
 /** What a run of the site check may spend, and what the month has spent (ADR-0138). The founder's cap, 2026-11-24: one dollar a run, a
- * full run every four days; twenty dollars a month stays as the ceiling. A question the site reads with a model is asked only while its
+ * full run every four days; twenty dollars a month stays as the ceiling. Lowered 2026-12-07 ("massively reduce how much is
+ * being spent", ADR-0138 amendment 6): half a dollar a run, five dollars a month. A question the site reads with a model is asked only while its
  * likely cost, with the judge's share kept back, fits what is left. */
 
 /** The spend of one run, as the ledger keeps it. */
 export type Entry = { at: string; mode: string; site: number; judge: number; models?: number };
 
-export const RUN_CAP = 1;
-export const MONTH_CAP = 20;
+export const RUN_CAP = 0.5;
+export const MONTH_CAP = 5;
 /** What one question the site reads with a model is reckoned to cost before any has been measured, on the high side: the site's model
  * (`claude-opus-5-5`) reads a question in about 3,000 tokens and writes a few hundred, near $0.02, and a question of the setup that
  * reads nothing is sent twice. */
