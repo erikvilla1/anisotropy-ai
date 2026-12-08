@@ -16,12 +16,12 @@ import { designedLine, designRefusedWords, designWords } from "./part-design";
 import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
 import { answerWords, FE_STOPPED, feProgress, feWords, type WingAnswer, type WingDescription, type WingFeCheck, type WingReport } from "./wing";
 
-export type PlannedKind = "wing" | "repair" | "part";
-/** The steps the page reports, by kind: on a wing its check as the job ends, and each answer; on a repair each answer; on a part its
+export type PlannedKind = "wing" | "repair" | "part" | "joint";
+/** The steps the page reports, by kind: on a wing its check as the job ends, and each answer; on a repair and a bonded joint each answer; on a part its
  * solve, its layup's design or a repair on one of its walls, the page's own run, as it starts with its job and as it ends (ADR-0171,
  * ADR-0172, amendments 2 and 3), and each answer. */
 export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
-  wing: new Set(["check", "answer"]), repair: new Set(["answer"]), part: new Set(["solve", "design", "repair", "answer"]),
+  wing: new Set(["check", "answer"]), repair: new Set(["answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer"]),
 };
 /** A part's own runs, the page's to start and follow: its solve, its layup's design (ADR-0173) or a repair on one of its walls (slice 6),
  * which a plan holds in place of a solve. */
@@ -158,6 +158,7 @@ export function refusalLines(reason: string | null): string[] {
  * changes and checks the setup they leave; its solve, or its design, is started by the page after. */
 export function waitingWords(plan: Plan): string {
   if (plan.kind === "part") return "The changes and the setup's check run now: a moment. Stay on this page.";
+  if (plan.kind === "joint") return "The joint is described and worked by hand now: a moment. Stay on this page.";
   const tools = new Set(plan.steps.map((s) => s.tool));
   const runs = [tools.has("sweep") && "the sweep", tools.has("solve") && "the solve of the slice", tools.has("bond") && "the bond until it lets go",
     tools.has("analyze") && "the hand calculation", tools.has("check") && "the start of the check"].filter((w): w is string => !!w);
