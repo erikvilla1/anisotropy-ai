@@ -1,0 +1,59 @@
+# ADR-0191: An orchestrator lists a sentence's work as stages of agents, each stage a plan of the project's planner on words quoted from the sentence or from what an earlier stage found
+
+- Status: Proposed; slice 3a (the API's side, behind a switch that is off; wing, coupon and plate projects; nothing on any page)
+- Date: 2026-12-08
+- Decided by: Founder, 2026-12-07 ("as long as no mistakes happen and it works perfectly start it now the plan, the orchestrator maybe use fable 5.2 medium", on building the orchestrator and agents plan; design A, staged, and an approval per stage were the plan's assumptions, which he did not object to) | Drafted by: Claude Code
+- Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (the planner a stage is planned by), [ADR-0183](ADR-0183-every-tool-a-model-may-be-offered-is-defined-once-in-one-list-in-the-api-with-the-words-each-door-shows-the-kinds-of-project-it-fits-and-the-route-or-typed-change-that-carries-it.md) (the one tool list), [ADR-0185](ADR-0185-each-agent-the-api-asks-a-model-through-is-a-folder-of-files-its-instructions-and-tools-in-a-specialist-md-read-by-one-harness-narrowing-the-one-tool-list-never-adding-to-it.md) (agents as files), [ADR-0165](ADR-0165-after-a-wings-result-written-rules-offer-ply-changes-for-the-governing-check-each-worked-by-hand-and-a-failing-wing-gets-the-lightest-that-passes-a-passing-wing-the-most-margin-per-kg.md) (the wing's suggestion, the first read a stage runs), [ADR-0120](ADR-0120-each-call-to-the-language-model-is-kept-as-a-row-with-who-asked-what-for-the-tokens-billed-and-their-cost-read-through-three-views.md) (a call's cost), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (the guards), `api/src/anisotropy_api/orchestrator.py`, `api/specialists/orchestrator/specialist.md`, `api/tests/test_orchestrator.py`
+- Area: api, assistant
+
+## Context
+
+- A planner reads one sentence into one plan (ADR-0144). It cannot take a step that depends on a result: "raise the lowest margin for the least added mass, check it with the finite element model and tell me what governs" is three acts on the wing page today (the suggestion, Apply, then a planned check), and "if 12 plies cannot do it, try 16" on a part is a second ask.
+- The founder's plan (orchestrator and agents, section 4) chooses design A: an orchestrator that writes a stage list, reads each stage's result as facts and plans the next stage; at most 6 stages and a cost cap for a request; it changes nothing itself. Agents in the same stage write one plan in one call (section 6). The tools are one list (ADR-0183) and the agents are files (ADR-0185), both on the plan branch.
+- A planner's guards read the engineer's sentence: every number, material and region in a plan must be written in it (ADR-0139). A stage planned on words a model wrote would pass those guards with words the engineer never wrote.
+
+## Options considered
+
+1. The orchestrator writes each stage's instructions in its own words. Rejected: the planner's guards would then check a model's words against a model's words, and a number or a material the engineer never stated could reach a plan.
+2. The orchestrator's words are allowed when every number in them is in the sentence or in a result. Rejected for now: numbers can be held that way, a material's name or a region's cannot, and a list of allowed words would refuse honest lists.
+3. A stage carries quotes only: each one a span of the engineer's sentence or of a sentence among the facts an earlier stage found, copied exactly. Chosen: the model selects and never authors, code can check every quote, and the planner's guards go on reading words that are the engineer's or the product's own.
+4. Free-running sub-agents that pass summaries (design B). Rejected in the plan: about 5 to 8 times the calls, and a result reaches the next agent as a retelling.
+5. A new runner for stages. Rejected: a stage that works is a plan of the project's planner, kept, approved and carried by the plan's own routes, so every guard, cap and record of a plan holds for a stage with no second copy.
+
+## Decision
+
+- **The orchestrator is a file and two calls.** `api/specialists/orchestrator/specialist.md` holds its words for `stages` (list the stages for a sentence) and `next` (what a stage that waits on a result carries), each followed by the shared rules `voice` and `decides`; the harness reads it (`specialists.orchestrator()`), and its version is the digest of those files. It owns no tool. Its calls are the feature `plan_stages` (migration 0024).
+- **A stage** names agents on offer on the open project: the agents of the project's planner that own a tool there, and a read-only agent for which a read is listed (`orchestrator.READS`; today the wing's suggestion for Optimization). It has one line of what it does and its words, quotes of the sentence. Code reads whether it only reads, and so needs no approval; the model never says so.
+- **The list is checked by code** (`check_stages`): one to 6 stages or a question alone; agents on offer, none twice; an agent that only reads alone in its stage; every quote a span of the sentence; the line with no number the sentence does not write and no verdict; no stage waiting on a result with none before it; and no two working stages in a row with no result between them, so work is never split for show. One more try with the reasons, then `refused`.
+- **A stage that only reads** runs its read tool on the project as it stands, at once, by the tool's own route, and keeps the engine's sentences and numbers as its facts.
+- **A stage that works** is planned by the project's planner on its quotes joined as sentences, kept as a plan (`agent_plans`), approved by the engineer through the plan's route and carried as every plan is. The stage ends as its plan ends; a plan refused or stopped stops the request.
+- **A stage that waits on a result** asks the model once more (`next`): `go` with quotes, one at least from the facts; or `skip` or `stop` with one quote of the facts that shows why. Checked by code (`check_next`).
+- **Limits.** 6 stages; 12 calls to the model for one request, its stages' planners' among them; a cost cap in US dollars at the price list, 0.30 unless `ANISOTROPY_ORCHESTRATOR_COST_CAP_USD` says otherwise, counted from the request's own rows before each call. Past either, the request is `capped`. A stage's plan counts among the day's planned requests as any plan does.
+- **The trace.** A request is a row of `agent_requests`; its id is the trace. Every run, plan and call to the model made for it names the trace and its parent: a stage's id, the request's, or for a call the run of the route that made it.
+- **The switch.** `ANISOTROPY_ORCHESTRATOR=on` offers the routes `POST /v1/projects/{id}/requests`, `GET .../requests/{rid}` and `POST .../requests/{rid}/advance`; unset, they answer 404. The hosted tier does not set it. No page calls them yet.
+
+## As built (2026-12-08)
+
+- `orchestrator.py` (the views, schemas, checks and limits; no route, no database), `specialists.orchestrator()`, `assistant.stages` on every writer, `main.py` (the three routes, `STAGE_READERS`, `_plan_on_project` shared with the plan's route, `Trace`), `records.py` (`AgentRequestRow`, `trace_id` and `parent_id` on runs, plans and model calls), migration 0024, `settings.py` (the switch and the cap).
+- Taken on kept projects: a wing, a coupon and a plate. A repair and a part, which the page holds, are not taken yet.
+- Not built here: the stage card on the page, a narrower share of tools for a one-agent stage (a stage's plan is the whole planner's call, unchanged), OpenTelemetry events and the viewer, the orchestrator's question bank.
+
+## Why (evidence)
+
+- `cd api && uv run pytest -q tests/test_orchestrator.py`: 17 passed (2026-12-08). The founder's wing sentence end to end with a scripted model: two stages; the first reads the engine's suggestion with no call and no tap; the second quotes "Add 2 0° plies to the spar caps from the root to 25 % span" from it, the wing's planner plans those words, the engineer approves through the plan's route, and three calls in all name the request.
+- `cd api && uv run pytest -q tests`: 2053 passed, 97 skipped (2026-12-08). The planners' words are unchanged (`tests/fixtures/specialists/words.json`).
+- No run with a real model yet: the orchestrator's words are new, so its questions and a narrow real-model check come before the switch is set anywhere (ADR-0121). UNVERIFIED until then: that a model writes lists these checks keep.
+- The plan's cost estimate (about 1.3 cents a call, 10 to 16 cents for three stages) is not measured for this code.
+
+## Consequences
+
+- A request that crosses agents or waits on a result is one sentence, with each change still approved.
+- The model cannot hand a planner a word the engineer or the product did not write. A request whose next step is in no sentence of a result cannot go on; the facts a read keeps decide what can be chained.
+- Each working stage is a planned request of the day's 30.
+- One more table, one more feature in the cost views, and two columns on three tables.
+
+## How we will know it was wrong
+
+- The orchestrator's question bank, once written, shows lists refused for a quote that should stand (more than 1 in 10), or a split the "no result between them" rule should have merged.
+- A request on the founder's wing or part sentences costs more than 30 cents or takes more than 12 calls.
+- A plan made for a stage holds a value neither the engineer nor a result wrote.

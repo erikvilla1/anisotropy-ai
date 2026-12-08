@@ -327,7 +327,7 @@ def test_the_states_and_features_are_the_ones_the_migration_allows():
     spec = util.spec_from_file_location("m0017", ROOT / "api" / "alembic" / "versions" / "0017_agent_plans.py")
     migration = util.module_from_spec(spec)
     spec.loader.exec_module(migration)
-    assert migration.FEATURES == FEATURES and "plan_steps" in FEATURES
+    assert migration.FEATURES == tuple(f for f in FEATURES if f != "plan_stages") and "plan_steps" in FEATURES  # 0024 added the orchestrator's `plan_stages` (ADR-0191)
     assert migration.STATES == PLAN_STATES == planner.STATES and PLANS_UNCOUNTED == planner.UNCOUNTED
 
 

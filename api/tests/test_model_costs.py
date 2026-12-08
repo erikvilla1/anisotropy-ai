@@ -136,8 +136,9 @@ def test_the_features_are_the_ones_the_migration_allows():
     from importlib import util
     from pathlib import Path
 
-    # the last migration to name them: 0013 made the table, 0017 added the planner's `plan_steps` (ADR-0144)
-    spec = util.spec_from_file_location("m0017", Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0017_agent_plans.py")
+    # the last migration to name them: 0013 made the table, 0017 added the planner's `plan_steps` (ADR-0144), 0024 the orchestrator's
+    # `plan_stages` (ADR-0191)
+    spec = util.spec_from_file_location("m0024", Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0024_agent_requests.py")
     migration = util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     assert migration.FEATURES == FEATURES  # a new feature is a new migration (ADR-0120)
@@ -164,7 +165,7 @@ def test_the_migration_makes_the_table_and_its_views_and_refuses_to_drop_them_ov
     columns = [column["name"] for column in inspect(engine).get_columns("model_calls")]
     assert columns == ["id", "called_at", "user_email", "actor", "feature", "model", "effort", "input_tokens", "output_tokens", "thinking_tokens",
                        "cache_read_tokens", "cache_write_tokens", "answer_characters", "stop_reason", "seconds", "cost_usd", "prices_as_of",
-                       "run_id", "attempts"]
+                       "run_id", "attempts", "trace_id", "parent_id"]  # the last two since migration 0024 (ADR-0191)
     assert set(inspect(engine).get_view_names()) >= {"model_costs_by_person", "model_costs_by_feature", "model_costs_by_day"}
     config = alembic_config(TEST_URL)
     command.downgrade(config, "0012")
