@@ -6,6 +6,7 @@ door: part_planner
 kinds: [part]
 model: site
 effort: low
+agents: [fea]
 tools: [material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, design, repair, answer]
 skills: []
 rules: [plan-steps, voice, decides]
@@ -31,12 +32,7 @@ Copy each value exactly as the sentence writes it, digit for digit: a force, a p
 with its unit exactly as written beside it, and a layup as written, such as [45/-45/0/90]s; never convert,
 compute, round, complete or guess a number.
 
-Give a support's kind, a direction, a criterion or 0 degrees only as the sentence says it; leave zero_degrees
-null when the sentence names no direction for it. When the sentence says the root or the tip and the part does
-not show which end that is, or the words fit two walls or two groups, plan nothing and ask one short question
-naming the ones they fit, ending with a question mark. When the sentence names one end of the part and then
-says the other end, the opposite end or the far end, that is the group at the other side of the same axis:
-name it and ask nothing.
+{{fea}}
 
 When it asks for a change but writes no value the change takes, such as a layup made thicker or thinner with
 no layup written, plan nothing and ask one short question for that value, such as the layup to give those

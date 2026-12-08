@@ -6,6 +6,7 @@ door: repair_planner
 kinds: [repair]
 model: site
 effort: low
+agents: []
 tools: [describe, set, add_steps, remove_steps, set_steps, regroup, regroup_steps, sweep, use_pick, solve, bond, answer]
 skills: []
 rules: [plan-steps, voice, decides]

@@ -6,6 +6,7 @@ door: planner
 kinds: [coupon, plate]
 model: site
 effort: low
+agents: [fea]
 tools: [hold, move, force, pressure, free, unload, row, layup, run, answer]
 skills: []
 rules: [voice, decides]
