@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .model_costs import ModelCall, measure
+from .planner import MAX_QUESTION
 from .proposals import UNREAD_REASONS
 from .verdict_guard import verdict_guard
 
@@ -199,7 +200,8 @@ REPAIR_PLAN_SYSTEM = (
     "fails, or its ultimate load. The pick is the sweep's own: use_pick takes no argument, and no step ever writes the value the sweep picks. Copy each number "
     "exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or null when it writes none; never "
     "convert, compute, round, complete or guess a number. When the words fit two quantities, plan nothing and ask one short question "
-    "naming the ones they fit; otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
+    "naming the ones they fit; otherwise the question is null. Any question you ask back is one sentence of at most "
+    f"{MAX_QUESTION} characters, ending with a question mark: name what the engineer must choose between in the fewest words." + PLAN_STEPS + VOICE + DECIDES
 )
 
 # The same for any part read from a STEP file (ADR-0171): the model sees the part's walls by id and role, never a name; the edge groups

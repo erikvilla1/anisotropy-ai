@@ -27,6 +27,7 @@ from anisotropy_api import access
 from anisotropy_api import planner_kinds as kinds
 from anisotropy_api import setup_tools as tools
 from anisotropy_api.assistant import REPAIR_PLAN_SYSTEM, WING_PLAN_SYSTEM
+from anisotropy_api.planner import MAX_QUESTION
 from anisotropy_api.coupon_jobs import CouponJobs
 from anisotropy_api.main import ENQUEUE_HEADER, RUN_ID_HEADER, SOLVER_ABSENT, STALE_WING, app, job_recorder
 from anisotropy_api.records import STALE_REPAIR
@@ -301,6 +302,11 @@ def test_a_question_back_may_name_a_plys_thickness_the_repair_was_shown_with():
     assert kinds.check_repair_plan(plan(question=asked), ask, repair()).question == asked
     stray = kinds.check_repair_plan(plan(question="Make the plies 0.25 mm thick, or bond the patch on top?"), ask, repair())
     assert stray.question is None and stray.reasons == ["the question back writes 0.25, which the sentence does not"]
+    # the model is told the limit the server checks, so a question back that names the rule and both ways forward is not refused for
+    # its length alone (the real-model check of 2026-12-08)
+    assert f"at most {MAX_QUESTION} characters" in REPAIR_PLAN_SYSTEM and len(asked) <= MAX_QUESTION
+    long = kinds.check_repair_plan(plan(question=f"{asked[:-1]}, {'or keep the laminate as it is and say so, ' * 4}or something else?"), ask, repair())
+    assert long.question is None and long.reasons == [f"the question back is longer than {MAX_QUESTION} characters"]
     unread = {**repair(), "units": "US"}  # the same numbers in inches: a repair the engine refuses shows no thickness rather than a guess
     with pytest.raises(ValueError):
         repair_from_dict(unread)

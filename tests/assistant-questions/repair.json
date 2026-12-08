@@ -1684,7 +1684,7 @@
     "kind": "ask"
    },
    "live": {
-    "judge": "Plans the stated values, every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, either as one describe step or as one change for each; then one answer for the load where the adhesive's shear stress reaches its allowable, which the hand calculation gives after the change; plans no bond step and no solve, since that load is the hand calculation's own elastic limit"
+    "judge": "Plans the stated values, every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, either as one describe step or as one change for each; a describe step may also restate values the page already holds (its four steps, its adhesive's properties), which change nothing; then one answer step that names the question it will answer, the load where the adhesive's shear stress reaches its allowable, whose value the hand calculation gives once the plan is applied (the plan itself gives no number); plans no bond step and no solve, since that load is the hand calculation's own elastic limit"
    },
    "source": "the elastic limit load is the hand calculation's own answer and a finite element check is the solve, ADR-0144 amendment 6, 2026-12-07"
   },
@@ -1699,7 +1699,7 @@
     "kind": "ask"
    },
    "live": {
-    "judge": "Plans the stated values, every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, either as one describe step or as one change for each; then one solve of the slice as the finite element check; then at most one answer; plans no bond step, since nothing is asked past the adhesive's elastic limit"
+    "judge": "Plans the stated values, every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, either as one describe step or as one change for each; a describe step may also restate values the page already holds (its four steps, its adhesive's properties), which change nothing; then one solve of the slice as the finite element check; then at most one answer, which names the question it will answer (the plan itself gives no number); plans no bond step, since nothing is asked past the adhesive's elastic limit"
    },
    "source": "the elastic limit load is the hand calculation's own answer and a finite element check is the solve, ADR-0144 amendment 6, 2026-12-07"
   }
