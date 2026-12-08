@@ -19,7 +19,7 @@ import numpy as np
 from anisotropy_engine.failure import CRITERIA, check_criterion, scaled_strength_ratios
 from anisotropy_engine.response import ply_surface_arrays
 
-from .mesh import KernelError, shear_through_thickness  # noqa: F401  shear_through_thickness is used here and named here by theory 8.6
+from .mesh import KernelError, shear_at_ply_middles, shear_through_thickness  # noqa: F401  both used here and named here by theory 8.6
 from .model import Deck, ElementKey
 from .results import MembraneSolution, ShellSolution, Solution
 
@@ -113,13 +113,14 @@ TRANSVERSE_SHEAR = ("S13", "S23")  # the stress through the thickness of a shell
 def transverse_shear_stresses(solution: Solution) -> dict[str, list[np.ndarray]] | None:
     """Each ply's transverse shear stress on its two faces, element -> (plies, 2, 2), bottom face first, SI: `xy` in the laminate axes
     [tau_xz, tau_yz] and `12` in the ply's material axes [tau_13, tau_23] (`TRANSVERSE_SHEAR`), from the element's shear forces by
-    `shear_through_thickness`. A ply's two faces are its interfaces, so the top face of one ply is the bottom face of the next. None for a
-    membrane state, which carries no shear through the thickness."""
+    `shear_through_thickness`. A ply's two faces are its interfaces, so the top face of one ply is the bottom face of the next. Beside them,
+    element -> (plies, 2), the same at the middle of each ply's thickness (`xy_middle`, `12_middle`, by `shear_at_ply_middles`), the third
+    point of the quadratic each ply carries. None for a membrane state, which carries no shear through the thickness."""
     if not isinstance(solution, ShellSolution):
         return None
     mesh = solution.mesh
     count = mesh.element_count
-    out: dict[str, list] = {"xy": [None] * count, "12": [None] * count}
+    out: dict[str, list] = {"xy": [None] * count, "12": [None] * count, "xy_middle": [None] * count, "12_middle": [None] * count}
     element_section = np.asarray(mesh.element_section)
     for s, section in enumerate(mesh.sections):
         members = np.flatnonzero(element_section == s)
@@ -131,9 +132,14 @@ def transverse_shear_stresses(solution: Solution) -> dict[str, list[np.ndarray]]
         angle = np.radians([ply.angle_deg for ply in section.plies])[None, :, None]  # the fibre angle from global x
         c, sn = np.cos(angle), np.sin(angle)
         local = np.stack([c * faces[..., 0] + sn * faces[..., 1], -sn * faces[..., 0] + c * faces[..., 1]], axis=-1)
+        middle = np.einsum("kij,mj->mki", shear_at_ply_middles(section.plies), solution.shear_force[members])  # (m, plies, 2)
+        angle, c, sn = angle[..., 0], c[..., 0], sn[..., 0]
+        middle_local = np.stack([c * middle[..., 0] + sn * middle[..., 1], -sn * middle[..., 0] + c * middle[..., 1]], axis=-1)
         for i, e in enumerate(members.tolist()):
             out["xy"][e] = faces[i].copy()
             out["12"][e] = local[i].copy()
+            out["xy_middle"][e] = middle[i].copy()
+            out["12_middle"][e] = middle_local[i].copy()
     return out
 
 

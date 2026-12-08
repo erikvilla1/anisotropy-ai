@@ -1077,6 +1077,10 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         element["ply"]["transverse_shear_12"] = rounded(shear_12)
         shear_xy = stress(_finite("transverse shear stress", np.stack(shear["xy"])))
         element["ply"]["transverse_shear_xy"] = rounded(shear_xy)
+        # and at the middle of each ply's thickness, the third point of the quadratic each ply carries, for a graph through the thickness
+        # (ADR-0066 amendment 5): element -> ply -> [tau_13, tau_23] and [tau_xz, tau_yz], element values only
+        element["ply"]["transverse_shear_12_middle"] = rounded(stress(_finite("transverse shear stress", np.stack(shear["12_middle"]))))
+        element["ply"]["transverse_shear_xy_middle"] = rounded(stress(_finite("transverse shear stress", np.stack(shear["xy_middle"]))))
         averages["ply_transverse_shear_12"] = rounded(shear_12_average)
         for i, name in enumerate(TRANSVERSE_SHEAR):
             ranges[name] = {"element": per_ply_spans(shear_12[free][..., i]), "nodal": per_ply_spans(shear_12_average[..., i])}

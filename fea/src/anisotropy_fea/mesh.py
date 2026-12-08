@@ -143,6 +143,13 @@ def shear_through_thickness(plies: list[Ply]) -> np.ndarray:
     return T
 
 
+def shear_at_ply_middles(plies: list[Ply]) -> np.ndarray:
+    """M (plies, 2, 2): [tau_xz, tau_yz] at the middle of each ply's thickness per unit of the shear forces [Q_x, Q_y], from the same
+    profile as `shear_through_thickness`. Inside a ply the stress is quadratic in z, so its two faces and its middle give it whole: a graph
+    through the thickness draws the curve the plies' equilibrium gives, not a straight line between the faces (ADR-0066 amendment 5)."""
+    return np.array([_shear_of(F(0.5)) for _, _, F in _shear_profile(plies)]).reshape(len(plies), 2, 2)
+
+
 def _shear_of(F: np.ndarray) -> np.ndarray:
     """[tau_xz, tau_yz] per unit [Q_x, Q_y] from F, the integral of Qbar (b + z d) up to a height (`shear_through_thickness`)."""
     return -np.array([[F[0, 0], F[2, 1]], [F[2, 0], F[1, 1]]])

@@ -167,6 +167,9 @@ export type Fields = {
        * plies' equilibrium: [S13, S23] in the ply's fibre axes, and [τxz, τyz] in the model's axes; absent from a membrane solve and from a
        * job solved before them. */
       transverse_shear_12?: number[][][][]; transverse_shear_xy?: number[][][][];
+      /** The same at the middle of each ply's thickness, element -> ply -> [S13, S23] or [τxz, τyz]: with the two faces, the whole quadratic
+       * each ply carries, for a graph through the thickness (ADR-0066 amendment 5); absent from a job solved before them. */
+      transverse_shear_12_middle?: number[][][]; transverse_shear_xy_middle?: number[][][];
     };
     failure: Record<string, { ratio: Faced<number | null>[][]; index: Faced<number>[][]; mode: Faced<number>[][]; worst_ply: number[]; worst_face?: string[];
       element_index: number[] }>; modes: string[] };

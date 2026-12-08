@@ -21,7 +21,7 @@ from anisotropy_fea.fields import field_data
 from anisotropy_fea.intake import check_form, designation_for, read_values, spec_from_values
 from anisotropy_fea.kernel import solve_deck
 from anisotropy_fea.units import deck_units_of
-from anisotropy_fea.recovery import TRANSVERSE_SHEAR, shear_through_thickness, transverse_shear_stresses
+from anisotropy_fea.recovery import TRANSVERSE_SHEAR, shear_at_ply_middles, shear_through_thickness, transverse_shear_stresses
 from anisotropy_fea.write_abaqus import write_abaqus
 
 from test_varying_pressure import plate as sine_plate
@@ -53,6 +53,22 @@ def test_the_stress_integrates_to_the_shear_forces_and_is_zero_on_both_faces(ang
     integral = sum((z[k + 2] - z[k]) / 6 * (T[k] + 4 * T[k + 1] + T[k + 2]) for k in range(0, len(plies), 2))
     assert integral == pytest.approx(np.eye(2), abs=1e-9)
     assert not T[0].any() and not T[-1].any()
+
+
+def test_the_middle_of_each_ply_gives_the_quadratic_whole():
+    """One material in four equal layers: the middles at z = -3h/8, -h/8, h/8, 3h/8 are on the parabola 3 Q / (2 h) (1 - 4 z^2 / h^2),
+    21/32 Q / h and 45/32 Q / h; and for any layup the faces and the middle of each ply give, by Simpson's rule exact for a quadratic, the
+    shear forces again, with no ply split (ADR-0066 amendment 5)."""
+    h = 0.004
+    middles = shear_at_ply_middles(stack(STEEL, [0, 30, -60, 90], h / 4))
+    assert middles.shape == (4, 2, 2)
+    for k, value in enumerate([21 / 32, 45 / 32, 45 / 32, 21 / 32]):
+        assert middles[k] == pytest.approx(np.eye(2) * value / h, rel=1e-9)
+    for angles in ([0, 90, 90, 0], [45, -45, 0, 90, 30], [0, 0, 90, 90, 0]):
+        plies = stack(CARBON, angles, 0.000125)
+        T, M, z = shear_through_thickness(plies), shear_at_ply_middles(plies), ply_interfaces(plies)
+        integral = sum((z[k + 1] - z[k]) / 6 * (T[k] + 4 * M[k] + T[k + 1]) for k in range(len(plies)))
+        assert integral == pytest.approx(np.eye(2), abs=1e-9)
 
 
 def test_on_the_cross_ply_plate_the_shear_at_an_edge_is_the_navier_solutions_and_turns_with_each_ply(tmp_path):
@@ -94,6 +110,10 @@ def test_on_the_cross_ply_plate_the_shear_at_an_edge_is_the_navier_solutions_and
     ply = fields["element"]["ply"]
     assert np.array(ply["transverse_shear_12"]).shape == (mesh.element_count, 4, 2, 2)
     assert ply["transverse_shear_xy"][e][1][1][0] == pytest.approx(tau[1, 1, 0] * 1e-6, rel=1e-6)  # MPa
+    middle = np.array(ply["transverse_shear_xy_middle"])  # element -> ply -> [tau_xz, tau_yz], MPa (amendment 5)
+    assert middle.shape == (mesh.element_count, 4, 2)
+    assert middle[e] == pytest.approx(np.einsum("kij,j->ki", shear_at_ply_middles(section.plies), solution.shear_force[e]) * 1e-6, rel=1e-6)
+    assert np.array(ply["transverse_shear_12_middle"])[e, 1, 1] == pytest.approx(-middle[e, 1, 0], rel=1e-6)  # 90: S23 = -tau_xz
     for name in TRANSVERSE_SHEAR:
         assert len(fields["ranges"][name]["element"]) == 4 and len(fields["ranges"][name]["nodal"][0]) == 2
     # and in the laminate axes, by their Ansys names, with the ends of their element values (ADR-0066 amendment 3): no display averages
