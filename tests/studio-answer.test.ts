@@ -223,3 +223,26 @@ test("with no failure criterion an open-hole run gives the peak stress at the ho
   assert.deepEqual(holeEdgeStat(quick, print), { value: "2251", unit: fields.labels.stress, notKnown: false, line: null });
   assert.equal(holeEdgeStat(fields, print), null); // a result with a verdict leads with it
 });
+
+test("each criterion's stress at first-ply failure is the test quantities' own, on the answer's basis and for its R (ADR-0085 amendment 3)", () => {
+  const fields = fixture("studio-standards");
+  const tm = fields.summary.test_method!;
+  const a = answerOf(fields)!;
+  assert.equal(a.basis, "gauge");
+  assert.equal(tm.fpf_basis, "the gauge section");
+  assert.deepEqual(a.rows.map((r) => r.criterion).sort(), Object.keys(tm.fpf).sort()); // every criterion of the table has its stress, not only the governing one
+  for (const r of a.rows) {
+    assert.deepEqual(r.stress, { value: tm.fpf[r.criterion].stress, net: null, unit: "MPa", area: "gross area" }); // the package's number, picked, not computed
+    assert.equal(tm.fpf[r.criterion].factor, r.factor);
+  }
+  // read on another basis than the answer, or for another R: no stress, rather than a stress that belongs to another answer
+  const other = { ...fields, summary: { ...fields.summary, test_method: { ...tm, fpf_basis: "the whole model" } } } as Fields;
+  assert.ok(answerOf(other)!.rows.every((r) => r.stress === null));
+  const moved = { ...fields, summary: { ...fields.summary, test_method: { ...tm, fpf: { ...tm.fpf, max_stress: { ...tm.fpf.max_stress, factor: tm.fpf.max_stress.factor * 1.01 } } } } } as Fields;
+  const rows = answerOf(moved)!.rows;
+  assert.equal(rows.find((r) => r.criterion === "max_stress")!.stress, null);
+  assert.notEqual(rows.find((r) => r.criterion === "tsai_hill")!.stress, null);
+  // no test quantities (a plate, a coupon solved before them): no stress at all
+  const none = { ...fields, summary: { ...fields.summary, test_method: undefined } } as Fields;
+  assert.ok(answerOf(none)!.rows.every((r) => r.stress === null));
+});
