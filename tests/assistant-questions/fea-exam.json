@@ -6,7 +6,8 @@
   "ADR-0187",
   "ADR-0188",
   "ADR-0189",
-  "ADR-0190"
+  "ADR-0190",
+  "ADR-0198"
  ],
  "watches": [
   "fea/src/anisotropy_fea/part_reading.py",
@@ -430,6 +431,31 @@
      "\"name\":\"mesh quality\"",
      "all 15,366 elements are well shaped: corners between 34.5 and 144 degrees, sides at most 3.52 to 1",
      "\"beside_lowest\":[]"
+    ]
+   }
+  },
+  {
+   "ask": "what's the stress in each ply at the middle of the panel, and which ply is closest to failing there?",
+   "kind": "value",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-probed",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"state\":\"done\"",
+     "\"name\":\"Middle of the panel\"",
+     "\"lowest_at\":{\"ply\":2,\"face\":\"toward side A\"}",
+     "\"N_N_per_mm\":[17.586269",
+     "\"stress_MPa\":[22.7558"
     ]
    }
   }
