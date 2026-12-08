@@ -442,14 +442,21 @@ export function thickShellLine(thickness: { shear_share: number; limit: number; 
     + `(above ${shareWords(thickness.limit)}), so its ply stresses can be off by several percent; a model with each ply as a solid is the check.`;
 }
 
-/** What the second solver's warning adds on a thick shell: it is a shell model too, so its difference from ours does not say which is right. */
-export const BOTH_SHELLS = "Both are shell models: on a laminate this thick neither is the three-dimensional answer.";
+/** What the second solver's differences are on a laminate thick for a shell (ADR-0053 amendment 6): expected, not a warning. Its shell, one
+ * brick through the laminate, is stiffer through the thickness than the first-order theory ours keeps, so the two differ there by design
+ * (the part flow's twin says the same since ADR-0182 amendment 7). It never says which is nearer the three-dimensional answer. */
+export const BY_DESIGN = "A second solver differs, as expected on a laminate this thick: its shell is stiffer through the thickness than the "
+  + "shell theory this answer uses, so the two differ by design.";
 
-/** The second solver's line as the run shows it: on a thick shell a warning (neither verified nor a note) adds that both are shell models
- * (ADR-0053 amendment 5), so "22 of 53 agree" is not read as a verdict on which is right. The warning's own line ends with no full stop,
- * so one is put before the sentence that follows it. */
-export function checkLineOf(check: Verification, thick: string | null): string {
-  return thick && !check.verified && !check.note ? `${check.line.replace(/[.\s]*$/, "")}. ${BOTH_SHELLS}` : check.line;
+/** The second solver's line as the run shows it, its tone, and what goes one tap down. On a thick shell (ADR-0053 amendment 6) a warning
+ * (neither verified nor a note) becomes a plain note that says the two differ by design, shown after the thickness line, and the values
+ * that differ go under it; otherwise the line as `verificationOf` gives it: verified, a note, or a warning. */
+export type CheckShown = { line: string; tone: "ok" | "note" | "warn"; differences: string | null };
+export function checkShownOf(check: Verification, thick: string | null): CheckShown {
+  if (check.verified) return { line: check.line, tone: "ok", differences: null };
+  if (check.note) return { line: check.line, tone: "note", differences: null };
+  if (thick) return { line: BY_DESIGN, tone: "note", differences: `${check.line.replace(/[.\s]*$/, "")}.` };
+  return { line: check.line, tone: "warn", differences: null };
 }
 
 /** The reference solver's check in one line, from the summary the package wrote when it is there, else from the result line the
