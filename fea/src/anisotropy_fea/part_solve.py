@@ -371,7 +371,7 @@ def answering_shell(part_map: dict) -> str:
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
           model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
-          plane: bool = True, across: int | None = None) -> Solved:
+          plane: bool = True, across: int | None = None, drilling: float | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
     names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4): our shell takes
     the mesh made here and needs no CalculiX (`part_shell.solve_model`), so `workdir` and `ccx` are CalculiX's alone. With
@@ -388,7 +388,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     `plane` False, CalculiX solves a sheet loaded in its plane as its composite shells all the same, the model its Abaqus and Ansys files
     state (`part_files`, ADR-0180 amendment 1). `across`, the rows our shell lays across a narrow wall (`ACROSS_OURS` when not given,
     ADR-0182 amendment 9), is what the study of the displacement refines with the size (`part_mesh_study`); a ceiling lowers it as it
-    lowers the default."""
+    lowers the default. `drilling`, our shell's drilling penalty as a share of A66 (`facet_shell.DRILLING` when None), is what the
+    study's check of a part's corners changes (`part_mesh_study.corner_check`, ADR-0182 amendment 10)."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -429,7 +430,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
     if shell == "ours":
         from .part_shell import solve_model  # it reads this module's model and answer: imported here, so neither imports the other first
-        return solve_model(model, stated, part_map, stage, began)
+        return solve_model(model, stated, part_map, stage, began, drilling)
     forces = applied_forces(model, stated)
     probes = probe_places(model, stated)
     deck = write_deck(model, stated, forces, plane=plane)

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from anisotropy_fea import hole_study, part_mesh_study
+from anisotropy_fea import facet_shell, hole_study, part_mesh_study
 from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_mesh_study import DISPLACEMENT_CHECK
 from anisotropy_fea.part_solve import HOLE_CHECK, ROUND_A_HOLE, PartTooLarge, expected_elements
@@ -22,24 +22,25 @@ ROWS = 21
 TIP = SIDE * 1e-3  # the nodes lie along x, m; the largest displacement at the far end
 
 
-def stand_in(moved_at, element="MITC4", probes=None, spike_at=None, ratio_at=None, plies=8):
+def stand_in(moved_at, element="MITC4", probes=None, spike_at=None, ratio_at=None, plies=8, joint=0.0):
     """A solve whose nodes along a line move `moved_at(size)` mm at the far end, in proportion along it, listing every size and rows
     it is asked for. `probes` maps a probe to its displacement at a size; `spike_at`, a point force's point (m) whose node moves as the
     mesh's own, more as the size shrinks; `ratio_at(round, size)`, the lowest strength ratio beside a hole, for a part with one."""
     asked = []
 
     def solve_at(step, part_map, setup, size=None, workdir=None, ccx=None, most_elements=None, on_stage=None, round_a_hole=None,
-                 size_rule=None, across=None):
-        size = SIZE if size is None else size
+                 size_rule=None, across=None, model=None, drilling=None):
+        size = model.element_size_mm if model is not None else SIZE if size is None else size
         n = ROUND_A_HOLE if round_a_hole is None else round_a_hole
         rows = ROWS if across is None else across
-        asked.append((size, rows, n))
+        if drilling is None:  # the corners' check solves the answer's mesh again: no mesh of the series
+            asked.append((size, rows, n))
         elements = expected_elements(PART_MAP, size)
         if most_elements is not None and elements > most_elements:
             raise PartTooLarge(f"At {size:g} mm the part's surfaces take {elements:,} elements", elements)
         x = np.linspace(0.0, TIP, 41)
         nodes = np.column_stack([x, np.zeros_like(x), np.zeros_like(x)])
-        moved = moved_at(size) * x / TIP
+        moved = moved_at(size) * x / TIP * (1.0 if drilling is None else 1.0 - joint)
         points = {}
         if spike_at is not None:
             nodes = np.vstack([nodes, spike_at])
@@ -83,6 +84,56 @@ def test_a_displacement_that_closes_at_second_order_settles_on_three_meshes_and_
                                     "3.96 mm, and the error left in the last is estimated at ")
     assert [c["name"] for c in solved.answer["checks"]] == ["equilibrium", DISPLACEMENT_CHECK]
     assert headline(solved.answer).endswith("the largest displacement is 0.996 mm on wall W1"), "a settled displacement adds nothing"
+
+
+def test_the_finest_mesh_is_solved_again_with_its_folds_tied_as_on_the_first_and_a_part_whose_joints_hardly_move_keeps_its_estimate():
+    """The corners' check (ADR-0182 amendment 10): the answer's mesh, not a new one, solved once more with the penalty 2.25^2 times
+    larger, so each fold is tied as on the first judged mesh; a displacement that moves by 0.1 % keeps the study's word."""
+    calls = []
+    inner, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, joint=0.001)
+
+    def solve_at(*args, **kwargs):
+        calls.append((kwargs.get("drilling"), kwargs.get("model")))
+        return inner(*args, **kwargs)
+
+    solved = part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at)
+    check = the_check(solved)
+    again = [(d, m) for d, m in calls if d is not None]
+    assert len(again) == 1 and again[0][1] is solved.model, "once, on the answer's own mesh"
+    assert again[0][0] == pytest.approx(facet_shell.DRILLING * 2.25**2, rel=1e-5)
+    assert check["passed"] and check["corners"]["passed"] and check["corners"]["moved"] == pytest.approx(0.001, rel=1e-6)
+    assert check["corners"]["tighter"] == pytest.approx(2.25**2, rel=1e-5)
+    assert check["corners"]["says"] == ("solved again with each joint between walls held as firmly as on the first mesh, its largest "
+                                        "displacement moves by 0.1 %, within the 0.5 %")
+    assert "joint" not in check["says"], "the study's own words stand"
+
+
+def test_a_part_whose_joints_move_the_displacement_past_the_mark_is_not_known_to_better_than_its_corners():
+    """A closed box in twist (theory Section 20.11): tied as on the first mesh, its finest moves by 2 %, so the series mixed the joints
+    with the mesh: no error left is stated, whatever the series estimated, and the line says what is not known."""
+    solve_at, _ = stand_in(lambda s: 1.0 - 0.05 * (s / SIZE) ** 0.45, joint=0.02)
+    check = the_check(solved := part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
+    assert not check["passed"] and not check["settled"] and check["left"] is None and not check["rough"]
+    assert check["corners"]["left"] > hole_study.SETTLED, "the series' own estimate is kept beside the check"
+    assert check["says"].startswith("refined whole: the largest displacement read ") and "estimated" not in check["says"]
+    assert "its largest displacement moves by 2 %, past the 0.5 %: where walls meet, our shell's joint loosens" in check["says"]
+    assert check["says"].endswith("the displacement is not known to better than how the part's corners are modelled")
+    assert headline(solved.answer).endswith("; the displacement is not known to better than how the part's corners are modelled")
+
+
+def test_a_settled_series_whose_joints_moved_it_is_not_said_to_have_settled():
+    solve_at, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, joint=0.01)
+    check = the_check(part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
+    assert not check["passed"] and not check["settled"] and check["corners"]["left"] < hole_study.SETTLED
+
+
+def test_the_corners_check_reads_the_largest_displacement_away_from_a_point_force():
+    solve_at, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, spike_at=[0.2, 0.05, 0.0], joint=0.001)
+    check = the_check(part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
+    assert check["corners"]["largest_mm"] == pytest.approx(0.99605, abs=1e-5) and check["corners"]["passed"]
+    solve_at, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, spike_at=[0.2, 0.05, 0.0], joint=0.01)
+    check = the_check(part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
+    assert "is under a point force" in check["says"] and check["says"].index("under a point force") < check["says"].index("; but solved")
 
 
 def test_a_slowly_closing_displacement_is_estimated_rough_and_said_with_the_error_left_at_the_most_meshes():
@@ -154,7 +205,8 @@ def test_the_study_tells_the_job_its_stage_once_and_names_where_the_finer_sizes_
     stages, rules = [], []
 
     def solve_at(*args, **kwargs):
-        rules.append(kwargs.get("size_rule"))
+        if kwargs.get("drilling") is None:  # the corners' check solves the answer's mesh again, which names no size
+            rules.append(kwargs.get("size_rule"))
         return inner(*args, **kwargs)
 
     inner, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2)

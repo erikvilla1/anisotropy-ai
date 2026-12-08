@@ -304,7 +304,9 @@ PART_ASKS = {
     "why is a rib's strength ratio near its tail not trusted?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-7-the-mesh-our-shell-needs",
     "why is a thick wall not checked by a second solver?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check",
     "why was the mesh round a hole refined several times?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-9-a-hole-s-rings-on-our-shell",
-    "why are narrow walls meshed in rows across them?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-10-walls-bent-across-their-span-rows-across-a-narrow-wall",    "why has the displacement not settled?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
+    "why are narrow walls meshed in rows across them?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-10-walls-bent-across-their-span-rows-across-a-narrow-wall",
+    "why has the displacement not settled?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
+    "why is the displacement not known to better than how the corners are modelled?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
 }
 
 

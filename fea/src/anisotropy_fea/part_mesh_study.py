@@ -22,6 +22,13 @@ or, before three are, the three ending at the finest that fits, going coarser. T
 it (a rough estimate where the series closes at an order below 1), or, where it cannot estimate one, says the displacement is not
 known from this mesh.
 
+Our shell ties each wall's rotation about its normal to its rotation in its plane by a penalty per unit area (`facet_shell.DRILLING`);
+where walls meet, that rotation is the other wall's bending rotation, so each fold's tie loosens as the elements shrink, and on a part
+whose joints carry its load the meshes judged differ in their joints as well as their size (theory Section 20.11). So the finest
+mesh is solved once more with each fold tied as firmly as on the first judged (`corner_check`); where that moves the largest
+displacement past the mark, the estimate measures no mesh error, and the check says the displacement is not known to better than how
+the part's corners are modelled, with no error left (`joined`).
+
 A part's holes keep the study of their rings: its check is carried to the finest mesh, which reads them with the same elements round
 each hole and finer ones beyond; where the finest reads a lowest strength ratio at a hole more than `hole_study.SETTLED` from the
 one the study settled on, the stress at the holes is not known from this mesh. A part CalculiX's shells or one plane-stress layer
@@ -37,7 +44,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import hole_study, part_hole_study
+from . import facet_shell, hole_study, part_hole_study
 from .part_shell import ELEMENT as OUR_ELEMENT
 from .part_solve import GROWN_SPARE, HOLE_CHECK, MM, PartSolveRefused, PartTooLarge, Solved, _and, expected_elements, most_elements_for, \
     narrow_elements, solve
@@ -167,8 +174,48 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     if answered is not first:
         carry_holes(first, answered)
     check = study_check(chosen, found, series, limit, most, bool(refused), capped, answered, time.perf_counter() - began)
+    if len(chosen) >= 2 and chosen[0]["size_mm"] > chosen[-1]["size_mm"]:
+        finest, tighter = chosen[-1]["size_mm"], (chosen[0]["size_mm"] / chosen[-1]["size_mm"]) ** 2
+        corners = corner_check(entries[finest], points, float(found.get("clear_mm") or 0.0), tighter, lambda: run(
+            step_path, part_map, setup, None, workdir, ccx, None, None, model=answered.model, drilling=facet_shell.DRILLING * tighter))
+        joined(check, corners)
     answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != DISPLACEMENT_CHECK] + [check]
     return answered
+
+
+def corner_check(made: dict, points: list[np.ndarray], clear_mm: float, tighter: float, again: Callable[[], Solved]) -> dict:
+    """Whether the series judged one model on its meshes (ADR-0182 amendment 10, fea/docs/theory.md Section 20.11). Our shell ties
+    a wall's rotation about its normal, which at a fold is the other wall's bending rotation, to the wall's own rotation in its plane by
+    a penalty per unit area (`facet_shell.DRILLING`), so each fold's tie loosens as the elements shrink. The finest mesh (`made`, its
+    entry in the series) is solved again by `again` with the penalty `tighter` times larger, the square of the first judged size over
+    the finest, which ties each fold as firmly as on the first; the share its largest displacement, read where the study reads it, moves
+    by. A part without folds hardly moves; one that moves by more than `hole_study.SETTLED` mixed the mesh with the joint."""
+    started = time.perf_counter()
+    largest, _ = largest_away(made, points, clear_mm)
+    solved = again()
+    held, _ = largest_away({"moved": np.linalg.norm(solved.displacements, axis=1) / MM, "nodes": made["nodes"]}, points, clear_mm)
+    moved = abs(held - largest) / max(abs(largest), 1e-300)
+    return {"passed": bool(moved <= hole_study.SETTLED), "moved": float(moved), "tighter": round(float(tighter), 6),
+            "largest_mm": round(largest, 6), "held_mm": round(held, 6), "mark": hole_study.SETTLED,
+            "seconds": round(time.perf_counter() - started, 2)}
+
+
+def joined(check: dict, corners: dict) -> None:
+    """The corners' check put in the displacement's: where it moved the displacement past the mark, the study's estimate is no measure
+    of the mesh's error, so the check does not pass, states no error left and says the displacement is not known to better than how the
+    part's corners are modelled, saying what the meshes read but not the estimate, which is kept beside it as the series gave it. The
+    corners' check says its own sentence in either case."""
+    check["corners"] = corners
+    by = "less than 0.01 %" if corners["moved"] < 1e-4 else f"{100 * corners['moved']:.2g} %"
+    said = f"solved again with each joint between walls held as firmly as on the first mesh, its largest displacement moves by {by}"
+    corners["says"] = f"{said}, {'within' if corners['passed'] else 'past'} the {100 * hole_study.SETTLED:g} %"
+    if corners["passed"]:  # the study's own words stand
+        return
+    corners["left"], corners["rough"] = check["left"], check["rough"]
+    check.update({"passed": False, "settled": False, "left": None, "rough": False,
+                  "says": (f"refined whole: {check['read']}; but {said}, past the {100 * hole_study.SETTLED:g} %: where walls meet, our shell's "
+                           "joint loosens as the elements shrink, so the meshes judged differ in their joints as well as their size, and the "
+                           "displacement is not known to better than how the part's corners are modelled")})
 
 
 def finest_fitting(fits: Callable[[float], bool], start: float) -> float:
@@ -295,15 +342,15 @@ def study_check(chosen: list[dict], found: dict, series: list[dict], limit: bool
                 + ("; the displacement is not known from this mesh" if left is None else ""))
     d = answered.answer["displacement"]
     under = clear and largest is not None and d["largest_mm"] > largest["values"][-1] * (1.0 + hole_study.SETTLED)
-    if under:
-        says += (f"; the part's largest displacement, {d['largest_mm']:.4g} mm, is under a point force, where a shell that bends with "
-                 "shear through its thickness moves without limit as the elements shrink: it is the mesh's, so the displacement is read "
-                 f"more than {clear:.3g} mm from it")
+    point = (f"; the part's largest displacement, {d['largest_mm']:.4g} mm, is under a point force, where a shell that bends with shear "
+             "through its thickness moves without limit as the elements shrink: it is the mesh's, so the displacement is read more than "
+             f"{clear:.3g} mm from it") if under else ""
+    says += point
     keep = ("size_mm", "rows", "elements", "seconds")
     shown = [{**{k: e[k] for k in keep}, "largest_mm": v, "probes_mm": {p: round(e["probes"][p], 6) for p in probes}}
              for e, v in zip(chosen, largest["values"] if largest else [None] * len(chosen))]
     solves = None if [e["size_mm"] for e in series] == [e["size_mm"] for e in chosen] else [{k: e[k] for k in keep} for e in series]
-    return {"name": DISPLACEMENT_CHECK, "passed": settled, "says": says, "settled": settled, "meshes": shown, "solves": solves,
+    return {"name": DISPLACEMENT_CHECK, "passed": settled, "says": says, "read": of + point, "settled": settled, "meshes": shown, "solves": solves,
             "quantities": [{k: q.get(k) for k in ("what", "values", "left", "order", "order_used", "safety", "monotone", "settled")}
                            for q in found["quantities"]],
             "left": left, "order": order, "rough": bool(rough), "clear_mm": clear, "largest_away_mm": found.get("scale_mm"),

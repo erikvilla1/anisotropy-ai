@@ -84,6 +84,8 @@ class FacetShell:
     section_of: np.ndarray  # (ne,) index into `sections`
     sections: tuple[Laminate, ...]
     reference: np.ndarray  # (ne, 3) or (3,): the laminate's x direction, projected onto each element's plane
+    drilling: float | None = None  # the drilling penalty's share of A66 for this shell; `DRILLING` when None (the displacement study's
+    # check of a part's corners solves its finest mesh with the penalty its first mesh's folds had, `part_mesh_study.corner_check`)
 
     @property
     def node_count(self) -> int:
@@ -262,7 +264,7 @@ def element_stiffness_facet(shell: FacetShell, elements: np.ndarray, frames: Fra
     A, B, D, H = facet_sections(shell, elements)
     Bm, Bb, Bs = shell_rows_all(frames.xy, points, J)
     Bd = drilling_rows_all(frames.xy, points, J)
-    gamma = DRILLING * A[:, 2, 2]
+    gamma = (DRILLING if shell.drilling is None else shell.drilling) * A[:, 2, 2]
     k_plate = np.zeros((len(elements), 4 * PLATE, 4 * PLATE))
     k_drill = np.zeros((len(elements), ELEMENT_DOFS, ELEMENT_DOFS))
     for g, weight in enumerate(GAUSS_WEIGHTS):

@@ -1638,6 +1638,11 @@ export type PartResultCheck = { name: string; passed: boolean; says: string; wal
    * series showed, whether that estimate is rough (an order below 1), and how far from a point force the largest is read. */
   meshes?: { size_mm: number; rows: number; elements: number; seconds: number; largest_mm: number; probes_mm: Record<string, number> }[];
   left?: number | null; order?: number | null; rough?: boolean; clear_mm?: number | null; largest_away_mm?: number | null;
+  /** The corners' check of that study: the finest mesh solved again with each joint between walls held as firmly as on the first,
+   * the share its largest displacement moved; where past the mark, the study's estimate (`left`, kept here) measures no mesh error and
+   * the displacement is not known to better than how the part's corners are modelled (ADR-0182 amendment 10). */
+  corners?: { passed: boolean; moved: number; tighter: number; largest_mm: number; held_mm: number; mark: number; seconds: number; says: string;
+    left?: number | null; rough?: boolean };
   run?: boolean; why?: string; not_compared?: string };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
 /** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a part's holes, refine, the study of its displacement, or twin, the second solver's check), its result once done, why it was

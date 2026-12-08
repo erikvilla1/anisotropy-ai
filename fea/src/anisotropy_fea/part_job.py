@@ -82,12 +82,15 @@ def headline(answer: dict) -> str:
     displacement; and, when the mesh is too coarse beside a small feature, the walls whose ratio can read high (ADR-0169
     amendment 3); and the walls whose stress at the holes is not known from this mesh, past those the mesh check named (ADR-0169
     amendment 6); and, when the displacement has not settled, the error the study estimates is left in it, or that it is not known from
-    this mesh (ADR-0182 amendment 10)."""
+    this mesh, or, where its walls' joints moved it as the mesh was refined, that it is not known to better than how the part's corners
+    are modelled (ADR-0182 amendment 10)."""
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     moving = next((check for check in answer.get("checks") or [] if check.get("name") == DISPLACEMENT_CHECK and not check.get("passed")), None)
     if moving is not None:
-        displaced += ("; the displacement is not known from this mesh" if moving.get("left") is None
+        displaced += ("; the displacement is not known to better than how the part's corners are modelled"
+                      if moving.get("corners") and not moving["corners"].get("passed")
+                      else "; the displacement is not known from this mesh" if moving.get("left") is None
                       else f"; the displacement has not settled: about {100 * moving['left']:.2g} % may remain")
     if not rated:
         missing = answer.get("strength_ratios_missing")

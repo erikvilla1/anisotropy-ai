@@ -149,7 +149,7 @@ class OurLoads:
     points: dict[str, Placed]  # a point force's id -> where it went on
 
 
-def our_shell(model: PartModel, setup: Setup) -> OurShell:
+def our_shell(model: PartModel, setup: Setup, drilling: float | None = None) -> OurShell:
     """The corners of the part's mesh, its elements as `build_model` orders them, one laminate per region and each element's 0 degree
     direction (see the module)."""
     mesh = model.mesh
@@ -161,7 +161,7 @@ def our_shell(model: PartModel, setup: Setup) -> OurShell:
     sections = tuple(section_of(stack) for stack in plies)
     zero = np.array([region.zero for region in setup.regions])[model.region_of]
     shell = FacetShell(nodes=mesh.nodes[:corners], elements=np.ascontiguousarray(mesh.elements[:, :4]), section_of=model.region_of,
-                       sections=sections, reference=zero)
+                       sections=sections, reference=zero, drilling=drilling)
     return OurShell(shell=shell, plies=plies, corners=corners)
 
 
@@ -368,10 +368,13 @@ def solve_on_our_shell(step_path: Path | str, part_map: dict, setup: dict, eleme
     return solve_model(model, stated, part_map, stage, began)
 
 
-def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
+def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
+                drilling: float | None = None) -> Solved:
     """A part flow's model, meshed and checked, solved on our shell: the stages `solve` and `read` of `solve_on_our_shell`, and of
-    `part_solve.solve` when our shell answers the part (ADR-0182 amendment 4). `began` is when the solve began (`time.perf_counter`)."""
-    ours = our_shell(model, stated)
+    `part_solve.solve` when our shell answers the part (ADR-0182 amendment 4). `began` is when the solve began (`time.perf_counter`).
+    `drilling`, the drilling penalty's share of A66 (`facet_shell.DRILLING` when None), is the check of a part's corners' (ADR-0182
+    amendment 10)."""
+    ours = our_shell(model, stated, drilling)
     loads = our_loads(model, stated, ours)
     owned, held = our_holds(model, stated, ours)
     probes = {probe.id: _placed(model, stated, probe.wall, probe.at_m, f"Probe {probe.id}'s point") for probe in stated.probes}

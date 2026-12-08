@@ -245,19 +245,24 @@ export const DISPLACEMENT_CHECK = "displacement";
 
 /** The displacement as the study of a part our shell answers leaves it, its whole mesh refined (ADR-0182 amendment 10): the check's
  * sentence; `settled` when it settled; `left`, the error it estimates is left ("about 3.4 %"), null when it settled or cannot estimate
- * one; `rough` when that estimate is rough; `note`, the line said beside the answer when it has not settled; and the meshes it judged. */
-export type DisplacementSettle = { line: string; settled: boolean; left: string | null; rough: boolean; note: string | null;
+ * one; `rough` when that estimate is rough; `corners` when the joints between its walls moved it as the mesh was refined, so it is not
+ * known to better than how they are modelled; `note`, the line said beside the answer when it has not settled; and the meshes it judged. */
+export type DisplacementSettle = { line: string; settled: boolean; left: string | null; rough: boolean; corners: boolean; note: string | null;
   meshes: { size: string; rows: string; elements: string; largest: string }[] };
+
+const CORNERS_NOTE = "The displacement is not known to better than how the part's corners are modelled.";
 
 export function displacementSettle(result: PartResult): DisplacementSettle | null {
   const check = result.checks.find((c) => c.name === DISPLACEMENT_CHECK);
   if (!check) return null;
-  const rough = check.rough === true;
-  const left = !check.passed && typeof check.left === "number" ? `about ${shown(100 * check.left, 2)} %` : null;
+  const corners = check.corners?.passed === false;
+  const rough = !corners && check.rough === true;
+  const left = !check.passed && !corners && typeof check.left === "number" ? `about ${shown(100 * check.left, 2)} %` : null;
   const note = check.passed ? null
+    : corners ? CORNERS_NOTE
     : left ? `The displacement has not settled: ${left} may remain${rough ? ", a rough estimate, since the meshes close on it slowly" : ""}.`
     : "The displacement is not known from this mesh: the meshes refined did not settle on it.";
-  return { line: `${capital(check.says)}.`, settled: check.passed, left, rough, note,
+  return { line: `${capital(check.says)}.`, settled: check.passed, left, rough, corners, note,
     meshes: (check.meshes ?? []).map((m) => ({ size: `${shown(m.size_mm, 3)} mm`, rows: m.rows ? String(m.rows) : "–",
       elements: m.elements.toLocaleString("en-US"), largest: `${shown(m.largest_mm, 5)} mm` })) };
 }
@@ -340,7 +345,8 @@ export function solvedLine(result: PartResult): string {
   const unknown = unknownPast(holeStress(result), coarse);
   const moving = displacementSettle(result);
   return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
-    + (moving && !moving.settled ? (moving.left ? `; the displacement has not settled: ${moving.left} may remain` : "; the displacement is not known from this mesh") : "")
+    + (moving && !moving.settled ? (moving.corners ? "; the displacement is not known to better than how the part's corners are modelled"
+      : moving.left ? `; the displacement has not settled: ${moving.left} may remain` : "; the displacement is not known from this mesh") : "")
     + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "")
     + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "");
 }
