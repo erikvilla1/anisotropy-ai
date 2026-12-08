@@ -65,6 +65,9 @@ ANGLE_STEP_DEG = 2.0  # the fibre axes of a curved skin follow its normal to wit
 PARALLEL_TOLERANCE = math.sin(math.radians(2.0))  # how far an element's normal may lean toward its 0 degree direction
 POINTS_IN_PLANE = 4  # an S8R composite shell expands to one C3D20R brick: 4 points in the plane ...
 POINTS_PER_LAYER = 2  # ... and 2 through each layer, numbered by level from the bottom up (fea/checks/calculix-conventions.toml)
+A_POINT = 1 / math.sqrt(3)  # where the in-plane points lie in the element's own coordinates: CalculiX prints them xi first, then eta,
+IN_PLANE_POINTS = ((-A_POINT, -A_POINT), (A_POINT, -A_POINT), (-A_POINT, A_POINT), (A_POINT, A_POINT))  # xi from corner 1 to 2, eta from 1 to 4
+# (seen on a composite S8R printed with COORD, CalculiX 2.21, 2026-12-08: 2.11, 7.89 mm across 10 and 4.23, 15.77 along 20)
 # CalculiX 2.21 as Ubuntu 24.04 builds it (the solver image's) stops with "stack smashing detected" on a composite shell section
 # of 14 layers or more, and solves 13 (tried 2026-11-20 on the D3039 check's deck and on the wing's, ADR-0117 amendment 1). The cause,
 # found 2026-12-02 (ADR-0030 amendment 9): printing an element's points in its layers' own axes (GLOBAL=NO, as this deck does) or with
@@ -163,6 +166,7 @@ class PatternResults:
     point_layer: np.ndarray  # (points,) layer of each point, bottom first
     solve_seconds: float
     equations: int | None
+    point_in_plane: np.ndarray | None = None  # (points,) which of the element's four in-plane points (`IN_PLANE_POINTS`)
 
 
 @dataclass(frozen=True)
@@ -176,6 +180,26 @@ class FeCheck:
     chord_m: float | None
     ply_angle_deg: float | None
     mode: str | None
+    on_line: bool = False  # read on the root zone's line itself (`line_readings`), not at an integration point past it
+
+
+@dataclass(frozen=True)
+class LineReadings:
+    """The places on the root zone's line where the checks are read too (`line_readings`): each element the line crosses, a few places
+    along the line in it, and each of its layers' two levels there, its stress carried from the level's four in-plane points by the
+    bilinear field through them. `rows` (n, 4) are the points it is carried from and `weights` (n, 4) their weights; `place` (n, 3)."""
+
+    element: np.ndarray
+    layer: np.ndarray
+    rows: np.ndarray
+    weights: np.ndarray
+    place: np.ndarray
+
+    def stress(self, s: np.ndarray) -> np.ndarray:
+        return np.einsum("nk,nkj->nj", self.weights, s[self.rows])
+
+
+LINE_PLACES = (-1.0, -0.5, 0.0, 0.5, 1.0)  # where a crossing is sought along each element: its sides, its middle and between
 
 
 @dataclass(frozen=True)
@@ -585,20 +609,31 @@ def read_results(model: WingModel, dat: str, solve_seconds: float = 0.0, equatio
         u = np.zeros((n, 3))
         u[values[:, 0].astype(int) - 1] = values[:, 1:4] * MM
         displacement[name] = u
-    stress, point_element, point_layer = {}, None, None
+    stress, point_element, point_layer, point_in_plane = {}, None, None, None
     for name, block in zip(names, stresses):
         values = np.array([[float(v) for v in line.split()[:8]] for line in block])
         if point_element is None:
             point_element = values[:, 0].astype(np.int64) - 1
             point = values[:, 1].astype(np.int64) - 1
             point_layer = point // POINTS_IN_PLANE // POINTS_PER_LAYER
+            point_in_plane = point % POINTS_IN_PLANE
             counts = np.array([len(section.layers) for section in model.sections])[model.section_of[point_element]]
             if (point_layer >= counts).any():
                 raise WingModelError("CalculiX printed more integration points than the elements' layers hold")
         s = values[:, 2:8] * MPA  # sxx, syy, szz, sxy, sxz, syz in the layer's axes
         stress[name] = s[:, [0, 1, 2, 3, 4, 5]]
     return PatternResults(displacement=displacement, stress=stress, point_element=point_element, point_layer=point_layer,
-                          solve_seconds=solve_seconds, equations=equations)
+                          solve_seconds=solve_seconds, equations=equations, point_in_plane=point_in_plane)
+
+
+def point_places(model: WingModel, results: PatternResults) -> np.ndarray:
+    """Where each integration point lies on the mid-surface (points, 3), m: the element's eight nodes weighted by the S8R shape
+    functions at the point's own coordinates (`IN_PLANE_POINTS`). Without the in-plane index, the element's centroid."""
+    element = results.point_element
+    if results.point_in_plane is None:
+        return model.mesh.nodes[model.mesh.elements[element, :4]].mean(axis=1)
+    shapes = np.array([serendipity(xi, eta)[0] for xi, eta in IN_PLANE_POINTS])  # (4, 8)
+    return np.einsum("pk,pkj->pj", shapes[results.point_in_plane], model.mesh.nodes[model.mesh.elements[element]])
 
 
 def run_wing_model(model: WingModel, workdir: Path | str | None = None, ccx: str | None = None, threads: int = 4,
@@ -643,6 +678,70 @@ def root_zone(model: WingModel) -> float:
     return max(top - bottom for top, bottom in zip(model.section.spar_top_m, model.section.spar_bottom_m))
 
 
+def line_readings(model: WingModel, results: PatternResults, station_m: float) -> LineReadings:
+    """The checks read on the line `station_m` from the root as well as past it (ADR-0117 amendment 2): the field near the root zone's
+    line falls away from the root, so the lowest past the line sits on its first row of points, whose distance from the line is the
+    mesh's; read on the line itself, it is a value at a fixed place. In each element the line crosses (its nodes on both sides), the
+    places where the mid-surface meets the station are found along the element's own coordinates at `LINE_PLACES`, and at each, each
+    layer's stress at both levels is the bilinear field through the level's four in-plane points (2 by 2 Gauss points at
+    +-1/sqrt(3)), evaluated there, as the points' values are carried to a node. Empty without the points' in-plane order."""
+    empty = LineReadings(np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64), np.zeros((0, 4), dtype=np.int64), np.zeros((0, 4)),
+                         np.zeros((0, 3)))
+    if results.point_in_plane is None:
+        return empty
+    nodes, elements = model.mesh.nodes, model.mesh.elements
+    station = nodes[elements[:, :8], 1]
+    crossing = np.flatnonzero((station.min(axis=1) < station_m) & (station.max(axis=1) > station_m))
+    if not crossing.size:
+        return empty
+    # the points of the crossing elements by (element, layer, level, in-plane point): two levels in print order, bottom first
+    element, layer, in_plane = results.point_element, results.point_layer, results.point_in_plane
+    chosen = np.flatnonzero(np.isin(element, crossing))
+    order = chosen[np.lexsort((chosen, in_plane[chosen], layer[chosen], element[chosen]))]
+    key = np.c_[element[order], layer[order], in_plane[order]]
+    level = np.zeros(order.size, dtype=np.int64)
+    level[1:] = np.all(key[1:] == key[:-1], axis=1)  # the second of a pair is the upper level
+    table: dict[int, dict[tuple[int, int], np.ndarray]] = {}
+    for row, (e, j, g), v in zip(order, key.tolist(), level.tolist()):
+        table.setdefault(e, {}).setdefault((j, v), np.full(4, -1, dtype=np.int64))[g] = row
+    gauss = np.array(IN_PLANE_POINTS)
+    out_element, out_layer, out_rows, out_weights, out_place = [], [], [], [], []
+    samples = np.linspace(-1.0, 1.0, 41)
+    for e in crossing.tolist():
+        xyz = nodes[elements[e, :8]]
+        found = []
+        for fixed in LINE_PLACES:
+            for along_xi in (True, False):
+                ys = np.array([serendipity(t, fixed)[0] @ xyz[:, 1] if along_xi else serendipity(fixed, t)[0] @ xyz[:, 1] for t in samples])
+                for k in np.flatnonzero(np.sign(ys[:-1] - station_m) * np.sign(ys[1:] - station_m) < 0).tolist():
+                    lo, hi = samples[k], samples[k + 1]
+                    for _ in range(40):  # bisection on the station along the element's coordinate
+                        mid = 0.5 * (lo + hi)
+                        y_lo = serendipity(lo, fixed)[0] @ xyz[:, 1] if along_xi else serendipity(fixed, lo)[0] @ xyz[:, 1]
+                        y_mid = serendipity(mid, fixed)[0] @ xyz[:, 1] if along_xi else serendipity(fixed, mid)[0] @ xyz[:, 1]
+                        lo, hi = (lo, mid) if (y_lo - station_m) * (y_mid - station_m) <= 0 else (mid, hi)
+                    t = 0.5 * (lo + hi)
+                    found.append((t, fixed) if along_xi else (fixed, t))
+        unique: list[tuple[float, float]] = []
+        for xi, eta in found:
+            if all(abs(xi - a) + abs(eta - b) > 1e-6 for a, b in unique):
+                unique.append((xi, eta))
+        for xi, eta in unique:
+            weights = ((1 + np.sign(gauss[:, 0]) * xi / A_POINT) / 2) * ((1 + np.sign(gauss[:, 1]) * eta / A_POINT) / 2)
+            where = serendipity(xi, eta)[0] @ xyz
+            for (j, _), rows in table.get(e, {}).items():
+                if (rows < 0).any():
+                    continue
+                out_element.append(e)
+                out_layer.append(j)
+                out_rows.append(rows)
+                out_weights.append(weights)
+                out_place.append(where)
+    if not out_element:
+        return empty
+    return LineReadings(np.array(out_element), np.array(out_layer), np.array(out_rows), np.array(out_weights), np.array(out_place))
+
+
 def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -> list[FeCase]:
     """Every flight case the envelope states, as a sum of the load patterns: tip deflection and twist, and the lowest strength
     ratio of the skins', webs' and ribs' plies and of the core in shear, outboard of the root zone and everywhere."""
@@ -650,12 +749,17 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
     cases, _ = flight_cases(envelope, wing.geometry.chord_m)
     front, rear, x_front, x_rear = _tip(model)
     lamina = wing.skin.material.lamina
-    element, layer = results.point_element, results.point_layer
+    zone = root_zone(model)
+    line = line_readings(model, results, zone)  # the line's own readings follow the points (amendment 2)
+    points = results.point_element.size
+    element, layer = np.concatenate([results.point_element, line.element]), np.concatenate([results.point_layer, line.layer])
     parts = model.part_of[element]
     is_ply, angle, _ = model.layer_table(element, layer)
     kinds = np.where(model.kind_of[element] == "cap", "skin", model.kind_of[element])  # a cap's plies count with the skin's
-    centroid = model.mesh.nodes[model.mesh.elements[:, :4]].mean(axis=1)
-    outboard = centroid[element, 1] >= root_zone(model)
+    place = np.vstack([point_places(model, results), line.place])  # each point's own place: the line is met point by point
+    on_line = np.arange(element.size) >= points
+    outboard = on_line | (place[:, 1] >= zone)
+    anywhere = ~on_line  # the root's own: the points alone
     core_strength = {name: getattr(layup.core, "shear_strength_Pa", None) for name, layup in
                      (("skin", wing.skin), ("spar", wing.spar), ("rib", wing.rib)) if layup is not None}
     out = []
@@ -663,6 +767,7 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
         factors = case_factors(case, wing, envelope)
         u = sum(factors[name] * results.displacement[name] for name in model.patterns)
         s = sum(factors[name] * results.stress[name] for name in model.patterns)
+        s = np.vstack([s, line.stress(s)])
         w_front, w_rear = float(u[front, 2].mean()), float(u[rear, 2].mean())
         deflection = w_front + (w_rear - w_front) * (shear_center_m - x_front) / (x_rear - x_front)
         twist = (w_front - w_rear) / (x_rear - x_front)
@@ -678,8 +783,8 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
             if not (kinds == kind).any():
                 continue
             chosen = is_ply & (kinds == kind)
-            checks.append(_check(name, ratios, modes, chosen & outboard, element, parts, angle, centroid, envelope))
-            root_checks.append(_check(name, ratios, modes, chosen, element, parts, angle, centroid, envelope))
+            checks.append(_check(name, ratios, modes, chosen & outboard, element, parts, angle, place, envelope, on_line))
+            root_checks.append(_check(name, ratios, modes, chosen & anywhere, element, parts, angle, place, envelope, on_line))
         tau = np.hypot(s[:, 4], s[:, 5])
         core_ratio = np.full(len(element), np.inf)
         core_points = ~is_ply
@@ -689,22 +794,22 @@ def fe_cases(model: WingModel, results: PatternResults, shear_center_m: float) -
                 core_ratio[chosen] = strength / np.maximum(tau[chosen], 1e-300)
         if core_points.any() and any(v is not None for v in core_strength.values()):
             mode, no_angle = np.full(len(element), "core shear", dtype=object), np.full(len(element), np.nan)
-            checks.append(_check("core shear", core_ratio, mode, core_points & outboard, element, parts, no_angle, centroid, envelope))
-            root_checks.append(_check("core shear", core_ratio, mode, core_points, element, parts, no_angle, centroid, envelope))
+            checks.append(_check("core shear", core_ratio, mode, core_points & outboard, element, parts, no_angle, place, envelope, on_line))
+            root_checks.append(_check("core shear", core_ratio, mode, core_points & anywhere, element, parts, no_angle, place, envelope, on_line))
         out.append(FeCase(case=case, factors=factors, tip_deflection_m=deflection, tip_twist_rad=twist, applied_lift_N=applied,
                           checks=tuple(checks), root_checks=tuple(root_checks)))
     return out
 
 
-def _check(name, ratios, modes, chosen, element, parts, angle, centroid, envelope) -> FeCheck:
+def _check(name, ratios, modes, chosen, element, parts, angle, place, envelope, on_line=None) -> FeCheck:
     if not chosen.any() or not np.isfinite(ratios[chosen]).any():
         return FeCheck(name, math.inf, math.inf, None if envelope.proof_factor is None else math.inf, None, None, None, None, None)
     index = np.nonzero(chosen)[0]
     k = index[np.argmin(ratios[index])]
     value = float(ratios[k])
-    e = element[k]
     return FeCheck(name, value, value / envelope.ultimate_factor - 1, None if envelope.proof_factor is None else value / envelope.proof_factor - 1,
-                   str(parts[k]), float(centroid[e, 1]), float(centroid[e, 0]), None if math.isnan(angle[k]) else float(angle[k]), str(modes[k]))
+                   str(parts[k]), float(place[k, 1]), float(place[k, 0]), None if math.isnan(angle[k]) else float(angle[k]), str(modes[k]),
+                   bool(on_line is not None and on_line[k]))
 
 
 # ---------------------------------------------------------------------------------------------------------------- modes

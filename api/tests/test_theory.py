@@ -179,6 +179,7 @@ WING_ASKS = {
     "does my skin meet the 10% rule?": "rules:the-10-rule",
     "which ASTM test gives the compression allowable?": "tests:compression-along-the-fibres",
     "what allowables are you using for the spar caps?": "allowables:which-strengths-a-wing-used",
+    "why is the root margin not known?": "fea:10-the-wing-in-calculix-10-8-the-root-zone-s-line-and-whether-its-lowest-has-settled",
 }
 # Other words for the same subjects, as engineers type them: each finds its section first.
 OTHER_WORDS = {

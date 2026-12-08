@@ -150,14 +150,15 @@ def size(nodes: int, rings: int) -> float:
     return 1.0 / math.sqrt(nodes * rings)
 
 
-def estimate(answers: list[float], sizes: list[float] | None = None) -> dict[str, Any] | None:
+def estimate(answers: list[float], sizes: list[float] | None = None, formal: float | None = FORMAL_ORDER) -> dict[str, Any] | None:
     """The estimate of the error left in the last of the last three answers, by the grid convergence index of Celik et al. (2008), which
     allows the uneven steps that whole rows make: with the sizes h1 > h2 > h3 of the three meshes (`size`; steps of `RATIO` when not
     given), the steps d1 = a2 - a1 and d2 = a3 - a2 and the refinement ratios r32 = h1 / h2 and r21 = h2 / h3, the order p the series
     shows solves p = |ln|d1 / d2| + ln((r21^p - 1) / (r32^p - 1))| / ln r21, and the error left is Fs |d2| / (r21^q - 1) as a fraction of
     |a3|, with the order q and the factor of safety Fs that `order_and_safety` takes from p (`order` is p, `order_used` q, `safety` Fs). `monotone` when the three
     move one way and the order is positive (the steps shrink as the mesh does), the only case the estimate holds for. Two steps of no
-    size (below `STILL`) are a settled answer: the hole's rows do not move it. None for fewer than three answers."""
+    size (below `STILL`) are a settled answer: the hole's rows do not move it. None for fewer than three answers. `formal` is the
+    quantity's formal order, the hole's by default; None for a quantity with none, which takes the cautious branch always."""
     if len(answers) < 3:
         return None
     a1, a2, a3 = answers[-3:]
@@ -174,19 +175,20 @@ def estimate(answers: list[float], sizes: list[float] | None = None) -> dict[str
     order = observed_order(d1, d2, h1 / h2, h2 / h3) if ratio > 0.0 else None
     if order is None:
         return {"ratio": float(ratio), "order": None, "left": None, "monotone": False}
-    used, safety = order_and_safety(order)
+    used, safety = order_and_safety(order, formal)
     left = safety * abs(d2) / ((h2 / h3) ** used - 1.0) / scale
     return {"ratio": float(ratio), "order": float(order), "order_used": float(used), "safety": float(safety), "left": float(left),
             "monotone": True}
 
 
-def order_and_safety(order: float) -> tuple[float, float]:
+def order_and_safety(order: float, formal: float | None = FORMAL_ORDER) -> tuple[float, float]:
     """The order the estimate is made with and its factor of safety, from the order a series shows: where it agrees with the formal
     order within `ORDER_AGREES`, the formal order and `SAFETY`; otherwise that order held between `LEAST_ORDER` and the formal order,
-    and `SAFETY_UNSURE`. A series whose steps shrink faster by chance shows a higher order and would make an estimate too small."""
-    if abs(order - FORMAL_ORDER) <= ORDER_AGREES * FORMAL_ORDER:
-        return FORMAL_ORDER, SAFETY
-    return min(max(LEAST_ORDER, order), FORMAL_ORDER), SAFETY_UNSURE
+    and `SAFETY_UNSURE`. A series whose steps shrink faster by chance shows a higher order and would make an estimate too small. A
+    quantity with no formal order (`formal` None) always takes the second branch, its order held at most `FORMAL_ORDER`."""
+    if formal is not None and abs(order - formal) <= ORDER_AGREES * formal:
+        return formal, SAFETY
+    return min(max(LEAST_ORDER, order), formal if formal is not None else FORMAL_ORDER), SAFETY_UNSURE
 
 
 def observed_order(d1: float, d2: float, r32: float, r21: float) -> float | None:
