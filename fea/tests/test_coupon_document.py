@@ -682,10 +682,15 @@ def test_the_report_of_a_plate_gives_the_pages_answer_and_its_held_edge_sentence
 
 
 def test_the_report_of_a_plate_whose_first_failure_touches_no_held_node_says_nothing_of_a_held_edge(coupon, tmp_path):
-    """The same square on 25 mm elements fails first at its middle (5.2878), on the page and in the report: nothing to say of an edge."""
-    page, text, summary, cover = plate_chapter(coupon, tmp_path, length=200, width=200, element_size=25, loads=[{"region": "Face", "pressure": 0.03}],
-                                               supports=[{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top", "Left", "Right")])
-    assert page["verdict"]["factor"] == pytest.approx(5.2878, abs=5e-5) and summary["fpf"][1] == pytest.approx(page["verdict"]["factor"], rel=1e-12)
+    """A square of eight 0 degree plies simply supported on its four edges, on 25 mm elements, fails first inside the plate (2.1259), on the
+    page and in the report: nothing to say of an edge. (This test was the square clamped all round on 25 mm elements, which read 5.2878
+    at its middle while a clamped edge was read at its centroids; read at the edge itself (ADR-0108 amendment 7) it fails first at its
+    clamped edge, at 2.8017, and the test above covers that.)"""
+    page, text, summary, cover = plate_chapter(coupon, tmp_path, length=200, width=200, element_size=25, angles=[0, 0, 0, 0],
+                                               loads=[{"region": "Face", "pressure": 0.03}],
+                                               supports=[{"region": "Edge-Left", "dofs": [2, 3, 4]}, {"region": "Edge-Right", "dofs": [2, 3, 4]},
+                                                         {"region": "Edge-Bottom", "dofs": [1, 3, 5]}, {"region": "Edge-Top", "dofs": [1, 3, 5]}])
+    assert page["verdict"]["factor"] == pytest.approx(2.1259, abs=5e-5) and summary["fpf"][1] == pytest.approx(page["verdict"]["factor"], rel=1e-12)
     assert summary["fpf_held"] is None and not page["fpf"][page["earliest"]]["touches_held"]
     section = text[text.index(r"\section{First-ply failure}"):]
     assert "The answer is read over the whole model. " in section and "held edge" not in section and "mesh is refined" not in section
