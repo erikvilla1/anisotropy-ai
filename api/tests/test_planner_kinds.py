@@ -636,6 +636,23 @@ def test_the_founders_repair_example_end_to_end(kinds_api, monkeypatch):
 
 
 @needs_test_database
+def test_a_repair_described_in_words_is_planned_and_approved_through_the_route(kinds_api, monkeypatch):
+    """A plan whose step is a description (ADR-0136 amendment 2) is answered by the route and applied by its approval: the plan's step
+    schema did not list `describe`, so the route failed on such a plan with a 500 although the checks had kept it (found 2026-12-07)."""
+    scripted(monkeypatch, DESCRIBE_GOOD)
+    body = a_repair_plan(kinds_api.client, ask=DESCRIBE_ASK).json()
+    assert body["state"] == "proposed" and [s["tool"] for s in body["steps"]] == ["describe", "answer"]
+    assert body["done"] == [body["steps"][0]["line"]], "a description is a change the History says"
+    approved = kinds_api.client.post(f"{PLANS}/{body['id']}/approve", json={"repair": repair(), "base": body["base"]})
+    assert approved.status_code == 200, approved.text
+    done = approved.json()
+    stated = done["repair"]
+    assert (stated["parent"]["E1"], stated["parent"]["ply_thickness"], len(stated["parent"]["layup"])) == (20000.0, 0.2, 6)
+    assert (stated["steps"]["count"], stated["steps"]["length"]) == (3, 10.0) and round(stated["adhesive"]["shear_strength"], 2) == 31.03
+    assert done["plan"]["steps"][0]["state"] == "done" and done["runs"] == []
+
+
+@needs_test_database
 def test_the_repair_cards_contract_a_sweep_its_pick_the_solve_the_bond_and_an_answer(kinds_api, monkeypatch):
     """The repair page's plan card (ADR-0144, step 5, page) is mocked from this plan: every run a repair's approval carries, and an answer
     the page gives, proposed and approved."""

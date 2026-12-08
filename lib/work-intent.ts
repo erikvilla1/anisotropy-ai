@@ -106,6 +106,32 @@ export function saysMore(text: string, reads: (text: string) => boolean = () => 
   return /\d|\[/.test(text) || reads(text);
 }
 
+/** The words that only ask for a kind of work: who asks, the asking, and the kind's and the sections' own names. */
+const ASKING_ONLY = new Set(("i we d m s ll re ve want wants would like need needs to let lets us me can could you please help set setting up setup open start begin "
+  + "make design do create new go take show a an the some my our this that it of for on in at with and now here there analyse analyze analysing analyzing "
+  + "analysis run check test testing work section page workspace fea cad laminate wing wings coupon coupons repair repairs patch patches step stepped steps "
+  + "lap joint joints scarf bonded flush external").split(" "));
+
+/** Whether a message says nothing besides asking for a kind of work ("I want to design a patch repair", "Set up a wing analysis"): what
+ * is left once the asking and the kind's names are taken out is nothing. "A titanium patch over a carbon skin" says more. */
+export function kindOnly(text: string): boolean {
+  return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).every((word) => ASKING_ONLY.has(word));
+}
+
+/** The pages a message can open, each with an assistant that reads what is left for it. */
+export type CarryTarget = WorkTarget | "repair";
+
+/** What a message that opens a page leaves for that page's assistant (ADR-0124 amendment 1): every word goes with it. FEA's own assistant
+ * and CAD's read it whole (`prompt`); the chat of a kind of work shows it at the head of its talk (`setUp`) and reads it too when it says
+ * more than the kind: a coupon's rows its own patterns read (`reads`), a laminate's numbers, a wing's or a repair's anything besides
+ * its name. The start box and the FEA start both carry by this, so no route of theirs opens a page without the words. */
+export function carriedTo(target: CarryTarget, text: string, reads?: (text: string) => boolean): { setUp: string; prompt: string } {
+  const said = text.trim();
+  if (target === "fea" || target === "cad") return { setUp: "", prompt: said };
+  const more = target === "wing" || target === "repair" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
+  return { setUp: said, prompt: saysMore(said, more) ? said : "" };
+}
+
 /** The words that ask to take the part to FEA ("send it to FEA", "open the wing in FEA", "analyse it in fea, please"). */
 const TO_FEA = /\b(?:please\s+)?(?:send|take|move|open|put|bring|carry|pass|hand|go|switch|analy[sz]e|run|solve|check|test|load)(?:\s+(?:it|this|that|them|the\s+(?:part|wing|repair|coupon|model|plate|patch)))?(?:\s+(?:over|across|back|straight))?\s+(?:to|in|into|with|on|through)\s+(?:the\s+)?(?:fea|finite[- ]elements?)\b(?:\s+(?:section|page|analysis))?(?:\s+please)?/gi;
 
