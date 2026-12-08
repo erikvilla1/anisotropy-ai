@@ -17,6 +17,11 @@ What the model is, part by part:
 - Across the width the slice strains as the laminate far from the repair does: a plane element allows no strain across the
   width, so every material is given an expansion of -1 in that direction and the whole slice a temperature equal to the
   laminate's far-field width strain. The strain that makes stress across the width is then that width strain everywhere.
+  A strip (ADR-0131 amendment 4, flush or bonded on top) runs across the panel's whole width, so no laminate beside it holds
+  it to that strain: each column of elements strains across the width as its own stack does, the plies and the adhesive
+  together carrying the load with no force across the width, by laminate theory (`width_strains`, ADR-0132 amendment 3).
+  Each material is then split by the width strain of its elements, each part given its own expansion, and the temperature
+  is 1. Far from the repair the stack is the laminate's, so the strain there is the far field's either way.
 - The middle is a plane of symmetry (no movement along r), and the laminate's bottom face is held flat (no movement along z):
   the panel does not bend, as the hand calculation assumes and as a panel on its structure nearly does.
 - The load is put on the panel's end as the stress each ply has far from the repair, so the end is the laminate theory's.
@@ -62,6 +67,7 @@ from anisotropy_engine.repair import (
     FarField, Region, Repair, RepairError, StepLap, adhesive_stiffness, far_field, lap_steps, ply_axis_stress, ply_stiffness, repair_from_dict,
     repair_lap,
 )
+from anisotropy_engine.repair.solid import plane_stress_stiffness
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .calculix import CalculixError, parse_dat, run_calculix
@@ -102,6 +108,7 @@ class SliceModel:
     hold: str
     cut_faces: str
     deck: str
+    width: np.ndarray  # each element's strain across the width (`width_strains`)
 
     @property
     def fine_m(self) -> float:
@@ -186,6 +193,64 @@ def material_groups(mesh: SliceMesh, stiffness: tuple[np.ndarray, ...]) -> list[
     return found
 
 
+def width_strains(repair: Repair, mesh: SliceMesh, stiffness: tuple[np.ndarray, ...], far: FarField, load_n_per_m: float) -> np.ndarray:
+    """Each element's strain across the width under the load per unit width (ADR-0132 amendment 3). A round repair sits in a
+    wide panel that holds it to the laminate's far-field width strain, everywhere. A strip (ADR-0131 amendment 4) runs across
+    the panel's whole width, with nothing beside it to hold it: each column of elements, a station of the slice, strains
+    across the width as its own stack does. With a_ij the sums of each element's reduced stiffness (free through the
+    thickness, as `plane_stress_stiffness` gives it) times its height, and N the load the station carries,
+
+        strain_x = N / (a_11 - a_12^2 / a_22)        strain_width = -(a_12 / a_22) strain_x
+
+    which is `far_field`'s own rule for the laminate's plies, so a station of laminate alone has the far field's strain. Its
+    plies are held to one width strain, as a laminate's are: each ply free on its own (plane stress) would let a 45 degree ply
+    contract past a 0 degree one beside it and make the laminate softer than laminate theory."""
+    width = np.full(len(mesh.quads), float(far.strain_width))
+    if repair.patch_shape != "strip":
+        return width
+    heights = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
+    reduced = [plane_stress_stiffness(matrix) for matrix in stiffness]
+    stacks: dict[tuple, float] = {}
+    for column in np.unique(mesh.cell[:, 0]):
+        inside = np.flatnonzero(mesh.cell[:, 0] == column)
+        stack = tuple(zip(mesh.cell[inside, 1].tolist(), mesh.region[inside].tolist()))
+        if stack not in stacks:
+            a11, a12, a22 = (math.fsum(float(reduced[region][i, j]) * float(heights[e]) for e, region in zip(inside, mesh.region[inside]))
+                             for i, j in ((0, 0), (0, 1), (1, 1)))
+            strain = -a12 / a22 * float(load_n_per_m) / (a11 - a12**2 / a22)
+            stacks[stack] = float(far.strain_width) if math.isclose(strain, far.strain_width, rel_tol=1e-9, abs_tol=0.0) else strain
+        width[inside] = stacks[stack]
+    return width
+
+
+def across(repair: Repair) -> str:
+    """How a report names the condition across the width (ADR-0132 amendment 3): "far_field", the laminate's far-field width
+    strain everywhere, or "free", each station of a strip its own stack's."""
+    return "free" if repair.patch_shape == "strip" else "far_field"
+
+
+def width_groups(mesh: SliceMesh, stiffness: tuple[np.ndarray, ...], width: np.ndarray) -> list[tuple[int, list[int], np.ndarray, float]]:
+    """The model's materials, each split by the width strain of its elements: its number, its rectangles, its elements and
+    their width strain. A material whose elements share one width strain (every one of a round repair's) keeps its number
+    from `material_groups`; one split in k parts is numbered 100 times that number plus 1 to k."""
+    found = []
+    for number, members, inside in material_groups(mesh, stiffness):
+        values = list(dict.fromkeys(width[inside].tolist()))
+        for k, value in enumerate(values, 1):
+            found.append((number if len(values) == 1 else 100 * number + k, members, inside[width[inside] == value], float(value)))
+    return found
+
+
+def width_load(far: FarField, width: np.ndarray) -> tuple[float, dict[float, str]]:
+    """How a deck puts the width strain on: one temperature for the whole slice and, for each width strain, the expansion
+    across the width that times the temperature makes it. With one width strain everywhere (a round repair) the temperature
+    is the far field's strain and every expansion -1, as before ADR-0132 amendment 3; otherwise the temperature is 1."""
+    values = dict.fromkeys(np.asarray(width, dtype=float).tolist())
+    if len(values) == 1 and next(iter(values)) == far.strain_width:
+        return float(far.strain_width), {value: "-1." for value in values}
+    return 1.0, {value: _number(-value) for value in values}
+
+
 def held_nodes(nodes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """The nodes on the middle of the repair (r = 0) and those on the laminate's bottom face (z = 0)."""
     close = 1e-9 * float(nodes[:, 0].max())
@@ -207,17 +272,20 @@ def end_pressures(mesh: SliceMesh, far: FarField) -> list[tuple[int, float]]:
 
 
 def _deck(repair: Repair, mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarray, stiffness: tuple[np.ndarray, ...], far: FarField,
-          hold: str, load_n_per_m: float) -> str:
+          hold: str, load_n_per_m: float, width: np.ndarray) -> str:
     """The CalculiX deck, in mm, N and MPa. CalculiX's x is the load's direction, its y the thickness and its z the width, so a
     stiffness's rows are renamed on the way: of the slice's (x, width, thickness), CalculiX's 1 is x, 2 the thickness and 3
     the width. Only the nine constants of *ELASTIC, TYPE=ORTHO are written: the terms that tie a turned ply's shear across the
     width to its stretching make no stress in the plane of a slice that neither shears nor moves across its width, and the
     engine puts them back when it works out the ply's own stresses."""
+    temperature, expansion = width_load(far, width)
+    across = (f"the far-field width strain {_number(far.strain_width)} is put on as a temperature" if temperature == far.strain_width else
+              "each station's own width strain is put on as its parts' expansion, the temperature 1 (a strip, ADR-0132 amendment 3)")
     out = ["** A stepped patch repair's slice (ADR-0132), written by anisotropy_fea.repair_model. Units: mm, N, MPa.",
-           f"** Load {_number(load_n_per_m / 1e3)} N/mm of width; the far-field width strain {_number(far.strain_width)} is put on as a temperature.",
+           f"** Load {_number(load_n_per_m / 1e3)} N/mm of width; {across}.",
            "*NODE, NSET=NALL"]
     out += [f"{k + 1}, {_number(r / MM)}, {_number(z / MM)}" for k, (r, z) in enumerate(nodes)]
-    for number, members, inside in material_groups(mesh, stiffness):
+    for number, members, inside, strain in width_groups(mesh, stiffness, width):
         c = stiffness[members[0]] / MPA  # rows and columns: xx, yy (width), zz (thickness), yz, xz, xy
         out.append(f"** Material {number}: {', '.join(mesh.regions[index].name for index in members)}")
         out.append(f"*ELEMENT, TYPE=CPE8R, ELSET=M{number}")
@@ -225,7 +293,7 @@ def _deck(repair: Repair, mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarr
         out += [f"*MATERIAL, NAME=MAT{number}", "*ELASTIC, TYPE=ORTHO",
                 # D1111, D1122, D2222, D1133, D2233, D3333, D1212, D1313, then D2323 on the next line
                 ", ".join(_number(v) for v in (c[0, 0], c[0, 2], c[2, 2], c[0, 1], c[2, 1], c[1, 1], c[4, 4], c[5, 5])), _number(c[3, 3]),
-                "*EXPANSION, TYPE=ORTHO, ZERO=0.", "0., 0., -1.",
+                "*EXPANSION, TYPE=ORTHO, ZERO=0.", f"0., 0., {expansion[strain]}",
                 f"*SOLID SECTION, ELSET=M{number}, MATERIAL=MAT{number}", "1."]
     out.append("*ELSET, ELSET=EALL, GENERATE")
     out.append(f"1, {len(elements)}, 1")
@@ -236,7 +304,7 @@ def _deck(repair: Repair, mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarr
     out += _rows([k + 1 for k in bottom])
     out += ["*BOUNDARY", "MIDDLE, 1, 1, 0.", f"{'NALL' if hold == 'everywhere' else 'BOTTOM'}, 2, 2, 0.",
             "*INITIAL CONDITIONS, TYPE=TEMPERATURE", "NALL, 0.",
-            "*STEP", "*STATIC", "*TEMPERATURE", f"NALL, {_number(far.strain_width)}",
+            "*STEP", "*STATIC", "*TEMPERATURE", f"NALL, {_number(temperature)}",
             "** The load: each ply's far-field stress on the panel's end (face 2 of an element is its edge at the larger r).", "*DLOAD"]
     out += [f"{e + 1}, P2, {_number(pressure / MPA)}" for e, pressure in end_pressures(mesh, far)]
     out += ["*EL PRINT, ELSET=EALL", "S, E", "*END STEP"]
@@ -281,8 +349,9 @@ def build_slice_model(repair: Repair, load_n_per_m: float, *, element_size_m: fl
     except (RepairError, ShapeError) as error:
         raise SliceModelError(str(error)) from error
     nodes, elements = _eight_node(mesh)
-    deck = _deck(repair, mesh, nodes, elements, stiffness, far, hold, float(load_n_per_m))
-    return SliceModel(repair, float(load_n_per_m), mesh, nodes, elements, stiffness, far, hold, cut_faces, deck)
+    width = width_strains(repair, mesh, stiffness, far, float(load_n_per_m))
+    deck = _deck(repair, mesh, nodes, elements, stiffness, far, hold, float(load_n_per_m), width)
+    return SliceModel(repair, float(load_n_per_m), mesh, nodes, elements, stiffness, far, hold, cut_faces, deck, width)
 
 
 def read_results(model: SliceModel, dat_text: str, seconds: float = 0.0, equations: int | None = None, solver: str | None = None) -> SliceResults:
@@ -332,10 +401,11 @@ def matched_results(model: SliceModel, strain: np.ndarray, stress: np.ndarray, s
 
 
 def _strain_in_slice_axes(model: SliceModel, strain: np.ndarray) -> np.ndarray:
-    """The six strains of every row in the slice's axes (xx, yy, zz, yz, xz, xy) from the three the plane has: the width
-    strain is the laminate's far-field one, and the slice neither shears in the laminate's plane nor across its width."""
+    """The six strains of every element in the slice's axes (xx, yy, zz, yz, xz, xy) from the three the plane has: the width
+    strain is the model's (the laminate's far-field one, or a strip's station's own), and the slice neither shears in the
+    laminate's plane nor across its width."""
     full = np.zeros((len(strain), 6))
-    full[:, 0], full[:, 1], full[:, 2], full[:, 4] = strain[:, 0], model.far.strain_width, strain[:, 1], strain[:, 2]
+    full[:, 0], full[:, 1], full[:, 2], full[:, 4] = strain[:, 0], model.width, strain[:, 1], strain[:, 2]
     return full
 
 
@@ -643,7 +713,7 @@ def slice_report(answer: SliceAnswer, units: str) -> dict:
         "model": {"solver": "CalculiX" + (f" {results.solver}" if results.solver else ""), "element": "CPE8R", "elements": int(len(model.elements)),
                   "nodes": int(len(model.nodes_m)), "equations": results.equations, "seconds": round(results.seconds, 2),
                   "element_size": float(np.max(np.diff(model.mesh.r_lines_m))) / length, "fine_size": model.fine_m / length, "hold": model.hold,
-                  "cut_faces": model.cut_faces},
+                  "cut_faces": model.cut_faces, "width": across(repair)},
         "checks": {"equilibrium": answer.equilibrium_error, "far_field": answer.far_field_error},
         "far_field": {"strain_x": model.far.strain_x, "strain_width": model.far.strain_width,
                       "ply_stress_x": [value / stress for value in model.far.ply_stress_x]},
