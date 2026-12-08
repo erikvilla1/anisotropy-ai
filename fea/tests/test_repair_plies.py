@@ -625,3 +625,74 @@ def test_the_report_gives_the_repairs_load_and_modulus_as_shares_of_the_panels_w
     assert 50e3 < panel["modulus"] < 150e3  # MPa
     assert report["headline"].endswith(f"in this model; the repair carries {panel['share']:.1%} of it.")
     assert f"The same panel without its repair carries {panel['held']:.4g} N/mm and not {panel['not_held']:.4g}" in report["headline"]
+
+
+YIELD_ONLY = {"shear_yield": 30.0, "shear_hardening": 800.0, "shear_hardening_power": 0.5}
+
+
+def _held_states(repair, loads, tolerance=1e-5):
+    """The panel without its repair held at each load in turn, from the damage the last left: the model, the holder, and each
+    load's state (load, damage, displacement)."""
+    built = build_plies_model(repair, unrepaired=True)
+    holder = Holder(built.model, tolerance=tolerance, tied=built.end)
+    damage, states = holder.begin(), []
+    for load in loads:
+        held = holder.hold(load, damage, 3000)
+        assert held.held
+        damage = held.damage
+        states.append((load, damage, held.displacement))
+    return built, holder, states
+
+
+def _shear_of(strain: float) -> float:
+    """The shear stress the stated yield law gives at an engineering shear strain, rising (the law's inverse, by halving)."""
+    g, y0, c, n = SMALL_G12, 30e6, 800e6, 0.5
+    low, high = 0.0, g * strain
+    for _ in range(200):
+        tau = 0.5 * (low + high)
+        reached = tau / g + (2 * ((tau - y0) / c) ** (1 / n) if tau > y0 else 0.0)
+        low, high = (tau, high) if reached < strain else (low, tau)
+    return tau
+
+
+SMALL_G12 = repair_from_dict(SMALL)[0].parent_material.lamina.G12
+
+
+def test_a_strip_of_plies_at_45_degrees_alone_pulled_returns_the_plies_shear_law() -> None:
+    """ADR-0141 amendment 4: a strip is free across its width station by station, and as its plies yield its width strain
+    follows them. A [45/-45]s strip pulled is the standard test of a ply's shear: its plies' shear stress is half the stress
+    along the strip, and their shear strain the strain along it less the strain across it. Its run returns the stated law,
+    the elastic line and then the yield's curve, within the hold's tolerance. Held at the width strain of the undamaged
+    laminate, as it was before, its plies read 0.37 of the law's shear strain at a shear stress of 184 MPa."""
+    repair = repair_from_dict(small(parent={"layup": [45, -45, -45, 45], **YIELD_ONLY}))[0]
+    built, holder, states = _held_states(repair, np.linspace(10e3, 80e3, 8))
+    plies = built.plies
+    assert plies.follows_width
+    for load, damage, displacement in states:
+        own = plies.own_strain(displacement, load, damage.plies, holder._pulled)
+        tau = load / repair.thickness_m / 2
+        assert np.abs(own[:, 5]).std() < 1e-9 * np.abs(own[:, 5]).mean()  # pulled evenly: every element alike
+        assert tau == pytest.approx(_shear_of(float(np.abs(own[:, 5]).mean())), rel=1e-4)
+    assert np.abs(damage.plies[5]).max() > 0.1 * np.abs(own[:, 5]).max()  # into the yield: more than a tenth of the strain is plastic
+
+
+def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_the_45s_secant_stiffness() -> None:
+    """Before any ply cracks, a [0/90/45/-45]s strip whose 45s yield strains along the load, and its 45s shear, as laminate
+    theory gives them with the 45s' shear modulus their secant one on the stated law at that strain, within a part in a million."""
+    from anisotropy_engine.laminate import Ply
+    from anisotropy_engine.response import Loads, midplane_response
+
+    repair = repair_from_dict(small(parent={"layup": [0, 90, 45, -45, -45, 45, 90, 0], **YIELD_ONLY}))[0]
+    built, holder, states = _held_states(repair, np.linspace(450e3, 600e3, 4))
+    plies, material = built.plies, repair.parent_material.lamina
+    for load, damage, displacement in states:
+        assert not any(np.any(crack > 0) for crack in plies.five(damage.plies))
+        own = plies.own_strain(displacement, load, damage.plies, holder._pulled)
+        shear = float(np.abs(own[plies.angle_deg == 45, 5]).mean())
+        secant = _shear_of(shear) / shear
+        laminate = [Ply(material=material.model_copy(update={"G12": secant}) if abs(angle) == 45 else material, angle_deg=angle,
+                        thickness_m=repair.ply_thickness_m) for angle in repair.parent_angles]
+        strain, _ = midplane_response(laminate, Loads(Nx=load))
+        assert float(own[plies.angle_deg == 0, 0].mean()) == pytest.approx(strain[0], rel=1e-6)
+        assert shear == pytest.approx(abs(strain[0] - strain[1]), rel=1e-6)
+    assert np.abs(damage.plies[5]).max() > 0  # the 45s have yielded

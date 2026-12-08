@@ -208,6 +208,10 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
                       # a strip pulled evenly breaks across one section, not along its whole length at once: its middle, where
                       # the half slice's band lies by symmetry (the panel without its repair)
                       breaks=mesh.cell[:, 0] == 0 if unrepaired else True,
+                      # a strip, and the panel without its repair, are free across the width station by station: as their plies
+                      # crack and yield, each station's width strain follows its stack; a round repair's panel holds it
+                      **(dict(stations=mesh.cell[:, 0], heights=np.diff(mesh.z_lines_m)[mesh.cell[:, 1]])
+                         if unrepaired or repair.patch_shape == "strip" else {}),
                       **({} if not (bend[:, 0].any() or bend[:, 3].any()) else dict(zip(("shear_yield", "shear_hardening", "shear_power", "shear_onset", "shear_rate",
                                                                   "shear_most"), bend.T))))
     try:
@@ -305,8 +309,9 @@ def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
     """The force along the load the plies carry across every station (N/m), at a state with its damage: each element's mean
     stress along the load times its height, summed through the thickness."""
     plies, mesh = built.plies, built.built.mesh
-    own = plies.own_strain(held.displacement, held.load)
-    pulled = plies.pulled(own, held.damage.plies, (np.ones(len(own), dtype=bool),) * 2)
+    whole = (np.ones(len(plies.angle_deg), dtype=bool),) * 2
+    own = plies.own_strain(held.displacement, held.load, held.damage.plies, whole)
+    pulled = plies.pulled(own, held.damage.plies, whole)
     stress = plies.stress(own, held.damage.plies, pulled)
     slice_stress = plies.in_slice_axes(stress)[:, 0]
     if built.built.flat is not None:  # a gripped strip: the stress turned with the element (ADR-0195, `repair_grips.along_load`)
@@ -383,7 +388,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     if not first.held:
         raise BondRunError("The slice does not hold the load at which it first softens: the model cannot be carried from there")
     plies = built.plies
-    each = plies.nearness_each(plies.own_strain(holder.unit, 1.0), damage.plies)
+    each = plies.nearness_each(plies.own_strain(holder.unit, 1.0, damage.plies), damage.plies)
     nearest = max(float(near.max()) for near in each.values())
     # the first softening is a ply's when a ply reaches its onset at the load the whole model first softens at
     ply_first = holder.onset_load >= 1.0 / max(nearest, 1e-300) * (1 - 1e-9)

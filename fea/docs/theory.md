@@ -807,6 +807,16 @@ and every element and every pair then takes the damage of the strains found, nev
 
 <!-- code: Holder.hold, largest_load -->
 
+A strip, and the panel without its repair, are free across their width (Section 12.2), and as their plies are damaged and yield a station narrows more under the same pull. So there each station's strain across the width follows its own stack with its damage (ADR-0141 amendment 4). With $`a_{ij}`$ the sums over the station's plies of their stiffnesses free through their thickness, with their damage, times their heights, and $`p_i`$ those of the stress its plastic shear strain takes out (Section 13.6), the in-plane shear held at none as a balanced laminate's,
+
+```math
+a_{11}\,\varepsilon_x + a_{12}\,\varepsilon_y = \lambda_N + p_x, \qquad a_{12}\,\varepsilon_x + a_{22}\,\varepsilon_y = p_y
+```
+
+and the width strain the run uses is the undamaged one plus the change in $`\varepsilon_y`$ from the undamaged stack to the damaged, so that with no damage nothing moves. It is found at every turn of a hold, in the strains the damage grows by and in the load of each solve. A strip of ±45° plies alone, pulled past yield, then returns its plies' stated shear law within 1e-4 (held at the undamaged width strain it read 0.37 of the law's shear strain at 184 MPa), and a $`[0/45/-45/90]_s`$ strip held while all its plies are whole matches laminate theory with each 45° ply's secant shear modulus within 1e-6 (`tests/test_repair_plies.py`). It is computed by `PlyDamage.width_now`.
+
+<!-- code: PlyDamage.width_now -->
+
 ### 13.4 What is read back
 
 The load at which anything first softens and what it was; the largest load the slice holds and the smallest it does not, so the load it carries lies between them; what had failed at the largest load held, as lengths of bond past its strength and parted and as counts of elements broken across the fibres, crushed or cracked along them with the worst one's place; and the loads held in order with the movement of the panel's end. One check is made on every run: at the largest load held the plies' forces along the load add up to the load at every station within $`10^{-3}`$ of it. A mesh study, the same repair on meshes each four fifths of the one before, is run beside the answer and its spread reported with the load. The answer, the study and the report in the file's units are computed by `run_plies`, `mesh_study` and `plies_report`.
@@ -867,7 +877,7 @@ On a $`[0/90]_s`$ strip held flat and gripped with a gauge, the panel without it
 
 ### 13.8 What the run leaves out
 
-A pocket's resin (ADR-0199) stays elastic: it is not a ply, no strength of it is stated, and the plies' counts leave it out. The laminate's own plies never part from each other, so a laminate that splits between its plies at a ledge is not seen, and the patch's plies part only where the repair says they may. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). A ply's shear yields and softens only where its repair says, and only in the run that follows the plies: the hand calculation, the elastic solve and the bond run keep it linear, and no ply's shear unloads along any line but its own. Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. The strain across the width stays the undamaged laminate's. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.
+A pocket's resin (ADR-0199) stays elastic: it is not a ply, no strength of it is stated, and the plies' counts leave it out. The laminate's own plies never part from each other, so a laminate that splits between its plies at a ledge is not seen, and the patch's plies part only where the repair says they may. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). A ply's shear yields and softens only where its repair says, and only in the run that follows the plies: the hand calculation, the elastic solve and the bond run keep it linear, and no ply's shear unloads along any line but its own. Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. A round repair's strain across the width stays the far field's undamaged laminate's, held by the panel round it. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.
 
 ## 14. A plate followed as its shape changes (`large_displacement.py`)
 
