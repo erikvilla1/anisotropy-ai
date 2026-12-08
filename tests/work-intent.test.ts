@@ -13,8 +13,9 @@ test("the workspace has three sections, FEA, CAD and Laminate, in that order, an
   assert.deepEqual(WORKSPACES.map((w) => w.title), ["FEA", "CAD", "Laminate"]);
   assert.deepEqual(WORKSPACES.map((w) => w.href), ["/workspace/fea", "/workspace/cad", "/workspace/laminate"]);
   assert.equal("planned" in workspace("cad"), false); // built: the part made from a template (ADR-0149)
-  assert.deepEqual(FEA_KINDS.map((k) => k.id), ["coupon", "wing", "repair"]); // the wing and the repair on their own pages under FEA (ADR-0118 amendment 1, ADR-0135)
-  assert.deepEqual(FEA_KINDS.map((k) => k.href), [undefined, "/workspace/wing", "/workspace/repair"]);
+  // the wing, the repair and the bonded joint on their own pages under FEA (ADR-0118 amendment 1, ADR-0135, ADR-0184)
+  assert.deepEqual(FEA_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint"]);
+  assert.deepEqual(FEA_KINDS.map((k) => k.href), [undefined, "/workspace/wing", "/workspace/repair", "/workspace/joint"]);
   assert.deepEqual(ASKED_KINDS, ["coupon", "wing"]); // a model is offered only the kinds whose page it has been taught
   assert.equal(COUPON_HREF, "/workspace/fea?for=coupon");
 });

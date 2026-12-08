@@ -59,6 +59,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "starting the wing's check": "The check could not be started",
   "the wing's check": "The check's progress could not be read",
   "the repair calculation": "The repair could not be worked",
+  "the joint calculation": "The joint could not be worked",
   "the solve of the slice": "The slice could not be solved",
   "the bond's run": "The bond could not be followed",
   "starting the repair's run": "The repair's run could not be started",

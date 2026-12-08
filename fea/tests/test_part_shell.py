@@ -436,6 +436,37 @@ def test_the_example_wing_on_our_shell_is_calculixs_on_the_same_mesh_and_balance
     assert twin["passed"], twin["says"]
     assert twin["displacement"] < 0.003 and twin["stress_median"] < 0.003 and twin["stress_95th"] < 0.02 and twin["stress_largest"] < 0.1
     assert twin["elements_away"] == 240 and twin["says"].startswith("on the same mesh this answer's displacements are within 0.20 % of a ")
+    # the ribs, bent over their 47 mm depth, store 17 % of their bending energy in shear through the thickness (amendment 7)
+    assert twin["thick"] == ["W6", "W7", "W8"] and "; and W6, W7 and W8 are thick for a shell: the shear through their thickness stores " \
+        in twin["not_compared"]
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_wall_thick_for_a_shell_is_not_compared_with_the_second_solver(tmp_path):
+    """ADR-0182 amendment 7. A [0/90/0/90]s IM7/8552 plate clamped on its four edges under a pressure, 20 elements across: 100
+    thicknesses across it stores 2 % of its bending energy in shear through the thickness, and the second solver agrees with it (0.89 %
+    and 0.90 % measured); 10 across it stores 179 %, our shell bends 13.8 % more than the second solver's one brick through the laminate,
+    and the twin says it is thick for a shell and compares nothing, so the difference is never read as a fault of the answer."""
+    drawn, thickness, found = Drawn(tmp_path), len(CROSS_PLY) * PLY_MM, {}
+    for across in (100, 10):
+        side = round(across * thickness, 3)
+        path = drawn.write(lambda occ, side=side: occ.addRectangle(0, 0, 0, side, side), f"plate-{across}.step")
+        mapped = read_part_map(path)
+        stated = setup(["W1"], CROSS_PLY, clamped(*[("W1", edge["id"]) for edge in mapped["walls"][0]["edges"]]),
+                       [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 100.0, "pushes_on": "side_a"}])
+        ours = solve(path, mapped, stated, element_size_mm=round(side / 20, 4))
+        found[across] = (ours, second_solver_check(ours, path, mapped, stated), (path, mapped, stated))
+    thin, twin, _ = found[100]
+    assert thin.shear_share == pytest.approx(0.0197, abs=0.001) and twin["passed"] and twin["thick"] == [] and twin["displacement"] < 0.01
+    thick, twin, (path, mapped, stated) = found[10]
+    assert thick.shear_share == pytest.approx(1.79, abs=0.02) and thick.wall_shear_shares == {"W1": thick.shear_share}
+    assert twin["run"] is False and not twin["passed"] and twin["thick"] == ["W1"]
+    assert twin["says"] == ("a second solver could not check this answer: W1 is thick for a shell: the shear through its thickness stores 179 % "
+                            "of its bending energy, where the second solver's shell is stiffer through the thickness than the shell theory "
+                            "this answer uses, so the two differ there by design")
+    theirs = solve(path, mapped, stated, model=thick.model, shell="calculix")
+    assert np.abs(thick.displacements).max() / np.abs(theirs.displacements).max() == pytest.approx(1.138, abs=0.005)
 
 
 @needs_gmsh

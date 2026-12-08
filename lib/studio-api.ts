@@ -3,6 +3,7 @@
  * the browser draws what the fea package wrote and computes nothing (ADR-0001).
  */
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
+import type { JointAnswer, JointTable } from "./joint";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
@@ -937,6 +938,16 @@ export async function analyzeRepair(apiBaseUrl: string, request: { repair: Repai
   return payload as unknown as RepairAnswer;
 }
 
+/** A bonded joint worked by hand (ADR-0184): the engine reads the table by its own rules and answers each adhesive under the load and at
+ * its elastic limit load, in milliseconds. A table it refuses is refused in its words. */
+export async function analyzeJoint(apiBaseUrl: string, request: { joint: JointTable } | { toml: string }, signal?: AbortSignal): Promise<JointAnswer> {
+  const payload = await call(`${base(apiBaseUrl)}/v1/joints/analyze`, { method: "POST", headers, body: JSON.stringify(request), signal }, "the joint calculation");
+  if (!isObject(payload) || !isObject(payload.joint) || !isObject(payload.report) || !Array.isArray(payload.report.adhesives) || !isObject(payload.report.units)) {
+    throw unreadable("the joint calculation: not a joint's answer");
+  }
+  return payload as unknown as JointAnswer;
+}
+
 /** A repair's slice solved in CalculiX (ADR-0132, ADR-0135): a few seconds, waited for. The engine reads the description first, so a
  * repair the calculation refuses is refused here in the same words; a solve that lacks a value, or that the solver's checks refuse,
  * says so. */
@@ -1562,6 +1573,9 @@ export type PartResult = {
   walls: PartResultWall[];
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
   strength_ratios_missing?: string | null;
+  /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those
+   * with a ply at other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is one, or the part was solved as one layer. */
+  edge_plies?: { walls: string[]; holes: string[]; free_edges: string[]; says: string } | null;
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
