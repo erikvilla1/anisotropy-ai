@@ -7169,7 +7169,7 @@
      }
     ],
     "refined": [],
-    "shell": "CalculiX (S8R)",
+    "shell": "our own shell (MITC4)",
     "solved_here": true,
     "coarse_beside": []
    },
@@ -7186,7 +7186,7 @@
     ],
     "to_say": []
    },
-   "says": "The part is a flat panel 200 x 80 mm (a surface: its layup gives its thickness), with 2 round holes (10 mm and 16 mm), 200 x 80 mm overall: 1 wall, 2 holes. Layups: R1 on W1, 8 plies, 1.46 mm, symmetric and balanced, 0 degrees along +x. Nothing holds the part. Loaded: 1 load, in all (2000, 0, 0) N and (0, 0, 0) N mm about the middle of the part. Mesh: 2.8 mm elements (the solve’s own size), in rings of 64 elements round each hole, about 3,358, solved on CalculiX (S8R). Before a solve: The setup holds the part nowhere: state at least one support on an edge; the supports leave the part free to move along +x; move along +y; move along +z; turn about an axis along +x through (100, 40, 0) mm; turn about an axis along +y through (100, 40, 0) mm; turn about an axis along +z through (100, 40, 0) mm, and the loads push it that way.",
+   "says": "The part is a flat panel 200 x 80 mm (a surface: its layup gives its thickness), with 2 round holes (10 mm and 16 mm), 200 x 80 mm overall: 1 wall, 2 holes. Layups: R1 on W1, 8 plies, 1.46 mm, symmetric and balanced, 0 degrees along +x. Nothing holds the part. Loaded: 1 load, in all (2000, 0, 0) N and (0, 0, 0) N mm about the middle of the part. Mesh: 2.8 mm elements (the solve’s own size), in rings of 64 elements round each hole, about 3,358, solved on our own shell (MITC4). Before a solve: The setup holds the part nowhere: state at least one support on an edge; the supports leave the part free to move along +x; move along +y; move along +z; turn about an axis along +x through (100, 40, 0) mm; turn about an axis along +y through (100, 40, 0) mm; turn about an axis along +z through (100, 40, 0) mm, and the loads push it that way.",
    "situations": [
     "free-to-move"
    ],
