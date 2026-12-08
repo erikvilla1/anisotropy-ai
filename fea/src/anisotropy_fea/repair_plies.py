@@ -194,12 +194,12 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
             woven[element], weft[element] = True, (strengths.F2t, strengths.F2c, weft_t, weft_c)
         if material.shear is not None:
             law = material.shear
-            bend[element] = law.yield_pa, law.hardening_pa, law.power, law.onset_pa, law.rate, law.most
+            bend[element] = [0.0 if value is None else value for value in (law.yield_pa, law.hardening_pa, law.power, law.onset_pa, law.rate, law.most)]
         kind.append(part.kind)
     plies = PlyDamage(compliance, angle, strength[:, 0], strength[:, 1], strength[:, 2], strength[:, 3], energy[:, 0], energy[:, 1],
                       energy[:, 2], energy[:, 3], damages, built.width, woven=woven, weft_tension=weft[:, 0],
                       weft_compression=weft[:, 1], weft_tension_energy=weft[:, 2], weft_compression_energy=weft[:, 3],
-                      **({} if not bend[:, 0].any() else dict(zip(("shear_yield", "shear_hardening", "shear_power", "shear_onset", "shear_rate",
+                      **({} if not (bend[:, 0].any() or bend[:, 3].any()) else dict(zip(("shear_yield", "shear_hardening", "shear_power", "shear_onset", "shear_rate",
                                                                   "shear_most"), bend.T))))
     try:
         model = BondModel(old.nodes, old.elements, old.stiffness, old.under, old.over, old.weight, old.law, old.fixed, built.end_load,

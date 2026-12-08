@@ -328,13 +328,35 @@ def test_a_ply_whose_shear_yields_is_held_at_the_strain_its_law_gives() -> None:
         assert held.movement / (8e-3 * 1e-3) == pytest.approx(float(np.interp(load, pulled, strain)), rel=1e-4)
 
 
+@pytest.mark.parametrize("half", ["yields", "softens"])
+def test_a_ply_with_half_its_shear_law_follows_that_half(half) -> None:
+    """A ply that only yields hardens and never softens; one that only softens softens and never takes a plastic strain
+    (ADR-0203 amendment 1). Each follows its half of the law worked by hand."""
+    off = {"shear_onset": 0.0, "shear_rate": 0.0, "shear_most": 0.0} if half == "yields" else {"shear_yield": 0.0, "shear_hardening": 0.0}
+    plies = bending_bar(angle=0.0, bend=BEND | off).plies
+    by_hand = BEND | ({"shear_onset": 1e30} if half == "yields" else {"shear_yield": 1e30})
+    effective = np.linspace(1e6, 250e6, 600)
+    strain, carried = shear_curve(effective, by_hand)
+    damage, got = plies.begin(), []
+    assert len(damage) == 8
+    for one in strain:
+        own = np.zeros((len(plies.angle_deg), 6))
+        own[:, 5] = one
+        damage = plies.damage(own, damage)
+        got.append(plies.stress(own, damage, (np.ones(len(own), dtype=bool),) * 2)[0, 5])
+    np.testing.assert_allclose(got, carried, rtol=2e-6)
+    assert (damage[7] == 0).all() if half == "yields" else (damage[5] == 0).all()
+
+
 def test_a_model_whose_plies_do_not_yield_has_five_damages_as_before() -> None:
     plies = bar()[0].plies
     assert len(plies.begin()) == 5 and not plies.bends.any()
 
 
 def test_a_ply_whose_shear_yields_needs_every_number_of_its_law() -> None:
-    with pytest.raises(BondError, match="shear rate"):
+    with pytest.raises(BondError, match="softens needs its shear rate"):
         bending_bar(bend=BEND | {"shear_rate": 0.0})
+    with pytest.raises(BondError, match="yields needs its shear hardening"):
+        bending_bar(bend=BEND | {"shear_hardening": 0.0})
     with pytest.raises(BondError, match="at most 1"):
         bending_bar(bend=BEND | {"shear_most": 1.5})

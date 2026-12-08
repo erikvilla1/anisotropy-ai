@@ -202,7 +202,7 @@ export const WOVEN_ENERGY_FIELDS: readonly { key: string; label: string }[] = [
   { key: "weft_tension_energy", label: "Weft break, pulled" }, { key: "weft_compression_energy", label: "Weft break, pressed" },
   { key: "matrix_shear_energy", label: "Crack in shear" },
 ];
-/** How a ply's shear yields and softens before any crack (ADR-0203), as a fabric's resin does: all six or none, for a library material or
+/** How a ply's shear yields and softens before any crack (ADR-0203), as a fabric's resin does: its yield (the first three) and its damage (the last three), each all or none, for a library material or
  * one typed in full. The effective shear stress yields at the yield stress and hardens as yield + C e^n, e the plastic shear strain so
  * far; the shear damage begins at the onset and grows as min(rate ln(r), largest), r the largest effective stress over the onset. Only
  * the run that carries the repair until its plies cannot hold the load uses it. */

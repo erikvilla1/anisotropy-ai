@@ -1055,13 +1055,26 @@ def test_a_ply_may_state_how_its_shear_yields_and_softens_in_the_files_units():
 
 
 @pytest.mark.parametrize(("change", "refusal"), [
-    ({"shear_damage_rate": None}, r"give all of shear_yield, .*shear_damage_most for a ply whose shear yields, or none"),
+    ({"shear_damage_rate": None}, r"give all of shear_damage_onset, shear_damage_rate, shear_damage_most for a ply whose shear softens, or none"),
+    ({"shear_hardening": None}, r"give all of shear_yield, shear_hardening, shear_hardening_power for a ply whose shear yields, or none"),
     ({"shear_damage_most": 1.2}, r"The largest shear damage is at most 1"),
     ({"shear_hardening_power": 0.0}, r"The shear hardening power must be a positive"),
     ({"shear_yield": -5.0}, r"The shear yield stress must be a positive"),
 ])
 def test_a_shear_law_short_of_a_number_or_out_of_its_range_is_refused(change, refusal):
+    """Each group of three is stated whole or left out; a number out of its range is refused."""
     data = load(EXAMPLE)
     parent = {key: value for key, value in {**data["parent"], **SHEARS, **change}.items() if value is not None}
     with pytest.raises(RepairError, match=refusal):
         repair_from_dict({**data, "parent": parent})
+
+
+@pytest.mark.parametrize("group", [("shear_yield", "shear_hardening", "shear_hardening_power"),
+                                   ("shear_damage_onset", "shear_damage_rate", "shear_damage_most")])
+def test_a_ply_may_state_only_how_its_shear_yields_or_only_how_it_softens(group):
+    """A ply measured for one half of the law states that half: with the yield alone it yields and never softens, with the
+    damage alone it softens and never yields (ADR-0203 amendment 1)."""
+    data = load(EXAMPLE)
+    law = repair_from_dict({**data, "parent": {**data["parent"], **{key: SHEARS[key] for key in group}}})[0].parent_material.shear
+    assert law.yields == ("shear_yield" in group) and law.softens == ("shear_damage_onset" in group)
+    assert (law.yield_pa is None) == (law.power is None) and (law.onset_pa is None) == (law.most is None)

@@ -132,11 +132,14 @@ class PlyDamage:
         for name in weft:
             if np.any(~(getattr(self, name)[self.damages & self.woven] > 0)):
                 raise BondError(f"A woven ply's {name.replace('_', ' ')} must be a positive number")
-        self.bends = self.damages & (self.shear_yield > 0)  # the elements whose shear yields and softens (ADR-0203)
-        for name in bend:
-            if np.any(~(getattr(self, name)[self.bends] > 0)):
-                raise BondError(f"A ply whose shear yields needs its {name.replace('_', ' ')} as a positive number")
-        if np.any(self.shear_most[self.bends] > 1):
+        self.yields = self.damages & (self.shear_yield > 0)  # the elements whose shear yields (ADR-0203)
+        self.softens = self.damages & (self.shear_onset > 0)  # and whose shear softens (either or both, amendment 1)
+        self.bends = self.yields | self.softens
+        for group, which, what in ((bend[:3], self.yields, "yields"), (bend[3:], self.softens, "softens")):
+            for name in group:
+                if np.any(~(getattr(self, name)[which] > 0)):
+                    raise BondError(f"A ply whose shear {what} needs its {name.replace('_', ' ')} as a positive number")
+        if np.any(self.shear_most[self.softens] > 1):
             raise BondError("A ply's largest shear damage is at most 1")
         self._b = [(b, weight) for b, weight in _strain_matrices(nodes, elements)]
         area = sum(weight for _, weight in self._b)
@@ -198,9 +201,9 @@ class PlyDamage:
         return self._g12 * (own[:, 5] - self.shear_state(damage)[0])
 
     def shear_yield_now(self, damage) -> np.ndarray:
-        """The effective shear stress at which each element yields further, y0 + C e^n."""
+        """The effective shear stress at which each element yields further, y0 + C e^n (without end where its shear never yields)."""
         _, plastic, _ = self.shear_state(damage)
-        return self.shear_yield + self.shear_hardening * plastic**self.shear_power
+        return np.where(self.yields, self.shear_yield + self.shear_hardening * plastic**self.shear_power, np.inf)
 
     def _bend(self, own: np.ndarray, damage) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The plastic shear strain, plastic strain so far and shear damage after these strains (ADR-0203). Where the effective
@@ -209,7 +212,7 @@ class PlyDamage:
         shear, plastic, softened = self.shear_state(damage)
         trial = self.effective_shear(own, damage)
         size = np.abs(trial)
-        over = self.bends & (size > self.shear_yield_now(damage))
+        over = self.yields & (size > self.shear_yield_now(damage))
         if over.any():
             g, y0, c, n, e0 = self._g12[over], self.shear_yield[over], self.shear_hardening[over], self.shear_power[over], plastic[over]
             low, high = np.zeros(over.sum()), (size[over] - y0 - c * e0**n) / (2 * g)
@@ -222,9 +225,9 @@ class PlyDamage:
             shear[over] += 2 * grown * np.sign(trial[over])
             plastic[over] += grown
             size = np.abs(self._g12 * (own[:, 5] - shear))
-        ratio = np.where(self.bends, size / np.where(self.bends, self.shear_onset, 1.0), 0.0)
+        ratio = np.where(self.softens, size / np.where(self.softens, self.shear_onset, 1.0), 0.0)
         now = np.where(ratio > 1, np.minimum(self.shear_rate * np.log(np.maximum(ratio, 1.0)), self.shear_most), 0.0)
-        return shear, plastic, np.where(self.bends, np.maximum(softened, now), softened)
+        return shear, plastic, np.where(self.softens, np.maximum(softened, now), softened)
 
     def plastic_stress(self, damage, pulled) -> np.ndarray | None:
         """The stress each element's plastic shear strain takes out of it, in the slice's axes (m, 6): its stiffness times
@@ -297,9 +300,9 @@ class PlyDamage:
             # and over the stress at which its shear damage grows (1 or more where either grows already)
             size_s = np.abs(self.effective_shear(own, damage))
             softened = damage[7]
-            further = self.shear_onset * np.exp(np.where(self.bends, softened / np.where(self.bends, self.shear_rate, 1.0), 0.0))
-            shear = {"shear_yield": np.where(self.bends, size_s / self.shear_yield_now(damage), 0.0),
-                     "shear_softening": np.where(self.bends & (softened < self.shear_most), size_s / np.where(self.bends, further, 1.0), 0.0)}
+            further = self.shear_onset * np.exp(np.where(self.softens, softened / np.where(self.softens, self.shear_rate, 1.0), 0.0))
+            shear = {"shear_yield": np.where(self.yields, size_s / self.shear_yield_now(damage), 0.0),
+                     "shear_softening": np.where(self.softens & (softened < self.shear_most), size_s / np.where(self.softens, further, 1.0), 0.0)}
         return shear | {
             "fibre_tension": np.where(self.fibre_follows & (ft < 1), self._e1 * own[:, 0] / (self.fibre_tension * held(ft, self._more_ft)), 0.0),
             "fibre_compression": np.where(self.fibre_follows & (fc < 1), -self._e1 * own[:, 0] / (self.fibre_compression * held(fc, self._more_fc)), 0.0),

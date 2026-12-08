@@ -167,25 +167,44 @@ class PlyEnergies:
 @dataclass(frozen=True)
 class PlyShear:
     """How a ply's shear yields and softens before any crack (ADR-0203), as a fabric's resin does, in the form of Johnson's
-    fabric model: its effective shear stress yields at `yield_pa` and hardens as yield + `hardening_pa` e^`power`, e the
-    plastic shear strain so far (the tensor's, half the engineering shear's); its shear damage begins where the effective
-    stress reaches `onset_pa` and grows as min(`rate` ln(r), `most`), r the largest effective stress so far over the onset.
-    Only following the plies as they damage uses it; the hand calculation and the elastic solve keep the ply linear."""
+    fabric model. Two groups of three numbers, each stated whole or left out, at least one stated (amendment 1):
+    its effective shear stress yields at `yield_pa` and hardens as yield + `hardening_pa` e^`power`, e the plastic shear
+    strain so far (the tensor's, half the engineering shear's); its shear damage begins where the effective stress reaches
+    `onset_pa` and grows as min(`rate` ln(r), `most`), r the largest effective stress so far over the onset. A ply with only
+    the first group yields and never softens; one with only the second softens and never yields. Only following the plies
+    as they damage uses it; the hand calculation and the elastic solve keep the ply linear."""
 
-    yield_pa: float
-    hardening_pa: float
-    power: float
-    onset_pa: float
-    rate: float
-    most: float
+    yield_pa: float | None
+    hardening_pa: float | None
+    power: float | None
+    onset_pa: float | None = None
+    rate: float | None = None
+    most: float | None = None
 
     def __post_init__(self) -> None:
-        words = {"yield_pa": "The shear yield stress", "hardening_pa": "The shear hardening coefficient", "power": "The shear hardening power",
-                 "onset_pa": "The stress at which shear damage begins", "rate": "The shear damage rate", "most": "The largest shear damage"}
-        for name, said in words.items():
-            object.__setattr__(self, name, _positive(getattr(self, name), said))
-        if self.most > 1:
+        groups = ({"yield_pa": "The shear yield stress", "hardening_pa": "The shear hardening coefficient", "power": "The shear hardening power"},
+                  {"onset_pa": "The stress at which shear damage begins", "rate": "The shear damage rate", "most": "The largest shear damage"})
+        for group in groups:
+            given = [name for name in group if getattr(self, name) is not None]
+            if given and len(given) != len(group):
+                missing = [said.lower() for name, said in group.items() if getattr(self, name) is None]
+                raise RepairError(f"{group[given[0]]} needs {' and '.join(missing)} with it")
+            for name in given:
+                object.__setattr__(self, name, _positive(getattr(self, name), group[name]))
+        if self.yield_pa is None and self.onset_pa is None:
+            raise RepairError("A ply's shear law needs its yield (stress, hardening, power) or its damage (onset, rate, largest), or both")
+        if self.most is not None and self.most > 1:
             raise RepairError(f"The largest shear damage is at most 1, got {self.most!r}")
+
+    @property
+    def yields(self) -> bool:
+        """Whether the ply's shear yields (the first group is stated)."""
+        return self.yield_pa is not None
+
+    @property
+    def softens(self) -> bool:
+        """Whether the ply's shear softens (the second group is stated)."""
+        return self.onset_pa is not None
 
 
 def tape_through_thickness(lamina: Lamina, nu23: float) -> ThroughThickness:

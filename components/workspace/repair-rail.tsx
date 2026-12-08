@@ -195,7 +195,7 @@ function MaterialFields({ table }: { table: MaterialTable }) {
       {mode !== "laminate" ? (
         <fieldset className="wing-fieldset" data-testid={`repair-${table}-shear`}>
           <legend>How its shear yields and softens</legend>
-          <p className="studio-hint">All six or none, as a fabric&apos;s resin is measured: its effective shear stress yields at the yield stress and hardens as yield + C e<sup>n</sup>, and its shear damage begins at S and grows as α ln(stress / S) up to the largest. Stresses in {units.stress}. Only the run that carries the repair until its plies cannot hold the load uses it; without them the ply&apos;s shear stays straight.</p>
+          <p className="studio-hint">The first three, the last three, or all six, as a fabric&apos;s resin is measured: its effective shear stress yields at the yield stress and hardens as yield + C e<sup>n</sup>, and its shear damage begins at S and grows as α ln(stress / S) up to the largest. Stresses in {units.stress}. Only the run that carries the repair until its plies cannot hold the load uses it; without them the ply&apos;s shear stays straight.</p>
           <div className="wing-grid">{SHEAR_FIELDS.map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, f.unit, true)} />)}</div>
         </fieldset>
       ) : null}

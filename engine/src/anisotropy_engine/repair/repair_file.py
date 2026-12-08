@@ -47,8 +47,10 @@ as it damages its fracture energies are five: `fibre_tension_energy` and `fibre_
 `weft_tension_energy` and `weft_compression_energy`, and `matrix_shear_energy` (a crack slid between the two).
 
 A material may say how its shear yields and softens before any crack (ADR-0203), as a fabric's resin does, for following the
-plies as they damage: all of `shear_yield`, `shear_hardening` (stresses), `shear_hardening_power`, `shear_damage_onset` (a
-stress), `shear_damage_rate` and `shear_damage_most` (at most 1), or none. The effective shear stress yields at shear_yield and
+plies as they damage, in two groups, each all or none (amendment 1): how it yields, `shear_yield`, `shear_hardening`
+(stresses) and `shear_hardening_power`; how it softens, `shear_damage_onset` (a stress), `shear_damage_rate` and
+`shear_damage_most` (at most 1). A ply with only the first yields and never softens; one with only the second softens and
+never yields. The effective shear stress yields at shear_yield and
 hardens as shear_yield + shear_hardening e^power, e the plastic shear strain so far; the shear damage begins at
 shear_damage_onset and grows as min(rate ln(r), most), r the largest effective stress so far over the onset.
 
@@ -150,16 +152,20 @@ def _energies(table: dict, where: str, si, woven: bool = False) -> PlyEnergies |
 
 
 def _shear(table: dict, where: str, si) -> PlyShear | None:
-    """How a ply's shear yields and softens when the table states it (ADR-0203): all six numbers or none."""
+    """How a ply's shear yields and softens when the table states it (ADR-0203 amendment 1): its yield (the first three
+    names) and its damage (the last three), each all or none, either or both."""
     stated = [key for key in SHEAR_LAW if key in table]
     if not stated:
         return None
-    if len(stated) != len(SHEAR_LAW):
-        raise RepairError(f"[{where}]: give all of {', '.join(SHEAR_LAW)} for a ply whose shear yields, or none; the table gives "
-                          f"{', '.join(stated)}")
+    for group, what in ((SHEAR_LAW[:3], "yields"), (SHEAR_LAW[3:], "softens")):
+        given = [key for key in group if key in table]
+        if given and len(given) != len(group):
+            raise RepairError(f"[{where}]: give all of {', '.join(group)} for a ply whose shear {what}, or none; the table gives "
+                              f"{', '.join(given)}")
     try:
-        return PlyShear(si(table["shear_yield"], "stress"), si(table["shear_hardening"], "stress"), table["shear_hardening_power"],
-                        si(table["shear_damage_onset"], "stress"), table["shear_damage_rate"], table["shear_damage_most"])
+        stress = {key: si(table[key], "stress") for key in ("shear_yield", "shear_hardening", "shear_damage_onset") if key in table}
+        return PlyShear(stress.get("shear_yield"), stress.get("shear_hardening"), table.get("shear_hardening_power"),
+                        stress.get("shear_damage_onset"), table.get("shear_damage_rate"), table.get("shear_damage_most"))
     except RepairError as error:
         raise RepairError(f"[{where}]: {error}") from error
 

@@ -64,3 +64,13 @@ A fabric ply's shear can now be stated as it is measured, and the run that carri
 ## How we will know it was wrong
 
 A ±45° coupon run with its measured six numbers does not follow its own test curve; or a laminate of fabric plies tested to failure breaks at a load the run, with the ply's measured law, places outside the tests' scatter while the linear run was inside it; or Abaqus's ply fabric material, given the same numbers on one element, gives another curve, which would say the plasticity acts on the other stress or counts the other strain.
+
+## Amendment 1, 2026-12-08 (the law's two halves may be stated apart)
+
+**Context.** A fabric's ±45° test is not always reduced to both halves of the law: a source may give the yield stress and its hardening and only the stress where shear damage begins, or only the damage. The record asked for all six numbers or none, so such a ply could not be stated at all, and the run would have to be given numbers nobody measured.
+
+**Options.** (a) Keep all six or none: a ply measured for one half must have the other half made up, which the record forbids (nothing is derived). (b) Default the missing half, for example a damage rate of zero: a number stated for the engineer without their word, refused by ADR-0003. (c) Two groups, each stated whole or left out, at least one stated: the yield (`shear_yield`, `shear_hardening`, `shear_hardening_power`) and the damage (`shear_damage_onset`, `shear_damage_rate`, `shear_damage_most`). Chosen: (c).
+
+**Decision.** A ply states its yield, its damage, or both, each group all or none; a group short of a number is refused by name. A ply with only the yield hardens and never softens; one with only the damage softens and never takes a plastic strain. `PlyShear` holds `None` for a group left out and says which it has (`yields`, `softens`); `PlyDamage` keeps `yields` and `softens` per element (`bends` is either) and yields only where the yield is stated, softens only where the damage is. The page's hint says the first three, the last three or all six. Proposed; the founder has not seen it.
+
+**Evidence.** `fea/tests/test_ply_damage.py::test_a_ply_with_half_its_shear_law_follows_that_half` (each half follows its law worked by hand within two parts in a million, and the other half stays zero); `engine/tests/test_patch_repair.py::test_a_ply_may_state_only_how_its_shear_yields_or_only_how_it_softens` and the refusals of a short group.
