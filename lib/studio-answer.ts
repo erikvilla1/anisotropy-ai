@@ -1,4 +1,4 @@
-import type { ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleRing, HoleStudy, OutsideEarlier, PlyExtreme, PlyPeak } from "./studio-api";
+import type { ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleRing, HoleStudy, OutsideEarlier, PlyExtreme, PlyPeak, TestMethod } from "./studio-api";
 
 /** The answer a coupon's result gives (ADR-0085), as the package wrote it: per criterion, whether a ply fails at the applied loading, the
  * loading at first-ply failure, which ply, by which mode and where, read in the gauge section when the coupon has one. The page computes
@@ -40,7 +40,12 @@ export type AnswerRow = {
   /** On a plate held by its supports, this criterion's own first failure at a held edge or region in one sentence (`heldOf`), null
    * otherwise: a failure card of any criterion says it, the governing one or not (ADR-0108 amendment 6). */
   held: string | null;
+  /** This criterion's stress at first-ply failure as the coupon's test quantities give it (ADR-0072, ADR-0085 amendment 3): its R times the
+   * applied stress over the standard's area, in the stress unit, with the net-section stress of an open hole. Null where the coupon has no
+   * test quantities, they are read on another basis than the answer or for another R, or the result has nonlinear geometry. */
+  stress: AnswerStress | null;
 };
+export type AnswerStress = { value: number; net: number | null; unit: string; area: string };
 export type Answer = {
   basis: "gauge" | "whole"; basisWords: string; rows: AnswerRow[]; earliest: AnswerRow;
   /** The earlier failure outside the basis, with its failure index as the whole model's table holds it (`summary.fpf`), which a result with
@@ -67,13 +72,20 @@ export type Answer = {
   notKnown: boolean;
 };
 
-function rowOf(criterion: string, f: FirstPlyFailure, earliest: string): AnswerRow | null {
+/** The test quantities' stress at first-ply failure for one criterion, where they were read for the same R as the answer's row. */
+function stressOf(criterion: string, factor: number, tm: TestMethod | null): AnswerStress | null {
+  const t = tm?.fpf[criterion];
+  if (!tm || !t || Math.abs(t.factor - factor) > 1e-9 * Math.abs(factor)) return null;
+  return { value: t.stress, net: t.net_stress ?? null, unit: tm.units.stress, area: tm.reduction?.area ?? "gross area" };
+}
+
+function rowOf(criterion: string, f: FirstPlyFailure, earliest: string, tm: TestMethod | null): AnswerRow | null {
   if (f.fails === undefined || f.at_failure === undefined) return null;
   return {
     criterion, name: CRITERION_NAMES[criterion] ?? criterion, fails: f.fails, factor: f.factor, index: f.index, ply: f.ply, angle: f.angle,
     face: f.face ?? null, tied: f.tied_plies.filter((p) => p !== f.ply), mode: f.mode, element: f.element, label: f.label, xy: f.xy, place: f.place,
     applied: f.at_failure ? f.at_failure.applied : null, reaction: f.at_failure ? f.at_failure.reaction : null, earliest: criterion === earliest,
-    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null, held: heldOf(f),
+    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null, held: heldOf(f), stress: stressOf(criterion, f.factor, tm),
   };
 }
 
@@ -82,7 +94,9 @@ export function answerOf(fields: Fields): Answer | null {
   const verdict = s.verdict;
   if (!verdict) return null;
   const table = verdict.basis === "gauge" ? s.fpf_gauge ?? {} : s.fpf;
-  const rows = Object.entries(table).map(([c, f]) => rowOf(c, f, verdict.earliest)).filter((r): r is AnswerRow => r !== null)
+  // the test quantities' stresses at failure, where they are read on the answer's own basis and the result scales with its load
+  const tm = s.test_method && !s.followed && s.test_method.fpf_basis === BASIS_WORDS[verdict.basis] ? s.test_method : null;
+  const rows = Object.entries(table).map(([c, f]) => rowOf(c, f, verdict.earliest, tm)).filter((r): r is AnswerRow => r !== null)
     .sort((a, b) => a.factor - b.factor);
   const earliest = rows.find((r) => r.earliest);
   if (!earliest) return null;
