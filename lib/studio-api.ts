@@ -1605,7 +1605,23 @@ export type PartCheck = { state: string; problems: { where?: string; says: strin
   criterion_stated: boolean } & Record<string, unknown>;
 /** A wall's lowest strength ratio, with `at_hole_edge` naming the hole when it was read at that hole's edge (ADR-0169 amendment 5). */
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
-  at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null };
+  at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null;
+  /** The wall's largest ply stresses over every face it reads (ADR-0198 amendment 3): each null where no face has that sign. */
+  largest_stress?: Partial<Record<PartStressKey, PartStressAt | null>> | null;
+  /** The face at the wall's lowest strength ratio, with its three stresses (ADR-0198 amendment 3). */
+  lowest_face?: { ply: number; angle_degrees: number; face: string; height_mm?: number; stress_MPa: number[]; strength_ratio: number; mode: string | null;
+    value_known?: boolean; why?: string } | null };
+/** The stresses a wall's `largest_stress` holds (ADR-0198 amendment 3): along the fibres and across them, each sign, and in-plane shear. */
+export const PART_STRESS_KEYS = ["sigma1_tension", "sigma1_compression", "sigma2_tension", "sigma2_compression", "tau12"] as const;
+export type PartStressKey = (typeof PART_STRESS_KEYS)[number];
+/** One of a wall's largest ply stresses: its value, ply, face and place; `value_known` false at a singular place, `why` naming it. */
+export type PartStressAt = { MPa: number; ply: number; angle_degrees: number; face: string; at_mm: number[]; at_hole_edge?: string | null;
+  value_known: boolean; why?: string };
+/** The loads at which the part's first ply fails (ADR-0198 amendment 3): every load and support movement times the lowest ratio, each
+ * in its own kind; null without a ratio or for an answer that is not static. */
+export type PartFirstPlyFailure = { ratio: number; wall: string; ply: number; angle_degrees: number; mode: string | null;
+  loads: { id: string; is: string; force_N?: number[]; pressure_kPa?: number; acceleration_m_s2?: number[]; moment_N_mm?: number[] }[];
+  supports_moved: { id: string; moves_mm: number[] }[]; value_known: boolean; why?: string; says: string };
 /** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
  * and its displacement. */
 export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
@@ -1617,6 +1633,8 @@ export type PartResult = {
   mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string; digest?: string };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
+  /** The loads at which the first ply fails (ADR-0198 amendment 3); absent in a result made before it. */
+  first_ply_failure?: PartFirstPlyFailure | null;
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
   strength_ratios_missing?: string | null;
   /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those

@@ -19,7 +19,7 @@ const RUNS = new Set([...SERVER_RUNS, "plies"]); // what makes the button "Appro
  * A plies' run (amendment 8) takes minutes, so the page starts it as its own job once every step before it is done on the repair the
  * plan left, follows it as the page follows its own, and reports it as it starts and ends. The page answers each answer step as the
  * repair's chat would, and reports it. */
-export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun }: {
+export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun, stage: inStage }: {
   flow: KindFlow;
   onFlow: (update: (flow: KindFlow) => KindFlow) => void;
   onApprove: () => void;
@@ -28,6 +28,9 @@ export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, o
   onUsual: () => void;
   /** every step ended, each change and run done: a sentence of several cases plans its next case then (ADR-0144 amendment 7) */
   onRun?: () => void;
+  /** the plan is a stage's (ADR-0191 amendment 10): its steps under their agents' names, one approval for the stage, and a word to the
+   * stage card once every step has ended and been reported, so the request can go on */
+  stage?: { agents: Record<number, string>; onEnded: () => void };
 }) {
   const ctx = useRepair();
   const { apiBaseUrl } = ctx;
@@ -109,10 +112,21 @@ export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, o
     onRun();
   }, [ranAll, onRun]);
 
+  // a stage's plan, once every step has ended and the page has reported its own: the stage card asks for the request's next step
+  const closed = useRef(false);
+  const onEnded = inStage?.onEnded;
+  useEffect(() => {
+    if (!onEnded || closed.current || stage !== "approved" || !planCount(views).ended) return;
+    if (kindReports("repair", views, flow.reported).length) return;
+    closed.current = true;
+    onEnded();
+  }, [onEnded, stage, views, flow.reported]);
+
   const reasons = refusalLines(plan.reason);
   return (
     <PlanFrame plan={plan} stage={stage} views={views} problem={flow.problem} reasons={reasons.length ? reasons : undefined}
-      approveLabel={plan.steps.some((s) => RUNS.has(s.tool)) ? "Approve and run" : "Approve"}
+      approveLabel={inStage ? "Approve" : plan.steps.some((s) => RUNS.has(s.tool)) ? "Approve and run" : "Approve"}
+      agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
       waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />}
       onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain} onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
       {stage === "approved" ? <RepairPlanRuns runs={runs} plies={flow.plies ?? null} /> : null}

@@ -29,14 +29,15 @@ export type PlyChange = {
 };
 /** What a question of the results asks for. */
 export type ResultTopic = "verdict" | "which" | WingCheckName | "skin" | "web" | "mass" | "tip_deflection" | "tip_twist" | "frequency"
-  | "divergence" | "reversal" | "layup" | "stress" | "working";
+  | "divergence" | "reversal" | "layup" | "stress" | "working" | "criterion" | "failure_load";
 
 export type WingAsk =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
   | { route: "wing-change"; change: PlyChange | null; whole: boolean; problem: string | null; asks: boolean }
   // `decides`: the message asks whether the wing is safe, airworthy or may be signed off, which the engineer decides (ADR-0139)
   // `check`: for the working (ADR-0160), the one check a message names ("the formula for the web buckling margin")
-  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName }
+  // `named`: for a question of the criterion, the one the message names ("what is the tsai-wu there?"), when it names one
+  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName; named?: string | null }
   | { route: "wing-rules"; rules: WingRuleName[]; part: WingPart | null; limit: boolean }
   | { route: "wing-strengths"; part: WingPart | null }
   /** A question of why, how or which test: the reference pages answer it, beside the wing's own facts on what it names. */
@@ -205,6 +206,7 @@ export function readWingAsk(message: string): WingAsk {
   if (topic === "layup" && !/\bwhy\b/.test(text)) return { route: "wing-result", topic, yesNo, part: rulePart(text) };
   if (/\bwhy\b|\bhow (?:does|do|is|are|can|should)\b|\bexplain\b/.test(text)) return { route: "wing-reference", topic };
   if (topic === "stress") return { route: "wing-result", topic, yesNo, part: rulePart(text) };
+  if (topic === "criterion") return { route: "wing-result", topic, yesNo, named: criterionNamed(text) };
   if (topic) return { route: "wing-result", topic, yesNo, ...(topic === "verdict" && DECIDES.test(text) ? { decides: true } : {}) };
   if (/\?$/.test(text) || /^(?:what|how|when|where|which|should)\b/.test(text)) return { route: "wing-reference", topic: null };
   return { route: "wing-unread" };
@@ -263,6 +265,13 @@ function topicOf(text: string): ResultTopic | null {
   if (/\btwist/.test(text)) return "tip_twist";
   if (/\bdeflect|\bdisplace|\bhow (?:far|much) (?:does )?(?:it|the (?:tip|wing)) (?:bend|move)|\btip (?:moves|travel)/.test(text)) return "tip_deflection";
   if (/\bmass\b|\bweight\b|\bweigh(?:s)?\b|\bheavy\b|\bkg\b/.test(text)) return "mass";
+  // "which failure criterion governs?", "what is the tsai-wu there?": the criterion the plies are checked by, and its value (ADR-0128)
+  if (/\bcriteri(?:on|a)\b|\bfailure index\b|\btsai[\s-]*(?:wu|hill)\b|\bmax(?:imum)?[\s-]*strain\b/.test(text)) return "criterion";
+  // "what load does the wing fail at?", "at what load does it fail": the factor on the limit load at which the lowest check reaches its
+  // strength or buckles, not the verdict
+  if (/\b(?:what|which) loads?\b[^?]*\b(?:fail|break|buckl)|\bat what load\b|\b(?:fail(?:ure|ing)?|breaking) loads?\b|\bloads? (?:at which|it|the wing) (?:fails?|breaks?)\b/.test(text)) {
+    return "failure_load";
+  }
   // "what is the highest stress in the spar?", "how stressed is the skin": a ply's stresses, not a buckling load or a margin alone
   if (/\bstress(?:es|ed)?\b|\bstess\b|\bstrees\b/.test(text) && !/\bbuckl|\bstress concentration/.test(text)) return "stress";
   const web =/\b(?:spar[\s-]*webs?|webs?|spars?)\b/.test(text), skin = /\bskins?\b/.test(text);
@@ -322,6 +331,11 @@ const MODE_STRESS: Record<string, { index: 0 | 1 | 2; role: string; words: strin
   "in-plane shear": { index: 2, role: "F6", words: "in-plane shear" },
 };
 const CRITERION_WORDS: Record<string, string> = { max_stress: "maximum stress", max_strain: "maximum strain", tsai_hill: "Tsai-Hill", tsai_wu: "Tsai-Wu" };
+/** The criterion a message names, as the description keys it; null when it names none ("which failure criterion governs?"). */
+function criterionNamed(text: string): string | null {
+  return /\btsai[\s-]*wu\b/.test(text) ? "tsai_wu" : /\btsai[\s-]*hill\b/.test(text) ? "tsai_hill" : /\bmax(?:imum)?[\s-]*strain\b/.test(text) ? "max_strain"
+    : /\bmax(?:imum)?[\s-]*stress (?:criteri|by)\b/.test(text) ? "max_stress" : null;
+}
 
 /** The one next step for what governs a check: plies at the angle that carries the load the mode names, or the step of the model tree
  * that holds what usually raises a buckling margin. General, as the assistant's "what usually raises it"; the preview gives the numbers. */
@@ -401,7 +415,7 @@ export function workingAgain(ask: WingAsk, last: WingSaid | null): WingSaid | nu
 
 function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: WingReport, wing: WingDescription | null): WingSaid {
   const u = report.units, d = report.design;
-  if (!report.cases.length && ["verdict", "which", ...CHECK_NAMES, "skin", "web", "tip_deflection", "tip_twist", "stress", "working"].includes(ask.topic)) {
+  if (!report.cases.length && ["verdict", "which", ...CHECK_NAMES, "skin", "web", "tip_deflection", "tip_twist", "stress", "working", "criterion", "failure_load"].includes(ask.topic)) {
     return said("none", "No case could run yet", ["Every case still needs a value: the list under the results says which."], {}, "wing-loads");
   }
   const g = report.governing;
@@ -436,6 +450,8 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
         report, ask.topic, low, `Found the lowest ${CHECK_WORDS[ask.topic].toLowerCase()} margin`, wing);
     }
     case "stress": return stressAnswer(ask.part ?? null, report, wing);
+    case "criterion": return criterionAnswer(ask.named ?? null, report, wing);
+    case "failure_load": return failureLoadAnswer(report, wing);
     case "working": return workingAnswer(ask.part ?? null, ask.check ?? null, report, wing);
     case "mass": {
       const parts = [`skins ${shown(d.mass_skins, 3)}`, ...(d.mass_caps ? [`spar caps ${shown(d.mass_caps, 3)}`] : []), `spar webs ${shown(d.mass_spars, 3)}`,
@@ -512,6 +528,64 @@ function stressAnswer(part: WingPart | null, report: WingReport, wing: WingDescr
   const whose = part === "spar" ? "the spar webs' ply" : part === "skin" || part === "cap" ? "the skin's ply" : "the ply";
   return pointed(said("result", heading, lines,
     { topic: "stress", check, mode: c.mode, value: Math.abs(stress[mode.index]), margin: c.margin_ultimate }), report, check, low!, `Found ${whose} nearest its strength`, wing);
+}
+
+/** The lowest strength check of the plies (the skin with its spar caps, and the spar webs) over every case: the check a failure
+ * criterion gives; null when nothing loads the plies. */
+function lowestPlies(report: WingReport): { check: WingCheckName; low: { margin: number; case: WingCase } } | null {
+  const found = (["skin plies", "spar plies"] as WingCheckName[]).map((check) => ({ check, low: lowestOf(report, check) }));
+  return found.reduce<{ check: WingCheckName; low: { margin: number; case: WingCase } } | null>((a, b) => (b.low && (!a || b.low.margin < a.low.margin) ? { check: b.check, low: b.low } : a), null);
+}
+
+/** Where a check governs, in a few words: the member, the place along the span, the ply and its mode. */
+function placeWords(c: WingCheck, report: WingReport): string {
+  const at = c.station === null ? null : c.station === 0 ? "at the root" : `${shown(c.station, 3)} ${unitText(report.units.length)} from the root`;
+  return [c.member, at, c.ply_angle !== null ? `${shown(c.ply_angle, 3)}° ply` : null, c.mode].filter(Boolean).join(", ");
+}
+
+/** "Which failure criterion governs, and what is its value there?" (ADR-0128 amendment): the criterion the wing's plies are checked by,
+ * from its description, and its strength ratio where the plies come nearest their strength, with the margin at ultimate load. A
+ * criterion named that is not the wing's is said so first, with where it is chosen. Every number is the report's. */
+function criterionAnswer(named: string | null, report: WingReport, wing: WingDescription | null): WingSaid {
+  const key = factorsOf(wing)?.criterion ?? null, words = key ? CRITERION_WORDS[key] ?? key : null;
+  const found = lowestPlies(report);
+  if (!found) return said("none", "Nothing loads the plies yet");
+  const c = found.low.case.checks[found.check];
+  const g = report.governing;
+  const where = placeWords(c, report);
+  const value = `strength ratio ${shown(c.strength_ratio)}, ${c.member ?? CHECK_WORDS[found.check].toLowerCase()}`;
+  const other = named && key && named !== key;
+  const heading = other ? `Not by ${CRITERION_WORDS[named]}: this wing is checked by ${words}` : `${capital(words ?? "The wing's criterion")}: ${value}`;
+  const lines = [
+    ...(other ? [`By ${words}: ${value}. Choose the failure criterion on the Loads step to check it by ${CRITERION_WORDS[named]}.`] : []),
+    `${capital(where)}, at limit load in ${caseWords(found.low.case)}; margin ${marginText(c.margin_ultimate)} at ultimate load.`,
+    ...(g && g.check !== found.check && g.check.endsWith("buckling") ? [`${CHECK_WORDS[g.check]} governs the wing, ${marginText(g.margin_ultimate)}: a buckling check, not a ply criterion.`] : []),
+    basisLine(report),
+  ];
+  return pointed(said("result", heading, lines, { topic: "criterion", check: found.check, criterion: key, value: c.strength_ratio, margin: c.margin_ultimate }),
+    report, found.check, found.low, "Found the plies nearest their strength", wing);
+}
+
+/** "What load does the wing fail at?" (ADR-0128 amendment): the factor on the limit load at which the governing check reaches its
+ * strength (a ply) or buckles, its strength ratio as the report keeps it, in the case it governs, with the margin at ultimate load.
+ * Never a verdict: the question is of a load. */
+function failureLoadAnswer(report: WingReport, wing: WingDescription | null): WingSaid {
+  const g = report.governing;
+  const governing = g ? report.cases.find((c) => c.number === g.case && c.altitude === g.altitude) : undefined;
+  const c = g && governing ? governing.checks[g.check] : undefined;
+  if (!g || !governing || !c || c.strength_ratio === null || !Number.isFinite(c.strength_ratio)) {
+    return said("none", "No check is loaded in the cases run", ["Nothing reaches its strength or buckles at any factor on these loads."]);
+  }
+  const buckles = g.check.endsWith("buckling");
+  const heading = `${buckles ? "Buckles" : "First ply failure"} at ${shown(c.strength_ratio)} × limit load`;
+  const factors = factorsOf(wing);
+  const lines = [
+    `${capital(placeWords(c, report))}, in ${caseWords(governing)}: ${buckles ? "the panel buckles" : "the ply reaches its strength"} at ${shown(c.strength_ratio)} times that case's limit load${factors ? `, against the ultimate load at ${shown(factors.ultimate)} times it` : ""}.`,
+    `Margin ${marginText(c.margin_ultimate)} at ultimate load, the lowest of every check.`,
+    basisLine(report),
+  ];
+  return pointed(said("result", heading, lines, { topic: "failure_load", check: g.check, value: c.strength_ratio, margin: c.margin_ultimate }),
+    report, g.check, { case: governing }, `Found the check that ${buckles ? "buckles" : "fails"} first`, wing);
 }
 
 /** "Show me the working" (results plan, slice 6; ADR-0160): the working of the check named, else of the lowest margin of the part named

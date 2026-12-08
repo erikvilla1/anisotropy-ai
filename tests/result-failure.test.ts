@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { appliedLoading, asksFailure, confirmsFailure, failureAnswer, failureLines, failureLoading, failureVerdict } from "../lib/result-failure";
+import { appliedLoading, asksFailure, confirmsFailure, failureAnswer, failureLines, failureLoading, failureVerdict, missingLine } from "../lib/result-failure";
 import { readResultQuestion, questionFrom } from "../lib/result-question";
 import { asksWhy } from "../lib/result-why";
 import { asksWorking } from "../lib/result-working";
@@ -168,4 +168,9 @@ test("past the peak beside a hole its mesh is measured for, a coupon that reads 
   const plain = failureAnswer(fields, "which ply fails first?")!;
   assert.equal(failureLines(plain, print).notKnown, null);
   assert.equal(failureVerdict("does it fail?", plain), "No, the coupon holds");
+});
+
+test("a criterion named that the result does not hold is said so; Tsai-Wu says it needs f12* and where it is given (ADR-0099 amendment)", () => {
+  assert.match(missingLine("Tsai-Wu"), /^Tsai-Wu is not in this result: it is worked when the interaction term f12\* is given under Layup and material/);
+  assert.equal(missingLine("Maximum strain"), "Maximum strain is not in this result, so the governing criterion is shown.");
 });
