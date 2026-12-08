@@ -501,8 +501,10 @@ def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None
 
 
 def _materials_held(repair: dict[str, Any]) -> dict[str, Any]:
-    """What the repair's laminate, patch and cover plies are made of now, by the library's id or as typed, and their plies: never a
-    typed material's name (R-11)."""
+    """What the repair's laminate, patch and cover plies are made of now, by the library's id or as typed, their plies, and one ply's
+    thickness in the repair's units as the engine reads it (a library material's own, ADR-0144 amendment 6), so a question asked back
+    may name the rule a flush patch's plies keep: never a typed material's name (R-11)."""
+    thick = _ply_thicknesses(repair)
     held: dict[str, Any] = {}
     for table in ("parent", "patch", "cover"):
         stated = repair.get(table)
@@ -512,7 +514,24 @@ def _materials_held(repair: dict[str, Any]) -> dict[str, Any]:
         material = f"the library's {stated['library']}" if "library" in stated else "typed" if "E1" in stated else "the laminate's"
         layup = stated.get("layup")
         held[table] = {"material": material, "plies": len(layup) if isinstance(layup, list) else None}
+        if table in thick:
+            held[table]["ply_thickness"] = thick[table]
     return held
+
+
+def _ply_thicknesses(repair: dict[str, Any]) -> dict[str, str]:
+    """One ply's thickness of the laminate, the patch and the cover plies, written with the repair's length unit ("0.1829 mm"); none
+    when the engine cannot read the repair as it stands."""
+    try:
+        read, _ = repair_from_dict(repair)
+    except REFUSALS:
+        return {}
+    factor, unit = _system(repair)["length"]
+    out: dict[str, str] = {}
+    for table, material in (("parent", read.parent_material), ("patch", read.patch_material), ("cover", read.cover_material)):
+        if material is not None:
+            out[table] = f"{material.ply_thickness_m / factor:.6g} {unit}"
+    return out
 
 
 def repair_schema() -> dict[str, Any]:
