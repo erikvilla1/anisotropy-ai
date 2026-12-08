@@ -101,6 +101,9 @@ What is read back:
 
 - Probes. A setup's probes are points of walls, placed as a point force is; each one's displacement is its element's nodal
   displacements times the shape functions there, and the answer states where it was read and how far the stated point lies from it.
+  Each also reads the laminate through its thickness there (`probe_reading`, ADR-0198): every ply's stress on both faces, its strength
+  ratio, the lowest, and the force and moment resultants, on either shell. A setup's paths are straight lines on walls read so at
+  evenly spaced points (`path_reading`, ADR-0198 amendment 1), a point in a hole or past an edge listed as off the wall.
 
 Units: the map, the setup and the result are in millimetres, newtons, kilopascals and degrees; the model is built in SI (metres,
 pascals, ADR-0002) and the deck written in millimetres, newtons and megapascals. A refusal (`PartSolveRefused`) is a plain sentence that
@@ -123,6 +126,7 @@ import numpy as np
 
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.lamina import Lamina
+from anisotropy_engine.rotation import stress_transformation
 
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
@@ -333,6 +337,16 @@ class Probe:
 
 
 @dataclass(frozen=True)
+class PathLine:
+    id: str
+    name: str | None
+    wall: str
+    start_m: np.ndarray
+    end_m: np.ndarray
+    points: int
+
+
+@dataclass(frozen=True)
 class Setup:
     regions: tuple[Region, ...]
     supports: tuple[Support, ...]
@@ -341,7 +355,7 @@ class Setup:
     probes: tuple[Probe, ...] = ()
     pieces: tuple[Piece, ...] = ()
     refine: tuple[Refine, ...] = ()
-    refine: tuple[Refine, ...] = ()
+    paths: tuple[PathLine, ...] = ()  # straight lines on walls read at evenly spaced points (ADR-0198 amendment 1)
 
 
 @dataclass
@@ -470,6 +484,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         return solve_model(model, stated, part_map, stage, began)
     forces = applied_forces(model, stated)
     probes = probe_places(model, stated)
+    path_places(model, stated)  # a path that misses its wall is refused before the solve runs
     deck = write_deck(model, stated, forces, plane=plane)
     owned = workdir is None
     folder = Path(tempfile.mkdtemp(prefix="part-")) if owned else Path(workdir)
@@ -901,6 +916,19 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         probes.append(Probe(ident, probe.get("name"), wall, _point_m(probe.get("at_mm"), f"Probe {ident}'s at_mm")))
     if len({probe.id for probe in probes}) != len(probes):
         raise PartSolveRefused("Two probes have one id")
+    paths = []
+    for k, path in enumerate(setup.get("paths") or []):
+        ident = _text(path.get("id") if isinstance(path, dict) else None, f"path {k + 1}'s id")
+        wall = path.get("wall")
+        if not isinstance(wall, str) or wall not in walls:
+            raise PartSolveRefused(f"Path {ident} is on wall {wall}, which the part map does not have")
+        points = path.get("points", PATH_POINTS)
+        if isinstance(points, bool) or not isinstance(points, int) or not 2 <= points <= 201:
+            raise PartSolveRefused(f"Path {ident}'s points is a whole number from 2 to 201")
+        paths.append(PathLine(ident, path.get("name"), wall, _point_m(path.get("from_mm"), f"Path {ident}'s from_mm"),
+                              _point_m(path.get("to_mm"), f"Path {ident}'s to_mm"), points))
+    if len({path.id for path in paths}) != len(paths):
+        raise PartSolveRefused("Two paths have one id")
 
     criterion = setup.get("criterion")
     criterion = DEFAULT_CRITERION if criterion is None else criterion.replace("-", "_") if isinstance(criterion, str) else criterion
@@ -914,7 +942,8 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if criterion == "max_strain" and ply.lamina.strain_limits is None:
                 raise PartSolveRefused(f"Region {region.id}'s ply {n}: maximum strain needs each ply's strain limits, which the library "
                                        f"does not state for {ply.material}: choose max-stress or tsai-hill")
-    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine))
+    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine),
+                 tuple(paths))
 
 
 def _point_m(value, what: str, unit: float = MM) -> np.ndarray:
@@ -2233,6 +2262,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         forces = plane_node_forces(model, setup, axis, held, printed_element, printed_point, stresses.values[:, :6])
         supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6],
                                                  forces, list(PLANE_COLUMNS[axis]))
+    wall_hot_spots(model, setup, Points(element, ply, places, heights, local, ratio, under), walls_out)
     checks.append(small_features(model, part_map, walls_out))
     if axis is not None:
         checks.append(plane_check(u, axis))
@@ -2240,6 +2270,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     if peaks is not None:
         checks.append(peaks)
     probed = probe_places(model, setup) if probes is None else probes
+    read = Points(element, ply, places, heights, local, ratio, under)
     nodes = mesh.elements.shape[0]
     answer = {
         "schema": SCHEMA,
@@ -2261,11 +2292,188 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
                    **({"moment_N_mm": [_round(v / MM) for v in applied.moments[load_id]]} if load_id in applied.moments else {})}
                   for load_id, force in applied.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probed[probe.id]),
-                    "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]])}
+                    "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]]),
+                    **probe_reading(model, setup, read, probed[probe.id])}
                    for probe in setup.probes],
+        **({"paths": [path_reading(model, setup, read, path, placed, lambda at: at.shape @ u[mesh.elements[at.element]])
+                      for path, placed in zip(setup.paths, path_places(model, setup).values(), strict=True)]} if setup.paths else {}),
         "checks": checks,
     }
-    return answer, u, Points(element, ply, places, heights, local, ratio, under)
+    return answer, u, read
+
+
+PATH_POINTS = 21  # the points read along a path that states none (part_setup.PATH_POINTS)
+HOT_SPOTS = 5  # a wall's lowest strength ratios named, each a place of its own (ADR-0198 amendment 2)
+HOT_SPOT_APART = 3.0  # element sizes between two of them: nearer, they are one place
+RATIO_BANDS = (1.0, 1.5, 2.0, 3.0)  # the ratios a wall's area is measured below: 1 fails, the others are common design margins
+OF_LOWEST = (1.1, 1.5, 2.0)  # and the multiples of its lowest it is measured within: a small share is a local peak, a large one broad
+
+
+def wall_hot_spots(model: PartModel, setup: Setup, points: Points, walls_out: list[dict]) -> None:
+    """Each wall's places of low strength ratio and how much of it is highly stressed (ADR-0198 amendment 2), what an analyst reads off
+    a contour plot: `hot_spots`, the wall's lowest ratio (as `walls_out` has it, a hole's edge included) and then the lowest of its
+    elements' own lowest ratios (every ply face under its four points) that lie `HOT_SPOT_APART` element sizes or more from every
+    place already named, up to `HOT_SPOTS`, each with its ply, angle, mode and place; and `ratio_area`, the wall's area and the share
+    of it whose elements' lowest ratio is below each of `RATIO_BANDS` and within each of `OF_LOWEST` times the wall's lowest. An
+    element's area is its corners' quadrilateral's, half the cross product of its diagonals. Added to each entry of `walls_out`."""
+    mesh = model.mesh
+    corners = mesh.nodes[mesh.elements[:, :4]]
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1)
+    rows = np.flatnonzero(np.isfinite(points.ratio))
+    rows = rows[np.lexsort((points.ratio[rows], points.element[rows]))]
+    first = rows[np.r_[True, points.element[rows][1:] != points.element[rows][:-1]]] if rows.size else rows  # each element's lowest row
+    lowest_row = np.full(mesh.elements.shape[0], -1)
+    lowest_row[points.element[first]] = first
+    apart = HOT_SPOT_APART * model.element_size_mm * MM
+    for entry in walls_out:
+        elements = np.flatnonzero(model.wall_of == entry["id"])
+        wall_area = float(area[elements].sum())
+        rated = elements[lowest_row[elements] >= 0]
+        element_lowest = np.full(elements.size, np.inf)
+        element_lowest[lowest_row[elements] >= 0] = points.ratio[lowest_row[rated]]
+        spots, taken = [], []
+        if entry.get("lowest_strength_ratio") is not None:
+            spots.append({key: entry[key] for key in ("lowest_strength_ratio", "ply", "angle_degrees", "mode", "at_mm")}
+                         | ({"at_hole_edge": entry["at_hole_edge"]} if "at_hole_edge" in entry else {}))
+            taken.append(np.asarray(entry["at_mm"]) * MM)
+            region_of = setup.regions
+            for row in lowest_row[rated][np.argsort(points.ratio[lowest_row[rated]], kind="stable")]:
+                if len(spots) >= HOT_SPOTS:
+                    break
+                place = points.place[row]
+                if min(float(np.linalg.norm(place - other)) for other in taken) < apart:
+                    continue
+                region = region_of[int(model.region_of[points.element[row]])]
+                ply = region.plies[int(points.ply[row])]
+                _, modes = scaled_strength_ratios(setup.criterion, ply.lamina, points.stress_12[row:row + 1], None)
+                spots.append({"lowest_strength_ratio": _round(points.ratio[row]), "ply": int(points.ply[row]) + 1,
+                              "angle_degrees": ply.angle_deg, "mode": modes[0], "at_mm": _mm_point(place)})
+                taken.append(place)
+        lowest = entry.get("lowest_strength_ratio")
+        areas = area[elements] / wall_area if wall_area > 0 else np.zeros(elements.size)
+        entry["hot_spots"] = spots
+        entry["ratio_area"] = {
+            "wall_area_mm2": round(wall_area / MM**2, 3) + 0.0,
+            "below": [{"ratio": band, "share": _share(areas, element_lowest < band)} for band in RATIO_BANDS],
+            "within_of_lowest": [] if lowest is None else
+                [{"times": times, "ratio": _round(times * lowest), "share": _share(areas, element_lowest <= times * lowest)} for times in OF_LOWEST],
+            "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"}
+
+
+def path_places(model: PartModel, setup: Setup) -> dict[str, list[Placed | None]]:
+    """Each path's points, evenly spaced from its start to its end, each placed on its wall's mesh as a probe is (`place_on_wall`), or
+    None where the point lies farther from every element of the wall than a probe may (inside a hole, past an edge). A path with no point
+    on its wall is refused (ADR-0198 amendment 1)."""
+    placed = {}
+    for path in setup.paths:
+        region = next(region for region in setup.regions if path.wall in region.walls)
+        reach = region.thickness_m / 2 + POINT_REACH * model.element_size_mm * MM
+        found = []
+        for t in np.linspace(0.0, 1.0, path.points):
+            at = place_on_wall(model, path.wall, path.start_m + t * (path.end_m - path.start_m), reach)
+            found.append(at if at is not None and at.off_m <= reach else None)
+        if all(at is None for at in found):
+            raise PartSolveRefused(f"Path {path.id} does not cross wall {path.wall}: none of its points lies on the wall's mesh, so state "
+                                   "two points of the wall")
+        placed[path.id] = found
+    return placed
+
+
+def path_reading(model: PartModel, setup: Setup, points: Points, path: PathLine, placed: list[Placed | None],
+                 moved: Callable[[Placed], np.ndarray]) -> dict:
+    """What a path reads at each of its points (ADR-0198 amendment 1), as an Abaqus or Ansys path plot does: the distance along it, the
+    point read, its displacement (`moved`, the shell's own interpolation), the laminate's lowest strength ratio there with its ply and
+    face, and the force and moment per width, each taken as a probe takes them (`probe_reading`); a point off the wall (in a hole, past
+    an edge) is listed as off it, with nothing read. The path's own lines name its largest displacement and its lowest ratio, and where
+    along it each lies."""
+    length = float(np.linalg.norm(path.end_m - path.start_m))
+    rows, largest, lowest = [], None, None
+    for k, at in enumerate(placed):
+        distance = length * k / (path.points - 1)
+        if at is None:
+            rows.append({"distance_mm": round(distance / MM, 6) + 0.0,
+                         "at_mm": _mm_point(path.start_m + (path.end_m - path.start_m) * k / (path.points - 1)), "on_wall": False})
+            continue
+        read = probe_reading(model, setup, points, at)
+        u = moved(at)
+        row = {"distance_mm": round(distance / MM, 6) + 0.0, "at_mm": _mm_point(at.point), "on_wall": True,
+               "displacement_mm": _mm_point(u), "lowest_strength_ratio": read["lowest_strength_ratio"], "lowest_at": read["lowest_at"],
+               "N_N_per_mm": read["resultants"]["N_N_per_mm"], "M_N_mm_per_mm": read["resultants"]["M_N_mm_per_mm"]}
+        rows.append(row)
+        size = float(np.linalg.norm(u))
+        if largest is None or size > largest[0]:
+            largest = (size, row["distance_mm"])
+        if row["lowest_strength_ratio"] is not None and (lowest is None or row["lowest_strength_ratio"] < lowest[0]):
+            lowest = (row["lowest_strength_ratio"], row["distance_mm"], row["lowest_at"])
+    off = sum(1 for at in placed if at is None)
+    return {"id": path.id, "name": path.name, "wall": path.wall, "from_mm": _mm_point(path.start_m), "to_mm": _mm_point(path.end_m),
+            "length_mm": round(length / MM, 6) + 0.0, "points": rows,
+            "largest_displacement": None if largest is None else {"mm": _round(largest[0] / MM), "distance_mm": largest[1]},
+            "lowest_strength_ratio": None if lowest is None else {"value": lowest[0], "distance_mm": lowest[1], **lowest[2]},
+            "off_wall": off,
+            "axes": "N and M in the wall's 0 and 90 degree directions; distances from the path's start"}
+
+
+def _share(areas: np.ndarray, chosen: np.ndarray) -> float:
+    return round(float(areas[chosen].sum()), 4) + 0.0
+
+
+PROBE_POINTS = ((-1, -1), (1, -1), (-1, 1), (1, 1))  # the corners of the square of an element's 2 by 2 in-plane points, xi counted first
+PROBE_READ_FROM = ("its element's four in-plane integration points, taken to the probe's place by the bilinear field through them")
+
+
+def probe_reading(model: PartModel, setup: Setup, points: Points, placed: Placed) -> dict:
+    """What a probe reads through the laminate at its place (ADR-0198, slice F8a of the FEA agent), as an Abaqus probe of a section
+    point or an Ansys path through the layers does: every ply's stress in its fibre axes on both its faces, its strength ratio and mode
+    there, the point's lowest, and the laminate's force and moment resultants. Each value is taken from the four in-plane points of the
+    element that holds the probe (`Points.point`, xi counted first, at xi, eta = +-1/sqrt 3 on both shells) by the bilinear field
+    through them, evaluated at the probe's place: the stress at the points themselves where the probe stands on one, and on a field
+    that varies linearly across the element, its value anywhere. A strength ratio is the criterion's on the stress so found, never a
+    blend of the points' ratios. The resultants are part_design's, from the faces: N = sum of t (sigma_b + sigma_t) / 2 and M = sum of
+    t / 6 [sigma_b (2 z_b + z_t) + sigma_t (z_b + 2 z_t)], each face's stress turned from its ply's fibre axes into the wall's 0 and
+    90 degree directions, z the height along the normal out of side A; N in N/mm and M in N mm/mm."""
+    rows = np.flatnonzero(points.element == placed.element)
+    region = setup.regions[int(model.region_of[placed.element])]
+    root3 = math.sqrt(3.0)
+    weights = np.array([(1 + s * placed.xi * root3) * (1 + t * placed.eta * root3) / 4 for s, t in PROBE_POINTS])
+    plies_out, lowest = [], None
+    N, M = np.zeros(3), np.zeros(3)
+    for k, ply in enumerate(region.plies):
+        faces = np.zeros((2, 3))  # the face toward side B, then toward side A: the lower height first
+        heights = np.zeros(2)
+        for p in range(4):
+            under = rows[(points.ply[rows] == k) & (points.point[rows] == p)]
+            if under.size != 2:
+                raise PartSolveRefused("The solve did not give both faces of every ply under every point, so a probe cannot be read there")
+            under = under[np.argsort(points.height[under])]
+            faces += weights[p] * points.stress_12[under]
+            heights += weights[p] * points.height[under]
+        if ply.lamina.strengths is not None and np.abs(faces).max() > 0:
+            ratios, modes = scaled_strength_ratios(setup.criterion, ply.lamina, faces, None)
+        else:
+            ratios, modes = np.full(2, np.inf), [None, None]
+        back = stress_transformation(-float(ply.angle_deg))  # [sigma_x, sigma_y, tau_xy] = T(-theta) [sigma1, sigma2, tau12]
+        (z_b, z_t), (s_b, s_t) = heights, faces @ back.T
+        t = z_t - z_b
+        N += t * (s_b + s_t) / 2
+        M += t / 6 * (s_b * (2 * z_b + z_t) + s_t * (z_b + 2 * z_t))
+        out = []
+        for face, side in ((1, "toward side A"), (0, "toward side B")):
+            ratio = float(ratios[face])
+            entry = {"face": side, "height_mm": round(float(heights[face]) / MM, 6) + 0.0,
+                     "stress_MPa": [_round(v / MPA) for v in faces[face]],
+                     "strength_ratio": _round(ratio) if math.isfinite(ratio) else None,
+                     "mode": modes[face] if math.isfinite(ratio) else None}
+            out.append(entry)
+            if math.isfinite(ratio) and (lowest is None or ratio < lowest[0]):
+                lowest = (ratio, k + 1, side)
+        plies_out.append({"ply": k + 1, "angle_degrees": ply.angle_deg, "material": ply.material, "faces": out})
+    return {"plies": plies_out,
+            "lowest_strength_ratio": None if lowest is None else _round(lowest[0]),
+            "lowest_at": None if lowest is None else {"ply": lowest[1], "face": lowest[2]},
+            "resultants": {"N_N_per_mm": [round(float(v) * MM, 6) + 0.0 for v in N], "M_N_mm_per_mm": [round(float(v), 6) + 0.0 for v in M],
+                           "axes": "the wall's 0 and 90 degree directions"},
+            "read_from": PROBE_READ_FROM}
 
 
 def _to_segments(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:

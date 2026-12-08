@@ -91,6 +91,10 @@ from .part_solve import (
     acceleration_traction,
     build_model,
     held_nodes,
+    path_places,
+    path_reading,
+    probe_reading,
+    wall_hot_spots,
     read_setup,
     refined_mesh,
     setup_ready,
@@ -322,6 +326,7 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     loads = our_loads(model, stated, ours)
     owned, held = our_holds(model, stated, ours)
     probes = {probe.id: _placed(model, stated, probe.wall, probe.at_m, f"Probe {probe.id}'s point") for probe in stated.probes}
+    path_places(model, stated)  # a path that misses its wall is refused before the solve runs
     stage("solve")
     solving = time.perf_counter()
     try:
@@ -545,6 +550,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     worst = int(np.argmax(size_u))
     first = int(np.flatnonzero((mesh.elements == worst).any(axis=1))[0])
     supports_out, checks = our_reactions(model, setup, ours, loads, owned, solution)
+    wall_hot_spots(model, setup, points, walls_out)
     checks.append(small_features(model, part_map, walls_out))
     answer = {
         "schema": SCHEMA,
@@ -565,8 +571,11 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                   for load_id, force in loads.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probes[probe.id]),
                     "displacement_mm": _mm_point(bilinear(probes[probe.id].xi, probes[probe.id].eta)
-                                                 @ u[shell.elements[probes[probe.id].element]])}
+                                                 @ u[shell.elements[probes[probe.id].element]]),
+                    **probe_reading(model, setup, points, probes[probe.id])}
                    for probe in setup.probes],
+        **({"paths": [path_reading(model, setup, points, path, placed, lambda at: bilinear(at.xi, at.eta) @ u[shell.elements[at.element]])
+                      for path, placed in zip(setup.paths, path_places(model, setup).values(), strict=True)]} if setup.paths else {}),
         "checks": checks,
     }
     return answer, u, points

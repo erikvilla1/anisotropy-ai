@@ -952,6 +952,31 @@ Each face's stress is turned into the ply's axes, $`\sigma_1 = \mathbf{e}_1 \cdo
 
 <!-- code: ply_faces, read_answer -->
 
+A probe reads the laminate through its thickness at its place (ADR-0198). Its element's four in-plane points lie at $`\xi, \eta = \pm 1/\sqrt{3}`$ on both shells, so every ply face's stress at the probe's place is the bilinear field through them,
+
+```math
+\boldsymbol{\sigma}(\xi, \eta) = \sum_{p=1}^{4} \tfrac{1}{4}\,(1 + s_p \sqrt{3}\,\xi)(1 + t_p \sqrt{3}\,\eta)\,\boldsymbol{\sigma}_p ,
+```
+
+$`s_p, t_p = \pm 1`$ the point's signs: the value at a point where the probe stands on one, and exact on a stress that varies linearly across the element. The strength ratio there is the criterion's on that stress, never a blend of the points' ratios. The laminate's force and moment per width follow from the faces, each face's stress turned from its ply's fibre axes into the wall's 0 and 90 degree directions, the stress linear through a ply between its faces at $`z_b`$ and $`z_t`$, $`t = z_t - z_b`$:
+
+```math
+\mathbf{N} = \sum_k t_k\,\frac{\boldsymbol{\sigma}_b + \boldsymbol{\sigma}_t}{2}, \qquad
+\mathbf{M} = \sum_k \frac{t_k}{6}\left[\boldsymbol{\sigma}_b (2 z_b + z_t) + \boldsymbol{\sigma}_t (z_b + 2 z_t)\right] .
+```
+
+A cantilever strip under a force on its tip reads $`M_x = F(L - x)/b`$ at the probe and every ply's stress as laminate theory gives it under that moment, on both shells; probes across the skin panel's middle sum to its pull within 1 % (`test_part_probes.py`). The reading is computed by `probe_reading`.
+
+<!-- code: probe_reading -->
+
+A path (ADR-0198 amendment 1) is a straight line on a wall read the same way at $`n`$ points evenly spaced along it, $`\mathbf{x}_k = \mathbf{a} + \tfrac{k}{n-1}(\mathbf{b} - \mathbf{a})`$, each placed as a probe is. A point no element of the wall comes within a probe's reach of, in a hole or past an edge, is read as off the wall. Along a cantilever under a tip force its moment per width falls as $`F(L - x)/b`$ and its deflection follows $`F x^2 (3L - x)/6EI`$ (`test_part_paths.py`). The points and what they read are computed by `path_places` and `path_reading`.
+
+<!-- code: path_places, path_reading -->
+
+Each wall's answer also names its places of low ratio and how much of it is highly stressed (ADR-0198 amendment 2): its lowest, then the lowest of its elements' own lowest ratios (every ply face under their four points) at least three element sizes from every place already named, up to five; and the share of its area, each element's $`A_e = \tfrac{1}{2}\lVert (\mathbf{x}_3 - \mathbf{x}_1) \times (\mathbf{x}_4 - \mathbf{x}_2) \rVert`$, whose lowest ratio is below 1, 1.5, 2 and 3, and within 1.1, 1.5 and 2 times the wall's lowest. A small share within 1.5 times its lowest marks a local peak, a hole's or a corner's; a large one a broadly stressed wall (`test_part_hot_spots.py`). They are computed by `wall_hot_spots`.
+
+<!-- code: wall_hot_spots -->
+
 ### 15.6 The supports' reactions
 
 CalculiX expands each S8R shell into a twenty-node brick through the laminate's thickness along each node's normal (the mean of the elements' normals at the node; elements whose normals differ by 20 degrees or more get their own, a knot), holds a clamped node's turning through the brick's nodes above and below it, and prints no reaction moment for a composite shell's node. The forces each element puts on the brick nodes at a support are therefore worked out from its printed stresses, by the brick's own reduced integration, two by two points in the plane and two through each layer:

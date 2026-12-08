@@ -488,3 +488,66 @@ def test_a_public_panels_mesh_study_runs_as_a_solve_by_the_real_tools_and_its_fi
         assert set(kept) == set(ours) and kept["state"] == ours["state"] and kept["stages"] == ours["stages"], name
     kept = json.loads((PAGES / "part-study-done.json").read_text(encoding="utf-8"))["result"]["mesh_study"]
     assert [round(m["element_size_mm"], 4) for m in kept["meshes"]] == [round(m["element_size_mm"], 4) for m in study["meshes"]]
+
+
+# A probe at the middle of the panel, between its holes, where the engineer asks the stress through its thickness (ADR-0198).
+PANEL_PROBE = [{"id": "P1", "wall": "W1", "at_mm": [100.0, 40.0, 0.0], "name": "Middle of the panel"}]
+# And a path across it there, from edge to edge, where the engineer asks how the pull per width varies (ADR-0198 amendment 1).
+PANEL_PATH = [{"id": "A1", "wall": "W1", "from_mm": [100.0, 0.0, 0.0], "to_mm": [100.0, 80.0, 0.0], "points": 9, "name": "Across the middle"}]
+
+
+@pytest.mark.skipif(not READY, reason="the fea environment with Gmsh (uv sync --extra mesh in fea/) and CalculiX are not both installed")
+def test_a_public_panel_solved_with_a_probe_reads_its_plies_through_the_thickness_and_its_fixtures_are_its_answers(tmp_path, monkeypatch):
+    """ADR-0198: the skin panel set up as the page holds it, with a probe at its middle and a path across it there, solved through /v1/part-solves by the solve's own
+    tool: the probe reads every ply's stress on both faces and the laminate's resultants there, less than the pull of 2 kN over the
+    80 mm width, the middle lying in the holes' shadow (fea/tests/test_part_probes.py sums the section). The MCP server's stand-in answers a solve of that setup with this test's answers
+    (`part-probe-running.json`, `part-probe-done.json`, of the setup in `skin-panel-probed.json`), written again with
+    ANISOTROPY_WRITE_PLANNER_FIXTURES=1."""
+    from anisotropy_api.coupon_jobs import part_job_command
+    from test_planner_kinds import fixed
+
+    uv = shutil.which("uv")
+    drawn = subprocess.run([uv, "run", "--project", str(FEA), "--no-sync", "python", "-c", WRITE_PANEL, str(tmp_path)], cwd=FEA,
+                           capture_output=True, text=True, timeout=120)
+    assert drawn.returncode == 0, drawn.stderr
+    encoded = base64.b64encode(Path(drawn.stdout.strip().splitlines()[-1]).read_bytes()).decode("ascii")
+    page = json.loads((PAGES / "skin-panel-surface.json").read_text(encoding="utf-8"))
+    live = LiveSolver([uv, "run", "--project", str(FEA), "--no-sync", "python", str(coupon_jobs.STUDIO), "--root", str(tmp_path / "coupons")],
+                      tmp_path / "live", 0, timeout_s=60.0, wait_s=60.0)
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    monkeypatch.setattr(app.state, "coupon_jobs", CouponJobs(None, lambda *a: None, tmp_path / "jobs", part=part_job_command()), raising=False)
+    polls = []
+    try:
+        answer = client.post("/v1/part-solves", json={"file_base64": encoded, "part_map": page["read"]["map"],
+                                                      "setup": {**page["setup"], "probes": PANEL_PROBE, "paths": PANEL_PATH}})
+        assert answer.status_code == 202, answer.text
+        deadline = time.monotonic() + 300
+        status = answer.json()
+        while status["state"] in ("queued", "running"):
+            assert time.monotonic() < deadline
+            polls.append(status)
+            time.sleep(0.05)
+            status = client.get(f"/v1/part-solves/{status['job_id']}").json()
+    finally:
+        live.close()
+    assert status["state"] == "done", (status["problem"], status["message"])
+    probe = status["result"]["probes"][0]
+    assert probe["id"] == "P1" and len(probe["plies"]) == 8 and all(len(ply["faces"]) == 2 for ply in probe["plies"])
+    assert 0.5 * 2000 / 80 < probe["resultants"]["N_N_per_mm"][0] < 2000 / 80  # in the holes' shadow: the pull runs round them
+    across = status["result"]["paths"][0]
+    assert across["id"] == "A1" and len(across["points"]) == 9 and across["off_wall"] == 0
+    assert across["points"][4]["N_N_per_mm"][0] == pytest.approx(probe["resultants"]["N_N_per_mm"][0], rel=1e-6)  # the probe's point
+    running = [poll for poll in polls if poll["state"] == "running"][-1]
+    probed = {"about": "The skin panel as its page holds it, with a probe at its middle and a path across it there: the setup the MCP server's stand-in solves "
+                       "into part-probe-running.json and part-probe-done.json (ADR-0198)", "read": {"map": page["read"]["map"]},
+              "setup": {**page["setup"], "probes": PANEL_PROBE, "paths": PANEL_PATH}}
+    for name, body in (("skin-panel-probed.json", probed), ("part-probe-running.json", running), ("part-probe-done.json", status)):
+        ours = fixed(body)
+        path = PAGES / name
+        if os.environ.get(WRITE) == "1":
+            path.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        assert set(kept) == set(ours) and kept.get("state") == ours.get("state") and kept.get("stages") == ours.get("stages"), name
+    kept = json.loads((PAGES / "part-probe-done.json").read_text(encoding="utf-8"))["result"]["probes"][0]
+    assert [ply["angle_degrees"] for ply in kept["plies"]] == [ply["angle_degrees"] for ply in probe["plies"]]

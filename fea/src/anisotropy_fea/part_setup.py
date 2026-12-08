@@ -21,6 +21,9 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   `acceleration_m_s2` [x, y, z], gravity [0, 0, -9.81] where z is up (ADR-0193 amendment 1: each wall's mass per area times it, so every
   ply's density must be known);
 - `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1);
+- `paths`, optional: straight lines on a wall, each with its id (A1, A2, ...), its `wall`, `from_mm` and `to_mm`, an optional `name`
+  and `points` (from 2 to 201, 21 without it), where the solve reads the displacement, each point's lowest strength ratio and the
+  force and moment per width at that many points evenly along it, as an Abaqus path or an Ansys path does (ADR-0198 amendment 1);
 - `pieces`, optional: named pieces of an edge or a hole (ADR-0187), each with its id (C1, C2, ...), its `wall`, the `edge` or the
   `hole` it is cut from, an optional `name`, and `within_mm`, the box [[x0, y0, z0], [x1, y1, z1]] in the part's axes whose part of the
   edge or hole it is; with no box it is the whole edge or hole. A support or an edge force holds or loads a piece as {"piece": "C1"} in
@@ -76,7 +79,7 @@ import json
 import math
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from anisotropy_engine.engineering import engineering_constants
 from anisotropy_engine.failure import CRITERIA, check_criterion
@@ -137,6 +140,9 @@ MOST_PLIES = 500  # a region's plies: 0.1 mm plies 50 mm thick
 MOST_SUPPORTS = 200
 MOST_LOADS = 200
 MOST_PROBES = 200
+MOST_PATHS = 20  # paths a setup may state (ADR-0198 amendment 1)
+PATH_POINTS = 21  # the points read along a path that states none
+PATH_POINTS_RANGE = (2, 201)  # the fewest and the most points a path may state
 MOST_PIECES = 200
 MOST_REFINED = 200
 FINEST_MM = 0.01  # an element size below ten micrometres is a typing error, as is one past a metre
@@ -165,6 +171,7 @@ _REGION_ID = re.compile(r"R[1-9][0-9]{0,5}")
 _SUPPORT_ID = re.compile(r"S[1-9][0-9]{0,5}")
 _LOAD_ID = re.compile(r"L[1-9][0-9]{0,5}")
 _PROBE_ID = re.compile(r"P[1-9][0-9]{0,5}")
+_PATH_ID = re.compile(r"A[1-9][0-9]{0,5}")
 _PIECE_ID = re.compile(r"C[1-9][0-9]{0,5}")
 _HOLE_ID = re.compile(r"H[1-9][0-9]{0,5}")
 _REFINE_ID = re.compile(r"F[1-9][0-9]{0,5}")
@@ -275,6 +282,16 @@ class _Probe:
 
 
 @dataclass
+class _Path:
+    id: str
+    name: str | None
+    wall: str
+    from_mm: tuple[float, float, float]
+    to_mm: tuple[float, float, float]
+    points: int
+
+
+@dataclass
 class _Material:
     """A ply material of the setup's own, as stated: moduli and strengths in MPa, density in kg/m^3."""
 
@@ -299,6 +316,7 @@ class _Setup:
     materials: list[_Material]
     pieces: list[_Piece]
     refine: list[_Refine]
+    paths: list[_Path] = field(default_factory=list)
 
 
 @dataclass
@@ -420,6 +438,9 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
                for wall, region in region_of.items() if layups.get(region) is not None}
     _loads(stated.loads, walls, pieces, thickness_of, problem, mass_of, stated.supports)
     _probes(stated.probes, walls, thickness_of, problem)
+    for path in stated.paths:  # both ends on its wall; points between that fall in a hole are read as off the wall (ADR-0198 am. 1)
+        _on_wall(path.id, f"{path.id}'s start", path.wall, path.from_mm, walls, thickness_of, problem)
+        _on_wall(path.id, f"{path.id}'s end", path.wall, path.to_mm, walls, thickness_of, problem)
     _refinements(stated.refine, walls, pieces, problem)
     _criterion(criterion, stated.regions, layups, problem, notes)
     for body in bodies:
@@ -1045,7 +1066,7 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
-    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine"))
+    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -1056,8 +1077,9 @@ def _read_setup(setup) -> _Setup:
                  enumerate(_list(top.get("materials", []), "The setup's materials", MOST_MATERIALS), start=1)]
     pieces = [read_piece(entry, n) for n, entry in enumerate(_list(top.get("pieces", []), "The setup's pieces", MOST_PIECES), start=1)]
     refine = [read_refine(entry, n) for n, entry in enumerate(_list(top.get("refine", []), "The setup's refine", MOST_REFINED), start=1)]
+    paths = [read_path(entry, n) for n, entry in enumerate(_list(top.get("paths", []), "The setup's paths", MOST_PATHS), start=1)]
     for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes), ("materials", materials),
-                        ("pieces", pieces), ("refine", refine)):
+                        ("pieces", pieces), ("refine", refine), ("paths", paths)):
         ids = [item.id for item in items]
         twice = sorted({ident for ident in ids if ids.count(ident) > 1})
         if twice:
@@ -1069,7 +1091,8 @@ def _read_setup(setup) -> _Setup:
         if not isinstance(word, str) or word not in known:
             raise PartSetupRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
         criterion = known[word]
-    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine)
+    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine,
+                  paths=paths)
 
 
 def _read_region(entry, n: int) -> _Region:
@@ -1170,6 +1193,22 @@ def _read_probe(entry, n: int) -> _Probe:
     probe = _object(entry, ident, ("id", "wall", "at_mm"), ("name",))
     return _Probe(id=ident, name=_name(probe.get("name"), f"{ident}'s name"), wall=_id(probe["wall"], _WALL_ID, f"{ident}'s wall", "W1"),
                   at_mm=_vector(probe["at_mm"], f"{ident}'s at_mm"))
+
+
+def read_path(entry, n: int) -> _Path:
+    """A straight line on a wall where the solve reads its answer at evenly spaced points (ADR-0198 amendment 1): {"id": "A1", "wall":
+    "W1", "from_mm": [x, y, z], "to_mm": [x, y, z], "points"?: 2 to 201, "name"?}. Its ends must differ."""
+    ident = _first_id(entry, f"The setup's path {n}", _PATH_ID, "A1")
+    path = _object(entry, ident, ("id", "wall", "from_mm", "to_mm"), ("name", "points"))
+    start, end = _vector(path["from_mm"], f"{ident}'s from_mm"), _vector(path["to_mm"], f"{ident}'s to_mm")
+    if math.dist(start, end) <= POINT_ROUNDING_MM:
+        raise PartSetupRefused(f"{ident} starts where it ends: give it two different points")
+    points = path.get("points", PATH_POINTS)
+    least, most = PATH_POINTS_RANGE
+    if isinstance(points, bool) or not isinstance(points, int) or not least <= points <= most:
+        raise PartSetupRefused(f"{ident}'s points is a whole number from {least} to {most}")
+    return _Path(id=ident, name=_name(path.get("name"), f"{ident}'s name"), wall=_id(path["wall"], _WALL_ID, f"{ident}'s wall", "W1"),
+                 from_mm=start, to_mm=end, points=points)
 
 
 def read_piece(entry, n: int) -> _Piece:
