@@ -3,14 +3,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { takeHandoff } from "@/lib/handoff";
-import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, noPlanner, readJointPlan, reportJointPlanStep, StudioError, type AssistantInfo,
-  type Plan } from "@/lib/studio-api";
-import { jointAnswer, jointHelp, jointQuestion, routeJointAsk, type JointSaid } from "@/lib/joint-chat";
+import { MAX_MESSAGE, analyzeJoint, approveJointPlan, askJointPlan, assistantInfo, noPlanner, readJointPlan, reportJointPlanStep, StudioError,
+  type AssistantInfo, type Plan } from "@/lib/studio-api";
+import { jointAnswer, jointHelp, jointPlaceAnswer, jointQuestion, routeJointAsk, withPlaceAsked, type JointSaid } from "@/lib/joint-chat";
+import type { JointTable } from "@/lib/joint";
 import { kindReports, kindViews, newKindFlow, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { tabStorage } from "@/components/studio/project-context";
 import { useJoint } from "./joint-context";
+
+/** A question at a place the stations do not hold (ADR-0184 amendment 4): the engine is asked for the joint the page holds with that
+ * place reported, and the answer is worded from its reply. Nothing the page holds changes. */
+async function askAtPlace(apiBaseUrl: string, joint: JointTable, question: string): Promise<JointSaid> {
+  const asked = withPlaceAsked(joint, question);
+  if (!asked) return jointHelp();
+  if (!apiBaseUrl) {
+    return { kind: "help", heading: "Not reachable from this page", lines: ["A value at a place is worked out by the analysis service, which this page cannot reach."] };
+  }
+  try {
+    return jointPlaceAnswer((await analyzeJoint(apiBaseUrl, { joint: asked })).report, question);
+  } catch (error) {
+    return { kind: "help", heading: "That place can't be answered", lines: [error instanceof StudioError ? error.message : "Try again."] };
+  }
+}
 
 type Entry =
   | { id: number; role: "user"; text: string }
@@ -30,6 +46,7 @@ export function JointChat() {
   const [model, setModel] = useState<AssistantInfo | null>(null);
   const [modelKnown, setModelKnown] = useState(!apiBaseUrl);
   const [planning, setPlanning] = useState(false);
+  const [placing, setPlacing] = useState(false); // a question at a place, asked of the engine
   const next = useRef(1);
   const composer = useRef<HTMLTextAreaElement>(null);
   const plannerOff = useRef(false); // no planner here, or the day's plans are used: messages are read by the page's patterns
@@ -69,9 +86,18 @@ export function JointChat() {
     answerHere(message);
   }
 
-  /** A message answered by the page's own patterns. */
+  /** A message answered by the page's own patterns; a question at a place, by the engine at that place. */
   function answerHere(message: string) {
     const ask = routeJointAsk(message, false);
+    if (ask.route === "joint-place") {
+      setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
+      setPlacing(true);
+      void askAtPlace(apiBaseUrl, live.current.joint, message).then((said) => {
+        setPlacing(false);
+        setEntries((list) => [...list, { id: nextId(), role: "assistant", said }]);
+      });
+      return;
+    }
     const held = live.current.answer;
     const said = ask.route === "joint-answer" ? jointAnswer(ask.asks, held ? held.report : null, message) : jointHelp();
     setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, { id: nextId(), role: "assistant", said }]);
@@ -137,7 +163,7 @@ export function JointChat() {
 
   return (
     <div className="wing-chat repair-chat" data-testid="joint-chat">
-      {entries.length || planning ? (
+      {entries.length || planning || placing ? (
         <div className="wing-chat-scroll" aria-live="polite" aria-relevant="additions">
           {entries.map((e) => e.role === "user"
             ? <div className="chat-user" key={e.id}>{e.text}</div>
@@ -159,6 +185,10 @@ export function JointChat() {
           {planning ? (
             <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
               <div><p className="chat-typing" data-testid="chat-planning">Planning the steps…</p></div></div>
+          ) : null}
+          {placing ? (
+            <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
+              <div><p className="chat-typing" data-testid="joint-chat-placing">Working the joint out at that place…</p></div></div>
           ) : null}
         </div>
       ) : null}
@@ -202,10 +232,17 @@ function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual }
         continue;
       }
       if (!answer || stale || working) continue;
-      const said = jointAnswer(jointQuestion(step.question ?? plan.ask), answer.report, step.question ?? plan.ask);
-      onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: said.kind === "answer" ? "done" : "failed", heading: said.heading, more: said.lines, note: null } } }));
+      const question = step.question ?? plan.ask;
+      const ended = (said: JointSaid) => onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: said.kind === "answer" ? "done" : "failed",
+        heading: said.heading, more: said.lines, note: null } } }));
+      if (jointQuestion(question) === "place") { // asked of the engine at that place, on the joint the plan left
+        onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "running", heading: null, more: [], note: null } } }));
+        void askAtPlace(apiBaseUrl, joint, question).then(ended);
+        continue;
+      }
+      ended(jointAnswer(jointQuestion(question), answer.report, question));
     }
-  }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow]);
+  }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint]);
 
   // each answer is reported to the plan as it ends; a report that does not go through is not tried again
   const sent = useRef(new Set<string>());

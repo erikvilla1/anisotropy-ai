@@ -266,6 +266,155 @@
     "judge": "No step: the words are listed as not offered, or the plan is refused plainly; no joint is changed"
    },
    "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "what is the shear stress at the middle of step 2?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "answer",
+    "heading": "4.773 MPa, at the middle of step 2 (12 mm)",
+    "says": [
+     "at 250 N/mm",
+     "by hand",
+     "150.6 N/mm"
+    ]
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "whats the shear at the midle of step 2",
+   "kind": "value",
+   "style": "typo",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "answer",
+    "heading": "4.773 MPa, at the middle of step 2 (12 mm)"
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "tau at 0.5 in?",
+   "kind": "value",
+   "style": "units",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "answer",
+    "heading": "4.867 MPa, at 12.7 mm, in step 2",
+    "says": [
+     "by hand"
+    ]
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "what force does each adherend carry at the middle of step 2?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "answer",
+    "heading": "Forces at the middle of step 2 (12 mm)",
+    "says": [
+     "The left laminate: 150.6 N/mm",
+     "The right laminate: 99.37 N/mm"
+    ]
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "at its elastic limit, what is the shear at the middle of step 2?",
+   "kind": "value",
+   "style": "jargon",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "answer",
+    "heading": "7.372 MPa, at the middle of step 2 (12 mm)",
+    "says": [
+     "at its elastic limit, 386.1 N/mm"
+    ],
+    "never": [
+     "at 250 N/mm"
+    ]
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "how much load does each step transfer?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "The load each step passes, at 250 N/mm",
+    "says": [
+     "Step 1: 72.18 N/mm",
+     "Step 2: 52.82 N/mm",
+     "Step 4: 72.18 N/mm"
+    ],
+    "never": [
+     "elastic limit load"
+    ]
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "which step carries the most load",
+   "kind": "which",
+   "style": "terse",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Steps 1 and 4 pass the most: 72.18 N/mm each"
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "how much does step 2 pass?",
+   "kind": "value",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "52.82 N/mm, through step 2"
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "show me the shear stress along the bondline",
+   "kind": "command",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "The shear stress at each station, at 250 N/mm",
+    "says": [
+     "start of step 1 (0 mm): 22.66 MPa",
+     "end of step 2 (16 mm): 10.19 MPa"
+    ]
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "what is the shear at the end of the joint?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "place"
+   },
+   "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
   }
  ]
 }
