@@ -1,0 +1,46 @@
+{
+ "units": "mm-MPa",
+ "adherends": {
+  "load_in": {
+   "name": "left laminate",
+   "modulus": 60000
+  },
+  "load_out": {
+   "name": "right laminate",
+   "modulus": 60000
+  }
+ },
+ "steps": [
+  {
+   "length": 8,
+   "load_in_thickness": 2.0,
+   "load_out_thickness": 0.5
+  },
+  {
+   "length": 8,
+   "load_in_thickness": 1.5,
+   "load_out_thickness": 1.0
+  },
+  {
+   "length": 8,
+   "load_in_thickness": 1.0,
+   "load_out_thickness": 1.5
+  },
+  {
+   "length": 8,
+   "load_in_thickness": 0.5,
+   "load_out_thickness": 2.0
+  }
+ ],
+ "adhesives": [
+  {
+   "name": "film adhesive",
+   "shear_modulus": 700,
+   "thickness": 0.15,
+   "shear_strength": 35
+  }
+ ],
+ "applied": {
+  "load": 250
+ }
+}

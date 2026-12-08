@@ -451,6 +451,8 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   await expect(page.getByTestId("convergence-not-studied")).toContainText("these values come from one mesh");
   await expect(page.getByTestId("job-thick")).toContainText("Thick for a shell: the shear through the laminate's thickness stores 65.49 % as much energy");
   await expect(page.getByTestId("job-thick")).toContainText("a model with each ply as a solid is the check.");
+  // the chat's result says it too, as the run's panel does (ADR-0053 amendment 5)
+  await expect(page.getByTestId("chat-result-thick")).toContainText("Thick for a shell: the shear through the laminate's thickness stores 65.49 %");
   await openView(page);
   await page.getByLabel("Field", { exact: true }).selectOption("u_z");
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");

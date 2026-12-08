@@ -203,9 +203,9 @@
      "setup": "example"
     },
     "says": [
-     "\"coarse-at-feature\"",
-     "\"name\":\"where-mesh-fine\"",
-     "\"needed\":64"
+     "\"rings\":[{\"wall\":\"W1\",\"hole\":\"H1\",\"elements\":64",
+     "\"coarse_beside\":[]",
+     "in rings of 64 elements round each hole"
     ]
    }
   },
@@ -225,8 +225,8 @@
      "setup": "example"
     },
     "says": [
-     "\"elements\":11.2",
-     "\"name\":\"where-mesh-fine\""
+     "\"hole\":\"H1\",\"elements\":64",
+     "\"coarse_beside\":[]"
     ]
    }
   },
@@ -316,8 +316,8 @@
    }
   },
   {
-   "ask": "the mesh is too coarse at the holes, what do I do about it without meshing the whole panel finer?",
-   "kind": "which",
+   "ask": "is the mesh too coarse at the holes? I don't want to mesh the whole panel finer",
+   "kind": "yes-no",
    "style": "plain",
    "page": "part",
    "part": "skin-panel-surface",
@@ -331,9 +331,9 @@
      "setup": "example"
     },
     "says": [
-     "\"name\":\"where-mesh-fine\"",
-     "Made finer there alone",
-     "Too coarse beside hole H1 of W1 and hole H2 of W1"
+     "in rings of 64 elements round each hole",
+     "\"coarse_beside\":[]",
+     "\"one_size_everywhere\":false"
     ]
    }
   }

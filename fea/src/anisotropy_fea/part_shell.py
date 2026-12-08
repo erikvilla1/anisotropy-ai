@@ -68,6 +68,7 @@ from .facet_shell import (
     recovered_curvature,
     solve_facet,
 )
+from .fields import THICK_FROM
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     MM,
@@ -101,6 +102,13 @@ ELEMENT = "MITC4"
 TWIN_MOVED = 0.01  # the twin check: our displacements within 1 % of CalculiX's largest on the same mesh (0.34 % on the example wing at 30 mm)
 TWIN_STRESS = 0.05  # and the 95th percentile of the ply stresses' difference, away from features, within 5 % of its largest (1.6 % there)
 TWIN_REACH = 2  # the elements left out of the stress comparison: within this many of a support, a force, a joint between walls or a free edge
+# A wall thick for a shell (its shear through the thickness storing `fields.THICK_FROM` of its bending energy or more, ADR-0053 amendment 5)
+# is not compared (amendment 7): CalculiX's composite shell is one twenty-node brick through the laminate, stiffer in that shear than the
+# first-order theory our shell keeps, and a clamped [0/90/0/90]s IM7/8552 plate 40, 20 and 10 thicknesses across (shares 0.12, 0.47 and
+# 1.79) read its largest deflection 1.3 %, 5.2 % and 13.8 % below ours, where 100 across (0.020) read it 0.08 % above (2026-12-07)
+THICK_WALLS = ("{walls} {verb} thick for a shell: the shear through {their} thickness stores {share} of {their} bending energy, where the "
+               "second solver's shell is stiffer through the thickness than the shell theory this answer uses, so the two differ there "
+               "by design")
 # where the twin check does not compare the two shells, and why, in the words of the edge plies' warning (ADR-0169 amendment 7)
 NOT_COMPARED = ("this answer and the second solver's are not compared within two elements of a support, a force, a joint between walls or "
                 "a free edge: at the first three "
@@ -301,7 +309,28 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     answer["seconds"] = round(time.perf_counter() - began, 3)
     nodal = np.zeros(model.mesh.nodes.shape)
     nodal[: ours.corners] = loads.nodal
-    return Solved(model, stated, Applied(nodal, loads.by_load, loads.points), displacements, points, answer)
+    share, wall_shares = shear_shares(model, solution)
+    return Solved(model, stated, Applied(nodal, loads.by_load, loads.points), displacements, points, answer, share, wall_shares)
+
+
+def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | None, dict[str, float | None]]:
+    """The energy our shell stores in shear through the thickness over the energy it stores in bending, for the whole part and for
+    each wall: (gamma . Q) A over (kappa . M) A summed over the elements at their centroids, as `results.ShellSolution.shear_share`
+    reads a flat shell's (ADR-0053 amendment 5, theory Section 8.7). None where bending and shear together store under a hundredth of
+    the energy, the rest stretching."""
+    corners = solution.shell.nodes[solution.shell.elements]
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1)
+    stretching = (solution.strain * solution.section_force).sum(axis=1) * area
+    bending = (solution.curvature * solution.moment).sum(axis=1) * area
+    shear = (solution.shear_strain * solution.shear_force).sum(axis=1) * area
+
+    def share(chosen) -> float | None:
+        bent, sheared, stretched = float(bending[chosen].sum()), float(shear[chosen].sum()), float(stretching[chosen].sum())
+        if bent <= 0.0 or bent + sheared < 0.01 * (stretched + bent + sheared):
+            return None
+        return sheared / bent
+
+    return share(slice(None)), {str(wall): share(model.wall_of == wall) for wall in np.unique(model.wall_of)}
 
 
 def near_features(model: PartModel, setup: Setup, reach: int = TWIN_REACH) -> np.ndarray:
@@ -352,20 +381,37 @@ def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
     (mine_keys, mine), (other_keys, other) = face_keys(ours.points), face_keys(theirs.points)
     if not np.array_equal(mine_keys, other_keys):
         raise PartSolveRefused("The two solves do not read the same ply faces at the same points")
-    away = ~near_features(model, setup, reach)[ours.points.element[mine]]
+    thick = sorted((wall for wall, share in ours.wall_shear_shares.items() if share is not None and share >= THICK_FROM),
+                   key=lambda wall: (len(wall), wall))
+    part_thick = ours.shear_share is not None and ours.shear_share >= THICK_FROM
+    away = ~near_features(model, setup, reach)[ours.points.element[mine]] & ~np.isin(model.wall_of[ours.points.element[mine]], thick)
     largest = max(float(np.abs(theirs.points.stress_12).max()), 1e-300)
     apart = np.abs(ours.points.stress_12[mine] - theirs.points.stress_12[other]).max(axis=1)[away] / largest
     median, high, most = (float(np.median(apart)), float(np.percentile(apart, 95)), float(apart.max())) if apart.size else (0.0, 0.0, 0.0)
-    passed = moved <= TWIN_MOVED and high <= TWIN_STRESS
-    return {"name": "twin", "passed": bool(passed), "displacement": round(moved, 6), "stress_median": round(median, 6),
+    walls_thick = None
+    if thick:
+        shares = [ours.wall_shear_shares[wall] for wall in thick]
+        share = f"{100 * shares[0]:.0f} %" if len(thick) == 1 else f"{100 * min(shares):.0f} % to {100 * max(shares):.0f} %"
+        walls_thick = THICK_WALLS.format(walls=_and(thick), verb="is" if len(thick) == 1 else "are", their="its" if len(thick) == 1 else "their",
+                                         share=share)
+    if part_thick and not apart.size:
+        return {**twin_not_run(walls_thick or THICK_WALLS.format(walls="its walls", verb="are", their="their",
+                                                                 share=f"{100 * ours.shear_share:.0f} %")),
+                "shear_share": round(ours.shear_share, 4), "thick": thick}
+    passed = (part_thick or moved <= TWIN_MOVED) and high <= TWIN_STRESS
+    moved_said = (f"its displacements are not compared, the part being thick for a shell (the shear through its walls' thickness stores "
+                  f"{100 * ours.shear_share:.0f} % of their bending energy)" if part_thick else
+                  f"this answer's displacements are within {100 * moved:.2f} % of a second solver's largest")
+    return {"name": "twin", "passed": bool(passed), "displacement": None if part_thick else round(moved, 6), "stress_median": round(median, 6),
             "stress_95th": round(high, 6), "stress_largest": round(most, 6), "faces": int(apart.size),
-            "elements_away": int(np.unique(ours.points.element[mine][away]).size),
-            "says": (f"on the same mesh this answer's displacements are within {100 * moved:.2f} % of a second solver's largest, and its ply "
-                     f"stresses away from supports, forces, joints and free edges within {100 * high:.2f} % of the second solver's largest "
-                     f"stress at 95 % of {apart.size} faces (median {100 * median:.2f} %, largest {100 * most:.2f} %)" if apart.size else
-                     f"on the same mesh this answer's displacements are within {100 * moved:.2f} % of a second solver's largest; no ply "
-                     f"stress is compared: every element lies within {reach} elements of a support, a force, a joint or a free edge"),
-            "not_compared": NOT_COMPARED}
+            "elements_away": int(np.unique(ours.points.element[mine][away]).size), "thick": thick,
+            "says": (f"on the same mesh {moved_said}, and its ply stresses away from supports, forces, joints and free edges"
+                     + (" and on walls thick for a shell" if thick else "")
+                     + f" within {100 * high:.2f} % of the second solver's largest stress at 95 % of {apart.size} faces (median "
+                       f"{100 * median:.2f} %, largest {100 * most:.2f} %)" if apart.size else
+                     f"on the same mesh {moved_said}; no ply stress is compared: every element lies within {reach} elements of a support, "
+                     f"a force, a joint or a free edge" + (", or on a wall thick for a shell" if thick else "")),
+            "not_compared": NOT_COMPARED + (f"; and {walls_thick}" if walls_thick else "")}
 
 
 def twin_not_run(why: str) -> dict:

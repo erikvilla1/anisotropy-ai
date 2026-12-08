@@ -78,11 +78,13 @@ STEPS: tuple[Tool, ...] = (
     _step("use_pick", "changes", "use_pick",
           "Make the repair the sweep's pick, right after the sweep: the pick is the sweep's own, so this step takes no value.", {}),
     _step("solve", "starts_run", "solve",
-          "Solve the slice of the repair as it then stands (a few seconds): its bondline's shear and peel, its plies and what reaches "
-          "its limit first; after use_pick, the pick held to the load the sweep named.",
+          "Solve the slice of the repair as it then stands (a few seconds), a finite element model of it that checks the hand "
+          "calculation: its bondline's shear and peel, its plies and what reaches its limit first; after use_pick, the pick held to "
+          "the load the sweep named.",
           {"cut_faces": "whether the adhesive on the cut faces of a flush repair carries load (bonded) or not (open); null for open"}),
     _step("bond", "starts_run", "bond",
-          "Follow the repair's bond until it lets go (up to a minute or so): the load where it first softens and where it lets go.", {}),
+          "Follow the repair's bond past its elastic limit until it lets go (up to a minute or so): the load where it first softens "
+          "and where it lets go. Not for the elastic limit load itself, which the hand calculation gives.", {}),
     _step("answer", "reads", None,
           "Answer a question about the result of the sweep, the solve or the bond, from the result's own values, after it.",
           {"question": "the engineer's question about the result, in one short sentence"}),

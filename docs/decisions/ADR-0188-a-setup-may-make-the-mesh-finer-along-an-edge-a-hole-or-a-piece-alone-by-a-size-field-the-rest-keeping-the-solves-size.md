@@ -1,6 +1,6 @@
 # ADR-0188: A setup may make the mesh finer along an edge, a hole or a piece alone, by a size field, the rest keeping the solve's size
 
-- Status: Proposed; slice F2a of the FEA agent (mesh control)
+- Status: Proposed; slice F2a of the FEA agent (mesh control); a whole hole made finer is a ring of that size, since amendment 1
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-07 (the FEA agent's order: partitions, then mesh control; "the agents need to be able to recreate the model") | Drafted by: Claude Code
 - Related: [ADR-0187](ADR-0187-a-setup-may-name-a-piece-of-an-edge-or-a-hole-the-part-inside-a-box-and-hold-or-load-only-it-the-solve-cuts-the-surfaces-where-the-box-crosses-it.md) (pieces), [ADR-0186](ADR-0186-the-fea-agent-reads-a-parts-whole-model-before-it-acts-its-shape-layups-supports-and-loads-with-a-rigid-body-check-the-mesh-a-solve-will-make-and-what-is-missing.md) (the reading and the skills), ADR-0169 amendment 3 (the mesh check at small features)
@@ -39,3 +39,20 @@
 ## How we will know it was wrong
 
 - A refined mesh fails to mesh where the one-size mesh meshes (the band's transition too steep for recombination), or the ratio beside a refined hole moves more than the open-hole coupon's mesh study allows when the band is widened.
+
+## Amendment 1, 2026-12-08 (a whole hole made finer is a ring of that size, since main rings every hole; not yet confirmed by the founder)
+
+**Context.** Main now rings every hole of a surface with 64 elements of its own size, laid in layers and growing to the solve's size (ADR-0169 amendments 5 and 6), and studies the rings of a flat sheet until the stress at its holes settles. The skin panel's holes are no longer coarse at the solve's own size, so the example this record was built on (12 and 18 elements round the holes) is gone. Two size fields cannot both be Gmsh's background mesh.
+
+**Options.**
+- Keep the refine's own field beside the rings'. Rejected: one background field wins, and a hole would be meshed by two rules.
+- Drop a refine on a whole hole. Rejected: an analyst who seeds a hole finer than 64 elements could not recreate that model.
+- A whole hole made finer is ringed at that size where it is finer than its ring; an edge or a piece made finer keeps its band, and every field is one least-of field (`_ring_fields`).
+
+**Decision.**
+- `part_solve.hole_refined` gives each whole hole a setup makes finer its size. `_mesh_part` rings the hole at the smaller of that size and its ring's own (`ring_edge`); `ring_elements` counts it so. A hole made coarser than its ring keeps the ring.
+- `_refined_curves` follows only edges and pieces. `_ring_fields` takes their places beside the rings, each a Threshold field kept `REFINE_BAND` of its elements from the curve and growing over `REFINE_GROWTH` of the solve's, all in one Min field. `_size_fields` is gone.
+- The reading (`part_reading._mesh`) says the rings at the refined size, lists every refinement under `refined`, and counts the elements as the solve does.
+- The skill `where-mesh-fine` says the solve rings each hole with 64 elements, and its Say line names the element size alone (the check of #453 found the count round a hole and the size mixed in one phrase).
+
+**Evidence.** `cd fea && uv run pytest -q tests/test_part_solve.py -k made_finer_than_its_ring`: the 10 mm hole made finer at 0.3 mm is ringed with about 105 elements (Gmsh lays 106 for 104.7), the 16 mm hole made finer at 2 mm keeps its 64, the pulled edge made finer at 1 mm has elements of about 1 mm, the middle keeps 2.8 mm, and the mesh check passes. `tests/test_part_reading.py` reads the same before the solve.
