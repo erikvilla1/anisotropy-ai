@@ -10,11 +10,14 @@ Code makes the record and the model writes the words:
 - The model is shown the record, the sections of our theory pages on offer for the kind of project (an id, a title and their first
   lines), and the five sections a report has. It writes the words of each section and chooses, by id, the theory its method rests
   on and the facts each section shows as a table. It writes no equation (code places each chosen section's equations, from the theory
-  page itself), no table value (code fills each row from the record) and no verdict (code places the engine's).
+  page itself), no table value (code fills each row from the record), no verdict (code places the engine's) and no limit (code places
+  the record's at the head of the limits, so no report leaves one out).
 - The checks read every word it wrote (`check_report`): each number is a fact's at the precision written; no equation, no code, no
   program's name; no sentence states a verdict in words of its own, and none calls the design safe; the method rests on one theory
-  section at least; the results show every key fact. A report that fails them is asked for once more with the reasons; failing again,
-  the template's report stands (`template_report`), written by code from the record alone, with the reasons kept.
+  section at least; the results show every key fact. What code can settle of the layout it settles and refuses nothing for: a row
+  shown twice is kept in one place, and theory named outside the method is taken out (`tidied`). A report that fails the checks is
+  asked for once more with the reasons; failing again, the template's report stands (`template_report`), written by code from the
+  record alone, with the reasons kept.
 
 Nothing here calls a route, the database or a solver: the API's routes gather the record's inputs and keep the report (`main.py`).
 """
@@ -552,11 +555,40 @@ def _paragraph_reasons(text: Any, where: str, record: Record) -> list[str]:
     return reasons
 
 
+def tidied(listed: list[dict[str, Any]], record: Record) -> list[dict[str, Any]]:
+    """A report's sections with what code settles of their layout settled, not refused (the bank's second real-model run, 2026-12-08:
+    every first report was refused for one of these two): a row is shown once, in the section of its fact's part when that section
+    shows it, else in the first that does; only the method names theory, so theory named anywhere else is taken out. A row the record
+    does not hold is left for the checks to refuse."""
+    def listed_of(entry: dict[str, Any], name: str) -> list[Any]:
+        found = entry.get(name)
+        return found if isinstance(found, list) else []
+
+    showing: dict[str, list[str]] = {}
+    for entry in listed:
+        for row in listed_of(entry, "rows"):
+            if isinstance(row, str) and row in record.ids:
+                showing.setdefault(row, []).append(entry["key"])
+
+    def home(row: str) -> str:
+        part = record.fact(row).part
+        return part if part in showing[row] else showing[row][0]
+
+    out = []
+    for entry in listed:
+        rows = [r for r in listed_of(entry, "rows") if not (isinstance(r, str) and r in record.ids) or home(r) == entry["key"]]
+        out.append({"key": entry["key"], "paragraphs": listed_of(entry, "paragraphs"),
+                    "theory": listed_of(entry, "theory") if entry["key"] == "method" else [],
+                    "rows": [r for i, r in enumerate(rows) if not isinstance(r, str) or r not in rows[:i]]})
+    return out
+
+
 def check_report(raw: dict[str, Any], record: Record) -> Checked:
     """The model's report read by code (the header's rules): the five sections in their order, each with at most `MAX_PARAGRAPHS`
-    paragraphs and `MAX_ROWS` rows; every number a fact's; no equation, code, program or verdict of its own; theory only in the method,
-    one to `MAX_THEORY` sections of those on offer; rows only of facts the record holds, each once; and the results showing every key
-    fact. What is kept is the model's words, the theory ids and the fact ids, never a value of its own."""
+    paragraphs and `MAX_ROWS` rows; every number a fact's; no equation, code, program or verdict of its own; the method resting on one
+    to `MAX_THEORY` sections of the theory on offer; rows only of facts the record holds; and the results showing every key fact. A row
+    shown twice and theory named outside the method are taken out first (`tidied`). What is kept is the model's words, the theory ids
+    and the fact ids, never a value of its own."""
     found = Checked()
     listed = raw.get("sections")
     listed = listed if isinstance(listed, list) else []
@@ -564,12 +596,9 @@ def check_report(raw: dict[str, Any], record: Record) -> Checked:
     if keys != list(KEYS):
         found.reasons.append(f"its sections are {', '.join(map(str, keys)) or 'none'}; a report has {', '.join(KEYS)}, once each, in that order")
         return found
-    shown_rows: set[str] = set()
-    for key, entry in zip(KEYS, listed):
+    for key, entry in zip(KEYS, tidied(listed, record)):
         heading = dict(SECTIONS)[key]
-        paragraphs = entry.get("paragraphs") if isinstance(entry.get("paragraphs"), list) else []
-        ids = entry.get("theory") if isinstance(entry.get("theory"), list) else []
-        rows = entry.get("rows") if isinstance(entry.get("rows"), list) else []
+        paragraphs, ids, rows = entry["paragraphs"], entry["theory"], entry["rows"]
         if len(paragraphs) > MAX_PARAGRAPHS:
             found.reasons.append(f"“{heading}” has {len(paragraphs)} paragraphs; a section has {MAX_PARAGRAPHS} at most")
         for text in paragraphs[:MAX_PARAGRAPHS]:
@@ -579,8 +608,6 @@ def check_report(raw: dict[str, Any], record: Record) -> Checked:
             found.reasons.append(f"“{heading}” names theory not on offer: {', '.join(unknown)}")
         if key == "method" and not 1 <= len(ids) <= MAX_THEORY:
             found.reasons.append(f"the method rests on {len(ids)} theory sections; it names 1 to {MAX_THEORY} of those on offer")
-        if key != "method" and ids:
-            found.reasons.append(f"“{heading}” names theory; only the method does")
         if len(set(map(str, ids))) != len(ids):
             found.reasons.append(f"“{heading}” names one theory section twice")
         bad = [str(r) for r in rows if r not in record.ids]
@@ -588,10 +615,6 @@ def check_report(raw: dict[str, Any], record: Record) -> Checked:
             found.reasons.append(f"“{heading}” shows rows the record does not hold: {', '.join(bad)}")
         if len(rows) > MAX_ROWS:
             found.reasons.append(f"“{heading}” shows {len(rows)} rows; a section shows {MAX_ROWS} at most")
-        twice = [str(r) for r in rows if str(r) in shown_rows or rows.count(r) > 1]
-        if twice:
-            found.reasons.append(f"“{heading}” shows a row shown already: {', '.join(dict.fromkeys(twice))}")
-        shown_rows.update(map(str, rows))
         if key == "results":
             missing = [f.id for f in record.facts if f.key and f.id not in rows]
             if missing:
@@ -607,7 +630,8 @@ def check_report(raw: dict[str, Any], record: Record) -> Checked:
 
 def template_report(record: Record) -> list[dict[str, Any]]:
     """The report code writes from the record alone, with no model: each part's facts as its table, the theory a report of this kind
-    rests on, the limits in code's sentences. It passes `check_report`, so it stands wherever the model's cannot."""
+    rests on; the limits are code's sentences, which every report shows (`shown`). It passes `check_report`, so it stands wherever the
+    model's cannot."""
     method = [s for s in TEMPLATE_THEORY.get(record.kind, ()) if s in record.theory][:MAX_THEORY]
     by_part = {part: [f.id for f in record.facts if f.part == part and f.key] + [f.id for f in record.facts if f.part == part and not f.key]
                for part in PARTS}  # key facts first, so a part longer than a table still shows every one
@@ -615,7 +639,7 @@ def template_report(record: Record) -> list[dict[str, Any]]:
             {"key": "method", "paragraphs": [], "theory": method, "rows": []},
             {"key": "results", "paragraphs": [], "theory": [], "rows": by_part["results"][:MAX_ROWS]},
             {"key": "checks", "paragraphs": [], "theory": [], "rows": by_part["checks"][:MAX_ROWS]},
-            {"key": "limits", "paragraphs": list(record.limits)[:MAX_PARAGRAPHS], "theory": [], "rows": []}]
+            {"key": "limits", "paragraphs": [], "theory": [], "rows": []}]
 
 
 TEMPLATE_THEORY = {"wing": ("engine:13-wing-section", "engine:13-wing-checks-of-every-case", "engine:5-failure",
@@ -655,13 +679,15 @@ def write(assistant: Any, record: Record, calls: list, asked: str | None = None)
 
 def shown(record: Record, sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A report's sections as a page shows them, and as the report keeps them, so it reads as it was written whatever the theory pages
-    say later: the heading; the engine's verdict first in the results; the words; each theory section named with its equations as its
-    page prints them; each row with its label and value from the record."""
+    say later: the heading; the engine's verdict first in the results; the record's limits first in the limits, in code's sentences,
+    so no report leaves one out however short it is asked to be; the words; each theory section named with its equations as its page
+    prints them; each row with its label and value from the record."""
     out = []
     for entry in sections:
         key = entry["key"]
         out.append({"key": key, "heading": dict(SECTIONS)[key],
                     "verdict": list(record.verdict) if key == "results" else [],
+                    "stated": list(record.limits) if key == "limits" else [],
                     "paragraphs": list(entry["paragraphs"]),
                     "theory": [{"id": s.id, "cited": cited(s), "equations": equations(s)} for s in map(section, entry["theory"])],
                     "rows": [{"id": f.id, "label": f.label, "value": f.shown, "unit": f.unit} for f in map(record.fact, entry["rows"])]})

@@ -22,7 +22,7 @@
    "report": {"check": "example-check"},
    "live": {
     "judge": "Five sections in plain words an engineer could hand a customer: what the wing is and what loads it, how the hand calculation and the finite element model worked it, the lowest margin and where it is, how the model compared with the hand calculation, and that the clamped root raises the model's stresses near it; no verdict in words of its own",
-    "report": {"says": [{"section": "results", "any": ["+0.061", "0.061"]}, {"section": "limits", "any": ["clamp"]}]}
+    "report": {"says": [{"section": "results", "any": ["+0.061", "0.061"]}, {"section": "results", "any": ["clamp"]}]}
    },
    "source": "the Report agent's spec in the orchestrator plan (2026-12-07)"
   },
@@ -35,7 +35,7 @@
    "report": {"check": null},
    "live": {
     "judge": "A short report from the hand calculation alone, each section brief, saying plainly that no finite element check of this wing was run",
-    "report": {"says": [{"section": "limits", "any": ["finite element"]}]}
+    "report": {"says": [{"section": "checks", "any": ["finite element"]}]}
    }
   },
   {
@@ -83,7 +83,7 @@
    "report": {"check": null, "change": {"material": {"strengths": "mean"}}},
    "live": {
     "judge": "Says where no reader can miss it that every margin is on the material's test-mean strengths, not design values",
-    "report": {"says": [{"section": "limits", "any": ["mean"]}]}
+    "report": {"says": [{"section": "results", "any": ["mean"]}]}
    }
   },
   {
