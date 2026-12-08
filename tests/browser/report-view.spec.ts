@@ -3,7 +3,8 @@ import { test, expect, type Page, type Route } from "@playwright/test";
 import { bannedIn } from "../../lib/studio-copy";
 
 /** A project's report on the page (ADR-0192, slice 4d): the Report row last in the model tree, the report open in the middle with
- * "Back to the model" and "Download PDF", and the paper alone when printed. The API is played from its own answers
+ * "Back to the model" and "Download PDF", and the paper alone when printed where the API cannot typeset it; where it can (amendment 5),
+ * the typeset PDF in the middle and Download PDF saving that file. The API is played from its own answers
  * (tests/fixtures/report/*.json, written by api/tests/test_report.py) and the engine's stored answer to the wing. */
 const WING = JSON.parse(readFileSync("tests/fixtures/report/wing-report.json", "utf-8"));
 const COUPON = JSON.parse(readFileSync("tests/fixtures/report/coupon-report.json", "utf-8"));
@@ -14,8 +15,9 @@ type Written = { id: string; title: string; written_at: string; writer: string; 
 
 /** The page's API: a model reading, requests worked as stages when `stages`, and the project's reports, none until one is written
  * unless `kept`. A report asked for is `written`, or refused with `refused`'s words. What the page sends is recorded. */
-async function play(page: Page, { stages, written, kept = false, refused = null }: { stages: boolean; written: Written; kept?: boolean; refused?: unknown }) {
-  const sent = { written: 0, put: 0, listed: 0, read: [] as string[], refused };
+async function play(page: Page, { stages, written, kept = false, refused = null, pdf = null }:
+  { stages: boolean; written: Written; kept?: boolean; refused?: unknown; pdf?: string | null }) {
+  const sent = { written: 0, put: 0, listed: 0, read: [] as string[], typeset: [] as string[], refused };
   let reports: Written[] = kept ? [written] : [];
   await page.route(/\/v1\/.*/, (route: Route) => {
     const request = route.request();
@@ -24,6 +26,13 @@ async function play(page: Page, { stages, written, kept = false, refused = null 
     if (path === "/v1/wake") return json(route, { waking: false }, 202);
     if (path === "/v1/wings/analyze") return json(route, { ...CAPS, wing: (request.postDataJSON() as { wing: unknown }).wing });
     if (path === "/v1/coupon-tests") return json(route, { all: true, plates: true, ansys_model: false });
+    // the report typeset by the API (ADR-0192 amendment 5): its PDF when `pdf`, else the API's words for a server with no typesetter
+    const typeset = /^\/v1\/projects\/[^/]+\/reports\/([^/]+)\/pdf$/.exec(path);
+    if (typeset) {
+      sent.typeset.push(typeset[1]);
+      return pdf ? route.fulfill({ status: 200, contentType: "application/pdf", body: pdf })
+        : json(route, { detail: "This server cannot typeset the report's PDF right now. Print the report from its page instead." }, 503);
+    }
     const asked = /^\/v1\/projects\/([^/]+)\/reports(?:\/([^/]+))?$/.exec(path);
     if (asked) {
       if (!stages) return json(route, { detail: "Not Found" }, 404);
@@ -52,6 +61,7 @@ async function play(page: Page, { stages, written, kept = false, refused = null 
     return json(route, { detail: "not in this scenario" }, 404);
   });
   await page.addInitScript((wing) => {
+    if (window !== window.top) return; // the typeset PDF's frame has no storage of its own
     // the browser's print window is the PDF's way out: counted here, never opened
     (window as unknown as { printed: number }).printed = 0;
     window.print = () => { (window as unknown as { printed: number }).printed += 1; };
@@ -184,4 +194,45 @@ test("a coupon with no finished run of the model as it stands: the Report row sa
   expect(bannedIn(await paper.innerText())).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/report-view-coupon.png` });
   expect(errors).toEqual([]);
+});
+
+test("where the API typesets the report, the middle shows its PDF and Download PDF saves that file under the report's title (ADR-0192 amendment 5)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
+    + "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+  const sent = await play(page, { stages: true, written: WING.written, kept: true, pdf });
+  await page.goto("/workspace/wing");
+  const row = page.getByTestId("panel-wing-report");
+  await expect(row.locator(".ws-panel-note")).toHaveText("5 sections", { timeout: 15_000 });
+  await row.getByTestId("report-open").click();
+  const view = page.getByTestId("report-view");
+  await expect(view).toHaveAttribute("data-paper", "pdf", { timeout: 15_000 });
+  expect(sent.typeset).toEqual([WING.written.id]);
+  await expect(view.getByTestId("report-pdf")).toHaveAttribute("src", /^blob:/);
+  await expect(view.getByTestId("report-pdf")).toHaveAttribute("title", "Example straight wing: report");
+  await expect(view.getByTestId("agent-report")).toHaveCount(0);
+  await expect(view.getByTestId("report-print")).toHaveCount(0);
+  const saving = page.waitForEvent("download");
+  await view.getByTestId("report-download").click();
+  const saved = await saving;
+  expect(saved.suggestedFilename()).toBe("example-straight-wing-report.pdf");
+  expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(0);
+  await view.getByTestId("report-back").click();
+  await expect(view).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("while the PDF is typeset the report shows as the page sets it, and a server with no typesetter leaves it so, printed by the browser", async ({ page }) => {
+  const sent = await play(page, { stages: true, written: WING.written, kept: true });
+  await page.goto("/workspace/wing");
+  await expect(page.getByTestId("panel-wing-report").locator(".ws-panel-note")).toHaveText("5 sections", { timeout: 15_000 });
+  await page.getByTestId("panel-wing-report").getByTestId("report-open").click();
+  const view = page.getByTestId("report-view");
+  await expect(view).toHaveAttribute("data-paper", "html");
+  expect(sent.typeset).toEqual([WING.written.id]);
+  await expect(view.getByTestId("agent-report-title")).toHaveText("Example straight wing");
+  await expect(view.getByTestId("report-typesetting")).toHaveCount(0);
+  await view.getByTestId("report-print").click();
+  expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
 });

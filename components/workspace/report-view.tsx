@@ -124,7 +124,7 @@ export function ReportView() {
         )}
       </div>
       {typeset ? (
-        <iframe className="cv-report-pdf" src={`${typeset.url}#view=FitH`} title={`${report.title}: report`} data-testid="report-pdf" />
+        <iframe className="cv-report-pdf" src={`${typeset.url}#navpanes=0&view=FitH`} title={`${report.title}: report`} data-testid="report-pdf" />
       ) : (
         <div className="cv-report-scroll"><ReportPaper report={report} /></div>
       )}
