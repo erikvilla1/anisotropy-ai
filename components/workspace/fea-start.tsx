@@ -12,7 +12,7 @@ import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
 import { readRepair, routeStart, saysMore, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { privateAnswerOnStart } from "@/lib/chat-private";
-import { ASKED_KINDS, FEA_KINDS, feaKind, PART_ENTRY, PART_HREF, REPAIR_HREF, type FeaKind } from "@/lib/workspaces";
+import { ASKED_KINDS, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 
@@ -29,6 +29,7 @@ function useSetUp() {
   return useCallback((kind: FeaKind["id"], said: string) => {
     if (kind === "wing") { goTo("wing", {}, router.push); return; }
     if (kind === "repair") { router.push(REPAIR_HREF); return; }
+    if (kind === "joint") { router.push(JOINT_HREF); return; }
     putHandoff(tabStorage(), { setUp: said, prompt: saysMore(said, couponReads) ? said : "" });
     setAnalysis(kind);
   }, [setAnalysis, router]);
@@ -182,7 +183,7 @@ export function FeaStartChat() {
     add({ role: "assistant", title: "What do you want to analyse?", testId: "fea-start-intro", body: (
       <><p>Ask anything about finite element analysis of composites, or tell me what to set up, e.g. “I want to test some coupons”.</p>
         <div className="chat-chips">
-          {FEA_KINDS.map((kind) => <button type="button" key={kind.id} data-testid="fea-start-chip" onClick={() => send(`Set up a ${feaKind(kind.id).title.toLowerCase()}`)}><Plus size={14} /> {kind.title}</button>)}
+          {SAID_KINDS.map((kind) => <button type="button" key={kind.id} data-testid="fea-start-chip" onClick={() => send(`Set up a ${feaKind(kind.id).title.toLowerCase()}`)}><Plus size={14} /> {kind.title}</button>)}
           {QUESTIONS.map((q) => <button type="button" key={q} onClick={() => send(q)}>{q}</button>)}
         </div></>
     ) });
