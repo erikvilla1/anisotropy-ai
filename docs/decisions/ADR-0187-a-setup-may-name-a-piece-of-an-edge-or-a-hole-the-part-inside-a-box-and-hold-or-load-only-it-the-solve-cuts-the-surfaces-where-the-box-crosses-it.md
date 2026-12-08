@@ -1,6 +1,6 @@
 # ADR-0187: A setup may name a piece of an edge or a hole, the part inside a box, and hold or load only it; the solve cuts the surfaces where the box crosses it
 
-- Status: Proposed; slice F1a of the FEA agent (regions)
+- Status: Proposed; slice F1a of the FEA agent (regions); amendment 1 (slice F1b: the agent states and reads pieces)
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-07 (the FEA agent's order: sight and self-checks first, then partitions and mesh control; "the agents need to be able to recreate the model") | Drafted by: Claude Code
 - Related: [ADR-0186](ADR-0186-the-fea-agent-reads-a-parts-whole-model-before-it-acts-its-shape-layups-supports-and-loads-with-a-rigid-body-check-the-mesh-a-solve-will-make-and-what-is-missing.md) (the reading and the standing, which read pieces too), ADR-0168 (the part setup), ADR-0169 (the part solve)
@@ -41,3 +41,16 @@
 ## How we will know it was wrong
 
 - A team's input file holds a set or named selection on an edge that no box states (a set picked node by node along a curved edge), or a piece's ends land off the box on a real part.
+
+## Amendment 1, 2026-12-08 (slice F1b: the agent states pieces, and the exam asks it to read them)
+
+**Context.** F1a let a setup hold pieces; nothing told a model they exist.
+
+**Decision.**
+
+- The setup's description, as the part tools take it (`part_tools.SETUP`, shown by the MCP server), names `pieces` and `{"piece": "C1"}` in a support's or an edge force's `on`, to be stated only when the engineer holds or loads part of an edge or a hole. The part planner on the page does not offer pieces yet: its steps hold and load edge groups, and a piece shown on the page is the founder's to decide.
+- The FEA exam gains a setup, `exam-panel-bolted` (the panel clamped on the middle 40 mm of its x = 0 edge and pulled 3000 N by a bolt bearing on the far half of its 16 mm hole), and two questions on it: read the model back, and whether a clamp on part of the edge still holds the panel.
+
+**Why (evidence).** `mcp-server/tests/test_questions.py`: the stand-in answers both questions with the reading's own words for the pieces. `api/tests/test_specialists.py`: the new setup's reading carries the skills its situations load. `fea/tests/test_part_reading.py`: the fixture is the reader's reading now.
+
+**Consequences.** An outside model (the MCP client) can state a piece; the planner's words and the page change only on the founder's word. The real-model check runs on the fea-exam and part-tools banks.

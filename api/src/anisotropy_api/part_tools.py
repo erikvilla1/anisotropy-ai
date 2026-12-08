@@ -79,7 +79,11 @@ SETUP = {"type": "object", "description": (
     "total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a "
     "point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the "
     "pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\"}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": "
-    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move, and \"criterion\": max_stress, max_strain, "
+    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", "
+    "\"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the "
+    "edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole "
+    "(a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as "
+    "{\"piece\": \"C1\"}, and \"criterion\": max_stress, max_strain, "
     "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that "
     "check_part_setup or a run answered is passed back as it came")}
 DESIGN = {"type": "object", "description": (
