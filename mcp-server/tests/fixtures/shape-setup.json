@@ -1,5 +1,5 @@
 {
- "about": "The API's own answers for one coupon's shape (ADR-0148), written from api/ by a script with the fea package's setup check; api/tests/test_shape_tools.py holds them to the API.",
+ "about": "The API's own answers for one coupon's shape (ADR-0148), and its read of a three-point bending strip's (`bending`), written from api/ by a script with the fea package's setup check; api/tests/test_shape_tools.py holds them to the API.",
  "setup": {
   "form": {
    "length": "",
@@ -641,5 +641,84 @@
   },
   "project": null,
   "version": null
+ },
+ "bending": {
+  "setup": {
+   "form": {
+    "test": "three-point bending",
+    "length": "80",
+    "width": "13",
+    "library": "im7-8552",
+    "ply_1": "0",
+    "ply_2": "90",
+    "symmetric": "yes"
+   },
+   "plate": {
+    "supports": [],
+    "loads": [],
+    "regions": []
+   }
+  },
+  "read": {
+   "template": "coupon",
+   "test": "three-point bending",
+   "units": {
+    "system": "mm-MPa",
+    "length": "mm"
+   },
+   "sizes": [
+    {
+     "key": "length",
+     "label": "Length (mm)",
+     "names": [
+      "length",
+      "long",
+      "longer",
+      "shorter",
+      "overall length"
+     ],
+     "value": "80",
+     "chosen": null,
+     "unit": "mm",
+     "rule": "above 0",
+     "feature": null
+    },
+    {
+     "key": "width",
+     "label": "Width (mm)",
+     "names": [
+      "width",
+      "wide",
+      "wider",
+      "narrower"
+     ],
+     "value": "13",
+     "chosen": null,
+     "unit": "mm",
+     "rule": "above 0",
+     "feature": null
+    }
+   ],
+   "features": [],
+   "zones": [
+    "Laminate"
+   ],
+   "standard_sizes": null,
+   "notes": [
+    "The thickness is not a size here: it comes from the plies, or the material, set in FEA.",
+    "The strip rests on two supports a span apart and the loading nose pushes it down between them; the span is set in FEA, under Boundary conditions."
+   ],
+   "digest": "fcf28a8fa30c2d0d5b4c69b9e30115bd62ca4b328f817b348423f63f3e37577d",
+   "judged": {
+    "state": "incomplete",
+    "problems": [],
+    "waiting_on": [
+     {
+      "item": "Geometry defined",
+      "message": "Support span (mm): required for bending"
+     }
+    ]
+   }
+  }
  }
 }
