@@ -127,7 +127,7 @@ from anisotropy_engine.lamina import Lamina
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
-from .part_setup import PartSetupRefused, check_part_setup
+from .part_setup import FREEDOMS, HOLDS, PartSetupRefused, check_part_setup, held_freedoms
 from .part_mesh_quality import mesh_quality
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
@@ -169,7 +169,7 @@ PLACE_STEPS = 50  # Gauss-Newton steps that find a point's place in an element: 
 POINT_REACH = 0.1  # a point stated on a wall may lie this share of the element size off its mesh, besides half the laminate's thickness:
 # a curved wall's straight-edged element stands up to h^2 / 8R off the surface drawn, under a tenth of h where the radius R is 1.25 h or more
 PROBLEMS_SAID = 3  # a setup that is not ready is refused naming this many of its problems, and how many more the check lists
-HOLDS = {"pinned": 3, "clamped": 6}  # the freedoms a support holds
+ALL_HELD, TRANSLATIONS_HELD = 0b111111, 0b000111  # a node's hold as a mask of its six freedoms (bit d: freedom d + 1 held)
 SIDES = ("side_a", "side_b")
 SOLVER_TIMEOUT_S = 600.0
 MESHINGS = ((8, 3, 0), (8, 1, 0), (6, 1, 0), (6, 1, 1))  # Gmsh's Mesh.Algorithm, RecombinationAlgorithm, SubdivisionAlgorithm (`_generate`)
@@ -299,6 +299,7 @@ class Support:
     id: str
     on: tuple[tuple[str, str], ...]  # (wall, edge), or (wall, piece) for a piece
     holds: str
+    freedoms: tuple[int, ...] = (0, 1, 2, 3, 4, 5)  # the freedoms held, 0 to 2 the translations, 3 to 5 the turns (ADR-0193)
 
 
 @dataclass(frozen=True)
@@ -791,15 +792,17 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             raise PartSolveRefused(f"Two supports are called {ident}")
         seen.add(ident)
         holds = support.get("holds")
-        if holds not in HOLDS:
-            raise PartSolveRefused(f"Support {ident} holds its edges clamped or pinned, not {holds!r}")
+        freedoms = held_freedoms(support)
+        if holds not in HOLDS or not freedoms:
+            raise PartSolveRefused(f"Support {ident} holds its edges clamped, pinned, held in chosen freedoms or as a symmetry plane, "
+                                   f"not {holds!r}")
         on = support.get("on")
         if not isinstance(on, list) or not on:
             raise PartSolveRefused(f"Support {ident} names no edge")
         pairs = tuple(edge(item, f"Support {ident}") for item in on)
         if len(set(pairs)) != len(pairs):
             raise PartSolveRefused(f"Support {ident} names an edge twice")
-        supports.append(Support(ident, pairs, holds))
+        supports.append(Support(ident, pairs, holds, freedoms))
     if not supports:
         raise PartSolveRefused("The setup holds the part nowhere: a solve needs at least one support")
 
@@ -1597,18 +1600,49 @@ def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
 
 # ------------------------------------------------------------------------------------------------------------------------- the deck
 
+def mask_of(freedoms: tuple[int, ...]) -> int:
+    """The hold of freedoms (indices into `part_setup.FREEDOMS`) as a mask: bit d held for freedom d + 1."""
+    return sum(1 << d for d in freedoms)
+
+
 def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], np.ndarray]:
-    """Each support's nodes (a node on two supports' edges counted with the first that lists it) and every node's hold: 0 free, 3
-    pinned, 6 clamped, the stronger where two supports hold one node."""
+    """Each support's nodes (a node on two supports' edges counted with the first that lists it) and every node's hold, a mask of its
+    six freedoms (`mask_of`): 0 free, `TRANSLATIONS_HELD` pinned, `ALL_HELD` clamped, every freedom any support holds it in where two
+    hold one node (ADR-0193)."""
     hold = np.zeros(model.mesh.nodes.shape[0], dtype=np.int64)
     owned, taken = {}, set()
     for support in setup.supports:
         nodes = np.unique(np.concatenate([model.edge_lines[pair].ravel() for pair in support.on]))
-        hold[nodes] = np.maximum(hold[nodes], HOLDS[support.holds])
+        hold[nodes] = np.bitwise_or(hold[nodes], mask_of(support.freedoms))
         mine = np.array([n for n in nodes.tolist() if n not in taken], dtype=np.int64)
         taken.update(mine.tolist())
         owned[support.id] = mine
     return owned, hold
+
+
+def support_named(support: Support) -> dict:
+    """What a part-result's support says beyond how it holds: the freedoms a held edge or a symmetry plane holds, named (ADR-0193);
+    nothing for clamped and pinned, whose answers stay as they were."""
+    return {"freedoms": [FREEDOMS[d] for d in support.freedoms]} if support.holds in ("held", "symmetry") else {}
+
+
+def held_sets(hold: np.ndarray) -> list[tuple[str, np.ndarray, list[tuple[int, int]]]]:
+    """The held nodes in sets of one hold each, for a deck: each set's name, its nodes (zero-based) and its runs of held freedoms
+    (first, last, one-based). A clamped set is HELD6, held 1 to 6, and a pinned one HELD3, held 1 to 3, as before ADR-0193; any other
+    hold is HELDM and its mask."""
+    out = []
+    for mask in sorted({int(m) for m in np.unique(hold) if m}, key=lambda m: (m != ALL_HELD, m != TRANSLATIONS_HELD, m)):
+        name = {ALL_HELD: "HELD6", TRANSLATIONS_HELD: "HELD3"}.get(mask, f"HELDM{mask}")
+        runs, d = [], 0
+        while d < 6:
+            if mask >> d & 1:
+                first = d
+                while d + 1 < 6 and mask >> (d + 1) & 1:
+                    d += 1
+                runs.append((first + 1, d + 1))
+            d += 1
+        out.append((name, np.nonzero(hold == mask)[0], runs))
+    return out
 
 
 def membrane_axis(model: PartModel, setup: Setup) -> int | None:
@@ -1675,12 +1709,10 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
     for k, support in enumerate(setup.supports, start=1):
         out.append(f"*NSET, NSET=SUPPORT{k}")
         out += _rows(owned[support.id] + 1)
-    for freedoms in (6, 3):
-        chosen = np.nonzero(hold == freedoms)[0]
-        if chosen.size:
-            out.append(f"*NSET, NSET=HELD{freedoms}")
-            out += _rows(chosen + 1)
-            out += ["*BOUNDARY", f"HELD{freedoms}, 1, {freedoms}"]
+    for name, chosen, runs in held_sets(hold):
+        out.append(f"*NSET, NSET={name}")
+        out += _rows(chosen + 1)
+        out += ["*BOUNDARY"] + [f"{name}, {first}, {last}" for first, last in runs]
     out += ["*STEP", "*STATIC"]
     nodal = applied.nodal
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(3) if nodal[n, d] != 0.0]
@@ -1758,9 +1790,12 @@ def write_plane_deck(model: PartModel, setup: Setup, applied: Applied, axis: int
     for k, support in enumerate(setup.supports, start=1):
         out.append(f"*NSET, NSET=SUPPORT{k}")
         out += _rows(owned[support.id] + 1)
-    held = np.nonzero(hold > 0)[0]
-    if held.size:
-        out += ["*NSET, NSET=HELD"] + _rows(held + 1) + ["*BOUNDARY", "HELD, 1, 2"]
+    # the sheet's own two freedoms are the drawing's in-plane axes `cols`: a node is held in each of them its support holds
+    plane = (hold >> cols[0] & 1) | (hold >> cols[1] & 1) << 1
+    for mask, name in ((3, "HELD"), (1, "HELD1"), (2, "HELD2")):
+        held = np.nonzero(plane == mask)[0]
+        if held.size:
+            out += [f"*NSET, NSET={name}"] + _rows(held + 1) + ["*BOUNDARY", f"{name}, {1 if mask & 1 else 2}, {2 if mask & 2 else 1}"]
     out += ["*STEP", "*STATIC"]
     nodal = applied.nodal[:, cols]
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(2) if nodal[n, d] != 0.0]
@@ -2347,7 +2382,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         for n in mine:
             gap = float(np.abs(expanded[n][0] - rf[n]).max()) / max(expanded[n][2], 1e-300)
             if gap > apart:
-                apart, curved = gap, support.holds == "clamped" and _bent_at(model, n)
+                apart, curved = gap, any(d >= 3 for d in support.freedoms) and _bent_at(model, n)
         segments = np.vstack([model.edge_lines[pair] for pair in support.on])
         lengths = np.linalg.norm(mesh.nodes[segments[:, 2]] - mesh.nodes[segments[:, 0]], axis=1)
         about = (lengths[:, None] * mesh.nodes[segments[:, 1]]).sum(axis=0) / lengths.sum()
@@ -2358,7 +2393,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         moment_sum = moment_sum + moment + np.cross(about - centre, force)
         moment_scale += float(np.abs(np.cross(mesh.nodes[mine] - centre, reaction)).sum()) + float(np.abs(couples).sum())
         out.append({"id": support.id, "holds": support.holds, "force_N": [_round(v) for v in force],
-                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about)})
+                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about), **support_named(support)})
     balance, turn = float(np.abs(force_sum).max()), float(np.abs(moment_sum).max())
     checks = [
         {"name": "equilibrium", "passed": bool(balance <= PRINTED_DIGITS * force_scale),
