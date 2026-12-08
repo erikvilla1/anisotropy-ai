@@ -11,7 +11,7 @@ import { asksRepairPlan, describesRepair, routeRepairAsk, type RepairHeld } from
 import { isQuestion } from "../lib/chat-route";
 import { bannedIn } from "../lib/studio-copy";
 import { feWords, type WingFeCheck } from "../lib/wing";
-import type { RepairDescription } from "../lib/repair";
+import type { RepairDescription, RepairPliesJob } from "../lib/repair";
 
 // A wing's and a repair's plan on the page (ADR-0144, step 5): which sentences go to the planner, the contract's answers as the page reads
 // them (tests/fixtures/planner/, written by api/tests/test_planner_kinds.py), and the steps as they tick off.
@@ -125,6 +125,30 @@ test("a repair's steps are the server's once approved; the page gives and report
   const running = kindViews(repairApproval.plan, { approved: true, check: null, answers: { 5: { state: "running", heading: null, more: [], note: null } } });
   assert.deepEqual(kindReports("repair", running, {}), [{ n: 5, state: "running", note: null }]);
   assert.deepEqual(newKindFlow(repairProposed).stage, "proposed");
+});
+
+test("a repair's plies' run is the page's: planned at the approval, then followed as its job, reported as it starts and ends (ADR-0144 amendment 8)", () => {
+  // the approved plan with the bond's place taken by the plies' run, which the server leaves planned
+  const plan = { ...repairApproval.plan, steps: repairApproval.plan.steps.map((s) => s.tool === "bond" ? { ...s, tool: "plies", state: "planned" as const, note: null } : s) };
+  const done = JSON.parse(readFileSync("tests/fixtures/repair/example-plies.json", "utf8")) as RepairPliesJob;
+  const at = (plies: RepairPliesJob | null, pliesProblem: string | null = null) => kindViews(plan, { approved: true, check: null, answers: {}, plies, pliesProblem });
+  assert.deepEqual(states(at(null)), ["sweep done", "use_pick done", "solve done", "plies planned", "answer planned"]);
+  assert.ok(!readyToAnswer(at(null), 5), "the answer waits for the run");
+  assert.deepEqual(kindReports("repair", at(null), {}), []);
+  const running = at({ ...done, state: "running", stage: "raise", report: null, headline: null });
+  assert.equal(running[3].state, "running");
+  assert.equal(running[3].note, "Carrying the repair: raising the load…");
+  assert.deepEqual(kindReports("repair", running, {}), [{ n: 4, state: "running", note: null }], "the job is the page's own: no note while it runs");
+  const ended = at(done);
+  assert.equal(ended[3].state, "done");
+  assert.equal(ended[3].note, "The slice carries 1,188 N/mm in this model. Not the repair's strength.");
+  assert.ok(readyToAnswer(ended, 5));
+  assert.deepEqual(kindReports("repair", ended, { 4: "running" }), [{ n: 4, state: "done", note: ended[3].note }]);
+  const refused = at({ ...done, state: "refused", report: null, headline: null, message: "To carry the repair it needs: the laminate ply's fracture energies." });
+  assert.deepEqual(states(refused).slice(3), ["plies failed", "answer skipped"]);
+  assert.deepEqual(states(at(null, "The run could not be started. Try again.")).slice(3), ["plies failed", "answer skipped"]);
+  assert.match(waitingWords(plan), / The run until it cannot hold the load starts after, and takes minutes\.$/);
+  assert.equal(bannedIn(ended[3].note ?? "").length, 0);
 });
 
 test("a refused plan's reasons are the engine's own words, a line each, with the step's number taken off", () => {

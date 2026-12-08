@@ -1383,14 +1383,15 @@ export type Plan = {
 };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
- * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`). Read with the tool's reader. */
+ * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`); a repair's `plies` is a job
+ * the page starts after the approval, never one of these. Read with the tool's reader. */
 export type PlanRun = { n: number; tool: string; answer: unknown };
 /** An approval's answer: the plan as it now stands, the project with its new setup, the version kept, the run started and the check; on
  * a wing, the runs it carried. */
 export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknown; job: JobStatus | null; check: Checklist | null; runs: PlanRun[] };
 
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "design", "repair"]);
+const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "plies", "design", "repair"]);
 
 function readPlanStep(value: unknown): PlanStep | null {
   if (!isObject(value) || !wholeNumber(value.n) || !isText(value.tool) || !isText(value.line)) return null;

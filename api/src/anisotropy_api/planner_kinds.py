@@ -10,7 +10,8 @@ the engine's form by a fixed table, never by the model.
   the check as its job ends, and the answers (`WING_REPORTED`).
 - A repair's tools: the engine's changes (`set`, `add_steps`, `remove_steps`, `set_steps`, `regroup`, `regroup_steps`), `sweep`,
   `use_pick` (the sweep's own pick, which no step writes: the model gives it no value), `solve` (the slice, ADR-0132), `bond` (followed
-  until it lets go, ADR-0140) and `answer`. The server carries every step but the answers (`REPAIR_REPORTED`).
+  until it lets go, ADR-0140), `plies` (the repair carried until its plies and its bond cannot hold the load, ADR-0141: a job of minutes
+  the page starts and follows) and `answer`. The server carries every step but the plies' run and the answers (`REPAIR_REPORTED`).
 - `wing_view`, `repair_view`: what the model is shown, never a title, a source, a name or a note (R-11). `wing_schema`,
   `repair_schema`: its answer in a fixed schema. `check_wing_plan`, `check_repair_plan`: the checks a plan passes before it is kept.
   `make_wing_plan`, `make_repair_plan`: one call and one more try (`planner.plan_with`).
@@ -27,7 +28,7 @@ from typing import Any, get_args
 
 from pydantic import ValidationError
 
-from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, preview_change as preview_repair_change, repair_from_dict, solve_needs, sweep_repair
+from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, ply_needs, preview_change as preview_repair_change, repair_from_dict, solve_needs, sweep_repair
 from anisotropy_engine.library import list_datasets
 from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -337,12 +338,14 @@ REPAIR = specialists.load("repair")
 REPAIR_TOOLS = REPAIR.tools_offered()
 REPAIR_CHANGES = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.carries in REPAIR_ACTIONS and tool.name in REPAIR_TOOLS)
 REPAIR_RUNS = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.kind == "starts_run" and tool.name in REPAIR_TOOLS)
-REPAIR_REPORTED = ("answer",)  # the server carries the rest at the approval
+REPAIR_REPORTED = ("answer", "plies")  # the page starts the plies' run (a job of minutes) and follows it; the server carries the rest
 REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "stated")
 SET_QUANTITIES = tuple(QUANTITIES)
 SWEPT = ("step_length", "bondline", "cover_overlap", "patch_overlap", "steps")
 STEPS_WORDS = "the number of steps"
-REPAIR_LINES = {"solve": "Solve the slice of the repair as it then stands", "bond": "Follow the bond until it lets go"}
+REPAIR_LINES = {"solve": "Solve the slice of the repair as it then stands", "bond": "Follow the bond until it lets go",
+                "plies": "Carry the repair until its plies and its bond cannot hold the load"}
+SOLVED = ("solve", "bond", "plies")  # the runs of the slice, each planned once, after every change and the sweep
 CUT_FACES = ("open", "bonded")
 
 # A unit as the engine spells it (engine units.py), from the page's own table (lib/repair-chat.ts, ENGINE_UNIT); a unit the engine has
@@ -782,24 +785,30 @@ def _pick_change(found: dict[str, Any]) -> RepairChange:
     return RepairChange(action="set", quantity=found["sweep"]["quantity"], value=row["value"])
 
 
+NEEDS_HEAD = {"solve": "The solve of the slice needs", "bond": "To follow the bond until it lets go the repair needs",
+              "plies": "To carry the repair until its plies and its bond cannot hold the load it needs"}  # as each run's own route says it
+
+
 def tool_needs(tool: str, repair: dict[str, Any]) -> str | None:
-    """What the solve or the bond still needs of the repair as it then stands, in the engine's words; None when nothing."""
+    """What the solve, the bond or the plies' run still needs of the repair as it then stands, in the engine's words; None when nothing."""
     needs = needs_of(tool, repair)
     if not needs:
         return None
-    head = "The solve of the slice needs" if tool == "solve" else "To follow the bond until it lets go the repair needs"
-    return f"{head}: " + "; ".join(need["words"] for need in needs) + "."
+    return f"{NEEDS_HEAD[tool]}: " + "; ".join(need["words"] for need in needs) + "."
 
 
 def needs_of(tool: str, repair: dict[str, Any]) -> list[dict[str, str]]:
-    """The engine's list of what the solve or the bond still needs, each with its path in the repair file and its words."""
+    """The engine's list of what the solve, the bond or the plies' run still needs, each with its path in the repair file and its words."""
     stated, load = repair_from_dict(repair)
-    return solve_needs(stated, load) if tool == "solve" else bond_needs(stated)
+    return solve_needs(stated, load) if tool == "solve" else bond_needs(stated) if tool == "bond" else ply_needs(stated)
 
 
 # How a sentence names a value a run needs, by its path: a sentence that names one gives it, and its plan is to state it, not to ask.
 NEED_NAMED = {"adhesive.poisson": re.compile(r"poisson|\bν\b|\bnu\b"), "applied.load": re.compile(r"\bload"),
-              "nu23": re.compile(r"nu\s*23|ν\s*23|through(?:[- ]the)?[- ]thickness")}
+              "nu23": re.compile(r"nu\s*23|ν\s*23|through(?:[- ]the)?[- ]thickness"),
+              # a ply material's five strengths and four fracture energies, which the plies' run needs (`ply_needs`)
+              "F1t": re.compile(r"\bf1t\b|\bxt\b|strengths? of (?:the |its |each )?pl(?:y|ies)|pl(?:y|ies)'?s? strengths?|fib(?:re|er) strength"),
+              "fibre_tension_energy": re.compile(r"fracture energ|toughness|\bg_?(?:i|ii|1|2)?c\b")}
 
 
 def needs_question(tool: str, repair: dict[str, Any], sentence: str) -> str | None:
@@ -818,21 +827,29 @@ def needs_question(tool: str, repair: dict[str, Any], sentence: str) -> str | No
     return f"{tool_needs(tool, repair)[:-1]}, which the sentence does not give. What {them}?"
 
 
-# Words that ask what happens past the adhesive's elastic limit, the only reason to follow the bond (ADR-0144 amendment 6): the elastic
-# limit load, where the adhesive's shear first reaches its strength or allowable, is the hand calculation's own answer.
+# Words that ask what happens past the adhesive's elastic limit, the only reason to follow the bond or carry the plies (ADR-0144
+# amendments 6 and 8): the elastic limit load, where the adhesive's shear first reaches its strength or allowable, is the hand
+# calculation's own answer.
 PAST_ELASTIC = re.compile(r"\bfollow\w* (?:the |its )?bond\b|\bbond (?:is |be )?followed\b|\blet(?:s|ting)? go\b|\bsoften\w*|\bde-?bond\w*"
-                          r"|\bfail\w*|\bultimate\b|\bbreak\w*|\bunzip\w*|\b(?:past|beyond) (?:the |its )?elastic\b", re.IGNORECASE)
+                          r"|\bfail\w*|\bultimate\b|\bbreak\w*|\bunzip\w*|\b(?:past|beyond) (?:the |its )?elastic\b"
+                          # the plies' run (ADR-0141): until it cannot hold the load, the plies' damage, a crack
+                          r"|\b(?:cannot|can'?t|can not|no longer) (?:hold|carr)\w*|\bpl(?:y|ies)'? damag\w*|\bdamag\w* (?:in|of|to) (?:the |its |a )?pl(?:y|ies)\b"
+                          r"|\bcrack\w*", re.IGNORECASE)
 NO_BOND_ASKED = ("the sentence asks nothing past the adhesive's elastic limit (where the bond softens, lets go or fails), and the load "
                  "where the adhesive reaches its strength or allowable is the hand calculation's own answer: plan no bond")
+NO_PLIES_ASKED = ("the sentence asks nothing past the adhesive's elastic limit (what the repair carries until it cannot hold the load, or "
+                  "what fails first, the plies or the bond), and the load where the adhesive reaches its strength or allowable is the hand "
+                  "calculation's own answer: plan no run of the plies")
 
 
 def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
     """A repair's plan judged against the sentence and the description it was worked out on: only the tools on offer; every quote words of
     the sentence; every number the sentence's (a unit converted only by the engine); the changes and one sweep first, `use_pick` only
-    right after a sweep that names a load and with no value of its own (the pick is the sweep's); then the solve and the bond, each once,
-    the bond only when the sentence asks past the adhesive's elastic limit (`PAST_ELASTIC`);
+    right after a sweep that names a load and with no value of its own (the pick is the sweep's); then the solve, the bond and the plies'
+    run, each once, the bond and the plies' run only when the sentence asks past the adhesive's elastic limit (`PAST_ELASTIC`);
     then the answers; at most `MAX_STEPS` steps. Then everything previewed by the engine in order, every one or none: each change, the
-    sweep worked by hand, its pick (a sweep with none refuses the plan with its own answer), and what a solve or a bond still needs."""
+    sweep worked by hand, its pick (a sweep with none refuses the plan with its own answer), and what a solve, a bond or the plies' run
+    still needs."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(repair_view(sentence, repair)))
     if steps is None:
         return out
@@ -875,16 +892,18 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             if reason:
                 refuse(reason)
             elif not ran and not planned:
-                refuse("an answer reads the result of a change worked by hand, the sweep, the solve or the bond, so it comes after one of them")
+                refuse("an answer reads the result of a change worked by hand, the sweep, the solve, the bond or the plies' run, so it comes "
+                       "after one of them")
             else:
                 planned.append((index, tool, None, quote, args["question"].strip()))
             continue
-        if tool == "bond" and not PAST_ELASTIC.search(sentence):
-            refuse(NO_BOND_ASKED)
+        if tool in ("bond", "plies") and not PAST_ELASTIC.search(sentence):
+            refuse(NO_BOND_ASKED if tool == "bond" else NO_PLIES_ASKED)
             continue
-        if tool in ("solve", "bond"):
+        if tool in SOLVED:
             if tool in ran:
-                refuse("the plan solves the slice once" if tool == "solve" else "the plan follows the bond once")
+                refuse({"solve": "the plan solves the slice once", "bond": "the plan follows the bond once",
+                        "plies": "the plan carries the repair until it cannot hold the load once"}[tool])
                 continue
             ran.append(tool)
             cut = args.get("cut_faces") or "open"
@@ -893,8 +912,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 continue
             planned.append((index, tool, {"cut_faces": cut} if tool == "solve" else None, quote, None))
             continue
-        if any(done in ran for done in ("solve", "bond")):
-            refuse("a change or a sweep after the solve or the bond would not be in it: they come first")
+        if any(done in ran for done in SOLVED):
+            refuse("a change or a sweep after the solve, the bond or the plies' run would not be in it: they come first")
             continue
         if tool == "use_pick":
             given = [name for name in ("value", "unit", "count", "angles", "start", "end", "load", "load_unit") if args.get(name) not in (None, [], "")]
@@ -955,7 +974,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 words = preview_repair_change(data, change)["words"]
                 kept.append(_step(0, "Geometry", tool, f"Use the sweep's pick: {_words(words)}", quote=quote, change=change.model_dump(mode="json")))
                 data, picked = found["picked"], True
-            elif tool in ("solve", "bond"):
+            elif tool in SOLVED:
                 missing = tool_needs(tool, data)
                 asked = missing and needs_question(tool, data, own)
                 if asked:

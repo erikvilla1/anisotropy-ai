@@ -73,7 +73,9 @@ async function playWingPlans(page: Page, plan: Record<string, unknown>) {
 async function playRepairPlans(page: Page, plan: Record<string, unknown> | ((asked: number) => Record<string, unknown>),
   approval: Record<string, unknown> = planner("repair-approve-answered")) {
   const sent = { asked: [] as { ask: string; repair: Record<string, unknown> }[], approved: [] as { repair: Record<string, unknown>; base: string }[],
-    reported: [] as Reported[], analyzed: [] as Record<string, unknown>[], swept: 0 };
+    reported: [] as Reported[], analyzed: [] as Record<string, unknown>[], swept: 0, carried: [] as { repair: Record<string, unknown>; finer: number }[] };
+  // a ply run (ADR-0141): started queued, then read done, as the stored run of the example
+  const PLIES = stored("repair", "example-plies");
   let release: () => void = () => undefined;
   const approving = new Promise<void>((resolve) => { release = resolve; });
   await page.route(/\/v1\/.*/, async (route: Route) => {
@@ -82,6 +84,11 @@ async function playRepairPlans(page: Page, plan: Record<string, unknown> | ((ask
     if (path === "/v1/workspace/assistant") return json(route, { proposes: true, provider: "anthropic", model: "claude-stand-in" });
     if (path === "/v1/repairs/analyze") { sent.analyzed.push((request.postDataJSON() as { repair: Record<string, unknown> }).repair); return json(route, REPAIR_ANSWER); }
     if (path === "/v1/repairs/sweeps") { sent.swept += 1; return json(route, { ...stored("repair", "example-sweep"), check: null }); }
+    if (path === "/v1/repairs/plies" && request.method() === "POST") {
+      sent.carried.push(request.postDataJSON());
+      return json(route, { ...PLIES, state: "queued", stage: null, stages_done: [], finished_at: null, run_id: null, headline: null, report: null }, 202);
+    }
+    if (path === `/v1/repairs/plies/${PLIES.job_id}`) return json(route, PLIES);
     const plans = /^\/v1\/workspace\/repair-plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
     if (plans) {
       const [, planId, tail, n] = plans;
@@ -241,6 +248,55 @@ test.describe("pictured", () => {
     await page.setViewportSize({ width: 1440, height: 2400 }); // the done card is taller than the window: the whole of it in one picture
     await card.scrollIntoViewIfNeeded();
     await shoot(card, "repair-plan-done");
+    expect(errors).toEqual([]);
+  });
+
+  test("a repair's plies' run is planned, left to the page by the approval, started on the repair the plan left, followed and reported (ADR-0144 amendment 8)", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    // the contract's plan with the bond's place taken by the plies' run, which the approval leaves planned and does not run
+    const answered = planner("repair-plan-answered"), approved = planner("repair-approve-answered");
+    const ask = "find the smallest repair that stays elastic at 300 N/mm, solve it, carry it until it cannot hold the load and tell me what fails first";
+    const plies = (step: Record<string, unknown>) => (step.tool === "bond"
+      ? { ...step, tool: "plies", line: "Carry the repair until its plies and its bond cannot hold the load", quote: "carry it until it cannot hold the load", state: "planned", note: null }
+      : step);
+    const proposed = { ...answered, ask, steps: answered.steps.map(plies) };
+    const approval = { ...approved, plan: { ...approved.plan, ask, steps: approved.plan.steps.map(plies) },
+      runs: approved.runs.filter((run: { tool: string }) => run.tool !== "bond") };
+    const { sent, release } = await playRepairPlans(page, proposed, approval);
+    release();
+    await page.goto("/workspace/repair");
+    const box = page.getByLabel("Message the repair assistant");
+    await expect(box).toBeVisible();
+    await expect.poll(() => sent.analyzed.length).toBeGreaterThan(0);
+    await box.fill(ask);
+    await box.press("Enter");
+
+    const chat = page.getByTestId("repair-chat");
+    const card = chat.getByTestId("plan-card").last();
+    await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+    expect(sent.asked.map((a) => a.ask)).toEqual([ask]);
+    await expect(card.locator("[data-tool=plies]")).toContainText("Carry the repair until its plies and its bond cannot hold the load");
+    await expect(card.getByTestId("plan-approve")).toHaveText("Approve and run");
+    await card.getByTestId("plan-approve").click();
+
+    // the approval answers with the plies' run planned: the page starts it once, on the repair the plan left, and follows it to its end
+    await expect(card).toHaveAttribute("data-state", "approved", { timeout: 15_000 });
+    await expect(card.locator("[data-tool=plies]")).toHaveAttribute("data-state", "done", { timeout: 20_000 });
+    expect(sent.carried).toEqual([{ repair: approval.repair, finer: 0 }]);
+    await expect(card.locator("[data-tool=plies] [data-testid=plan-step-note]")).toHaveText("The slice carries 1,188 N/mm in this model. Not the repair's strength.");
+    await expect(card.getByTestId("plan-run-plies")).toContainText("It holds 1,188 N/mm and does not hold 1,194 N/mm.");
+    await expect(card.getByTestId("plan-run-bond")).toHaveCount(0);
+    await expect(card.locator("[data-tool=answer]")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+    await expect(card.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps");
+    await expect.poll(() => sent.reported.map((r) => `${r.n} ${r.state}`).sort()).toEqual(["4 done", "4 running", "5 done"]);
+    expect(sent.reported.find((r) => r.n === 4 && r.state === "running")?.note ?? null).toBeNull(); // the job is the page's own: no note while it runs
+    expect(sent.carried).toHaveLength(1); // started once
+    expect(bannedIn(await chat.innerText())).toEqual([]);
+    await card.scrollIntoViewIfNeeded();
+    await page.setViewportSize({ width: 1440, height: 2400 });
+    await card.scrollIntoViewIfNeeded();
+    await shoot(card, "repair-plan-plies-done");
     expect(errors).toEqual([]);
   });
 

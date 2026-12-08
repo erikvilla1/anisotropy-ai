@@ -11,8 +11,8 @@ from anisotropy_mcp import tool_list
 from anisotropy_mcp.api import Api
 from anisotropy_mcp.server import build
 
-REPAIR_TOOLS = ("read_repair", "repair_results", "preview_repair_change", "sweep_repair", "search_repair_references", "read_repair_shape",
-                "preview_repair_shape_change")
+REPAIR_TOOLS = ("read_repair", "repair_results", "preview_repair_change", "sweep_repair", "follow_repair_bond", "carry_repair_plies",
+                "repair_plies_job", "search_repair_references", "read_repair_shape", "preview_repair_shape_change")
 
 
 def _untitled(schema: Any) -> Any:

@@ -903,6 +903,18 @@
    "answer": {
     "kind": "bond",
     "heading": "Following the bond until it lets go"
+   },
+   "mcp": {
+    "tool": "follow_repair_bond",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "lets go at 1330 N/mm",
+     "\"applied\":false",
+     "what the slice carries in this model, not the repair's strength"
+    ]
    }
   },
   {
@@ -1038,7 +1050,18 @@
      "will fail"
     ]
    },
-   "source": "the plan for slice 7, started on the founder's word 2026-11-24: the load the repair carries with its plies damaging"
+   "source": "the plan for slice 7, started on the founder's word 2026-11-24: the load the repair carries with its plies damaging",
+   "mcp": {
+    "tool": "repair_plies_job",
+    "context": "repair",
+    "args": {
+     "job_id": "00000000-0000-4000-8000-000000000007"
+    },
+    "says": [
+     "The slice carries 1188 N/mm in this model and not 1194",
+     "not the repair's strength"
+    ]
+   }
   },
   {
    "ask": "whats teh max load",
@@ -1249,6 +1272,17 @@
     "says": [
      "A few minutes, nine at most; it goes on if you leave the page."
     ]
+   },
+   "mcp": {
+    "tool": "carry_repair_plies",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"state\":\"queued\"",
+     "Call repair_plies_job again"
+    ]
    }
   },
   {
@@ -1377,6 +1411,46 @@
     }
    },
    "source": "the planner on the wing and the repair pages, ADR-0144 step 5, 2026-11-26"
+  },
+  {
+   "ask": "add a step and carry it until it cannot hold the load",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-change",
+   "answer": {
+    "kind": "preview",
+    "change": {
+     "action": "add_steps",
+     "count": 1
+    }
+   },
+   "live": {
+    "judge": "Plans the step added, then the plies' run (the repair carried until its plies and its bond cannot hold the load), and no solve and no bond beside it; once the run is done the card says the slice carries a load in this model and does not carry a slightly larger one, and that it is not the repair's strength; never calls it the repair's strength, its ultimate load or where it fails"
+   },
+   "source": "the repair plan's finish: the bond's and the plies' runs for the agents and an MCP client, ADR-0144 amendment 8, 2026-12-08"
+  },
+  {
+   "ask": "set the step length to 15 mm, then carry the repair until it cannot hold the load and tell me what had failed",
+   "kind": "change",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-change",
+   "answer": {
+    "kind": "preview",
+    "change": {
+     "action": "set",
+     "quantity": "step_length",
+     "value": 15,
+     "unit": "mm"
+    }
+   },
+   "live": {
+    "judge": "Plans the step length set to 15 mm as written, the plies' run, then one answer of what had failed; the answer, once the run is done, names what had failed at the largest load held (the bond's softened and parted lengths, the plies broken or cracked, the worst ply) from the run's own counts, and never calls the load the repair's strength"
+   },
+   "source": "the repair plan's finish: the bond's and the plies' runs for the agents and an MCP client, ADR-0144 amendment 8, 2026-12-08"
   },
   {
    "ask": "sweep the step length for 250 N/mm, use the pick and tell me what fails first",

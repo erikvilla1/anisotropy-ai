@@ -2895,6 +2895,27 @@
    "takes_for": {}
   },
   {
+   "id": "repair.plies",
+   "name": "plies",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Carry the repair until its plies and its bond together cannot hold the load (a run of minutes the page follows): the largest load it holds in this model, the smallest it does not, and what had failed at the largest, a ply's fibres, a ply's matrix or the bond. For what the whole repair carries or what fails first, plies or bond; the bond alone is the bond step.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "plies",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "repair.answer",
    "name": "answer",
    "group": "repair",
@@ -2905,7 +2926,7 @@
    "doors": [
     "repair_planner"
    ],
-   "words": "Answer a question about the result of the sweep, the solve or the bond, from the result's own values, after it.",
+   "words": "Answer a question about the result of the sweep, the solve, the bond or the plies' run, from the result's own values, after it.",
    "takes": {
     "question": "the engineer's question about the result, in one short sentence"
    },
@@ -3223,6 +3244,123 @@
    "route": {
     "method": "POST",
     "path": "/v1/repairs/sweeps",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.follow_repair_bond",
+   "name": "follow_repair_bond",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Follow the repair's bond past the adhesive's elastic limit until it lets go, in our own solver of the slice (about ten seconds, at most two minutes): the load where the bond first softens and where, the load at which it lets go in this model with how much of it had softened and parted, and the checks of the model. Only when the engineer asks what happens past the elastic limit (where the bond softens, lets go or fails); the elastic limit load is repair_results' own answer. The plies are not checked for damage, so the load at which it lets go is not the repair's strength. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/bond",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.carry_repair_plies",
+   "name": "carry_repair_plies",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Start a run that carries the repair until its plies and its bond together cannot hold the load (minutes): each ply may break across its fibres or crack along them, each over its fracture energy, beside the bond. Returns its job_id at once: follow it with repair_plies_job until it is done, refused or stopped. Its answer is the largest load the repair holds in this model, the smallest it does not and what had failed at the largest; read it with the spread a finer run gives. Only when the engineer asks what the repair carries, or what fails first, plies or bond. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "finer": {
+      "default": 0,
+      "description": "How many steps finer than the run's own mesh (0, 1 or 2; each step's elements four fifths of the one before): 1 beside a done run of 0 shows how far the load moves with the mesh",
+      "maximum": 2,
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/plies",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.repair_plies_job",
+   "name": "repair_plies_job",
+   "group": "repair",
+   "kind": "polls",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "A run started by carry_repair_plies as it stands: queued, running with its stage, then done with its answer (the largest load held in this model, the smallest not held, what had failed, the bond's state), refused with the reason or stopped. Call it again while it is queued or running; never ask the engineer to ask again.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "job_id": {
+      "description": "The job_id carry_repair_plies gave",
+      "maxLength": 64,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/repairs/plies/{job_id}",
     "body": null
    },
    "carries": null,
