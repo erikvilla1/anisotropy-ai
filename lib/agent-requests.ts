@@ -26,6 +26,8 @@ export type Stage = {
   stepAgents: Record<number, string>;
   facts: Record<string, unknown> | null;
   note: string | null;
+  /** what the engineer asked to change before approving, in their words and in order (ADR-0191 amendment 7) */
+  changes: string[];
 };
 
 export type AgentRequest = {
@@ -58,7 +60,7 @@ function readStage(raw: unknown): Stage {
   return {
     n: raw.n, id: raw.id, agents, shown, does: isText(raw.does) ? raw.does : "", words: texts(raw.words), fromResult: raw.from_result === true,
     onlyReads: raw.only_reads === true, approval: raw.approval === "none" ? "none" : "engineer", state: raw.state as StageState, plan, stepAgents,
-    facts: isObject(raw.facts) ? raw.facts : null, note: isText(raw.note) ? raw.note : null,
+    facts: isObject(raw.facts) ? raw.facts : null, note: isText(raw.note) ? raw.note : null, changes: texts(raw.changes),
   };
 }
 
@@ -88,6 +90,14 @@ export async function readRequest(apiBase: string, project: string, request: str
  * whose plan ended is closed. A 409 means it moved on meanwhile: read it again. */
 export async function advanceRequest(apiBase: string, project: string, request: string, signal?: AbortSignal): Promise<AgentRequest> {
   return readAgentRequest(await studioCall(`${requestsOf(apiBase, project)}/${encodeURIComponent(request)}/advance`, { method: "POST", body: "{}", signal }, "the next stage"));
+}
+
+/** The stage that waits for approval planned again with what the engineer wants changed, in their words (ADR-0191 amendment 7): the
+ * plan that comes back takes the place of the one that waited. A change that could not be planned (422) and a stage no longer waiting
+ * (409) leave the stage as it was, with the reason as the error's words. */
+export async function changeStage(apiBase: string, project: string, request: string, n: number, change: string, signal?: AbortSignal): Promise<AgentRequest> {
+  return readAgentRequest(await studioCall(`${requestsOf(apiBase, project)}/${encodeURIComponent(request)}/stages/${n}/change`,
+    { method: "POST", body: JSON.stringify({ change }), signal }, "the change"));
 }
 
 /** True when an answer means no request is worked as stages here: the page plans the sentence as before. */

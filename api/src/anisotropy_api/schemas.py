@@ -2713,6 +2713,12 @@ class AgentRequestIn(Contract):
     ask: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
 
 
+class StageChangeIn(Contract):
+    """What the engineer wants changed in a stage that waits for their approval (ADR-0191 amendment 7), in their own words."""
+
+    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+
+
 class AdvanceReceipt(Contract):
     """What a request's next step was asked on, as its run record keeps it: the request and the stage it stood at."""
 
@@ -2742,6 +2748,9 @@ class StageOutput(Contract):
     run: str | None = None
     facts: dict[str, Any] | None = None
     note: str | None = None
+    # what the engineer asked to change before approving, in their words and in order, and the plans those changes replaced
+    changes: list[str] = []
+    replaced: list[str] = []
 
 
 class AgentRequestOutput(Contract):

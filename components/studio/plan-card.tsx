@@ -162,7 +162,7 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
 
   return (
     <PlanFrame plan={plan} stage={stage} views={views} problem={flow.problem} blocked={flow.blocked} drawn={stage === "proposed" && planDrawing(plan) !== null}
-      agents={inStage?.agents} inStage={!!inStage}
+      agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
       approveLabel={inStage ? "Approve this stage" : plan.steps.some((s) => s.tool === "run") ? "Approve and run" : "Approve"} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}
       onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
       {flow.qa ? (
@@ -216,7 +216,7 @@ export function PlanAnswerBlock({ answer, n, children }: { answer: PlanAnswerSho
  * approval and Plan again once the setup changed under it. Each page passes the steps as they stand (`views`) and, under them, what its
  * runs show (`children`); `waiting` is shown while the approval runs. */
 export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, drawn = false, approveLabel, waiting, children, onApprove, onEdit, onPlanAgain,
-  onUsual, agents, inStage = false }: {
+  onUsual, agents, inStage = false, editLabel = "Edit" }: {
   plan: Plan;
   stage: PlanFlow["stage"];
   views: StepView[];
@@ -240,6 +240,8 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
   agents?: Record<number, string>;
   /** the plan of a stage, shown inside the stage card: the stage's row is its heading, and the card draws no frame of its own */
   inStage?: boolean;
+  /** what the button beside Approve says: a stage's plan is changed in the engineer's words, not put back in the message box */
+  editLabel?: string;
 }) {
   if (plan.state === "question") {
     // the steps read, when the server asked back on the setup they leave (a part's, ADR-0172 amendment 1): what was understood stays in
@@ -311,7 +313,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
         <div className="chat-actions">
           <button type="button" className="chat-primary" data-testid="plan-approve" disabled={stage === "approving"} onClick={onApprove}>
             <Check size={14} /> {approveLabel}</button>
-          <button type="button" className="chat-secondary" data-testid="plan-edit" disabled={stage === "approving"} onClick={onEdit}>Edit</button>
+          <button type="button" className="chat-secondary" data-testid="plan-edit" disabled={stage === "approving"} onClick={onEdit}>{editLabel}</button>
         </div>
       ) : stage === "stale" ? (
         <div className="chat-actions"><button type="button" className="chat-primary" data-testid="plan-again" onClick={onPlanAgain}>Plan again</button></div>

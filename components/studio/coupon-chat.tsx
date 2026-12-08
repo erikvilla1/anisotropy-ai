@@ -7,7 +7,7 @@ import { MAX_MESSAGE, allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_R
 import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { StageCard } from "@/components/workspace/stage-card";
-import { advanceRequest, askRequest, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
+import { advanceRequest, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, plyWords, type FailureAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
 import { factsOf, generalLines, headed, readAt, whyLines } from "@/lib/result-why";
@@ -205,6 +205,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const plannerOff = useRef(false);
   const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before
   const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
+  // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
+  const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
   const planAsking = useRef<string | null>(null);
   const planJobs = useRef(new Set<string>());
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -872,6 +874,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const text = value.trim();
     if (!text) return;
     setInput("");
+    if (changing) { void changeFor(text, changing); return; }
     lastSaid.current = text;
     const current = entries.find((e) => e.id === active);
     const asked = planAsking.current; // a plan's question back is answered by this message, or by none
@@ -1137,6 +1140,35 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     } finally {
       driving.current.delete(id);
     }
+  }
+
+  /** A waiting stage planned again with what the engineer typed (ADR-0191 amendment 7): the plan that comes back takes the place of
+   * the one that waited, inside the stage's row, and what it holds and loads is drawn dashed in place of the old plan's. A change that
+   * could not be planned leaves the stage as it was, with the reason. */
+  async function changeFor(text: string, at: { id: number; n: number }) {
+    setChanging(null);
+    const entry = live.current.entries.find((e) => e.id === at.id);
+    if (!entry || entry.role !== "assistant" || entry.kind !== "request") return;
+    add({ role: "user", text });
+    setPlanning(true);
+    try {
+      const request = await changeStage(apiBaseUrl, projectRef.current.id, entry.request.id, at.n, text);
+      const plan = request.stages.find((s) => s.n === at.n)?.plan;
+      if (plan) setProposed(planDrawing(plan));
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "assistant" && e.kind === "request"
+        ? { ...e, request, flows: plan ? { ...e.flows, [at.n]: newFlow(plan) } : e.flows, problem: null } : e)));
+    } catch (error) {
+      const problem = error instanceof StudioError ? error.message : "The change could not be planned. Try again.";
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "assistant" && e.kind === "request" ? { ...e, problem } : e)));
+    } finally {
+      setPlanning(false);
+    }
+  }
+
+  /** "Change" on a waiting stage: the next message says what to change in it. */
+  function beginChange(id: number, n: number) {
+    setChanging({ id, n });
+    window.setTimeout(() => composer.current?.focus(), 0);
   }
 
   /** A stage's plan has ended on the page, every step reported: the request is asked to close the stage and go on. The last report may
@@ -1756,9 +1788,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     else if (entry.kind === "request") {
       const id = entry.id, said = entry.said, ask = entry.request.ask;
-      content = <StageCard request={entry.request} problem={entry.problem} planOf={(stage) => (entry.flows[stage.n] ? (
+      content = <StageCard request={entry.request} problem={entry.problem} changing={changing?.id === id ? changing.n : null} onKeep={() => setChanging(null)} planOf={(stage) => (entry.flows[stage.n] ? (
         <PlanCard flow={entry.flows[stage.n]} onFlow={(update) => updateFlow(id, update, stage.n)} onApprove={() => void approvePlanOf(id, stage.n)}
-          onEdit={() => editPlan(id, ask, stage.n)} onPlanAgain={() => void planFor(null, ask)} onUsual={() => send(said, true)}
+          onEdit={() => beginChange(id, stage.n)} onPlanAgain={() => void planFor(null, ask)} onUsual={() => send(said, true)}
           stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(id, stage.n) }} />
       ) : null)} />;
     }
@@ -1809,7 +1841,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       ) : null}
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea ref={composer} aria-label="Message the coupon assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-          placeholder={shown.imported ? "Ask about this model’s results, e.g. “where is the stress highest?”" : shown.past ? "Ask about this run’s results, e.g. “which ply fails first?”" : plateNow ? "Hold or load a region, e.g. “fix the left edge” or “10 kN in tension on the top edge”" : "Describe the coupon or one change, e.g. “make it [0/90]2s”"}
+          placeholder={changing ? `Say what to change in stage ${changing.n}` : shown.imported ? "Ask about this model’s results, e.g. “where is the stress highest?”" : shown.past ? "Ask about this run’s results, e.g. “which ply fails first?”" : plateNow ? "Hold or load a region, e.g. “fix the left edge” or “10 kN in tension on the top edge”" : "Describe the coupon or one change, e.g. “make it [0/90]2s”"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="composer-footer">
           <span className="chat-note">Enter to send · “check” · “run” · “start over”</span>

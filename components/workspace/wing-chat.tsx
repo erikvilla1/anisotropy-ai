@@ -23,7 +23,7 @@ import { OPENING, useWing } from "./wing-context";
 import { WingPlanCard } from "./wing-plan";
 import { StageCard } from "./stage-card";
 import { wingProposals, type WingProposal } from "@/lib/wing-proposal";
-import { advanceRequest, askRequest, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
+import { advanceRequest, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
 import { showPanel } from "./panels/step-panel";
 
 const PANEL_TITLES: Record<string, string> = {
@@ -82,6 +82,8 @@ export function WingChat() {
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before
   const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
+  // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
+  const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
   const live = useRef({ entries, project });
   live.current = { entries, project };
   // one selection with the 3D wing (results plan, slice 5; ADR-0159): an answer that points at a part marks it there, and a part asked
@@ -154,6 +156,7 @@ export function WingChat() {
     const message = (typed ?? input).trim();
     if (!message) return;
     if (typed === undefined) setInput("");
+    if (changing) { void changeFor(message, changing); return; }
     const read = readWingAsk(message);
     const stress = read.route === "wing-result" && read.topic === "stress"; // "the stress here" is its check's ply stress, answered below for the part
     if (subject && !stress && (pointsAtPick(message) || read.route === "wing-unread")) { // "its margin", "tell me more": the part picked
@@ -347,6 +350,33 @@ export function WingChat() {
     }
   }
 
+  /** A waiting stage planned again with what the engineer typed (ADR-0191 amendment 7): the plan that comes back takes the place of
+   * the one that waited, inside the stage's row. A change that could not be planned leaves the stage as it was, with the reason. */
+  async function changeFor(message: string, at: { id: number; n: number }) {
+    setChanging(null);
+    const entry = live.current.entries.find((e) => e.id === at.id);
+    if (!entry || entry.role !== "request") return;
+    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }]);
+    setPlanning(true);
+    try {
+      const request = await changeStage(apiBaseUrl, live.current.project.id, entry.request.id, at.n, message);
+      const plan = request.stages.find((s) => s.n === at.n)?.plan;
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request"
+        ? { ...e, request, flows: plan ? { ...e.flows, [at.n]: newKindFlow(plan) } : e.flows, problem: null } : e)));
+    } catch (error) {
+      const problem = error instanceof StudioError ? error.message : "The change could not be planned. Try again.";
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request" ? { ...e, problem } : e)));
+    } finally {
+      setPlanning(false);
+    }
+  }
+
+  /** "Change" on a waiting stage: the next message says what to change in it. */
+  function beginChange(id: number, n: number) {
+    setChanging({ id, n });
+    window.setTimeout(() => composer.current?.focus(), 0);
+  }
+
   /** The sentence planned back in the message box, to change and send again. */
   function edit(id: number, said: string, stage?: number) {
     const put = (f: KindFlow): KindFlow => (f.stage === "proposed" ? { ...f, stage: "edited" } : f);
@@ -376,9 +406,9 @@ export function WingChat() {
                     <WingPlanCard flow={e.flow} onFlow={(change) => updatePlanFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
                       onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerUsual(e.said)} />
                   ) : e.role === "request" ? (
-                    <StageCard request={e.request} problem={e.problem} planOf={(stage) => (e.flows[stage.n] ? (
+                    <StageCard request={e.request} problem={e.problem} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)} planOf={(stage) => (e.flows[stage.n] ? (
                       <WingPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateStageFlow(e.id, stage.n, change)} onApprove={() => void approve(e.id, stage.n)}
-                        onEdit={() => edit(e.id, e.request.ask, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)} onUsual={() => answerUsual(e.said)}
+                        onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)} onUsual={() => answerUsual(e.said)}
                         stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />
                     ) : null)} />
                   ) : e.role === "problem" ? (
@@ -400,7 +430,7 @@ export function WingChat() {
         <ChatSubject subject={subject} whole="the whole wing" onClear={() => marks.setSubject(null)} />
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
           <textarea ref={composer} aria-label="Message the wing assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about the wing, or one change, e.g. “add 2 0° plies to the spar caps from the root to 40% span”"
+            placeholder={changing ? `Say what to change in stage ${changing.n}, e.g. “make it 4 plies”` : "Ask about the wing, or one change, e.g. “add 2 0° plies to the spar caps from the root to 40% span”"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-footer">
             <span className="chat-note">Nothing changes until you tap Apply or Approve</span>

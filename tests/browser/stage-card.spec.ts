@@ -131,6 +131,68 @@ test.describe("pictured", () => {
   });
 });
 
+test("Change on a waiting stage: the next message is planned into the stage, and the new plan takes the old one's place (ADR-0191 amendment 7)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // the request waiting and after the change, as the API answered them (tests/fixtures/orchestrator/wing-change.json)
+  const change = JSON.parse(readFileSync("tests/fixtures/orchestrator/wing-change.json", "utf-8"));
+  const changes: unknown[] = [];
+  let refuse = true;
+  await play(page, true);
+  await page.route(/\/v1\/projects\/[^/]+\/requests(\/.*)?$/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/change")) {
+      changes.push(request.postDataJSON());
+      if (refuse) { refuse = false; return json(route, { detail: "That change could not be planned, so the stage is as it was. Which part do you mean?" }, 422); }
+      return json(route, change.changed);
+    }
+    if (path.endsWith("/requests")) return json(route, { ...change.waiting, state: "staged", stages: change.waiting.stages.map((s: object) => ({ ...s, state: "planned", plan: null, facts: null })) });
+    return json(route, changes.length > 1 ? change.changed : change.waiting);
+  });
+  await page.goto("/workspace/wing");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const chat = page.getByTestId("wing-chat");
+  const box = chat.getByLabel("Message the wing assistant");
+  await box.fill(ASK);
+  await box.press("Enter");
+  const card = chat.getByTestId("stage-card").last();
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  const two = card.locator("[data-stage='2']");
+  await expect(two.locator("[data-tool=add_plies]")).toContainText("Two 0° plies");
+  await expect(two.getByTestId("plan-edit")).toHaveText("Change");
+
+  // Change, then kept as it is: nothing is asked
+  await two.getByTestId("plan-edit").click();
+  await expect(two.getByTestId("stage-changing")).toBeVisible();
+  await two.getByTestId("stage-keep").click();
+  await expect(two.getByTestId("stage-changing")).toHaveCount(0);
+
+  // a change the planner could not plan leaves the stage as it was, with the reason
+  await two.getByTestId("plan-edit").click();
+  await box.fill("more plies there");
+  await box.press("Enter");
+  await expect(card.getByTestId("stage-problem")).toContainText("Which part do you mean?");
+  await expect(two.locator("[data-tool=add_plies]")).toContainText("Two 0° plies");
+  await expect(two.getByTestId("plan-approve")).toBeEnabled();
+
+  // the change planned: the stage's plan is the new one, the change is said in the engineer's words, and the dashed proposal follows
+  const more = change.changed.stages[1].changes[0] as string;
+  await two.getByTestId("plan-edit").click();
+  await box.fill(more);
+  await box.press("Enter");
+  await expect(two.getByTestId("stage-changed")).toHaveText(`Changed by you: “${more}”`);
+  await expect(two.locator("[data-tool=add_plies]")).toContainText("Four 0° plies");
+  await expect(card.getByTestId("stage-problem")).toHaveCount(0);
+  await expect(card.getByTestId("plan-approve")).toHaveCount(1);
+  await expect(page.getByTestId("wing-proposed")).toContainText("+4 × 0° plies");
+  expect(changes).toEqual([{ change: "more plies there" }, { change: more }]);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  await card.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: `${SHOTS}/stage-card-changed.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+  expect(errors).toEqual([]);
+});
+
 test("where the API works no stages, the same sentence is read as before and no request is asked (ADR-0191)", async ({ page }) => {
   const { sent } = await play(page, false);
   await page.goto("/workspace/wing");
