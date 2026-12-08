@@ -1507,7 +1507,7 @@ A linear solve answers only at small loads: the joint's bending length $`\sqrt{D
 
 ### 21.3 What is read
 
-The loaded edge's middle node at every increment, the held end's total force, and the adhesive's nodal stresses at the last increment along the width's centre line (the node row nearest $`y = b/2`$ that holds the midside nodes along $`x`$) at its bottom face, mid-thickness and top face. CalculiX extrapolates a brick's integration-point stresses to its nodes and averages between the bricks that share a node; the values are Cauchy stresses in global axes. Peel is $`\sigma_{zz}`$ and shear $`\sigma_{xz}`$ in global axes. In the bondline's own axes, turned by the angle $`\theta`$ of the deformed mid-surface at that station (the slope of its nodes' deformed positions),
+The loaded edge's middle node at every increment, the held end's total force, and the adhesive's nodal stresses at the last increment along the width's centre line (the node row nearest $`y = b/2`$ with the midside nodes along $`x`$) at its bottom face, mid-thickness and top face. CalculiX extrapolates a brick's integration-point stresses to its nodes and averages between the bricks that share a node; the values are Cauchy stresses in global axes. Peel is $`\sigma_{zz}`$ and shear $`\sigma_{xz}`$ in global axes. In the bondline's own axes, turned by the angle $`\theta`$ of the deformed mid-surface at that station (the slope of its nodes' deformed positions),
 
 $$\sigma_{nn} = \sigma_{xx}\sin^2\theta + \sigma_{zz}\cos^2\theta - 2\sigma_{xz}\sin\theta\cos\theta, \qquad \tau_{tn} = (\sigma_{xx} - \sigma_{zz})\sin\theta\cos\theta + \sigma_{xz}(\cos^2\theta - \sin^2\theta).$$
 
