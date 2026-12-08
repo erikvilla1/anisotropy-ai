@@ -31,6 +31,8 @@ from test_planner_kinds import args, kinds_api, plan, wing_step  # noqa: F401  (
 from test_wings_api import capped
 
 ROOT = Path(__file__).resolve().parents[2]
+CONTRACT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "orchestrator" / "wing-request.json"
+WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
 
@@ -246,6 +248,7 @@ def test_with_the_switch_off_the_routes_do_not_exist(kinds_api, monkeypatch):  #
     client = kinds_api.client
     pid = project(client, {"wing": capped()}, kind="wing")
     assert app.state.settings.orchestrator is False
+    assert client.get("/v1/workspace/assistant").json()["stages"] is False, "the page is told no sentence is worked as stages here"
     for answered in (client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}), client.get(f"/v1/projects/{pid}/requests/{uuid.uuid4()}"),
                      client.post(f"/v1/projects/{pid}/requests/{uuid.uuid4()}/advance")):
         assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}
@@ -265,6 +268,7 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
 
+    assert client.get("/v1/workspace/assistant").json()["stages"] is True, "the page is told a sentence is worked as stages here"
     asked = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK})
     assert asked.status_code == 200, asked.text
     body = asked.json()
@@ -335,6 +339,18 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert ended_["stages"][1]["facts"]["plan"] == "done" and ended_["stages"][1]["facts"]["steps"][2]["note"] == "The upper skin governs, at the root."
     again = client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
     assert again.status_code == 200 and again.json()["state"] == "done" and len(model.asked) == 3, "an ended request is answered as it stands"
+    # the contract the page's tests play (tests/browser/stage-card.spec.ts): each answer of this request, in its keys
+    ours = {"staged": body, "read": read.json(), "planned": planned.json(), "approved": approved.json(), "running": shown_now, "done": ended_}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        CONTRACT.parent.mkdir(parents=True, exist_ok=True)
+        CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    assert list(kept) == list(ours), f"run with {WRITE_CONTRACT}=1"
+    for name in ("staged", "read", "planned", "running", "done"):
+        assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [set(stage) for stage in kept[name]["stages"]] == [set(stage) for stage in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
 
 
 @needs_test_database

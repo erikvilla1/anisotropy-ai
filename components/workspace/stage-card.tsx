@@ -1,0 +1,67 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
+import { endedWords, factLines, stageHeading, stageMark, type AgentRequest, type Stage } from "@/lib/agent-requests";
+
+function Mark({ state }: { state: ReturnType<typeof stageMark> }) {
+  if (state === "done") return <Check size={14} aria-label="done" />;
+  if (state === "running") return <LoaderCircle size={14} className="plan-spin" aria-label="working" />;
+  if (state === "failed") return <X size={14} aria-label="failed" />;
+  if (state === "skipped") return <Minus size={14} aria-label="skipped" />;
+  if (state === "waiting") return <Circle size={14} className="stage-dot" aria-label="waiting for you" />;
+  return <Circle size={14} aria-label="not started" />;
+}
+
+/** A request worked as stages (ADR-0191), on one card in the assistant's chat: each stage under its agents' names with one line of
+ * what it does, ticking off as the request goes. A stage that only reads shows what it found, in the engine's words, and needs no
+ * tap. A stage that changes or runs the model shows its plan (`planOf`), approved once for the stage; nothing changes before that. */
+export function StageCard({ request, planOf, problem }: {
+  request: AgentRequest;
+  /** the plan of a working stage as the page carries it, drawn inside the stage's row; null while the stage has none */
+  planOf: (stage: Stage) => ReactNode;
+  /** a step of the request the page could not ask for, in its words */
+  problem: string | null;
+}) {
+  const { heading, aside } = stageHeading(request);
+  const ended = endedWords(request);
+  if (!request.stages.length) {
+    return (
+      <div className="plan-card stage-card" data-testid="stage-card" data-state={request.state}>
+        <h4>{request.state === "question" ? "One question first" : "Not something the agents here can work on"}</h4>
+        <p className={request.state === "question" ? "proposal-question" : undefined} data-testid="stage-ended">{ended}</p>
+        {request.state === "question" ? <p className="chat-note">Answer here, and the stages are listed again with your answer.</p> : null}
+      </div>
+    );
+  }
+  return (
+    <div className="plan-card stage-card" data-testid="stage-card" data-state={request.state}>
+      <div className="plan-head"><h4 data-testid="stage-heading">{heading}</h4>{aside ? <span className="plan-aside" data-testid="stage-aside">{aside}</span> : null}</div>
+      <ol className="stage-list" data-testid="stage-list">
+        {request.stages.map((stage) => {
+          const mark = stageMark(request, stage);
+          const facts = stage.onlyReads ? factLines(stage) : null;
+          const plan = stage.onlyReads ? null : planOf(stage);
+          return (
+            <li key={stage.id} data-stage={stage.n} data-state={stage.state} data-mark={mark} data-reads={stage.onlyReads || undefined}>
+              <span className={`plan-mark plan-mark-${mark === "waiting" ? "running" : mark}`}><Mark state={mark} /></span>
+              <div className="stage-body">
+                <p className="stage-line">
+                  {stage.shown.map((name) => <span key={name} className="plan-role stage-agent" data-agent={name.toLowerCase()} data-testid="stage-agent">{name}</span>)}
+                  <span data-testid="stage-does">{stage.does}</span>
+                </p>
+                {facts?.found ? <p className="stage-found" data-testid="stage-found">{facts.found}</p> : null}
+                {facts?.more.map((line) => <p key={line} className="chat-note">{line}</p>)}
+                {stage.onlyReads && stage.state === "done" ? <p className="chat-note" data-testid="stage-read-only">Read only: nothing was changed.</p> : null}
+                {stage.note && stage.state !== "done" ? <p className="chat-note" data-testid="stage-note">{stage.state === "skipped" ? "Skipped: " : ""}{stage.note}</p> : null}
+                {plan}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {ended ? <p className={request.state === "question" ? "proposal-question" : "chat-note"} data-testid="stage-ended">{ended}</p> : null}
+      {problem ? <p className="chat-problem" data-testid="stage-problem">{problem}</p> : null}
+    </div>
+  );
+}

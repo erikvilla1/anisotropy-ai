@@ -1,6 +1,7 @@
 """The real-model check of the assistant (ADR-0121, check 2): every question of the banks that a model reads on the hosted site is put to
 the API's own readers with the site's model, the page's answer is drawn from what they return, and a small judge model grades the
-answers a bank describes in words. Questions an MCP client answers with our tools go through `assistant-live-mcp.py`. The report says,
+answers a bank describes in words. The orchestrator's questions (ADR-0191 amendment 1) are put to its two calls as the API makes them
+and graded by code first (`scripts/orchestrator_bank.py`). Questions an MCP client answers with our tools go through `assistant-live-mcp.py`. The report says,
 feature by feature, what holds, what is weak and what fails, and what changed since the last run.
 
 What keeps it cheap: an answer is stored under the exact request, so a run pays only for requests whose question, instructions, schema
@@ -27,6 +28,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import orchestrator_bank  # noqa: E402
 from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Store, judge_request, key_of, reply, resolve  # noqa: E402
 
 READERS_MODEL = "claude-opus-5-5"  # the hosted site's (ANISOTROPY_ASSISTANT_MODEL there)
@@ -199,6 +201,59 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     return readings, {}
 
 
+def orchestrator_answer(assistant: Any, question: dict[str, Any]) -> dict[str, Any]:
+    """What the orchestrator makes of a bank question, as the requests route would (ADR-0191): for a sentence, its list of stages, a
+    question back or a refusal, after one call and one more with the reasons; for a stage that waited on a result, what it does once
+    the bank's facts are there. Nothing is kept, planned or run: the route keeps a request in the database, which this run has none of."""
+    from anisotropy_api import orchestrator
+
+    if question["route"] == "stages":
+        return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], []))
+    stages = orchestrator_bank.given_stages(question, orchestrator.check_stages)
+    chosen, reason = orchestrator.make_next(assistant, question["ask"], stages, len(stages), [])
+    return orchestrator_bank.next_as_got(chosen, reason)
+
+
+def orchestrator_shown(question: dict[str, Any], got: dict[str, Any] | None) -> str:
+    if got is None:
+        return "the model gave no answer in this run"
+    if question["route"] == "stages":
+        return orchestrator_bank.shown_stages(got)
+    if got.get("reason"):
+        return f"refused: {got['reason']}"
+    return f"{got['action']}: " + (f"[{'; '.join(got['words'])}]" if got["action"] == "go" else f"because “{got['because']}”")
+
+
+def orchestrator_faults(question: dict[str, Any], got: dict[str, Any] | None) -> list[str]:
+    if got is None:
+        return ["the model gave no answer in this run"]
+    if question["route"] == "stages":
+        return orchestrator_bank.stages_faults(question["live"]["stages"], got)
+    return orchestrator_bank.next_faults(question["live"]["next"], got)
+
+
+def ask_orchestrator(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Each of the orchestrator's questions through its own call, with the site's model at the effort its file sets. Returns what it
+    chose by question (none where the model gave no answer); on a dry run, the first round's requests still to pay for."""
+    from anisotropy_api.assistant import ClaudeAssistant
+
+    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    answers: dict[str, Any] = {q["id"]: None for q in questions}
+    for _ in range(3):  # a list refused by the checks is asked once more with the reasons, captured on the replay
+        wanted: dict[str, dict[str, Any]] = {}
+        for q in questions:
+            try:
+                answers[q["id"]] = orchestrator_answer(assistant, q)
+            except Capture as capture:
+                wanted[capture.key] = capture.params
+        if dry:
+            return answers, {k: p for k, p in wanted.items() if store.get(k) is None}
+        if not wanted:
+            break
+        resolve(client, wanted, store, spend, batch=batch)
+    return answers, {}
+
+
 def mcp_good(asked: dict[str, Any]) -> str:
     """What the judge is told a good MCP answer rests on when the bank says no more: the bank's tool, or another it takes as well (`also`),
     each answering rightly; and, where the bank expects a refusal, the refusal told, or asked back once for what only the engineer can
@@ -272,7 +327,8 @@ def main() -> int:
     store, spend = Store(args.store), Spend(args.budget)
     wanted = {f.strip() for f in args.features.split(",") if f.strip()}
     questions = [q for q in node("requests.ts") if not wanted or q["feature"] in wanted]
-    unknown = wanted - {q["feature"] for q in questions}
+    staged = orchestrator_bank.questions() if not wanted or orchestrator_bank.FEATURE in wanted else []
+    unknown = wanted - {q["feature"] for q in questions} - {q["feature"] for q in staged}
     if unknown:
         print(f"No live question in a bank named {', '.join(sorted(unknown))}.", file=sys.stderr)
         return 2
@@ -286,9 +342,11 @@ def main() -> int:
     mcp = [q for q in questions if q["mcp"] and not args.no_mcp]
     try:
         readings, still = ask_readers(readers, store, spend, client, batch=not args.now, dry=args.dry_run)
+        chosen, still_staged = ask_orchestrator(staged, store, spend, client, batch=not args.now, dry=args.dry_run) if staged else ({}, {})
+        still = {**still, **still_staged}
         if args.dry_run:
             dollars = sum(Spend.estimate(p, batch=not args.now) for p in still.values())
-            print(f"{len(readers)} questions for the API's readers and {len(mcp)} for an MCP client. {len(still)} of the readers' first requests "
+            print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator and {len(mcp)} for an MCP client. {len(still)} of the readers' first requests "
                   f"are not stored yet, about ${dollars:.2f} on the high side; a question of the results the model reads as none adds a "
                   "proposals request, and each MCP question takes two to four turns of its client's model. Nothing was sent.")
             return 0
@@ -319,6 +377,17 @@ def main() -> int:
                     **({"what its tools returned before the question": m["held"]} if m.get("held") else {}), "tools it called": m["tools"],
                     "its answer": final, "a good answer": (q["live"] or {}).get("judge") or mcp_good(q["mcp"])}
             items.append((q, m, "mcp", "MCP client", final[:300].replace("\n", " "), m["faults"], item, ""))
+        for q in staged:
+            got = chosen[q["id"]]
+            line = orchestrator_shown(q, got)
+            item = {"question": q["ask"], "page": q["page"],
+                    "what is graded": "Not a chat answer: the assistant's choice of which agents work on the sentence, in which stages, shown on a "
+                                      "card before anything runs" if q["route"] == "stages" else
+                                      "Not a chat answer: the assistant's choice of what a stage that waited on a result does, once the facts are there",
+                    **({"the facts it was given": q["given"]["facts"]} if q["route"] == "next" else {}),
+                    "it chose": line, "a good answer": q["live"]["judge"],
+                    "note": "Grade the choice against 'a good answer' only; criteria about values, units and results apply to nothing here."}
+            items.append((q, got, "orchestrator", f"{q['project']} project, {q['route']}", line[:300], orchestrator_faults(q, got), item, ""))
         for _, _, _, _, _, faults, item, _ in items:
             if item is not None and not faults:
                 request = judge_request(JUDGE_MODEL, item)

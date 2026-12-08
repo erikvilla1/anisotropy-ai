@@ -8,7 +8,7 @@ import { MAX_MESSAGE, approvePlan, askPlan, assistantInfo, noPlanner, previewWin
   type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { NO_WING_RESULT, suggestionPreview, wingSuggestionLines, type WingSuggestion } from "@/lib/wing-suggestion";
 import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, workingAgain, type WingAsk, type WingChangePreview,
-  type WingMark, type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
+  asksWingPlan, type WingMark, type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
 import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, wingRuns, type KindFlow } from "@/lib/plan-kinds";
 import { isUuid, uploadOf } from "@/lib/project-store";
@@ -21,6 +21,9 @@ import { AnswerWorking } from "./answer-working";
 import { useModelMarks } from "./model-mark";
 import { OPENING, useWing } from "./wing-context";
 import { WingPlanCard } from "./wing-plan";
+import { StageCard } from "./stage-card";
+import { wingProposals, type WingProposal } from "@/lib/wing-proposal";
+import { advanceRequest, askRequest, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
 import { showPanel } from "./panels/step-panel";
 
 const PANEL_TITLES: Record<string, string> = {
@@ -41,6 +44,9 @@ type Entry =
   }
   /** a sentence planned by the API (ADR-0144, step 5), its card and where it stands; `said` is the message as typed */
   | { id: number; role: "plan"; said: string; flow: KindFlow }
+  /** a sentence worked as stages of agents (ADR-0191): the request as the API holds it, and each working stage's plan as the page
+   * carries it, by the stage's number */
+  | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null }
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string };
 
@@ -64,7 +70,7 @@ function planCheck(check: WingFeCheck | null, plan: Plan): WingFeCheck | null {
  * step 5) and shown on the plan's card, approved once; one change alone stays with the patterns and the Apply tap. What the patterns
  * cannot read is said plainly, with examples. */
 export function WingChat() {
-  const { apiBaseUrl, project, kept, wing, answer, stale, problem, replace, versions, adoptPlan } = useWing();
+  const { apiBaseUrl, project, kept, wing, answer, stale, problem, replace, versions, adoptPlan, setProposals } = useWing();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -74,6 +80,8 @@ export function WingChat() {
   const composer = useRef<HTMLTextAreaElement>(null);
   const plannerOff = useRef(false); // no planner here, or the day's plans are used: messages are read as before
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
+  const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before
+  const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
   const live = useRef({ entries, project });
   live.current = { entries, project };
   // one selection with the 3D wing (results plan, slice 5; ADR-0159): an answer that points at a part marks it there, and a part asked
@@ -89,9 +97,26 @@ export function WingChat() {
   const lastAsked = [...entries].reverse().find((e) => e.role === "user")?.id;
   const update = (id: number, change: Partial<Extract<Entry, { role: "assistant" }>>) =>
     setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" ? { ...e, ...change } : e)));
-  const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow) =>
+  const updatePlanFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow) =>
     setEntries((list) => list.map((e) => (e.id === id && e.role === "plan" ? { ...e, flow: change(e.flow) } : e))), []);
+  const updateStageFlow = useCallback((id: number, n: number, change: (flow: KindFlow) => KindFlow) =>
+    setEntries((list) => list.map((e) => (e.id === id && e.role === "request" && e.flows[n] ? { ...e, flows: { ...e.flows, [n]: change(e.flows[n]) } } : e))), []);
   const nextId = () => { next.current += 1; return next.current; };
+
+  // what a stage's plan proposes and nobody has approved is drawn dashed on the model and the tree (ADR-0191 amendment 3), until the
+  // stage is approved, set aside or the chat is left
+  useEffect(() => {
+    const open: WingProposal[] = [];
+    for (const e of entries) {
+      if (e.role !== "request") continue;
+      for (const stage of e.request.stages) {
+        const flow = e.flows[stage.n];
+        if (flow && (flow.stage === "proposed" || flow.stage === "approving")) open.push(...wingProposals(flow.plan, stage.stepAgents));
+      }
+    }
+    setProposals(open);
+  }, [entries, setProposals]);
+  useEffect(() => () => setProposals([]), [setProposals]);
 
   useEffect(() => {
     if (!apiBaseUrl) return;
@@ -143,7 +168,7 @@ export function WingChat() {
     const asked = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;
     if (planner && asked) { void planFor(message, `${asked.replace(/[.\s]+$/, "")}. ${message}`); return; }
-    const ask: WingAsk = withSubject(routeWingAsk(message, planner), subject);
+    const ask: WingAsk = withSubject(routeWingAsk(message, planner, model?.stages === true && !stagesOff.current), subject);
     if (ask.route === "wing-plan") { void planFor(message, message); return; }
     answerUsual(message, ask);
   }
@@ -195,8 +220,9 @@ export function WingChat() {
   async function planFor(said: string | null, ask: string) {
     const echo = said === null ? null : nextId();
     if (echo !== null) setEntries((list) => [...list, { id: echo, role: "user", text: said! }]);
-    const usual = () => {
-      plannerOff.current = true;
+    const asking = said !== null && said !== ask; // the answer to a question back, planned with the sentence it belongs to
+    const usual = (off = true) => {
+      if (off) plannerOff.current = true;
       if (echo !== null) setEntries((list) => list.filter((e) => e.id !== echo));
       answerUsual(said ?? ask);
     };
@@ -205,6 +231,23 @@ export function WingChat() {
     let plan: Plan;
     try {
       await putProject(apiBaseUrl, held.id, uploadOf(held));
+      // where requests are worked as stages (ADR-0191), the sentence is listed as stages of agents first; a sentence that cannot be
+      // listed, and an API that lists none, are planned as before
+      if (model?.stages === true && !stagesOff.current) {
+        let request: AgentRequest | null = null;
+        try { request = await askRequest(apiBaseUrl, held.id, ask); }
+        catch (error) { if (noStages(error)) stagesOff.current = true; else throw error; }
+        if (request && (request.stages.length || request.state === "question")) {
+          setPlanning(false);
+          if (request.state === "question") planAsking.current = ask;
+          const id = nextId();
+          setEntries((list) => [...list, { id, role: "request", said: said ?? ask, request, flows: {}, problem: null }]);
+          void drive(id, request);
+          return;
+        }
+      }
+      // a sentence only the stages could carry (a change left to the engine, then a run) is no plan of one planner: read as before
+      if (!asksWingPlan(ask) && !asking) { setPlanning(false); usual(false); return; }
       plan = await askPlan(apiBaseUrl, held.id, ask);
     } catch (error) {
       setPlanning(false);
@@ -220,14 +263,66 @@ export function WingChat() {
     setEntries((list) => [...list, { id: nextId(), role: "plan", said: said ?? ask, flow: newKindFlow(plan) }]);
   }
 
+  /** A request's next steps asked one at a time (ADR-0191), until a stage's plan waits for the engineer or the request has ended: a
+   * stage that only reads is read at once, any other is planned and shown for approval inside its row. A request that moved on
+   * meanwhile (409) is read again. */
+  async function drive(id: number, from: AgentRequest) {
+    if (driving.current.has(id)) return;
+    driving.current.add(id);
+    const held = live.current.project;
+    let request = from;
+    const show = (now: AgentRequest, problem: string | null = null) => setEntries((list) => list.map((e) => {
+      if (e.id !== id || e.role !== "request") return e;
+      const flows = { ...e.flows };
+      for (const stage of now.stages) if (stage.plan && !flows[stage.n] && stage.plan.state === "proposed") flows[stage.n] = newKindFlow(stage.plan);
+      return { ...e, request: now, flows, problem };
+    }));
+    try {
+      for (let steps = 0; movesOn(request) && steps < 24; steps += 1) {
+        try { request = await advanceRequest(apiBaseUrl, held.id, request.id); }
+        catch (error) {
+          if (!(error instanceof StudioError && error.status === 409)) throw error;
+          request = await readRequest(apiBaseUrl, held.id, request.id);
+        }
+        show(request);
+      }
+      if (request.state === "question") planAsking.current = request.ask; // a stage's plan asked back: the answer lists the sentence again
+    } catch (error) {
+      show(request, error instanceof StudioError ? error.message : "The next stage could not be started. Try again.");
+    } finally {
+      driving.current.delete(id);
+    }
+  }
+
+  /** A stage's plan has ended on the page, every step reported: the request is asked to close the stage and go on. The last report may
+   * still be on its way, so a stage found open is asked again a few times. */
+  async function closeStage(id: number, n: number) {
+    const held = live.current.project;
+    for (let tries = 0; tries < 6; tries += 1) {
+      const entry = live.current.entries.find((e) => e.id === id);
+      if (!entry || entry.role !== "request") return;
+      const at = currentStage(entry.request);
+      if (entry.request.state !== "waiting" || at?.n !== n) return;
+      if (driving.current.has(id)) return;
+      let request: AgentRequest;
+      try { request = await advanceRequest(apiBaseUrl, held.id, entry.request.id); }
+      catch { await new Promise((resolve) => window.setTimeout(resolve, 1500)); continue; }
+      if (request.state !== "waiting" || currentStage(request)?.n !== n) { void drive(id, request); if (!movesOn(request)) setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, request } : e))); return; }
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    }
+  }
+
   /** The plan approved (ADR-0144, step 5): the server makes the changes of plies, works the wing by hand and starts the check; the page
    * takes the wing it left as a version by the assistant with the sentence as why, shows the hand calculation and follows the check. A
-   * wing changed since the plan (409) changes nothing, and the plan can be made again. */
-  async function approve(id: number) {
+   * wing changed since the plan (409) changes nothing, and the plan can be made again. A stage's plan (ADR-0191) is approved the same
+   * way, once for the stage. */
+  async function approve(id: number, stage?: number) {
     const entry = live.current.entries.find((e) => e.id === id);
-    if (!entry || entry.role !== "plan" || entry.flow.stage !== "proposed") return;
-    const plan = entry.flow.plan;
+    const flow = entry?.role === "plan" && stage === undefined ? entry.flow : entry?.role === "request" && stage !== undefined ? entry.flows[stage] : undefined;
+    if (!flow || flow.stage !== "proposed") return;
+    const plan = flow.plan;
     const held = live.current.project;
+    const updateFlow = (_: number, change: (flow: KindFlow) => KindFlow) => (stage === undefined ? updatePlanFlow(id, change) : updateStageFlow(id, stage, change));
     updateFlow(id, (f) => ({ ...f, stage: "approving", problem: null, since: Date.now() }));
     try {
       const approval = await approvePlan(apiBaseUrl, held.id, plan.id, plan.base);
@@ -237,7 +332,8 @@ export function WingChat() {
       adoptPlan({ wing: left as WingDescription, why: plan.ask, answer: runs.analyze, check: planCheck(runs.check, approval.plan) });
       updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approval.plan, runs: approval.runs, check: planCheck(runs.check, approval.plan),
         left: wingKey(left as WingDescription) }));
-      if (runs.analyze) suggestFor("One change to try", left as WingDescription, false); // the plan's result, then one change to try (ADR-0165)
+      // the plan's result, then one change to try (ADR-0165); a stage's result is the request's to go on from
+      if (runs.analyze && stage === undefined) suggestFor("One change to try", left as WingDescription, false);
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -252,8 +348,9 @@ export function WingChat() {
   }
 
   /** The sentence planned back in the message box, to change and send again. */
-  function edit(id: number, said: string) {
-    updateFlow(id, (f) => (f.stage === "proposed" ? { ...f, stage: "edited" } : f));
+  function edit(id: number, said: string, stage?: number) {
+    const put = (f: KindFlow): KindFlow => (f.stage === "proposed" ? { ...f, stage: "edited" } : f);
+    if (stage === undefined) updatePlanFlow(id, put); else updateStageFlow(id, stage, put);
     setInput(said);
     window.setTimeout(() => composer.current?.focus(), 0);
   }
@@ -276,8 +373,14 @@ export function WingChat() {
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
                   {e.role === "plan" ? (
-                    <WingPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
+                    <WingPlanCard flow={e.flow} onFlow={(change) => updatePlanFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
                       onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerUsual(e.said)} />
+                  ) : e.role === "request" ? (
+                    <StageCard request={e.request} problem={e.problem} planOf={(stage) => (e.flows[stage.n] ? (
+                      <WingPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateStageFlow(e.id, stage.n, change)} onApprove={() => void approve(e.id, stage.n)}
+                        onEdit={() => edit(e.id, e.request.ask, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)} onUsual={() => answerUsual(e.said)}
+                        stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />
+                    ) : null)} />
                   ) : e.role === "problem" ? (
                     <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>
                   ) : (
