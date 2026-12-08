@@ -51,7 +51,7 @@ import { runWhen } from "@/lib/run-history";
 import { TOW_TEST } from "@/lib/studio-tow";
 import { ENABLED, hiddenReason, isTestEnabled, isUnsymmetricLayup, understoodWithout, withoutHidden } from "@/lib/enabled-tests";
 import { tensionReady, valuesInUse, workspaceValues } from "@/lib/tension-screen";
-import { ANALYSIS_UNAVAILABLE, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
+import { ANALYSIS_UNAVAILABLE, checkLineOf, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, thickShellLine, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
 
 const RUN_BY_KEY = "anisotropy.studio.run_by";
 
@@ -1356,6 +1356,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const stat = answerStat(fields, printed); // the answer the page leads with (ADR-0085); a result written before it keeps the whole model's first failure
     const hole = holeEdgeStat(fields, printed); // with no criterion, the peak stress at an open hole the run settled (ADR-0030 amendment 14)
     const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests, firstMeshOf(s)) : null;
+    const thick = job ? thickShellLine(s.shell_thickness) : null; // as the run's panel says it (ADR-0053 amendment 5)
     return (
       <div data-testid="chat-result">
         <h4>Results</h4>
@@ -1382,7 +1383,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}
-        {check ? <p className={check.verified ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{check.verified ? <Check size={13} /> : null} {check.line}</p> : null}
+        {check ? <p className={check.verified ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{check.verified ? <Check size={13} /> : null} {checkLineOf(check, thick)}</p> : null}
+        {thick ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-thick">{thick}</p> : null}
         {job && job.state !== "done" ? <p className="chat-note">{runHeadline(job)}{job.state !== "running" ? "."
           : stepOfStage(job.stage) === "report" ? "…" : job.result ? ". The report follows." : "…"}</p> : null}
         <p className="chat-note" data-testid="chat-ask-hint">Ask for a value: “stress in ply {earliest?.ply ?? 1} at element {(earliest?.label ?? fields.mesh.element_labels[0] ?? "1").split(".").pop()}”, click an element and ask “strain here”, or ask “where is the shear stress highest?”.</p>
