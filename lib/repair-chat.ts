@@ -208,6 +208,9 @@ function changeOf(text: string, kind: RepairKind): RepairAsk | null {
   const quantity = quantityOf(text, kind, values);
   if (!quantity) return null;
   const example = `“set ${QUANTITY_WORDS[quantity]} to ${EXAMPLE_VALUE[quantity][0]}”`;
+  // a message that states several values with their units gives the value it names: never asked back for it, but told to send one
+  // change at a time ("half" or "twice" elsewhere in a problem stated whole is not a change by an amount)
+  if (describesRepair(text)) return change(`One value at a time: send each change as its own message, for example ${example}.`);
   const relative = values.some((v) => v.kind === "relative") || /\bby\s+\d|\btimes\b|\b(?:double|halve|half|twice|triple)\b/.test(text) || BY_AN_AMOUNT.test(text);
   if (relative || (!values.length && (RELATIVE.test(text) || verb))) {
     return change(`To what value? The chat sets ${QUANTITY_WORDS[quantity]} to the value you give and does not work one out: for example ${example}.`, true, QUANTITY_PANEL[quantity]);

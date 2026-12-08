@@ -8,7 +8,7 @@ or model changed since the last; the rest go in one batch at half price, with th
 and the run stops before it would pass its budget. `--now` sends everything at once at full price instead, for a report in minutes
 rather than when the batch ends. `--dry-run` counts the requests still to pay for and sends nothing.
 
-    uv run --project api python scripts/assistant-live.py [--features coupon-setup,result-values] [--budget 3] [--now] [--dry-run]
+    uv run --project api python scripts/assistant-live.py [--features coupon-setup,result-values] [--budget 0.5] [--now] [--no-mcp] [--dry-run]
 
 It needs ANTHROPIC_API_KEY. The GitHub workflow "Assistant check" runs it by hand, before a feature is merged.
 """
@@ -243,7 +243,7 @@ def report(rows: list[dict[str, Any]], before: dict[str, str], header: list[str]
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--features", default="", help="banks to run, by feature, comma separated; every live bank when empty")
-    parser.add_argument("--budget", type=float, default=3.0, help="the most this run may spend, in dollars")
+    parser.add_argument("--budget", type=float, default=0.5, help="the most this run may spend, in dollars")
     parser.add_argument("--store", type=Path, default=ROOT / ".local" / "assistant-live", help="where answers are kept between runs")
     parser.add_argument("--report", type=Path, default=None, help="where the report goes (default: in the store's folder)")
     parser.add_argument("--now", action="store_true", help="send everything at once at full price rather than in a half-price batch: done in minutes, about twice the cost")
