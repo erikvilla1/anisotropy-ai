@@ -176,7 +176,7 @@ def test_the_clamped_strips_lowest_ratio_is_read_at_its_root_below_calculixs_fir
     theirs = solve(path, mapped, stated, model=ours.model, shell="calculix")
     (wall,), (their_wall,) = ours.answer["walls"], theirs.answer["walls"]
     x, y, _ = wall["at_mm"]
-    assert wall["at_held_edge"] and x == 0.0 and abs(y - WIDTH / 2) <= size and "not_settled" not in wall and wall["ply"] == 7
+    assert wall["at_held_edge"] and x == 0.0 and abs(y - WIDTH / 2) <= size and "not_known" not in wall and wall["ply"] == 7
     assert their_wall["at_mm"][0] == pytest.approx((1 - 1 / 3**0.5) / 2 * size, abs=1e-6)
     assert below[0] < 1.0 - wall["lowest_strength_ratio"] / their_wall["lowest_strength_ratio"] < below[1]
 
@@ -264,7 +264,7 @@ def test_a_square_clamped_on_its_edges_is_read_at_their_middle_as_timoshenkos_mo
     (wall,) = answer["walls"]
     edge = 6 * 0.0513 * 0.03 * 200.0**2 / 2.0**2  # MPa
     assert high[0] < 1000.0 / wall["lowest_strength_ratio"] / edge - 1 < high[1]
-    assert wall["at_held_edge"] and "not_settled" not in wall and min(wall["at_mm"][:2]) == 0.0
+    assert wall["at_held_edge"] and "not_known" not in wall and min(wall["at_mm"][:2]) == 0.0
     assert abs(max(wall["at_mm"][:2]) - 100.0) < 0.06 * 200.0
     assert answer["mesh"]["elements"] == (176 if size else 2116)
 
@@ -285,14 +285,14 @@ def test_a_laminated_square_clamped_on_its_edges_reads_its_lowest_there_as_brick
     (wall,) = solve_on_our_shell(path, mapped, stated).answer["walls"]
     assert wall["lowest_strength_ratio"] / 4.9264 - 1 == pytest.approx(0.0024, abs=0.002)
     (along,) = [v for v in wall["at_mm"][:2] if 0.0 < v < 200.0]  # on an edge, 20 mm off its middle as the bricks' lowest (x 79.2 mm)
-    assert wall["at_held_edge"] and "not_settled" not in wall and 10.0 < abs(along - 100.0) < 30.0
+    assert wall["at_held_edge"] and "not_known" not in wall and 10.0 < abs(along - 100.0) < 30.0
 
 
 @needs_gmsh
-def test_the_example_wings_root_meets_its_spar_where_the_stress_has_no_single_value_so_its_lowest_there_is_not_settled(tmp_path):
+def test_the_example_wings_root_meets_its_spar_where_the_stress_has_no_single_value_so_its_lowest_there_is_not_known(tmp_path):
     """ADR-0182 amendment 14. The example wing clamped at its root: where a spar meets a skin at the clamped root the stress has no
     single value and grows as the mesh is refined (the lower skin's lowest 20.41, 18.96 and 17.39 at 30 mm, 15 mm and the part flow's
-    size, measured 2026-12-08). Those skins' and that spar's lowest are kept where they are, unmoved, and said not settled with the walls
+    size, measured 2026-12-08). Those skins' and that spar's lowest are kept where they are, unmoved, and said not known from this model with the walls
     that meet there; the rear spar's, read away from it, is not. Every side of the root read at the edge passes the guard
     (`held_weights`), so none reads a column that bends."""
     step = tmp_path / "wing.step"
@@ -300,20 +300,20 @@ def test_the_example_wings_root_meets_its_spar_where_the_stress_has_no_single_va
     walls = {wall["id"]: wall for wall in solve_on_our_shell(step, mapped, stated, element_size_mm=30.0).answer["walls"]}
     assert [walls[w]["lowest_strength_ratio"] for w in ("W1", "W2", "W3", "W4")] == pytest.approx([27.3039, 20.4141, 27.5366, 26.8692],
                                                                                                   abs=2e-4)
-    assert walls["W1"]["not_settled"] == walls["W2"]["not_settled"] == {"is": "held joint", "walls": ["W3", "W5"]}
-    assert walls["W3"]["not_settled"] == {"is": "held joint", "walls": ["W2", "W5"]}
-    assert "not_settled" not in walls["W4"] and not any(walls[w].get("at_held_edge") for w in walls)
+    assert walls["W1"]["not_known"] == walls["W2"]["not_known"] == {"is": "held joint", "walls": ["W3", "W5"]}
+    assert walls["W3"]["not_known"] == {"is": "held joint", "walls": ["W2", "W5"]}
+    assert "not_known" not in walls["W4"] and not any(walls[w].get("at_held_edge") for w in walls)
 
 
 @needs_gmsh
-def test_the_boxs_lowest_beside_its_point_force_is_not_settled_and_its_root_is_read_at_the_edge(tmp_path):
+def test_the_boxs_lowest_beside_its_point_force_is_not_known_and_its_root_is_read_at_the_edge(tmp_path):
     """ADR-0182 amendment 14. The rib-less box clamped at its root and pushed up at a tip corner: the front web's lowest is beside the
-    point force, where the stress has no single value, kept and said not settled; the rear web's is read at the clamped root, 1.3 %
+    point force, where the stress has no single value, kept and said not known from this model; the rear web's is read at the clamped root, 1.3 %
     below its Gauss point (23.38 against 23.68 at 7.5 mm), and the part's lowest, the lower cover's at its tip, does not move."""
     drawn = Drawn(tmp_path).write(open_box, "box.step")
     mapped = read_part_map(drawn)
     walls = {wall["id"]: wall for wall in solve_on_our_shell(drawn, mapped, box_setup(mapped)).answer["walls"]}
-    assert walls["W4"]["not_settled"] == {"is": "point force", "walls": []}
+    assert walls["W4"]["not_known"] == {"is": "point force", "walls": []}
     assert walls["W1"]["at_held_edge"] and walls["W1"]["at_mm"][0] == 0.0
     assert walls["W1"]["lowest_strength_ratio"] == pytest.approx(23.3764, abs=2e-4)
     assert min(wall["lowest_strength_ratio"] for wall in walls.values()) == pytest.approx(5.76108, abs=2e-5)

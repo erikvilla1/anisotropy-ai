@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, notSettled, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, SINGULAR_PLACES,
+  coarseMesh, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, notKnown, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, SINGULAR_PLACES,
   setupRows, solvedLine, solveWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -61,7 +61,7 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   const words = resultWords(result, map);
   assert.equal(words.displacement, "18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
   assert.equal(words.lowest?.id, "W2");
-  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false, unknown: false, notSettled: false });
+  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false, unknown: false, notKnown: false });
   assert.equal(words.walls.length, 9);
   const ratios = words.walls.map((w) => result.walls.find((r) => r.id === w.id)!.lowest_strength_ratio!);
   assert.deepEqual(ratios, [...ratios].sort((a, b) => a - b), "lowest first");
@@ -268,38 +268,38 @@ test("walls that curve tightly for their thickness: the displacement may read la
   for (const line of [one.line, one.note, two.line, two.note]) assert.deepEqual(bannedIn(line), [], line);
 });
 
-test("a ratio read at a clamped edge says so; one beside a point where the stress has no single value is kept, said not settled, and the lowest elsewhere given (ADR-0182 amendment 14)", () => {
+test("a ratio read at a clamped edge says so; one beside a point where the stress has no single value is kept, said not known from this model, and the lowest elsewhere given (ADR-0182 amendment 14)", () => {
   // Our shell's own entries (tests/fixtures/part-page/held-edges.json): the product's example wing at 8.5 mm, its lower skin's lowest
   // where the front spar and the root rib meet its clamped root, and a square plate clamped all round, read at its clamped edge.
   const held = JSON.parse(readFileSync("tests/fixtures/part-page/held-edges.json", "utf8"));
   const map = mapOf(WING);
   const before = resultOf(WING);
-  assert.equal(notSettled(before), null, "a result solved before the reading says nothing of it");
+  assert.equal(notKnown(before), null, "a result solved before the reading says nothing of it");
   const wing: PartResult = { ...before, walls: held.wing.walls };
-  const said = notSettled(wing)!;
+  const said = notKnown(wing)!;
   assert.deepEqual(said.walls, ["W2", "W3", "W4"]);
   assert.equal(said.elsewhere?.id, "W1");
-  assert.equal(said.line, "Where walls meet at a held edge, the lowest strength ratios of W2, W3 and W4 (17.2, 19.9, 29.2) are not settled: the stress "
-    + "there has no single value and keeps changing with the mesh, so they depend on the mesh and the real joint decides.");
+  assert.equal(said.line, "Where walls meet at a held edge, the lowest strength ratios of W2, W3 and W4 (17.2, 19.9, 29.2) are not known from this model: the stress "
+    + "there has no finite value in it and keeps rising as the mesh is refined, so the real joint decides them.");
   const verdict = partVerdict(wing, map);
-  assert.deepEqual([verdict.lead, verdict.value, verdict.tone], ["Not settled.", "17.2", "none"]);
-  assert.equal(verdict.after, ", on W2 (Lower skin), where walls meet at a held edge: it keeps changing with the mesh there. Elsewhere the lowest is 20.4, on W1 (Upper skin).");
+  assert.deepEqual([verdict.lead, verdict.value, verdict.tone], ["Not known from this model.", "17.2", "none"]);
+  assert.equal(verdict.after, ", on W2 (Lower skin), where walls meet at a held edge: the stress there has no finite value. Elsewhere the lowest is 20.4, on W1 (Upper skin).");
   const words = resultWords(wing, map);
   assert.equal(words.singular?.line, said.line);
-  assert.deepEqual(words.walls.map((w) => [w.id, w.notSettled, w.where]).slice(0, 4),
+  assert.deepEqual(words.walls.map((w) => [w.id, w.notKnown, w.where]).slice(0, 4),
     [["W2", true, ""], ["W3", true, ""], ["W1", false, "at the held edge"], ["W4", true, ""]]);
-  assert.match(solvedLine(wing), /; the lowest strength ratio of W2, W3 and W4 is not settled, beside a point where the stress has no single value$/);
+  assert.match(solvedLine(wing), /; the lowest strength ratio of W2, W3 and W4 is not known from this model, beside a point where the stress has no finite value$/);
   const asked = partPlanAnswer("Does it hold?", wing, map);
-  assert.equal(asked.heading, "Not settled: the lowest strength ratio is 17.2, on W2 (Lower skin), where walls meet at a held edge, where it keeps changing with the mesh.");
+  assert.equal(asked.heading, "Not known from this model: the lowest strength ratio, 17.2, is on W2 (Lower skin), where walls meet at a held edge, where the stress has no finite value.");
   assert.equal(asked.more[0], said.line);
   for (const line of [said.line, verdict.after, asked.heading]) assert.deepEqual(bannedIn(line), [], line);
 
   const plate: PartResult = { ...before, walls: held.plate.walls };
-  assert.equal(notSettled(plate), null);
+  assert.equal(notKnown(plate), null);
   assert.equal(edgeRead(held.plate.walls[0]), "at the held edge");
   assert.equal(partVerdict(plate, mapOf(PANEL)).lead, "Holds.");
-  const point = { ...held.plate.walls[0], at_held_edge: undefined, not_settled: { is: "point force", walls: [] } };
-  assert.match(notSettled({ ...before, walls: [point] })!.line, /^Beside a point force, the lowest strength ratio of W1 \(4\.94\) is not settled: .* and how the real load is spread decides\.$/);
+  const point = { ...held.plate.walls[0], at_held_edge: undefined, not_known: { is: "point force", walls: [] } };
+  assert.match(notKnown({ ...before, walls: [point] })!.line, /^Beside a point force, the lowest strength ratio of W1 \(4\.94\) is not known from this model: .* so how the real load is spread decides it\.$/);
   for (const [is, place] of Object.entries(SINGULAR_PLACES)) assert.deepEqual(bannedIn(place.place), [], is);
 });
 

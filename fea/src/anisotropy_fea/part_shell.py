@@ -108,7 +108,7 @@ CORNERS = ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))  # an element's c
 CARRIED_MOST = 5.0  # a held side is carried only by weights whose sizes add to at most this: 3.5 for three middles evenly spaced
 # (1.875, -1.25, 0.375), 2 for two (1.5, -0.5); a column whose middles crowd together would multiply their noise
 SINGULAR = ("point force", "support end", "held joint", "held corner")  # where the model's stress has no single value, so a wall's
-# lowest ratio read beside it is not settled (`held_edge_nodes`, ADR-0182 amendment 14): a point force, where a clamp ends beside a node
+# lowest ratio read beside it is not known from this model (`held_edge_nodes`, ADR-0182 amendment 14): a point force, where a clamp ends beside a node
 # it does not hold, where a clamped edge meets another wall, and a corner of clamped edges; a point beside more than one is named by
 # the first
 SOLVER = "our shell"
@@ -858,7 +858,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
             if kind < len(SINGULAR):  # beside a point where the model's stress has no single value: kept in view and said
                 node = int(shell.elements[rows.element[k]][np.argmin(named[shell.elements[rows.element[k]]])])
                 meeting = sorted({str(model.wall_of[e]) for e in np.flatnonzero((shell.elements == node).any(axis=1))} - {wall["id"]})
-                entry["not_settled"] = {"is": SINGULAR[kind], "walls": meeting if SINGULAR[kind] == "held joint" else []}
+                entry["not_known"] = {"is": SINGULAR[kind], "walls": meeting if SINGULAR[kind] == "held joint" else []}
         walls_out.append(entry)
     unrated = sorted({ply_.material for region in setup.regions for ply_ in region.plies if ply_.lamina.strengths is None})
 

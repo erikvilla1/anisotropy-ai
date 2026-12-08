@@ -1600,15 +1600,15 @@ export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1",
 export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
   criterion_stated: boolean } & Record<string, unknown>;
 /** A wall's lowest strength ratio, with `at_hole_edge` naming the hole when it was read at that hole's edge (ADR-0169 amendment 5),
- * `at_held_edge` when it was read at a clamped edge, and `not_settled` when it lies beside a point where the model's stress has no
+ * `at_held_edge` when it was read at a clamped edge, and `not_known` when it lies beside a point where the model's stress has no
  * single value (ADR-0182 amendment 14). */
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
   at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null; at_held_edge?: boolean;
-  not_settled?: PartNotSettled | null };
+  not_known?: PartNotKnown | null };
 /** The point beside a wall's lowest strength ratio where the model's stress has no single value (`part_shell.SINGULAR`, ADR-0182
  * amendment 14): a point force, where a clamp ends beside a free edge, where other walls (`walls`) meet a clamped edge, or a corner of
  * clamped edges. */
-export type PartNotSettled = { is: "point force" | "support end" | "held joint" | "held corner"; walls: string[] };
+export type PartNotKnown = { is: "point force" | "support end" | "held joint" | "held corner"; walls: string[] };
 /** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
  * and its displacement. */
 export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
