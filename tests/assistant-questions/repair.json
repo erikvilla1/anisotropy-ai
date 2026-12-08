@@ -1694,9 +1694,9 @@
    "style": "loose",
    "page": "repair",
    "route": "repair-plan",
-   "offline": "repair-result",
+   "offline": "repair-change",
    "answer": {
-    "kind": "result"
+    "kind": "ask"
    },
    "live": {
     "judge": "Plans the stated values, every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, either as one describe step or as one change for each; then one solve of the slice as the finite element check; then at most one answer; plans no bond step, since nothing is asked past the adhesive's elastic limit"
