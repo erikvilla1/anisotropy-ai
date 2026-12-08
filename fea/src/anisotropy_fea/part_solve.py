@@ -1169,33 +1169,12 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
             raise PartSolveRefused(f"Piece {piece.id}'s box holds none of {_base_words(piece)}: state a box round the part of it the piece is")
         piece_length[piece.id] = length
 
-    # Cut every surface where another meets it, so that the mesh shares nodes along each seam, and at each piece's ends; and each wall
-    # bonded on where its outline falls on the wall under it, its copy laid there (ADR-0203), so the two are meshed alike.
+    # Cut every surface where another meets it, so that the mesh shares nodes along each seam, and at each piece's ends; and each pair
+    # of walls bonded face to face where the other's outline falls on it, a copy of each laid on the other (ADR-0203), so that where they
+    # overlap they are meshed alike.
     model.setCurrent("part-solved")
-    faces = {wall_id: wall["side_a"]["faces"][0] for wall_id, wall in walls.items()}
-    shifts = {c.id: bonded_shift(walls[c.base], walls[c.on]) for c in setup.connections}
     if len(face_of) > 1 or cuts or setup.connections:
-        objects = [(2, tag) for tag in sorted(face_of)]
-        points = [(0, occ.addPoint(*p)) for p in cuts]
-        copies = []
-        for connection in setup.connections:
-            copied = occ.copy([(2, faces[connection.on])])
-            occ.translate(copied, *shifts[connection.id])
-            copies.append(copied)
-        _, out = occ.fragment(objects, points + [tag for copied in copies for tag in copied])
-        occ.synchronize()
-        after = {tag: [t for _, t in out[k]] for k, (_, tag) in enumerate(objects)}
-        place = len(objects) + len(points)
-        for connection, copied in zip(setup.connections, copies, strict=True):
-            laid = [t for k in range(place, place + len(copied)) for _, t in out[k]]
-            place += len(copied)
-            if not set(laid) <= set(after[faces[connection.base]]):
-                raise PartSolveRefused(f"{connection.on} is not wholly over {connection.base}, so {connection.id} cannot bond all of it: "
-                                       f"draw {connection.on} within {connection.base}'s outline")
-            on = after[faces[connection.on]]
-            if len(on) == 1 and len(laid) == 1:  # one face each: the wall bonded on meshed as the copy is, node over node
-                shift = shifts[connection.id]
-                model.mesh.setPeriodic(2, on, laid, [1, 0, 0, -shift[0], 0, 1, 0, -shift[1], 0, 0, 1, -shift[2], 0, 0, 0, 1])
+        _fragment(model, occ, walls, face_of, cuts, setup.connections)
     pieces = [tag for _, tag in model.getEntities(2)]
     curve_points = {}
     for _, curve in model.getEntities(1):
@@ -1311,7 +1290,64 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
                      pieces=used_pieces, refine=setup.refine, connections=setup.connections, ties=ties, bonds=bonds)
 
 
+def bonds_answer(model: PartModel) -> dict:
+    """The answer's `connections` (ADR-0203), none without bonds: each bond's `id`, `name`, `walls` (bonded to, then bonded on),
+    `bonded_mm2`, the area bonded, `tied_nodes`, `free_nodes` (over a hole of the wall under it or past its edge), `meshed_alike` (node
+    over node) and `says`, a sentence that also says where its stress is not known."""
+    if not model.connections:
+        return {}
+    out = []
+    for connection in model.connections:
+        bond = model.bonds[connection.id]
+        laid = "node over node" if bond["alike"] else "on its elements, the two meshed apart"
+        free = (f" Its {bond['free_nodes']} nodes past {connection.base}'s edges or over its holes are not bonded."
+                if bond.get("free_nodes") else "")
+        out.append({"id": connection.id, "name": connection.name, "is": "bonded", "walls": [connection.base, connection.on],
+                    "bonded_mm2": _round(bond["overlap_mm2"]), "tied_nodes": bond["tied_nodes"], "free_nodes": bond["free_nodes"],
+                    "meshed_alike": bond["alike"],
+                    "says": f"{connection.on} is bonded on {connection.base} over {bond['overlap_mm2']:,.0f} mm2, rigidly: its "
+                            f"{bond['tied_nodes']} nodes over it move with {connection.base}'s under them, {laid}, as a tie of two "
+                            f"shells does.{free} Where the bond ends the stress is not known from one mesh: a rigid bond passes the load across "
+                            "there in a peak an adhesive's give would spread"})
+    return {"connections": out}
+
+
 TIE_REACH = 1e-6  # a node bonded on lies over an element when its place there is within this of the element's (-1, 1) square
+
+
+def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts: list, connections: tuple[Connection, ...]) -> None:
+    """The cut model's surfaces (`_mesh_part`): every face of the map cut where another meets it and at the points `cuts`; and for each
+    bonded pair, a copy of the wall bonded on laid on the wall under it and a copy of that wall laid on the wall bonded on, cut with
+    them, so each holds the other's outline. A copy's piece that lies on no wall (the doubler over a hole of the skin, or past its
+    edge) is taken away; each piece of the wall bonded on that lies over the wall under it is then meshed as that wall's piece under
+    it is, node over node (Gmsh's periodic surfaces), where the two pieces are one shape."""
+    faces = {wall_id: wall["side_a"]["faces"][0] for wall_id, wall in walls.items()}
+    objects = [(2, tag) for tag in sorted(face_of)]
+    tools = [(0, occ.addPoint(*p)) for p in cuts]
+    laid = []
+    for connection in connections:
+        shift = bonded_shift(walls[connection.base], walls[connection.on])
+        down = occ.copy([(2, faces[connection.on])])
+        occ.translate(down, *shift)
+        up = occ.copy([(2, faces[connection.base])])
+        occ.translate(up, *(-shift))
+        laid.append((connection, shift, len(tools), len(down), len(down) + len(up)))
+        tools += down + up
+    _, out = occ.fragment(objects, tools)
+    occ.synchronize()
+    after = {tag: {t for _, t in out[k]} for k, (_, tag) in enumerate(objects)}
+    kept = set().union(*after.values())
+    copies = {t for k in range(len(objects), len(out)) for _, t in out[k]}
+    occ.remove([(2, t) for t in sorted(copies - kept)], recursive=True)
+    occ.synchronize()
+    for connection, shift, _, _, _ in laid:
+        under = after[faces[connection.base]]
+        for piece in sorted(after[faces[connection.on]]):
+            mass, centre = float(occ.getMass(2, piece)), np.asarray(occ.getCenterOfMass(2, piece), dtype=float) + shift
+            match = [t for t in under if abs(float(occ.getMass(2, t)) - mass) <= 1e-9 * mass
+                     and float(np.linalg.norm(np.asarray(occ.getCenterOfMass(2, t), dtype=float) - centre)) <= 1e-6 * math.sqrt(mass)]
+            if len(match) == 1:
+                model.mesh.setPeriodic(2, [piece], match, [1, 0, 0, -shift[0], 0, 1, 0, -shift[1], 0, 0, 1, -shift[2], 0, 0, 0, 1])
 
 
 def bonded_shift(base: dict, on: dict) -> np.ndarray:
@@ -1324,8 +1360,10 @@ def bonded_ties(nodes_m: np.ndarray, corners: np.ndarray, wall_of: np.ndarray, w
                 connections: tuple[Connection, ...]) -> tuple[tuple, dict]:
     """Each corner node of a wall bonded on, tied to the element of the wall under it that holds the node's foot on that wall's plane
     (ADR-0203): its bilinear weights there and the offset from the foot to the node (`facet_shell.Tie`). Meshed alike, a node's foot is
-    a node of the wall under it, its weight 1. Answers the ties and, by connection, the area bonded in mm2, the nodes tied and whether
-    the two were meshed alike. A node with no element under it is refused."""
+    a node of the wall under it, its weight 1. A node with no element under it (over a hole of that wall, or past its edge) is not
+    tied, and moves as its own wall moves it. Answers the ties and, by connection, the area bonded in mm2 (of the elements tied at every
+    corner), the nodes tied, those left free, and whether the tied ones were meshed alike. A wall bonded on with no node over the other
+    is refused."""
     from .facet_shell import Tie
 
     ties, bonds = [], {}
@@ -1342,7 +1380,7 @@ def bonded_ties(nodes_m: np.ndarray, corners: np.ndarray, wall_of: np.ndarray, w
         plane = np.stack([(X - origin) @ e1, (X - origin) @ e2], axis=2)  # (k, 4, 2): the elements under, in the plane
         centres = plane.mean(axis=1)
         reach = np.linalg.norm(plane - centres[:, None, :], axis=2).max(axis=1)
-        alike = 0
+        alike, first = 0, len(ties)
         nodes = np.unique(corners[bonded_on])
         for node in nodes:
             foot = np.array([(nodes_m[node] - origin) @ e1, (nodes_m[node] - origin) @ e2])
@@ -1353,9 +1391,8 @@ def bonded_ties(nodes_m: np.ndarray, corners: np.ndarray, wall_of: np.ndarray, w
                 if max(abs(xi), abs(eta)) <= 1 + TIE_REACH:
                     found = k, xi, eta
                     break
-            if found is None:
-                raise PartSolveRefused(f"{connection.on} is not wholly over {connection.base}, so {connection.id} cannot bond all of it: "
-                                       f"draw {connection.on} within {connection.base}'s outline")
+            if found is None:  # over a hole of the wall under it, or past its edge: not bonded there
+                continue
             k, xi, eta = found
             weights = np.array([(1 - xi) * (1 - eta), (1 + xi) * (1 - eta), (1 + xi) * (1 + eta), (1 - xi) * (1 + eta)]) / 4
             weights[np.abs(weights) < 1e-12] = 0.0
@@ -1363,9 +1400,15 @@ def bonded_ties(nodes_m: np.ndarray, corners: np.ndarray, wall_of: np.ndarray, w
             point = weights @ nodes_m[corners[under[k]]]
             ties.append(Tie(int(node), tuple(int(v) for v in corners[under[k]]), tuple(float(w) for w in weights),
                             tuple(float(v) for v in nodes_m[node] - point)))
-        X_on = nodes_m[corners[bonded_on]]
-        area = float(np.linalg.norm(np.cross(X_on[:, 2] - X_on[:, 0], X_on[:, 3] - X_on[:, 1]), axis=1).sum() / 2)
-        bonds[connection.id] = {"overlap_mm2": area / MM**2, "tied_nodes": int(len(nodes)), "alike": alike == len(nodes)}
+        tied = {tie.node for tie in ties[first:]}
+        if not tied:
+            raise PartSolveRefused(f"No part of {connection.on} lies over {connection.base}, so {connection.id} bonds nothing: draw "
+                                   f"{connection.on} over {connection.base}")
+        over = [e for e in bonded_on if tied.issuperset(corners[e].tolist())]  # the elements bonded all round
+        X_on = nodes_m[corners[over]]
+        area = float(np.linalg.norm(np.cross(X_on[:, 2] - X_on[:, 0], X_on[:, 3] - X_on[:, 1]), axis=1).sum() / 2) if over else 0.0
+        bonds[connection.id] = {"overlap_mm2": area / MM**2, "tied_nodes": len(tied), "alike": alike == len(tied),
+                                "free_nodes": int(len(nodes) - len(tied))}
     return tuple(ties), bonds
 
 
@@ -1943,6 +1986,32 @@ def held_sets(hold: np.ndarray) -> list[tuple[str, np.ndarray, list[tuple[int, i
     return out
 
 
+TIE_TOLERANCE = 0.1  # of the gap between bonded walls' planes: their shells' faces meet within it, as the check lets them be drawn
+
+
+def tie_lines(model: PartModel, setup: Setup) -> list[str]:
+    """Each bonded pair as CalculiX ties two shells (ADR-0203): the faces of the wall bonded on that face the wall under it, tied to
+    the faces of the elements under it that face back, which touch them when each is drawn at its mid-surface half the two thicknesses
+    apart (`*TIE` between element faces, S2 the face on the side the normal points to, S1 the other; position tolerance `TIE_TOLERANCE` of
+    the gap)."""
+    out: list[str] = []
+    corners = model.mesh.elements[:, :4]
+    under_nodes = {node for tie in model.ties for node, weight in zip(tie.masters, tie.weights, strict=True) if weight > 0}
+    for k, connection in enumerate(setup.connections, start=1):
+        base = np.flatnonzero(model.wall_of == connection.base)
+        on = np.flatnonzero(model.wall_of == connection.on)
+        normal = model.normals[base[0]]
+        toward = float((model.mesh.nodes[corners[on]].mean(axis=(0, 1)) - model.mesh.nodes[corners[base]].mean(axis=(0, 1))) @ normal)
+        direction = normal * np.sign(toward)
+        under = [e for e in base if under_nodes.intersection(corners[e].tolist())]
+        out += [f"** Bond {connection.id}: {connection.on} tied on {connection.base} (ADR-0203)", f"*SURFACE, NAME=UNDER{k}, TYPE=ELEMENT"]
+        out += [f"{e + 1}, {'S2' if model.normals[e] @ direction > 0 else 'S1'}" for e in under]
+        out += [f"*SURFACE, NAME=BONDED{k}, TYPE=ELEMENT"]
+        out += [f"{e + 1}, {'S1' if model.normals[e] @ direction > 0 else 'S2'}" for e in on]
+        out += [f"*TIE, NAME=BOND{k}, POSITION TOLERANCE={_num(TIE_TOLERANCE * abs(toward) / MM)}", f"BONDED{k}, UNDER{k}"]
+    return out
+
+
 def membrane_axis(model: PartModel, setup: Setup) -> int | None:
     """The axis of the drawing (0, 1 or 2: x, y or z) across a sheet loaded in its plane, or None when the part is not one (see the
     module, ADR-0169 amendment 5): every element's normal lies along that axis and every node in one plane across it, every load is a
@@ -1950,6 +2019,8 @@ def membrane_axis(model: PartModel, setup: Setup) -> int | None:
     either side, in material, angle and thickness, so nothing in the sheet bends it. A part flat in a plane at a slant to the drawing's
     axes is not one yet: CalculiX's plane-stress elements lie in its x-y plane, and the deck only turns the drawing's axes onto it."""
     nodes, normals = model.mesh.nodes, model.normals
+    if setup.connections:  # walls bonded on lie off the sheet's plane, their offset bending it (ADR-0203)
+        return None
     axis = int(np.argmax(np.abs(normals[0])))
     if float((1.0 - np.abs(normals[:, axis])).max()) > FLAT_SHARE:
         return None
@@ -2022,6 +2093,7 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
         out.append(f"*NSET, NSET={name}")
         out += _rows(chosen + 1)
         out += ["*BOUNDARY"] + [f"{name}, {first}, {last}" for first, last in runs]
+    out += tie_lines(model, setup)
     if step == "frequency":
         return "\n".join(out + ["*STEP", "*FREQUENCY", str(setup.modes), "*END STEP"]) + "\n"
     out += ["*STEP", "*BUCKLE" if step == "buckle" else "*STATIC"] + ([str(setup.modes)] if step == "buckle" else [])
@@ -2458,6 +2530,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
+        **bonds_answer(model),
         "first_ply_failure": first_ply_failure(setup, walls_out),
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
@@ -2548,9 +2621,9 @@ CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain
 def singular_places(model: PartModel, setup: Setup, part_map: dict) -> tuple[np.ndarray, list[str]]:
     """Where a ply's stress has no finite value in the model (ADR-0198 amendment 3), as the standing finds them (`part_standing`'s
     singular point): each point force's point, each end of the held edges (the edges of every support taken together, so two held
-    edges that meet at a corner end nowhere there; a symmetry plane's own ends are none) and each node of a joint where walls meet at
-    an angle. Answers their places (m) and
-    what each is."""
+    edges that meet at a corner end nowhere there; a symmetry plane's own ends are none), each node of a joint where walls meet at
+    an angle, and each node where a bond ends (ADR-0203: a tied node of the bonded wall's outline or beside one of its nodes left
+    free; a rigid tie passes the load across there in a peak an adhesive's give would spread). Answers their places (m) and what each is."""
     mesh = model.mesh
     places, names = [], []
     for load in setup.loads:
@@ -2575,6 +2648,18 @@ def singular_places(model: PartModel, setup: Setup, part_map: dict) -> tuple[np.
         shared = np.intersect1d(corners[model.wall_of == a], corners[model.wall_of == b])
         places.extend(mesh.nodes[shared])
         names.extend([f"the joint where {a} meets {b}"] * shared.size)
+    tied = np.zeros(mesh.nodes.shape[0], dtype=bool)
+    tied[[tie.node for tie in model.ties]] = True
+    for connection in setup.connections:  # the tied nodes on the bonded wall's outline or beside a node left free
+        own = corners[model.wall_of == connection.on]
+        sides = np.sort(np.stack([own, np.roll(own, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
+        unique, count = np.unique(sides, axis=0, return_counts=True)
+        end = np.zeros(mesh.nodes.shape[0], dtype=bool)
+        end[np.unique(unique[count == 1])] = True
+        end[own[~tied[own].all(axis=1)].ravel()] = True
+        ends = np.flatnonzero(end & tied)
+        places.extend(mesh.nodes[ends])
+        names.extend([f"an end of {connection.on}'s bond {connection.id}"] * ends.size)
     return (np.asarray(places, dtype=float).reshape(-1, 3), names)
 
 

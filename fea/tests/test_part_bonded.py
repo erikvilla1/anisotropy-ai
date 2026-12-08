@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from test_plate_step import Drawn
-from test_part_solve import needs_gmsh
+from test_part_solve import needs_ccx, needs_gmsh
 
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea import part_solve
@@ -36,7 +36,7 @@ LENGTH, WIDTH = 200.0, 20.0
 @pytest.fixture(scope="module")
 def drawn(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
     """The strip with a doubler along its whole length, the strip with one over its middle half, the one strip of both stacks (drawn
-    at the stack's middle, a doubler's thickness over the strip's) and a doubler that runs past the strip's end."""
+    at the stack's middle, a doubler's thickness over the strip's), a doubler that runs past the strip's end and one wholly past it."""
     drawing = Drawn(tmp_path_factory.mktemp("bonded"))
     files = {
         "whole": drawing.write(lambda occ: (occ.addRectangle(0, 0, 0, LENGTH, WIDTH), occ.addRectangle(0, 0, GAP, LENGTH, WIDTH)),
@@ -46,6 +46,8 @@ def drawn(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
         "one": drawing.write(lambda occ: occ.addRectangle(0, 0, T_UPPER / 2, LENGTH, WIDTH), "one.step"),
         "past": drawing.write(lambda occ: (occ.addRectangle(0, 0, 0, LENGTH, WIDTH), occ.addRectangle(150, 0, GAP, 100, WIDTH)),
                               "past.step"),
+        "off": drawing.write(lambda occ: (occ.addRectangle(0, 0, 0, LENGTH, WIDTH), occ.addRectangle(250, 0, GAP, 100, WIDTH)),
+                             "off.step"),
     }
     return {name: (path, read_part_map(path)) for name, path in files.items()}
 
@@ -126,10 +128,22 @@ def test_a_doubler_over_the_middle_carries_its_share_there_and_the_strip_alone_p
     assert 0.1 < nx["P3"] / (nx["P2"] + nx["P3"]) < 0.6
 
 
-def test_bonded_walls_the_solve_cannot_tie_are_refused_and_the_check_names_what_is_wrong(drawn):
+def test_a_doubler_past_the_strips_end_is_bonded_where_it_lies_over_it_and_one_wholly_past_it_is_refused(drawn):
+    """Past the strip's end the doubler's nodes are free: it is bonded over its first half alone, and its bond ends at the strip's
+    end, where the stress is marked as not known; one with no node over the strip bonds nothing and is refused."""
     path, mapped = drawn["past"]
-    with pytest.raises(PartSolveRefused, match="W2 is not wholly over W1"):
-        part_solve.solve(path, mapped, bonded_setup(mapped, tip_load(mapped, [1000.0, 0.0, 0.0])), element_size_mm=5.0)
+    solved = part_solve.solve(path, mapped, bonded_setup(mapped, tip_load(mapped, [1000.0, 0.0, 0.0])), element_size_mm=5.0)
+    (bond,) = solved.answer["connections"]
+    assert bond["bonded_mm2"] == pytest.approx(50 * WIDTH) and bond["meshed_alike"]
+    assert bond["tied_nodes"] == (50 // 5 + 1) * (20 // 5 + 1) and bond["free_nodes"] == (50 // 5) * (20 // 5 + 1)
+    _, names = part_solve.singular_places(solved.model, solved.setup, mapped)
+    assert sum("W2's bond J1" in name for name in names) == 2 * (50 // 5 + 20 // 5)  # three sides of its own and the strip's end
+    off, off_map = drawn["off"]
+    with pytest.raises(PartSolveRefused, match="No part of W2 lies over W1"):
+        part_solve.solve(off, off_map, bonded_setup(off_map, tip_load(off_map, [1000.0, 0.0, 0.0])), element_size_mm=5.0)
+
+
+def test_bonded_walls_the_check_cannot_take_are_named_with_what_is_wrong(drawn):
     _, whole = drawn["whole"]
     held = bonded_setup(whole, tip_load(whole, [1000.0, 0.0, 0.0]))
     held["supports"].append({"id": "S2", "holds": "pinned", "on": [edge_at(whole, "W2", 0.0)]})
@@ -154,3 +168,32 @@ def test_a_strip_with_a_doubler_along_its_whole_length_vibrates_as_the_one_strip
     ours = [mode["hz"] for mode in pair.answer["modes"]]
     theirs = [mode["hz"] for mode in one.answer["modes"]]
     assert ours == pytest.approx(theirs, rel=3e-3)
+
+
+def test_the_answer_states_each_bond_and_marks_the_stress_where_it_ends_as_not_known(drawn):
+    path, mapped = drawn["middle"]
+    solved = part_solve.solve(path, mapped, bonded_setup(mapped, tip_load(mapped, [1000.0, 0.0, 0.0])), element_size_mm=5.0)
+    (bond,) = solved.answer["connections"]
+    assert bond["walls"] == ["W1", "W2"] and bond["meshed_alike"] and bond["bonded_mm2"] == pytest.approx(2000.0)
+    assert bond["tied_nodes"] == (100 // 5 + 1) * (20 // 5 + 1)
+    assert "W2 is bonded on W1 over 2,000 mm2, rigidly" in bond["says"] and "not known from one mesh" in bond["says"]
+    places, names = part_solve.singular_places(solved.model, solved.setup, mapped)
+    assert sum("W2's bond J1" in name for name in names) == 2 * (100 // 5 + 20 // 5)  # the doubler's outline
+    doubler = next(wall for wall in solved.answer["walls"] if wall["id"] == "W2")
+    largest = doubler["largest_stress"]["sigma1_tension"]
+    assert largest["value_known"] is False and "bond J1" in largest["why"]
+
+
+@needs_ccx
+def test_the_second_solver_ties_the_bonded_faces_and_agrees_within_its_bonded_limit(drawn):
+    """CalculiX ties the faces of the two shells (`part_solve.tie_lines`), on the same mesh: its pair bends a little softer than ours
+    (by design: see `part_shell.TWIN_BONDED_MOVED`), its ply stresses away from the bond's ends agree within the twin's 5 %."""
+    from anisotropy_fea.part_shell import TWIN_BONDED_MOVED, second_solver_check
+
+    path, mapped = drawn["middle"]
+    setup = bonded_setup(mapped, tip_load(mapped, [1000.0, 0.0, 0.0]))
+    ours = part_solve.solve(path, mapped, setup, element_size_mm=2.5, shell="ours")
+    twin = second_solver_check(ours, path, mapped, setup)
+    assert twin["passed"] and 0.005 < twin["displacement"] <= TWIN_BONDED_MOVED
+    assert twin["stress_95th"] <= 0.01
+    assert "ties their faces, not their mid-surfaces" in twin["says"]

@@ -60,6 +60,7 @@ from .mesh import KernelError
 from .part_mesh_quality import mesh_quality
 from .part_shell import ELEMENT, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal, twin_not_run
 from .part_solve import (
+    bonds_answer,
     MM,
     SCHEMA,
     SOLVER_THREADS,
@@ -132,6 +133,7 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
         "modes": out,
         "effective_mass_covered": covered,
         "walls": walls_out,
+        **bonds_answer(model),
         "supports": [{"id": support.id, "holds": support.holds, **support_named(support)} for support in stated.supports],
         "loads": [],
         "probes": [],
