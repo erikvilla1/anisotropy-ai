@@ -1,8 +1,8 @@
 # ADR-0047: A read-only subagent peer-reviews each generated document before it is sent, defined in the docs vault beside the skills
 
-- Status: Proposed
+- Status: Proposed; the development roles are subagent files too, with the loops between them beside them, since amendment 2
 - Date: 2026-10-25
-- Decided by: Founder, 2026-10-25 ("ok let's do it", on the plan "a read-only peer-review subagent for the coupon package PDF") | Drafted by: Claude Code
+- Decided by: Founder, 2026-10-25 ("ok let's do it", on the plan "a read-only peer-review subagent for the coupon package PDF") and 2026-12-08 ("we should definilty have a good docuemntation structure for the agents, loops, skills, instructions", on amendment 2) | Drafted by: Claude Code
 - Related: `docs/agents/subagents/document-reviewer.md`, `scripts/link-agent-dirs.ps1`, [ADR-0023](ADR-0023-agent-skills-in-the-docs-vault.md), [ADR-0041](ADR-0041-one-document-per-coupon-in-chapters.md), [ADR-0043](ADR-0043-coupon-audit-scored-by-a-fixed-rubric-delivered-as-one-package-folder.md), [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0039](ADR-0039-case-pages-attempt-history-and-one-index.md)
 - Area: process
 
@@ -62,3 +62,30 @@ Option 1.
 - The figures: in all twelve reviews the reviewer saw the figures in the page images that a Read of the whole PDF returns; it also read the PNGs at full size. A Read with a page range failed every time ("pdftoppm is not installed"). Each review took 6.5 to 11.5 minutes and 290 to 370 thousand tokens.
 
 **Decision.** The reviewer reads the whole PDF in one call and uses page ranges only if that fails (`docs/agents/subagents/document-reviewer.md`, procedure step 2). The status stays Proposed until the founder has judged a review's findings.
+
+## Amendment 2, 2026-12-08 (the development roles are subagent files, and the loops between them are written beside them; asked for by the founder)
+
+**Context.** The work in this repository is now done by sessions with standing jobs: benchmarks are researched, run and reported; the solvers, the shapes and the product's own AI are built; the AI's answers are checked; pull requests are merged and shipped. Each job's rules lived in a session's brief and in private notes. The repository held `AGENTS.md`, four skills and one subagent, so a new session learned its role from notes that no pull request had reviewed, and a rule the founder gave one session did not reach the next. The founder asked on 2026-12-08 whether the roles had agent files ("do we have that in place for what we have going on"), and then: "for our structure for development we should definilty have a good docuemntation structure for the agents, loops, skills, instructions especcially for our benchamrks if our benchamrk ageents can't solve it thorugh our anisotropy AI then development code needs to happen to be able to solve the benchmark, shouldn't be hard coded as well rememebr we are creating a dynamic AI system where we are able to solve any cusotmer needs within composites". The product's own agents already have files of their own, in `api/specialists/` (ADR-0185); this amendment is about the agents that develop the product.
+
+**Options.**
+1. *Leave the roles in briefs and notes.* No change, but the rules drift between sessions, are not reviewed, and can contradict `AGENTS.md` unseen. Rejected by the founder's words.
+2. *One skill per role.* A skill is a procedure loaded for a task; a role is what the session is for its whole life, and a skill cannot be started as the session's agent or carry its model. Rejected.
+3. *A section per role in `AGENTS.md`.* Every session would load every role's rules, and the file every agent reads first would grow with each job. Rejected.
+4. *One subagent file per role in `docs/agents/subagents/`, in the format this record already chose, and a folder `docs/agents/loops/` for how work moves between roles.* Chosen. The same file serves a session whose brief names it, a session started as the role (`claude --agent <name>`), and a task handed to the role. A loop is its own document because it belongs to no single role: it names the roles that take part, the steps in order, and when it stops.
+
+**Decision.** Option 4.
+
+- Eight roles: `benchmark-researcher`, `benchmark-runner`, `report-writer`, `fea-solver-developer`, `cad-developer`, `agent-developer`, `answer-checker` and `merge-desk`. Each file has the same parts: the job, what to read first (`AGENTS.md` always first), what it owns, its rules, how its work leaves, and what it does not do. `document-reviewer` is unchanged.
+- Each role's frontmatter states its `model` and `effort`. Claude Code applies them when it starts the role; a session started another way is set to match by whoever starts it. The values are the founder's: the benchmark runners and the report writer as he chose on 2026-12-04, and the rest from a table put to him on 2026-12-08, which he accepted with one change ("Benchamrk Resarcher have Fable 5.2 medium, eveyrthing else i agree").
+- Three loops: `benchmark-to-general-fix`, `build-and-ship` and `answer-check`.
+- The founder's rule is written into the benchmark loop, every developer role and `AGENTS.md`: a benchmark the product's AI cannot solve is a development job, the ability is built in general for every customer's part, and nothing is hard-coded. No branch on a benchmark's name, numbers, shape or wording; no setting tuned to a reference; no reference value, pass mark or hint anywhere the product's AI can read.
+- The repository is public, so these files hold rules only. A benchmark's source, values, marks, records and reports, the findings list and anything from a run in a licensed program stay in the project's private files and are named by path (ADR-0133, ADR-0042).
+- `docs/agents/README.md` becomes the map of instructions, skills, roles and loops. `AGENTS.md` names the roles and the loops, states the rule above, and no longer says to stop for a walkthrough after each chunk, which the founder lifted on 2026-11-08 ("no need for the rule anymore because it takes time, but yes go with what you need to do").
+
+**Evidence.**
+- `npx tsx --test tests/agent-files.test.ts`: 6 passed (2026-12-08). It holds every role to the format (name as the file's, a known model and effort, skills that exist, the same headings, `AGENTS.md` read first), the map to the files, every named file and record to one that exists, the public files to no benchmark id, session id or address, and everything the product's AI reads (the API's modules, the agents' files, the MCP server, the question banks) to naming no benchmark. A bank file made to hold a benchmark's id failed the last test and was removed.
+- Claude Code 2.1.339, started in the repository with the links in place as `claude --agent merge-desk`, answered that its role is the merge desk and that it reads `AGENTS.md` first, and its debug log reported no invalid agent file. An agent file with an effort outside the list is reported there as invalid, "Valid options: low, medium, high, xhigh, max or an integer".
+- Started in the repository with no `CLAUDE.md`, the same version answered a question from `AGENTS.md`. A session started in a folder above the repository does not load it, which is why each role reads it by hand.
+- Whether the roles work better from these files than from briefs: no evidence yet.
+
+**How we will know it was wrong.** A session given a role still has to be told its rules in its brief. A role's file and what its sessions do drift apart within a month. A fix written for one benchmark reaches `main` past the roles and the test.
