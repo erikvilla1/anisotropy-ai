@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { Fields } from "../lib/studio-api";
-import { DEFAULT_CHOICE, fieldOptions, LAMINATE_COLUMNS, PROBE_COLUMNS, probeCsv, probeTable, valuesFor } from "../lib/studio-fields";
+import { DEFAULT_CHOICE, fieldOptions, LAMINATE_COLUMNS, PROBE_COLUMNS, probeCsv, probeScales, probeTable, ROUND_OFF, shownValue, valuesFor } from "../lib/studio-fields";
 
 const fields = JSON.parse(readFileSync("tests/fixtures/studio/fields.json", "utf8")) as Fields;
 
@@ -136,4 +136,27 @@ test("a shell's shear through the thickness is offered and probed in the laminat
   const row = probeTable(plate, 2).rows[1]; // ply 1, top face
   assert.deepEqual(row.laminate, [...(plate.element.ply.stress_xy[2][0] as number[][])[1], -2.5, 2.75]);
   assert.match(probeTable(plate, 2).laminateNote, /laminate axes x and y, bottom and top face of each ply\. τxz and τyz from the shear forces/);
+});
+
+test("the ply table shows round-off beside a quantity's largest size in the model as 0, and the CSV keeps it as written (ADR-0066 amendment 3)", () => {
+  const plate = JSON.parse(readFileSync("tests/fixtures/studio-plate/fields.json", "utf8")) as Fields;
+  // a shell's shear through the thickness as the package writes it, the mid-plane of element 3's ply 1 left with a solve's round-off
+  plate.element.ply.transverse_shear_xy = plate.element.strain.map((_, e) => [[[0, 0], [-(e + 0.5), e === 3 ? 3.163e-17 : e + 0.75]]]);
+  const scales = probeScales(plate);
+  assert.equal(probeScales(plate), scales, "read once per result");
+  const sx = plate.element.ply.stress_xy.flatMap((plies) => plies.flatMap((faces) => (faces as number[][]).map((f) => Math.abs(f[0]))));
+  assert.equal(scales.laminate[0], Math.max(...sx)); // the largest |σx| over every element, ply and face
+  assert.equal(scales.laminate[3], plate.element.strain.length - 0.5); // the largest |τxz| over every element, ply and face
+  assert.equal(scales.laminate[4], plate.element.strain.length - 0.25);
+  const row = probeTable(plate, 3).rows[1]; // ply 1, top face
+  assert.equal(row.laminate[4], 3.163e-17);
+  assert.equal(shownValue(row.laminate[4], scales.laminate[4]), 0);
+  assert.equal(shownValue(row.laminate[3], scales.laminate[3]), -3.5, "a value the nine figures resolve is shown as written");
+  assert.equal(shownValue(1e-6, 1), 1e-6);
+  assert.equal(shownValue(-0.5 * ROUND_OFF, 1), 0);
+  assert.equal(shownValue(null, 1), null);
+  assert.match(probeCsv(plate, probeTable(plate, 3)), /3\.163e-17/);
+  // a quantity zero everywhere stays 0, and one the result does not hold has no scale to judge by
+  assert.equal(shownValue(0, 0), 0);
+  assert.equal(scales.values[12], 0); // τ₁₃ is not written for this plate
 });

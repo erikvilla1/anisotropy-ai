@@ -306,6 +306,48 @@ export function probeTable(fields: Fields, element: number): ProbeTable {
     laminateNote };
 }
 
+/** Below this share of a quantity's largest size anywhere in the model, a value of the ply table is the solve's round-off and is shown as
+ * 0: the package writes nine figures, so nothing smaller is resolved beside the largest (a symmetric plate in bending writes some 3 × 10⁻¹⁷
+ * at its mid-plane, ADR-0066 amendment 3). The CSV keeps the numbers as written. */
+export const ROUND_OFF = 1e-9;
+
+/** A ply table's value as shown: 0 when it is round-off beside its quantity's largest size in the model (`ROUND_OFF`), else itself. */
+export function shownValue(value: number | null, scale: number): number | null {
+  return value !== null && Math.abs(value) < ROUND_OFF * scale ? 0 : value;
+}
+
+const SCALES = new WeakMap<Fields, { values: number[]; laminate: number[] }>();
+
+/** Each probe column's largest size over every element, ply and face of the model, in the order of `PROBE_COLUMNS` and of
+ * `LAMINATE_COLUMNS`: the scale `shownValue` judges round-off by. Read once per result. */
+export function probeScales(fields: Fields): { values: number[]; laminate: number[] } {
+  const known = SCALES.get(fields);
+  if (known) return known;
+  const values = PROBE_COLUMNS.map(() => 0), laminate = LAMINATE_COLUMNS.map(() => 0);
+  // a vector per ply (its components last) or per ply and face; a scalar per ply, or per ply and face
+  const vector = (into: number[], at: number, x: unknown): void => {
+    if (!Array.isArray(x)) return;
+    if (Array.isArray(x[0])) { for (const face of x) vector(into, at, face); return; }
+    x.forEach((v, i) => { if (typeof v === "number") into[at + i] = Math.max(into[at + i], Math.abs(v)); });
+  };
+  const scalar = (into: number[], at: number, x: unknown): void => {
+    if (typeof x === "number") into[at] = Math.max(into[at], Math.abs(x));
+    else if (Array.isArray(x)) for (const face of x) scalar(into, at, face);
+  };
+  const ply = fields.element.ply;
+  const each = (arrays: unknown[][] | undefined, visit: (x: unknown) => void) => { for (const plies of arrays ?? []) for (const x of plies) visit(x); };
+  each(ply.stress_12, (x) => vector(values, 0, x));
+  each(ply.mises, (x) => scalar(values, 3, x));
+  ["tresca", "max_principal", "mid_principal", "min_principal", "pressure"].forEach((name, i) => each(ply.invariants?.[name], (x) => scalar(values, 4 + i, x)));
+  each(ply.strain_12, (x) => vector(values, 9, x));
+  each(ply.transverse_shear_12, (x) => vector(values, 12, x));
+  each(ply.stress_xy, (x) => vector(laminate, 0, x));
+  each(ply.transverse_shear_xy, (x) => vector(laminate, 3, x));
+  const scales = { values, laminate };
+  SCALES.set(fields, scales);
+  return scales;
+}
+
 /** The probe table as a CSV, the columns by their common FE names with the units, the numbers as the package wrote them: the fibre axes'
  * columns, then the laminate axes' (ADR-0066 amendment 3). */
 export function probeCsv(fields: Fields, table: ProbeTable): string {
