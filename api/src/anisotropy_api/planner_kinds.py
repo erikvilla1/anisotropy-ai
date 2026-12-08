@@ -23,7 +23,7 @@ import hashlib
 import json
 import re
 from decimal import Decimal
-from typing import Any
+from typing import Any, get_args
 
 from pydantic import ValidationError
 
@@ -33,7 +33,7 @@ from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, 
 from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
-from . import setup_tools
+from . import setup_tools, tool_list
 from .assistant import REPAIR_PLAN_SYSTEM, WING_PLAN_SYSTEM
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
                       no_step_reason, said_back, plan_with, shown_numbers, stray_numbers)
@@ -345,9 +345,12 @@ def changed_wing(wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str,
 
 # ===================================================================================================== a repair (ADR-0135, ADR-0136)
 
-REPAIR_CHANGES = ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps")
-REPAIR_TOOLS = (*REPAIR_CHANGES, "sweep", "use_pick", "solve", "bond", "answer")
-REPAIR_RUNS = ("sweep", "solve", "bond")
+REPAIR_ACTIONS = get_args(RepairChange.model_fields["action"].annotation)  # the engine's changes: describe, set and the steps'
+# The repair planner's steps, in the order the model is shown them: the tool list's (ADR-0183). The changes are those its approval
+# carries as the engine's own `RepairChange`; the runs those that start one.
+REPAIR_TOOLS = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair"))
+REPAIR_CHANGES = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.carries in REPAIR_ACTIONS)
+REPAIR_RUNS = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.kind == "starts_run")
 REPAIR_REPORTED = ("answer",)  # the server carries the rest at the approval
 REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "stated")
 SET_QUANTITIES = tuple(QUANTITIES)
@@ -366,42 +369,9 @@ REPAIR_UNITS = {
 }
 _UNIT_AFTER = re.compile(r"\s*(kn/mm|kn/m|n/mm|n/m|lbf?s?/in(?:ch)?|kips?/in|pli|millimet(?:er|re)s?|mm|cm|inch(?:es)?|in|\"|m|psi|ksi|msi|mpa|gpa)(?![a-z/])")
 
-REPAIR_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
-    "describe": ("State the repair, or any part of it, as the sentence describes it in values (ADR-0136 amendment 2): its units, whether "
-                 "the patch is flush or bonded on top, the material and plies of the laminate, of the patch and of the cover plies, the "
-                 "steps (how many, the plies in each, their lengths), the hole, the panel, the adhesive and the load. A value the sentence "
-                 "leaves out is kept as the repair holds it; a material stated is a new one, and one typed by its constants states its "
-                 "ply thickness with them.",
-                 {"stated": "one entry for each value: its path on offer, the value as the sentence writes it (a number, a count in digits "
-                            "or a word, a choice by its name on offer, a library material's name as written, or a typed material's name), "
-                            "and the unit written beside a number, or an empty string; a list (a layup's angles, the steps' lengths) is one "
-                            "entry for each item, in order"}),
-    "set": ("Set one quantity of the repair to a value: the step length, the bondline's thickness, the load per unit width, the damage's "
-            "diameter, the cover plies' overlap or the patch's overlap.",
-            {"quantity": "the quantity, by name", "value": "the value as the sentence writes it", "unit": "the unit written beside it, or null"}),
-    "add_steps": ("Add steps to the repair, each one more group of plies cut; a patch whose plies are listed needs the angles of the new "
-                  "plies.", {"count": "how many steps, as written, in digits or a word",
-                             "angles": "the angles of the new plies as the sentence writes them, or null"}),
-    "remove_steps": ("Take steps away from the repair.", {"count": "how many steps, as written, in digits or a word"}),
-    "set_steps": ("Make the number of steps a given number.", {"count": "the number of steps, as written",
-                                                               "angles": "the angles of any new plies as written, or null"}),
-    "regroup": ("Group the same plies in steps of a given number of plies each.", {"count": "the plies in each step, as written"}),
-    "regroup_steps": ("Cut the same plies in a given number of equal steps.", {"count": "the number of steps, as written"}),
-    "sweep": ("Work the repair by hand over a range of one quantity (the step length, the bondline's thickness, the cover plies' or the "
-              "patch's overlap, or the number of steps the same plies are grouped in). With a load named it picks, by its own rule, the "
-              "smallest repair whose adhesive is still elastic at that load.",
-              {"quantity": "the quantity to vary, by name: the step length when the sentence names none", "start": "the range's start as written, or null",
-               "end": "the range's end as written, or null", "unit": "the unit of the range as written, or null",
-               "load": "the load per unit width the adhesive is to stay elastic at, as written, or null",
-               "load_unit": "the unit written beside the load, or null"}),
-    "use_pick": ("Make the repair the sweep's pick, right after the sweep: the pick is the sweep's own, so this step takes no value.", {}),
-    "solve": ("Solve the slice of the repair as it then stands (a few seconds): its bondline's shear and peel, its plies and what reaches "
-              "its limit first; after use_pick, the pick held to the load the sweep named.",
-              {"cut_faces": "whether the adhesive on the cut faces of a flush repair carries load (bonded) or not (open); null for open"}),
-    "bond": ("Follow the repair's bond until it lets go (up to a minute or so): the load where it first softens and where it lets go.", {}),
-    "answer": ("Answer a question about the result of the sweep, the solve or the bond, from the result's own values, after it.",
-               {"question": "the engineer's question about the result, in one short sentence"}),
-}
+# What each step does and takes, in the model's words: the tool list's (ADR-0183), where each repair tool is defined once
+# (`tool_groups/repair.py`).
+REPAIR_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("repair_planner", REPAIR_TOOLS, "repair")
 
 
 # What each path of a description is, in the model's words (the engine's `STATED_PATHS`): the paths are shown with these.
