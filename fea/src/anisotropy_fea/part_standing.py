@@ -79,7 +79,8 @@ SHORT = {"balance": "the reactions balance the loads", "held": "the supports hol
          "mesh study": "a mesh study shows its numbers settled", "mesh quality": "its elements are well shaped", "second solver": "a second solver agrees",
          "singular point": "no lowest strength ratio sits on a singular point", "linear": "the deflection is small enough for a linear answer",
          "shell": "every wall is thin enough for a shell", "mass": "the modes move the walls' whole mass",
-         "buckling": "it carries its loads without buckling", BRICK_CHECK: "its bricks are short enough for the stresses between plies"}
+         "buckling": "it carries its loads without buckling", "ultimate load": "it carries its loads as its plies fail one after another",
+         BRICK_CHECK: "its bricks are short enough for the stresses between plies"}
 
 
 class PartStandingRefused(ValueError):
@@ -335,6 +336,16 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
             checks.append(_check("buckling", "pass" if buckles.get("passed") else "fail", str(buckles.get("says")),
                                  [] if buckles.get("passed") else [w["id"] for w in result["walls"]]))
 
+    # the ultimate load, where the solve followed the plies to failure (ADR-0205)
+    if result.get("analysis") == "progressive":
+        ultimate = checks_by_name.get("ultimate load")
+        if ultimate is None:
+            checks.append(_check("ultimate load", "not run", "the result holds no check of its ultimate load"))
+        else:
+            verdict = ("pass" if ultimate.get("settled") else "warn") if ultimate.get("passed") else "fail"
+            checks.append(_check("ultimate load", verdict, str(ultimate.get("says")),
+                                 [] if verdict == "pass" else [w["id"] for w in result["walls"]]))
+
     checks.append(_check("hand value", "not run", "no hand value is worked for a part of any shape yet"))
     checks.append(_check("solver warnings", "not run", "the solvers' own warnings are not read yet"))
 
@@ -405,6 +416,16 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
             moves = modes[0].get("moves_most") or {} if modes else {}
             first += (f" Lowest buckling factor {_num(float(lowest), 4)} (mode 1; it moves most on {moves.get('wall')}, "
                       f"{moves.get('how')}).")
+    found = result.get("progressive") if result.get("analysis") == "progressive" else None
+    if isinstance(found, dict) and found.get("first_failure_factor") is not None:  # ADR-0205
+        first += f" First ply failure by Hashin at {_num(float(found['first_failure_factor']), 4)} times the loads"
+        ultimate = found.get("ultimate_factor")
+        if ultimate is None:
+            first += "."
+        elif found.get("ultimate_settled"):
+            first += f"; ultimate load at {_num(float(ultimate), 4)} times them."
+        else:
+            first += f"; ultimate load {_num(float(ultimate), 4)} times them on this mesh, not settled."
     held = [SHORT[c["name"]] for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
     out = [first]
     if not trusted:

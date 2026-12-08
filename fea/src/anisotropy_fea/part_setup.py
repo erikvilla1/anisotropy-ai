@@ -36,7 +36,10 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
 - `analysis`, optional: "static" (the answer to the loads, without it); "frequencies", the part's natural frequencies and mode
   shapes with its supports held and no load on it, the lowest `modes` of them (1 to 20, 6 without it), from every wall's mass
   (ADR-0202); or "buckling", the answer to the loads and the lowest `modes` (1 to 20, 4 without it) factors that the loads times
-  each would buckle the part at, with their shapes (ADR-0202 amendment 1);
+  each would buckle the part at, with their shapes (ADR-0202 amendment 1); or "progressive", the answer to the loads and then
+  the loads raised until the part can carry no more, its plies failing one after another by Hashin's modes and each failed ply
+  discounted where it failed: the first ply failure, the ultimate load and the failures between (ADR-0205; shells only, every
+  ply's strengths stated, no support moved);
 - `pieces`, optional: named pieces of an edge or a hole (ADR-0187), each with its id (C1, C2, ...), its `wall`, the `edge` or the
   `hole` it is cut from, an optional `name`, and `within_mm`, the box [[x0, y0, z0], [x1, y1, z1]] in the part's axes whose part of the
   edge or hole it is; with no box it is the whole edge or hole. A support or an edge force holds or loads a piece as {"piece": "C1"} in
@@ -114,8 +117,9 @@ HOLDS = ("clamped", "pinned", "held", "symmetry")
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a node's six freedoms in the part's axes, as a support names them (ADR-0193)
 AXES = ("x", "y", "z")
 ELEMENTS = ("shell", "solid")  # how a setup has its walls solved (ADR-0201): shells, or each ply a layer of solid bricks
-ANALYSES = ("static", "frequencies", "buckling")  # what a solve finds (ADR-0202): the answer to the loads, the part's natural
-# frequencies, or the answer to the loads and the factors on them that buckle the part (amendment 1)
+ANALYSES = ("static", "frequencies", "buckling", "progressive")  # what a solve finds (ADR-0202): the answer to the loads, the part's
+# natural frequencies, the answer to the loads and the factors on them that buckle the part (amendment 1), or the loads raised until
+# the plies have failed one after another and the part carries no more (ADR-0205)
 MOST_MODES = 20  # the most modes a setup asks for (`facet_modes.MOST_MODES`)
 DEFAULT_MODES = {"frequencies": 6, "buckling": 4}
 
@@ -506,6 +510,8 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     _connections(stated, walls, thickness_of, problem)
     if stated.analysis == "buckling" and stated.elements == "solid":
         problem("elements", "Buckling is found with the walls as shells only for now: solve the part as shells")
+    if stated.analysis == "progressive":
+        _progressive(stated, layups, problem)
     _probes(stated.probes, walls, thickness_of, problem)
     for path in stated.paths:  # both ends on its wall; points between that fall in a hole are read as off the wall (ADR-0198 am. 1)
         _on_wall(path.id, f"{path.id}'s start", path.wall, path.from_mm, walls, thickness_of, problem)
@@ -1059,6 +1065,27 @@ def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup 
                              "yet to take them from the strengths: choose max-stress or tsai-hill")
 
 
+def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> None:
+    """What a progressive failure analysis needs (ADR-0205): the walls as shells, every ply's strengths (a ply fails by them), a
+    load to raise, and no support moved (a move is not a load the factor raises)."""
+    if stated.elements == "solid":
+        problem("elements", "Plies are followed to failure with the walls as shells only for now: solve the part as shells")
+    for region in stated.regions:
+        layup = layups.get(region.id)
+        if layup is None:
+            continue
+        lacking = sorted({_material_words(m) for m in layup.materials if m.lamina.strengths is None})
+        if lacking:
+            problem(region.id, f"{_and(lacking)} {'states' if len(lacking) == 1 else 'state'} no strengths, and a progressive failure "
+                               "analysis fails each ply by its strengths: state them (strengths_MPa) or choose a material that has them")
+    if not stated.loads:
+        problem("loads", "A progressive failure analysis raises the loads until the part fails: state at least one load")
+    for support in stated.supports:
+        if support.moves_mm:
+            problem(support.id, f"{support.id} moves its edges, and a progressive failure analysis raises only the loads: take moves_mm "
+                                "out, or put the move as a load")
+
+
 # ------------------------------------------------------------------------------------------------------------------------- mass
 
 def _mass_missing(walls: list[dict], regions: list[_Region], layups: dict[str, _Layup | None]) -> str | None:
@@ -1313,7 +1340,7 @@ def _read_setup(setup) -> _Setup:
     if analysis not in ANALYSES:
         raise PartSetupRefused(f"The setup's analysis is {' or '.join(_quoted(a) for a in ANALYSES)}")
     modes = top.get("modes", DEFAULT_MODES.get(analysis, 6))
-    if "modes" in top and analysis == "static":
+    if "modes" in top and analysis in ("static", "progressive"):
         raise PartSetupRefused("The setup's modes are a frequencies or a buckling analysis's: state \"analysis\": \"frequencies\" or "
                                "\"buckling\" with them")
     if isinstance(modes, bool) or not isinstance(modes, int) or not 1 <= modes <= MOST_MODES:
