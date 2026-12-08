@@ -24,7 +24,7 @@
 - Two numbers are followed: the lowest strength ratio (and its wall) and the largest displacement. `followed` judges each by `hole_study.estimate` with the element sizes, settled by `hole_study.settled` (one way, the error left under 0.5 %).
 - A number that has not settled and whose steps grow, or shrink at an observed order under `SLOW_ORDER` = 1 (half the elements' formal order of 2), is `singular`: said not settling, "as a value at a singular point does, where the mesh decides the value, not the part". A stress at a singular point grows as h to a power under one, so its steps shrink at that power or grow.
 - The study stops where the next mesh's estimate passes the solve's ceiling (`most_elements_for`, 30,000 where none is stated), where a mesh passes it once made, or where the mesher refuses; with fewer than three meshes nothing is estimated and the sentence says so.
-- On CalculiX's expanded shells, a finest element smaller than the thickest laminate is said to move the answer for the shells' reason as well (`shells_may_differ`; ADR-0169 amendment 5).
+- On CalculiX's expanded shells (S8R; not a flat sheet solved as one layer in its plane, CPS8R), a finest element smaller than the thickest laminate is said to move the answer for the shells' reason as well (`shells_may_differ`; ADR-0169 amendment 5).
 - The study answers `anisotropy.part-mesh-study.v1`: each mesh (size, count round a hole, elements, both numbers, seconds), each number's series and estimate, `settled`, `at_the_limit`, `refused`, `most`, and one sentence. The last solve is returned beside it.
 - Not in this slice: the route and the tool the FEA agent asks it through, the job's stage, and the exam's questions (F2b-ii). Nothing customer-visible changes.
 

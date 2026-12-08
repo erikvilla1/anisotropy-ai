@@ -19,7 +19,8 @@ The study stops where the next mesh would pass the solve's ceiling on elements (
 is stated), or the part cannot be meshed finer, and says how many meshes it solved; with fewer than three, nothing is estimated.
 
 Elements much smaller than a laminate is thick change what CalculiX's expanded shells read (ADR-0169 amendment 5), so when the part is
-answered on CalculiX and the finest element is smaller than the thickest wall's laminate, the study says that its series may move for
+answered on CalculiX's shells (S8R; a flat sheet loaded in its plane is one layer, CPS8R, and has none) and the finest element is
+smaller than the thickest wall's laminate, the study says that its series may move for
 that reason as well as the mesh's.
 """
 
@@ -37,7 +38,6 @@ from .part_solve import (
     PartTooLarge,
     Solved,
     _and,
-    answering_shell,
     expected_elements,
     most_elements_for,
     solve,
@@ -89,7 +89,8 @@ def study(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
             break
         meshes.append(mesh_entry(last, finer, rings, time.perf_counter() - started))
     thickest = max((region.thickness_m for region in first.setup.regions), default=0.0) * 1e3
-    shells_differ = answering_shell(part_map) == "calculix" and meshes[-1]["element_size_mm"] < thickest
+    shells_differ = (last.answer["mesh"].get("element") == "S8R" and (last.answer.get("solver") or {}).get("name") == "CalculiX"
+                     and meshes[-1]["element_size_mm"] < thickest)
     return last, study_answer(meshes, limit, refused, most, thickest if shells_differ else None, time.perf_counter() - began)
 
 

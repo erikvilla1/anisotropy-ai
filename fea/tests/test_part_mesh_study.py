@@ -19,7 +19,7 @@ PART_MAP = {"walls": [{"id": "W1", "area_mm2": 200.0 * 80.0 - math.pi * 25.0, "d
 SIZE = 2.8
 
 
-def stand_in(ratio_at, displacement_at, refuse_below=None, elements_at=lambda h: int(16000 / h**2)):
+def stand_in(ratio_at, displacement_at, refuse_below=None, elements_at=lambda h: int(16000 / h**2), solver="CalculiX", element="S8R"):
     """A solve whose lowest ratio and largest displacement at element size h are `ratio_at(h)` and `displacement_at(h)`, listing each
     size and count round a hole it is asked for."""
     asked = []
@@ -36,7 +36,7 @@ def stand_in(ratio_at, displacement_at, refuse_below=None, elements_at=lambda h:
             raise PartTooLarge(f"At {h:g} mm the part's surfaces take {elements:,} elements", elements)
         model = SimpleNamespace(holes=[{"wall": "W1", "hole": "H1", "elements": n}], element_size_mm=h, size_rule="the rule's",
                                 round_a_hole=n)
-        answer = {"mesh": {"element": "S8R", "elements": elements}, "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(h)}],
+        answer = {"mesh": {"element": element, "elements": elements}, "solver": {"name": solver}, "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(h)}],
                   "displacement": {"largest_mm": displacement_at(h)}, "seconds": 1.0}
         plies = (SimpleNamespace(thickness_m=0.18288e-3),) * 8
         setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=plies, thickness_m=8 * 0.18288e-3)])
@@ -103,14 +103,13 @@ def test_a_part_that_cannot_be_meshed_finer_stops_there_in_the_meshers_words():
 
 
 def test_finest_elements_smaller_than_the_laminate_on_calculixs_shells_are_said_to_move_the_answer_too():
-    """The stand-in's 1.46 mm laminate is thicker than the third mesh's 1.24 mm elements: on CalculiX's expanded shells the study says
-    part of the change may be the shells'. On our own shell it says nothing of the kind."""
-    solve_at, _ = stand_in(lambda h: 2.0, lambda h: 0.5)
-    holed = {"walls": [{**PART_MAP["walls"][0]}]}
-    _, ours = part_mesh_study.study("part.step", {"walls": [{**PART_MAP["walls"][0], "holes": []}]}, {}, solve_at=solve_at)
-    _, calculix = part_mesh_study.study("part.step", holed, {}, solve_at=solve_at)
-    assert not ours["shells_may_differ"] and "expanded shells" not in ours["says"]
-    assert calculix["shells_may_differ"] and "smaller than the thickest laminate (1.46 mm)" in calculix["says"]
+    """The stand-in's 1.46 mm laminate is thicker than the third mesh's 1.24 mm elements: on CalculiX's expanded shells (S8R) the study
+    says part of the change may be the shells'. On our own shell, or on a flat sheet solved as one layer in its plane (CPS8R), it does
+    not."""
+    for solver, element, differ in (("CalculiX", "S8R", True), ("Anisotropy shell", "S8R", False), ("CalculiX", "CPS8R", False)):
+        solve_at, _ = stand_in(lambda h: 2.0, lambda h: 0.5, solver=solver, element=element)
+        _, found = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
+        assert found["shells_may_differ"] is differ and ("smaller than the thickest laminate (1.46 mm)" in found["says"]) is differ
 
 
 @pytest.mark.skipif(gmsh_available() is None or find_ccx() is None, reason="needs Gmsh and CalculiX")
@@ -138,3 +137,4 @@ def test_the_skin_panel_pulled_along_its_length_settles_its_displacement_on_thre
     displacement = found["numbers"][1]
     assert displacement["name"] == "largest displacement" and displacement["settled"], found["says"]
     assert last.answer["mesh"]["elements"] == meshes[-1]["elements"]
+    assert last.answer["mesh"]["element"] == "CPS8R" and not found["shells_may_differ"]  # a flat sheet pulled in its plane: one layer
