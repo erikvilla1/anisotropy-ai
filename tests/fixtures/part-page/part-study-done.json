@@ -31,7 +31,34 @@
    "element_size_mm": 1.2444444444444445,
    "element": "CPS8R",
    "element_size_from": "the request",
-   "digest": "a1005b348d0a625e"
+   "digest": "028e3bef405d3205",
+   "quality": {
+    "elements": 15366,
+    "corner_angle_degrees": {
+     "least": 34.52,
+     "least_wall": "W1",
+     "most": 144.3,
+     "most_wall": "W1"
+    },
+    "aspect_ratio": {
+     "most": 3.519,
+     "wall": "W1",
+     "at_mm": [
+      43.68,
+      42.93,
+      0.0
+     ]
+    },
+    "limits": {
+     "aspect_ratio_most": 10.0,
+     "corner_angle_least_degrees": 10.0,
+     "corner_angle_most_degrees": 160.0
+    },
+    "poor": 0,
+    "poor_on": {},
+    "beside_lowest": [],
+    "says": "All 15,366 elements are well shaped: corners between 34.5 and 144 degrees, sides at most 3.52 to 1"
+   }
   },
   "displacement": {
    "largest_mm": 0.0484807,
@@ -51,12 +78,12 @@
    {
     "id": "W1",
     "name": "Skin panel",
-    "lowest_strength_ratio": 6.12026,
+    "lowest_strength_ratio": 6.12021,
     "ply": 2,
     "angle_degrees": 90.0,
     "at_mm": [
      149.999664,
-     32.0,
+     48.0,
      0.36576
     ],
     "criterion": "max_stress",
@@ -73,13 +100,13 @@
     "holds": "clamped",
     "force_N": [
      -2000.0,
-     -5.10084e-07,
+     -5.00451e-07,
      0.0
     ],
     "moment_N_mm": [
      0.0,
      0.0,
-     7.12665e-05
+     7.1269e-05
     ],
     "about_mm": [
      0.0,
@@ -148,9 +175,9 @@
   "solver": {
    "name": "CalculiX",
    "version": "2.21",
-   "seconds": 7.078
+   "seconds": 7.109
   },
-  "seconds": 9.79,
+  "seconds": 9.867,
   "mesh_study": {
    "schema": "anisotropy.part-mesh-study.v1",
    "ratio": 1.5,
@@ -160,51 +187,51 @@
      "round_a_hole": 64,
      "elements_round": 64,
      "elements": 4360,
-     "lowest_strength_ratio": 6.23203,
+     "lowest_strength_ratio": 6.23115,
      "wall": "W1",
      "largest_displacement_mm": 0.0484706,
-     "seconds": 2.42
+     "seconds": 2.47
     },
     {
      "element_size_mm": 1.8666666666666665,
      "round_a_hole": 96,
      "elements_round": 96,
      "elements": 8114,
-     "lowest_strength_ratio": 6.16921,
+     "lowest_strength_ratio": 6.1693,
      "wall": "W1",
      "largest_displacement_mm": 0.0484776,
-     "seconds": 4.69
+     "seconds": 4.9
     },
     {
      "element_size_mm": 1.2444444444444445,
      "round_a_hole": 144,
      "elements_round": 144,
      "elements": 15366,
-     "lowest_strength_ratio": 6.12026,
+     "lowest_strength_ratio": 6.12021,
      "wall": "W1",
      "largest_displacement_mm": 0.0484807,
-     "seconds": 9.79
+     "seconds": 9.87
     }
    ],
    "numbers": [
     {
      "name": "lowest strength ratio",
      "values": [
-      6.23203,
-      6.16921,
-      6.12026
+      6.23115,
+      6.1693,
+      6.12021
      ],
      "estimate": {
-      "ratio": 0.7792104425342146,
-      "order": 0.6152788985912994,
-      "order_used": 0.6152788985912994,
+      "ratio": 0.7936944219886684,
+      "order": 0.5698560644259294,
+      "order_used": 0.5698560644259294,
       "safety": 3.0,
-      "left": 0.08467989556809191,
+      "left": 0.09257427518045039,
       "monotone": true
      },
      "settled": false,
      "singular": true,
-     "left": 0.08467989556809191
+     "left": 0.09257427518045039
     },
     {
      "name": "largest displacement",
@@ -232,19 +259,19 @@
    "most": 30000,
    "mark": 0.005,
    "shells_may_differ": false,
-   "seconds": 16.9,
-   "says": "Solved on 3 meshes, the elements 2.8, 1.867 and 1.244 mm (4360, 8114 and 15366 elements). The lowest strength ratio read 6.232, 6.169, 6.12 and is not settling: it keeps moving as a value at a singular point does, where the mesh decides the value, not the part. The largest displacement read 0.04847, 0.04848, 0.04848 and has settled: the error left in the last is estimated at 0.0064 %, under the 0.5 % taken as settled."
+   "seconds": 17.2,
+   "says": "Solved on 3 meshes, the elements 2.8, 1.867 and 1.244 mm (4360, 8114 and 15366 elements). The lowest strength ratio read 6.231, 6.169, 6.12 and is not settling: it keeps moving as a value at a singular point does, where the mesh decides the value, not the part. The largest displacement read 0.04847, 0.04848, 0.04848 and has settled: the error left in the last is estimated at 0.0064 %, under the 0.5 % taken as settled."
   },
   "standing": {
    "schema": "anisotropy.part-standing.v1",
    "trusted": false,
    "governing": {
     "wall": "W1",
-    "ratio": 6.12026,
+    "ratio": 6.12021,
     "ply": 2,
     "at_mm": [
      149.999664,
-     32.0,
+     48.0,
      0.36576
     ],
     "criterion": "max_stress",
@@ -286,6 +313,12 @@
      ]
     },
     {
+     "name": "mesh quality",
+     "verdict": "pass",
+     "says": "all 15,366 elements are well shaped: corners between 34.5 and 144 degrees, sides at most 3.52 to 1",
+     "walls": []
+    },
+    {
      "name": "second solver",
      "verdict": "not run",
      "says": "the part has a hole, and its answer comes from the solver that would check it",
@@ -322,7 +355,7 @@
      "walls": []
     }
    ],
-   "opening": "Lowest strength ratio 6.12 on W1, ply 2. Not to be trusted yet: 144 elements round a hole are not measured for the stress beside it, so the strength ratio of W1 is not known from this mesh. A mesh study on 3 meshes: the lowest strength ratio is not settling, as at a singular point; the largest displacement settled. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; no lowest strength ratio sits on a singular point; the deflection is small enough for a linear answer; every wall is thin enough for a shell. Not checked: second solver, hand value and solver warnings.",
+   "opening": "Lowest strength ratio 6.12 on W1, ply 2. Not to be trusted yet: 144 elements round a hole are not measured for the stress beside it, so the strength ratio of W1 is not known from this mesh. A mesh study on 3 meshes: the lowest strength ratio is not settling, as at a singular point; the largest displacement settled. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; no lowest strength ratio sits on a singular point; the deflection is small enough for a linear answer; every wall is thin enough for a shell. Not checked: second solver, hand value and solver warnings.",
    "situations": [
     "unsettled"
    ],

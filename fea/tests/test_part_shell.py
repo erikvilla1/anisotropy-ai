@@ -117,7 +117,9 @@ def test_a_strip_clamped_and_bent_by_a_force_at_its_end_deflects_as_the_engines_
     assert support["about_mm"] == pytest.approx([0.0, WIDTH / 2, 0.0])
     assert support["force_N"] == pytest.approx([0.0, 0.0, -force], abs=1e-12)
     assert support["moment_N_mm"] == pytest.approx([0.0, force * LENGTH, 0.0], abs=1e-8)  # from the solve's own moments: no roundoff
-    assert answer["mesh"] == {"elements": 160, "nodes": 205, "element_size_mm": 5.0, "element": ELEMENT, "element_size_from": "the request"}
+    assert answer["mesh"] == {"elements": 160, "nodes": 205, "element_size_mm": 5.0, "element": ELEMENT, "element_size_from": "the request",
+                              "quality": answer["mesh"]["quality"]}
+    assert answer["mesh"]["quality"]["elements"] == 160 and answer["mesh"]["quality"]["poor"] == 0  # the elements' shapes (ADR-0190)
 
 
 
