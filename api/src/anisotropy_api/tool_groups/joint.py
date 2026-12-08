@@ -1,0 +1,34 @@
+"""The tool list's `joint` group (ADR-0185 amendment 5): the bonded joint planner's two steps (ADR-0184 amendment 2), defined once.
+
+- `describe`: the joint, or any part of it, stated in values, each under its path; carried by the plan's approval as the description
+  the engine's `describe_joint` makes (`joint_planner.described`), never by the model.
+- `answer`: a question of the joint's result, which the page answers from the engine's answer and reports (`JOINT_REPORTED`).
+
+Neither calls a route of its own. `joint_planner.JOINT_TOOL_WORDS` is made from these by `tool_list.step_words`, so the planner shows
+exactly these words, the words it showed before the move (held by `api/tests/test_specialists.py` and the request comparison).
+"""
+
+from __future__ import annotations
+
+from ..tool_list import Tool
+
+FITS = ("joint",)
+PLANNER = ("joint_planner",)
+
+TOOLS: tuple[Tool, ...] = (
+    Tool(group="joint", name="describe", kind="changes", fits=FITS, doors=PLANNER, carries="describe",
+         words=("State the joint, or any part of it, in values as the sentence writes them: its units, each adherend's modulus and name, "
+                "the steps (how many, each one's length, and each adherend's thickness there, as a thickness or as a number of plies with "
+                "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength and name), the load per "
+                "unit width and the stations. A value the sentence leaves out is kept as the joint holds it, unless the sentence states a "
+                "joint of its own."),
+         takes={"stated": "one entry for each value: its path on offer, with the step's or the adhesive's number from 1 or all in place "
+                          "of <n>; the value as the sentence writes it (a number, a count in digits or a word, words for a name, a unit "
+                          "system by its name on offer); and the unit written beside a number, or an empty string",
+                "whole": "true when the sentence states a joint of its own, so that nothing of the joint as it stands is kept; false "
+                         "for a change to the joint as it stands"}),
+    Tool(group="joint", name="answer", kind="reads", fits=FITS, doors=PLANNER,
+         words=("Answer a question about the joint's result, after the description: the adhesive's shear stress along the joint and its "
+                "largest, each adherend's force at every step's end, and each adhesive's elastic limit load."),
+         takes={"question": "the engineer's question about the result, in one short sentence"}),
+)
