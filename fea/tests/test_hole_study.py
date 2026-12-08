@@ -14,13 +14,13 @@ import pytest
 from anisotropy_engine.library import library_material
 
 from anisotropy_fea import hole_study as hs
-from anisotropy_fea.explain import fact_sheet, result_sentences
+from anisotropy_fea.explain import fact_sheet, number, printed, result_sentences
 from anisotropy_fea.fields import hole_not_known, hole_summary, run_answer
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.spec import element_estimate, parse_spec
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
-from lekhnitskii_hole import compared, coupon_values  # noqa: E402
+from lekhnitskii_hole import compared, coupon_values, kt, pull_constants  # noqa: E402
 
 needs_gmsh = pytest.mark.skipif(gmsh_available() is None,
                                 reason="Gmsh is not available: from fea/ run `uv sync --extra mesh` (on Linux also apt install libglu1-mesa)")
@@ -32,8 +32,9 @@ SPEC = Path(__file__).parents[1] / "checks" / "open-hole-im7-8552" / "open-hole-
 LABELS = {"length": "mm", "force": "N", "stress": "MPa"}
 
 
-def summary_of(spec, folder: Path) -> dict:
-    """The run's summary on a spec, as `tools/lekhnitskii_hole.py` reads it: the deck, the solve and the fields."""
+def summary_of(spec, folder: Path, criteria: tuple[str, ...] | None = None) -> dict:
+    """The run's summary on a spec, as `tools/lekhnitskii_hole.py` reads it: the deck, the solve and the fields, by every criterion the
+    deck allows or by `criteria` (none: `()`, as a run with no criterion chosen)."""
     from anisotropy_fea.abaqus_reader import read_deck
     from anisotropy_fea.femodel import build_model
     from anisotropy_fea.fields import field_data
@@ -44,7 +45,7 @@ def summary_of(spec, folder: Path) -> dict:
 
     (folder / "deck.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
     deck = read_deck(folder / "deck.inp", deck_units_of(spec.units))
-    return field_data(deck, solve_deck(deck), spec.units, method=method_inputs(spec))["summary"]
+    return field_data(deck, solve_deck(deck), spec.units, criteria=criteria, method=method_inputs(spec))["summary"]
 
 
 def spec_of(values: dict, folder: Path):
@@ -264,6 +265,74 @@ def test_a_study_that_cannot_settle_within_its_limit_leaves_the_answer_not_known
     assert ("The mesh round the hole was refined to the finest the element limit allows, " in said
             and "and the answer did not settle (the factor on the last meshes " in said
             and "whether the laminate holds is not known from this mesh." in said)
+
+
+@needs_gmsh
+def test_with_no_criterion_the_study_settles_the_peak_stress_at_the_hole_by_the_same_rule_and_says_it_is_a_stress(tmp_path):
+    """ADR-0030 amendment 14. The cross-ply coupon above with no criterion chosen: the run has no factor, and on the rows as built its
+    stress at the hole's edge reads 6.8 % under Lekhnitskii's Kt S, as the factor read 7 % strong. The study settles the peak stress at
+    the hole instead, by the same series, estimate and mark: the same seven meshes, settled at the limit, and on the settled rows the
+    peak is within the estimate of Kt S (0.19 % under, the estimate 0.40 %, 2026-12-08). The run's fields give that peak, and its
+    sentences say what settled: a stress, not a strength."""
+    spec = spec_of({**coupon_values(0.0, CROSS_PLY), "criteria": "none"}, tmp_path)
+    assert spec.output.fpf_criteria == []
+    study = hs.settle(spec)
+    assert study["applies"] and study["on"] == "peak" and study["settled"] and study["at_the_limit"]
+    assert [(e["nodes"], e["rings"]) for e in study["solves"]] == [(64, 12), (96, 18), (144, 27), (216, 40), (136, 26), (208, 39), (312, 58)]
+    last = study["series"][-1]
+    assert isinstance(last["factor"], hs.Peak) and study["estimate"]["left"] < hs.SETTLED
+    k = kt(**pull_constants(**CROSS_PLY, angle=0.0))
+
+    def against_closed_form(summary: dict) -> float:
+        far = summary["test_method"]["force"] / summary["test_method"]["area"]  # S: the reaction over the gross section
+        return summary["hole_edge"]["value"] / (k * far) - 1.0
+
+    first = summary_of(spec, tmp_path, criteria=())
+    assert first["verdict"] is None and first["hole_edge"]["value"] == pytest.approx(study["solves"][0]["factor"], rel=1e-9)
+    assert against_closed_form(first) < -0.06  # the rows as built: read low with no word of it before this amendment
+    summary = summary_of(hs.scaled(spec, last["nodes"] / spec.mesh.hole.circumferential), tmp_path, criteria=())
+    assert summary["hole_edge"]["value"] == pytest.approx(last["factor"], rel=1e-9)
+    assert abs(against_closed_form(summary)) < study["estimate"]["left"]
+    summary["hole_study"] = hole_summary(study)
+    assert summary["hole_study"]["on"] == "peak" and not hole_not_known(summary) and run_answer(summary) is None
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert said.startswith("No failure criterion was asked for, so first-ply failure is not reported. The peak stress at the hole is "
+                           f"{number(printed(last['factor']))} MPa")
+    assert ("With no failure criterion, the mesh round the hole was refined until the peak stress at the hole settled: 7 meshes, from 64 to "
+            "312 nodes round the hole, the error left estimated at ") in said and "It is a stress, not a strength." in said
+    # held to 20,000 elements it does not settle, and the sentence says the stress is not known from this mesh
+    short = hs.settle(spec, most=20_000)
+    assert short["on"] == "peak" and not short["settled"]
+    summary["hole_study"] = hole_summary(short)
+    assert hole_not_known(summary)
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert "and the peak stress at the hole did not settle (on the last meshes " in said and "it is not known from this mesh" in said
+
+
+def test_the_peak_stress_at_the_hole_is_read_on_the_hole_and_not_on_the_coupons_own_sides():
+    """`fields.hole_edge_stress` reads only the free-edge points inside the outline, and the stress along the edge: at a point where the
+    edge runs along the pull, the stress along the pull."""
+    from types import SimpleNamespace
+
+    import numpy as np
+    from anisotropy_engine.laminate import Ply
+
+    from anisotropy_fea.fields import hole_edge_stress
+    from anisotropy_fea.free_edges import EdgeStates
+
+    lamina = library_material("im7-8552").lamina
+    section = SimpleNamespace(plies=[Ply(material=lamina, angle_deg=0.0, thickness_m=0.001)])
+    # a square of 1 by 1, its outline at 0 and 1, of one section of one ply along the pull
+    mesh = SimpleNamespace(xy=np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]), element_section=[0, 0, 0], sections=[section])
+    solution = SimpleNamespace(mesh=mesh)
+    strain = np.array([[0.0, 0.02, 0.0], [0.0, 0.01, 0.0], [0.0, 0.0, 0.0]])  # the first on the outline, the others inside it
+    edges = EdgeStates(element=np.array([0, 1, 2]), xy=np.array([[1.0, 0.5], [0.6, 0.5], [0.5, 0.6]]), strain=strain, curvature=None,
+                       strain_12=[], stress_12=[])
+    found = hole_edge_stress(solution, edges)
+    assert found["point"] == 1 and found["element"] == 1  # the outline's own side, stressed more, is left out
+    assert found["value"] == pytest.approx(0.01 * lamina.E2 / (1 - lamina.nu12**2 * lamina.E2 / lamina.E1), rel=1e-9)  # Q22 eps_y
+    assert hole_edge_stress(solution, EdgeStates(element=np.array([0]), xy=np.array([[0.0, 0.5]]), strain=strain[:1], curvature=None,
+                                                 strain_12=[], stress_12=[])) is None
 
 
 # ------------------------------------------------------------------------------------------------------------- the cases it was checked on

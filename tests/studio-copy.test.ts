@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   bannedIn, checkText, CUSTOMER_DOWNLOADS, customerText, downloadable, downloadName, DOWNLOAD_LABELS, downloadsFor, FILE_URL_KEY, heldWords, loadWords, queueAhead,
-  previewBanner, previewNote, previewSentence, REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
+  holeSettles, previewBanner, previewNote, previewSentence, REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
   BOTH_SHELLS, checkLineOf, shareWords, thickShellLine,
 } from "../lib/studio-copy";
 
@@ -138,6 +138,20 @@ test("a preview says the run verifies it, and an open-hole coupon's that the run
   assert.equal(previewBanner({ coupon: { kind: "open_hole_tension" } }, false),
     "This is on the first mesh round the hole: Run analysis refines it until the answer settles, then verifies it and writes the report.");
   assert.match(previewBanner({ coupon: { kind: "tension" } }, true), /^Nonlinear geometry is on: Run analysis follows the plate's shape/);
+});
+
+test("with no failure criterion an open-hole coupon's preview says the run refines its hole's mesh until the peak stress at the hole settles, which is what it then does (ADR-0030 amendment 14)", () => {
+  // no criterion, no verdict: the run settles the peak stress at the hole, never an answer the result does not give
+  const none = { coupon: { kind: "open_hole_tension" }, summary: { verdict: null } };
+  assert.equal(previewNote(none), "preview on the first mesh round the hole: the run refines it until the peak stress at the hole settles");
+  assert.equal(previewSentence(none), "Preview on the first mesh round the hole: the run refines it until the peak stress at the hole settles.");
+  assert.equal(previewBanner(none, false),
+    "This is on the first mesh round the hole: Run analysis refines it until the peak stress at the hole settles, then verifies it and writes the report.");
+  // with a criterion the answer settles, as before
+  const judged = { coupon: { kind: "open_hole_tension" }, summary: { verdict: { fails: false } } };
+  assert.equal(previewNote(judged), "preview on the first mesh round the hole: the run refines it until the answer settles");
+  assert.equal(holeSettles(judged), "the answer");
+  assert.equal(holeSettles({ coupon: { kind: "tension" }, summary: { verdict: null } }), null);
 });
 
 test("files are offered once the run has ended, never while they are still being written (ADR-0064 amendment 2)", () => {
@@ -313,7 +327,13 @@ test("a laminate thick for a shell is said in one line, with the check that sett
   // the second solver's warning on a thick shell adds it; a verified line, a note and a thin shell's warning stay as they are
   const warn = verificationOf("22 of 53 recorded values agree with the second solver") ?? { line: "", verified: true };
   assert.equal(warn.verified, false);
-  assert.equal(checkLineOf(warn, line), `${warn.line} ${BOTH_SHELLS}`);
+  assert.equal(checkLineOf(warn, line), `${warn.line}. ${BOTH_SHELLS}`);
+  // the product's brief warning names the values that differ and ends with no full stop: one goes before the sentence that follows
+  const brief = verificationOf("7 of 53 recorded values agree with the second solver", { agree: "7 of 53", tolerance: 0.03,
+    differs_brief: "the deflection at node 8321, at most 28 % of the largest deflection compared" }, true) ?? { line: "", verified: true };
+  assert.equal(checkLineOf(brief, line), "A second solver differs on the deflection at node 8321, at most 28 % of the largest deflection compared. "
+    + BOTH_SHELLS);
+  assert.equal(checkLineOf({ ...brief, line: `${brief.line}.` }, line), checkLineOf(brief, line)); // never two
   assert.equal(checkLineOf(warn, null), warn.line);
   const verified = verificationOf("53 of 53 recorded values agree with the second solver") ?? { line: "", verified: false };
   assert.equal(verified.verified, true);

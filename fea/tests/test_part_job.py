@@ -88,11 +88,10 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
 
 @needs_gmsh
 @needs_ccx
-def test_a_part_with_a_hole_is_answered_by_calculix_with_no_twin(tmp_path):
-    """A part whose map has a hole stays on CalculiX until our shell's rings round a hole are refined until the answer settles
-    (ADR-0182 amendment 4): the skin panel drilled 10 and 16 mm, clamped at one end and pulled at the other, is answered by CalculiX,
-    and the job runs no twin; a flat sheet pulled in its plane, its holes' rings are refined until the answer settles instead
-    (ADR-0169 amendment 6)."""
+def test_a_part_with_a_hole_is_answered_by_our_shell_its_rings_refined_and_then_checked_by_the_twin_on_that_mesh(tmp_path):
+    """A part with a hole is answered by our shell since its rings round a hole are refined until the answer settles (ADR-0182
+    amendment 8): the skin panel drilled 10 and 16 mm, clamped at one end and pulled at the other, is solved by our shell, its rings
+    refined (the `settle` stage), and CalculiX then solves the mesh the answer settled on as its twin (the `twin` stage)."""
     folder = tmp_path / "input"
     folder.mkdir()
     step = Drawn(folder).write(skin_panel_surface, "part.step")
@@ -102,8 +101,13 @@ def test_a_part_with_a_hole_is_answered_by_calculix_with_no_twin(tmp_path):
                                          encoding="utf-8")
     assert main(arguments(tmp_path, folder / "request.json")) == 0
     written = read(tmp_path / "model" / REPORT)
-    assert written["solver"]["name"] == "CalculiX" and "twin" not in [check["name"] for check in written["checks"]]
-    assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read", "settle"]
+    assert written["solver"]["name"] == SOLVER and written["mesh"]["element"] == part_shell.ELEMENT
+    checks = {check["name"]: check for check in written["checks"]}
+    study, twin = checks[part_solve.HOLE_CHECK], checks["twin"]
+    assert len(study["series"]) >= 3 and study["series"][0]["round"] == part_solve.ROUND_A_HOLE, study["says"]
+    assert twin["passed"], twin["says"]
+    assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read", "settle", "twin"]
+    assert read(tmp_path / "outcome.json")["summary"]["round_a_hole"] == study["series"][-1]["round"], "the twin solved the settled mesh"
 
 
 @needs_gmsh

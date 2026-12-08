@@ -824,7 +824,7 @@ def test_a_flat_sheets_rings_are_refined_until_its_answer_settles_on_lekhnitskii
         ply["angle_degrees"] = float(angle)
     reference = lekhnitskii_lowest(CROSS_PLY, 100e6)
     stages = []
-    solved = part_hole_study.settle(path, mapped, stated, most_elements=30_000, on_stage=stages.append)
+    solved = part_hole_study.settle(path, mapped, stated, most_elements=30_000, on_stage=stages.append, solve_at=solve)  # CalculiX's layer
     check = solved.answer["checks"][-1]
     assert check["name"] == HOLE_CHECK and check["passed"] and check["settled"] and not check["at_the_limit"], check["says"]
     series = check["series"]
@@ -868,7 +868,8 @@ def test_a_wall_solved_as_shells_whose_laminate_peaks_past_what_its_ring_is_meas
     edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
     pressed = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 10.0, "pushes_on": "side_a"}]
     for angles, passed in ((QUASI, True), (CROSS_PLY, False)):
-        solved = part_hole_study.settle(path, mapped, setup(["W1"], angles, clamped(("W1", edges[0]["id"]), ("W1", edges[-1]["id"])), pressed))
+        solved = part_hole_study.settle(path, mapped, setup(["W1"], angles, clamped(("W1", edges[0]["id"]), ("W1", edges[-1]["id"])), pressed),
+                                        solve_at=solve)  # CalculiX's shells, which since ADR-0182 amendment 8 only check a part's answer
         answer = solved.answer
         assert answer["mesh"]["element"] == "S8R" and solved.model.round_a_hole == 64
         (check,) = [c for c in answer["checks"] if c["name"] == HOLE_CHECK]
@@ -1006,11 +1007,11 @@ def test_the_balances_of_a_sheet_solved_in_its_plane_still_catch_a_planted_imbal
     path, mapped = part(parts, "strip")
     writer = part_solve.write_deck
 
-    def planted_deck(model, stated, applied):
+    def planted_deck(model, stated, applied, plane=True):
         nodes = model.mesh.nodes * 1e3
         across = [int(np.argmin(np.linalg.norm(nodes - [LENGTH / 2, y, 0.0], axis=1))) for y in (0.0, WIDTH)]
         lines = [f"{across[0] + 1}, 1, 10."] + ([f"{across[1] + 1}, 1, -10."] if planted == "couple" else [])
-        return writer(model, stated, applied).replace("*STATIC\n", "*STATIC\n*CLOAD\n" + "\n".join(lines) + "\n", 1)
+        return writer(model, stated, applied, plane).replace("*STATIC\n", "*STATIC\n*CLOAD\n" + "\n".join(lines) + "\n", 1)
 
     monkeypatch.setattr(part_solve, "write_deck", planted_deck)
     answer = solve(path, mapped, setup(["W1"], QUASI, clamped(("W1", "E4")), pulled((1000.0, 0.0, 0.0), ("W1", "E2"))),

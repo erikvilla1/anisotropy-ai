@@ -125,10 +125,25 @@ export function holeNotKnown(s: Pick<Fields["summary"], "verdict" | "hole_study"
  * and each finer mesh lowered the factor, that it fails all the same). Numbers are the package's, printed by `print`. */
 export function holeStudyWords(study: HoleStudy, notKnown: boolean, print: (value: number) => string): string {
   const meshes = `${study.meshes} meshes, from ${study.first.nodes} to ${study.rows.nodes} nodes round it`;
+  if (study.on === "peak") { // no criterion: the study settled the peak stress at the hole (ADR-0030 amendment 14), a stress, not a strength
+    return study.settled ? `The mesh round the hole was refined until the peak stress at the hole settled: ${meshes}, within an estimated ${print(100 * (study.left ?? 0))} %.`
+      : `The mesh round the hole was refined to the finest the element limit allows (${meshes}) and the peak stress at the hole did not settle, so it is not known from this mesh.`;
+  }
   if (study.settled) return `The mesh round the hole was refined until the answer settled: ${meshes}, within an estimated ${print(100 * (study.left ?? 0))} %.`;
   return `The mesh round the hole was refined to the finest the element limit allows (${meshes}) and the answer did not settle, `
     + (notKnown ? "so whether the coupon holds is not known from this mesh." : "but a ply fails and each finer mesh lowered R, so it fails all the same.");
 }
+/** An open-hole coupon's peak stress at its hole where no criterion gives an answer (ADR-0030 amendment 14): the package's value, read at
+ * the hole's edge, its unit, the run's study of the hole's rows in one line (`holeStudyWords`; null on a quick solve, which has none),
+ * and whether that stress is not known from this mesh. Null where the result has a verdict or no such stress. */
+export type HoleEdgeStat = { value: string; unit: string; line: string | null; notKnown: boolean };
+export function holeEdgeStat(fields: Fields, print: (value: number) => string): HoleEdgeStat | null {
+  const s = fields.summary, edge = s.hole_edge;
+  if (s.verdict || !edge) return null;
+  const study = s.hole_study ?? null, notKnown = Boolean(study && !study.settled);
+  return { value: print(edge.value), unit: fields.labels.stress ?? "", line: study ? holeStudyWords(study, notKnown, print) : null, notKnown };
+}
+
 /** Why a coupon's answer is not known yet, in one sentence: its laminate's peak beside the hole is past the largest its hole mesh is
  * measured for. The numbers are the package's, printed by `print`. */
 export const holePeakWords = (peak: { peak: number; measured_to: number }, print: (value: number) => string): string =>

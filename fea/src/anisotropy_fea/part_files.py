@@ -6,13 +6,19 @@ beside CalculiX's answer (ADR-0180).
 
 `request.json` is a part solve's request as the job takes it (`part_job`): the STEP file's name, the part map, the setup and optionally
 the element size. The first form solves it as the job does and writes `part-abaqus.inp` and `part-ansys.cdb`, the files the job writes
-beside its part-result; the second solves it again and prints what Abaqus and Ansys printed for those files beside CalculiX's answer.
-With `--files`, the files in that folder (the ones downloaded) must be the ones this solve writes, character for character, so the
-numbers read back are of the mesh solved here.
+beside its part-result; the second solves it again and prints what Abaqus and Ansys printed for those files beside CalculiX's answer
+on the model they state. Both forms mesh the part as the job does, a flat sheet's holes' rings refined until its answer settles
+(`part_hole_study.settle`), and the second has CalculiX solve that mesh as the files' composite shells, whichever model answered the
+part (ADR-0180 amendment 1). With `--files`, the files in that folder (the ones downloaded) must be the ones this solve writes,
+character for character, so the numbers read back are of the mesh solved here: a flat sheet's ring round a hole, laid in layers, can
+mesh differently on a repeat (ADR-0169 amendment 6), and its downloaded files are then refused.
 
-Both files state the model CalculiX solved (`part_solve.write_deck`), node for node and element for element: the same eight-node
-shells, the same plies in the same order, the same supports and every load as the same nodal forces. They are a second and a third
-solver's reading of one model, so they check the solver and the way the model is stated to it, not the model's assumptions.
+Both files state the part's mesh as eight-node composite shells (`part_solve.write_deck`), node for node and element for element: the
+same plies in the same order, the same supports and every load as the same nodal forces (ADR-0180 amendment 1). That is the model
+CalculiX solves when its shells answer; the twin's, solved after the answer, when our own shell answers (ADR-0182 amendment 4); and the
+same sheet stated ply by ply when CalculiX answers a flat sheet loaded in its plane as one plane-stress layer (ADR-0169 amendment 5).
+They are a second and a third solver's reading of that model, so they check the solver and the way the model is stated to it, not the
+model's assumptions.
 
 - Abaqus: S8R, a flat input file (no parts or assembly), in mm, N and MPa. Each orientation group of the solve is an element set with
   its own `*Orientation`: 1 along the region's 0 degree direction projected onto the group's plane, 3 the normal out of side A, and its
@@ -361,6 +367,7 @@ def write_files(solved: Solved, folder: Path, title: str = "A part's surfaces") 
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .part_hole_study import settle
     from .part_job import MOST_ELEMENTS, read_request
     from .part_solve import solve
 
@@ -377,7 +384,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("say --out to write the files, or --abaqus or --ansys to compare a run")
     try:
         step, part_map, setup, size = read_request(args.request)
-        solved = solve(step, part_map, setup, size, most_elements=args.most, shell="calculix")  # the files are CalculiX's model
+        answered = settle(step, part_map, setup, size, most_elements=args.most)  # the job's mesh, whichever model answers it (part_job)
+        solved = answered if answered.answer["solver"]["name"] == "CalculiX" and answered.answer["mesh"]["element"] == "S8R" else solve(
+            step, part_map, setup, most_elements=args.most, model=answered.model, shell="calculix", plane=False)  # the files' shells
         if args.out is not None:
             for path in write_files(solved, args.out).values():
                 print(path)
