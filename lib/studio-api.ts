@@ -1466,9 +1466,12 @@ const REPAIR_PLANS = "/v1/workspace/repair-plans";
 const repairPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${REPAIR_PLANS}/${encodeURIComponent(plan)}`;
 
 /** The engineer's sentence planned on the repair the page holds (ADR-0144, step 5): a repair is not a kept project, so the description
- * goes with the sentence. A 422 says, in the engine's words, why the repair cannot be read. */
-export async function askRepairPlan(apiBase: string, ask: string, repair: RepairDescription, signal?: AbortSignal): Promise<Plan> {
-  return readPlanOutput(await call(`${base(apiBase)}${REPAIR_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, repair }), signal }, "the plan"));
+ * goes with the sentence. For the next case of a sentence of several (two adhesives, one at a time), `casesDone` names the words of each
+ * case planned before (ADR-0144 amendment 7). A 422 says, in the engine's words, why the repair cannot be read. */
+export async function askRepairPlan(apiBase: string, ask: string, repair: RepairDescription, signal?: AbortSignal,
+  casesDone: readonly string[] = []): Promise<Plan> {
+  const body = casesDone.length ? { ask, repair, cases_done: casesDone } : { ask, repair };
+  return readPlanOutput(await call(`${base(apiBase)}${REPAIR_PLANS}`, { method: "POST", headers, body: JSON.stringify(body), signal }, "the plan"));
 }
 
 /** A repair's plan as it stands, its steps' states with it. */

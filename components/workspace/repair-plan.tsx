@@ -6,6 +6,7 @@ import { kindReports, kindViews, readyToAnswer, refusalLines, repairPlanAnswer, 
   type RepairRuns } from "@/lib/plan-kinds";
 import { bondWords, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, sliceWords } from "@/lib/repair";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
+import { planCount } from "@/lib/plan-steps";
 import { heldOf, useRepair } from "./repair-context";
 import { Sweep } from "./repair-sweep";
 
@@ -15,13 +16,15 @@ const SERVER_RUNS = new Set(["sweep", "solve", "bond"]);
  * changes, the sweep, its pick, the solve and the bond inside the request, so the card says what runs and counts the seconds; then the
  * repair it leaves becomes the page's, the sweep is shown with its pick, the solved slice with what it says of the pick, and the bond;
  * the page answers each answer step as the repair's chat would, and reports it. */
-export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual }: {
+export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun }: {
   flow: KindFlow;
   onFlow: (update: (flow: KindFlow) => KindFlow) => void;
   onApprove: () => void;
   onEdit: () => void;
   onPlanAgain: () => void;
   onUsual: () => void;
+  /** every step ended, each change and run done: a sentence of several cases plans its next case then (ADR-0144 amendment 7) */
+  onRun?: () => void;
 }) {
   const ctx = useRepair();
   const { apiBaseUrl } = ctx;
@@ -66,6 +69,16 @@ export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, o
     }
     onFlow((f) => ({ ...f, reported: { ...f.reported, ...Object.fromEntries(due.map((r) => [r.n, r.state])) } }));
   }, [views, stage, flow.reported, apiBaseUrl, plan.id, onFlow]);
+
+  // a plan of one case of several: once every step has ended, every change and run done, the next case is planned, once; a case whose
+  // change or run failed stops the chain there (ADR-0144 amendment 7, as a coupon's, amendment 5)
+  const ranAll = stage === "approved" && planCount(views).ended && views.every((v) => v.tool === "answer" || v.state === "done");
+  const told = useRef(false);
+  useEffect(() => {
+    if (!ranAll || told.current || !onRun) return;
+    told.current = true;
+    onRun();
+  }, [ranAll, onRun]);
 
   const reasons = refusalLines(plan.reason);
   return (

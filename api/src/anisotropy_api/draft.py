@@ -33,7 +33,7 @@ from pydantic import ValidationError
 
 from anisotropy_engine.wing.shape_changes import WingShapeChange, change_wing_shape, wing_shape_map
 
-from . import repair_shape_tools, setup_tools, shape_tools, wing_shape_tools
+from . import repair_shape_tools, setup_tools, shape_tools, tool_list, wing_shape_tools
 from .assistant import DRAFT_SYSTEM
 from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, plan_with, said_back,
                       shown_numbers)
@@ -74,25 +74,9 @@ MAX_FEA = 6  # the spans of the sentence carried to FEA
 TIMES_WORDS = {"double": Decimal(2), "doubled": Decimal(2), "twice": Decimal(2), "triple": Decimal(3), "tripled": Decimal(3),
                "half": Decimal("0.5"), "halve": Decimal("0.5"), "halved": Decimal("0.5")}
 
-# What each tool does and takes, in the words the model is shown.
-TOOL_WORDS: dict[str, str] = {
-    "set": "Set a size to a value: size, value as written and its unit as written beside it.",
-    "scale": "Make a size a share larger or smaller: size and either percent (the percentage as written, with grow true for longer, wider "
-             "or bigger and false for shorter, narrower or smaller) or times (a multiple as written: a number, or double, twice, triple "
-             "or half).",
-    "add": "Add an amount to a size, or take it away: size, value as written (a minus sign to take away, when the words say shorter, "
-           "narrower or smaller) and its unit.",
-    "feature": "Turn a feature of the template on or off: feature, on, and to turn one on its sizes, each as a size and a value as "
-               "written, with unit; the repair's cover plies take their angles too.",
-    "add_rib": "A wing's rib added at a place along the half span: at, as written, with unit (a length from the root, or %).",
-    "remove_rib": "A wing's rib taken away: rib, its number counted from the root (the root's is 1).",
-    "move_rib": "A wing's rib moved: rib, and at (where to) or by (how far, signed), with unit.",
-    "add_steps": "Steps added to a repair: count; and angles for the new plies where the patch's plies are listed.",
-    "remove_steps": "Steps taken away from a repair: count.",
-    "set_steps": "A repair's number of steps set: count.",
-    "regroup": "The repair's plies regrouped so each step has count plies.",
-    "regroup_steps": "The repair's plies regrouped into count steps.",
-}
+# What each tool does and takes, in the words the model is shown: the one tool list's words for the draft (ADR-0183 amendment 4), the
+# shape steps of the materials group and the repair's step changes, the repair group's, in the draft's own words.
+TOOL_WORDS: dict[str, str] = {t.name: t.words_at("draft") for t in tool_list.offered("draft")}
 
 
 # ------------------------------------------------------------------------------------------------- the templates' starting parts

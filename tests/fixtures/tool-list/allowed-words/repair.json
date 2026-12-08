@@ -1,0 +1,15 @@
+{
+ "repair.describe": ["ADR number"],
+ "repair.read_repair": ["engine"],
+ "repair.read_repair.repair": [".toml"],
+ "repair.repair_results": ["ADR number"],
+ "repair.repair_results.repair": [".toml"],
+ "repair.preview_repair_change": ["engine"],
+ "repair.preview_repair_change.repair": [".toml"],
+ "repair.sweep_repair.repair": [".toml"],
+ "repair.read_repair_shape": ["engine"],
+ "repair.read_repair_shape.repair": [".toml"],
+ "repair.preview_repair_shape_change": ["engine"],
+ "repair.preview_repair_shape_change.repair": [".toml"],
+ "repair.preview_repair_shape_change.$defs.RepairShapeChange": ["ADR number", "API"]
+}
