@@ -37,6 +37,9 @@ test("an answer is shown in the page's symbols, its first sentence the heading, 
   assert.equal(two.heading, "Ply 4 fails first.");
   assert.deepEqual(two.more, ["It is loaded across its fibres."]);
   assert.equal(two.note, "From the results and our theory pages. Preview: run the analysis to verify.");
+  // a preview the page words itself, an open-hole coupon's on the first mesh round its hole (ADR-0030 amendment 13)
+  assert.equal(whyLines(answer(), "Preview on the first mesh round the hole: the run refines it until the answer settles.").note,
+    "From the results and our theory pages. Preview on the first mesh round the hole: the run refines it until the answer settles.");
   // where the result is read, from the fact sheet, leads the line (ADR-0102 amendment 2)
   assert.equal(whyLines(answer(), false, readAt({ basis: "the gauge section" })).note, "Read in the gauge section. From the results and our theory pages.");
   assert.equal(readAt({ basis: "" }), null);
