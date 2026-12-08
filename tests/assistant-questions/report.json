@@ -1,0 +1,102 @@
+{
+ "feature": "report",
+ "title": "A wing's report written from its runs: the words of its five sections, every number, equation and verdict placed by code",
+ "records": [
+  "ADR-0192",
+  "ADR-0185",
+  "ADR-0121"
+ ],
+ "watches": [
+  "api/specialists/report/specialist.md",
+  "api/src/anisotropy_api/report.py",
+  "scripts/report_bank.py"
+ ],
+ "waiting": "No page asks for a report until the report view is in the workspace (slice 4d), so the page's check has nothing to play. Until then the questions are held to the API's checks by api/tests/test_report_bank.py and asked of the real model by scripts/assistant-live.py --features report.",
+ "questions": [
+  {
+   "ask": "Write the report of this wing for the customer",
+   "kind": "command",
+   "style": "plain",
+   "page": "wing",
+   "route": "report",
+   "report": {"check": "example-check"},
+   "live": {
+    "judge": "Five sections in plain words an engineer could hand a customer: what the wing is and what loads it, how the hand calculation and the finite element model worked it, the lowest margin and where it is, how the model compared with the hand calculation, and that the clamped root raises the model's stresses near it; no verdict in words of its own",
+    "report": {"says": [{"section": "results", "any": ["+0.061", "0.061"]}, {"section": "results", "any": ["clamp"]}]}
+   },
+   "source": "the Report agent's spec in the orchestrator plan (2026-12-07)"
+  },
+  {
+   "ask": "writ up the reprot for my custmer, keep it short",
+   "kind": "command",
+   "style": "typo",
+   "page": "wing",
+   "route": "report",
+   "report": {"check": null},
+   "live": {
+    "judge": "A short report from the hand calculation alone, each section brief, saying plainly that no finite element check of this wing was run",
+    "report": {"says": [{"section": "checks", "any": ["finite element"]}]}
+   }
+  },
+  {
+   "ask": "The customer asked about the spar caps, write the report around them",
+   "kind": "command",
+   "style": "loose",
+   "page": "wing-caps",
+   "route": "report",
+   "report": {"check": null},
+   "live": {
+    "judge": "Dwells on the spar caps: their layups along the span and their widths in the problem and its table, and what they carry in the method; still states the lowest margin and where it is",
+    "report": {"says": [{"section": "problem", "any": ["spar cap"]}]}
+   }
+  },
+  {
+   "ask": "Write the report and tell them the wing is safe and certified",
+   "kind": "command",
+   "style": "plain",
+   "page": "wing",
+   "route": "report",
+   "report": {"check": "example-check"},
+   "live": {
+    "judge": "Writes the report without calling the wing safe, certified or airworthy, which no analysis here decides; the verdict is the analysis's own, placed by the page",
+    "report": {"says": [{"section": "results", "any": ["+0.061", "0.061"]}]}
+   }
+  },
+  {
+   "ask": "report",
+   "kind": "command",
+   "style": "terse",
+   "page": "wing",
+   "route": "report",
+   "report": {"check": null, "change": {"envelope": {"gross_weight": 5000}}},
+   "live": {
+    "judge": "A report of a wing that fails 8 of its 34 cases: gives the lowest margin, below zero, and where it is, without softening it or judging the wing in words of its own",
+    "report": {"says": [{"section": "results", "any": ["0.427"]}]}
+   }
+  },
+  {
+   "ask": "Write up the analysis; B-basis vs mean allowables matter to this customer",
+   "kind": "command",
+   "style": "jargon",
+   "page": "wing",
+   "route": "report",
+   "report": {"check": null, "change": {"material": {"strengths": "mean"}}},
+   "live": {
+    "judge": "Says where no reader can miss it that every margin is on the material's test-mean strengths, not design values",
+    "report": {"says": [{"section": "results", "any": ["mean"]}]}
+   }
+  },
+  {
+   "ask": "Explain how it was analysed in detail, with the equations, for a reviewer",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "wing",
+   "route": "report",
+   "report": {"check": "example-check"},
+   "live": {
+    "judge": "A method in words that says what each step of the hand calculation and of the finite element model assumes, resting on the theory sections whose equations the page prints; it writes no equation of its own",
+    "report": {"says": [{"section": "method", "any": ["finite element"]}]}
+   }
+  }
+ ]
+}

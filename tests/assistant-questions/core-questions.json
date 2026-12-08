@@ -1,0 +1,583 @@
+{
+  "feature": "core-questions",
+  "title": "The four result questions every analysis answers",
+  "records": [
+    "ADR-0121 amendment 17",
+    "ADR-0099",
+    "ADR-0128",
+    "ADR-0136",
+    "ADR-0141",
+    "ADR-0172",
+    "ADR-0184"
+  ],
+  "watches": [
+    "lib/result-failure.ts",
+    "lib/result-question.ts",
+    "lib/wing-chat.ts",
+    "lib/repair-chat.ts",
+    "lib/joint-chat.ts",
+    "lib/part-page.ts"
+  ],
+  "questions": [
+    {
+      "ask": "where does it fail first and in which ply?",
+      "kind": "which",
+      "style": "plain",
+      "page": "results",
+      "route": "failure",
+      "answer": {
+        "kind": "failure",
+        "heading": "Ply 4 (90°) fails first",
+        "says": [
+          "element 183",
+          "gauge section"
+        ],
+        "marks": true
+      },
+      "source": "the founder's four questions every analysis answers, 2026-12-08: where it fails first and in which ply, by which criterion and its value there, where the largest stress is and how large, the margin and the load that fails it"
+    },
+    {
+      "ask": "which failure criterion governs, and what is its value there?",
+      "kind": "which",
+      "style": "plain",
+      "page": "results",
+      "route": "failure",
+      "answer": {
+        "kind": "failure",
+        "says": [
+          "Tsai-Hill",
+          "1.032 ×"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "which ply fails first by tsai wu",
+      "kind": "which",
+      "style": "jargon",
+      "page": "results",
+      "route": "failure",
+      "answer": {
+        "kind": "failure",
+        "says": [
+          "Tsai-Wu is not in this result",
+          "f12*",
+          "Layup and material"
+        ]
+      }
+    },
+    {
+      "ask": "where is the max stress and how big is it?",
+      "kind": "which",
+      "style": "loose",
+      "page": "results",
+      "route": "value",
+      "answer": {
+        "kind": "extremes",
+        "says": [
+          "Largest σ₁: 1203 MPa",
+          "ply 2 (0°)",
+          "element 73"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "whats the margin and what load fails it",
+      "kind": "value",
+      "style": "typo",
+      "page": "results",
+      "route": "model",
+      "offline": "patterns",
+      "live": {
+        "request": {
+          "kind": "failure"
+        }
+      },
+      "answer": {
+        "kind": "failure",
+        "says": [
+          "1.032 ×",
+          "16740 N"
+        ],
+        "marks": true
+      },
+      "gap": "10: with no model, “whats the margin” is not read as a question of failure"
+    },
+    {
+      "ask": "where does the plate fail first, which ply?",
+      "kind": "which",
+      "style": "plain",
+      "page": "plate-results",
+      "route": "failure",
+      "answer": {
+        "kind": "failure",
+        "heading": "Ply 4 (90°) fails first",
+        "says": [
+          "no single value"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "max stress in the plate and where",
+      "kind": "which",
+      "style": "terse",
+      "page": "plate-linear",
+      "route": "value",
+      "answer": {
+        "kind": "extremes",
+        "says": [
+          "Largest σ₁: 189.1 MPa",
+          "ply 7 (0°), top face",
+          "element 5"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "at what load does the plate fail?",
+      "kind": "value",
+      "style": "plain",
+      "page": "plate-linear",
+      "route": "failure",
+      "answer": {
+        "kind": "failure",
+        "says": [
+          "5.29 × every applied load",
+          "6349 N"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "where does the wing fail first and in which ply?",
+      "kind": "which",
+      "style": "plain",
+      "page": "wing",
+      "route": "wing-result",
+      "answer": {
+        "kind": "result",
+        "says": [
+          "upper skin",
+          "at the root",
+          "0° ply"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "which failure criterion governs, and what is its value there?",
+      "kind": "which",
+      "style": "plain",
+      "page": "wing",
+      "route": "wing-result",
+      "answer": {
+        "kind": "result",
+        "heading": "Maximum stress: strength ratio 1.592, upper skin",
+        "says": [
+          "at the root",
+          "0° ply",
+          "+0.061"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "where is the max stress and how big is it?",
+      "kind": "which",
+      "style": "loose",
+      "page": "wing",
+      "route": "wing-result",
+      "answer": {
+        "kind": "result",
+        "says": [
+          "945.2 MPa",
+          "upper skin",
+          "At the root"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "what load does the wing fail at?",
+      "kind": "value",
+      "style": "plain",
+      "page": "wing",
+      "route": "wing-result",
+      "answer": {
+        "kind": "result",
+        "heading": "First ply failure at 1.592 × limit load",
+        "says": [
+          "Upper skin",
+          "case 6",
+          "+0.061"
+        ],
+        "never": [
+          "Yes"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "what is the tsai-wu there?",
+      "kind": "value",
+      "style": "terse",
+      "page": "wing",
+      "route": "wing-result",
+      "answer": {
+        "kind": "result",
+        "heading": "Not by Tsai-Wu: this wing is checked by maximum stress",
+        "says": [
+          "1.592",
+          "failure criterion on the Loads step"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "where does the repair fail first and in which ply?",
+      "kind": "which",
+      "style": "plain",
+      "page": "repair-plies",
+      "route": "repair-result",
+      "answer": {
+        "kind": "result",
+        "heading": "The bond softens first, at 183.1 N/mm",
+        "says": [
+          "laminate ply 4 (90°)",
+          "460.3 N/mm"
+        ],
+        "never": [
+          "Laminate ply 6 (−45°) at"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "which ply cracks first?",
+      "kind": "which",
+      "style": "terse",
+      "page": "repair-plies",
+      "route": "repair-result",
+      "answer": {
+        "kind": "result",
+        "says": [
+          "ply"
+        ],
+        "never": [
+          "does not keep"
+        ],
+        "marks": true
+      },
+      "gap": "1: the run carried until the slice cannot hold the load keeps the load the plies first crack at and the worst crack at the largest load held, not which ply cracks first or where the bond first softens (needs the first crack's ply and place stored)"
+    },
+    {
+      "ask": "which criterion limits it first and at what value?",
+      "kind": "which",
+      "style": "plain",
+      "page": "repair-solved",
+      "route": "repair-result",
+      "answer": {
+        "kind": "result",
+        "says": [
+          "elastic limit in shear",
+          "259.8 N/mm"
+        ]
+      }
+    },
+    {
+      "ask": "whats the largest stress in the plies",
+      "kind": "which",
+      "style": "typo",
+      "page": "repair-solved",
+      "route": "repair-result",
+      "answer": {
+        "kind": "result",
+        "heading": "13.92 MPa tension across the fibres, laminate ply 6 (−45°)",
+        "says": [
+          "37.46 mm from the middle",
+          "460.3 N/mm"
+        ],
+        "never": [
+          "in the adhesive"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "where is the max stress and how big is it?",
+      "kind": "which",
+      "style": "loose",
+      "page": "repair-solved",
+      "route": "repair-result",
+      "answer": {
+        "kind": "result",
+        "says": [
+          "12.65 MPa",
+          "11.55 MPa"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "what load does the repair fail at?",
+      "kind": "value",
+      "style": "plain",
+      "page": "repair-plies",
+      "route": "repair-result",
+      "answer": {
+        "kind": "result",
+        "says": [
+          "1,188 N/mm"
+        ]
+      }
+    },
+    {
+      "ask": "which ply fails first in the joint?",
+      "kind": "which",
+      "style": "plain",
+      "page": "joint",
+      "route": "joint-plan",
+      "offline": "joint-help",
+      "answer": {
+        "says": [
+          "ply"
+        ]
+      },
+      "gap": "1: the adherends' plies are not checked, so which ply fails first is not answered (needs a ply check of each adherend)"
+    },
+    {
+      "ask": "where is the max stress and how big is it?",
+      "kind": "which",
+      "style": "loose",
+      "page": "joint",
+      "route": "joint-answer",
+      "answer": {
+        "kind": "answer",
+        "says": [
+          "22.66 MPa",
+          "step 1"
+        ],
+        "marks": true
+      },
+      "gap": "the largest shear is said with its place, but the place is not marked on the model"
+    },
+    {
+      "ask": "what is the margin and what load fails it?",
+      "kind": "value",
+      "style": "plain",
+      "page": "joint",
+      "route": "joint-answer",
+      "answer": {
+        "kind": "answer",
+        "says": [
+          "386.1 N/mm"
+        ]
+      }
+    },
+    {
+      "ask": "where does it fail first and in which ply?",
+      "kind": "which",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "W2 (Lower skin) fails first: ply 4 (90°)",
+        "says": [
+          "16.9",
+          "transverse tension",
+          "maximum stress",
+          "(110.8, 1.76, −15.46) mm"
+        ],
+        "never": [
+          "Yes"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "which failure criterion governs and what is its value there?",
+      "kind": "which",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "Maximum stress: strength ratio 16.9, on W2",
+        "says": [
+          "ply 4 (90°)",
+          "(110.8, 1.76, −15.46) mm"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "where is the max stress and how big is it?",
+      "kind": "which",
+      "style": "loose",
+      "page": "part",
+      "route": "plan",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-stresses",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "188.5 MPa along the fibres, in tension, on W1",
+        "says": [
+          "ply 1 (0°)",
+          "at the edge of hole H2",
+          "In-plane shear: −11.87 MPa",
+          "Across the fibres, in tension: 10.55 MPa"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "what is the margin and what load fails it?",
+      "kind": "value",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing-stresses",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "Not known: first ply fails at the joint where W2 meets W3",
+        "says": [
+          "This mesh gives 8.625 kPa on L1, 17.3 × the load stated",
+          "grows as the mesh is refined",
+          "No margin of safety is worked out here"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "wher is the largest stress on the wing",
+      "kind": "which",
+      "style": "typo",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing-stresses",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "At the joint where W1 meets W5: not known from this model",
+        "says": [
+          "The largest fibre stress lies there. This mesh gives 81 MPa in compression",
+          "grows as the mesh is refined",
+          "Read a probe a short distance off"
+        ],
+        "marks": true
+      },
+      "source": "the four core questions, read from each wall's largest ply stresses and the loads at first ply failure (ADR-0198 amendment 3), 2026-12-08"
+    },
+    {
+      "ask": "at what load does the first ply fail?",
+      "kind": "value",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-stresses",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "First ply failure at (12,140, 0, 0) N on L1",
+        "says": [
+          "6.07 × the load stated",
+          "ply 2 (90°)",
+          "at the edge of hole H2"
+        ],
+        "marks": true
+      },
+      "source": "the four core questions, read from each wall's largest ply stresses and the loads at first ply failure (ADR-0198 amendment 3), 2026-12-08"
+    },
+    {
+      "ask": "what are the stresses where it fails first?",
+      "kind": "value",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-stresses",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "W1 (Skin panel) fails first: ply 2 (90°)",
+        "says": [
+          "−2.95 MPa along the fibres, 10.55 MPa across them and 0.9565 MPa in-plane shear"
+        ],
+        "marks": true
+      },
+      "source": "the four core questions, read from each wall's largest ply stresses and the loads at first ply failure (ADR-0198 amendment 3), 2026-12-08"
+    },
+    {
+      "ask": "does the part hold?",
+      "kind": "yes-no",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "opens": "Yes",
+        "says": [
+          "16.9",
+          "Lower skin"
+        ]
+      }
+    },
+    {
+      "ask": "wher does the panel fail frist",
+      "kind": "which",
+      "style": "typo",
+      "page": "part",
+      "route": "plan",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-surface",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "W1 (Skin panel) fails first: ply 7 (90°)",
+        "says": [
+          "9.44"
+        ],
+        "never": [
+          "Yes"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "what is the tsai-wu there?",
+      "kind": "value",
+      "style": "jargon",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "Not by Tsai-Wu: this result is by maximum stress",
+        "says": [
+          "f12*",
+          "16.9"
+        ]
+      },
+      "source": "the founder's words, 2026-12-08: \"what is the tsai wu\""
+    }
+  ]
+}

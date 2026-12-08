@@ -24,8 +24,9 @@ WORDS = ROOT / "tests" / "fixtures" / "specialists" / "words.json"
 BANKS = ROOT / "tests" / "assistant-questions"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
 AGENTS = ("coupon-plate", "first-draft", "joint", "part", "repair", "wing")  # the planners
-WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "repair")
-READ_ONLY = ("composite", "optimization")  # the plan: they start read-only, part of no planner yet
+WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "repair", "report")
+# The plan: they start read-only, part of no planner yet; the Report agent reads only, and is asked in a call of its own (ADR-0192).
+READ_ONLY = ("composite", "optimization", "report")
 
 
 def now() -> dict:
@@ -201,7 +202,7 @@ OWNERS = {
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
 WORDS_ON = {"cad": ["first-draft"], "composite": [], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
-            "repair": ["part", "repair"]}
+            "repair": ["part", "repair"], "report": ["write"]}
 
 
 def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_owner():
@@ -225,12 +226,13 @@ def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_o
     assert unshown == {"part.read_part_model"}
 
 
-def test_composite_and_optimization_only_read_and_no_planner_is_made_of_them_yet():
+def test_composite_optimization_and_report_only_read_and_no_planner_is_made_of_them_yet():
     for name in READ_ONLY:
         spec = specialists.agent(name)
         spec.check_tools()
         assert {tool_list.tool(t).kind for t in spec.tools} == {"reads"}, f"{name} starts read-only"
-        assert spec.words == {} and not any(name in frame.agents for frame in specialists.every())
+        assert sorted(spec.words) == sorted(specialists.AGENT_CALLS.get(name, ())), f"{name} has words only for its own calls"
+        assert not any(name in frame.agents for frame in specialists.every())
 
 
 def test_an_agents_words_are_placed_where_the_planner_names_it_and_its_version_follows_the_agent(folder):
@@ -274,6 +276,12 @@ def test_a_planner_or_an_agent_composed_wrong_is_refused_by_what_is_wrong(folder
     with pytest.raises(SpecialistFileError, match=reason):
         specialists.load("part").tools_offered()
         specialists.load("coupon-plate").tools_offered()
+
+
+def test_an_agents_words_under_a_heading_neither_a_planner_nor_a_call_of_its_own_are_refused(folder):
+    rewrite(folder, "report", "## write\n", "## writes\n")
+    with pytest.raises(SpecialistFileError, match="## writes is neither a planner nor a call of its own"):
+        specialists.agent("report")
 
 
 def test_two_agents_may_not_own_one_tool_of_a_planner(folder):

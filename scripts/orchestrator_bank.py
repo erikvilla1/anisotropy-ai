@@ -20,7 +20,7 @@ BANK = ROOT / "tests" / "assistant-questions" / "orchestrator.json"
 FEATURE = "orchestrator"
 ROUTES = ("stages", "next")
 # The kind of project a bank's page holds (the pages of tests/assistant-questions/harness.ts the orchestrator's questions are asked on).
-KIND_OF_PAGE = {"wing": "wing", "wing-caps": "wing", "plate": "plate", "setup": "coupon", "ready": "coupon", "results": "coupon"}
+KIND_OF_PAGE = {"wing": "wing", "wing-caps": "wing", "plate": "plate", "setup": "coupon", "ready": "coupon", "results": "coupon", "repair": "repair"}
 REFERENCE_LINE = "Do this stage's part of the sentence"
 REFERENCE_QUESTION = "What would you like done here?"
 
