@@ -20,7 +20,7 @@ reads it and solves the same mesh:
   when it pushes on side A. Each load states the total it put on. The S8R element's edges are straight and its middle nodes halfway,
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
 - Supports hold a node's six freedoms when clamped, its three translations when pinned, and when simply supported the two displacements
-  and the turning `part_solve.node_hold` gives (ADR-0169 amendment 5), in the global axes only: a hold along other axes is refused. Every support's force
+  and the turning `part_solve.node_hold` gives (ADR-0169 amendment 7), in the global axes only: a hold along other axes is refused. Every support's force
   and moment come out of the solve, K u - f at its held freedoms, moments included: there is no expanded brick to integrate and no
   printed reaction to compare with, and the reactions balance the loads to roundoff.
 - Every ply's faces at each element's four Gauss points (`facet_shell.facet_ply_faces`), stressed by the engine's laminate theory of
@@ -250,7 +250,7 @@ def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np
 def our_holds(model: PartModel, setup: Setup, ours: OurShell) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float]]:
     """Each support's corner nodes (a node on two supports' edges counted with the first that lists it, as `part_solve.held_nodes`
     counts it) and every held freedom, at zero: a clamped node's six, a pinned node's three translations, a simply supported node's
-    two displacements and one turning (ADR-0169 amendment 5), every support at a node together. Our shell holds a freedom along the
+    two displacements and one turning (ADR-0169 amendment 7), every support at a node together. Our shell holds a freedom along the
     part's own axes only, so a hold along other axes (a simply supported edge that runs along none of them) is refused in words."""
     owned, holds = held_nodes(model, setup)
     owned = {key: nodes[nodes < ours.corners] for key, nodes in owned.items()}

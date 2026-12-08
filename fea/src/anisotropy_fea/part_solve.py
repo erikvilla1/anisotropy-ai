@@ -332,7 +332,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
           model: PartModel | None = None, shell: str | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
     names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4), CalculiX
-    when a support holds an edge that runs along none of the part's axes (ADR-0169 amendment 5, which our shell refuses): our shell takes
+    when a support holds an edge that runs along none of the part's axes (ADR-0169 amendment 7, which our shell refuses): our shell takes
     the mesh made here and needs no CalculiX (`part_shell.solve_model`), so `workdir` and `ccx` are CalculiX's alone. With
     `most_elements`, a part whose surfaces take more elements than that at the element size is refused, a ceiling stated for
     `CEILING_PLIES` plies and lowered for more (`most_elements_for`): before it is meshed, by its area at that size
@@ -379,7 +379,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
     if shell == "ours" and chosen and any(hold.axes is not None for hold in held_nodes(model, stated)[1].values()):
-        shell = "calculix"  # our shell holds a node only along the part's axes; CalculiX holds an edge in its own (ADR-0169 amendment 5)
+        shell = "calculix"  # our shell holds a node only along the part's axes; CalculiX holds an edge in its own (ADR-0169 amendment 7)
     if shell == "ours":
         from .part_shell import solve_model  # it reads this module's model and answer: imported here, so neither imports the other first
         return solve_model(model, stated, part_map, stage, began)
