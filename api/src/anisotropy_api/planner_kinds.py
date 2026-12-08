@@ -395,10 +395,12 @@ REPAIR_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
                "load": "the load per unit width the adhesive is to stay elastic at, as written, or null",
                "load_unit": "the unit written beside the load, or null"}),
     "use_pick": ("Make the repair the sweep's pick, right after the sweep: the pick is the sweep's own, so this step takes no value.", {}),
-    "solve": ("Solve the slice of the repair as it then stands (a few seconds): its bondline's shear and peel, its plies and what reaches "
-              "its limit first; after use_pick, the pick held to the load the sweep named.",
+    "solve": ("Solve the slice of the repair as it then stands (a few seconds), a finite element model of it that checks the hand "
+              "calculation: its bondline's shear and peel, its plies and what reaches its limit first; after use_pick, the pick held to "
+              "the load the sweep named.",
               {"cut_faces": "whether the adhesive on the cut faces of a flush repair carries load (bonded) or not (open); null for open"}),
-    "bond": ("Follow the repair's bond until it lets go (up to a minute or so): the load where it first softens and where it lets go.", {}),
+    "bond": ("Follow the repair's bond past its elastic limit until it lets go (up to a minute or so): the load where it first softens "
+             "and where it lets go. Not for the elastic limit load itself, which the hand calculation gives.", {}),
     "answer": ("Answer a question about the result of the sweep, the solve or the bond, from the result's own values, after it.",
                {"question": "the engineer's question about the result, in one short sentence"}),
 }
@@ -499,8 +501,10 @@ def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None
 
 
 def _materials_held(repair: dict[str, Any]) -> dict[str, Any]:
-    """What the repair's laminate, patch and cover plies are made of now, by the library's id or as typed, and their plies: never a
-    typed material's name (R-11)."""
+    """What the repair's laminate, patch and cover plies are made of now, by the library's id or as typed, their plies, and one ply's
+    thickness in the repair's units as the engine reads it (a library material's own, ADR-0144 amendment 6), so a question asked back
+    may name the rule a flush patch's plies keep: never a typed material's name (R-11)."""
+    thick = _ply_thicknesses(repair)
     held: dict[str, Any] = {}
     for table in ("parent", "patch", "cover"):
         stated = repair.get(table)
@@ -510,7 +514,24 @@ def _materials_held(repair: dict[str, Any]) -> dict[str, Any]:
         material = f"the library's {stated['library']}" if "library" in stated else "typed" if "E1" in stated else "the laminate's"
         layup = stated.get("layup")
         held[table] = {"material": material, "plies": len(layup) if isinstance(layup, list) else None}
+        if table in thick:
+            held[table]["ply_thickness"] = thick[table]
     return held
+
+
+def _ply_thicknesses(repair: dict[str, Any]) -> dict[str, str]:
+    """One ply's thickness of the laminate, the patch and the cover plies, written with the repair's length unit ("0.1829 mm"); none
+    when the engine cannot read the repair as it stands."""
+    try:
+        read, _ = repair_from_dict(repair)
+    except REFUSALS:
+        return {}
+    factor, unit = _system(repair)["length"]
+    out: dict[str, str] = {}
+    for table, material in (("parent", read.parent_material), ("patch", read.patch_material), ("cover", read.cover_material)):
+        if material is not None:
+            out[table] = f"{material.ply_thickness_m / factor:.6g} {unit}"
+    return out
 
 
 def repair_schema() -> dict[str, Any]:
@@ -720,10 +741,19 @@ def tool_needs(tool: str, repair: dict[str, Any]) -> str | None:
     return None if not needs else "To follow the bond until it lets go the repair needs: " + "; ".join(need["words"] for need in needs) + "."
 
 
+# Words that ask what happens past the adhesive's elastic limit, the only reason to follow the bond (ADR-0144 amendment 6): the elastic
+# limit load, where the adhesive's shear first reaches its strength or allowable, is the hand calculation's own answer.
+PAST_ELASTIC = re.compile(r"\bfollow\w* (?:the |its )?bond\b|\bbond (?:is |be )?followed\b|\blet(?:s|ting)? go\b|\bsoften\w*|\bde-?bond\w*"
+                          r"|\bfail\w*|\bultimate\b|\bbreak\w*|\bunzip\w*|\b(?:past|beyond) (?:the |its )?elastic\b", re.IGNORECASE)
+NO_BOND_ASKED = ("the sentence asks nothing past the adhesive's elastic limit (where the bond softens, lets go or fails), and the load "
+                 "where the adhesive reaches its strength or allowable is the hand calculation's own answer: plan no bond")
+
+
 def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]) -> Checked:
     """A repair's plan judged against the sentence and the description it was worked out on: only the tools on offer; every quote words of
     the sentence; every number the sentence's (a unit converted only by the engine); the changes and one sweep first, `use_pick` only
-    right after a sweep that names a load and with no value of its own (the pick is the sweep's); then the solve and the bond, each once;
+    right after a sweep that names a load and with no value of its own (the pick is the sweep's); then the solve and the bond, each once,
+    the bond only when the sentence asks past the adhesive's elastic limit (`PAST_ELASTIC`);
     then the answers; at most `MAX_STEPS` steps. Then everything previewed by the engine in order, every one or none: each change, the
     sweep worked by hand, its pick (a sweep with none refuses the plan with its own answer), and what a solve or a bond still needs."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(repair_view(sentence, repair)))
@@ -760,6 +790,9 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 refuse("an answer reads the result of a change worked by hand, the sweep, the solve or the bond, so it comes after one of them")
             else:
                 planned.append((index, tool, None, quote, args["question"].strip()))
+            continue
+        if tool == "bond" and not PAST_ELASTIC.search(sentence):
+            refuse(NO_BOND_ASKED)
             continue
         if tool in ("solve", "bond"):
             if tool in ran:

@@ -132,6 +132,15 @@ def test_a_change_keeps_the_rest_and_a_thickness_in_plies_is_multiplied_out_by_t
                    "step 3: load-in 0.02 in (2 plies)"
 
 
+def test_a_value_typed_in_another_unit_is_shown_as_typed_beside_the_joints_own():
+    # the engineer sees what they typed, and what the joint holds (the check of 2026-12-08: a line showing only "525.381 N/mm" dropped it)
+    ask = "the load is 2500 lb/in and the strap is 200 GPa"
+    raw = plan(step("describe", ask, stated=[said("applied.load", "2500", "lb/in"), said("adherends.load_out.modulus", "200", "GPa")], whole=False))
+    out = checked(raw, ask, held())
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"] == "Describe the joint: the load 2500 lb/in (437.817 N/mm); the load-out adherend: 200 GPa (200000 MPa)"
+
+
 @pytest.mark.parametrize("raw, words", [
     (with_entry(GOOD, 2, value="200"), "200 is not a number the sentence writes"),  # the model converted 29 Msi
     (with_entry(GOOD, 2, unit="GPa"), "the unit GPa is not written in the sentence"),

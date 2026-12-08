@@ -519,6 +519,17 @@ def verdict_of(whole: dict[str, dict[str, Any]], gauge: dict[str, dict[str, Any]
     return out
 
 
+def verdict_factor(deck: Deck, solution: Solution, criteria: tuple[str, ...] | None = None) -> float | None:
+    """The verdict's factor alone, read as `field_data` reads it (its basis, the gauge section where the coupon has one, and its earliest
+    criterion), without the fields: what a study of the rows round a hole compares from mesh to mesh (ADR-0030 amendment 13), at a
+    tenth of the time. None without a criterion."""
+    field = element_ply_states(solution)
+    failures = failures_of(deck, solution, field, criteria, answer_edges(deck, solution))
+    gauge = gauge_failures(deck, solution, failures, isinstance(solution, ShellSolution), gauge_reading(deck, solution))
+    table = gauge if gauge else failures
+    return min(float(found.factor) for found in table.values()) if table else None
+
+
 FOLLOW_FROM = 0.5
 """The deflection over the thickness past which a linear solve of a plate overstates it by about a tenth or more, so its shape is worth
 following (ADR-0142): the clamped plate of `tests/fixtures/studio-followed/` is 10 % over at a linear deflection of half its thickness."""
@@ -540,9 +551,41 @@ def run_answer(summary: dict[str, Any]) -> dict[str, Any] | None:
               "ply": int(first["ply"]), "angle": float(first["angle"]), "face": first["face"]}
     if summary.get("followed"):  # a plate whose shape was followed (ADR-0142): the factor is one over the failure index, no multiple of the load
         answer["followed"] = True
-    if not answer["fails"] and (summary.get("hole_peak") or {}).get("beyond"):  # no ply fails as read, but the peak beside the hole is past
-        answer["not_known"] = True  # what its mesh is measured for, so the factor can read high (ADR-0030 amendment 12)
+    if hole_not_known(summary):  # the hole's rows did not settle the answer, or a quick solve past the peak its rows are measured for
+        answer["not_known"] = True
     return answer
+
+
+def hole_summary(study: dict[str, Any]) -> dict[str, Any] | None:
+    """The study of an open-hole coupon's hole rows (`hole_study.settle`, ADR-0030 amendment 13) as the fields carry it: whether the
+    answer settled, the estimated error left (a fraction, or None where the series did not move one way with shrinking steps), the rows
+    the answer is on, the rows the study began on (the second solver's mesh), the series the estimate is made on, how many meshes
+    were solved, and whether the last series is the finest the element limit allows. None where the study did not apply."""
+    if not study.get("applies"):
+        return None
+    found = study.get("estimate") or {}
+    first = study["solves"][0]
+    return {"settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
+            "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
+            "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
+            "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
+
+
+def hole_not_known(summary: dict[str, Any]) -> bool:
+    """Whether the answer beside an open-hole coupon's hole is not known from its mesh. With the run's study of the hole's rows
+    (`hole_study`, ADR-0030 amendment 13): when it did not settle, except where a ply fails at the applied loading and every step of the
+    series lowered the factor, since a finer mesh then fails it all the same. Without one (a quick solve on the rows as built): when no
+    ply fails and the laminate's peak beside the hole is past the largest those rows are measured for (`HOLE_PEAK_MEASURED`, amendment 12)."""
+    verdict = summary.get("verdict") or {}
+    fails = bool(verdict.get("fails"))
+    study = summary.get("hole_study")
+    if study is not None:
+        if study["settled"]:
+            return False
+        factors = [entry["factor"] for entry in study["series"]]
+        falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
+        return not (fails and falling)
+    return not fails and bool((summary.get("hole_peak") or {}).get("beyond"))
 
 
 def ply_extremes(stress_12: np.ndarray, mises: np.ndarray, elements: np.ndarray, angles: np.ndarray, shell: bool,

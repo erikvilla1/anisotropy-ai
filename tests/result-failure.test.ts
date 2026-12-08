@@ -152,6 +152,7 @@ test("a plate's failure card says the plate holds or fails, never the coupon, an
 
 test("past the peak beside a hole its mesh is measured for, a coupon that reads as holding is not known to hold: no Yes or No, and why (ADR-0030 amendment 12)", () => {
   const peaked = (fails: boolean) => ({ ...fields, summary: { ...fields.summary, hole_peak: { peak: 5.4583, measured_to: 4.2194, beyond: true },
+    verdict: { ...fields.summary.verdict!, fails },
     fpf_gauge: { ...fields.summary.fpf_gauge!, tsai_hill: { ...fields.summary.fpf_gauge!.tsai_hill, fails } } } }) as Fields;
   const found = failureAnswer(peaked(false), "which ply fails first?")!;
   assert.notEqual(found.answer.holePeak, null);

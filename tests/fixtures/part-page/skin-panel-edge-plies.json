@@ -1,0 +1,164 @@
+{
+ "pressed": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "walls": [
+      "W1"
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45.0,
+       "thickness_mm": 0.18288
+      }
+     ],
+     "zero_degrees": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E4"
+      },
+      {
+       "wall": "W1",
+       "edge": "E2"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 10.0,
+     "pushes_on": "side_a"
+    }
+   ]
+  },
+  "mesh": {
+   "elements": 4360,
+   "nodes": 13411,
+   "element_size_mm": 2.8,
+   "element": "S8R",
+   "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
+   "digest": "6fce6fc9c542e372"
+  },
+  "walls": [
+   {
+    "id": "W1",
+    "name": null,
+    "lowest_strength_ratio": 6.73826,
+    "ply": 1,
+    "angle_degrees": 45.0,
+    "at_mm": [
+     0.585259,
+     7.445864,
+     0.73152
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R1"
+   }
+  ],
+  "checks": [
+   {
+    "name": "equilibrium",
+    "passed": true,
+    "says": "the supports' reactions balance the applied loads to 3.8e-10 of the forces added up (CalculiX prints seven digits, so up to 1e-06 is roundoff)"
+   },
+   {
+    "name": "moment equilibrium",
+    "passed": true,
+    "says": "the supports' moments balance the loads' moments about the part's middle to 7.4e-09 of the moments added up"
+   },
+   {
+    "name": "printed reactions",
+    "passed": true,
+    "says": "the forces the elements put on the supports agree with the reactions CalculiX prints to 9.0e-09 of each node's forces"
+   },
+   {
+    "name": "mesh at small features",
+    "passed": true,
+    "features": [],
+    "walls": [],
+    "says": "at 2.8 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements"
+   },
+   {
+    "name": "stress at holes",
+    "passed": true,
+    "walls": [],
+    "peaks": [
+     {
+      "wall": "W1",
+      "peak": 3.0,
+      "along_degrees": 0.0
+     }
+    ],
+    "measured_to": 4.2655,
+    "says": "beside its holes the laminate of W1 peaks at 3 times the far stress at most, within the 4.266 that 64 elements round a hole are measured to read within 1 %"
+   }
+  ],
+  "edge_plies": {
+   "walls": [
+    "W1"
+   ],
+   "holes": [
+    "W1"
+   ],
+   "free_edges": [
+    "W1"
+   ],
+   "says": "W1 has plies at angles other than 0 and 90 degrees, and beside its holes and free edges each ply's stress comes from a shell model that lets those plies move against each other through the thickness: it can differ from laminate theory by a tenth or more"
+  }
+ }
+}

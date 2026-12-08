@@ -8,7 +8,7 @@ import type { JobStatus } from "./studio-api";
 export type JobAnswer = { basis: "gauge" | "whole"; criterion: string; fails: boolean; factor: number; ply: number; angle: number; face: string | null;
   /** a plate solved with nonlinear geometry (ADR-0142): the factor is no multiple of the load */
   followed?: boolean;
-  /** an open-hole coupon whose laminate's peak beside the hole is past what its mesh is measured for (ADR-0030 amendment 12) */
+  /** an open-hole coupon whose answer is not known from its mesh (ADR-0030 amendments 12 and 13) */
   not_known?: boolean };
 
 /** The answer as a job's status carries it, checked before it is shown; null for anything else. */

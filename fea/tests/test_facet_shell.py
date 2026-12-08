@@ -5,6 +5,7 @@ closed form, and a box beam against beam theory, turned in space."""
 
 import math
 import tomllib
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -13,8 +14,8 @@ from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.lamina import Lamina
 from anisotropy_fea import facet_shell, paths
 from anisotropy_fea.abaqus_reader import read_deck
-from anisotropy_fea.facet_shell import (DOFS, IN_PLANE, FacetShell, Laminate, element_frames, element_stiffness_facet, facet_pressure_loads,
-                                        facet_states, facet_traction_loads, solve_facet)
+from anisotropy_fea.facet_shell import (DOFS, IN_PLANE, FacetShell, Laminate, element_frames, element_stiffness_facet, facet_ply_faces,
+                                        facet_pressure_loads, facet_states, facet_traction_loads, recovered_curvature, solve_facet)
 from anisotropy_fea.membrane import constraint_map, solve_membrane
 from anisotropy_fea.mesh import KernelError, mesh_from_deck, ply_shear_moduli, shear_stiffness_of_plies
 from anisotropy_fea.shell import constraint_map_shell, needs_shell, solve_shell
@@ -415,6 +416,83 @@ def test_the_curved_and_folded_answers_hardly_depend_on_the_drilling_penalty(mon
     assert scordelis_lo(32) == pytest.approx(roof, rel=0.003)
     assert hemisphere(32) == pytest.approx(sphere, rel=0.003)
     assert box_beam(40, 4)[0] == pytest.approx(box, rel=0.003)
+
+
+# ------------------------------------------------------------------------------------------------------- the curvature recovered at the nodes
+
+def turned(value: np.ndarray, cosine: np.ndarray, sine: np.ndarray) -> np.ndarray:
+    """Curvatures (k, 3), the twist an engineering one, in axes turned by the angle of the cosine and sine given (the hand's own)."""
+    c, s = cosine, sine
+    return np.column_stack([c * c * value[:, 0] + s * s * value[:, 1] + c * s * value[:, 2],
+                            s * s * value[:, 0] + c * c * value[:, 1] - c * s * value[:, 2],
+                            2 * c * s * (value[:, 1] - value[:, 0]) + (c * c - s * s) * value[:, 2]])
+
+
+def linear_field_recovered(shell: FacetShell, axes: tuple[np.ndarray, np.ndarray], field, walls=None) -> float:
+    """The recovery of a curvature field linear in space, given in the axes (e1, e2), set at the elements' middles in each one's own
+    axes: its largest error at a corner over the field's largest value there."""
+    frames = element_frames(shell)
+    e1, e2 = axes
+    cosine, sine = frames.rotation[:, 0] @ e1, frames.rotation[:, 0] @ e2
+    size = np.hypot(cosine, sine)
+    in_element = lambda points: turned(field(points), cosine / size, sine / size)  # noqa: E731
+    solution = SimpleNamespace(shell=shell, frames=frames, curvature=in_element(shell.nodes[shell.elements].mean(axis=1)))
+    got = recovered_curvature(solution, walls)
+    want = np.stack([in_element(shell.nodes[shell.elements[:, a]]) for a in range(4)], axis=1)
+    return float(np.abs(got - want).max() / np.abs(want).max())
+
+
+def test_a_curvature_linear_in_space_is_recovered_exactly_at_every_corner():
+    """Zienkiewicz and Zhu's patch recovery fits a plane through each node's elements' middle values, so a field linear in space comes
+    back exactly (1e-12) at every corner: on distorted elements turned in space whose x axes turn from element to element (each value
+    turned into its patch's axes and back), with the elements split into two walls along a line through the sheet (a node on the line
+    has one patch for each wall, and its middles do not span a plane), and round a quarter of a tube, where every patch is curved."""
+    rng = np.random.default_rng(1)
+    nodes, elements, _ = grid(12, 9, lambda u, v: (0.2 * u, 0.1 * v, 0.0))
+    inside = (nodes[:, 0] > 1e-9) & (nodes[:, 0] < 0.2 - 1e-9) & (nodes[:, 1] > 1e-9) & (nodes[:, 1] < 0.1 - 1e-9)
+    nodes[inside, :2] += rng.uniform(-0.004, 0.004, size=(int(inside.sum()), 2))
+    e1, e2 = TURN[:, 0], TURN[:, 1]
+    field = lambda p: np.column_stack([1 + 30 * (p @ e1) - 5 * (p @ e2), -2 + 4 * (p @ e1), 0.5 + 10 * (p @ e2)])  # noqa: E731
+    angle = np.linspace(0.0, 1.0, len(elements))
+    reference = np.cos(angle)[:, None] * e1 + np.sin(angle)[:, None] * e2
+    flat = FacetShell(nodes @ TURN.T, elements, np.zeros(len(elements), dtype=int), (isotropic(70e9, 0.3, 1e-3),), reference)
+    assert linear_field_recovered(flat, (e1, e2), field) < 1e-12
+    walls = (flat.nodes[flat.elements].mean(axis=1) @ e1 > 0.1).astype(int)
+    assert linear_field_recovered(flat, (e1, e2), field, walls) < 1e-12
+    curved, _, _ = tube(isotropic(70e9, 0.3, 1e-3), 0.1, np.linspace(0.0, 0.2, 11), 8, quarter=True)
+    along = lambda p: np.column_stack([3 + 20 * p[:, 0], -1 + 5 * p[:, 0], 2 - 8 * p[:, 0]])  # noqa: E731
+    x = np.array([1.0, 0.0, 0.0])
+    frames = element_frames(curved)
+    assert np.allclose(frames.rotation[:, 0], x)  # every element's x axis along the tube, so the field's axes need no turn
+    assert linear_field_recovered(curved, (x, frames.rotation[0, 1]), along) < 1e-12
+
+
+def test_a_cantilever_strips_curvature_is_recovered_as_the_beams_at_every_node_and_read_so_at_the_gauss_points():
+    """A strip 200 by 20 mm, 2 mm thick, with no Poisson's ratio, clamped at one end and pushed at the other by F, turned in space: its
+    elements' own curvature is constant along each, the beam's at its middle (1e-9), so at a Gauss point a fifth of an element from
+    its middle it is that far off; recovered it is the beam's -F (L - x) / (b D) at every node (1e-9 of the root's), and the ply faces
+    read with it give E z kappa at each Gauss point's own x."""
+    L, b, F, h = 0.2, 0.02, 10.0, 2e-3
+    section = isotropic(70e9, 0.0, h)
+    nodes, elements, _ = grid(10, 2, lambda u, v: (L * u, b * v, 0.0))
+    shell = FacetShell(nodes @ TURN.T, elements, np.zeros(len(elements), dtype=int), (section,), TURN[:, 0])
+    held = {(k, d): 0.0 for k in np.flatnonzero(nodes[:, 0] < 1e-12) for d in range(DOFS)}
+    forces = np.zeros((len(nodes), DOFS))
+    for k in np.flatnonzero(nodes[:, 0] > L - 1e-12):  # consistent with a force spread evenly across the end
+        forces[k, :3] = F * (0.25 if nodes[k, 1] in (0.0, b) else 0.5) * TURN[:, 2]
+    solved = solve_facet(shell, held, forces)
+    beam = lambda x: -F * (L - x) / (b * section.D[0, 0])  # noqa: E731
+    root = abs(beam(0.0))
+    middle = nodes[elements].mean(axis=1)[:, 0]
+    assert solved.curvature[:, 0] == pytest.approx(beam(middle), rel=1e-9)
+    corners = recovered_curvature(solved)
+    assert np.abs(corners[:, :, 0] - beam(nodes[elements][:, :, 0])).max() < 1e-9 * root
+    assert np.abs(corners[:, :, 1:]).max() < 1e-9 * root
+    plies = [[Ply(material=Lamina(E1=70e9, E2=70e9, G12=35e9, nu12=0.0), angle_deg=0.0, thickness_m=h)]]
+    faces = facet_ply_faces(solved, plies, corner_curvature=corners)
+    x = (faces.place @ TURN)[:, 0]
+    z = faces.height
+    assert faces.stress_12[:, 0] == pytest.approx(70e9 * z * beam(x), abs=1e-9 * 70e9 * h / 2 * root)
 
 
 def test_a_shell_held_nowhere_is_refused():
