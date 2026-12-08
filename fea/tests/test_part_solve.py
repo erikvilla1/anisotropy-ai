@@ -1,4 +1,5 @@
-"""A part's surfaces solved in CalculiX from its part map and a setup (ADR-0169).
+"""A part's surfaces solved in CalculiX from its part map and a setup (ADR-0169): CalculiX's route, which answers a part with a hole and
+checks our own shell's answer as its twin since the switch (ADR-0182 amendment 4).
 
 Each part is drawn with Gmsh's OpenCASCADE, written as a STEP file as a CAD program hands one over, mapped (`part_map`), set up and
 solved, and its answer held to a closed form the engine computes, never to the solver itself: a strip clamped at one end and bent by a
@@ -40,6 +41,7 @@ from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_job import headline
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_setup import engine_plies
+from anisotropy_fea import part_solve
 from anisotropy_fea.part_solve import (
     MESH_CHECK,
     SCHEMA,
@@ -47,7 +49,6 @@ from anisotropy_fea.part_solve import (
     build_model,
     default_element_size,
     read_setup,
-    solve,
 )
 
 FEA = Path(__file__).parents[1]
@@ -55,6 +56,12 @@ STUDIO = FEA / "tools" / "studio_tool.py"
 needs_gmsh = pytest.mark.skipif(gmsh_available() is None,
                                 reason="Gmsh is not available: from fea/ run `uv sync --extra mesh` (on Linux also apt install libglu1-mesa)")
 needs_ccx = pytest.mark.skipif(find_ccx() is None, reason="CalculiX not found: set ANISOTROPY_CCX or put ccx on PATH (docs/installation-fea-tools.md)")
+
+
+def solve(*args, **kwargs):
+    """The part flow solved in CalculiX: this module holds CalculiX's route to the closed forms (ADR-0169). Since the switch our own
+    shell answers a part with no hole (ADR-0182 amendment 4), held to the same closed forms in test_part_shell.py."""
+    return part_solve.solve(*args, shell="calculix", **kwargs)
 
 MATERIAL = "im7-8552"
 PLY_MM = 0.18288  # the library's cured ply of IM7/8552
@@ -621,7 +628,7 @@ def test_the_studio_tools_part_solve_writes_the_part_result_or_the_reason_it_is_
     (tmp_path / "strip.step").write_bytes(path.read_bytes())
     request.write_text(json.dumps({"step": "strip.step", "part_map": mapped, "setup": stated, "element_size_mm": 10.0}), encoding="utf-8")
     out = tmp_path / "out"
-    done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out), "--limit-s", "120"],
+    done = subprocess.run([sys.executable, str(STUDIO), "part-solve", str(request), "--out", str(out), "--shell", "calculix", "--limit-s", "120"],
                           capture_output=True, text=True, timeout=180)
     assert done.returncode == 0, done.stderr
     answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))

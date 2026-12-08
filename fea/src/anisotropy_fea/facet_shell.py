@@ -415,6 +415,104 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
                          free_residual=float(np.abs(residual[free]).max()) if free.size else 0.0)
 
 
+FIT_RANK = 1e-6  # a patch's element centres span its plane when the least eigenvalue of their scaled normal matrix is above this
+
+
+def _turned(value: np.ndarray, cosine: np.ndarray, sine: np.ndarray) -> np.ndarray:
+    """Curvatures (k, 3), kappa_xy the engineering twist, in axes turned by the angle whose cosine and sine are given."""
+    c2, s2, cs = cosine**2, sine**2, cosine * sine
+    x, y, xy = value[:, 0], value[:, 1], value[:, 2]
+    return np.column_stack([c2 * x + s2 * y + cs * xy, s2 * x + c2 * y - cs * xy, 2 * cs * (y - x) + (c2 - s2) * xy])
+
+
+def recovered_curvature(solution: FacetSolution, patch_of: np.ndarray | None = None) -> np.ndarray:
+    """Each element's curvature at its four corners, recovered (ne, 4, 3), in its axes: Zienkiewicz and Zhu's superconvergent patch
+    recovery (Int. J. Numer. Meth. Engng 33, 1992, 1331-1364) of the elements' curvature at their middles. The bilinear element's
+    curvature along x does not change along x (and along y not along y), so read at a Gauss point it is the element's middle value, a
+    moment that changes along a wall read half an element off; at the middle it is read best. Every node's patch, the elements of one
+    laminate and one `patch_of` label (a wall) that meet there, is fitted with a plane through their middles' values by least squares,
+    each component apart, in the patch's own axes, each value turned into them; the plane's value at the node, turned back into each
+    element's axes, is the node's. A node whose patch's middles do not span a plane, on a free edge or a support, takes the mean of the
+    planes of its neighbours' patches that do, carried to it; where none does, a line through its patch's middles if they lie on one,
+    and their mean if not. A curvature linear in space is recovered exactly. Theory Section 19.8."""
+    shell, frames = solution.shell, solution.frames
+    ne = shell.element_count
+    label = np.zeros(ne, dtype=np.int64) if patch_of is None else np.asarray(patch_of, dtype=np.int64)
+    corner_nodes = shell.elements[:, :4]  # (ne, 4)
+    keys = np.column_stack([corner_nodes.ravel(), np.repeat(label, 4), np.repeat(np.asarray(shell.section_of, dtype=np.int64), 4)])
+    patches, patch = np.unique(keys, axis=0, return_inverse=True)
+    patch = patch.ravel().reshape(ne, 4)
+    count = len(patches)
+    node_at = shell.nodes[patches[:, 0]]  # (P, 3)
+    middle = shell.nodes[corner_nodes].mean(axis=1)  # (ne, 3): the bilinear element's (0, 0)
+    value = np.asarray(solution.curvature, dtype=float)  # (ne, 3) at the middles
+    # each patch's axes: its elements' normals added up, and their x axes projected onto that plane
+    e3 = np.zeros((count, 3))
+    np.add.at(e3, patch.ravel(), np.repeat(frames.rotation[:, 2], 4, axis=0))
+    e3 /= np.linalg.norm(e3, axis=1, keepdims=True)
+    e1 = np.zeros((count, 3))
+    np.add.at(e1, patch.ravel(), np.repeat(frames.rotation[:, 0], 4, axis=0))
+    e1 -= (e1 * e3).sum(axis=1, keepdims=True) * e3
+    e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
+    e2 = np.cross(e3, e1)
+    # the patches' least-squares planes: rows [1, dx / h, dy / h] of each element middle in the patch's axes, h the element's size
+    owner = patch.ravel()
+    element = np.repeat(np.arange(ne), 4)
+    offset = middle[element] - node_at[owner]
+    size = np.sqrt(np.zeros(count) + 1e-300)
+    np.maximum.at(size, owner, np.linalg.norm(offset, axis=1))
+    scaled = size[owner]
+    rows = np.column_stack([np.ones(len(owner)), (offset * e1[owner]).sum(axis=1) / scaled, (offset * e2[owner]).sum(axis=1) / scaled])
+    # each member's curvature in its patch's axes: the element's x axis lies at angle phi from the patch's in the patch's plane
+    cosine, sine = (frames.rotation[element, 0] * e1[owner]).sum(axis=1), (frames.rotation[element, 0] * e2[owner]).sum(axis=1)
+    turn = np.hypot(cosine, sine)
+    cosine, sine = cosine / turn, sine / turn
+    member_value = _turned(value[element], cosine, -sine)
+    normal = np.zeros((count, 3, 3))
+    np.add.at(normal, owner, rows[:, :, None] * rows[:, None, :])
+    right = np.zeros((count, 3, 3))
+    np.add.at(right, owner, rows[:, :, None] * member_value[:, None, :])
+    members = np.bincount(owner, minlength=count)
+    spans = (members >= 3) & (np.linalg.eigvalsh(normal)[:, 0] > FIT_RANK * members)
+    coefficients = np.zeros((count, 3, 3))  # [a, b, c] by component, in units of the patch's own h
+    if spans.any():
+        coefficients[spans] = np.linalg.solve(normal[spans], right[spans])
+    recovered = np.full((count, 3), np.nan)
+    recovered[spans] = coefficients[spans, 0]
+    # a node whose patch does not span a plane: its neighbours' planes carried to it, each neighbour patch once
+    near = np.unique(np.column_stack([np.repeat(patch, 4, axis=1).ravel(), np.tile(patch, (1, 4)).ravel()]), axis=0)
+    near = near[(near[:, 0] != near[:, 1]) & ~spans[near[:, 0]] & spans[near[:, 1]]]
+    if near.size:
+        to, by = near[:, 0], near[:, 1]
+        step = node_at[to] - node_at[by]
+        carried = (coefficients[by, 0] + ((step * e1[by]).sum(axis=1) / size[by])[:, None] * coefficients[by, 1]
+                   + ((step * e2[by]).sum(axis=1) / size[by])[:, None] * coefficients[by, 2])
+        across_c, across_s = (e1[by] * e1[to]).sum(axis=1), (e1[by] * e2[to]).sum(axis=1)
+        across = np.hypot(across_c, across_s)
+        carried = _turned(carried, across_c / across, -across_s / across)
+        total = np.zeros((count, 3))
+        np.add.at(total, to, carried)
+        reached = np.bincount(to, minlength=count)
+        fill = reached > 0
+        recovered[fill] = total[fill] / reached[fill, None]
+    # still none: a line through the patch's middles when they lie on one, else their mean
+    for p in np.flatnonzero(np.isnan(recovered[:, 0])):
+        mine = owner == p
+        chosen, own = element[mine], member_value[mine]
+        along = middle[chosen] - node_at[p]
+        mean = own.mean(axis=0)
+        if len(chosen) >= 2:
+            direction = along[-1] - along[0]
+            length = float(np.linalg.norm(direction))
+            if length > 1e-9 * max(float(size[p]), 1e-300):
+                design = np.column_stack([np.ones(len(chosen)), along @ (direction / length) / length])
+                fit, *_ = np.linalg.lstsq(design, own, rcond=None)
+                recovered[p] = fit[0]
+                continue
+        recovered[p] = mean
+    return _turned(recovered[owner], cosine, sine).reshape(ne, 4, 3)
+
+
 @dataclass(frozen=True)
 class PlyFaces:
     """Both faces of every ply under each in-plane point of every element, one row each, in the order element, point, ply, face:
@@ -431,13 +529,15 @@ class PlyFaces:
     stress_12: np.ndarray
 
 
-def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=IN_PLANE, elements: np.ndarray | None = None) -> PlyFaces:
+def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=IN_PLANE, elements: np.ndarray | None = None,
+                    corner_curvature: np.ndarray | None = None) -> PlyFaces:
     """Each ply's stress on both its faces at each point of every element (`PlyFaces`): the element's membrane strain and curvature
     there, in its axes, which are its laminate's (`facet_states`), put through its section's plies by the engine
     (`ply_surface_arrays`, the operations of `ply_surfaces`): eps(z) = eps0 + z kappa, sigma = Qbar eps, turned into each ply's fibre
     axes. `plies[s]` are section s's engine plies, bottom first; a list whose A, B and D are not the section's is refused, so a
     stress is never read on another laminate than the one solved. `elements`, when given, are the only elements read; the faces
-    still carry the shell's own element numbers."""
+    still carry the shell's own element numbers. `corner_curvature`, (ne, 4, 3) for every element of the shell, gives the curvature
+    at each point by the element's shape functions from its corners' instead of the element's own (`recovered_curvature`)."""
     shell, frames = solution.shell, solution.frames
     chosen = None
     if elements is not None:
@@ -456,7 +556,11 @@ def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=
             raise KernelError(f"section {s}: the plies given are not the laminate it was solved with")
     points = [(float(xi), float(eta)) for xi, eta in points]
     strain, curvature, _ = facet_states(shell, solution.displacement, points, frames)  # (ne, p, 3)
-    middle = np.einsum("pa,kai->kpi", np.array([shape_functions(xi, eta) for xi, eta in points]), shell.nodes[shell.elements])
+    weights = np.array([shape_functions(xi, eta) for xi, eta in points])  # (p, 4)
+    if corner_curvature is not None:
+        corners = np.asarray(corner_curvature, dtype=float)
+        curvature = np.einsum("pa,kai->kpi", weights, corners if chosen is None else corners[chosen])
+    middle = np.einsum("pa,kai->kpi", weights, shell.nodes[shell.elements])
     normal = frames.rotation[:, 2]
     rows = []
     section_of = np.asarray(shell.section_of, dtype=int)

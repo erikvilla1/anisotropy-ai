@@ -1,6 +1,6 @@
 "use client";
 
-import { answerWords, needsWords, NOT_THE_STRENGTH, peakPlace, shown, unitText, type RepairReport } from "@/lib/repair";
+import { answerWords, needsWords, NOT_THE_STRENGTH, peakPlace, shown, twoAnswersDiffer, unitText, type RepairReport } from "@/lib/repair";
 import { showPanel } from "./panels/step-panel";
 import { RepairChat } from "./repair-chat";
 import { useRepair } from "./repair-context";
@@ -46,6 +46,7 @@ export function RepairAssistant() {
               : solve ? "The slice was solved for the repair as it was. Solve it again to compare the two."
               : answer.needs.length ? needsWords(answer.needs)
               : "Solving the slice adds the peel stress and each ply's stresses. It takes a few seconds."}</p>
+            {solve && !solveStale && twoAnswersDiffer(solve.report) ? <p data-testid="repair-two-differ">{twoAnswersDiffer(solve.report)}</p> : null}
             <button type="button" className="studio-text-button" onClick={() => showPanel("repair-solve")}>Open Solve</button>
           </div>
           {answer.report.lap.answer?.elastic_limit_load !== undefined ? <p className="studio-hint" data-testid="repair-not-strength">{NOT_THE_STRENGTH} Neither answer is a failure load.</p> : null}

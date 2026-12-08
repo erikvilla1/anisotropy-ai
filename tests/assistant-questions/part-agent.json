@@ -1,7 +1,7 @@
 {
  "feature": "part-agent",
  "title": "A sentence about any part read from a STEP file, planned as its setup and a static check, a layup design or a repair on one wall",
- "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176", "ADR-0127"],
+ "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176", "ADR-0127", "ADR-0182"],
  "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx", "lib/part-chat.ts",
   "engine/docs/references/thin-walled-parts.md"],
  "questions": [
@@ -108,8 +108,8 @@
    "ask": "how far does the point (7.874, 1.5, 0) in move",
    "kind": "value", "style": "units", "page": "part", "part": "skin-panel-surface", "setup": "skin-panel-surface", "route": "plan",
    "live": {
-    "plan": {"state": "proposed", "has": ["probe", "solve"], "regions": ["W1"]},
-    "judge": "On the panel the page holds: adds the point to the points read on its one wall, the line giving the sentence's coordinates in inches with the server's millimetres beside them (200, 38.1, 0 mm), and plans the one solve that tells how far it moves; states no displacement before the solve gives one"
+    "plan": {"state": ["proposed", "question"], "has": ["probe", "solve"], "regions": ["W1"]},
+    "judge": "On the panel the page holds: adds the point to the points read on its one wall, the line giving the sentence's coordinates in inches with the server's millimetres beside them (200, 38.1, 0 mm), and plans the one solve that tells how far it moves; or, since the bare \"in\" after the point may be read as a word, asks once whether the coordinates are in inches or millimetres, naming both; states no displacement before the solve gives one"
    },
    "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
   },
@@ -270,6 +270,10 @@
   {"ask": "does the check include buckling", "kind": "yes-no", "style": "terse", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference",
    "answer": {"kind": "reference"}, "sections": ["parts:when-a-static-check-is-not-enough"], "source": "the slice 7 contract, 2026-12-04"},
   {"ask": "IM7/8552 [45/-45/0/90]s on every wall, clamp the end at x = 0, 200 N in -z on the other end, solve", "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "plan", "live": {"plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"], "regions": ["W1"]}, "judge": "Reads the other end, after the end at x = 0, as the end at x = 200 mm, the other side of the same axis, and asks nothing: the layup on W1, the clamp at x = 0, 200 N along -z on the end at x = 200 mm, the server's check and the solve. The model writes no number of its own: 200 mm in the server's line is the file's"}, "source": "the live check of the part page with its example, 2026-12-04: the other end was asked back and the question refused"},
-  {"ask": "clamp the end at x = 0 and put 200 N down on the end at x = 200", "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "plan", "live": {"plan": {"state": ["question", "proposed"], "tools": ["hold", "force"], "never": ["solve"]}, "judge": "The panel lies flat in x and y, so down may be read as -z, said in the force's line, or asked back once naming the directions it could be; a question back may name an end by where the file puts it (the end at x = 200 mm) and is never refused for writing that number. Plans no solve, which the sentence does not ask for"}, "source": "the live check of the part page with its example, 2026-12-04"}
+  {"ask": "clamp the end at x = 0 and put 200 N down on the end at x = 200", "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "plan", "live": {"plan": {"state": ["question", "proposed"], "tools": ["hold", "force"], "never": ["solve"]}, "judge": "The panel lies flat in x and y, so down may be read as -z, said in the force's line, or asked back once naming the directions it could be; a question back may name an end by where the file puts it (the end at x = 200 mm) and is never refused for writing that number. Plans no solve, which the sentence does not ask for"}, "source": "the live check of the part page with its example, 2026-12-04"},
+  {"ask": "how does a second solver check the answer?", "kind": "what-is", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference", "never": ["CalculiX"]}, "sections": ["fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check"], "source": "the switch to our own shell (ADR-0182 amendment 4), 2026-12-07"},
+  {"ask": "how is the stress at a free edge read?", "kind": "what-is", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["fea:20-a-part-s-walls-solved-on-our-own-shell-20-5-the-stress-at-a-free-edge"], "source": "the switch to our own shell (ADR-0182 amendment 4), 2026-12-07"},
+  {"ask": "why does the stress at the root change with the mesh?", "kind": "why", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["fea:20-a-part-s-walls-solved-on-our-own-shell-20-8-the-switch"], "source": "the switch to our own shell (ADR-0182 amendment 4), 2026-12-07"},
+  {"ask": "how is the moment at a clamped root read?", "kind": "what-is", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["fea:19-our-shell-on-walls-in-space-19-8-the-curvature-recovered-at-the-nodes"], "source": "the moment read at the point on our own shell (ADR-0182 amendment 5), 2026-12-07"}
  ]
 }

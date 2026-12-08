@@ -60,6 +60,8 @@ FOUR_POINT_TEST = "four-point bending"
 DOGBONE_TEST = "unnotched tension"
 # Rows a change may not make: the test and the unit system change what every other row means, and the page changes them itself.
 FIXED_ROWS = frozenset({"test", "units"})
+# The rows that say an own ply material is given: its name, or a constant alone, which the package names (ADR-0090 amendment 3)
+OWN_SAID = ("own_name", "own_E1", "own_E2", "own_G12", "own_nu12")
 NUMBER = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$", re.IGNORECASE)
 # The Ply thickness row's split into one thickness per ply row (ADR-0046 amendment 10), as intake.THICKNESS_SPLIT reads it
 THICKNESS_SPLIT = re.compile(r"\s*[;/]\s*|,\s+")
@@ -333,7 +335,7 @@ def read_setup(content: dict[str, Any]) -> dict[str, Any]:
     reading: dict[str, Any] = {
         "test": test or None, "is_plate": plate, "units": {"system": units_of(form), **{k: labels[k] for k in ("length", "force", "stress")}},
         "size": {k: _text(form.get(k)).strip() or None for k in ("length", "width", "tab_length", "hole_diameter") if _visible(k, form)},
-        "material": _text(form.get("library")).strip() or (_text(form.get("own_name")).strip() and "own material") or None,
+        "material": _text(form.get("library")).strip() or ("own material" if any(_text(form.get(k)).strip() for k in OWN_SAID) else None),
         "layup": {"plies_bottom_first": layup, "symmetric": _text(form.get("symmetric")).strip() or None},
         "element_size": _text(form.get("element_size")).strip() or None,
         "digest": content_digest(content),
