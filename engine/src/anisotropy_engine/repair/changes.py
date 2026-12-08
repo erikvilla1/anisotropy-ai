@@ -388,9 +388,8 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
         if one["kind"].text == "external":
             if "cover" in changed and not any(path.startswith("cover.") for path in one):
                 changed.pop("cover")
-        elif isinstance(changed.get("patch"), dict):
-            for key in ("overlap", "shape"):
-                changed["patch"].pop(key, None)
+        elif isinstance(changed.get("patch"), dict):  # a strip stays a strip: a flush one is cut straight across (ADR-0131 amendment 4)
+            changed["patch"].pop("overlap", None)
     for table in MATERIAL_TABLES:
         given = {path.split(".", 1)[1]: entry for path, entry in one.items() if path.startswith(f"{table}.") and path.split(".", 1)[1] in MATERIAL_STATED}
         kept = changed.get(table) if isinstance(changed.get(table), dict) else {}
@@ -516,7 +515,8 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
         table, key = path.split(".")
         lines.append(f"{words[0].upper()}{words[1:]} {value(path, changed[table][key], length)}")
     if "patch.shape" in paths:
-        lines.append(f"The patch {'round' if changed['patch']['shape'] == 'round' else 'a strip across the panel'}")
+        flush = changed.get("kind", "flush") == "flush"
+        lines.append(f"The {'repair' if flush else 'patch'} {'round' if changed['patch']['shape'] == 'round' else ('a strip cut straight across the panel' if flush else 'a strip across the panel')}")
     if named("adhesive"):
         stated_here, stress = changed.get("adhesive", {}), system["stress"][1]
         parts = [f"{words} {shown(stated_here[key]) if key == 'poisson' else value(f'adhesive.{key}', stated_here[key], length if key == 'thickness' else stress)}"

@@ -758,6 +758,43 @@
       "source": "the founder, 2026-12-01 (\"we also need an AI that is able to easily configure the geometry say i chagne the length or width of something or add an extra feature\")"
     },
     {
+      "ask": "cut the repair straight across the panel as a strip",
+      "kind": "change",
+      "style": "plain",
+      "page": "cad-repair",
+      "route": "repair-cad-change",
+      "answer": {
+        "kind": "change",
+        "change": [
+          {
+            "action": "feature",
+            "feature": "strip",
+            "on": true
+          }
+        ]
+      },
+      "mcp": {
+        "tool": "preview_repair_shape_change",
+        "args": {
+          "repair": "example",
+          "changes": [
+            {
+              "action": "feature",
+              "feature": "strip",
+              "on": true
+            }
+          ]
+        },
+        "says": [
+          "Outline: round → strip cut straight across the panel's width",
+          "Widest cut, along the load",
+          "\"state\":\"pass\""
+        ],
+        "context": "repair"
+      },
+      "source": "the founder, 2026-12-08 (\"Yes, in this order\", on the plan for finishing the repair: a repair tested as a coupon is a strip cut straight across its width)"
+    },
+    {
       "ask": "add a step with plies 0, 45",
       "kind": "change",
       "style": "plain",

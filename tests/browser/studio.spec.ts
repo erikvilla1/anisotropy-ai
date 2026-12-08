@@ -1555,6 +1555,11 @@ test("a coupon solved under a test standard shows the quantities the standard re
   await expect(card).toContainText(`laminate theory ${formatNumber(tm.laminate_theory.modulus, { figures: 3 })} GPa`);
   await expect(card).toContainText("not ultimate strength");
   await expect(page.getByTestId("explanation")).toContainText("chord modulus between 1000 and 3000 microstrain");
+  // every criterion's stress at first-ply failure beside its R and load, the test quantities' own numbers (ADR-0085 amendment 3)
+  for (const c of ["tsai_hill", "max_stress"]) {
+    await expect(page.getByTestId(`answer-stress-${c}`)).toHaveText(`${printed(tm.fpf[c].stress)} MPa gross`);
+  }
+  await expect(page.getByTestId("answer-rule")).toContainText("The stress at failure is R times the applied stress over the test standard's area.");
 });
 
 test("a fresh form's choices start blank, not on their first word", async ({ page }) => {

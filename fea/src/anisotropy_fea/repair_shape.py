@@ -16,7 +16,9 @@ size; and the bondline can be given more than one element through its thickness 
 
 The solids (`build_repair_shape`): every rectangle of the repair itself swept about the middle, a disc or a ring, and every
 laminate ply the panel's slab less the disc its step cuts, each one a solid with its part's name. The plies and the adhesive
-of a strip patch are slabs across the panel's width instead, the adhesive less the hole's disc. The shape is built in
+of a strip patch are slabs across the panel's width instead, the adhesive less the hole's disc. Every part of a flush strip
+(ADR-0131 amendment 4) is a slab across the width whose middle is cut straight across: a part a cut divides is two solids, one
+each side of the repair's middle, named "(x < 0)" and "(x > 0)". The shape is built in
 Gmsh's OpenCASCADE kernel in millimetres, the unit its STEP file states, x along the load, the repair's middle at x = y = 0
 and z = 0 at the laminate's bottom face. A STEP file holds shape and names only: no ply angle and no material. The part
 table (`RepairShape.parts`) gives each solid's kind, angle and volume.
@@ -232,6 +234,19 @@ def step_name(part: Region) -> str:
     return part.name.replace("°", " deg")
 
 
+def _solids(occ, repair: Repair, part: Region) -> list[tuple[str, int]]:
+    """One rectangle as one solid, or as two where a straight cut across the width divides it (ADR-0131 amendment 4), each with
+    what its name says beyond the part's own."""
+    if not part.cut_across:
+        return [("", _solid(occ, repair, part))]
+    z0, height, width = part.z0 / MM, (part.z1 - part.z0) / MM, repair.panel_width_m / MM
+    if part.r0 <= 0:
+        return [("", occ.addBox(-part.r1 / MM, -width / 2, z0, 2 * part.r1 / MM, width, height))]
+    length = (part.r1 - part.r0) / MM
+    return [(" (x < 0)", occ.addBox(-part.r1 / MM, -width / 2, z0, length, width, height)),
+            (" (x > 0)", occ.addBox(part.r0 / MM, -width / 2, z0, length, width, height))]
+
+
 def _solid(occ, repair: Repair, part: Region) -> int:
     """One rectangle as a solid, in mm: a disc or a ring about the middle, or a slab across the panel's width, twice the
     rectangle's r1 long, less the disc of its r0."""
@@ -262,23 +277,23 @@ def build_repair_shape(repair: Repair, step_path: Path | str | None = None, name
         gmsh.option.setNumber("General.Verbosity", 0)
         gmsh.model.add("repair")
         occ = gmsh.model.occ
-        built = [(part, _solid(occ, repair, part)) for part in parts]
+        built = [(part, step_name(part) + side, tag) for part in parts for side, tag in _solids(occ, repair, part)]
         occ.synchronize()
         if len(gmsh.model.getEntities(3)) != len(built):
             raise ShapeError("The repair's solids were not all built")
-        volumes = {tag: occ.getMass(3, tag) * MM**3 for _, tag in built}
+        volumes = {tag: occ.getMass(3, tag) * MM**3 for _, _, tag in built}
         if step_path is not None:
             step_path = Path(step_path)
             with _quiet():  # OpenCASCADE's STEP writer prints its transfer statistics to the terminal
                 gmsh.write(str(step_path))
             # The writer puts the solids in the order of their tags, which the cuts leave out of the order they were made in.
-            name_step_products(step_path, name, [step_name(part) for part, _ in sorted(built, key=lambda made: made[1])])
+            name_step_products(step_path, name, [named for _, named, _ in sorted(built, key=lambda made: made[2])])
     finally:
         if owned:
             gmsh.finalize()
         else:
             gmsh.model.remove()
-    return RepairShape(parts=tuple(SolidPart(step_name(part), part.kind, part.angle_deg, volumes[tag]) for part, tag in built))
+    return RepairShape(parts=tuple(SolidPart(named, part.kind, part.angle_deg, volumes[tag]) for part, named, tag in built))
 
 
 def read_step_volumes(step_path: Path | str) -> list[float]:

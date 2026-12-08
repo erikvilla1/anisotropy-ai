@@ -612,7 +612,8 @@
       "element_size": 1.5385484426838625,
       "fine_size": 0.00808146112817043,
       "hold": "bottom",
-      "cut_faces": "open"
+      "cut_faces": "open",
+      "width": "far_field"
      },
      "checks": {
       "equilibrium": 1.0815060042659752e-07,
