@@ -140,5 +140,11 @@ def test_the_plate_page_the_question_banks_ask_shear_on_is_the_products_own_resu
         assert local[:, k, :, 0] == pytest.approx(xy[:, k, :, 1], abs=1e-9) and local[:, k, :, 1] == pytest.approx(-xy[:, k, :, 0], abs=1e-9)
     for k in (3, 4):  # the 90 degree plies, fibres along x: tau_13 = tau_xz, tau_23 = tau_yz
         assert local[:, k] == pytest.approx(xy[:, k], abs=1e-9)
+    for k, angle in enumerate(pinned["mesh"]["angles"]):  # every ply, the +-45s a mix of both: turned by its angle from x, in (-90, 90]
+        from_x = (angle % 180.0) - 90.0  # the page counts from y: 0 is 90 from x, 45 is -45, -45 is 45, 90 is 0; nine figures kept
+        theta = math.radians(90.0 if from_x == -90.0 else from_x)
+        c, s = math.cos(theta), math.sin(theta)
+        assert local[:, k, :, 0] == pytest.approx(c * xy[:, k, :, 0] + s * xy[:, k, :, 1], abs=5e-8)
+        assert local[:, k, :, 1] == pytest.approx(-s * xy[:, k, :, 0] + c * xy[:, k, :, 1], abs=5e-8)
     today, then = (np.abs(np.array(f["element"]["ply"]["transverse_shear_xy"])).max() for f in (fields, pinned))
     assert today == pytest.approx(then, rel=1e-6)
