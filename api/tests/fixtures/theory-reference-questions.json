@@ -84,6 +84,7 @@
   {"question": "how stiff is a patch ply at an angle on a ledge?", "subject": "repair", "section": "engine:17-stepped-patch-repair"},
   {"question": "how is a ply turned to its angle as a solid?", "subject": "repair", "section": "engine:18-the-repair-s-plies-as-solids"},
   {"question": "why is the peel stress read as a mean over a square of adhesive?", "subject": "repair", "section": "fea:11-the-repair-s-slice-in-calculix-11-2-what-is-read-back"},
+  {"question": "why is the root margin not known?", "subject": "wing", "section": "fea:10-the-wing-in-calculix-10-8-the-root-zone-s-line-and-whether-its-lowest-has-settled"},
   {"question": "why do spar caps carry the bending?", "subject": "wing", "section": "engine:15-spar-caps-and-layups-that-change-along-the-span"},
   {"question": "what ply drop ratio should I use?", "subject": "references", "section": "rules:ply-drops-how-long-the-run-out-is"},
   {"question": "how many 0° plies can I stack together?", "subject": "references", "section": "rules:plies-of-one-angle-in-a-row"},
