@@ -514,7 +514,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
 
 @pytest.mark.parametrize(("path", "value", "words"), [
     ("schema", "anisotropy.part-setup.v2", "This is not a part setup this check reads: its schema is not anisotropy.part-setup.v1"),
-    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials, pieces, refine, paths, elements'),
+    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials, pieces, refine, paths, elements, analysis, modes'),
     ("loads", DELETE, "The setup has no loads"),
     ("materials", [{"id": "X1"}], "The setup's material 1's id is not an id of the form M1"),
     ("materials", [{"id": "M1", "name": "Tape", "E1_MPa": 1, "E2_MPa": 1, "G12_MPa": 1}], "M1 has no nu12"),

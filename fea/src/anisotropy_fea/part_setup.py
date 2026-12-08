@@ -24,6 +24,9 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
 - `paths`, optional: straight lines on a wall, each with its id (A1, A2, ...), its `wall`, `from_mm` and `to_mm`, an optional `name`
   and `points` (from 2 to 201, 21 without it), where the solve reads the displacement, each point's lowest strength ratio and the
   force and moment per width at that many points evenly along it, as an Abaqus path or an Ansys path does (ADR-0198 amendment 1);
+- `analysis`, optional: "static" (the answer to the loads, without it) or "frequencies", the part's natural frequencies and mode
+  shapes with its supports held and no load on it, the lowest `modes` of them (1 to 20, 6 without it), from every wall's mass
+  (ADR-0202);
 - `pieces`, optional: named pieces of an edge or a hole (ADR-0187), each with its id (C1, C2, ...), its `wall`, the `edge` or the
   `hole` it is cut from, an optional `name`, and `within_mm`, the box [[x0, y0, z0], [x1, y1, z1]] in the part's axes whose part of the
   edge or hole it is; with no box it is the whole edge or hole. A support or an edge force holds or loads a piece as {"piece": "C1"} in
@@ -99,6 +102,9 @@ HOLDS = ("clamped", "pinned", "held", "symmetry")
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a node's six freedoms in the part's axes, as a support names them (ADR-0193)
 AXES = ("x", "y", "z")
 ELEMENTS = ("shell", "solid")  # how a setup has its walls solved (ADR-0201): shells, or each ply a layer of solid bricks
+ANALYSES = ("static", "frequencies")  # what a solve finds (ADR-0202): the answer to the loads, or the part's natural frequencies
+MOST_MODES = 20  # the most natural modes a setup asks for (`facet_modes.MOST_MODES`)
+DEFAULT_MODES = 6
 
 
 def held_freedoms(support: dict) -> tuple[int, ...]:
@@ -319,6 +325,8 @@ class _Setup:
     refine: list[_Refine]
     paths: list[_Path] = field(default_factory=list)
     elements: str = "shell"  # how the walls are solved: "shell", or "solid", each ply a layer of bricks (ADR-0201)
+    analysis: str = "static"  # what the solve finds: "static", the answer to the loads, or "frequencies" (ADR-0202)
+    modes: int = DEFAULT_MODES  # the natural modes a frequencies analysis finds, the lowest first
 
 
 @dataclass
@@ -438,7 +446,10 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     thickness_of = {wall: layups[region].answer["thickness_mm"] for wall, region in region_of.items() if layups.get(region) is not None}
     mass_of = {wall: (layups[region].areal_mass_kg_m2, layups[region].answer["areal_mass_missing"])
                for wall, region in region_of.items() if layups.get(region) is not None}
-    _loads(stated.loads, walls, pieces, thickness_of, problem, mass_of, stated.supports)
+    if stated.analysis == "frequencies":
+        _frequencies(stated, region_of, mass_of, problem)
+    else:
+        _loads(stated.loads, walls, pieces, thickness_of, problem, mass_of, stated.supports)
     _probes(stated.probes, walls, thickness_of, problem)
     for path in stated.paths:  # both ends on its wall; points between that fall in a hole are read as off the wall (ADR-0198 am. 1)
         _on_wall(path.id, f"{path.id}'s start", path.wall, path.from_mm, walls, thickness_of, problem)
@@ -476,6 +487,8 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         "criterion": criterion,
         "criterion_stated": stated.criterion is not None,
         "elements": stated.elements,
+        "analysis": stated.analysis,
+        **({"modes": stated.modes} if stated.analysis == "frequencies" else {}),
         "regions": answered_regions,
         "walls": answered_walls,
         "mass_g": sum(masses) if masses and missing is None else None,
@@ -842,6 +855,28 @@ def _solid(part_map: dict, stated: _Setup, problem) -> None:
                                 "the part as shells")
 
 
+# ------------------------------------------------------------------------------------------------------------ natural frequencies
+
+def _frequencies(stated: _Setup, region_of: dict[str, str], mass_of: dict[str, tuple[float | None, str | None]], problem) -> None:
+    """What a frequencies analysis needs and does not take yet (ADR-0202): every wall's mass, the walls as shells, no load, no
+    support that moves, no probe and no path. Its supports hold the part as they would under loads."""
+    for wall, (mass, missing) in mass_of.items():
+        if mass is None:
+            problem(wall, f"{wall}'s mass is not known, and a part's natural frequencies come from its mass: {missing}")
+    if stated.elements == "solid":
+        problem("elements", "Natural frequencies are found with the walls as shells only for now: solve the part as shells")
+    for load in stated.loads:
+        problem(load.id, f"{load.id} is a load, and a part's natural frequencies are found with no load on it (a load that stiffens "
+                         "the part is not taken yet): take the loads out of a frequencies setup")
+    for support in stated.supports:
+        if support.moves_mm:
+            problem(support.id, f"{support.id} moves its edges, and a part's natural frequencies are found with its supports held still: "
+                                "take moves_mm out of a frequencies setup")
+    if stated.probes or stated.paths:
+        problem("probes" if stated.probes else "paths", "A frequencies analysis reads no probes or paths yet: each mode states where it "
+                                                         "moves most; take them out of a frequencies setup")
+
+
 # ---------------------------------------------------------------------------------------------------------------- the criterion
 
 def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup | None], problem, notes: list[dict]) -> None:
@@ -1094,7 +1129,7 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
     top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths",
-                                                                                 "elements"))
+                                                                                 "elements", "analysis", "modes"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -1122,8 +1157,16 @@ def _read_setup(setup) -> _Setup:
     elements = top.get("elements", ELEMENTS[0])
     if elements not in ELEMENTS:
         raise PartSetupRefused(f"The setup's elements is {' or '.join(_quoted(e) for e in ELEMENTS)}")
+    analysis = top.get("analysis", ANALYSES[0])
+    if analysis not in ANALYSES:
+        raise PartSetupRefused(f"The setup's analysis is {' or '.join(_quoted(a) for a in ANALYSES)}")
+    modes = top.get("modes", DEFAULT_MODES)
+    if "modes" in top and analysis != "frequencies":
+        raise PartSetupRefused("The setup's modes are a frequencies analysis's: state \"analysis\": \"frequencies\" with them")
+    if isinstance(modes, bool) or not isinstance(modes, int) or not 1 <= modes <= MOST_MODES:
+        raise PartSetupRefused(f"The setup's modes is a whole number from 1 to {MOST_MODES}")
     return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine,
-                  paths=paths, elements=elements)
+                  paths=paths, elements=elements, analysis=analysis, modes=modes)
 
 
 def _read_region(entry, n: int) -> _Region:

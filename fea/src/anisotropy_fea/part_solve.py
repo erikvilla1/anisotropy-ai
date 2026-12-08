@@ -359,6 +359,8 @@ class Setup:
     refine: tuple[Refine, ...] = ()
     paths: tuple[PathLine, ...] = ()  # straight lines on walls read at evenly spaced points (ADR-0198 amendment 1)
     elements: str = "shell"  # "shell", or "solid": each ply a layer of bricks, solved in CalculiX (`part_solid`, ADR-0201)
+    analysis: str = "static"  # "static", or "frequencies": the natural modes on our shell (`part_modes`, ADR-0202)
+    modes: int = 6  # the lowest natural modes a frequencies analysis finds
 
 
 @dataclass
@@ -484,6 +486,10 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         most = most_elements_for(most_elements, plies)
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
+    if stated.analysis == "frequencies":  # the natural modes, on our shell whichever shell would answer the part (ADR-0202)
+        from .part_modes import solve_modes
+
+        return solve_modes(model, stated, part_map, stage, began)
     if stated.elements == "solid":  # the walls as solid layers, in CalculiX whichever shell would answer them (ADR-0201)
         from .part_solid import solve_solid
 
@@ -913,7 +919,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"]))
         else:
             raise PartSolveRefused(f"Load {ident} is an edge force, a point force, a pressure, an acceleration or an edge moment, not {kind!r}")
-    if not loads:
+    if not loads and setup.get("analysis", "static") == "static":  # a part's natural frequencies take none (ADR-0202)
         if not any(support.moves_m is not None for support in supports):
             raise PartSolveRefused("The setup puts no load on the part")
     probes = []
@@ -954,8 +960,12 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     elements = setup.get("elements", "shell")
     if elements not in ("shell", "solid"):
         raise PartSolveRefused("The setup's elements is \"shell\" or \"solid\"")
+    analysis = setup.get("analysis", "static")
+    if analysis not in ("static", "frequencies"):
+        raise PartSolveRefused("The setup's analysis is \"static\" or \"frequencies\"")
+    modes = setup.get("modes", 6)
     return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine),
-                 tuple(paths), elements)
+                 tuple(paths), elements, analysis, int(modes))
 
 
 def _point_m(value, what: str, unit: float = MM) -> np.ndarray:

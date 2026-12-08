@@ -40,6 +40,8 @@ The checks, in the order they are said:
   A part solved as solid layers (ADR-0201) has no shell: `bricks through the plies` instead, the result's own check, a warning where
   its bricks are too long for the stresses between plies, which never counts against the answer (its displacements and its plies'
   own stresses stand).
+- A part's natural frequencies (ADR-0202) have no loads and no stress: `mass` (the result's own check that the modes move the walls'
+  whole mass) stands in place of `balance`, and `singular point` and `linear` are not said; the opening gives the lowest frequency.
 - `hand value` and `solver warnings`: `not run`, with why (no hand value for a general part yet; the solvers' warnings are not read yet).
 
 Nothing here computes a stress or a strength ratio (ADR-0001): every number is the result's, the map's or the setup's, and the distances
@@ -70,7 +72,7 @@ SHORT = {"balance": "the reactions balance the loads", "held": "the supports hol
          "mesh at small features": "the mesh is fine enough at its small features", "stress at holes": "the stress at its holes is known",
          "mesh study": "a mesh study shows its numbers settled", "mesh quality": "its elements are well shaped", "second solver": "a second solver agrees",
          "singular point": "no lowest strength ratio sits on a singular point", "linear": "the deflection is small enough for a linear answer",
-         "shell": "every wall is thin enough for a shell", BRICK_CHECK: "its bricks are short enough for the stresses between plies"}
+         "shell": "every wall is thin enough for a shell", "mass": "the modes move the walls' whole mass", BRICK_CHECK: "its bricks are short enough for the stresses between plies"}
 
 
 class PartStandingRefused(ValueError):
@@ -161,9 +163,17 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     lowest = min(rated, key=lambda w: w["lowest_strength_ratio"]) if rated else None
     checks: list[dict[str, Any]] = []
 
-    # balance
+    modes = result.get("analysis") == "frequencies"  # a part's natural frequencies (ADR-0202): no loads, so no balance and no stress
+
+    # balance, or the mass a part's modes move
     balance = [checks_by_name[name] for name in BALANCE if name in checks_by_name]
-    if not balance:
+    if modes:
+        mass = checks_by_name.get("mass")
+        if mass is None:
+            checks.append(_check("mass", "not run", "the result holds no check of the mass its modes move"))
+        else:
+            checks.append(_check("mass", "pass" if mass.get("passed") else "fail", str(mass.get("says"))))
+    elif not balance:
         checks.append(_check("balance", "not run", "the result holds no balance check"))
     elif all(c.get("passed") for c in balance):
         checks.append(_check("balance", "pass", "the supports' reactions balance the loads in force and in moment"))
@@ -228,7 +238,9 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
                              [w["id"] for w in result["walls"]]))
 
     # singular point
-    if size <= 0:
+    if modes:
+        pass  # a mode's shape has no size of its own, so no stress of the part's: no peak to place, and no deflection to judge
+    elif size <= 0:
         checks.append(_check("singular point", "not run", "the result states no element size"))
     else:
         reach = NEAR_ELEMENTS * size
@@ -253,14 +265,16 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
                                                            "or a joint at an angle"))
 
     # linear
-    thickness = _laminate_thickness(setup)
+    thickness = _laminate_thickness(setup) if not modes else {}
     d = result.get("displacement") or {}
     largest, on = d.get("largest_mm"), d.get("wall")
     t = thickness.get(on)
     longest = max((float(v) for v in ((reading["shape"].get("box") or {}).get("size_mm") or [])), default=0.0)
     edges_held = len({p.get("piece") or (p.get("wall"), p.get("edge")) for s in setup.get("supports") or [] for p in s.get("on") or []
                       if isinstance(p, dict)})
-    if largest is None or not t or longest <= 0:
+    if modes:
+        pass
+    elif largest is None or not t or longest <= 0:
         checks.append(_check("linear", "not run", "the result or the setup states no largest displacement or no laminate thickness"))
     elif float(largest) > LARGE_TURN * longest:
         checks.append(_check("linear", "warn", f"the largest displacement, {_num(float(largest))} mm on {on}, is {_num(100 * float(largest) / longest, 2)} % "
@@ -304,8 +318,8 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     verdict = {c["name"]: c["verdict"] for c in checks}
     found = {"thick-wall": verdict.get("shell") == "warn", "coarse-at-feature": verdict[MESH_CHECK] == "warn",
              "free-to-move": verdict["held"] in ("fail", "warn"), "point-force": "point-force" in reading["situations"],
-             "peak-at-singular-point": verdict["singular point"] == "warn",
-             "unsettled": "warn" in (verdict[MESH_CHECK], verdict.get(HOLE_CHECK), verdict.get("mesh study"), verdict["singular point"],
+             "peak-at-singular-point": verdict.get("singular point") == "warn",
+             "unsettled": "warn" in (verdict[MESH_CHECK], verdict.get(HOLE_CHECK), verdict.get("mesh study"), verdict.get("singular point"),
                                      verdict["second solver"])}
     return {"schema": SCHEMA, "trusted": trusted, "governing": governing, "checks": checks,
             "opening": opening(result, checks, governing, trusted), "situations": [name for name in SITUATIONS if found[name]]}
@@ -343,7 +357,11 @@ def quality_check(quality: Any) -> dict[str, Any]:
 
 def opening(result: dict, checks: list[dict], governing: dict | None, trusted: bool) -> str:
     """The answer's first sentences: the governing value, what held, what did not."""
-    if governing:
+    if result.get("analysis") == "frequencies" and result.get("modes"):  # ADR-0202
+        mode = result["modes"][0]
+        moves = mode.get("moves_most") or {}
+        first = f"Lowest natural frequency {_num(float(mode['hz']), 4)} Hz (mode 1; it moves most on {moves.get('wall')}, {moves.get('how')})."
+    elif governing:
         first = f"Lowest strength ratio {_num(float(governing['ratio']), 3)} on {governing['wall']}, ply {governing['ply']}."
     else:
         d = result.get("displacement") or {}

@@ -91,6 +91,9 @@ def headline(answer: dict) -> str:
     displacement; and, when the mesh is too coarse beside a small feature, the walls whose ratio can read high (ADR-0169
     amendment 3); and the walls whose stress at the holes is not known from this mesh, past those the mesh check named (ADR-0169
     amendment 6)."""
+    if answer.get("analysis") == "frequencies":  # ADR-0202
+        hz = ", ".join(f"{mode['hz']:.4g}" for mode in answer["modes"])
+        return f"Solved: the lowest natural frequencies are {hz} Hz"
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     if not rated:
@@ -172,7 +175,9 @@ def main(argv: list[str] | None = None) -> int:
         answer["mesh_study"] = found
     report = args.out / REPORT
     _write(report, answer)
-    if answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
+    if answer.get("analysis") == "frequencies":  # no second solver finds a part's modes here yet (ADR-0202)
+        answer["checks"].append(twin_not_run("a part's natural frequencies have no second solver here yet"))
+    elif answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
         progress("twin")
         try:
             answer["checks"].append(second_solver_check(solved, step, part_map, setup, args.most))

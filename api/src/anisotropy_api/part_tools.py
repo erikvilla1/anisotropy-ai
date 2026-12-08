@@ -100,7 +100,9 @@ SETUP = {"type": "object", "description": (
     "\"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or "
     "piece alone, \"elements\": \"solid\" only when the engineer asks for solid elements, the stresses between plies (interlaminar "
     "shear or peel, delamination) or a wall too thick for a shell, and the walls are flat and join no other (each ply becomes a "
-    "layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), and "
+    "layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), \"analysis\": \"frequencies\" "
+    "with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or "
+    "vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), and "
     "\"criterion\": max_stress, max_strain, "
     "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that "
     "check_part_setup or a run answered is passed back as it came")}
@@ -155,7 +157,10 @@ TOOLS: tuple[PartTool, ...] = (
               "values at its points, each wall's lowest strength ratio with its other low places and how much of its area is highly "
               "stressed, and the supports' reactions; a setup solved as solid layers adds, at each probe, the shear and peel between "
               "every two plies, and for each wall its largest stresses between plies, beside a support, a load or a free edge (a "
-              "singular point) and away from them.",
+              "singular point) and away from them; a setup with \"analysis\": \"frequencies\" answers instead the lowest natural "
+              "frequencies with the supports held and no load, each mode's frequency in Hz, where it moves most (across the wall or in "
+              "its plane) and its effective mass share along x, y and z (the share of the part's mass a shake of the supports that "
+              "way excites in it), and how much of the mass the modes found cover.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},

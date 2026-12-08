@@ -1322,6 +1322,23 @@ the sum over the patch's elements $`e`$ with middles $`\mathbf{x}_e`$, $`h`$ the
 
 <!-- code: recovered_curvature -->
 
+### 19.9 Mass and natural frequencies (`facet_modes.py`)
+
+<!-- also: vibration, modal analysis, eigenfrequency, resonance, mode shape, mass matrix, rotary inertia, effective mass -->
+
+A point at height $`z`$ off the mid-plane moves $`u + z\,\theta_y`$, $`v - z\,\theta_x`$ and $`w`$ (Section 19.2), so a laminate's kinetic energy per area, integrated through its plies, is
+
+```math
+T = \tfrac12 \left[ I_0 (\dot u^2 + \dot v^2 + \dot w^2) + 2 I_1 (\dot u\,\dot\theta_y - \dot v\,\dot\theta_x) + I_2 (\dot\theta_x^2 + \dot\theta_y^2) \right],
+\qquad (I_0, I_1, I_2) = \sum_k \rho_k \int_{z_k}^{z_{k+1}} (1, z, z^2)\,dz,
+```
+
+with $`\rho_k`$ each ply's density; $`I_1`$ is zero where the mass is symmetric about the middle. Each field is the element's bilinear interpolation of its corners, so the element's mass is $`\int N_i N_j`$ times those terms over its plane, by the 2 by 2 Gauss rule, which integrates it exactly on a parallelogram. The rotation about the normal takes $`I_2`$ too, so every free freedom has mass; a plate's modes do not move it. The element's mass is turned into the global axes by the links of its stiffness (Section 19.2). The inertias are computed by `section_inertia`, and the element's mass is computed by `element_mass_facet`. The lowest modes solve $`\mathbf{K}\boldsymbol\phi = \omega^2 \mathbf{M}\boldsymbol\phi`$ on the free freedoms by shift and invert about zero (ARPACK), each freedom scaled by its own stiffness as the static solve scales it; a part that can move as a rigid body has a zero frequency and is refused. Each mode's effective mass along an axis is $`(\boldsymbol\phi^T \mathbf{M}\mathbf{r})^2 / (\boldsymbol\phi^T \mathbf{M}\boldsymbol\phi)`$, $`\mathbf{r}`$ a unit translation of every node that way, the supports' too: the mass a shake of the supports that way moves in that mode. Over all the modes they add up to the part's mass. They are computed by `natural_modes`.
+
+<!-- code: section_inertia, element_mass_facet, natural_modes -->
+
+A simply supported [0/90/90/0] square plate 200 mm wide and 0.5 mm thick vibrates at laminated plate theory's Navier frequencies, $`\omega_{mn} = \pi^2 \sqrt{(D_{11} (m/a)^4 + 2 (D_{12} + 2 D_{66}) (m/a)^2 (n/b)^2 + D_{22} (n/b)^4) / I_0}`$: its first at 64.77, 64.36 and 64.26 Hz on 12, 24 and 48 elements a side against 64.23 Hz, converging at the second order, and its fourth 1.7 % high at 24 (8 elements across each of its half waves). A cantilever strip 200 by 20 mm vibrates first at a beam's $`1.8751^2 \sqrt{EI / (m L^4)} / (2\pi)`$ with $`EI = b / d_{11}`$ within 1 %, and that mode carries 61.3 % of its mass when its root is shaken across it, as a beam's first mode does (`fea/tests/test_facet_modes.py`).
+
 ## 20. A part's walls solved on our own shell (`part_shell.py`)
 
 Section 15's mesh solved by Section 19's shell instead of CalculiX's, and answered in the same part-result. Since the switch (Section 20.8, ADR-0182 amendment 4) a part's answer comes from this shell, except a part with a hole, which CalculiX answers (Section 15); CalculiX solves the same mesh as the twin that checks the answer (Section 20.6).
@@ -1444,6 +1461,14 @@ The ceiling on a solve's elements stays CalculiX's, 30,000 for 8 plies and fewer
 A ceiling of its own for our shell, past CalculiX's, would leave the twin unable to solve the mesh; it is a later choice.
 
 Bending read at the point. Our shell's own curvature is constant along each element of a strip, so a moment that changes along a wall was read at each element's middle, and where it is largest, at a support, the strength ratio read about half an element's change of moment high, on the unsafe side. With the curvature recovered at the nodes (Section 19.8, ADR-0182 amendment 5) the [0/90/0/90]s strip clamped and bent reads 0.9995, 0.9832 and 0.9710 of the free beam's ratio at its root at 10, 5 and 2.5 mm, against CalculiX's 0.9879, 0.9755 and 0.9699 at the same points: 1.2 %, 0.8 % and 0.1 % above, where the element's own curvature read 1.0070, 0.9872 and 0.9768, 1.9 %, 1.2 % and 0.7 % above. Both fall as the mesh is refined: the clamp also holds the strip's bending across. On the example wing the twin's stresses away from features agree more closely (Section 20.4), and in the ribs' tails at 15 mm, where the skins close on them, the ribs' lowest ratios read 7 % to 8 % above CalculiX's (the tip rib's 0.3 % below), where they read 38 % to 39 % above (7 % at the tip); a tail that shallow is named by the mesh check (Section 20.7). Two places it does not settle. The skins' and spars' lowest ratios lie at the clamped root where a skin meets a spar, a support's corner and a joint at once, and read 3 % to 6 % above CalculiX's at 30 and 15 mm, 4 % to 7 % before; each shell's falls as the mesh is refined (the top skin's 26.2 to 24.2 on CalculiX's, 27.3 to 25.5 on ours). And at 30 mm a rib is 1.6 elements across, too few to fit a moment's change across it, so its lowest ratio reads 15 % to 22 % above CalculiX's, as it did; the mesh check names it.
+
+### 20.9 A part's natural frequencies (`part_modes.py`)
+
+<!-- also: vibration of a part, modal analysis of a part, frequencies setup, resonance of a panel -->
+
+A setup's `"analysis": "frequencies"` (ADR-0202) finds the part's lowest `modes` natural frequencies, 6 unless it says, with its supports held and no load on it, on our shell whichever shell would answer the part under loads (Section 20.8): the mesh, the laminates and the holds of a static solve, each region's mass from its plies' densities (Section 19.9). The setup's check refuses a frequencies setup with a load (a load that stiffens the part is not taken yet), a support that moves, probes or paths, solid walls, or a wall whose mass is not known. Each mode answers its frequency, where its shape moves most (the wall, the place, and across the wall or in its plane, its largest motion within 45 degrees of the wall's normal or not) and its share of the part's mass along x, y and z; the answer adds how much of the mass the modes found cover. A mode's shape has no size of its own, so it has no stress: no strength ratio, no singular point and no linear check, and its standing opens with the lowest frequency. Its checks: the mass its modes move is the walls' mass per area times their area, and the mesh beside small features; no second solver finds a part's modes here yet, and no Abaqus or Ansys file of a frequency step is written yet. The answer is computed by `solve_modes`. The cantilever strip of the part flow, 200 by 20 mm of the cross-ply at 2.5 mm, vibrates first at the beam's frequency within 1 %, moving most across the wall at its tip, with 61.3 % of its mass in a shake across it; its second bending mode is the beam's within 2 % and carries 18.9 %, its third 6.5 %, as a beam's do, and between them lie a twist, which carries none, and a bend in its plane, which carries 62.7 % of the mass along its width (`fea/tests/test_part_modes.py`).
+
+<!-- code: solve_modes -->
 
 ## 21. A part's mesh study (`part_mesh_study.py`)
 
