@@ -313,7 +313,7 @@ class AgentRequestRow(Base):
                       CheckConstraint("cost_cap_usd > 0", name="agent_requests_cap_positive"))
 
 
-REPORT_KINDS = ("wing",)  # `report.KINDS`: the kinds of project a report is written for today
+REPORT_KINDS = ("wing", "coupon", "plate")  # `report.KINDS`: the kinds of project a report is written for today (migration 0026)
 
 
 class AgentReportRow(Base):

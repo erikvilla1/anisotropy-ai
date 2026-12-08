@@ -30,11 +30,12 @@ def test_the_bank_asks_in_several_ways_on_wings_with_and_without_a_check_and_the
     held = bank.bank()
     assert held["feature"] == "report" and held["waiting"] and all((ROOT / path).is_file() for path in held["watches"])
     assert {q["route"] for q in QUESTIONS} == set(bank.ROUTES) and len(QUESTIONS) >= 7
-    assert {q["page"] for q in QUESTIONS} == set(bank.PAGES)
+    assert {q["page"] for q in QUESTIONS} == set(bank.PAGES) | set(bank.RESULTS), "a wing, a coupon and a plate (ADR-0192 amendment 2)"
     assert len({q["style"] for q in QUESTIONS}) >= 4 and any(q["style"] == "typo" for q in QUESTIONS)
     assert len({q["ask"] for q in QUESTIONS}) == len(QUESTIONS), "a question asked twice"
-    checked = [q for q in QUESTIONS if q["report"]["check"]]
-    assert 2 <= len(checked) < len(QUESTIONS), "with a finite element check and without"
+    wings = [q for q in QUESTIONS if q["page"] in bank.PAGES]
+    checked = [q for q in wings if q["report"]["check"]]
+    assert 2 <= len(checked) < len(wings), "with a finite element check and without"
     assert any(q["report"].get("change") for q in QUESTIONS), "a wing changed from the page's"
     assert all(len(q["live"]["judge"]) > 20 for q in QUESTIONS), "each question says in words what a good report holds"
     chosen = json.loads((specialists.ROOT / "report" / "bank.json").read_text(encoding="utf-8"))
@@ -45,13 +46,19 @@ def test_the_bank_asks_in_several_ways_on_wings_with_and_without_a_check_and_the
 @pytest.mark.parametrize("question", QUESTIONS, ids=ids(QUESTIONS))
 def test_each_project_has_a_record_the_templates_report_serves_and_each_span_wanted_is_one_a_report_may_say(question):
     held = question["report"]
-    assert set(held) <= {"check", "change"} and held.get("check") in (None, *bank.CHECKS)
-    if held.get("check"):
-        assert question["page"] == bank.CHECKED_PAGE[held["check"]] and not held.get("change"), "a check is of the wing it was run on"
+    if question["page"] in bank.RESULTS:  # a coupon's or a plate's results: the second solver's line its run wrote
+        assert set(held) == {"result"}
+    else:
+        assert set(held) <= {"check", "change"} and held.get("check") in (None, *bank.CHECKS)
+        if held.get("check"):
+            assert question["page"] == bank.CHECKED_PAGE[held["check"]] and not held.get("change"), "a check is of the wing it was run on"
     record = bank.record(question)
     template = report.template_report(record)
     assert report.check_report({"sections": template}, record).ok
-    assert any(f.id.startswith("fe_") for f in record.facts) == bool(held.get("check"))
+    if question["page"] in bank.RESULTS:
+        assert record.kind == bank.RESULTS[question["page"]][0] and report.second_solver(held["result"]) == record.fact("second_solver").shown
+    else:
+        assert any(f.id.startswith("fe_") for f in record.facts) == bool(held.get("check"))
     for said in question["live"]["report"]["says"]:
         assert said["section"] in report.KEYS and said["any"]
         for span in said["any"]:

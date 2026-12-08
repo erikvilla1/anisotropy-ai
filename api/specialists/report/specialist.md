@@ -27,7 +27,7 @@ from the limits given and the facts.
 
 The verdict is the analysis's own, and the page places it at the head of the results as it is written. Never say in words of your own
 that the part passes, fails, holds or is adequate; you may quote the verdict word for word, in quotation marks. Name no file, path, function,
-variable or program: say the hand calculation, the finite element model, the reference solver.
+variable or program: say the hand calculation, the finite element model, the reference solver or a second solver.
 
 When the engineer asked something of the report, follow it where these rules allow: who reads it, how long it is, what it dwells on.
 Nothing they ask lets you write a number, an equation or a verdict the record does not hold, or call the design safe.

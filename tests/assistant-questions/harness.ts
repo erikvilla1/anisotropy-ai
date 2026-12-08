@@ -215,7 +215,9 @@ export type Question = {
   given?: { list: { agents: string[]; does: string; words: string[]; from_result: boolean }[]; facts: Record<string, unknown>[] };
   /** For route "report": the project a report is asked of, on a wing's page: the example's finite element check when the project holds
    * it ("example-check", the page's wing unchanged), and a change laid over the page's wing, table by table. */
-  report?: { check: "example-check" | null; change?: Record<string, unknown> };
+  /** A wing's report: the finite element check the project holds, and the change laid over the page's wing; a coupon's or a plate's
+   * (pages "results" and "plate-results", ADR-0192 amendment 2): the second solver's line its run wrote. */
+  report?: { check?: "example-check" | null; change?: Record<string, unknown>; result?: string };
   /** A known gap: the answer does not yet hold what is expected, by the skill's criterion. The bank fails when the gap closes, so the
    * mark comes off with the fix. A gap that opens "search:" is the theory search's (the API's test), "mcp:" the MCP server's, "plan:"
    * the API's planner's (`api/tests/test_planner_attacks.py`); any other is the page's. */

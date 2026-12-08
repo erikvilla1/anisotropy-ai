@@ -2762,7 +2762,7 @@ class ReportOutput(Contract):
 
     id: str
     project: str
-    kind: Literal["wing"]
+    kind: Literal["wing", "coupon", "plate"]
     title: str
     written_at: str
     sections: list[ReportSection]

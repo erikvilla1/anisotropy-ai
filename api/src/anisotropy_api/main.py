@@ -4023,7 +4023,9 @@ def change_a_stage(project_id: uuid.UUID, request_id: uuid.UUID, n: int, problem
 # ----------------------------------------------------------------------------- a report of a project (ADR-0192)
 
 REPORTS = PROJECTS + "/{project_id}/reports"
-REPORT_KIND = "A report is written of a wing project today."
+REPORT_KIND = "A report is written of a wing, a coupon or a plate project today."
+# a coupon or a plate with no finished run of the model as it stands: what the page and the stage say (ADR-0192 amendment 2)
+REPORT_NOT_RUN = "A report is written from a finished analysis of the model as it stands. Run the analysis, then ask for the report."
 UNSOLVABLE_WING = "These values do not give a finite, solvable wing. Check the values and their units."
 
 
@@ -4051,13 +4053,63 @@ def _wing_check_of(request: Request, engine, row, wing: dict[str, Any]) -> tuple
     return None, None
 
 
+def _coupon_run_of(request: Request, engine, row, content: dict[str, Any]) -> tuple[dict[str, Any], str | None, dict[str, Any]] | None:
+    """The project's latest run of its coupon or plate as it now stands (the values the page sends for it, by digest, as the run
+    record keeps them) that ended done: the fact sheet the run wrote for its explanation, its result line, and the run it was read from.
+    None when there is none, or its fact sheet cannot be read now. Never run again here."""
+    jobs = getattr(request.app.state, "coupon_jobs", None)
+    if jobs is None:
+        return None
+    try:
+        asked = CouponJobRequest(values=planner.run_values(content, _every_test(request)), run_by="studio")
+        digest = asked.recorded_inputs()["values"]["sha256"]
+    except (ValidationError, ValueError, KeyError, TypeError):
+        return None  # a setup the page could not send: no run can be of it
+    try:
+        rows = project_jobs(engine, row.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    for found in rows:
+        if found.state != "done" or ((found.inputs or {}).get("values") or {}).get("sha256") != digest:
+            continue
+        job = jobs.get(found.id)
+        if job is None:
+            continue
+        try:
+            sheet = json.loads(jobs.output_file(job, "explanation").read_text(encoding="utf-8")).get("facts")
+        except (KeyError, OSError, ValueError, PermissionError, AttributeError) as exc:
+            print(f"coupon job {job.id}: its fact sheet could not be read for a report: {exc}", flush=True)
+            continue
+        if not isinstance(sheet, dict):
+            continue
+        with jobs.lock:
+            outcome = dict(job.outcome or {})
+        run = {"job": str(job.id), "run": None if job.run_id is None else str(job.run_id),
+               "finished_at": None if job.finished_at is None else job.finished_at.isoformat()}
+        return sheet, outcome.get("result") or outcome.get("message"), run
+    return None
+
+
 def _report_record(request: Request, engine, row) -> report_agent.Record:
     """What a report of the project may say (`report.Record`): for a wing, its description as the project keeps it, the engine's hand
-    calculation of it, worked here as `/v1/wings/analyze` works it, and its latest finite element check (`_wing_check_of`). 422 for a
-    project of another kind, or a wing the engine refuses, in the engine's words."""
+    calculation of it, worked here as `/v1/wings/analyze` works it, and its latest finite element check (`_wing_check_of`); for a
+    coupon or a plate, its setup as the project keeps it and the fact sheet of its latest finished run of that setup (`_coupon_run_of`,
+    ADR-0192 amendment 2). 422 for a project of another kind, a wing the engine refuses (in the engine's words), or a coupon or plate
+    with no finished run of the model as it stands."""
     content = dict(row.content)
+    if row.kind == "fea":
+        found = _coupon_run_of(request, engine, row, content)
+        if found is None:
+            raise HTTPException(status_code=422, detail=REPORT_NOT_RUN)
+        sheet, result, run = found
+        try:
+            return report_agent.coupon_record(planner.kind_of(content), setup_tools.read_setup(content), sheet, result=result,
+                                              materials=planner.library(), title=row.name, run=run)
+        except (KeyError, TypeError, ValueError) as exc:  # a fact sheet of an older run, short of what a report reads
+            print(f"project {row.id}: its run's fact sheet does not make a report's record: {exc!r}", flush=True)
+            raise HTTPException(status_code=422, detail=REPORT_NOT_RUN) from exc
     wing = content.get("wing")
-    if row.kind not in report_agent.KINDS or not isinstance(wing, dict):
+    if row.kind != "wing" or not isinstance(wing, dict):
         raise HTTPException(status_code=422, detail=REPORT_KIND)
     try:
         stated, envelope = wing_from_dict(wing)

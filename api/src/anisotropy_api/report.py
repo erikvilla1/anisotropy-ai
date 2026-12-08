@@ -7,6 +7,8 @@ Code makes the record and the model writes the words:
   wing worked again here (the engine gives the same numbers for the same wing, and the report's own run keeps them), and the project's
   latest finite element check of that same wing, read from its job, never run again. Each value is a fact with an id, a label and the
   value as the report prints it; the verdict is the engine's, in the words the wing page gives it; the limits are code's sentences.
+  For a coupon or a plate (amendment 2) it is the setup as the project keeps it and the fact sheet of the project's latest finished
+  run of that setup, read from its job, the verdict in the coupon page's words.
 - The model is shown the record, the sections of our theory pages on offer for the kind of project (an id, a title and their first
   lines), and the five sections a report has. It writes the words of each section and chooses, by id, the theory its method rests
   on and the facts each section shows as a table. It writes no equation (code places each chosen section's equations, from the theory
@@ -32,7 +34,7 @@ from . import specialists, theory
 from .planner import _billed, reason_of
 from .verdict_guard import APPROVAL
 
-KINDS = ("wing",)  # the kinds of project a report is written for today; a coupon and a plate are the next slice's (ADR-0192)
+KINDS = ("wing", "coupon", "plate")  # the kinds of project a report is written for today (ADR-0192; a coupon and a plate since amendment 2)
 SECTIONS = (("problem", "The problem"), ("method", "How it was analysed"), ("results", "Results"), ("checks", "Checks"),
             ("limits", "Limits"))
 KEYS = tuple(key for key, _ in SECTIONS)
@@ -411,6 +413,286 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
                   limits=tuple(limits), theory=wing_theory(check is not None), runs=tuple(runs))
 
 
+# ----------------------------------------------------------------------------------------------------------------------- a coupon, a plate
+
+CRITERION_NAMES = {"max_stress": "Maximum stress", "max_strain": "Maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
+# the engine's governing modes in short words, as the coupon page says them (`MODE_SHORT` in lib/studio-answer.ts)
+MODE_SHORT = {"longitudinal tension": "tension along the fibres", "longitudinal compression": "compression along the fibres",
+              "transverse tension": "tension across the fibres", "transverse compression": "compression across the fibres",
+              "in-plane shear": "in-plane shear", "interactive": "the combined stresses", "none": "no stress"}
+# a first failure at a plate's held edge or region, in the page's words (`HELD_CORNER_WORDS`, `HELD_EDGE_WORDS` in lib/studio-answer.ts)
+HELD_CORNER_WORDS = ("where a held edge meets a free one: the stress there has no single value and keeps changing with the mesh, so this "
+                     "number depends on the mesh and the real support decides")
+HELD_EDGE_WORDS = "the stress changes as the mesh is refined: solve again with a smaller element size before relying on it"
+# the second solver's check in the product's brief words (`verificationLine` in lib/studio-copy.ts, brief): no count, no program named
+FOLLOWED_CHECK = ("Nonlinear geometry: one solver gives this answer, checked against published large-deflection problems. No second "
+                  "solver checks it.")
+NOT_RUN = "the second solver's check not run: "
+AGREE = re.compile(r"(\d+)\s+of\s+(\d+)\s+recorded values agree")
+EXTREMES = (("S11", "tension", "Largest tension along the fibres"), ("S11", "compression", "Largest compression along the fibres"),
+            ("S22", "tension", "Largest tension across the fibres"), ("S22", "compression", "Largest compression across the fibres"),
+            ("S12", "largest", "Largest in-plane shear"))
+SIZES = (("length", "Length"), ("width", "Width"), ("tab_length", "Tab length"), ("hole_diameter", "Hole diameter"))
+DIGITS = 4
+
+
+def number(value: float) -> str:
+    """A value as the coupon page prints it, in plain ASCII: four significant figures without trailing zeros, plain digits from 0.001 up
+    to a million and an exponent outside, the site's one number rule (`number` in fea/src/anisotropy_fea/explain.py, lib/number-format.ts)."""
+    if value == 0 or not math.isfinite(value):
+        return f"{value:g}"
+    rounded = float(f"{value:.{DIGITS - 1}e}")
+    if 1e-3 <= abs(rounded) < 1e6:
+        text = f"{rounded:.{DIGITS}g}"
+        return text if "e" not in text else f"{rounded:f}".rstrip("0").rstrip(".")
+    mantissa, exponent = f"{value:.{DIGITS - 1}e}".split("e")
+    return f"{mantissa.rstrip('0').rstrip('.')}e{int(exponent):+03d}"
+
+
+def held_sentence(at_corner: bool, subject: str = "The first failure") -> str:
+    return f"{subject} is {HELD_CORNER_WORDS}." if at_corner else f"{subject} is at a held edge, where {HELD_EDGE_WORDS}."
+
+
+def second_solver(result: str | None, first_nodes: int | None = None) -> str | None:
+    """What the product says of the run's second-solver check, in its brief words, from the job's result line: checked, differs, not
+    checked or, with nonlinear geometry, one solver's; None where the line says nothing of one. On the first mesh round a hole when the
+    hole's mesh was refined after it (`verificationOf`)."""
+    if not result:
+        return None
+    if result.startswith("nonlinear geometry"):
+        return FOLLOWED_CHECK
+    if result.startswith(NOT_RUN):
+        return "Not checked by a second solver."
+    counted = AGREE.search(result)
+    if not counted:
+        return None
+    agree, of = int(counted.group(1)), int(counted.group(2))
+    line = "Checked by a second solver" if agree == of > 0 else "A second solver differs on some values: treat this result with care"
+    if first_nodes is not None:
+        where = f" on the first mesh round the hole ({first_nodes} nodes), not the finer one the answer is on"
+        line = re.sub(r"^(Checked by a second solver|A second solver differs)", lambda m: m.group(1) + where, line)
+    return line + "."
+
+
+def hole_not_settled(facts: dict[str, Any]) -> str:
+    meshes = f"{facts['hole_meshes']} meshes, from {facts['hole_first_nodes']} to {facts['hole_nodes']} nodes round it"
+    return (f"The mesh round the hole was refined to the finest the element limit allows ({meshes}) and the answer did not settle, "
+            + ("so whether the coupon holds is not known from this mesh." if facts.get("hole_not_known") else
+               "but a ply fails and each finer mesh lowered R, so it fails all the same."))
+
+
+def coupon_verdict(facts: dict[str, Any]) -> tuple[str, ...]:
+    """The answer a coupon's or a plate's result leads with, in the page's words (`answerStat` in lib/studio-answer.ts): holds, fails
+    or not known yet, with R (or, with nonlinear geometry, the failure index), by which criterion, which ply and where it is read; then
+    an earlier failure outside that basis, why the answer is not known, and a first failure at a held edge, each where there is one."""
+    if facts.get("isotropic"):
+        return ("The material is isotropic: its yield and failure are not modelled yet, so no failure is reported.",)
+    earliest = facts.get("earliest")
+    if not facts.get("criteria") or earliest not in facts["criteria"]:
+        return ("No failure criterion was chosen, so first-ply failure is not reported.",)
+    followed, not_known = bool(facts.get("followed")), bool(facts.get("hole_not_known"))
+    verdict = "Not known yet" if not_known else "Fails" if facts[f"{earliest}_fails"] else "Holds"
+    measure = f"failure index {number(facts[f'{earliest}_index'])}" if followed else f"R = {number(facts[f'{earliest}_factor'])}"
+    said = [f"{verdict}, {measure}.",
+            f"{CRITERION_NAMES.get(earliest, earliest)}, ply {facts[f'{earliest}_ply']} · {number(facts[f'{earliest}_angle'])}°, "
+            f"{facts['basis']}{', nonlinear geometry' if followed else ''}."]
+    if "outside_criterion" in facts:
+        where = ("At a grip edge" if facts.get("outside_touches_grip") else "Beside a tab line" if facts.get("outside_near_tab")
+                 else f"Outside {facts['basis']}")
+        singular = facts.get("outside_touches_grip") or facts.get("outside_near_tab")
+        value = f"failure index {number(facts['outside_index'])}" if followed and "outside_index" in facts else f"R = {number(facts['outside_factor'])}"
+        said.append(f"{where} {value}" + (", reported apart: stress there grows with a finer mesh." if singular else ", reported apart."))
+    if not_known:
+        if "hole_settled" in facts:
+            said.append(hole_not_settled(facts))
+        elif facts.get("hole_peak_beyond"):
+            said.append(f"Beside the hole this laminate's stress peaks at {number(facts['hole_peak'])} times the far stress, past the "
+                        f"{number(facts['hole_peak_measured'])} the mesh round the hole is measured for: a peak this sharp is read low, so R "
+                        "can read high.")
+    if facts.get(f"{earliest}_touches_held"):
+        said.append(held_sentence(bool(facts.get(f"{earliest}_at_held_corner"))))
+    return tuple(said)
+
+
+THEORY_IDS = {
+    "membrane": ("fea:1-what-the-membrane-model-represents-and-when-it-refuses", "fea:2-the-bilinear-quadrilateral",
+                 "fea:4-solution-and-reactions"),
+    "shell": ("fea:8-the-flat-shell-bending-transverse-shear-and-pressure",
+              "fea:8-the-flat-shell-bending-transverse-shear-and-pressure-8-1-kinematics-and-the-laminate-law",
+              "fea:8-the-flat-shell-bending-transverse-shear-and-pressure-8-2-the-mitc4-element",
+              "fea:8-the-flat-shell-bending-transverse-shear-and-pressure-8-4-recovery-with-faces",
+              "fea:8-the-flat-shell-bending-transverse-shear-and-pressure-8-7-how-thick-a-laminate-is-for-a-shell"),
+    "plies": ("fea:6-ply-stresses-in-material-axes", "fea:7-first-ply-failure", "engine:5-failure", "engine:6-laminate-engineering-constants"),
+    "standard": ("fea:9-the-quantities-of-a-test-standard",),
+    "followed": ("fea:14-a-plate-followed-as-its-shape-changes", "fea:14-a-plate-followed-as-its-shape-changes-14-1-what-the-solver-does",
+                 "fea:14-a-plate-followed-as-its-shape-changes-14-10-an-answer-that-does-not-scale"),
+}
+
+
+def coupon_theory(kind: str, facts: dict[str, Any]) -> tuple[str, ...]:
+    """The theory a coupon's or a plate's report may rest on, by id: a coupon pulled in its plane as a membrane, a plate as a flat shell
+    (and its shape followed, with nonlinear geometry); each ply's stresses and their failure; a test standard's quantities where the
+    result has them. Only the ids the theory pages hold."""
+    groups = ["shell" if kind == "plate" else "membrane", "plies"]
+    if "tm_stress" in facts:
+        groups.append("standard")
+    if facts.get("followed"):
+        groups.append("followed")
+    known = {s.id for s in theory.sections()}
+    return tuple(i for g in groups for i in THEORY_IDS[g] if i in known)
+
+
+def _parsed(text: Any) -> float | None:
+    try:
+        value = float(str(text).strip())
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def coupon_record(kind: str, setup: dict[str, Any], facts: dict[str, Any], *, result: str | None, materials: dict[str, str], title: str,
+                  run: dict[str, Any] | None = None) -> Record:
+    """A coupon's or a plate's record: its setup as the project keeps it (`setup_tools.read_setup`), and the fact sheet its latest
+    finished run of that same setup wrote (`explanation`, every value already printed to the page's digits), with that run's result
+    line for its second solver's check. Nothing is computed here but how each value is printed."""
+    facts_out: list[Fact] = []
+    length, force, stress = facts.get("length_unit", "mm"), facts.get("force_unit", "N"), facts.get("stress_unit", "MPa")
+
+    def add(fact_id: str, part: str, label: str, shown: str, value: float | None = None, unit: str = "", key: bool = False) -> None:
+        facts_out.append(Fact(fact_id, part, label, shown, None if value is None else float(value), unit, key))
+
+    def value(fact_id: str, part: str, label: str, name: str, unit: str = "", key: bool = False) -> None:
+        if facts.get(name) is not None:
+            add(fact_id, part, label, number(float(facts[name])), facts[name], unit, key)
+
+    # the problem
+    add("test", "problem", "Test", str(setup.get("test") or facts.get("test") or kind))
+    if facts.get("standard"):
+        add("standard", "problem", "Test standard", str(facts["standard"]))
+    material = setup.get("material")
+    add("material", "problem", "Ply material", materials.get(str(material), "the engineer's own material" if material == "own material"
+                                                                  else str(material or "not chosen")))
+    add("layup", "problem", "Layup, bottom ply first", str(facts.get("layup") or ""))
+    for name, label in SIZES:
+        written = (setup.get("size") or {}).get(name)
+        if written:
+            add(name, "problem", label, str(written), _parsed(written), length)
+    if setup.get("element_size"):
+        add("element_size", "problem", "Element size", str(setup["element_size"]), _parsed(setup["element_size"]), length)
+    if kind == "plate":
+        for n, line in enumerate(setup.get("held") or [], 1):
+            add(f"held_{n}", "problem", "Held", str(line))
+        for n, line in enumerate(setup.get("loaded") or [], 1):
+            add(f"loaded_{n}", "problem", "Loaded", str(line))
+    else:
+        add("loading", "problem", "Loading", f"{facts['control']} of {number(float(facts['applied']))} {facts['applied_unit']} "
+                                              f"{facts.get('applied_direction', '')}".strip(), facts["applied"])
+    criteria = list(facts.get("criteria") or [])
+    add("criteria", "problem", "Ply failure criteria", ", ".join(CRITERION_NAMES.get(c, c) for c in criteria) or "none chosen")
+
+    # the results
+    followed = bool(facts.get("followed"))
+    value("reaction", "results", f"Reaction at {facts.get('reaction_set', 'the grip')}, {facts.get('sense', '')}".rstrip(", "), "reaction", force,
+          key=True)
+    value("max_displacement", "results", "Largest displacement", "max_displacement", length, key=True)
+    earliest = facts.get("earliest")
+    if criteria and earliest in criteria and not facts.get("isotropic"):
+        name = CRITERION_NAMES.get(earliest, earliest)
+        if followed:
+            value("first_ply", "results", f"Failure index at the applied loading, {name}, in {facts['basis']}", f"{earliest}_index", key=True)
+        else:
+            value("first_ply", "results", f"Load factor R at first-ply failure, {name}, in {facts['basis']}", f"{earliest}_factor", key=True)
+        mode = MODE_SHORT.get(str(facts.get(f"{earliest}_mode")), str(facts.get(f"{earliest}_mode")))
+        add("first_ply_where", "results", "Where the first ply fails",
+            f"ply {facts[f'{earliest}_ply']} at {number(facts[f'{earliest}_angle'])}°, by {mode}, {facts.get(f'{earliest}_place', '')}".rstrip(", "),
+            key=True)
+        if followed:
+            value("first_ply_share", "results", "Share of the applied loading where the first ply reaches its limit", f"{earliest}_percent_at_failure", "%")
+        elif not facts.get("every_load"):
+            value("first_ply_applied", "results", f"Applied {facts['control']} at first-ply failure", f"{earliest}_applied_at_failure",
+                  str(facts.get("applied_unit", "")))
+            if facts.get("control") != "force":
+                value("first_ply_reaction", "results", "Reaction at first-ply failure", f"{earliest}_reaction_at_failure", force)
+        for criterion in criteria:
+            if criterion != earliest:
+                other = CRITERION_NAMES.get(criterion, criterion)
+                if followed:
+                    value(f"index_{criterion}", "results", f"Failure index at the applied loading, {other}", f"{criterion}_index")
+                else:
+                    value(f"factor_{criterion}", "results", f"Load factor R at first-ply failure, {other}", f"{criterion}_factor")
+    for component, pick, words in EXTREMES:
+        key_name = f"ext_{component}_{pick}"
+        if facts.get(key_name) is not None:
+            value(key_name, "results", f"{words}, ply {facts.get(f'{key_name}_ply')} at {number(facts.get(f'{key_name}_angle') or 0)}°",
+                  key_name, stress)
+    if facts.get("gauge_stand_off") is not None:
+        value("gauge_stand_off", "results", "Distance inside each tab line the gauge section is read from", "gauge_stand_off", length)
+    if "tm_stress" in facts:
+        area = str(facts.get("tm_area_name", "area"))
+        value("tm_stress", "results", f"Stress at the applied loading, over the {area}", "tm_stress", stress)
+        value("tm_fpf_stress", "results", f"Stress at first-ply failure, over the {area}", "tm_fpf_stress", stress)
+        value("tm_modulus", "results", f"{str(facts.get('tm_modulus_name', 'modulus')).capitalize()}, from the model", "tm_modulus",
+              str(facts.get("modulus_unit", "")))
+        value("tm_poisson", "results", "Poisson's ratio, from the model", "tm_poisson")
+    if "deflection_ratio" in facts:
+        value("deflection_ratio", "results", "Largest deflection, in times the plate's thickness", "deflection_ratio")
+    if followed:
+        value("followed_levels", "results", "Load levels the plate's shape was followed through", "followed_levels")
+
+    # the checks
+    line = second_solver(result, facts.get("hole_first_nodes") if "hole_settled" in facts else None)
+    add("second_solver", "checks", "Second solver", line or "No second solver's check is recorded for this run.")
+    if "hole_settled" in facts:
+        meshes = f"{facts['hole_meshes']} meshes, from {facts['hole_first_nodes']} to {facts['hole_nodes']} nodes round it"
+        add("hole_mesh", "checks", "Mesh round the hole",
+            f"refined until the answer settled over {meshes}, within an estimated {number(facts['hole_left'])} %" if facts["hole_settled"]
+            else f"did not settle over {meshes}", facts.get("hole_left"))
+    elif facts.get("hole_peak") is not None:
+        value("hole_peak", "checks", "Stress peak beside the hole, in times the far stress", "hole_peak")
+        value("hole_peak_measured", "checks", "Largest peak the mesh round the hole is measured for", "hole_peak_measured")
+    if "tm_modulus_theory" in facts and facts.get("tm_modulus") is not None:
+        value("tm_modulus_theory", "checks", "Modulus by laminate theory", "tm_modulus_theory", str(facts.get("modulus_unit", "")))
+    if facts.get("tm_poisson_theory") is not None and facts.get("tm_poisson") is not None:
+        value("tm_poisson_theory", "checks", "Poisson's ratio by laminate theory", "tm_poisson_theory")
+    if followed:
+        value("followed_linear", "checks", "Largest displacement by a linear solve of the same plate", "followed_linear_displacement", length)
+        if facts.get("followed_change_percent") is not None:
+            add("followed_change", "checks", "The followed answer's largest displacement against the linear solve's",
+                f"{number(facts['followed_change_percent'])} % {facts.get('followed_change', '')}".strip(), facts["followed_change_percent"])
+
+    # the limits
+    limits: list[str] = []
+    if criteria and earliest in criteria and not facts.get("isotropic"):
+        if followed:
+            limits.append("The failure index is at the applied loading, 1 or more fails; with nonlinear geometry the answer does not scale with "
+                          "the load, so no load factor is given. No ply damage is modelled, so the stresses at the applied loading are those "
+                          "of a laminate with every ply whole.")
+        else:
+            limits.append("R is the load factor at first-ply failure, the onset of damage. The analysis is linear, so R scales the loading as "
+                          "applied, and no ply damage is modelled: past the first ply's failure the stresses are those of a laminate with "
+                          "every ply whole.")
+        if facts.get(f"{earliest}_touches_grip"):
+            limits.append("The first failure is in an element that touches a gripped tab, where the stress is not expected to settle as the "
+                          "mesh is refined: read it as first damage at the grip.")
+    if "deflection_ratio" in facts:
+        limits.append(f"The plate's largest deflection is {number(facts['deflection_ratio'])} times its thickness of "
+                      f"{number(facts['deflection_thickness'])} {length}. Past about half the thickness a linear solve overstates the "
+                      "deflection; following the plate's shape as the load rises gives the truer answer.")
+    if "shear_share_percent" in facts or "shear_share_times" in facts:
+        share = (f"{number(facts['shear_share_percent'])} %" if "shear_share_percent" in facts else f"{number(facts['shear_share_times'])} times")
+        limits.append(f"The laminate is thick for a shell: the shear through its thickness stores {share} as much energy as its bending, above "
+                      f"{number(facts['shear_share_limit_percent'])} %. A shell keeps each ply's in-plane stress straight through its "
+                      "thickness, so on a laminate this thick its stresses can be off by several percent; a model with each ply as a solid "
+                      "is the check.")
+    if line and not line.startswith("Checked by a second solver"):
+        limits.append(line)
+    limits.append("The material's strengths and stiffnesses are the material library's values as the run read them." if material != "own material"
+                  else "The material's strengths and stiffnesses are the values the engineer typed in.")
+    return Record(kind=kind, title=title or str(facts.get("designation") or f"Untitled {kind}"), facts=tuple(facts_out),
+                  verdict=coupon_verdict(facts), limits=tuple(limits), theory=coupon_theory(kind, facts),
+                  runs=({"what": "finite element analysis", **(run or {})},))
+
+
 # ----------------------------------------------------------------------------------------------------------------------- the theory
 
 def section(section_id: str) -> theory.Section:
@@ -534,8 +816,9 @@ def _paragraph_reasons(text: Any, where: str, record: Record) -> list[str]:
     numbers = stray(text, record)
     if numbers:
         reasons.append(f"{where} writes {', '.join(numbers)}, which the record does not hold")
-    if EQUATION.search(text):
-        reasons.append(f"{where} writes an equation or a piece of one (“{EQUATION.search(text).group(0)}”): equations come only from the "
+    bare = unquoted(text.strip(), record)  # the verdict quoted is the product's words: a coupon's holds "R = 1.032" (amendment 2)
+    if EQUATION.search(bare):
+        reasons.append(f"{where} writes an equation or a piece of one (“{EQUATION.search(bare).group(0)}”): equations come only from the "
                        "theory sections it names")
     code = CODE.search(text)
     if code:
@@ -547,7 +830,7 @@ def _paragraph_reasons(text: Any, where: str, record: Record) -> list[str]:
     if banned:
         reasons.append(f"{where} says {', '.join(banned)}, words a customer's page never shows: say the hand calculation, the finite "
                        "element model or the analysis")
-    for sentence in (s.strip() for s in _SENTENCE.split(unquoted(text.strip(), record)) if s.strip()):
+    for sentence in (s.strip() for s in _SENTENCE.split(bare) if s.strip()):
         reasons += [f"{where}: {r}" for r in _sentence_reasons(sentence, record)]
     return reasons
 
@@ -619,7 +902,11 @@ def template_report(record: Record) -> list[dict[str, Any]]:
 
 
 TEMPLATE_THEORY = {"wing": ("engine:13-wing-section", "engine:13-wing-checks-of-every-case", "engine:5-failure",
-                            "fea:10-the-wing-in-calculix-10-3-margins-deflection-and-twist")}
+                            "fea:10-the-wing-in-calculix-10-3-margins-deflection-and-twist"),
+                   "coupon": ("fea:1-what-the-membrane-model-represents-and-when-it-refuses", "fea:7-first-ply-failure", "engine:5-failure",
+                              "fea:9-the-quantities-of-a-test-standard"),
+                   "plate": ("fea:8-the-flat-shell-bending-transverse-shear-and-pressure", "fea:7-first-ply-failure", "engine:5-failure",
+                             "fea:14-a-plate-followed-as-its-shape-changes")}
 
 
 @dataclass

@@ -1377,6 +1377,40 @@
     }
    },
    "source": "slice 4b, the Report agent as the last stage (ADR-0192)"
+  },
+  {
+   "ask": "run the analysis and then write the report for my customer",
+   "kind": "command",
+   "style": "plain",
+   "page": "ready",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: FEA runs the coupon's analysis, then Report alone writes the report last",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "run the analysis"
+       ]
+      },
+      {
+       "agents": [
+        "report"
+       ],
+       "from_result": false,
+       "carries": [
+        "report"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "ADR-0192 amendment 2, a coupon's report as the last stage"
   }
  ]
 }
