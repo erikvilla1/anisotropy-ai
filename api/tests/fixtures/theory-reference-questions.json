@@ -61,7 +61,7 @@
   {"question": "what mesh is used for the repair cross section", "subject": "repair", "section": "fea:11-the-repair-s-slice-in-calculix-11-1-the-model"},
   {"question": "how is the load stepped past the peak in the bond model", "subject": "repair", "section": "fea:12-a-repair-s-bond-followed-to-failure-12-3-the-path"},
   {"question": "what traction separation law does the bond use", "subject": "repair", "section": "fea:12-a-repair-s-bond-followed-to-failure-12-1-the-bond-s-law"},
-  {"question": "what does the damaged-ply run not include", "subject": "repair", "section": "fea:13-a-repair-s-plies-damaged-beside-its-bond-13-5-what-the-run-leaves-out"},
+  {"question": "what does the damaged-ply run not include", "subject": "repair", "section": "fea:13-a-repair-s-plies-damaged-beside-its-bond-13-6-what-the-run-leaves-out"},
   {"question": "how are the ply properties turned for a ply at an angle in the solid model", "subject": "repair", "section": "engine:18-the-repair-s-plies-as-solids"},
   {"question": "what is the Tsai-Hill failure index?", "subject": "", "section": "engine:5-failure"},
   {"question": "why do the reactions equal the applied force?", "subject": "", "section": "fea:4-solution-and-reactions"},
