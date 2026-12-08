@@ -205,8 +205,9 @@ export type JointBasis = "load" | "limit";
 /** The state an adhesive is shown in: under the load stated, or at its own elastic limit load. */
 export const stateOf = (answer: JointAdhesiveAnswer, basis: JointBasis): JointState | null => (basis === "load" ? answer.at_load : answer.at_limit);
 
-/** A table of the answer as the page shows it under Details: its caption, its column heads and its rows, every cell in words. */
-export type JointTableShown = { caption: string; head: string[]; rows: string[][] };
+/** A table of the answer as the page shows it under Details: its caption, its column heads and its rows, every cell in words. With
+ * `groups`, the heads after the leading ones sit under a row of group heads, each over `span` columns, so a wide table stays narrow. */
+export type JointTableShown = { caption: string; head: string[]; rows: string[][]; groups?: { label: string; span: number }[] };
 
 /** Each adhesive the page can show at this basis, with its place in the list. */
 function shownStates(report: JointReport, basis: JointBasis): { a: JointAdhesiveAnswer; i: number; state: JointState }[] {
@@ -226,20 +227,23 @@ export function boundaryName(k: number, steps: number): string {
   return `Between steps ${k} and ${k + 1}`;
 }
 
-/** Each adherend's force per unit width at every step boundary, for every adhesive shown: a pair of columns for each (ADR-0184
- * amendment 5). The adherends' forces add up to the load at every boundary. */
+/** Each adherend's force per unit width at every step boundary, for every adhesive shown (ADR-0184 amendment 5): with several, each
+ * adherend heads its group and each adhesive a column under it, so the same adherend's forces stand side by side. The adherends' forces
+ * add up to the load at every boundary. */
 export function forcesTable(report: JointReport, basis: JointBasis): JointTableShown | null {
   const states = shownStates(report, basis);
   if (!states.length) return null;
   const several = states.length > 1;
   const force = unitText(report.units.force), length = unitText(report.units.length);
-  const named = (s: (typeof states)[number], which: "load_in" | "load_out") => `${several ? `${adhesiveName(s.a, s.i)}: ` : ""}${adherendName(report, which)} (${force})`;
   const boundaries = states[0].state.boundaries;
+  const sides = ["load_in", "load_out"] as const;
+  const named = (which: (typeof sides)[number]) => `${adherendName(report, which)} (${force})`;
   return {
     caption: `Each adherend's force per unit width at the steps' boundaries, ${basisWords(basis, several, adhesiveName(states[0].a, states[0].i))}.`,
-    head: [`From the start (${length})`, "Boundary", ...states.flatMap((s) => [named(s, "load_in"), named(s, "load_out")])],
+    head: [`From the start (${length})`, "Boundary", ...(several ? sides.flatMap(() => states.map((s) => adhesiveName(s.a, s.i))) : sides.map(named))],
     rows: boundaries.map((b, k) => [shown(b.x), boundaryName(k, boundaries.length - 1),
-      ...states.flatMap((s) => [shown(s.state.boundaries[k]?.load_in_force), shown(s.state.boundaries[k]?.load_out_force)])]),
+      ...sides.flatMap((which) => states.map((s) => shown(s.state.boundaries[k]?.[`${which}_force`])))]),
+    ...(several ? { groups: sides.map((which) => ({ label: named(which), span: states.length })) } : {}),
   };
 }
 

@@ -90,10 +90,13 @@ test("every adhesive's forces at the steps' boundaries and each step's load are 
 
   const two = answered("example-two-adhesives");
   const both = forcesTable(two, "limit")!;
-  assert.deepEqual(both.head, ["From the start (mm)", "Boundary", "film adhesive: left laminate (N/mm)", "film adhesive: right laminate (N/mm)",
-    "paste adhesive: left laminate (N/mm)", "paste adhesive: right laminate (N/mm)"]);
+  // several adhesives: each adherend heads a group, an adhesive's column under it, so the table stays narrow
+  assert.deepEqual(both.head, ["From the start (mm)", "Boundary", "film adhesive", "paste adhesive", "film adhesive", "paste adhesive"]);
+  assert.deepEqual(both.groups, [{ label: "left laminate (N/mm)", span: 2 }, { label: "right laminate (N/mm)", span: 2 }]);
+  assert.equal(forces.groups, undefined, "one adhesive: one row of heads");
   assert.equal(both.caption, "Each adherend's force per unit width at the steps' boundaries, each adhesive at its own elastic limit load.");
-  both.rows.forEach((row, k) => assert.deepEqual(row.slice(2), two.adhesives.flatMap((a) => [shown(a.at_limit!.boundaries[k].load_in_force), shown(a.at_limit!.boundaries[k].load_out_force)])));
+  both.rows.forEach((row, k) => assert.deepEqual(row.slice(2), [...two.adhesives.map((a) => shown(a.at_limit!.boundaries[k].load_in_force)),
+    ...two.adhesives.map((a) => shown(a.at_limit!.boundaries[k].load_out_force))]));
   assert.equal(forcesTable(two, "load")!.caption, "Each adherend's force per unit width at the steps' boundaries, under the load stated, with each adhesive.");
 
   const loads = stepLoadsTable(two, "load")!;

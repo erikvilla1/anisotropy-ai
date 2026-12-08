@@ -94,10 +94,13 @@ test("Details shows every adhesive's forces at the steps' boundaries and the loa
   await expect.poll(() => sent.at(-1)?.joint).toEqual(TWO.joint);
   await page.getByTestId("details-toggle").click();
   const forces = page.getByTestId("joint-forces");
-  await expect(forces.locator("thead th")).toHaveText(["From the start (mm)", "Boundary", "film adhesive: left laminate (N/mm)", "film adhesive: right laminate (N/mm)",
-    "paste adhesive: left laminate (N/mm)", "paste adhesive: right laminate (N/mm)"]);
+  // each adherend heads a group, an adhesive's column under it
+  await expect(forces.locator("thead th")).toHaveText(["From the start (mm)", "Boundary", "left laminate (N/mm)", "right laminate (N/mm)",
+    "film adhesive", "paste adhesive", "film adhesive", "paste adhesive"]);
   await expect(forces.locator("tbody tr")).toHaveCount(5);
-  await expect(forces.locator("tbody tr").nth(1).locator("td")).toHaveText(["8", "Between steps 1 and 2", "177.8", "72.18", "177.9", "72.13"]);
+  await expect(forces.locator("tbody tr").nth(1).locator("td")).toHaveText(["8", "Between steps 1 and 2", "177.8", "177.9", "72.18", "72.13"]);
+  // the table fits the Details column: nothing is hidden sideways
+  expect(await forces.evaluate((el) => el.scrollWidth <= (el.parentElement as HTMLElement).clientWidth + 1)).toBe(true);
   const loads = page.getByTestId("joint-step-loads");
   await expect(loads.locator("thead th")).toHaveText(["Step", "film adhesive (N/mm)", "paste adhesive (N/mm)"]);
   await expect(loads.locator("tbody tr").first().locator("td")).toHaveText(["1", "72.18", "72.13"]);
@@ -106,7 +109,7 @@ test("Details shows every adhesive's forces at the steps' boundaries and the loa
   await page.getByTestId("joint-basis-limit").click();
   await page.getByTestId("details-toggle").click();
   await expect(forces.locator("caption")).toHaveText("Each adherend's force per unit width at the steps' boundaries, each adhesive at its own elastic limit load.");
-  await expect(forces.locator("tbody tr").first().locator("td").nth(4)).toHaveText("339.8");
+  await expect(forces.locator("tbody tr").first().locator("td").nth(3)).toHaveText("339.8");
   expect(errors).toEqual([]);
 });
 

@@ -146,14 +146,29 @@ function StationsTable({ report, basis }: { report: JointReport; basis: Basis })
   );
 }
 
+/** Two rows of heads: the leading columns' heads over both rows, then each group's head over its columns, and their own heads under it. */
+function GroupedHead({ table }: { table: JointTableShown }) {
+  const groups = table.groups ?? [];
+  const lead = table.head.length - groups.reduce((sum, g) => sum + g.span, 0);
+  return (
+    <>
+      <tr>
+        {table.head.slice(0, lead).map((h, k) => <th key={k} scope="col" rowSpan={2}>{h}</th>)}
+        {groups.map((g, k) => <th key={`g${k}`} scope="colgroup" colSpan={g.span}>{g.label}</th>)}
+      </tr>
+      <tr>{table.head.slice(lead).map((h, k) => <th key={k} scope="col">{h}</th>)}</tr>
+    </>
+  );
+}
+
 /** A table of the answer under Details, as `forcesTable` and `stepLoadsTable` word it (ADR-0184 amendment 5). */
 function ShownTable({ table, testId }: { table: JointTableShown | null; testId: string }) {
   if (!table) return null;
   return (
     <div className="repair-scroll">
-      <table className="studio-table" data-testid={testId}>
+      <table className={table.groups ? "studio-table joint-fit" : "studio-table"} data-testid={testId}>
         <caption>{table.caption}</caption>
-        <thead><tr>{table.head.map((h, k) => <th key={k} scope="col">{h}</th>)}</tr></thead>
+        <thead>{table.groups ? <GroupedHead table={table} /> : <tr>{table.head.map((h, k) => <th key={k} scope="col">{h}</th>)}</tr>}</thead>
         <tbody>{table.rows.map((row, r) => <tr key={r}>{row.map((cell, k) => <td key={k}>{cell}</td>)}</tr>)}</tbody>
       </table>
     </div>
