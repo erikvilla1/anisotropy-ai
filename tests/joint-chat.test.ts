@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { jointAnswer, jointQuestion, routeJointAsk } from "../lib/joint-chat";
+import { jointAnswer, jointPlace, jointPlaceAnswer, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
 import { kindReports, kindViews, waitingWords } from "../lib/plan-kinds";
 import { readJointPlanApproval, readPlanOutput } from "../lib/studio-api";
 import type { JointReport } from "../lib/joint";
@@ -59,3 +59,57 @@ test("a joint's plan and its approval are read as the API answers them, and only
   assert.deepEqual(kindReports("joint", views, {}).map((r) => r.n), [2], "the description is the server's");
   assert.throws(() => readJointPlanApproval({ plan: approval.plan }), /could not be read/);
 });
+
+// ADR-0184 amendment 4: answers on the result, at a place named in words and for each step
+
+const AT: { joint: { stations?: unknown }; report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-at.json", "utf8"));
+
+test("a place is read in words as the engine takes it, and a load is never a place", () => {
+  assert.deepEqual(jointPlace("the shear at the middle of step 2", 4), { step: 2, fraction: 0.5 });
+  assert.deepEqual(jointPlace("step 3's end", 4), { step: 3, fraction: 1 });
+  assert.deepEqual(jointPlace("at the joint's far end", 4), { step: 4, fraction: 1 });
+  assert.deepEqual(jointPlace("at the tip", 4), { step: 1, fraction: 0 });
+  assert.deepEqual(jointPlace("x = 12", 4), { x: 12 }, "no unit: the table's own");
+  assert.deepEqual(jointPlace("what force at 0.5 inches?", 4), { x: 0.5, unit: "in" });
+  assert.deepEqual(jointPlace("0.3 in from the start", 4), { x: 0.3, unit: "in" });
+  for (const text of ["at 250 N/mm", "at 0.3 in step 2", "the bondline is 0.2 mm thick", "where is the shear stress highest?"]) assert.equal(jointPlace(text, 4), undefined, text);
+  // a place question is the page's, asked of the calculation, model or not; a sentence that states a joint and asks at a place is the planner's
+  for (const reads of [true, false]) assert.equal(routeJointAsk("what is the shear stress at the middle of step 2?", reads).route, "joint-place");
+  assert.equal(routeJointAsk("make the middle of step 2 thicker", true).route, "joint-plan");
+  assert.equal(routeJointAsk("A strap is stepped onto a laminate over 3 steps of 10 mm, 2 mm at the end of step 3, 300 N/mm. What is the shear at the middle of step 2?", true).route,
+    "joint-plan");
+  // the table asked with: the joint the page holds and that one place, nothing else changed
+  const held = { units: "mm-MPa", steps: [{}, {}], stations: { divisions: 4 } };
+  assert.deepEqual(withPlaceAsked(held, "shear at the end of step 1?"), { ...held, stations: { divisions: 4, at: [{ step: 1, fraction: 1 }] } });
+  assert.equal(withPlaceAsked(held, "where is the shear stress highest?"), null);
+  assert.deepEqual(held.stations, { divisions: 4 }, "the table held is not changed");
+});
+
+test("at a place the answer is the engine's value there, under the load or at the elastic limit, with each adherend's force", () => {
+  assert.deepEqual(AT.joint.stations, { at: [{ step: 2, fraction: 0.5 }] });
+  const shear = jointPlaceAnswer(AT.report, "what is the shear stress at the middle of step 2?");
+  assert.equal(shear.heading, "4.773 MPa, at the middle of step 2 (12 mm)");
+  assert.deepEqual(shear.lines, ["The shear stress in the adhesive there, at 250 N/mm, by hand.",
+    "Each adherend's force there: the left laminate 150.6 N/mm, the right laminate 99.37 N/mm."]);
+  const forces = jointPlaceAnswer(AT.report, "what force does each adherend carry at the middle of step 2?");
+  assert.equal(forces.heading, "Forces at the middle of step 2 (12 mm)");
+  assert.equal(jointPlaceAnswer(AT.report, "at its elastic limit, the shear at the middle of step 2").heading, "7.372 MPa, at the middle of step 2 (12 mm)");
+  // the held answer, with no place asked for, says so rather than answering another place
+  assert.equal(jointPlaceAnswer(EXAMPLE.report, "the shear at the middle of step 2").kind, "help");
+});
+
+test("each step's load is the engine's, the most named with a tie kept, and the shear at every station listed", () => {
+  const each = jointAnswer("steps", EXAMPLE.report, "how much load does each step transfer?");
+  assert.equal(each.heading, "The load each step passes, at 250 N/mm");
+  assert.deepEqual(each.lines.slice(1), ["Step 1: 72.18 N/mm", "Step 2: 52.82 N/mm", "Step 3: 52.82 N/mm", "Step 4: 72.18 N/mm"]);
+  assert.equal(jointAnswer("steps", EXAMPLE.report, "which step carries the most load").heading, "Steps 1 and 4 pass the most: 72.18 N/mm each");
+  assert.equal(jointAnswer("steps", EXAMPLE.report, "how much does step 2 pass?").heading, "52.82 N/mm, through step 2");
+  assert.equal(jointQuestion("how much load does each step transfer?"), "steps", "not the limit's “how much load”");
+  assert.equal(jointQuestion("what force does each adherend carry at every step?"), "forces");
+  const stations = jointAnswer("stations", EXAMPLE.report, "show me the shear stress along the bondline");
+  assert.equal(stations.lines.length, EXAMPLE.report.adhesives[0].at_load!.stations.length);
+  assert.equal(stations.lines[0], "start of step 1 (0 mm): 22.66 MPa");
+  // with no load, at each adhesive's elastic limit
+  assert.match(jointAnswer("steps", LIMIT.report, "how much load does each step pass?").heading, /^The load each step passes, at its elastic limit, 386\.1 N\/mm$/);
+});
+

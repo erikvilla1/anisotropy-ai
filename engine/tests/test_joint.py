@@ -67,6 +67,49 @@ def test_the_forces_balance_and_the_shear_carries_the_force_from_one_adherend_to
     assert [c["shear"] for c in curve[::24]] == pytest.approx([s["shear"] for s in stations[::20]], rel=1e-12)
 
 
+def test_a_place_asked_for_is_reported_by_step_or_by_distance_in_any_length_unit_as_volkersens_closed_form():
+    # one balanced step, x from the middle: tau = (P lam / 2) cosh(lam x) / sinh(lam c); the load-out force P/2 (1 + sinh(lam x) / sinh(lam c))
+    E, t, G, eta, L, P = 70000.0, 2.0, 1000.0, 0.2, 20.0, 200.0
+    places = [{"step": 1, "fraction": 0.3}, {"x": 14.0}, {"x": 5.08 / 25.4, "unit": "in"}, {"x": 0}, {"x": L}]
+    data = joint(adherends={"load_in": {"modulus": E}, "load_out": {"modulus": E}}, steps=[{"length": L, "load_in_thickness": t, "load_out_thickness": t}],
+                 adhesives=[{"shear_modulus": G, "thickness": eta}], applied={"load": P}, stations={"at": places})
+    state = joint_report(joint_from_dict(data))["adhesives"][0]["at_load"]
+    lam, c = math.sqrt(G / eta * 2 / (E * t)), L / 2
+    reported = state["places"]
+    assert [p["x"] for p in reported] == pytest.approx([6.0, 14.0, 5.08, 0.0, 20.0])
+    assert [(p["step"], p["fraction"]) for p in reported] == pytest.approx([(1, 0.3), (1, 0.7), (1, 0.254), (1, 0.0), (1, 1.0)])
+    for place in reported:
+        x = place["x"] - c
+        assert place["shear"] == pytest.approx(P * lam / 2 * math.cosh(lam * x) / math.sinh(lam * c), rel=1e-9)
+        assert place["load_out_force"] == pytest.approx(P / 2 * (1 + math.sinh(lam * x) / math.sinh(lam * c)), rel=1e-9, abs=1e-9)
+        assert place["load_in_force"] + place["load_out_force"] == pytest.approx(P, rel=1e-12)
+    assert len(state["stations"]) == 2, "the places are reported besides the stations, which stay the steps' ends"
+
+
+def test_a_place_on_a_boundary_is_the_first_steps_end_and_each_step_passes_its_share_of_the_load():
+    report = joint_report(joint_from_dict(joint(stations={"at": [{"x": 10}, {"step": 2, "fraction": 0}, {"step": 3, "fraction": 0.5}]})))
+    answer = report["adhesives"][0]
+    state = answer["at_load"]
+    end, start, middle = state["places"]
+    assert (end["step"], end["fraction"], start["step"], start["fraction"]) == (1, 1.0, 2, 0.0)
+    boundary = state["boundaries"][1]
+    for place in (end, start):  # the shear stress and the forces are continuous across a boundary (ADR-0130)
+        assert place["x"] == pytest.approx(10.0)
+        assert (place["load_in_force"], place["load_out_force"]) == pytest.approx((boundary["load_in_force"], boundary["load_out_force"]), rel=1e-9)
+    assert end["shear"] == pytest.approx(start["shear"], rel=1e-9)
+    assert middle["x"] == pytest.approx(35.0)
+    loads = state["step_loads"]
+    assert [s["step"] for s in loads] == [1, 2, 3] and sum(s["load"] for s in loads) == pytest.approx(300.0, rel=1e-12)
+    for k, share in enumerate(loads):
+        assert share["load"] == pytest.approx(state["boundaries"][k + 1]["load_out_force"] - state["boundaries"][k]["load_out_force"], rel=1e-12)
+    # at the elastic limit the places scale with the load, as everything else does
+    factor = answer["elastic_limit_load"] / 300.0
+    assert [p["shear"] for p in answer["at_limit"]["places"]] == pytest.approx([p["shear"] * factor for p in state["places"]], rel=1e-12)
+    assert [s["load"] for s in answer["at_limit"]["step_loads"]] == pytest.approx([s["load"] * factor for s in loads], rel=1e-12)
+    # no places asked for: none reported
+    assert joint_report(joint_from_dict(joint()))["adhesives"][0]["at_load"]["places"] == []
+
+
 def test_each_adhesive_is_answered_at_its_own_elastic_limit_and_one_without_a_load_is_answered_there_only():
     stiff = {"name": "stiff", "shear_modulus": 2000, "thickness": 0.2, "shear_strength": 40}
     soft = {"name": "soft", "shear_modulus": 500, "thickness": 0.2, "shear_strength": 30}
@@ -139,6 +182,15 @@ def test_a_steps_own_modulus_replaces_its_adherends():
     ({"stations": {"divisions": 0}}, "divisions must be a whole number from 1 to 20"),
     ({"stations": {"divisions": 2.5}}, "divisions must be a whole number"),
     ({"bolts": 4}, "The joint has values this calculation does not read: bolts"),
+    ({"stations": {"at": [{"x": 46}]}}, r"Place 1, x = 46 mm, is not on the joint: it runs from 0 to 45 mm"),
+    ({"stations": {"at": [{"x": 2, "unit": "in"}]}}, r"Place 1, x = 2 in, is not on the joint"),
+    ({"stations": {"at": [{"x": 1, "unit": "MPa"}]}}, r"Place 1 is in 'MPa', which is not one of its units"),
+    ({"stations": {"at": [{"step": 4, "fraction": 0.5}]}}, "Place 1's step must be a whole number from 1 to 3, got 4"),
+    ({"stations": {"at": [{"step": 1, "fraction": 1.5}]}}, "Place 1's fraction must be from 0, the step's start, to 1, its end, got 1.5"),
+    ({"stations": {"at": [{"step": 1}]}}, "Place 1 is missing: fraction"),
+    ({"stations": {"at": [{"x": 1, "y": 2}]}}, "Place 1 has values this calculation does not read: y"),
+    ({"stations": {"at": [5]}}, "Place 1 must be a step and a fraction of it, or a distance x"),
+    ({"stations": {"at": [{"x": 1}] * 21}}, "At most 20 places are reported besides the stations, got 21"),
 ])
 def test_a_joint_that_cannot_be_read_is_refused_in_words(changed, words):
     data = joint(**changed)
@@ -188,6 +240,9 @@ def test_a_change_keeps_what_is_not_stated_and_a_change_of_units_converts_what_i
     assert inches["steps"][0]["length"] == pytest.approx(10 / 25.4)
     assert inches["adherends"]["load_out"]["modulus"] == pytest.approx(70000e6 / (1e6 * PSI))
     assert inches["applied"]["load"] == pytest.approx(300e3 / (LBF / INCH))
+    # a place's distance in the table's own unit is converted with it; one with its own unit, or a step and a fraction, stays as stated
+    placed = describe_joint(joint(stations={"at": [{"x": 25.4}, {"x": 5, "unit": "mm"}, {"step": 2, "fraction": 0.5}]}), [said("units", "US")])
+    assert placed["stations"]["at"] == [{"x": 1.0}, {"x": 5, "unit": "mm"}, {"step": 2, "fraction": 0.5}]
 
 
 def test_a_count_cuts_or_adds_rows_and_every_step_takes_a_value_stated_for_all():
