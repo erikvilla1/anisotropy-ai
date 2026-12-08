@@ -616,6 +616,7 @@ def test_a_public_panel_solved_as_solid_layers_reads_the_stresses_between_its_pl
 MODES = {"analysis": "frequencies", "modes": 6, "loads": []}  # the panel's six lowest modes, its load taken off (ADR-0202)
 
 
+@pytest.mark.skipif(not READY, reason="the fea environment with Gmsh (uv sync --extra mesh in fea/) and CalculiX are not both installed")
 def test_a_public_panels_natural_frequencies_are_found_with_its_clamp_held_and_its_fixtures_are_its_answers(tmp_path, monkeypatch):
     """ADR-0202: the skin panel as the page holds it, clamped at one end, its load taken off and its six lowest natural frequencies
     asked for, solved through /v1/part-solves by the solve's own tool: each mode's frequency, where it moves most and its share of the
