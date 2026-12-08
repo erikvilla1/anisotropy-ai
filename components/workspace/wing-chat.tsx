@@ -23,7 +23,7 @@ import { OPENING, useWing } from "./wing-context";
 import { WingPlanCard } from "./wing-plan";
 import { StageCard } from "./stage-card";
 import { wingProposals, type WingProposal } from "@/lib/wing-proposal";
-import { advanceRequest, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
+import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
 import { showPanel } from "./panels/step-panel";
 
 const PANEL_TITLES: Record<string, string> = {
@@ -46,7 +46,7 @@ type Entry =
   | { id: number; role: "plan"; said: string; flow: KindFlow }
   /** a sentence worked as stages of agents (ADR-0191): the request as the API holds it, and each working stage's plan as the page
    * carries it, by the stage's number */
-  | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null }
+  | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean }
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string };
 
@@ -244,7 +244,7 @@ export function WingChat() {
           setPlanning(false);
           if (request.state === "question") planAsking.current = ask;
           const id = nextId();
-          setEntries((list) => [...list, { id, role: "request", said: said ?? ask, request, flows: {}, problem: null }]);
+          setEntries((list) => [...list, { id, role: "request", said: said ?? ask, request, flows: {}, problem: null, approved: false }]);
           void drive(id, request);
           return;
         }
@@ -323,6 +323,8 @@ export function WingChat() {
     const entry = live.current.entries.find((e) => e.id === id);
     const flow = entry?.role === "plan" && stage === undefined ? entry.flow : entry?.role === "request" && stage !== undefined ? entry.flows[stage] : undefined;
     if (!flow || flow.stage !== "proposed") return;
+    // one approval a request (ADR-0191 amendment 8): the stages after this one are approved by the page as their plans arrive
+    if (stage !== undefined) setEntries((list) => list.map((e) => (e.id === id && e.role === "request" && !e.approved ? { ...e, approved: true } : e)));
     const plan = flow.plan;
     const held = live.current.project;
     const updateFlow = (_: number, change: (flow: KindFlow) => KindFlow) => (stage === undefined ? updatePlanFlow(id, change) : updateStageFlow(id, stage, change));
@@ -371,6 +373,19 @@ export function WingChat() {
     }
   }
 
+  // a request the engineer approved goes on: each later working stage's plan is sent for approval once, as it arrives
+  const onward = useRef(new Set<string>());
+  useEffect(() => {
+    for (const e of entries) {
+      if (e.role !== "request") continue;
+      for (const n of approvedOnward(e.request, e.approved, e.flows)) {
+        if (onward.current.has(`${e.id}:${n}`)) continue;
+        onward.current.add(`${e.id}:${n}`);
+        void approve(e.id, n);
+      }
+    }
+  }, [entries]); // eslint-disable-line react-hooks/exhaustive-deps -- each stage once, as the entries change
+
   /** "Change" on a waiting stage: the next message says what to change in it. */
   function beginChange(id: number, n: number) {
     setChanging({ id, n });
@@ -406,7 +421,7 @@ export function WingChat() {
                     <WingPlanCard flow={e.flow} onFlow={(change) => updatePlanFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
                       onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerUsual(e.said)} />
                   ) : e.role === "request" ? (
-                    <StageCard request={e.request} problem={e.problem} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)} planOf={(stage) => (e.flows[stage.n] ? (
+                    <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)} planOf={(stage) => (e.flows[stage.n] ? (
                       <WingPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateStageFlow(e.id, stage.n, change)} onApprove={() => void approve(e.id, stage.n)}
                         onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)} onUsual={() => answerUsual(e.said)}
                         stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />

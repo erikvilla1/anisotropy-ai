@@ -163,7 +163,7 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
   return (
     <PlanFrame plan={plan} stage={stage} views={views} problem={flow.problem} blocked={flow.blocked} drawn={stage === "proposed" && planDrawing(plan) !== null}
       agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
-      approveLabel={inStage ? "Approve this stage" : plan.steps.some((s) => s.tool === "run") ? "Approve and run" : "Approve"} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}
+      approveLabel={inStage ? "Approve" : plan.steps.some((s) => s.tool === "run") ? "Approve and run" : "Approve"} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}
       onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
       {flow.qa ? (
         <ul className="plan-qa" data-testid="plan-qa" data-verdict={flow.qa.verdict}>

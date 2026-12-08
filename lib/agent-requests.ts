@@ -112,6 +112,18 @@ export const movesOn = (request: AgentRequest): boolean => request.state === "st
 /** Whether the request has ended: nothing more will happen to it. */
 export const requestEnded = (request: AgentRequest): boolean => !["staged", "working", "waiting"].includes(request.state);
 
+/** The working stages the page approves by itself, once the engineer has approved the request (ADR-0191 amendment 8: one approval a
+ * request): each whose plan is proposed and not yet sent for approval, by the stage's number. `flows` says where the page's copy of
+ * each stage's plan stands. */
+export function approvedOnward(request: AgentRequest, approved: boolean, flows: Record<number, { stage: string; problem: string | null }>): number[] {
+  if (!approved || request.state !== "waiting") return [];
+  return request.stages.filter((s) => !s.onlyReads && s.state === "waiting" && s.plan?.state === "proposed" && flows[s.n]?.stage === "proposed" && !flows[s.n].problem)
+    .map((s) => s.n);
+}
+
+/** Whether a working stage comes after this one: its approval then covers more than itself. */
+export const laterWork = (request: AgentRequest, n: number): boolean => request.stages.some((s) => s.n > n && !s.onlyReads);
+
 /** The card's heading and the words beside it. */
 export function stageHeading(request: AgentRequest): { heading: string; aside: string } {
   const of = request.stages.length;
