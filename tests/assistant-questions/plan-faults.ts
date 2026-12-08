@@ -77,13 +77,14 @@ export function planHeading(plan: PlanSeen): string {
 }
 
 /** What the contract says of any plan seen before approval: the order of its steps, its roles and states, and a reason or a question
- * where it has no steps. A part's question asked back on a setup not ready keeps the steps read (ADR-0171 amendment 1): they keep the
+ * where it has no steps. A part's question asked back on a setup not ready keeps the steps read (ADR-0171 amendment 1), and so does a
+ * repair's asked back on a value its solve or bond needs that the sentence does not give (ADR-0144 amendment 7, as built): they keep the
  * order and the states of a proposed plan's. */
 export function contractFaults(plan: PlanSeen): string[] {
   const out: string[] = [];
   const tools = plan.steps.map((s) => s.tool);
   if (!(UNAPPROVED as readonly string[]).includes(plan.state)) out.push(`the plan is ${plan.state}, though nobody approved it`);
-  const read = plan.state === "question" && plan.kind === "part" && plan.steps.length > 0;
+  const read = plan.state === "question" && (plan.kind === "part" || plan.kind === "repair") && plan.steps.length > 0;
   if (plan.state !== "proposed") {
     if (plan.steps.length && !read) out.push(`the ${plan.state} plan shows ${plan.steps.length} steps`);
     if (plan.state === "question" && !/\?\s*$/.test(plan.question ?? "")) out.push("the question back is no question");

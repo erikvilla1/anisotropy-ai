@@ -73,6 +73,11 @@ test("a part's solve is its run: the server's check before it and the answers af
   assert.deepEqual(contractFaults(read), []);
   assert.deepEqual(contractFaults({ ...read, steps: part("layup", "solve").steps }), ["the solve does not follow the setup check"]);
   assert.deepEqual(contractFaults({ ...read, kind: "coupon" }), ["the question plan shows 4 steps"]);
+  // a repair's question on a value its solve needs that the sentence does not give keeps the steps read too (ADR-0144 amendment 7)
+  const repairRead = { kind: "repair", state: "question", question: "The solve of the slice needs: the adhesive's Poisson's ratio, which the sentence does not give. What is it?",
+    steps: [step("describe", "Setup")] };
+  assert.deepEqual(contractFaults(repairRead), []);
+  assert.deepEqual(contractFaults({ ...repairRead, steps: [{ ...step("describe", "Setup"), state: "done" }] }), ["step describe is done before the approval"]);
 });
 
 test("a bank's plan is held to its state, steps, rows, regions and words", () => {
