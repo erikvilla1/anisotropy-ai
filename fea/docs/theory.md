@@ -595,7 +595,7 @@ and the three shear moduli are the three shear terms themselves. They are comput
 
 ### 11.7 A strip gripped at its ends (`repair_grips.py`)
 
-A coupon in a test machine is a strip gripped at its two ends and pulled (ADR-0192). A patch on one side, or a flush repair's cover plies, moves the strip's neutral axis off the line the grips pull along, so the load bends it, and the pull straightens it again. A repair that states `[panel] held = "ends"` (a strip only) is solved so, the panel's length being its free length between the grips.
+A coupon in a test machine is a strip gripped at its two ends and pulled (ADR-0195). A patch on one side, or a flush repair's cover plies, moves the strip's neutral axis off the line the grips pull along, so the load bends it, and the pull straightens it again. A repair that states `[panel] held = "ends"` (a strip only) is solved so, the panel's length being its free length between the grips.
 
 **Supports and load.** The middle is a plane of symmetry, as before. The bottom face is free. The panel's end is the grip's edge: its nodes (computed by `grip_nodes`) are held from moving through the thickness and move along the load as one, so the grip holds the end straight and square; the load $`N`$ per unit width is one force on that movement, and each ply at the end takes its share by its stiffness.
 

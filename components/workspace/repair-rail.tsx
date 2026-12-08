@@ -350,7 +350,7 @@ function OutputPanel() {
   );
 }
 
-/** How the panel is held under its load (ADR-0192): offered for a strip, the only repair a slice can follow as it bends, and kept in view
+/** How the panel is held under its load (ADR-0195): offered for a strip, the only repair a slice can follow as it bends, and kept in view
  * while a repair says it is gripped, so that a strip made round again can be held flat again. */
 function PanelHeld() {
   const { repair, setValue } = useRepair();

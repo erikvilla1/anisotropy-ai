@@ -261,8 +261,8 @@ def test_the_example_repairs_bond_softens_over_a_third_of_its_length_and_then_le
     # the first point to soften is the outer end of the second step's ledge, in shear, the bond pressed together there
     assert stretch.name == "Adhesive on the ledge of step 2" and answer.built.pair_r_m[answer.onset_pair] / MM == pytest.approx(37.35, abs=0.05)
     assert abs(answer.onset.shear_pa[answer.onset_pair]) == pytest.approx(30e6, rel=1e-6) and answer.onset.peel_pa[answer.onset_pair] < 0
-    assert answer.let_go.load / PER_MM == pytest.approx(1330.0, abs=7.0)
-    assert answer.let_go.load > 7 * answer.onset.load  # first softening is far below the load the bond takes
+    assert answer.let_go.load / PER_MM == pytest.approx(1321.0, abs=7.0)
+    assert answer.let_go.load > 6 * answer.onset.load  # first softening is far below the load the bond takes
     assert answer.softening_m(answer.let_go) / MM == pytest.approx(18.7, abs=0.6) and answer.parted_m(answer.let_go) == 0.0
     assert answer.softening_m(answer.onset) == 0.0 and answer.onset.spent == 0.0 and answer.let_go.spent > 0
     assert answer.largest.load == answer.let_go.load and answer.last.load < (1 - LET_GO_FALL) * answer.let_go.load

@@ -1,4 +1,4 @@
-"""A strip gripped at its ends and free to bend between them (ADR-0192): our own plane elements stiffened by the pull, held to a
+"""A strip gripped at its ends and free to bend between them (ADR-0195): our own plane elements stiffened by the pull, held to a
 closed form and to CalculiX's large-rotation solve of the same model.
 
 - The stiffening alone: a cantilever pulled along its length and pushed across it at its tip bends as the tie rod's closed
@@ -87,7 +87,7 @@ def test_a_pulled_cantilever_bends_at_its_tip_as_the_tie_rods_closed_form(k_l):
 
 @needs_ccx
 def test_the_gripped_example_is_calculixs_large_rotation_solve_within_a_quarter_of_a_percent(gripped, tmp_path):
-    """ADR-0192's evidence: the largest bondline shear, the largest peel and the middle's movement within 0.25 % of CalculiX's
+    """ADR-0195's evidence: the largest bondline shear, the largest peel and the middle's movement within 0.25 % of CalculiX's
     solve following the strip's turns, its Cauchy stress turned back by the printed movements; both answers' forces add up to
     the load at every station, read with the stress turned with the element."""
     model, ours, _ = gripped
@@ -103,7 +103,7 @@ def test_the_gripped_example_is_calculixs_large_rotation_solve_within_a_quarter_
 
 def test_gripped_the_strip_bends_a_tenth_of_what_a_linear_solve_says_and_its_shear_is_a_little_above_the_flat_ones(gripped):
     """Without the stiffening the strip bends some ten times further (0.93 mm against 0.098 mm); held flat it does not bend, and its bondline is a few
-    percent less sheared on the example (11.61 MPa in CalculiX's flat slice, ADR-0192)."""
+    percent less sheared on the example (11.61 MPa in CalculiX's flat slice, ADR-0195)."""
     model, answer, solved = gripped
     linear = solved.spread @ __import__("scipy.sparse.linalg", fromlist=["spsolve"]).spsolve(solved.matrix, solved.unit)
     middle = np.flatnonzero(model.nodes_m[:, 0] < 1e-12)

@@ -15,7 +15,7 @@ units (ADR-0131).
     [adhesive]  shear_modulus, thickness, shear_strength (optional), poisson and peel_strength (optional, for the solve),
                 peel_energy and shear_energy (optional, to follow the bond until it lets go)
     [panel]     length (along the load), width; `held = "ends"` grips a strip at its two ends, free to bend between them, the
-                length then the length free between the grips (ADR-0192); "flat", held flat on its back face, unless said
+                length then the length free between the grips (ADR-0195); "flat", held flat on its back face, unless said
     [applied]   optional: load, per unit width, tension positive
 
 The solve of the slice (ADR-0132) needs more than the hand calculation, and a file that leaves these out is still worked by

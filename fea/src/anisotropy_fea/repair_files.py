@@ -111,7 +111,7 @@ def abaqus_file(model: SliceModel) -> str:
 
 
 def _abaqus_gripped(model: SliceModel, temperature: float) -> list[str]:
-    """The end of a gripped strip's Abaqus file (ADR-0192), as `repair_model`'s deck states it to CalculiX: the grip's edge
+    """The end of a gripped strip's Abaqus file (ADR-0195), as `repair_model`'s deck states it to CalculiX: the grip's edge
     held through the thickness and tied to move along the load as one, the load one force on it, the step following the
     strip as it turns (nlgeom). Abaqus then prints the stress in the turned element and its own measure of strain, with the
     movements; this package does not read that run back yet."""
@@ -188,7 +188,7 @@ def ansys_file(model: SliceModel, table: str = "repair-slice-ansys") -> str:
         out.append(f"MP,ALPZ,{number},{expansion[strain]}")
     if gripped:
         master = int(grip_nodes(nodes)[0]) + 1
-        out += _comment("The middle is a plane of symmetry. The strip is gripped at its ends and free to bend between them (ADR-0192): the "
+        out += _comment("The middle is a plane of symmetry. The strip is gripped at its ends and free to bend between them (ADR-0195): the "
                         "grip's edge is held through the thickness, and its nodes move along the load as one (a coupled set).")
         out += ["D,N_MIDDLE,UX,0.", "D,N_GRIP,UY,0.", "CMSEL,S,N_GRIP", "CP,1,UX,ALL", "ALLSEL,ALL"]
         out += _comment("The load: one force on the grip, the load per unit width on a slice 1 mm wide.")
@@ -335,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if model.hold == "ends":
             raise SliceModelError("Reading a gripped strip's Abaqus or Ansys run back is not built yet: their stresses after the strip turns are "
-                                  "not yet turned back to the slice's own axes (ADR-0192)")
+                                  "not yet turned back to the slice's own axes (ADR-0195)")
         runs = [(program, path.read_text(encoding="utf-8", errors="replace"), read, tolerance)
                 for program, path, read, tolerance in (("Abaqus", args.abaqus, read_abaqus, PRINTED_TOLERANCE),
                                                        ("Ansys", args.ansys, read_ansys, EQUILIBRIUM_TOLERANCE)) if path is not None]

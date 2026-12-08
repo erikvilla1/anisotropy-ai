@@ -89,7 +89,7 @@ export const ADHESIVE_FIELDS: readonly RepairField[] = [
     hint: "To follow the bond until it lets go: the energy to part a unit area of the bond by pulling it open. 1 N/mm is 1 kJ/m²." },
   { path: "adhesive.shear_energy", label: "Fracture energy, shear", unit: "energy", optional: true, hint: "The energy to part a unit area of the bond by sliding it." },
 ];
-/** How the panel is held under its load (ADR-0192): flat on its back face, as on its structure, or, for a strip, gripped at its two ends
+/** How the panel is held under its load (ADR-0195): flat on its back face, as on its structure, or, for a strip, gripped at its two ends
  * as in a test machine and free to bend between them, the panel's length then being its free length between the grips. */
 export const PANEL_HOLDS: readonly { id: "flat" | "ends"; label: string; detail: string }[] = [
   { id: "flat", label: "Held flat on its back face", detail: "As a panel on its structure nearly is: it does not bend." },
@@ -335,7 +335,7 @@ export type SliceReport = {
   model: { solver: string; element: string; elements: number; nodes: number; equations: number | null; seconds: number; element_size: number; fine_size: number;
     hold: string; cut_faces: "open" | "bonded"; width?: "far_field" | "free" };
   checks: { equilibrium: number; far_field: number };
-  /** A strip gripped at its ends (ADR-0192): how far the repair's middle moves through the thickness, towards the patch's side positive,
+  /** A strip gripped at its ends (ADR-0195): how far the repair's middle moves through the thickness, towards the patch's side positive,
    * and, when the second solve was run beside ours, how far it is from ours on the two peaks and the deflection, each a fraction. */
   deflection?: number;
   twin?: { peak_shear: number; peak_peel: number; deflection: number; solver: string; seconds: number };
@@ -588,7 +588,7 @@ export function plyName(place: PliesPlace): string {
 }
 
 /** How the slice is held, when the run says: a strip gripped at its ends and free to bend between them, stiffened by its own pull
- * (ADR-0192), or held flat on its back face, as every slice was before. */
+ * (ADR-0195), or held flat on its back face, as every slice was before. */
 function heldWords(hold: string | undefined): string {
   return hold === "ends" ? "gripped at their ends and free to bend, stiffened by the pull" : "held flat";
 }

@@ -1,4 +1,4 @@
-"""A strip gripped at its ends and free to bend between them, solved by our own plane elements stiffened by its pull (ADR-0192).
+"""A strip gripped at its ends and free to bend between them, solved by our own plane elements stiffened by its pull (ADR-0195).
 
 A coupon in a test machine is gripped at its two ends and pulled. A patch on one side of it, or a flush repair whose cover
 plies lie on one side, moves the strip's neutral axis away from the line the grips pull along, so the load bends the strip;
@@ -23,7 +23,7 @@ with three changes:
 
 CalculiX's own large-rotation solve of the same model (NLGEOM, `repair_model`'s deck for hold "ends") is the twin: its stress
 turned back to the slice's axes agrees with ours within half a percent on the largest bondline shear and the deflection, and
-within about two percent on the largest peel stress, on the example repair and a published coupon's (ADR-0192). The width
+within about two percent on the largest peel stress, on the example repair and a published coupon's (ADR-0195). The width
 strain is each station's own, uniform through the thickness: a narrow strip's anticlastic curl as it bends is not modelled.
 """
 

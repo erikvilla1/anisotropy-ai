@@ -550,7 +550,7 @@ def test_a_flush_repair_described_as_a_strip_on_a_coupon_is_cut_straight_across_
 
 
 def test_a_coupon_described_as_gripped_at_its_ends_is_held_so_and_said_so():
-    """ADR-0192: the panel's hold is a choice the engineer states, as the patch's shape is."""
+    """ADR-0195: the panel's hold is a choice the engineer states, as the patch's shape is."""
     stated = (said("patch.shape", text="strip"), said("panel.width", 26.0, "mm"), said("panel.held", text="ends"))
     out = described(*stated)
     assert out["panel"]["held"] == "ends" and repair_from_dict(out)[0].panel_held == "ends"

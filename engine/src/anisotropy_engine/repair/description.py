@@ -57,7 +57,7 @@ from .step_lap import Adhesive
 
 REPAIR_KINDS = ("flush", "external")
 PATCH_SHAPES = ("round", "strip")
-# How the panel is held under its load (ADR-0192): flat on its back face, or gripped at its two ends and free to bend
+# How the panel is held under its load (ADR-0195): flat on its back face, or gripped at its two ends and free to bend
 # between them, as a coupon is in a test machine. Only a strip may be gripped: a round repair's panel would bend in
 # three dimensions, which the slice through its middle cannot follow.
 PANEL_HOLDS = ("flat", "ends")
@@ -179,7 +179,7 @@ class Repair:
     plies starts at the lowest ply. `kind` is "flush" (a stepped cut filled level) or "external" (a stepped patch bonded on
     top over a hole); `patch_overlap_m` belongs to the external kind. `patch_shape` is "round" or "strip": a strip runs across
     the panel's whole width, a flush one cut straight across it (ADR-0131 amendment 4), an external one bonded over a round hole.
-    `panel_held` is "flat" (held flat on its back face) or "ends" (gripped at its two ends, free to bend between them, ADR-0192):
+    `panel_held` is "flat" (held flat on its back face) or "ends" (gripped at its two ends, free to bend between them, ADR-0195):
     the panel's length is then its length free between the grips."""
 
     parent_material: RepairMaterial

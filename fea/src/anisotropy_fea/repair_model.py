@@ -78,13 +78,13 @@ from .wing_shape import ShapeError
 MPA = 1e6
 FINE_PER_BONDLINE = 8  # the elements beside an edge are this fraction of the bondline's thickness long (ADR-0132's mesh study)
 ADHESIVE_LAYERS = 2
-HOLDS = ("bottom", "everywhere", "ends")  # "ends": a strip gripped at its ends, free to bend (ADR-0192, `repair_grips`)
+HOLDS = ("bottom", "everywhere", "ends")  # "ends": a strip gripped at its ends, free to bend (ADR-0195, `repair_grips`)
 CUT_FACES = ("open", "bonded")
 CHECKED_CRITERIA = ("max_stress", "tsai_hill")  # the two the slice's plies are checked by; both need only the five ply strengths
 EQUILIBRIUM_TOLERANCE = 1e-4  # of the load: how far the forces at a station may be from adding up to it
 FAR_FIELD_TOLERANCE = 0.01  # of the far-field strain: how far the strain midway to the panel's end may be from it
 MATCH_TOLERANCE = 1e-6  # of the largest product of a stiffness and a strain in a kind of part: how far CalculiX's stress may be from the engine's stiffness times CalculiX's strain
-TURNED_MATCH_TOLERANCE = 1e-3  # the same for CalculiX's large-rotation solve of a gripped strip, its stress turned back by the printed movements (ADR-0192)
+TURNED_MATCH_TOLERANCE = 1e-3  # the same for CalculiX's large-rotation solve of a gripped strip, its stress turned back by the printed movements (ADR-0195)
 MOST_ELEMENTS = 40_000  # ADR-0132 amendment 2: the most a solve from the page takes, as a coupon's mesh (ADR-0086 amendment 1); about half a minute of CalculiX
 REPORT = "repair-solve.json"
 STOPPED = 3  # the exit status when the solver could not solve the deck; a repair that is refused ends with repair_shape.REFUSED
@@ -128,7 +128,7 @@ class SliceResults:
     seconds: float
     equations: int | None
     solver: str | None
-    # A strip gripped at its ends (ADR-0192): each element's stress along the load on a cut across the slice as it was before it
+    # A strip gripped at its ends (ADR-0195): each element's stress along the load on a cut across the slice as it was before it
     # moved, the stress turned with the element (`repair_grips.along_load`), and every node's movement (m, along r and z)
     along: np.ndarray | None = None
     displacement: np.ndarray | None = None
@@ -264,7 +264,7 @@ def held_nodes(nodes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def grip_nodes(nodes: np.ndarray) -> np.ndarray:
-    """The nodes on the panel's end (the largest r), bottom first: where a strip gripped at its ends meets its grip (ADR-0192)."""
+    """The nodes on the panel's end (the largest r), bottom first: where a strip gripped at its ends meets its grip (ADR-0195)."""
     along = nodes[:, 0]
     found = np.flatnonzero(along > float(along.max()) * (1 - 1e-9))
     return found[np.argsort(nodes[found, 1], kind="stable")]
@@ -297,7 +297,7 @@ def _deck(repair: Repair, mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarr
     out = ["** A stepped patch repair's slice (ADR-0132), written by anisotropy_fea.repair_model. Units: mm, N, MPa.",
            f"** Load {_number(load_n_per_m / 1e3)} N/mm of width; {across}."]
     if hold == "ends":
-        out += ["** The strip is gripped at its ends and free to bend between them (ADR-0192): the end of the slice is the grip's edge,",
+        out += ["** The strip is gripped at its ends and free to bend between them (ADR-0195): the end of the slice is the grip's edge,",
                 "** held straight and square, and the step follows the strip as it turns (NLGEOM). Its answer is our own solve's twin."]
     out += ["*NODE, NSET=NALL"]
     out += [f"{k + 1}, {_number(r / MM)}, {_number(z / MM)}" for k, (r, z) in enumerate(nodes)]
@@ -330,7 +330,7 @@ def _deck(repair: Repair, mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarr
 
 
 def _gripped_steps(nodes: np.ndarray, load_n_per_m: float, temperature: float) -> list[str]:
-    """The end of a gripped strip's deck (ADR-0192): the grip's edge held from moving through the thickness, its nodes tied to
+    """The end of a gripped strip's deck (ADR-0195): the grip's edge held from moving through the thickness, its nodes tied to
     move along the load as its first one does, the load one force on that node, and the step solved following the strip as
     it turns. The movements are printed with the stresses and strains: a large-rotation solve prints the stress in the
     turned element (Cauchy's), which is turned back to the slice's own axes by them."""
@@ -363,7 +363,7 @@ def build_slice_model(repair: Repair, load_n_per_m: float, *, element_size_m: fl
     constants through the thickness, a load. With `most_elements`, refused too when the slice has more elements than that, a
     slice far larger before it is meshed: a solve passes the limit, a file written for another program does not.
 
-    `hold` is the repair's own unless said: "ends" for a strip gripped at its ends (the description's `panel_held`, ADR-0192),
+    `hold` is the repair's own unless said: "ends" for a strip gripped at its ends (the description's `panel_held`, ADR-0195),
     "bottom" for a panel held flat. "everywhere" is the stepped lap's own assumption, a check of a panel held flat."""
     own = "ends" if repair.panel_held == "ends" else "bottom"
     hold = own if hold is None else hold
@@ -373,7 +373,7 @@ def build_slice_model(repair: Repair, load_n_per_m: float, *, element_size_m: fl
         raise SliceModelError("A strip gripped at its ends is solved gripped, and a panel held flat is solved held: the hold must be the repair's own")
     if hold == "ends" and isinstance(load_n_per_m, (int, float)) and not isinstance(load_n_per_m, bool) and load_n_per_m < 0:
         raise SliceModelError("A strip gripped at its ends is solved pulled, not pressed: pressed between its grips it may buckle, which this "
-                              "model does not follow (ADR-0192)")
+                              "model does not follow (ADR-0195)")
     if cut_faces not in CUT_FACES:
         raise SliceModelError(f"cut_faces must be one of {', '.join(CUT_FACES)}, got {cut_faces!r}")
     if isinstance(load_n_per_m, bool) or not isinstance(load_n_per_m, (int, float)) or not math.isfinite(load_n_per_m) or load_n_per_m == 0:
@@ -427,7 +427,7 @@ def read_results(model: SliceModel, dat_text: str, seconds: float = 0.0, equatio
 
 def _turned_results(model: SliceModel, dat, stress: np.ndarray, strain: np.ndarray, seconds: float, equations: int | None,
                     solver: str | None) -> SliceResults:
-    """A gripped strip's large-rotation solve read back in the slice's own axes (ADR-0192). CalculiX prints, at the end of the
+    """A gripped strip's large-rotation solve read back in the slice's own axes (ADR-0195). CalculiX prints, at the end of the
     step, the stress in the turned element (Cauchy's, sigma) and the Lagrange strain E. With F = I + the gradient of the
     printed movements at each integration point and J its determinant, the stress in the element's axes before it turned
     is S = J F^-1 sigma F^-T (the second Piola-Kirchhoff stress), which a solid answers by S = C E; the stress along the
@@ -631,7 +631,7 @@ class SliceAnswer:
     boundaries: tuple[Boundary, ...]
     lap: StepLap
     plies: tuple[PlyCheck, ...]
-    # A strip gripped at its ends (ADR-0192) is stiffened by its own pull, so its stresses do not grow in proportion to the
+    # A strip gripped at its ends (ADR-0195) is stiffened by its own pull, so its stresses do not grow in proportion to the
     # load: the three loads below are then each found by solving again (`repair_grips.gripped_limits`), "adhesive", "peel"
     # and "ply" with the name of the first ply under "ply_name". None: the stresses scale with the load.
     found_limits: dict | None = None
@@ -693,7 +693,7 @@ class SliceAnswer:
 
 def laminate_strain(model: SliceModel, results: SliceResults, rows: np.ndarray) -> np.ndarray:
     """The strain along the load a laminate has at the given elements of one station, far from the repair: the far field's
-    for a panel held flat. A gripped strip bends (ADR-0192), so there it is a stretch and a curvature, the straight line
+    for a panel held flat. A gripped strip bends (ADR-0195), so there it is a stretch and a curvature, the straight line
     through the thickness that fits the elements' strains best, each weighed by its height: a section that stays plane, as
     laminate theory's does."""
     if model.hold != "ends":
@@ -720,7 +720,7 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
     height = np.diff(mesh.z_lines_m)[layer]
     kinds = np.array([part.kind for part in mesh.regions])[mesh.region]
 
-    along = results.stress[:, 0] if results.along is None else results.along  # a gripped strip's turns with it (ADR-0192)
+    along = results.stress[:, 0] if results.along is None else results.along  # a gripped strip's turns with it (ADR-0195)
 
     def force(*names: str) -> np.ndarray:
         rows = np.isin(kinds, names)
@@ -806,7 +806,7 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
 def solve_slice(repair: Repair, load_n_per_m: float, *, criterion: str = "max_stress", workdir: Path | str | None = None, ccx: str | None = None,
                 threads: int = 1, **options) -> SliceAnswer:
     """Build the slice's model, solve it and read the answer: `build_slice_model`, `run_slice_model`, `slice_answer`. A strip
-    gripped at its ends is solved by our own elements stiffened by its pull (`repair_grips.gripped_answer`, ADR-0192)."""
+    gripped at its ends is solved by our own elements stiffened by its pull (`repair_grips.gripped_answer`, ADR-0195)."""
     if criterion not in CHECKED_CRITERIA:
         raise SliceModelError(f"The plies of a slice are checked by one of {', '.join(CHECKED_CRITERIA)}, got {criterion!r}")
     model = build_slice_model(repair, load_n_per_m, **options)
@@ -820,7 +820,7 @@ def solve_slice(repair: Repair, load_n_per_m: float, *, criterion: str = "max_st
 def slice_report(answer: SliceAnswer, units: str, twin: dict | None = None) -> dict:
     """The solved slice as plain numbers in a unit system (the systems of the engine's units.py): the model, its two checks,
     the far field, the bondline, the forces along the slice and at the lap's boundaries beside the hand calculation, the
-    plies, and what reaches its limit first. A strip gripped at its ends (ADR-0192) adds its deflection at the repair's
+    plies, and what reaches its limit first. A strip gripped at its ends (ADR-0195) adds its deflection at the repair's
     middle and, when CalculiX's large-rotation solve was run beside ours, `twin`: how far it is from ours
     (`repair_grips.twin_differences`), with its solver and seconds."""
     if units not in UNIT_SYSTEMS:
@@ -909,7 +909,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cut-faces", default="open", choices=CUT_FACES, help="whether the adhesive on the cut faces carries load (default open: it does not)")
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--twin", action="store_true", help="a strip gripped at its ends: also solve it in CalculiX following its turns, and report "
-                        "how far that is from our own solve (ADR-0192)")
+                        "how far that is from our own solve (ADR-0195)")
     args = parser.parse_args(argv)
     try:
         case = read_repair_file(args.repair)  # a repair file, the same table as .json (a page's), or a validation case
@@ -920,7 +920,7 @@ def main(argv: list[str] | None = None) -> int:
         model = build_slice_model(repair, load, cut_faces=args.cut_faces, element_size_m=None if args.size is None else args.size * MM,
                                   fine_m=None if args.fine is None else args.fine * MM, most_elements=MOST_ELEMENTS)
         twin = None
-        if model.hold == "ends":  # our own solve stiffened by the pull is the answer, CalculiX's large-rotation solve its twin (ADR-0192)
+        if model.hold == "ends":  # our own solve stiffened by the pull is the answer, CalculiX's large-rotation solve its twin (ADR-0195)
             from .repair_grips import gripped_answer, twin_differences
 
             try:

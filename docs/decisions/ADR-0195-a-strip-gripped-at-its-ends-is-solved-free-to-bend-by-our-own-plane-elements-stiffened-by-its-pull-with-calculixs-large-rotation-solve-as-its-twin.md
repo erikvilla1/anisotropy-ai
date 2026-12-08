@@ -1,4 +1,4 @@
-# ADR-0192: A strip gripped at its ends is solved free to bend by our own plane elements stiffened by its pull, with CalculiX's large-rotation solve as its twin
+# ADR-0195: A strip gripped at its ends is solved free to bend by our own plane elements stiffened by its pull, with CalculiX's large-rotation solve as its twin
 
 - Status: Proposed
 - Date: 2026-12-08

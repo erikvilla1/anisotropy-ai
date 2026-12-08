@@ -278,8 +278,8 @@ class Holder:
         self._indices = (places % size).astype(np.int32)
         self._indptr = np.searchsorted(places // size, np.arange(size + 1)).astype(np.int32)
         self._size, self._entries = size, len(places)
-        # the solids stiffened by the stress the load leaves in them, per unit of load (ADR-0192), in the same rows
-        # the bondline's turn in each pair's slip (ADR-0192): its terms in the shear's matrix, in the same rows
+        # the solids stiffened by the stress the load leaves in them, per unit of load (ADR-0195), in the same rows
+        # the bondline's turn in each pair's slip (ADR-0195): its terms in the shear's matrix, in the same rows
         self._turn = None
         if model.turn is not None and len(model.weight):
             moving = np.flatnonzero(position >= 0)
@@ -328,7 +328,7 @@ class Holder:
 
     def _answer(self, damage: Damage, level: float = 0.0) -> np.ndarray:
         """The displacements under the unit load of the model with this damage, each crack and pair the way it was last
-        found (open or pressed); a model stiffened by its load (ADR-0192) is stiffened as at the load `level`."""
+        found (open or pressed); a model stiffened by its load (ADR-0195) is stiffened as at the load `level`."""
         model, plies = self.model, self.plies
         full = plies.stiffness(damage.plies, self._pulled)
         plane = [0, 2, 4]

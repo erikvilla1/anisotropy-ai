@@ -83,7 +83,7 @@ class RepairBondModel:
     solid: tuple[np.ndarray, ...]
     end_load: np.ndarray
     width: np.ndarray  # each element's strain across the width under the unit load (`repair_model.width_strains`)
-    hold: str = "bottom"  # "ends": a strip gripped at its ends, free to bend, stiffened by its pull (ADR-0192)
+    hold: str = "bottom"  # "ends": a strip gripped at its ends, free to bend, stiffened by its pull (ADR-0195)
     flat: list[np.ndarray] | None = None  # then: the held-flat stress at each integration point under the unit load
 
     @property
@@ -139,7 +139,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     said), as in `build_slice_model`. With `hold="everywhere"` no node moves through the thickness: not a repair, the stepped
     lap's own assumptions, used to check the model against the lap's closed form. `units` is the system a refusal states its
     numbers in. With `most_elements`, a slice with more elements than that is refused, one far larger before it is meshed, as
-    `build_slice_model` refuses it. A strip gripped at its ends (the description's `panel_held`, ADR-0192) is held as the
+    `build_slice_model` refuses it. A strip gripped at its ends (the description's `panel_held`, ADR-0195) is held as the
     elastic solve holds it (`repair_grips`): the grip's edge held through the thickness and moving along the load as one, the
     unit load one force on it, the bottom face free, and the solids stiffened by the held-flat stress of the unit load times
     the load factor."""
@@ -180,7 +180,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     bondline = repair.adhesive.thickness_m
     weight: dict[tuple[int, int], float] = {}
     owner: dict[tuple[int, int], int] = {}
-    edges = []  # each flat bond's two faces, for the slip its turn gives (ADR-0192)
+    edges = []  # each flat bond's two faces, for the slip its turn gives (ADR-0195)
     found = []
     for index, part in enumerate(whole.regions):
         inside = []
@@ -232,7 +232,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     try:
         model = BondModel(nodes, elements, stiffness, under, over, pair_weight, law, fixed, unit, turn=turn)
         flat = None
-        if hold == "ends":  # the held-flat stress of the unit load, then the grips (ADR-0192)
+        if hold == "ends":  # the held-flat stress of the unit load, then the grips (ADR-0195)
             across = np.array([solid[index][PLANE, 1] for index in mesh.region]) * width[:, None]
             free = np.setdiff1d(np.arange(model.size), fixed)
             bond = model.bond_forces(np.zeros(model.size), np.zeros(len(pair_weight)))[1]
@@ -277,7 +277,7 @@ def elastic_slice(model: SliceModel) -> SliceResults:
     """The slice CalculiX solves (ADR-0132), solved by this package's own plane elements: the same nodes, elements,
     stiffnesses, holds and load. It is how the elements, the load and the holds of the bond's model are held to CalculiX's
     (`fea/tests/test_repair_bond.py`); the product's elastic answer stays CalculiX's. A strip gripped at its ends is the
-    product's own answer (`repair_grips`, ADR-0192), solved at the model's load."""
+    product's own answer (`repair_grips`, ADR-0195), solved at the model's load."""
     if model.hold == "ends":
         from .repair_grips import gripped_slice
 
@@ -386,7 +386,7 @@ def _force_along(built: RepairBondModel, load: float, displacement: np.ndarray) 
     for index, matrix in enumerate(built.solid):
         rows = mesh.region == index
         stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.width[rows] * load
-    if built.flat is not None:  # a gripped strip: the stress turned with the element (ADR-0192, `repair_grips.along_load`)
+    if built.flat is not None:  # a gripped strip: the stress turned with the element (ADR-0195, `repair_grips.along_load`)
         for gradient, flat in zip(point_gradients(model.nodes, model.elements, displacement), built.flat):
             stress += load * (flat[:, 0] * gradient[:, 0, 0] + flat[:, 2] * gradient[:, 0, 1]) / 4
     height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]

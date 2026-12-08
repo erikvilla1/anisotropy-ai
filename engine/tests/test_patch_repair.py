@@ -411,7 +411,7 @@ def test_a_file_states_a_flush_strip_by_its_patchs_shape_alone_or_beside_its_mat
 
 
 def test_a_strip_is_gripped_at_its_ends_and_free_to_bend_and_a_round_repair_is_not():
-    """ADR-0192: `[panel] held = "ends"` grips a strip at its two ends; a round repair's panel would bend in three dimensions,
+    """ADR-0195: `[panel] held = "ends"` grips a strip at its two ends; a round repair's panel would bend in three dimensions,
     so it is refused in words. Held flat unless said, and the report says which."""
     case = load(WITH_COVER)
     case.pop("expected")

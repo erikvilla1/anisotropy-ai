@@ -204,7 +204,7 @@ def point_stresses(nodes: np.ndarray, elements: np.ndarray, stiffness: np.ndarra
 
 
 def bondline_turn(nodes: np.ndarray, under: np.ndarray, over: np.ndarray, weight: np.ndarray, edges) -> sp.csr_matrix:
-    """Each pair's slip from the turn of its bondline, for pairs a bondline's thickness apart (ADR-0192): the adhesive's shear
+    """Each pair's slip from the turn of its bondline, for pairs a bondline's thickness apart (ADR-0195): the adhesive's shear
     strain is the slip over its thickness plus the slope of its movement across it, so a pair's slip is to have the thickness
     times that slope added, or a turn of the bondline would slide its pairs, as a turn of the adhesive does not.
 
@@ -232,7 +232,7 @@ def bondline_turn(nodes: np.ndarray, under: np.ndarray, over: np.ndarray, weight
 
 def stress_stiffness(nodes: np.ndarray, elements: np.ndarray, stresses: list[np.ndarray]) -> sp.csr_matrix:
     """The stiffness a stress already in the solids adds as they turn: the initial-stress (geometric) matrix of a linearised
-    large-rotation solve (ADR-0192). With S the stress at an integration point (along the first axis, along the second, the
+    large-rotation solve (ADR-0195). With S the stress at an integration point (along the first axis, along the second, the
     shear between them: `stresses` holds four (m, 3) arrays in `_strain_matrices`' order) and G the shape functions'
     derivatives there, each element adds, for each movement alike,
 
@@ -305,10 +305,10 @@ class BondModel:
     `damage` is each pair's at the start (1 where the bond is already gone, as along a crack). `tied` are movements that stay
     one movement (a gripped end that moves as one): the first stands for them all, and takes the sum of their loads.
     `stiffening` is the initial-stress matrix of a stress that grows with the load factor, per unit of it
-    (`stress_stiffness`, ADR-0192): at a load factor f the solids' matrix is the stiffness plus f times it. `turn` is, for
+    (`stress_stiffness`, ADR-0195): at a load factor f the solids' matrix is the stiffness plus f times it. `turn` is, for
     pairs a bondline's thickness apart, each pair's slip that the bondline's turn gives (one row a pair, one column a
     degree of freedom): the thickness times the slope of the bondline along the first axis, so that a pair turned without
-    straining slips nothing, as the adhesive itself does not (`bondline_turn`, ADR-0192)."""
+    straining slips nothing, as the adhesive itself does not (`bondline_turn`, ADR-0195)."""
 
     nodes: np.ndarray
     elements: np.ndarray
@@ -503,7 +503,7 @@ def follow(model: BondModel, *, first_energy: float | None = None, largest_energ
     def state(displacement: np.ndarray, damage: np.ndarray, load: float):
         force, bond, after = model.bond_forces(displacement, damage, position=position)
         internal, tangent = model.matrix @ displacement + force, solid_free + bond
-        if turning is not None:  # the solids stiffened by the stress the load leaves in them (ADR-0192)
+        if turning is not None:  # the solids stiffened by the stress the load leaves in them (ADR-0195)
             internal, tangent = internal + load * (turning @ displacement), tangent + load * turning_free
         return shrink @ internal, tangent.tocsc(), after
 

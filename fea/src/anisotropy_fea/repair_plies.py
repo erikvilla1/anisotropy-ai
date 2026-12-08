@@ -246,7 +246,7 @@ def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
     pulled = plies.pulled(own, held.damage.plies, (np.ones(len(own), dtype=bool),) * 2)
     stress = plies.stress(own, held.damage.plies, pulled)
     slice_stress = plies.in_slice_axes(stress)[:, 0]
-    if built.built.flat is not None:  # a gripped strip: the stress turned with the element (ADR-0192, `repair_grips.along_load`)
+    if built.built.flat is not None:  # a gripped strip: the stress turned with the element (ADR-0195, `repair_grips.along_load`)
         for gradient, flat in zip(point_gradients(built.model.nodes, built.model.elements, held.displacement), built.built.flat):
             slice_stress = slice_stress + held.load * (flat[:, 0] * gradient[:, 0, 0] + flat[:, 2] * gradient[:, 0, 1]) / 4
     height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
