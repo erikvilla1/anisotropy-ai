@@ -769,6 +769,9 @@ def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
         elif load.get("is") == "point force":
             loads.append({"id": load.get("id"), "is": "point force", "walls": [load.get("wall")], "at_mm": load.get("at_mm"),
                           "force_N": load.get("force_N")})
+        elif load.get("is") == "acceleration":  # a load of its own kind, never an edge force with no force (ADR-0193 amendment 1)
+            loads.append({"id": load.get("id"), "is": "acceleration", "walls": list(load.get("on") or []),
+                          "acceleration_m_s2": load.get("acceleration_m_s2")})
         else:
             loads.append({"id": load.get("id"), "is": "edge force", "edges": len(load.get("on") or []), "force_N": load.get("force_N"),
                           "walls": list(dict.fromkeys(p.get("wall") for p in load.get("on") or [] if isinstance(p, dict)))})
