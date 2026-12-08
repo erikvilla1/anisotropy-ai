@@ -35,6 +35,12 @@ material needs its five strengths and, beside them, its four fracture energies, 
 `fibre_compression_energy`, `matrix_tension_energy` and `matrix_shear_energy`: the energy it takes to part a unit area of
 one crack, in the same unit as the adhesive's.
 
+A material may say how its fibres run (ADR-0197): `weave = "woven"` for a fabric, whose fibres run both ways, or "tape", a
+unidirectional ply, unless said; a library material's record says it, and a table that says otherwise is refused. A woven
+ply's `F2t` and `F2c` are its weft's strengths, it states all five of its constants through the thickness, and to be followed
+as it damages its fracture energies are five: `fibre_tension_energy` and `fibre_compression_energy` (its warp's),
+`weft_tension_energy` and `weft_compression_energy`, and `matrix_shear_energy` (a crack slid between the two).
+
 A patch bonded on top over a hole (ADR-0131 amendment 1) says so and states its patch in full:
 
     kind = "external"                # "flush", the stepped cut above, unless said
@@ -55,7 +61,7 @@ import re
 from ..lamina import Lamina, Strengths
 from ..library import library_material
 from ..units import UNIT_SYSTEMS
-from .description import PATCH_SHAPES, REPAIR_KINDS, PlyEnergies, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
+from .description import PATCH_SHAPES, REPAIR_KINDS, WEAVES, PlyEnergies, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
 from .lap_file import lap_report
 from .patch_lap import lap_steps, repair_lap
 from .section import areas, bond_lengths, check_regions, regions, volumes
@@ -67,6 +73,9 @@ THROUGH = ("E3", "G13", "G23", "nu13", "nu23")  # a ply's constants through the 
 STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
 # a ply's fracture energies, for following the plies as they damage (ADR-0141): the energy to part a unit area of one crack
 ENERGIES = ("fibre_tension_energy", "fibre_compression_energy", "matrix_tension_energy", "matrix_shear_energy")
+# a woven ply's (ADR-0197): its warp's and its weft's breaks, each pulled and crushed, and a crack slid between them
+WOVEN_ENERGIES = ("fibre_tension_energy", "fibre_compression_energy", "weft_tension_energy", "weft_compression_energy", "matrix_shear_energy")
+EVERY_ENERGY = tuple(dict.fromkeys(ENERGIES + WOVEN_ENERGIES))
 
 
 def _keys(table: object, where: str, required: set[str], optional: set[str] = frozenset()) -> dict:
@@ -81,11 +90,15 @@ def _keys(table: object, where: str, required: set[str], optional: set[str] = fr
     return table
 
 
-def _through(table: dict, where: str, lamina: Lamina, si) -> ThroughThickness | None:
-    """A material's constants through the thickness: none stated, `nu23` alone (a unidirectional ply), or all five."""
+def _through(table: dict, where: str, lamina: Lamina, si, woven: bool = False) -> ThroughThickness | None:
+    """A material's constants through the thickness: none stated, `nu23` alone (a unidirectional ply), or all five. A woven
+    ply's do not follow from its plane's, so it states all five (ADR-0197)."""
     stated = [key for key in THROUGH if key in table]
     if not stated:
         return None
+    if woven and len(stated) != len(THROUGH):
+        raise RepairError(f"[{where}]: a woven ply's constants through the thickness do not follow from its plane's: give all of "
+                          f"{', '.join(THROUGH)}; the table gives {', '.join(stated)}")
     for key in ("nu13", "nu23"):
         if key in table and (isinstance(table[key], bool) or not isinstance(table[key], (int, float))):
             raise RepairError(f"[{where}]: {key} must be a number, got {table[key]!r}")
@@ -101,18 +114,39 @@ def _through(table: dict, where: str, lamina: Lamina, si) -> ThroughThickness | 
                       f"the table gives {', '.join(stated)}")
 
 
-def _energies(table: dict, where: str, si) -> PlyEnergies | None:
-    """A ply's four fracture energies when the table states them. All four or none, as the strengths are."""
-    stated = [key for key in ENERGIES if key in table]
+def _energies(table: dict, where: str, si, woven: bool = False) -> PlyEnergies | None:
+    """A ply's fracture energies when the table states them: a unidirectional ply's four, or a woven ply's five
+    (ADR-0197). All of them or none, as the strengths are."""
+    names, other = (WOVEN_ENERGIES, "a unidirectional") if woven else (ENERGIES, "a woven")
+    foreign = [key for key in EVERY_ENERGY if key in table and key not in names]
+    if foreign:
+        raise RepairError(f"[{where}]: {', '.join(foreign)} {'is' if len(foreign) == 1 else 'are'} {other} ply's; this ply's fracture "
+                          f"energies are {', '.join(names)}")
+    stated = [key for key in names if key in table]
     if not stated:
         return None
-    if len(stated) != len(ENERGIES):
-        raise RepairError(f"[{where}]: give all of the ply's fracture energies {', '.join(ENERGIES)} or none; the table gives "
+    if len(stated) != len(names):
+        raise RepairError(f"[{where}]: give all of the ply's fracture energies {', '.join(names)} or none; the table gives "
                           f"{', '.join(stated)}")
     try:
-        return PlyEnergies(**{key[: -len("_energy")]: si(table[key], "N", "fracture energy") for key in ENERGIES})
+        values = {key[: -len("_energy")]: si(table[key], "N", "fracture energy") for key in names}
+        return PlyEnergies(**({"matrix_tension": None} if woven else {}), **values)
     except RepairError as error:
         raise RepairError(f"[{where}]: {error}") from error
+
+
+def _weave(table: dict, where: str, record=None) -> str:
+    """How a material's fibres run: as its library record says, or as the table states it (a tape unless said, ADR-0197)."""
+    stated = table.get("weave")
+    if stated is not None and stated not in WEAVES:
+        raise RepairError(f"[{where}]: weave is one of {', '.join(WEAVES)}, got {stated!r}")
+    if record is None:
+        return stated or "tape"
+    found = "woven" if record.woven else "tape"
+    if stated is not None and stated != found:
+        raise RepairError(f"[{where}]: the library record of {table['library']!r} is {record.architecture or 'a unidirectional ply'}, "
+                          f"so its weave is {found!r}, not {stated!r}")
+    return found
 
 
 def _material(table: dict, where: str, si) -> RepairMaterial:
@@ -126,7 +160,7 @@ def _material(table: dict, where: str, si) -> RepairMaterial:
         thickness = si(table["ply_thickness"], "length") if "ply_thickness" in table else record.ply_thickness_m
         if thickness is None:
             raise RepairError(f"[{where}]: the library record of {table['library']!r} has no ply thickness; give ply_thickness")
-        name, lamina = record.name, record.lamina
+        name, lamina, weave = record.name, record.lamina, _weave(table, where, record)
     else:
         strengths = [key for key in STRENGTHS if key in table]
         if strengths and len(strengths) != len(STRENGTHS):
@@ -136,9 +170,10 @@ def _material(table: dict, where: str, si) -> RepairMaterial:
                             strengths=Strengths(**{key: si(table[key], "stress") for key in STRENGTHS}) if strengths else None)
         except ValueError as error:
             raise RepairError(f"[{where}]: the ply constants E1, E2, G12 and nu12 and the strengths do not make a material: {error}") from error
-        name, thickness = table["name"], si(table["ply_thickness"], "length")
+        name, thickness, weave = table["name"], si(table["ply_thickness"], "length"), _weave(table, where)
+    woven = weave == "woven"
     try:
-        return RepairMaterial(name, lamina, thickness, _through(table, where, lamina, si), _energies(table, where, si))
+        return RepairMaterial(name, lamina, thickness, _through(table, where, lamina, si, woven), _energies(table, where, si, woven), weave)
     except RepairError as error:
         raise error if str(error).startswith(f"[{where}]") else RepairError(f"[{where}]: {error}") from error
 
@@ -146,8 +181,8 @@ def _material(table: dict, where: str, si) -> RepairMaterial:
 def _material_keys(table: object, where: str, also: set[str], optional: set[str] = frozenset()) -> dict:
     """The keys of a table that names a material: by the library, or typed in full, never half of each."""
     if isinstance(table, dict) and "library" in table:
-        return _keys(table, where, {"library"} | also, {"dataset", "ply_thickness"} | set(THROUGH) | set(ENERGIES) | optional)
-    return _keys(table, where, set(TYPED_MATERIAL) | also, set(THROUGH) | set(STRENGTHS) | set(ENERGIES) | optional)
+        return _keys(table, where, {"library"} | also, {"dataset", "ply_thickness", "weave"} | set(THROUGH) | set(EVERY_ENERGY) | optional)
+    return _keys(table, where, set(TYPED_MATERIAL) | also, {"weave"} | set(THROUGH) | set(STRENGTHS) | set(EVERY_ENERGY) | optional)
 
 
 def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
@@ -345,7 +380,9 @@ def solve_needs(repair: Repair, load_n_per_m: float | None = None) -> list[dict]
     needs = []
 
     def through(material: RepairMaterial, table: str, whose: str) -> None:
-        if material.through is None:
+        if material.through is None and material.woven:
+            needs.append({"path": f"{table}.E3", "words": f"{whose} constants through the thickness, all of {', '.join(THROUGH)} for a woven ply"})
+        elif material.through is None:
             needs.append({"path": f"{table}.nu23", "words": f"{whose} constants through the thickness: nu23 for a unidirectional ply, or all of "
                                                             f"{', '.join(THROUGH)}"})
 
@@ -367,7 +404,8 @@ def ply_needs(repair: Repair) -> list[dict]:
         if material.lamina.strengths is None:
             needs.append({"path": f"{table}.F1t", "words": f"{whose} strengths, all of {', '.join(STRENGTHS)}"})
         if material.energies is None:
-            needs.append({"path": f"{table}.{ENERGIES[0]}", "words": f"{whose} fracture energies, all of {', '.join(ENERGIES)}"})
+            names = WOVEN_ENERGIES if material.woven else ENERGIES
+            needs.append({"path": f"{table}.{names[0]}", "words": f"{whose} fracture energies, all of {', '.join(names)}"})
     return needs
 
 

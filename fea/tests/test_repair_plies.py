@@ -155,10 +155,10 @@ def test_the_panels_end_moves_as_one_so_a_ply_cracked_through_there_leaves_no_lo
     for name, tied in (("free", None), ("tied", built.end)):
         holder = Holder(model, tied=tied)
         whole = holder.begin()
-        fibre_tension, fibre_compression, matrix = (one.copy() for one in whole.plies)
+        fibre_tension, fibre_compression, matrix, *weft = (one.copy() for one in whole.plies)  # and the weft's two (ADR-0197)
         matrix[cracked] = 1.0
         load = 0.5 * holder.onset_load
-        held = holder.hold(load, Damage(whole.bond, (fibre_tension, fibre_compression, matrix)), solves=1)
+        held = holder.hold(load, Damage(whole.bond, (fibre_tension, fibre_compression, matrix, *weft)), solves=1)
         found[name] = held, held.displacement[built.end] / (load * holder.elastic_movement)
     held, moved = found["free"]  # the fault: the cracked plies' faces move thousands of times what the laminate does
     assert held.why == "parted" and moved.max() > 1000.0 and moved.min() < 1.1
@@ -333,30 +333,32 @@ def test_the_example_repair_carries_less_once_its_plies_may_damage(answer) -> No
     assert any("cracked along the fibres" in line for line in what_failed(answer))
 
 
-def _seen(state, what: str) -> np.ndarray:
-    """Where a state shows a first of the order (ADR-0141 amendment 2)."""
+def _seen(state, what: str, woven: np.ndarray) -> np.ndarray:
+    """Where a state shows a first of the order (ADR-0141 amendment 2); `woven` marks the elements of a woven ply, whose crack
+    between warp and weft is "shear" (ADR-0197)."""
     if what == "bond_softens":
         return state.bond > 0
     if what == "bond_parts":
         return state.bond >= 1
-    return getattr(state, what) > 0
+    return state.crack(what, woven) > 0
 
 
 def _check_order(answer) -> list[dict]:
     """The order's own rules: the first softening at its own load and place, then each first at the load held at which it is
     first seen, after the load held before (or the onset), where it is worst; each at most once, the loads rising."""
     order, levels, built = failure_order(answer), answer.levels, answer.built
+    woven = built.plies.woven
     assert order[0]["what"] == answer.onset_event and order[0]["load"] == answer.onset and order[0]["after"] is None
     assert len({event["what"] for event in order}) == len(order) and all(event["what"] in EVENTS for event in order)
     assert [event["load"] for event in order] == sorted(event["load"] for event in order)
     for event in order[1:]:
         index = next(i for i, state in enumerate(levels) if state.load == event["load"])
-        assert _seen(levels[index], event["what"]).any() and not any(_seen(state, event["what"]).any() for state in levels[:index])
+        assert _seen(levels[index], event["what"], woven).any() and not any(_seen(state, event["what"], woven).any() for state in levels[:index])
         assert event["after"] == max(levels[index - 1].load, answer.onset) < event["load"]
         if event["what"] in CRACKS:
-            assert event["place"] == built.place(int(np.argmax(getattr(levels[index], event["what"]))))
+            assert event["place"] == built.place(int(np.argmax(levels[index].crack(event["what"], woven))))
     missing = [what for what in EVENTS if what not in {event["what"] for event in order}]
-    assert not any(_seen(state, what).any() for state in levels for what in missing if what != answer.onset_event)
+    assert not any(_seen(state, what, woven).any() for state in levels for what in missing if what != answer.onset_event)
     return order
 
 

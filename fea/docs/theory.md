@@ -765,6 +765,10 @@ So a ply pulled along one axis alone carries $`(1 - d)`$ of its elastic stress t
 
 <!-- code: PlyDamage.stiffness, PlyDamage.stress -->
 
+**A woven ply** (ADR-0197) has fibres both ways, its warp along 1 and its weft along 2, so a crack along its warp is held shut by the weft. Its weft breaks as its warp does: it begins when $`E_2 \varepsilon_{22}`$ reaches the weft's tensile strength $`F_{2t}`$, or $`-E_2 \varepsilon_{22}`$ its compressive one $`F_{2c}`$, softens over the weft's own fracture energy in the band of a crack whose normal is 2, and lowers $`S_{22}`$, $`S_{44}`$ and $`S_{66}`$ as the warp's break lowers $`S_{11}`$, $`S_{55}`$ and $`S_{66}`$. Its crack between warp and weft only slides: the matrix crack's law with no opening, beginning when $`G_{12}|\gamma_{12}|`$ reaches $`F_6`$, spending the shear energy, and lowering $`S_{66}`$ alone. A woven ply's weft breaks, and how near each of an element's five damages is to growing, are computed by `PlyDamage.damage` and `PlyDamage.nearness_each`.
+
+<!-- code: PlyDamage.damage, PlyDamage.nearness_each -->
+
 ### 13.2 The band a crack softens in
 
 After onset the stress falls in a straight line with the strain. A matrix crack is the bond's own law of Section 12.1 with the strain times a width $`b`$ as the opening and the slip, the stiffnesses $`E_2/b`$ and $`G_{12}/b`$, and the ply's two matrix energies; a fibre break is that law in one direction. The width $`b`$ is what makes the answer the same on any mesh: a crack spends

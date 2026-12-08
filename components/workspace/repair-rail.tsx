@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
-  ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
+  ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
   materialMode, needsWords, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
@@ -137,6 +137,7 @@ function MaterialFields({ table }: { table: MaterialTable }) {
     replace(id === "laminate" && table !== "parent" ? withLaminateMaterial(repair, table) : id === "typed" ? withTypedMaterial(repair, table) : withLibraryMaterial(repair, table, id));
   }
   const material = REPAIR_MATERIALS.find((m) => m.id === library);
+  const woven = isWoven(repair, table);
   const field = (key: string, label: string, unit?: RepairUnitKind, optional = false): RepairField => ({ path: `${table}.${key}`, label, unit, optional });
   return (
     <>
@@ -164,15 +165,31 @@ function MaterialFields({ table }: { table: MaterialTable }) {
           </fieldset>
         </>
       ) : null}
-      {mode !== "laminate" ? (
+      {mode === "typed" ? (
+        <div className="studio-field wing-field">
+          <label htmlFor={`repair-${table}-weave`}>How its fibres run</label>
+          <select id={`repair-${table}-weave`} value={woven ? "woven" : "tape"} onChange={(e) => replace(withWeave(repair, table, e.target.value === "woven" ? "woven" : "tape"))}
+            data-testid={`repair-${table}-weave`}>
+            {WEAVES.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}
+          </select>
+          {woven ? <span className="studio-hint">A woven ply&apos;s F2t and F2c are its weft&apos;s strengths, and it breaks across its weft as across its warp.</span> : null}
+        </div>
+      ) : null}
+      {mode !== "laminate" && woven ? (
+        <fieldset className="wing-fieldset" data-testid={`repair-${table}-through`}>
+          <legend>Through the thickness</legend>
+          <p className="studio-hint">For the solve of the slice. A woven ply&apos;s constants through the thickness do not follow from its plane&apos;s: all five or none.</p>
+          <div className="wing-grid">{THROUGH_FIELDS.map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, f.unit, true)} />)}</div>
+        </fieldset>
+      ) : mode !== "laminate" ? (
         <RepairNumber field={{ path: `${table}.nu23`, label: "ν23, across the fibres", optional: true,
           hint: "For the solve of the slice. A unidirectional ply's constants through the thickness follow from it; a fabric states all five in its repair file." }} />
       ) : null}
       {mode !== "laminate" ? (
         <fieldset className="wing-fieldset" data-testid={`repair-${table}-energies`}>
           <legend>Ply fracture energies, {units.energy}</legend>
-          <p className="studio-hint">All four or none: the energy to part a unit area of each crack a ply can hold. With them, and the ply&apos;s strengths, the repair can be carried until its plies and its bond cannot hold the load.</p>
-          <div className="wing-grid">{ENERGY_FIELDS.map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, "energy", true)} />)}</div>
+          <p className="studio-hint">{woven ? "All five or none" : "All four or none"}: the energy to part a unit area of each crack a ply can hold. With them, and the ply&apos;s strengths, the repair can be carried until its plies and its bond cannot hold the load.</p>
+          <div className="wing-grid">{(woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, "energy", true)} />)}</div>
         </fieldset>
       ) : null}
     </>

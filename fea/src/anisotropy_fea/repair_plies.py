@@ -55,17 +55,22 @@ MESH_STEP = 0.8  # each mesh of a study has elements this much shorter than the 
 EQUILIBRIUM_TOLERANCE = 1e-3  # of the load: how nearly the plies' forces must add up to it at the largest load held
 STAGES = ("build", "soften", "raise", "close")  # a job's steps: the model, the first softening held, the load raised, the largest closed in on
 OUTPUT_KEY = "repair_plies"  # the key a job's outcome lists the report under
-CRACKS = ("fibre_tension", "fibre_compression", "matrix")  # a ply's damages as the report names them
-CRACK_WORDS = {"fibre_tension": "broken across the fibres", "fibre_compression": "crushed along the fibres", "matrix": "cracked along the fibres"}
+# a ply's damages as the report names them: a woven ply's warp is its fibre, its weft breaks the same two ways, and its crack
+# between the two slides only, "shear" (ADR-0197); "matrix" is a unidirectional ply's crack along its fibres
+CRACKS = ("fibre_tension", "fibre_compression", "matrix", "weft_tension", "weft_compression", "shear")
+CRACK_WORDS = {"fibre_tension": "broken across the fibres", "fibre_compression": "crushed along the fibres", "matrix": "cracked along the fibres",
+               "weft_tension": "broken across the weft", "weft_compression": "crushed along the weft", "shear": "cracked in shear"}
 PART_WORDS = {"parent": "the laminate", "patch": "the patch", "cover": "a cover ply"}
 
 
-def material_energies(material: RepairMaterial) -> tuple[float, float, float, float]:
-    """A ply material's four fracture energies, J/m^2."""
+def material_energies(material: RepairMaterial) -> tuple[float, float, float | None, float, float | None, float | None]:
+    """A ply material's fracture energies, J/m^2: the fibre's (a woven ply's warp's) in tension and compression, the matrix
+    crack's in tension (None for a woven ply) and in shear, and the weft's in tension and compression (None for a tape)."""
     energies = material.energies
     if energies is None:
         raise BondRunError(f"The plies of {material.name!r} have no fracture energies")
-    return energies.fibre_tension, energies.fibre_compression, energies.matrix_tension, energies.matrix_shear
+    return (energies.fibre_tension, energies.fibre_compression, energies.matrix_tension, energies.matrix_shear, energies.weft_tension,
+            energies.weft_compression)
 
 
 def longest_element(repair: Repair) -> float:
@@ -83,9 +88,10 @@ def longest_element(repair: Repair) -> float:
         if lamina.strengths is None:
             raise BondRunError(f"The plies of {material.name!r} have no strengths")
         strengths = lamina.strengths
-        fibre_t, fibre_c, matrix_t, matrix_s = material_energies(material)
-        for energy, strength, modulus in ((fibre_t, strengths.F1t, lamina.E1), (fibre_c, strengths.F1c, lamina.E1),
-                                          (matrix_t, strengths.F2t, lamina.E2), (matrix_s, strengths.F6, lamina.G12)):
+        fibre_t, fibre_c, matrix_t, matrix_s, weft_t, weft_c = material_energies(material)
+        cracks = [(fibre_t, strengths.F1t, lamina.E1), (fibre_c, strengths.F1c, lamina.E1), (matrix_s, strengths.F6, lamina.G12)]
+        cracks += [(weft_t, strengths.F2t, lamina.E2), (weft_c, strengths.F2c, lamina.E2)] if material.woven else [(matrix_t, strengths.F2t, lamina.E2)]
+        for energy, strength, modulus in cracks:
             bound = 2 * energy * modulus / strength**2
             smallest = bound if smallest is None else min(smallest, bound)
     return float(smallest)
@@ -157,6 +163,7 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
     mesh, old = built.mesh, built.model
     count = len(old.elements)
     compliance, angle, strength, energy = np.empty((count, 6, 6)), np.empty(count), np.empty((count, 4)), np.empty((count, 4))
+    woven, weft = np.zeros(count, dtype=bool), np.ones((count, 4))  # a woven ply's weft: its two strengths and two energies
     kind, ply = [], np.empty(count, dtype=int)
     for element in range(count):
         part = mesh.regions[mesh.region[element]]
@@ -168,10 +175,15 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
         strengths = material.lamina.strengths
         angle[element], ply[element] = part.angle_deg, part.ply
         strength[element] = strengths.F1t, strengths.F1c, strengths.F2t, strengths.F6
-        energy[element] = material_energies(material)
+        fibre_t, fibre_c, matrix_t, matrix_s, weft_t, weft_c = material_energies(material)
+        # a woven ply has no matrix crack pulled open: its law's tension terms are never reached, and are given the shear's
+        energy[element] = fibre_t, fibre_c, matrix_s if matrix_t is None else matrix_t, matrix_s
+        if material.woven:
+            woven[element], weft[element] = True, (strengths.F2t, strengths.F2c, weft_t, weft_c)
         kind.append(part.kind)
     plies = PlyDamage(compliance, angle, strength[:, 0], strength[:, 1], strength[:, 2], strength[:, 3], energy[:, 0], energy[:, 1],
-                      energy[:, 2], energy[:, 3], np.ones(count, dtype=bool), built.width)
+                      energy[:, 2], energy[:, 3], np.ones(count, dtype=bool), built.width, woven=woven, weft_tension=weft[:, 0],
+                      weft_compression=weft[:, 1], weft_tension_energy=weft[:, 2], weft_compression_energy=weft[:, 3])
     try:
         model = BondModel(old.nodes, old.elements, old.stiffness, old.under, old.over, old.weight, old.law, old.fixed, built.end_load,
                           plies=plies, tied=old.tied, stiffening=old.stiffening, turn=old.turn)
@@ -194,6 +206,16 @@ class PliesState:
     matrix: np.ndarray
     gauge_strain: float | None = None  # what a gripped strip's gauge reads (ADR-0196)
     bond: np.ndarray | None = None  # each pair's damage, 0 whole to 1 parted (ADR-0141 amendment 2)
+    weft_tension: np.ndarray | None = None  # a woven ply's weft's damages (ADR-0197); zero in a unidirectional ply
+    weft_compression: np.ndarray | None = None
+
+    def crack(self, name: str, woven: np.ndarray) -> np.ndarray:
+        """Every element's damage of one of `CRACKS`; `woven` says which elements are of a woven ply, whose crack between
+        warp and weft is "shear" and not "matrix"."""
+        if name in ("matrix", "shear"):
+            return np.where(woven if name == "shear" else ~woven, self.matrix, 0.0)
+        found = getattr(self, name)
+        return np.zeros_like(self.matrix) if found is None else found
 
 
 @dataclass(frozen=True)
@@ -236,10 +258,11 @@ class PliesAnswer:
 
 def _state(built: RepairPliesModel, held: Held) -> PliesState:
     weight, bond = built.model.weight, held.damage.bond
-    fibre_t, fibre_c, matrix = held.damage.plies
+    fibre_t, fibre_c, matrix, weft_t, weft_c = built.plies.five(held.damage.plies)
     return PliesState(float(held.load), float(built.built.end_load @ held.displacement),
                       float(weight[(bond > 0) & (bond < 1)].sum()), float(weight[bond >= 1].sum()),
-                      fibre_t.copy(), fibre_c.copy(), matrix.copy(), built.built.gauge_strain(held.displacement), bond.copy())
+                      fibre_t.copy(), fibre_c.copy(), matrix.copy(), built.built.gauge_strain(held.displacement), bond.copy(),
+                      weft_t.copy(), weft_c.copy())
 
 
 def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
@@ -286,17 +309,18 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     if not first.held:
         raise BondRunError("The slice does not hold the load at which it first softens: the model cannot be carried from there")
     plies = built.plies
-    fibre, matrix = plies.nearness(plies.own_strain(holder.unit, 1.0), damage.plies)
+    each = plies.nearness_each(plies.own_strain(holder.unit, 1.0), damage.plies)
+    nearest = max(float(near.max()) for near in each.values())
     # the first softening is a ply's when a ply reaches its onset at the load the whole model first softens at
-    ply_first = holder.onset_load >= min(1.0 / max(fibre.max(), 1e-300), 1.0 / max(matrix.max(), 1e-300)) * (1 - 1e-9)
+    ply_first = holder.onset_load >= 1.0 / max(nearest, 1e-300) * (1 - 1e-9)
     place, crack, event, pair = None, "bond", "bond_softens", None
     if ply_first:
-        element = int(np.argmax(np.where(fibre > matrix, fibre, matrix)))
-        crack = "fibre" if fibre[element] > matrix[element] else "matrix"
+        way = max(each, key=lambda name: float(each[name].max()))
+        element = int(np.argmax(each[way]))
+        event = "shear" if way == "matrix" and plies.woven[element] else way
+        crack = {"fibre_tension": "fibre", "fibre_compression": "fibre"}.get(event, event.split("_")[0])
         place = built.place(element)
-        onset_words = ("a break across the fibres of " if crack == "fibre" else "a crack along the fibres of ") + built.where(element, units)
-        pulled = plies.own_strain(first.displacement, first.load)[element, 0] > 0
-        event = "matrix" if crack == "matrix" else "fibre_tension" if pulled else "fibre_compression"
+        onset_words = ONSET_WORDS[crack] + built.where(element, units)
     else:
         onset_words = "the bond, " + built.built.stretches[0].name if len(built.built.stretches) == 1 else "the bond"
         pair = int(np.argmax(built.built.law.index(*built.model.jumps(first.displacement))))
@@ -330,7 +354,8 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
                        ended, place, crack, event, pair)
 
 
-EVENTS = ("bond_softens", "matrix", "bond_parts", "fibre_tension", "fibre_compression")  # the firsts the order follows
+# the firsts the order follows: a woven ply's weft breaks and its crack in shear too (ADR-0197)
+EVENTS = ("bond_softens", "matrix", "shear", "bond_parts", "fibre_tension", "fibre_compression", "weft_tension", "weft_compression")
 
 
 def failure_order(answer: PliesAnswer) -> list[dict]:
@@ -349,8 +374,8 @@ def failure_order(answer: PliesAnswer) -> list[dict]:
         stretch = next(one for one in bond.stretches if pair in one.pairs)
         return {"part": stretch.name, "step": stretch.step, "r": float(bond.pair_r_m[pair])}
 
-    first = {"bond_softens": None if answer.onset_pair is None else pair_place(answer.onset_pair), "matrix": answer.onset_place,
-             "fibre_tension": answer.onset_place, "fibre_compression": answer.onset_place}[answer.onset_event]
+    first = None if answer.onset_event == "bond_softens" and answer.onset_pair is None else (
+        pair_place(answer.onset_pair) if answer.onset_event == "bond_softens" else answer.onset_place)
     order = [{"what": answer.onset_event, "load": answer.onset, "after": None, "place": first}]
     for index, state in enumerate(levels):
         before = max(levels[index - 1].load, answer.onset) if index else answer.onset
@@ -364,10 +389,14 @@ def failure_order(answer: PliesAnswer) -> list[dict]:
                     pair = int(np.argmax(damage)) if what == "bond_softens" else int(np.flatnonzero(seen)[0])
                     order.append({"what": what, "load": state.load, "after": before, "place": pair_place(pair)})
             else:
-                damage = getattr(state, what)
+                damage = state.crack(what, built.plies.woven)
                 if (damage > 0).any():
                     order.append({"what": what, "load": state.load, "after": before, "place": built.place(int(np.argmax(damage)))})
     return order
+
+
+ONSET_WORDS = {"fibre": "a break across the fibres of ", "matrix": "a crack along the fibres of ", "weft": "a break across the weft of ",
+               "shear": "a crack in shear of "}
 
 
 def failed_table(answer: PliesAnswer) -> dict:
@@ -376,7 +405,7 @@ def failed_table(answer: PliesAnswer) -> dict:
     built, state = answer.built, answer.held
     plies = []
     for name in CRACKS:
-        damage = getattr(state, name)
+        damage = state.crack(name, built.plies.woven)
         begun = int((damage > 0).sum())
         if begun:
             plies.append({"crack": name, "elements": begun, "through": int((damage >= 1).sum()), "worst": built.place(int(np.argmax(damage)))})
@@ -439,7 +468,7 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
                     "plies": [{**row, "worst": {**row["worst"], "r": row["worst"]["r"] * length}} for row in table["plies"]]},
         "levels": [{"load": one.load * force, "end_movement": one.end_movement_m * length, "bond_parted": one.parted_m * length,
                     "bond_softening": one.softening_m * length, "matrix_cracked": int((one.matrix > 0).sum()),
-                    "fibre_broken": int((one.fibre_tension > 0).sum())} | ({} if one.gauge_strain is None else {"gauge_strain": one.gauge_strain})
+                    "fibre_broken": int(((one.fibre_tension > 0) | (one.crack("weft_tension", built.plies.woven) > 0)).sum())} | ({} if one.gauge_strain is None else {"gauge_strain": one.gauge_strain})
                    for one in answer.levels],
         "order": [{"what": one["what"], "load": one["load"] * force, "after": None if one["after"] is None else one["after"] * force,
                    "place": None if one["place"] is None else {**one["place"], "r": one["place"]["r"] * length}}

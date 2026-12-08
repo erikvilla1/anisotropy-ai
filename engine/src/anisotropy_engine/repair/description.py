@@ -61,6 +61,9 @@ PATCH_SHAPES = ("round", "strip")
 # between them, as a coupon is in a test machine. Only a strip may be gripped: a round repair's panel would bend in
 # three dimensions, which the slice through its middle cannot follow.
 PANEL_HOLDS = ("flat", "ends")
+# How a ply's fibres run (ADR-0197): all along 1 (a unidirectional tape), or both along 1 and along 2 (a woven fabric,
+# its warp and its weft). A ply is a tape unless said.
+WEAVES = ("tape", "woven")
 # The face a gauge on a gripped strip reads (ADR-0196): the laminate's back face, or the front, the repair's own side, where
 # it reads whatever lies on top there (the laminate, the patch or a cover ply).
 GAUGE_FACES = ("back", "front")
@@ -119,16 +122,25 @@ class PlyEnergies:
     """A ply's fracture energies (J/m^2): the energy it takes to part a unit area of one crack (ADR-0141). `fibre_tension`
     and `fibre_compression` are a break across the fibres, pulled apart and crushed; `matrix_tension` and `matrix_shear` a
     crack along the fibres, pulled open and slid. A hand calculation and the elastic solve do not use them; following the
-    plies as they damage does."""
+    plies as they damage does.
+
+    A woven ply (ADR-0197) has fibres both ways: `fibre_tension` and `fibre_compression` are its warp's, along 1, and
+    `weft_tension` and `weft_compression` its weft's, along 2; `matrix_shear` is a crack that slides between the two, and it
+    has no crack pulled open across its fibres, so no `matrix_tension`. Which a ply needs is its material's to say."""
 
     fibre_tension: float
     fibre_compression: float
-    matrix_tension: float
+    matrix_tension: float | None
     matrix_shear: float
+    weft_tension: float | None = None
+    weft_compression: float | None = None
 
     def __post_init__(self) -> None:
-        for name in ("fibre_tension", "fibre_compression", "matrix_tension", "matrix_shear"):
+        for name in ("fibre_tension", "fibre_compression", "matrix_shear"):
             object.__setattr__(self, name, _positive(getattr(self, name), name.replace("_", " ")))
+        for name in ("matrix_tension", "weft_tension", "weft_compression"):
+            if getattr(self, name) is not None:
+                object.__setattr__(self, name, _positive(getattr(self, name), name.replace("_", " ")))
 
 
 def tape_through_thickness(lamina: Lamina, nu23: float) -> ThroughThickness:
@@ -143,14 +155,20 @@ def tape_through_thickness(lamina: Lamina, nu23: float) -> ThroughThickness:
 @dataclass(frozen=True)
 class RepairMaterial:
     """A ply material of a repair: its name, its in-plane constants and its cured ply thickness; and, when the slice is to be
-    solved, its constants through the thickness, and when the plies are to be followed as they damage, its four fracture
-    energies."""
+    solved, its constants through the thickness, and when the plies are to be followed as they damage, its fracture
+    energies. `weave` says how its fibres run (`WEAVES`): a woven ply's F2t and F2c are its weft's strengths, and it is
+    followed as it damages with its weft's energies in place of a matrix crack pulled open (ADR-0197)."""
 
     name: str
     lamina: Lamina
     ply_thickness_m: float
     through: ThroughThickness | None = None
     energies: PlyEnergies | None = None  # for following the plies as they damage (ADR-0141)
+    weave: str = "tape"
+
+    @property
+    def woven(self) -> bool:
+        return self.weave == "woven"
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
@@ -158,9 +176,19 @@ class RepairMaterial:
         if not isinstance(self.lamina, Lamina):
             raise RepairError(f"Material {self.name!r} needs its ply constants (E1, E2, G12, nu12)")
         object.__setattr__(self, "ply_thickness_m", _positive(self.ply_thickness_m, f"The ply thickness of {self.name!r}"))
+        if self.weave not in WEAVES:
+            raise RepairError(f"A ply's weave is one of {', '.join(WEAVES)}, got {self.weave!r}")
         if self.energies is not None and not isinstance(self.energies, PlyEnergies):
             raise RepairError(f"The fracture energies of {self.name!r} must be the fibre's in tension and compression and the matrix "
                               "crack's in tension and shear")
+        if self.energies is not None:
+            weft = (self.energies.weft_tension, self.energies.weft_compression)
+            if self.woven and (None in weft or self.energies.matrix_tension is not None):
+                raise RepairError(f"{self.name!r} is woven: its fracture energies are its warp's and its weft's, each in tension and "
+                                  "compression, and a crack's in shear; it has no matrix crack pulled open")
+            if not self.woven and (weft != (None, None) or self.energies.matrix_tension is None):
+                raise RepairError(f"{self.name!r} is a unidirectional ply: its fracture energies are the fibre's in tension and compression "
+                                  "and the matrix crack's in tension and shear; it has no weft")
         if self.through is not None:
             if not isinstance(self.through, ThroughThickness):
                 raise RepairError(f"The through-thickness constants of {self.name!r} must be E3, G13, G23, nu13 and nu23")

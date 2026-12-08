@@ -23,6 +23,13 @@ pulled along one axis alone carries (1 - d) times its elastic stress, the two-li
 stays one an elastic solid may have. A matrix crack pressed shut carries the pressure with the whole stiffness. Damage only
 grows. Nothing is done about a ply parting from its neighbour (delamination) or crushing across its fibres.
 
+A woven ply (ADR-0197) has fibres both ways, its warp along 1 and its weft along 2, so it has no crack along its fibres that
+opens: its weft breaks as its warp does, pulled apart or crushed, when E2 e2 reaches its weft's strength (F2t, F2c), across a
+band at the ply's angle as a matrix crack's is, and lowers the stiffness along 2 and in the shears 12 and 23. Its crack
+between the two slides only: it begins when G12 g12 reaches F6 and spends the shear energy, the matrix crack's law with no
+opening, and lowers the shear 12 alone. Every element carries five damages, the warp's (the fibre's) in tension and
+compression, the matrix crack's, and the weft's in tension and compression; a unidirectional ply's weft stays whole.
+
 SI units throughout. A slice's width strain is the load factor times `width_strain`, one value for every element (a strip's
 stations each have their own, ADR-0132 amendment 3) or one for all.
 """
@@ -82,6 +89,11 @@ class PlyDamage:
     damages: np.ndarray
     width_strain: np.ndarray | float = 0.0
     band: float = BAND
+    woven: np.ndarray | bool = False  # each element's ply is a woven fabric (ADR-0197)
+    weft_tension: np.ndarray | float = 1.0  # a woven ply's weft's strengths (Pa) and fracture energies (J/m^2)
+    weft_compression: np.ndarray | float = 1.0
+    weft_tension_energy: np.ndarray | float = 1.0
+    weft_compression_energy: np.ndarray | float = 1.0
     _b: list = field(init=False, repr=False, default_factory=list)
 
     def setup(self, nodes: np.ndarray, elements: np.ndarray) -> None:
@@ -93,12 +105,17 @@ class PlyDamage:
             raise BondError("The plies' compliance must be six by six for every element")
         names = ("angle_deg", "fibre_tension", "fibre_compression", "matrix_tension", "matrix_shear", "fibre_tension_energy",
                  "fibre_compression_energy", "matrix_tension_energy", "matrix_shear_energy", "width_strain")
-        for name in names:
+        weft = ("weft_tension", "weft_compression", "weft_tension_energy", "weft_compression_energy")
+        for name in names + weft:
             setattr(self, name, np.broadcast_to(np.asarray(getattr(self, name), dtype=float), (m,)).copy())
         self.damages = np.broadcast_to(np.asarray(self.damages, dtype=bool), (m,)).copy()
+        self.woven = np.broadcast_to(np.asarray(self.woven, dtype=bool), (m,)).copy()
         for name in names[1:-1]:
             if np.any(~(getattr(self, name)[self.damages] > 0)):
                 raise BondError(f"A ply's {name.replace('_', ' ')} must be a positive number")
+        for name in weft:
+            if np.any(~(getattr(self, name)[self.damages & self.woven] > 0)):
+                raise BondError(f"A woven ply's {name.replace('_', ' ')} must be a positive number")
         self._b = [(b, weight) for b, weight in _strain_matrices(nodes, elements)]
         area = sum(weight for _, weight in self._b)
         self._mean = sum(b * (weight / area)[:, None, None] for b, weight in self._b)  # the mean strains of an element from its movements
@@ -111,23 +128,36 @@ class PlyDamage:
         length = self.band * (along.max(axis=1) - along.min(axis=1))
         c, s = np.abs(np.cos(np.radians(self.angle_deg))), np.abs(np.sin(np.radians(self.angle_deg)))
         self.fibre_follows, self.matrix_follows = self.damages & (c >= ACROSS), self.damages & (s >= ACROSS)
+        self.weft_follows = self.matrix_follows & self.woven  # a weft break's plane is a matrix crack's
         self.fibre_band, self.matrix_band = np.where(self.fibre_follows, length * c, 1.0), np.where(self.matrix_follows, length * s, 1.0)
         # the strain at which a crack's stress reaches zero, over the strain at onset: above 1 or the band cannot soften
         self._more_ft = 2 * self.fibre_tension_energy * self._e1 / (self.fibre_tension**2 * self.fibre_band)
         self._more_fc = 2 * self.fibre_compression_energy * self._e1 / (self.fibre_compression**2 * self.fibre_band)
+        self._more_wt = 2 * self.weft_tension_energy * self._e2 / (self.weft_tension**2 * self.matrix_band)
+        self._more_wc = 2 * self.weft_compression_energy * self._e2 / (self.weft_compression**2 * self.matrix_band)
         limits = [(self.fibre_follows, self._more_ft, "fibre break in tension"), (self.fibre_follows, self._more_fc, "fibre break in compression"),
-                  (self.matrix_follows, 2 * self.matrix_tension_energy * self._e2 / (self.matrix_tension**2 * self.matrix_band), "matrix crack in tension"),
-                  (self.matrix_follows, 2 * self.matrix_shear_energy * self._g12 / (self.matrix_shear**2 * self.matrix_band), "matrix crack in shear")]
+                  (self.matrix_follows & ~self.woven, 2 * self.matrix_tension_energy * self._e2 / (self.matrix_tension**2 * self.matrix_band),
+                   "matrix crack in tension"),
+                  (self.matrix_follows, 2 * self.matrix_shear_energy * self._g12 / (self.matrix_shear**2 * self.matrix_band), "matrix crack in shear"),
+                  (self.weft_follows, self._more_wt, "weft break in tension"), (self.weft_follows, self._more_wc, "weft break in compression")]
         for follows, more, words in limits:
             if np.any(more[follows] <= 1.0):
                 worst = float(np.min(more[follows]))
                 raise BondError(f"An element is too long for a {words} to soften in it: its length along the load must be under "
                                 f"{worst:.3g} of what it is (the fracture energy is spent before the strength is reached)")
 
-    def begin(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """No damage: the fibre's in tension and in compression and the matrix crack's, one value for each element."""
+    def begin(self) -> tuple[np.ndarray, ...]:
+        """No damage: the fibre's in tension and in compression, the matrix crack's, and the weft's in tension and in compression
+        (a woven ply's, ADR-0197), one value for each element."""
         m = len(self.angle_deg)
-        return np.zeros(m), np.zeros(m), np.zeros(m)
+        return np.zeros(m), np.zeros(m), np.zeros(m), np.zeros(m), np.zeros(m)
+
+    def five(self, damage) -> tuple[np.ndarray, ...]:
+        """A damage as its five arrays: one of three, from before woven plies, has its weft whole."""
+        if len(damage) == 5:
+            return tuple(damage)
+        ft, fc, mx = damage
+        return ft, fc, mx, np.zeros_like(mx), np.zeros_like(mx)
 
     def own_strain(self, displacement: np.ndarray, factor: float) -> np.ndarray:
         """Every element's six mean strains in its ply's axes (m, 6) for the model's displacements at a load factor."""
@@ -140,7 +170,8 @@ class PlyDamage:
         """The matrix crack's two-line law at each element's strains: the size of its opening and slip, and the sizes at
         which the law begins to soften and ends, in those proportions."""
         band = self.matrix_band
-        kn, ks, opening, slip = self._e2 / band, self._g12 / band, np.maximum(band * own[:, 1], 0.0), band * own[:, 5]
+        opening = np.where(self.woven, 0.0, np.maximum(band * own[:, 1], 0.0))  # a woven ply's crack slides only
+        kn, ks, slip = self._e2 / band, self._g12 / band, band * own[:, 5]
         size = np.sqrt(opening**2 + slip**2)
         safe = np.where(size > 0, size, 1.0)
         cn, cs = np.where(size > 0, opening / safe, 0.0), np.where(size > 0, np.abs(slip) / safe, 1.0)
@@ -148,10 +179,10 @@ class PlyDamage:
         final = 2.0 / (onset * (kn * cn**2 / self.matrix_tension_energy + ks * cs**2 / self.matrix_shear_energy))
         return size, onset, final
 
-    def damage(self, own: np.ndarray, before: tuple[np.ndarray, np.ndarray, np.ndarray]):
-        """Every element's damage after its strains in the ply's axes (m, 6), from the damage it had."""
+    def damage(self, own: np.ndarray, before):
+        """Every element's five damages (`five`) after its strains in the ply's axes (m, 6), from the damage it had."""
         e1, e2, g12 = own[:, 0], own[:, 1], own[:, 5]
-        ft, fc, mx = before
+        ft, fc, mx, wt, wc = self.five(before)
 
         def line(ratio, more):
             now = np.where(ratio > 1, more * (ratio - 1) / (np.maximum(ratio, 1.0) * (more - 1)), 0.0)
@@ -159,40 +190,56 @@ class PlyDamage:
 
         ft = np.where(self.fibre_follows, np.maximum(ft, line(self._e1 * e1 / self.fibre_tension, self._more_ft)), ft)
         fc = np.where(self.fibre_follows, np.maximum(fc, line(-self._e1 * e1 / self.fibre_compression, self._more_fc)), fc)
+        wt = np.where(self.weft_follows, np.maximum(wt, line(self._e2 * e2 / self.weft_tension, self._more_wt)), wt)
+        wc = np.where(self.weft_follows, np.maximum(wc, line(-self._e2 * e2 / self.weft_compression, self._more_wc)), wc)
         band = self.matrix_band
+        opening = np.where(self.woven, 0.0, band * e2)  # a woven ply's crack slides only
         cracked = softening(self._e2 / band, self._g12 / band, self.matrix_tension, self.matrix_shear, self.matrix_tension_energy,
-                            self.matrix_shear_energy, band * e2, band * g12, mx)
-        return ft, fc, np.where(self.matrix_follows, cracked, mx)
+                            self.matrix_shear_energy, opening, band * g12, mx)
+        return ft, fc, np.where(self.matrix_follows, cracked, mx), wt, wc
 
-    def nearness(self, own: np.ndarray, damage: tuple[np.ndarray, np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-        """How near each element is to damaging further, whatever damage it has: its strains over the strains, in the same
-        proportions, at which its damage would grow (1 or more where it grows already; 0 where the crack is not followed or
-        has nothing left to lose). The fibre's, then the matrix crack's."""
-        ft, fc, mx = damage
+    def nearness_each(self, own: np.ndarray, damage) -> dict[str, np.ndarray]:
+        """How near each element is to damaging further in each of its five ways (`five`), whatever damage it has: its
+        strains over the strains, in the same proportions, at which that damage would grow (1 or more where it grows already;
+        0 where the crack is not followed or has nothing left to lose)."""
+        ft, fc, mx, wt, wc = self.five(damage)
 
         def held(amount, more):  # the strain, over the onset's, up to which a damage of this amount has been
             return more / (more - np.minimum(amount, 1 - 1e-12) * (more - 1))
 
-        fibre = np.maximum(np.where(ft < 1, self._e1 * own[:, 0] / (self.fibre_tension * held(ft, self._more_ft)), 0.0),
-                           np.where(fc < 1, -self._e1 * own[:, 0] / (self.fibre_compression * held(fc, self._more_fc)), 0.0))
         size, onset, final = self._matrix_law(own)
-        matrix = np.where(mx < 1, size / (onset * held(mx, final / onset)), 0.0)
-        return np.where(self.fibre_follows, fibre, 0.0), np.where(self.matrix_follows, matrix, 0.0)
+        return {
+            "fibre_tension": np.where(self.fibre_follows & (ft < 1), self._e1 * own[:, 0] / (self.fibre_tension * held(ft, self._more_ft)), 0.0),
+            "fibre_compression": np.where(self.fibre_follows & (fc < 1), -self._e1 * own[:, 0] / (self.fibre_compression * held(fc, self._more_fc)), 0.0),
+            "matrix": np.where(self.matrix_follows & (mx < 1), size / (onset * held(mx, final / onset)), 0.0),
+            "weft_tension": np.where(self.weft_follows & (wt < 1), self._e2 * own[:, 1] / (self.weft_tension * held(wt, self._more_wt)), 0.0),
+            "weft_compression": np.where(self.weft_follows & (wc < 1), -self._e2 * own[:, 1] / (self.weft_compression * held(wc, self._more_wc)), 0.0),
+        }
+
+    def nearness(self, own: np.ndarray, damage) -> tuple[np.ndarray, np.ndarray]:
+        """How near each element is to damaging further (`nearness_each`): its fibres' (a woven ply's warp or weft, whichever
+        is nearer), then its matrix crack's."""
+        each = self.nearness_each(own, damage)
+        fibre = np.maximum.reduce([each["fibre_tension"], each["fibre_compression"], each["weft_tension"], each["weft_compression"]])
+        return np.maximum(fibre, 0.0), each["matrix"]
 
     def _own_stiffness(self, damage, pulled) -> np.ndarray:
         """Each element's stiffness in its ply's axes (m, 6, 6) with its damage: the damaged terms of the compliance divided
-        by what is left. `pulled` says of each crack whether it is pulled open (the fibre's, the matrix's)."""
-        ft, fc, mx = damage
+        by what is left. `pulled` says of each crack whether it is pulled open (the fibre's, the matrix's or the weft's: the
+        stress along 1, and along 2)."""
+        ft, fc, mx, wt, wc = self.five(damage)
         fibre = np.minimum(np.where(pulled[0], ft, fc), 1 - RESIDUAL)
         matrix = np.minimum(mx, 1 - RESIDUAL)
+        weft = np.minimum(np.where(pulled[1], wt, wc), 1 - RESIDUAL)  # zero in a unidirectional ply
+        across = np.where(self.woven, weft, np.where(pulled[1], matrix, 0.0))  # what lowers the stiffness along 2
         normal = self.compliance[:, :3, :3].copy()
         normal[:, 0, 0] /= 1 - fibre
-        normal[:, 1, 1] /= np.where(pulled[1], 1 - matrix, 1.0)
+        normal[:, 1, 1] /= 1 - across
         own = np.zeros((len(mx), 6, 6))
         own[:, :3, :3] = np.linalg.inv(normal)
-        own[:, 3, 3] = self._g23 * (1 - matrix)
+        own[:, 3, 3] = self._g23 * (1 - np.where(self.woven, weft, matrix))
         own[:, 4, 4] = self._g13 * (1 - fibre)
-        own[:, 5, 5] = self._g12 * (1 - fibre) * (1 - matrix)
+        own[:, 5, 5] = self._g12 * (1 - fibre) * (1 - matrix) * (1 - weft)
         return own
 
     def pulled(self, own: np.ndarray, damage, pulled) -> tuple[np.ndarray, np.ndarray]:
@@ -215,11 +262,11 @@ class PlyDamage:
 
 @dataclass(frozen=True)
 class Damage:
-    """The damage of a whole model: each pair's of the bond, and each element's three of the plies (None when the solids do
-    not damage)."""
+    """The damage of a whole model: each pair's of the bond, and each element's five of the plies (`PlyDamage.five`; None
+    when the solids do not damage)."""
 
     bond: np.ndarray
-    plies: tuple[np.ndarray, np.ndarray, np.ndarray] | None
+    plies: tuple[np.ndarray, ...] | None
 
 
 @dataclass(frozen=True)

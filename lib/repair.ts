@@ -16,8 +16,9 @@ export type RepairValue = WingValue;
 export const EXAMPLE_REPAIR: RepairDescription = choices.example as unknown as RepairDescription;
 /** The example of a patch bonded on top over a hole (engine/examples/example-external-patch-repair.toml). */
 export const EXTERNAL_REPAIR: RepairDescription = choices.external as unknown as RepairDescription;
-/** The library's ply materials a repair can name; `strengths` says whether the plies of that material can be checked. */
-export const REPAIR_MATERIALS: readonly { id: string; name: string; strengths: boolean }[] = choices.materials;
+/** The library's ply materials a repair can name; `strengths` says whether the plies of that material can be checked, `woven`
+ * whether its record is a woven fabric (ADR-0197). */
+export const REPAIR_MATERIALS: readonly { id: string; name: string; strengths: boolean; woven: boolean }[] = choices.materials;
 
 export type RepairKind = "flush" | "external";
 export const REPAIR_KINDS: readonly { id: RepairKind; label: string; detail: string }[] = [
@@ -129,7 +130,33 @@ export const ENERGY_FIELDS: readonly { key: string; label: string }[] = [
   { key: "fibre_tension_energy", label: "Fibre break, pulled" }, { key: "fibre_compression_energy", label: "Fibre break, pressed" },
   { key: "matrix_tension_energy", label: "Matrix crack, opened" }, { key: "matrix_shear_energy", label: "Matrix crack, slid" },
 ];
-const TYPED_KEYS = [...TYPED_MATERIAL_FIELDS.map((f) => f.key), ...STRENGTH_FIELDS.map((f) => f.key)];
+/** A woven ply's five fracture energies (ADR-0197): its warp's and its weft's breaks, each pulled and pressed, and its crack in shear
+ * between the two. It has no matrix crack that opens. */
+export const WOVEN_ENERGY_FIELDS: readonly { key: string; label: string }[] = [
+  { key: "fibre_tension_energy", label: "Warp break, pulled" }, { key: "fibre_compression_energy", label: "Warp break, pressed" },
+  { key: "weft_tension_energy", label: "Weft break, pulled" }, { key: "weft_compression_energy", label: "Weft break, pressed" },
+  { key: "matrix_shear_energy", label: "Crack in shear" },
+];
+/** A ply's constants through the thickness, all five: a woven ply states them, a unidirectional one may give ν23 alone. */
+export const THROUGH_FIELDS: readonly { key: string; label: string; unit?: RepairUnitKind }[] = [
+  { key: "E3", label: "E3, through the thickness", unit: "modulus" }, { key: "G13", label: "G13", unit: "modulus" }, { key: "G23", label: "G23", unit: "modulus" },
+  { key: "nu13", label: "ν13" }, { key: "nu23", label: "ν23" },
+];
+/** How a ply's fibres run (ADR-0197): all along 1, a unidirectional tape, or both ways, a woven fabric. A library material's record says
+ * which; a typed one is a tape unless said. */
+export const WEAVES: readonly { value: "tape" | "woven"; label: string }[] = [{ value: "tape", label: "Unidirectional tape" }, { value: "woven", label: "Woven fabric" }];
+const EVERY_ENERGY_KEY = [...new Set([...ENERGY_FIELDS, ...WOVEN_ENERGY_FIELDS].map((f) => f.key))];
+
+/** Whether a table's ply material is woven: as its library record says, or as the table states it (ADR-0197); the patch and the cover
+ * plies of the part under them are of its material. */
+export function isWoven(repair: RepairDescription, table: MaterialTable): boolean {
+  const stated = tableOf(repair, table);
+  if (typeof stated.library === "string") return REPAIR_MATERIALS.find((m) => m.id === stated.library)?.woven === true;
+  if (stated.weave !== undefined) return stated.weave === "woven";
+  if (materialMode(repair, table) === "laminate") return isWoven(repair, table === "cover" ? "patch" : "parent");
+  return false;
+}
+const TYPED_KEYS = [...TYPED_MATERIAL_FIELDS.map((f) => f.key), ...STRENGTH_FIELDS.map((f) => f.key), "weave"];
 const LIBRARY_KEYS = ["library", "dataset"];
 
 const lowerFirst = (text: string): string => (text ? text[0].toLowerCase() + text.slice(1) : text);
@@ -169,11 +196,19 @@ export function withTypedMaterial(repair: RepairDescription, table: MaterialTabl
   return { ...repair, [table]: { name: "", ...kept } };
 }
 
+/** The description with a typed material's weave changed (ADR-0197): "woven" is written, a tape leaves the key out as the file reads it
+ * unless said, and the fracture energies that belong to the other weave leave the table, so the engine asks for the new weave's. */
+export function withWeave(repair: RepairDescription, table: MaterialTable, weave: "tape" | "woven"): RepairDescription {
+  const own = (weave === "woven" ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).map((f) => f.key);
+  const kept = Object.fromEntries(Object.entries(tableOf(repair, table)).filter(([key]) => key !== "weave" && (!EVERY_ENERGY_KEY.includes(key) || own.includes(key))));
+  return { ...repair, [table]: weave === "woven" ? { ...kept, weave: "woven" } : kept };
+}
+
 /** The description with the patch of the laminate's own material, or the cover plies of the patch's: the table keeps what is not a
  * material's. */
 export function withLaminateMaterial(repair: RepairDescription, table: "patch" | "cover" = "patch"): RepairDescription {
   const kept = Object.fromEntries(Object.entries(tableOf(repair, table)).filter(([key]) => !TYPED_KEYS.includes(key) && !LIBRARY_KEYS.includes(key)
-    && !["E3", "G13", "G23", "nu13", "nu23"].includes(key) && !ENERGY_FIELDS.some((f) => f.key === key)));
+    && !["E3", "G13", "G23", "nu13", "nu23"].includes(key) && !EVERY_ENERGY_KEY.includes(key)));
   const out: RepairDescription = { ...repair, [table]: kept };
   if (table === "patch" && Object.keys(kept).length === 0) delete out.patch;
   return out;
@@ -276,14 +311,17 @@ function materialRows(repair: RepairDescription, table: MaterialTable, units: Re
   if (mode === "laminate") return [["Ply material", table === "cover" ? "The patch's" : "The laminate's"]];
   const through = ["E3", "G13", "G23", "nu13", "nu23"].filter((key) => key in stated)
     .map((key): [string, string] => [key.replace("nu", "ν"), statedText(stated[key], key.startsWith("nu") ? "" : units.modulus)]);
-  const energies = ENERGY_FIELDS.filter((f) => f.key in stated).map((f): [string, string] => [`Energy of a ${lowerFirst(f.label)}`, statedText(stated[f.key], units.energy)]);
+  const woven = isWoven(repair, table);
+  const energies = (woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).filter((f) => f.key in stated)
+    .map((f): [string, string] => [`Energy of a ${lowerFirst(f.label)}`, statedText(stated[f.key], units.energy)]);
+  const weave: [string, string][] = woven ? [["Weave", "Woven fabric"]] : [];
   if (mode === "library") {
     const found = REPAIR_MATERIALS.find((m) => m.id === stated.library);
-    return [["Ply material", found?.name ?? String(stated.library)], ...through, ...energies];
+    return [["Ply material", found?.name ?? String(stated.library)], ...weave, ...through, ...energies];
   }
   const typed = TYPED_MATERIAL_FIELDS.filter((f) => f.key in stated).map((f): [string, string] => [f.label, statedText(stated[f.key], f.unit ? units[f.unit] : "")]);
   const strengths = STRENGTH_FIELDS.filter((f) => f.key in stated).map((f): [string, string] => [f.label, statedText(stated[f.key], units.stress)]);
-  return [...typed, ...through, ...strengths, ...energies];
+  return [...typed, ...weave, ...through, ...strengths, ...energies];
 }
 
 /** What the description states, grouped as the page's steps are, for the report: every value as it was typed, with its unit. A value
@@ -396,7 +434,7 @@ export type BondReport = {
 export type RepairBond = { run_id: string | null; headline: string; report: BondReport };
 /** Where an element of a ply is: the kind of part, the ply's number in it and its angle, and its distance from the repair's middle. */
 export type PliesPlace = { kind: RegionKind; ply: number; angle: number; r: number };
-export type PliesCrack = "fibre_tension" | "fibre_compression" | "matrix";
+export type PliesCrack = "fibre_tension" | "fibre_compression" | "matrix" | "weft_tension" | "weft_compression" | "shear";
 /** One step of the order in which a repair fails as its load is raised (ADR-0141 amendment 2): what first happened, and where, at the
  * load held at which it was first seen; it began after `after`, the load held before (null: the first softening, found at its own
  * load). A ply's place is its element's; the bond's is the pair's stretch and its distance from the middle. */
@@ -409,7 +447,7 @@ export type PliesReport = {
   units: { system: string; length: string; force: string; stress: string };
   model: { elements: number; pairs: number; element_size: number; fine_size: number; bond_length: number; longest_element: number; solves: number; seconds: number;
     width?: "far_field" | "free"; hold?: "ends"; gauge?: RunGauge; strip_width?: number };
-  onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix"; place?: PliesPlace | null };
+  onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix" | "weft" | "shear"; place?: PliesPlace | null };
   load: { held: number; not_held: number | null; spread: number | null; why: string; end_movement: number;
     /** With a gauge (ADR-0196): the strain it reads at the largest load held, and that load over the laminate's thickness. */
     gauge_strain?: number; nominal_stress?: number };
@@ -499,8 +537,8 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
   let first: { load: number; text: string; after: string; whole: boolean } | null = null;
   if (plies) {
     const o = plies.onset;
-    const what = o.crack === "matrix" && o.place ? `A crack along the fibres in ${inSentence(plyName(o.place))} starts first, at `
-      : o.crack === "fibre" && o.place ? `A break across the fibres in ${inSentence(plyName(o.place))} starts first, at ` : "The bond starts to soften first, at ";
+    const what = o.crack && o.crack !== "bond" && o.place ? `${upperFirst(ONSET_WORDS[o.crack])} in ${inSentence(plyName(o.place))} starts first, at `
+      : "The bond starts to soften first, at ";
     first = { load: o.load, text: what, after: ".", whole: true };
   } else if (bond) {
     const ply = slice?.first_ply ?? null;
@@ -607,7 +645,14 @@ export function pliesFinerLine(job: RepairPliesJob, finer: RepairPliesJob): { al
   return { alert: false, text: pliesWords(job.report, finer.report).mesh };
 }
 
-const CRACK_WORDS: Record<PliesCrack, string> = { fibre_tension: "broken across the fibres", fibre_compression: "crushed along the fibres", matrix: "cracked along the fibres" };
+const CRACK_WORDS: Record<PliesCrack, string> = {
+  fibre_tension: "broken across the fibres", fibre_compression: "crushed along the fibres", matrix: "cracked along the fibres",
+  weft_tension: "broken across the weft", weft_compression: "crushed along the weft", shear: "cracked in shear",
+};
+/** What a ply's first softening is, by the crack the run names (a woven ply's weft and its crack in shear, ADR-0197). */
+const ONSET_WORDS: Record<"fibre" | "matrix" | "weft" | "shear", string> = {
+  fibre: "a break across the fibres", matrix: "a crack along the fibres", weft: "a break across the weft", shear: "a crack in shear",
+};
 /** A ply by its part, its number and its angle, as the slice names its plies: "Laminate ply 4 (90°)". */
 export function plyName(place: PliesPlace): string {
   const part = place.kind === "parent" ? "Laminate" : place.kind === "patch" ? "Patch" : "Cover";
@@ -617,6 +662,7 @@ export function plyName(place: PliesPlace): string {
 const EVENT_WORDS: Record<PliesEvent["what"], string> = {
   bond_softens: "the bond first softens", bond_parts: "the bond first parts", matrix: "is the first to crack along its fibres",
   fibre_tension: "is the first to break across its fibres", fibre_compression: "is the first to be crushed along its fibres",
+  weft_tension: "is the first to break across its weft", weft_compression: "is the first to be crushed along its weft", shear: "is the first to crack in shear",
 };
 const NOT_HELD_WORDS: Record<string, string> = {
   parted: "the slice comes apart under it", solves: "its damage was still growing when the run's limit of turns came",
@@ -682,9 +728,8 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     ? `At the largest load held its ${shown(g.length)} ${length} gauge on the ${g.face} face reads ${shown(100 * load.gauge_strain, 4)} % strain, and the load over the `
       + `laminate's ${shown(g.thickness, 4)} ${length} thickness is ${shown(load.nominal_stress)} ${unitText(report.units.stress)}.`
     : "";
-  const what = onset.crack === "matrix" && onset.place ? `a crack along the fibres in ${inSentence(plyName(onset.place))}, ${shown(onset.place.r)} ${length} from the middle`
-    : onset.crack === "fibre" && onset.place ? `a break across the fibres in ${inSentence(plyName(onset.place))}, ${shown(onset.place.r)} ${length} from the middle`
-      : "the bond";
+  const what = onset.crack && onset.crack !== "bond" && onset.place
+    ? `${ONSET_WORDS[onset.crack]} in ${inSentence(plyName(onset.place))}, ${shown(onset.place.r)} ${length} from the middle` : "the bond";
   const softens = `The first softening is at ${shown(onset.load)} ${force}: ${what}.`;
   const none = (value: number) => Math.abs(value) < 1e-9 * at.bond.length;
   const failed: string[] = [];

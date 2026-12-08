@@ -5,7 +5,7 @@ import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, orderWords, overStrip, panelGauge, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
+  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -350,6 +350,41 @@ test("the order in which a repair fails, in the page's words: the first softenin
   assert.equal(orderWords({ ...report, order, load: { ...report.load, why: "solves" } }).at(-1), "It does not hold 1,190 N/mm: its damage was still growing when the run's limit of turns came.");
   assert.equal(orderWords({ ...report, order, load: { ...report.load, not_held: null, spread: null } }).length, 4);
   assert.deepEqual(orderWords({ ...report, order: undefined }), [], "a run from before the order has none");
+});
+
+test("a woven ply (ADR-0197): the library's fabrics are woven by their record, a typed ply says so, its energies are its warp's, its weft's and its crack in shear, and its cracks are worded as its own", () => {
+  const woven = REPAIR_MATERIALS.filter((m) => m.woven).map((m) => m.id);
+  assert.ok(woven.includes("as4-8552s-pw") && !woven.includes("im7-8552"));
+  const fabric = { ...EXAMPLE_REPAIR, parent: { library: "as4-8552s-pw", layup: [0, 90] } };
+  assert.equal(isWoven(fabric, "parent"), true);
+  assert.equal(isWoven(fabric, "patch"), true, "the patch is of the laminate's own ply unless said");
+  assert.equal(isWoven(EXAMPLE_REPAIR, "parent"), false);
+  // a typed ply turned woven keeps its warp's energies and its crack in shear, and loses the matrix crack that opens
+  const typed = { ...EXAMPLE_REPAIR, parent: { name: "A fabric", E1: 60000, E2: 60000, G12: 4000, nu12: 0.05, ply_thickness: 0.2, layup: [0, 90],
+    fibre_tension_energy: 60, fibre_compression_energy: 50, matrix_tension_energy: 0.3, matrix_shear_energy: 1.5 } };
+  const turned = withWeave(typed, "parent", "woven");
+  assert.deepEqual(turned.parent, { name: "A fabric", E1: 60000, E2: 60000, G12: 4000, nu12: 0.05, ply_thickness: 0.2, layup: [0, 90],
+    fibre_tension_energy: 60, fibre_compression_energy: 50, matrix_shear_energy: 1.5, weave: "woven" });
+  assert.equal(isWoven(turned, "parent"), true);
+  assert.deepEqual(withWeave({ ...turned, parent: { ...(turned.parent as object), weft_tension_energy: 55 } }, "parent", "tape").parent,
+    { name: "A fabric", E1: 60000, E2: 60000, G12: 4000, nu12: 0.05, ply_thickness: 0.2, layup: [0, 90], fibre_tension_energy: 60, fibre_compression_energy: 50,
+      matrix_shear_energy: 1.5 });
+  assert.deepEqual(WOVEN_ENERGY_FIELDS.map((f) => f.key), ["fibre_tension_energy", "fibre_compression_energy", "weft_tension_energy", "weft_compression_energy", "matrix_shear_energy"]);
+  assert.ok(statedGroups(turned).some((group) => group.rows.some(([label, value]) => label === "Weave" && value === "Woven fabric")));
+  // its cracks, in the run's words
+  const report = PLIES.report!, place = { kind: "parent" as const, ply: 2, angle: 45, r: 6.5 };
+  assert.equal(pliesWords({ ...report, onset: { load: 150, what: "a ply", crack: "shear", place } }).softens,
+    "The first softening is at 150 N/mm: a crack in shear in laminate ply 2 (45°), 6.5 mm from the middle.");
+  assert.equal(pliesWords({ ...report, onset: { load: 150, what: "a ply", crack: "weft", place: { ...place, angle: 0 } } }).softens,
+    "The first softening is at 150 N/mm: a break across the weft in laminate ply 2 (0°), 6.5 mm from the middle.");
+  const at = { ...report.at_held, plies: [{ crack: "shear" as const, elements: 12, through: 3, worst: place }, { crack: "weft_tension" as const, elements: 2, through: 0, worst: place }] };
+  const failed = pliesWords({ ...report, at_held: at }).failed.join(" ");
+  assert.match(failed, /are cracked in shear/);
+  assert.match(failed, /are broken across the weft/);
+  assert.deepEqual(orderWords({ ...report, order: [{ what: "shear", load: 100, after: null, place }, { what: "weft_compression", load: 300, after: 280, place }] }).slice(0, 2), [
+    "At 100 N/mm, laminate ply 2 (45°) is the first to crack in shear, 6.5 mm from the middle.",
+    "Between 280 and 300 N/mm, laminate ply 2 (45°) is the first to be crushed along its weft, 6.5 mm from the middle.",
+  ]);
 });
 
 test("a ply run is a job: one line while it is under way, when it ends without an answer, when the repair has changed, and when it is done (ADR-0141 amendment 1)", () => {

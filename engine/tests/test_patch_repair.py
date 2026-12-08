@@ -457,7 +457,7 @@ def test_a_gripped_strip_states_a_gauge_shorter_than_its_free_length_on_one_of_i
     (lambda case: case["parent"].update(library="im7-8552"), r"\[parent\] has values a repair does not read"),
     (lambda case: case["parent"].pop("E2"), r"\[parent\] is missing: E2"),
     (lambda case: case["parent"].update(E1=-1.0), r"\[parent\]: the ply constants"),
-    (lambda case: case.update(parent={"library": "no-such-ply", "layup": [0, 90]}), "unknown library material"),
+    (lambda case: case.update(parent={"library": "no-such-ply", "layup": [0, 90, 45, -45, -45, 45, 90, 0]}), "unknown library material"),
     (lambda case: case["cover"].pop("overlap"), r"\[cover\] is missing: overlap"),
     (lambda case: case["adhesive"].update(thickness="thin"), "must be a number"),
     (lambda case: case["adhesive"].update(shear_modulus=0.0), r"\[adhesive\]: The adhesive's shear modulus"),
@@ -778,3 +778,62 @@ def test_a_file_lists_its_ledges_and_gives_the_cover_plies_a_material_of_their_o
         bad["steps"]["length"] = wrong
         with pytest.raises(RepairError, match=re.escape(words)):
             repair_from_dict(bad)
+
+
+# A woven ply of round numbers (ADR-0197), typed in full in the example's units: its weft's strengths are F2t and F2c.
+WOVEN = {"name": "A woven ply", "weave": "woven", "E1": 60000.0, "E2": 60000.0, "G12": 4000.0, "nu12": 0.05, "ply_thickness": 0.2,
+         "F1t": 600.0, "F1c": 500.0, "F2t": 600.0, "F2c": 500.0, "F6": 90.0,
+         "E3": 9000.0, "G13": 3500.0, "G23": 3500.0, "nu13": 0.3, "nu23": 0.3,
+         "fibre_tension_energy": 60.0, "fibre_compression_energy": 50.0, "weft_tension_energy": 60.0, "weft_compression_energy": 50.0,
+         "matrix_shear_energy": 1.5}
+
+
+def woven_example(**parent) -> dict:
+    data = load(EXAMPLE)
+    data["parent"] = {**WOVEN, "layup": data["parent"]["layup"], **parent}
+    return data
+
+
+def test_a_woven_ply_is_typed_with_its_weft_and_its_five_energies_and_a_library_fabric_is_woven_by_its_record():
+    """A woven ply (ADR-0197) states all five constants through the thickness and its warp's, weft's and shear crack's
+    energies; it has no matrix crack pulled open. A library fabric is woven because its record says so, a tape is not."""
+    from anisotropy_engine.repair.repair_file import ply_needs, solve_needs
+
+    repair, _ = repair_from_dict(woven_example())
+    material = repair.parent_material
+    assert material.woven and material.weave == "woven" and material.through.E3 == pytest.approx(9000e6)
+    energies = material.energies
+    assert (energies.weft_tension, energies.weft_compression, energies.matrix_tension) == (pytest.approx(60e3), pytest.approx(50e3), None)
+    assert repair.patch_material.woven  # the patch is the laminate's own ply unless said
+    assert not [need for need in ply_needs(repair) if need["path"].startswith("parent.")]
+    library = repair_from_dict({**load(EXAMPLE), "parent": {"library": "as4-8552s-pw", "layup": [0, 90, 45, -45, -45, 45, 90, 0]}})[0]
+    assert library.parent_material.woven and not repair_from_dict(load(EXAMPLE))[0].parent_material.woven
+    bare = {key: value for key, value in WOVEN.items() if key not in ("E3", "G13", "G23", "nu13", "nu23") and not key.endswith("_energy")}
+    needs = {need["path"]: need["words"] for need in ply_needs(repair_from_dict(woven_example() | {"parent": {**bare, "layup": [0, 90, 45, -45, -45, 45, 90, 0]}})[0])}
+    assert "all of E3, G13, G23, nu13, nu23 for a woven ply" in needs["parent.E3"]
+    assert "weft_tension_energy" in needs["parent.fibre_tension_energy"] and "matrix_tension_energy" not in needs["parent.fibre_tension_energy"]
+    assert solve_needs(repair_from_dict(woven_example() | {"parent": {**bare, "layup": [0, 90, 45, -45, -45, 45, 90, 0]}})[0])[0]["path"] == "parent.E3"
+
+
+@pytest.mark.parametrize(("change", "refusal"), [
+    ({"weave": "knitted"}, r"weave is one of tape, woven"),
+    ({"E3": None}, r"a woven ply's constants through the thickness do not follow from its plane's"),
+    ({"matrix_tension_energy": 0.3}, r"matrix_tension_energy is a unidirectional ply's"),
+    ({"weft_tension_energy": None}, r"give all of the ply's fracture energies fibre_tension_energy, .*weft_tension_energy"),
+])
+def test_a_woven_ply_stated_as_a_tape_would_be_is_refused(change, refusal):
+    parent = {key: value for key, value in {**WOVEN, **change}.items() if value is not None}
+    if change.get("E3", 1) is None:
+        parent = {key: value for key, value in parent.items() if key not in ("G13", "G23", "nu13")}  # nu23 alone, as a tape's
+    with pytest.raises(RepairError, match=refusal):
+        repair_from_dict(woven_example() | {"parent": {**parent, "layup": [0, 90, 45, -45, -45, 45, 90, 0]}})
+
+
+def test_a_tape_with_a_weft_and_a_library_record_said_otherwise_are_refused():
+    tape = load(EXAMPLE)
+    with pytest.raises(RepairError, match=r"weft_tension_energy is a woven ply's"):
+        repair_from_dict({**tape, "parent": {**tape["parent"], "weft_tension_energy": 60.0}})
+    with pytest.raises(RepairError, match=r"its weave is 'tape', not 'woven'"):
+        repair_from_dict({**tape, "parent": {**tape["parent"], "weave": "woven"}})
+    with pytest.raises(RepairError, match=r"is Woven .*so its weave is 'woven', not 'tape'"):
+        repair_from_dict({**tape, "parent": {"library": "as4-8552s-pw", "layup": [0, 90, 45, -45, -45, 45, 90, 0], "weave": "tape"}})
