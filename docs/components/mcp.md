@@ -65,6 +65,8 @@ A repair's shape (ADR-0151, 2026-12-01): `read_repair_shape` and `preview_repair
 
 A part (ADR-0177, 2026-12-04): the seven part tools are registered from `lib/part-tool-list.json`; `tests/test_part_tools.py` holds each tool's schema shown and the one the SDK validates with to the list's, and tries every tool on the fea test library's public panel and wing against a stand-in that answers as the API did. With an API running (`ANISOTROPY_MCP_TEST_API`), it reads, checks and solves the panel on it and follows the solve to done. `tests/test_questions.py` puts the thirteen questions of `tests/assistant-questions/part-tools.json` to the tools. Not tried from Claude Desktop or Claude Code.
 
+The one tool list (ADR-0183, 2026-12-08): `lib/tool-list.json` holds every tool a model may be offered, read here by id (`src/anisotropy_mcp/tool_list.py`). The coupon's and plate's eleven tools are still written by hand, and read their arguments' descriptions and the plate's and shape's change fields from it; `tests/test_tool_list_coupon_plate.py` holds what they show to the list and word for word to what they showed on main before the move (`tests/fixtures/tool-list/coupon-plate-mcp.json`).
+
 ## Out of scope and limits
 
 - Not connected to Claude Desktop or Claude Code yet (UNVERIFIED); tried through the SDK's own client only.

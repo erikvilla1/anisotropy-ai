@@ -22,7 +22,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import part_tools, results
+from . import part_tools, results, tool_list
 from .tool_list import argument, listed
 from .api import Api, ApiRefused
 
@@ -96,9 +96,17 @@ A part read from a STEP file: the part tools read it by its full path on this ma
 37. A wall's area_mm2 and mass_g in check_part_setup's answer are of the wall as drawn, net of its holes (the holes are already left out): say so if you name them, and never say the holes are not taken off.
 38. While a part's run is queued or running, say which run it is (its kind, the part, and the wall or target asked, from part_job's run or the conversation), the stage reached and the stages left, and that asking again in about half a minute follows it. A tool is called only when the engineer asks: never promise to check later or to report back."""
 
-PLATE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" "
-               "(\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; "
-               "a new plate's lists are empty, and a setup_after from preview_plate_change is passed back as it came")
+
+def _change_field(tool_id: str, model: str, name: str) -> str:
+    """The description of one field of a change model, as the one tool list holds it in the input of the tool that takes it (ADR-0183)."""
+    try:
+        return tool_list.listed(tool_id)["input"]["$defs"][model]["properties"][name]["description"]
+    except KeyError:
+        raise KeyError(f"the tool list's {tool_id} has no {model}.{name} with a description") from None
+
+
+# The coupon's and plate's setup as a tool takes it, in the one tool list's words (`tool_groups/coupon_plate.py`, ADR-0183)
+PLATE_SETUP = tool_list.argument("coupon_plate.read_plate", "setup")
 
 
 class PlateChange(BaseModel):
@@ -107,25 +115,19 @@ class PlateChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["hold", "move", "force", "pressure", "free", "unload", "row"] = Field(description=(
-        "hold: the region holds dofs, in place of its hold. move: the region moved along dof 1-3 or turned about dof 4-6 by value. force: "
-        "value, the total over the region, along dof 1-3 signed, or with sense tension or compression on a straight edge. pressure: value "
-        "on an area, positive pressing down, uniform or with distribution sine. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value"))
-    region: str | None = Field(default=None, max_length=80, description="A region read_plate names: Edge-Bottom, Edge-Top, Edge-Left, Edge-Right, Face, ...")
-    dofs: list[int] | None = Field(default=None, max_length=6, description="For hold: the directions held, each once: 1 to 3 along x, y, z; 4 to 6 about them")
-    dof: int | None = Field(default=None, ge=1, le=6, description="For move (1-6) or a signed force (1-3): the direction")
-    sense: Literal["tension", "compression"] | None = Field(default=None, description="For a force on a straight edge, instead of dof")
-    value: float | str | None = Field(default=None, description="The value as the engineer wrote it; blank for a row clears it")
-    unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (kN, MPa, mm, degrees, ...); leave out for the model's own. Never convert")
+        _change_field("coupon_plate.preview_plate_change", "PlateChange", "action")))
+    region: str | None = Field(default=None, max_length=80, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "region"))
+    dofs: list[int] | None = Field(default=None, max_length=6, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "dofs"))
+    dof: int | None = Field(default=None, ge=1, le=6, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "dof"))
+    sense: Literal["tension", "compression"] | None = Field(default=None, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "sense"))
+    value: float | str | None = Field(default=None, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "value"))
+    unit: str | None = Field(default=None, max_length=20, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "unit"))
     distribution: Literal["uniform", "sine"] | None = Field(default=None, description=(
-        "For pressure: sine when the engineer gives it as a sine over the area, the value at the area's middle falling as a double "
-        "half-sine to nothing on its sides; leave out for a uniform pressure"))
-    key: str | None = Field(default=None, max_length=40, description="For row: the row's key, as describe_coupon_form names it")
+        _change_field("coupon_plate.preview_plate_change", "PlateChange", "distribution")))
+    key: str | None = Field(default=None, max_length=40, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "key"))
 
 
-SHAPE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", "
-               "\"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": "
-               "[...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed "
-               "back as it came")
+SHAPE_SETUP = tool_list.argument("coupon_plate.read_shape", "setup")
 
 
 
@@ -156,16 +158,15 @@ class ShapeChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["set", "scale", "add", "feature"] = Field(description=(
-        "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. feature: the feature turned on "
-        "(with sizes) or off"))
-    size: str | None = Field(default=None, max_length=40, description="For set, scale and add: a size's key as read_shape names it (length, width, tab_length, ...)")
-    value: float | str | None = Field(default=None, description="For set: the new size; for add: the amount, negative to take away. As the engineer wrote it")
-    unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (mm, in, m, ...); leave out for the model's own. Never convert")
-    factor: float | str | None = Field(default=None, description="For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)")
-    feature: Literal["tabs", "hole", "dog_bone"] | None = Field(default=None, description="For feature: the feature read_shape lists")
-    on: bool | None = Field(default=None, description="For feature: true to turn it on, false to turn it off")
+        _change_field("coupon_plate.preview_shape_change", "ShapeChange", "action")))
+    size: str | None = Field(default=None, max_length=40, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "size"))
+    value: float | str | None = Field(default=None, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "value"))
+    unit: str | None = Field(default=None, max_length=20, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "unit"))
+    factor: float | str | None = Field(default=None, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "factor"))
+    feature: Literal["tabs", "hole", "dog_bone"] | None = Field(default=None, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "feature"))
+    on: bool | None = Field(default=None, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "on"))
     sizes: dict[str, float | str] | None = Field(default=None, max_length=8, description=(
-        "For feature on: each size the feature needs (read_shape's `needs`), by key, as the engineer stated it; none is chosen for them"))
+        _change_field("coupon_plate.preview_shape_change", "ShapeChange", "sizes")))
 
 
 WING_SHAPE = argument("wing.read_wing_shape", "wing")  # the wing as the shape tools take it, from the one tool list (ADR-0183)
@@ -740,8 +741,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         })
 
     @server.tool(annotations=ASKS, structured_output=False)
-    def check_setup(values: Annotated[dict[str, Any], Field(description="The setup: the coupon form's rows by key (describe_coupon_form), e.g. "
-                                                                    "{\"test\": \"unnotched tension\", \"angles\": [45, 0, -45, 90], \"symmetric\": \"yes\", ...}")]) -> str:
+    def check_setup(values: Annotated[dict[str, Any], Field(description=tool_list.argument("coupon_plate.check_setup", "values"))]) -> str:
         """Judge a coupon setup without solving it: item by item (units, geometry, material, laminate, constraints, load, mesh), as the
         full run would judge it, with the rows to change where an item fails."""
         found = ask(api.post, "/v1/coupon-jobs/check", {"values": values_sent(values)})
@@ -764,7 +764,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=READS, structured_output=False)
     def preview_plate_change(setup: Annotated[dict[str, Any], Field(description=PLATE_SETUP)],
-                             changes: Annotated[list[PlateChange], Field(min_length=1, max_length=24, description="The changes, made in order")]) -> str:
+                             changes: Annotated[list[PlateChange], Field(min_length=1, max_length=24, description=tool_list.argument("coupon_plate.preview_plate_change", "changes"))]) -> str:
         """Preview changes to a plate's supports, loads or rows, never applied: every change is made on a copy, or none, with the reason
         for each refused one. Returns the lines of what changed, the setup after, and its values for check_setup and solve_coupon."""
         sent = [change.model_dump(exclude_none=True) for change in changes]
@@ -784,7 +784,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=ASKS, structured_output=False)
     def preview_shape_change(setup: Annotated[dict[str, Any], Field(description=SHAPE_SETUP)],
-                             changes: Annotated[list[ShapeChange], Field(min_length=1, max_length=24, description="The changes, made in order")]) -> str:
+                             changes: Annotated[list[ShapeChange], Field(min_length=1, max_length=24, description=tool_list.argument("coupon_plate.preview_shape_change", "changes"))]) -> str:
         """Preview changes to a coupon's or a plate's shape, never applied: a size set, scaled or added to (the analysis works the new size
         out), or a feature turned on or off, every change made on a copy or none, with the reason for each refused one. Returns the lines
         of what changed, what the setup check says about the shape after (judged), the shape after, and the setup after."""
@@ -797,7 +797,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                              "once its plies or supports are set. The engineer applies a change on the workspace page."})
 
     @server.tool(annotations=ASKS, structured_output=False)
-    def solve_coupon(values: Annotated[dict[str, Any], Field(description="The setup: the coupon form's rows by key (describe_coupon_form)")]) -> str:
+    def solve_coupon(values: Annotated[dict[str, Any], Field(description=tool_list.argument("coupon_plate.solve_coupon", "values"))]) -> str:
         """Check a coupon setup and, when nothing blocks, solve it as a preview. Returns the answer (which ply fails first, by which
         criterion, where, and at what multiple of the applied loading), the setup as it was read, the package's own sentences, and a
         result_id to ask further questions with. A preview: no mesh study, no check by a second solver, no report."""
@@ -818,10 +818,10 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=READS, structured_output=False)
     def result_values(
-        result_id: Annotated[str, Field(description="The result_id solve_coupon returned")],
-        element: Annotated[int, Field(description="The element's number as the model labels it, e.g. 183")],
-        plies: Annotated[list[int] | None, Field(description="Plies counted from the bottom face, starting at 1; leave out for every ply")] = None,
-        quantities: Annotated[list[Quantity] | None, Field(description="Leave out for every quantity")] = None,
+        result_id: Annotated[str, Field(description=tool_list.argument("coupon_plate.result_values", "result_id"))],
+        element: Annotated[int, Field(description=tool_list.argument("coupon_plate.result_values", "element"))],
+        plies: Annotated[list[int] | None, Field(description=tool_list.argument("coupon_plate.result_values", "plies"))] = None,
+        quantities: Annotated[list[Quantity] | None, Field(description=tool_list.argument("coupon_plate.result_values", "quantities"))] = None,
     ) -> str:
         """The stresses and strains of one element, ply by ply, in each ply's fibre axes, as the solve stored them, with what each failure
         criterion says of that ply there. S11, S22, S12: stress along the fibres, across them, and in-plane shear. E11, E22, E12: the strains."""
@@ -832,13 +832,11 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=READS, structured_output=False)
     def result_extreme(
-        result_id: Annotated[str, Field(description="The result_id solve_coupon returned")],
-        quantities: Annotated[list[Quantity], Field(min_length=1, description="The quantities to find the extreme of")],
-        sense: Annotated[Literal["largest", "smallest", "magnitude"], Field(description="largest: with its sign, the most tensile; smallest: the most "
-                         "compressive; magnitude: the largest absolute value. Shear, Mises and Tresca are always read by magnitude.")] = "magnitude",
-        region: Annotated[str, Field(description="default (the gauge section where the coupon has one, else the whole model), gauge, whole, or a "
-                                                 "region's name from can_be_asked.regions")] = "default",
-        plies: Annotated[list[int] | None, Field(description="Plies counted from the bottom face, starting at 1; leave out for every ply")] = None,
+        result_id: Annotated[str, Field(description=tool_list.argument("coupon_plate.result_extreme", "result_id"))],
+        quantities: Annotated[list[Quantity], Field(min_length=1, description=tool_list.argument("coupon_plate.result_extreme", "quantities"))],
+        sense: Annotated[Literal["largest", "smallest", "magnitude"], Field(description=tool_list.argument("coupon_plate.result_extreme", "sense"))] = "magnitude",
+        region: Annotated[str, Field(description=tool_list.argument("coupon_plate.result_extreme", "region"))] = "default",
+        plies: Annotated[list[int] | None, Field(description=tool_list.argument("coupon_plate.result_extreme", "plies"))] = None,
     ) -> str:
         """Where a stress or a strain is largest: the value, its ply and element, the plies tied at that value, and each ply's own extreme.
         A stored value is picked out; nothing is averaged or derived."""
@@ -848,8 +846,8 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
             raise ToolError(str(exc)) from exc
 
     @server.tool(annotations=ASKS, structured_output=False)
-    def explain_result(result_id: Annotated[str, Field(description="The result_id solve_coupon returned")],
-                       question: Annotated[str, Field(min_length=1, max_length=2000, description="The engineer's question of why, in their words")]) -> str:
+    def explain_result(result_id: Annotated[str, Field(description=tool_list.argument("coupon_plate.explain_result", "result_id"))],
+                       question: Annotated[str, Field(min_length=1, max_length=2000, description=tool_list.argument("coupon_plate.explain_result", "question"))]) -> str:
         """What to answer a question of why from: the result's fact sheet (the numbers the engine computed), the package's own sentences,
         and the sections of Anisotropy's theory pages the question's words find, with their text. Answer only from these, and name the section."""
         result = held.of(result_id)
@@ -1058,11 +1056,9 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                                        "No section shares a word with this question: say that Anisotropy's pages do not hold it."))})
 
     @server.tool(annotations=READS, structured_output=False)
-    def show_working(result_id: Annotated[str, Field(description="The result_id solve_coupon returned")],
-                     criterion: Annotated[str | None, Field(description="max_stress or tsai_hill; leave out for every criterion that has its working")] = None,
-                     step: Annotated[Step | None, Field(description="One step alone, when the engineer names one quantity: strain (the ply's strain in its "
-                                                        "fibre axes), stress (the ply's stress from its strain), criterion (the failure index) or "
-                                                        "loading (the load at first ply failure); leave out for the whole working")] = None) -> str:
+    def show_working(result_id: Annotated[str, Field(description=tool_list.argument("coupon_plate.show_working", "result_id"))],
+                     criterion: Annotated[str | None, Field(description=tool_list.argument("coupon_plate.show_working", "criterion"))] = None,
+                     step: Annotated[Step | None, Field(description=tool_list.argument("coupon_plate.show_working", "step"))] = None) -> str:
         """The working behind the first ply to fail: each step's formula, the same formula with the result's numbers put in, and the value
         it gives, written by the fea package (LaTeX). Show the formulas as written; do not redo the arithmetic. With `step`, that one step
         of the criterion named, or of the criterion that fails first."""
