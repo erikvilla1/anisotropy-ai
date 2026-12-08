@@ -10,7 +10,8 @@
   "ADR-0174",
   "ADR-0176",
   "ADR-0121",
-  "ADR-0186"
+  "ADR-0186",
+  "ADR-0204"
  ],
  "watches": [
   "api/src/anisotropy_api/part_tools.py",
@@ -312,6 +313,22 @@
      "\"how_to_answer\":\"Explain from these sections and name the one you rest on"
     ]
    }
+  },
+  {
+   "ask": "How do I model a doubler bonded on my skin, and can I trust the stress where the doubler ends?",
+   "kind": "why",
+   "mcp": {
+    "args": {
+     "question": "How do I model a doubler bonded on my skin, and can I trust the stress where the doubler ends?"
+    },
+    "says": [
+     "\"how_to_answer\":\"Explain from these sections and name the one you rest on"
+    ],
+    "tool": "search_part_references"
+   },
+   "page": "start",
+   "route": "general",
+   "style": "plain"
   }
  ]
 }
