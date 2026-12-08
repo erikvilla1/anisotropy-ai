@@ -37,6 +37,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   workspace: "the start box answers by opening a page, not in a chat the check reads; the real-model run asks its drafts of the API (ADR-0163)",
   "repair-plies": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
   part: "a part's page starts from a STEP file dropped on it, and the check has none to drop (ADR-0172)",
+  joint: "the check does not set up the bonded joint's page yet (ADR-0184); the real-model run asks its plans of the API",
 };
 
 /** A full run's planner questions (ADR-0144, step 4): each keeps its page's project on the site, so the site can plan on it, and asks

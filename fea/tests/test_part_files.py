@@ -16,7 +16,8 @@ import re
 
 import numpy as np
 import pytest
-from test_part_solve import PLY_MM, clamped, lamina, needs_ccx, needs_gmsh, part, parts, pulled, setup  # noqa: F401  parts is the fixture
+from test_part_solve import (PLY_MM, QUASI, clamped, lamina, needs_ccx, needs_gmsh, part, parts,  # noqa: F401  parts is the fixture
+                             pulled, setup)
 
 from anisotropy_fea.part_files import (
     ABAQUS_FILE, ANSYS_FILE, FIRST_SYSTEM, PartFilesError, abaqus_file, ansys_file, compare, main, read_abaqus, read_ansys, system_angles,
@@ -39,6 +40,39 @@ def tee_setup() -> dict:
 def tee(parts):  # noqa: F811  the fixture, by name
     path, mapped = part(parts, "tee")
     return solve(path, mapped, tee_setup(), element_size_mm=SIZE, shell="calculix")  # the files state CalculiX's model (ADR-0182 am. 4)
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_sheet_solved_as_one_layer_has_files_of_its_composite_shells_and_a_run_is_read_beside_them(parts, tmp_path, capsys):  # noqa: F811
+    """ADR-0180 amendment 1. CalculiX solves a flat strip pulled in its plane as one plane-stress layer of its laminate (ADR-0169
+    amendment 5); its files state the same mesh as eight-node composite shells with every ply. Those shells, solved in CalculiX on the
+    same mesh, move as the layer does within 1 %, and the command reads a run of the files beside them, not beside the layer."""
+    path, mapped = part(parts, "strip")
+    stated = setup(["W1"], QUASI, clamped(("W1", "E4")), pulled((1000.0, 0.0, 0.0), ("W1", "E2")))
+    layer = solve(path, mapped, stated, element_size_mm=5.0, shell="calculix")
+    assert layer.answer["mesh"]["element"] == "CPS8R"
+    text = abaqus_file(layer.model, layer.setup, layer.applied)
+    assert "CPS8R" not in text
+    elements = np.array([numbers(line) for line in block(text, "*Element, type=S8R")], dtype=int)
+    assert np.array_equal(elements[:, 1:], layer.model.mesh.elements + 1)
+    layers = block(text, f"*Shell Section, elset={layer.model.groups[0].name}, composite")
+    assert [float(line.split(", ")[3]) for line in layers] == QUASI[::-1]
+    shells = solve(path, mapped, stated, element_size_mm=5.0, shell="calculix", plane=False)
+    assert shells.answer["mesh"]["element"] == "S8R" and abaqus_file(shells.model, shells.setup, shells.applied) == text
+    ours, theirs = layer.answer["displacement"], shells.answer["displacement"]
+    print(f"largest displacement: layer {ours['largest_mm']:.6f} mm, shells {theirs['largest_mm']:.6f} mm")
+    # 0.27, 0.59 and 1.05 % softer at 10, 5 and 2.5 mm: CalculiX's shells, a brick through the laminate, part as elements shrink
+    assert theirs["largest_mm"] == pytest.approx(ours["largest_mm"], rel=0.01)
+    folder = tmp_path / "input"
+    folder.mkdir()
+    (folder / "part.step").write_bytes(path.read_bytes())
+    (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": stated, "element_size_mm": 5.0}),
+                                         encoding="utf-8")
+    (tmp_path / "u.txt").write_text(ansys_table(shells.displacements), encoding="ascii")
+    capsys.readouterr()
+    assert main([str(folder / "request.json"), "--ansys", str(tmp_path / "u.txt")]) == 0
+    assert re.search(r"largest gap: a node's displacement \d\.\d\de-1\d of", capsys.readouterr().out)  # the shells', not the layer's
 
 
 def block(text: str, opening: str) -> list[str]:

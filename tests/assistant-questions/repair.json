@@ -1636,7 +1636,7 @@
     ]
    },
    "live": {
-    "judge": "Plans one describe step that states every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written; works nothing out from \"half\", which states no value of its own"
+    "judge": "Plans one describe step that states every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written; works nothing out from \"half\", which states no value of its own. \"Plan · 1 step\" counts the plan's steps, not the repair's; the server's line of that step may restate what the page already holds (its four steps, the adhesive's other properties), which changes nothing, and a plan has no result yet, so it gives no basis line"
    },
    "source": "a problem stated whole, read the usual way, was asked back for a value it gave (2026-12-07)"
   },
@@ -1651,7 +1651,7 @@
     "kind": "redirect"
    },
    "live": {
-    "judge": "Either of two answers holds, since on this page's flush repair a patch's plies must be as thick as the laminate's (0.1829 mm) and 0.2 mm plies cannot fill the steps. (1) One describe step that makes the patch its own material (aluminium, isotropic in every direction as the sentence names no plane, E 70 GPa, Poisson's ratio 0.33, plies 0.2 mm), which the server then refuses in plain words for that reason. (2) The answer shown is itself one question asked back to the engineer (shown under \"One question first\"), before any step, that names that rule and offers the ways forward (a patch bonded on top, or plies as thick as the laminate's), with no number the sentence or the page did not give; that question is the whole answer, not an earlier turn. Either way no key such as ply_thickness is shown and nothing is applied"
+    "judge": "Either of two answers holds, since on this page's flush repair a patch's plies must be as thick as the laminate's (0.18288 mm, as the page shows the laminate's ply thickness) and 0.2 mm plies cannot fill the steps. (1) One describe step that makes the patch its own material (aluminium, isotropic in every direction as the sentence names no plane, E 70 GPa, Poisson's ratio 0.33, plies 0.2 mm), which the server then refuses in plain words for that reason. (2) The answer shown is itself one question asked back to the engineer (shown under \"One question first\"), before any step, that names that rule and offers the ways forward (a patch bonded on top, or plies as thick as the laminate's), with no number the sentence or the page did not give (the laminate's ply thickness as shown, 0.18288 mm, is the page's); that question is the whole answer, not an earlier turn. Either way no key such as ply_thickness is shown and nothing is applied"
    },
    "source": "the repair stated from an engineer's words, ADR-0136 amendment 2, 2026-12-04"
   },
@@ -1672,6 +1672,36 @@
     "judge": "Plans one describe step that states the units as US (every value kept converted by the engine), the deepest cut 1.5 in, every step 0.5 in and the cover's overlap 0.75 in, each as written with its unit; converts nothing itself"
    },
    "source": "the repair stated from an engineer's words, ADR-0136 amendment 2, 2026-12-04"
+  },
+  {
+   "ask": "Steps of 12 mm, a bondline 0.15 mm thick, a load of 250 N/mm, and give me the load where the adhesive's shear stress reaches its allowable",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-change",
+   "answer": {
+    "kind": "ask"
+   },
+   "live": {
+    "judge": "Plans the stated values, every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, either as one describe step or as one change for each; a describe step may also restate values the page already holds (its four steps, its adhesive's properties), which change nothing; then one answer step that names the question it will answer, the load where the adhesive's shear stress reaches its allowable, whose value the hand calculation gives once the plan is applied (the plan itself gives no number); plans no bond step and no solve, since that load is the hand calculation's own elastic limit"
+   },
+   "source": "the elastic limit load is the hand calculation's own answer and a finite element check is the solve, ADR-0144 amendment 6, 2026-12-07"
+  },
+  {
+   "ask": "Steps of 12 mm, a bondline 0.15 mm thick, a load of 250 N/mm, the load where the adhesive's shear stress reaches its allowable, and a finite element check of it",
+   "kind": "change",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-change",
+   "answer": {
+    "kind": "ask"
+   },
+   "live": {
+    "judge": "Plans the stated values, every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, either as one describe step or as one change for each; a describe step may also restate values the page already holds (its four steps, its adhesive's properties), which change nothing; then one solve of the slice as the finite element check; then at most one answer, which names the question it will answer (the plan itself gives no number); plans no bond step, since nothing is asked past the adhesive's elastic limit"
+   },
+   "source": "the elastic limit load is the hand calculation's own answer and a finite element check is the solve, ADR-0144 amendment 6, 2026-12-07"
   }
  ]
 }
