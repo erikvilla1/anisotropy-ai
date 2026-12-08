@@ -1,35 +1,49 @@
 # Agents as files (ADR-0185)
 
-Each agent the API asks a model through is a folder here, read by one harness, `api/src/anisotropy_api/specialists.py`.
+Read by one harness, `api/src/anisotropy_api/specialists.py`. Three kinds of folder:
 
-| Folder | Plans for | Door of the one tool list |
+## Planners: `planners/<name>/`
+
+A planner is one call to the model: the frame of its instructions, the door of the one tool list it shows tools through, the kinds of
+project it plans for, its tools in the order the model is shown them, the agents it is made of and the shared rules it ends with.
+
+| Planner | Plans for | Door | Made of |
+| --- | --- | --- | --- |
+| `coupon-plate/` | a coupon or a plate | `planner` | fea, layup (the `row` step is still its own) |
+| `wing/` | the wing | `wing_planner` | fea, layup |
+| `repair/` | the repair page | `repair_planner` | repair |
+| `part/` | a part read from a STEP file | `part_planner` | fea, layup, repair (the `material` step is still its own) |
+| `first-draft/` | a first draft from one sentence | `draft` | cad, repair |
+
+- `specialist.md`: front matter `name`, `shown_as`, `does`, `door`, `kinds`, `model`, `effort`, `agents`, `tools`, `skills`, `rules`;
+  then the words. A line `{{fea}}` places that agent's words for this planner.
+- `bank.json`: which questions of `tests/assistant-questions/` are the planner's, by route and page.
+
+## Agents by work: `<name>/`
+
+| Agent | Owns (ids in the one tool list) | Its words on |
 | --- | --- | --- |
-| `coupon-plate/` | a coupon or a plate | `planner` |
-| `wing/` | the wing | `wing_planner` |
-| `repair/` | the repair page | `repair_planner` |
-| `part/` | a part read from a STEP file | `part_planner` |
-| `first-draft/` | a first draft from one sentence | `draft` |
+| `fea/` | supports, loads, the criterion, the point read, the runs and the answers of the coupon and plate, the wing and the part | part |
+| `layup/` | a whole layup, plies added or removed on the wing, a part's layup and its design | coupon-plate, wing, part |
+| `repair/` | every step of the repair page, the repair's step changes on the CAD page, a repair on a part's wall | repair, part |
+| `cad/` | the first draft's shape changes: sizes, features, ribs | first-draft |
 
-Those five are the planners: one call to the model each. Since step 2b (ADR-0185 amendment 1) a planner is also made of agents by
-work, each a folder whose `specialist.md` names no door:
+- `specialist.md`: front matter `name`, `shown_as`, `does`, `model`, `effort`, `tools` (ids), `skills`; then its words for each
+  planner under a line `## <planner>`.
+- A tool is owned by one agent at most. A tool no agent owns yet is its planner's own (Composite and Optimization start read-only, so
+  the coupon's `row` and the part's `material` stay with their planners).
 
-| Agent | Owns | Its words on |
-| --- | --- | --- |
-| `fea/` | supports, loads, the criterion, the point read, the runs and the answers of the coupon and plate, the wing and the part | `part` |
+## Shared rules: `rules/`
 
-A planner names its agents under `agents` and places each one's words where it has a line `{{fea}}`; an agent owns tools by their
-ids in the one tool list (`coupon_plate.hold`, `part.solve`) and keeps its words for each planner under a line `## <planner>`. A tool
-is owned by at most one agent of a planner; one no agent owns yet is the planner's own. Moving words between a planner and an agent
-changes nothing the model is given.
+`plan-steps`, `voice`, `decides`: words several planners end with; `voice` and `decides` are also every other writer's.
 
-- `specialist.md`: a front matter (`name`, `shown_as`, `does`, `door`, `kinds`, `model`, `effort`, `tools`, `skills`, `rules`), then the
-  agent's instructions. The model is given the instructions as one line: each line break and blank line is one space, then each rule
-  of `rules/` the file names, joined by one space.
-- `tools`: the agent's tools in the order the model is shown them. Each must be a tool the one tool list
-  (`api/src/anisotropy_api/tool_list.py`) offers through the agent's door: a file may leave tools out, never add one.
-- `model: site` (the deployment's model) and `effort: low` are the only values the API honours today.
-- `bank.json`: which questions of `tests/assistant-questions/` are the agent's, by route and page.
-- `rules/`: words several agents share (`plan-steps`, `voice`, `decides`); `voice` and `decides` are also every other writer's.
+## What the model is given
+
+A planner's words, each `{{agent}}` line replaced by that agent's words, as one line (each line break and blank line is one space),
+then each rule. `model: site` (the deployment's model) and `effort: low` are the only values the API honours today. A file may leave
+out a tool of the one tool list, never add one.
 
 Changing a file changes what a model is given: write `tests/fixtures/specialists/words.json` again
-(`ANISOTROPY_WRITE_SPECIALIST_FIXTURES=1 uv run pytest tests/test_specialists.py` in `api/`) and run the agent's bank (ADR-0121).
+(`ANISOTROPY_WRITE_SPECIALIST_FIXTURES=1 uv run pytest tests/test_specialists.py` in `api/`) and run the planner's bank (ADR-0121).
+Moving words between a planner and an agent changes nothing: prove it with `api/tests/plan_requests.py` and
+`scripts/compare-plan-requests.py`.

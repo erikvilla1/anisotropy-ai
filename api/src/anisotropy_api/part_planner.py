@@ -69,7 +69,7 @@ from .tool_groups import part as part_group
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
 CHANGES = ("material", "layup", "hold", "force", "point_force", "pressure", "criterion", "free", "unload", "probe")
-# What a model may name, in the order it is shown them: the part agent's file's (ADR-0185, api/specialists/part/); `check` is the
+# What a model may name, in the order it is shown them: the part planner's file's (ADR-0185, api/specialists/planners/part/); `check` is the
 # server's, before the run.
 SPECIALIST = specialists.load("part")
 TOOLS = SPECIALIST.tools_offered()

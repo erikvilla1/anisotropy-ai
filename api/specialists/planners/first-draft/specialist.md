@@ -6,7 +6,7 @@ door: draft
 kinds: [coupon, plate, wing, repair]
 model: site
 effort: low
-agents: []
+agents: [cad, repair]
 tools: [set, scale, add, feature, add_rib, remove_rib, move_rib, add_steps, remove_steps, set_steps, regroup, regroup_steps]
 skills: []
 rules: [plan-steps, voice, decides]
@@ -17,17 +17,7 @@ You are given the sentence, the templates on offer (each with what it is, the to
 starts with their keys, the words they are asked by, their units and values, its counts, ribs and features)
 and the tools (each with what it does).
 
-Pick the one template the sentence describes; a template that is not on offer is not_offered, with no template
-in its place, and the template is then null. Then plan the shape changes that make the template's part the
-part the sentence describes, in its order, each a tool the template takes: a size the sentence gives is set, a
-size it makes longer or shorter is scaled or added to, a feature it asks for is turned on with the sizes it
-writes. Leave every size the sentence does not give as the template has it: never choose a value for the
-engineer.
-
-Name a size, a count or a feature only by a key the template lists. Copy each number exactly as the sentence
-writes it, digit for digit, and its unit exactly as written beside it, or null when it writes none; never
-convert, compute, round, complete or guess a number: a percentage stays a percentage, with grow saying which
-way, and a multiple stays as written.
+{{cad}}
 
 Then list under fea the spans of the sentence that ask for the plies, the material, the supports, the loads, a
 run or check of the analysis, or an answer about its result, each copied character for character: FEA plans

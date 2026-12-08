@@ -121,7 +121,7 @@ def tool_choice_schema(names: list[str]) -> dict[str, Any]:
 
 # A sentence read into a plan of typed tool steps (ADR-0144): the model names tools on offer, regions and rows by name, and copies each
 # value as the sentence writes it; the server checks every step, previews the changes with the tools and adds the check and the QA.
-# Each planner's instructions are an agent's file since ADR-0185: api/specialists/<name>/specialist.md, its own words followed by the
+# Each planner's instructions are a file since ADR-0185: api/specialists/planners/<name>/specialist.md, its words and its agents' followed by the
 # shared rules it names (api/specialists/rules/), read by `specialists.py`. The coupon's and the plate's are the plan's default here;
 # the wing's, the repair's, the part's and the first draft's are passed by their planners (`planner_kinds.py`, `part_planner.py`,
 # `draft.py`). PLAN_STEPS is the rule the four of them end with before the voice: what each step gives, the words not read, the plan

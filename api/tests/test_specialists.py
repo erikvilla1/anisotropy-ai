@@ -1,4 +1,4 @@
-"""Agents as files (ADR-0185): today's planners read their instructions and their tools from api/specialists/<name>/specialist.md
+"""Agents as files (ADR-0185): today's planners read their instructions and their tools from api/specialists/planners/<name>/specialist.md
 through one harness (`specialists.py`), with no change in what a model is given; a file can narrow the one tool list, never add to
 it; each planner's questions are chosen from the banks by its bank.json. Step 2b: agents by work (`fea` first) own tools of the list
 and their words for each planner they are part of, and a planner is made of them with no word changed.
@@ -24,7 +24,7 @@ WORDS = ROOT / "tests" / "fixtures" / "specialists" / "words.json"
 BANKS = ROOT / "tests" / "assistant-questions"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
 AGENTS = ("coupon-plate", "first-draft", "part", "repair", "wing")  # the planners
-WORK_AGENTS = ("fea",)
+WORK_AGENTS = ("cad", "fea", "layup", "repair")
 
 
 def now() -> dict:
@@ -94,6 +94,7 @@ def folder(tmp_path, monkeypatch):
     shutil.copytree(specialists.ROOT, copy)
     monkeypatch.setattr(specialists, "ROOT", copy)
     monkeypatch.setattr(specialists, "RULES", copy / "rules")
+    monkeypatch.setattr(specialists, "PLANNERS", copy / "planners")
     for cached in (specialists.load, specialists.agent, specialists.rule):
         cached.cache_clear()
     yield copy
@@ -102,6 +103,7 @@ def folder(tmp_path, monkeypatch):
 
 
 def rewrite(folder: Path, name: str, old: str, new: str) -> None:
+    """Replace words in a file of the copy: an agent by its name, a planner as planners/<name>."""
     path = folder / name / specialists.FILE
     text = path.read_text(encoding="utf-8")
     assert old in text
@@ -109,14 +111,14 @@ def rewrite(folder: Path, name: str, old: str, new: str) -> None:
 
 
 def test_a_file_may_narrow_its_tools_and_never_add_one(folder):
-    rewrite(folder, "wing", "tools: [add_plies, remove_plies, analyze, check, answer]", "tools: [add_plies, analyze, answer]")
+    rewrite(folder, "planners/wing", "tools: [add_plies, remove_plies, analyze, check, answer]", "tools: [add_plies, analyze, answer]")
     assert specialists.load("wing").tools_offered() == ("add_plies", "analyze", "answer")
     specialists.load.cache_clear()
-    rewrite(folder, "wing", "tools: [add_plies, analyze, answer]", "tools: [add_plies, analyze, answer, solve_coupon]")
+    rewrite(folder, "planners/wing", "tools: [add_plies, analyze, answer]", "tools: [add_plies, analyze, answer, solve_coupon]")
     with pytest.raises(SpecialistFileError, match="solve_coupon, which the one tool list does not offer through wing_planner on wing"):
         specialists.load("wing").tools_offered()
     specialists.load.cache_clear()
-    rewrite(folder, "wing", "solve_coupon", "describe")  # the repair planner's tool, not the wing's door
+    rewrite(folder, "planners/wing", "solve_coupon", "describe")  # the repair planner's tool, not the wing's door
     with pytest.raises(SpecialistFileError, match="describe, which the one tool list does not offer"):
         specialists.load("wing").tools_offered()
 
@@ -134,14 +136,14 @@ def test_a_file_may_narrow_its_tools_and_never_add_one(folder):
     ("You read an engineer's sentence", "You  read an engineer's sentence", "two spaces"),
 ])
 def test_a_file_the_harness_cannot_read_as_written_is_refused_by_what_is_wrong(folder, old, new, reason):
-    rewrite(folder, "wing", old, new)
+    rewrite(folder, "planners/wing", old, new)
     with pytest.raises(SpecialistFileError, match=reason):
         specialists.load("wing").tools_offered()
 
 
 def test_lines_and_paragraphs_are_one_line_to_the_model_and_the_version_follows_every_file(folder):
     before = specialists.load("wing")
-    rewrite(folder, "wing", "You read an engineer's sentence", "You read an\nengineer's sentence")
+    rewrite(folder, "planners/wing", "You read an engineer's sentence", "You read an\nengineer's sentence")
     specialists.load.cache_clear()
     wrapped = specialists.load("wing")
     assert wrapped.instructions == before.instructions and wrapped.version != before.version
@@ -180,39 +182,57 @@ def test_each_agents_bank_is_the_questions_its_planner_answers_and_each_such_que
     assert planned == set(claimed), "every question a planner answers is one agent's"
 
 
+# Which agent owns each tool a planner shows; None is the planner's own until it is regrouped (Composite, read-only at the start).
+OWNERS = {
+    "coupon-plate": {"hold": "fea", "move": "fea", "force": "fea", "pressure": "fea", "free": "fea", "unload": "fea", "row": None,
+                     "layup": "layup", "run": "fea", "answer": "fea"},
+    "first-draft": {"set": "cad", "scale": "cad", "add": "cad", "feature": "cad", "add_rib": "cad", "remove_rib": "cad",
+                    "move_rib": "cad", "add_steps": "repair", "remove_steps": "repair", "set_steps": "repair", "regroup": "repair",
+                    "regroup_steps": "repair"},
+    "part": {"material": None, "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "pressure": "fea",
+             "criterion": "fea", "free": "fea", "unload": "fea", "probe": "fea", "solve": "fea", "design": "layup", "repair": "repair",
+             "answer": "fea"},
+    "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps",
+                                           "sweep", "use_pick", "solve", "bond", "answer")},
+    "wing": {"add_plies": "layup", "remove_plies": "layup", "analyze": "fea", "check": "fea", "answer": "fea"},
+}
+# Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
+WORDS_ON = {"cad": ["first-draft"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "repair": ["part", "repair"]}
+
+
 def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_owner():
     assert specialists.agent_names() == WORK_AGENTS
-    owners = {p.name: p.owners() for p in specialists.every()}
-    assert {name for name, who in owners["part"].items() if who == "fea"} == {
-        "hold", "force", "point_force", "pressure", "criterion", "free", "unload", "probe", "solve", "answer"}
-    assert [name for name, who in owners["part"].items() if who is None] == ["material", "layup", "design", "repair"]
-    assert [name for name, who in owners["coupon-plate"].items() if who is None] == ["row", "layup"]
-    assert [name for name, who in owners["wing"].items() if who is None] == ["add_plies", "remove_plies"]
-    assert set(owners["repair"].values()) == {None} and set(owners["first-draft"].values()) == {None}
-    fea = specialists.agent("fea")
-    assert sorted(fea.words) == ["part"], "the FEA agent's words are its part planner's; on the others it brings tools only"
+    assert {p.name: p.owners() for p in specialists.every()} == OWNERS
+    assert {name: sorted(specialists.agent(name).words) for name in WORK_AGENTS} == WORDS_ON
+    owned: dict[str, str] = {}
+    for name in WORK_AGENTS:
+        for tool in specialists.agent(name).tools:
+            assert tool not in owned, f"{tool} is {owned[tool]}'s and {name}'s"
+            owned[tool] = name
     for frame in specialists.every():
         for name in frame.agents:
-            assert set(specialists.agent(name).tools) & {t.id for k in frame.kinds for t in tool_list.offered(frame.door, k)}, (
-                f"{name} brings {frame.name} no tool")
+            assert name in frame.owners().values(), f"{name} brings {frame.name} no tool"
+    shown = {t.id for frame in specialists.every() for k in frame.kinds for t in tool_list.offered(frame.door, k)}  # type: ignore[arg-type]
+    assert set(owned) <= shown, "an agent owns only tools a planner shows today"
 
 
 def test_an_agents_words_are_placed_where_the_planner_names_it_and_its_version_follows_the_agent(folder):
     part = specialists.load("part")
+    part_free_version = specialists.load("first-draft").version
     assert "{{fea}}" not in part.own and specialists.agent("fea").words["part"] in part.own
-    path = folder / "fea" / specialists.FILE
-    path.write_text(path.read_text(encoding="utf-8").replace("Give a support's kind", "Give a support's\nkind", 1), encoding="utf-8")
+    rewrite(folder, "fea", "Give a support's kind", "Give a support's\nkind")
     specialists.load.cache_clear()
     specialists.agent.cache_clear()
     again = specialists.load("part")
     assert again.instructions == part.instructions and again.version != part.version
-    
+    assert specialists.load("first-draft").version == part_free_version  # a planner FEA is not part of keeps its version
+
 
 @pytest.mark.parametrize("where, old, new, reason", [
-    ("part", "agents: [fea]", "agents: []", "places an agent it does not name"),
-    ("part", "{{fea}}\n", "", "has words for part that are placed nowhere"),
-    ("part", "{{fea}}\n", "{{fea}}\n{{fea}}\n", "placed twice"),
-    ("coupon-plate", "rules: [voice, decides]\n---\n", "rules: [voice, decides]\n---\n{{fea}}\n", "has no words for coupon-plate"),
+    ("planners/part", "agents: [fea, layup, repair]", "agents: [layup, repair]", "places an agent it does not name"),
+    ("planners/part", "{{fea}}\n", "", "has words for part that are placed nowhere"),
+    ("planners/part", "{{fea}}\n", "{{fea}}\n{{fea}}\n", "placed twice"),
+    ("planners/coupon-plate", "rules: [voice, decides]\n---\n", "rules: [voice, decides]\n---\n{{fea}}\n", "has no words for coupon-plate"),
     ("fea", "tools: [coupon_plate.hold,", "tools: [coupon_plate.hold, coupon_plate.shout,", "coupon_plate.shout, which the one tool list does not hold"),
     ("fea", "## part\n", "", "its words come under a line ## <planner>"),
     ("fea", "skills: []", "skills: []\nrules: [voice]", "rules is not a key of this file"),
@@ -230,6 +250,6 @@ def test_two_agents_may_not_own_one_tool_of_a_planner(folder):
     copy.mkdir()
     text = (folder / "fea" / specialists.FILE).read_text(encoding="utf-8").replace("name: fea", "name: fea-twin").split("## part")[0]
     (copy / specialists.FILE).write_text(text, encoding="utf-8")
-    rewrite(folder, "wing", "agents: [fea]", "agents: [fea, fea-twin]")
+    rewrite(folder, "planners/wing", "agents: [fea, layup]", "agents: [fea, layup, fea-twin]")
     with pytest.raises(SpecialistFileError, match="analyze is owned by fea and by fea-twin"):
         specialists.load("wing").tools_offered()

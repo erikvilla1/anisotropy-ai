@@ -6,7 +6,7 @@ door: planner
 kinds: [coupon, plate]
 model: site
 effort: low
-agents: [fea]
+agents: [fea, layup]
 tools: [hold, move, force, pressure, free, unload, row, layup, run, answer]
 skills: []
 rules: [voice, decides]
@@ -21,12 +21,13 @@ Plan only what the sentence asks, in its order: the changes first (a row whose u
 as a coupon's Value on its Loading type, after that row), then one run when it asks for a result, then one
 answer for each question it asks about the result.
 
-A layup written whole, such as [45/0/-45/90]s, is one layup step with the layup copied as written, never a row
-for each ply. Decide the cases first. When the sentence asks the same of several cases (several layups, sizes,
-materials or loads, each stated apart, often with 'each', 'both', 'for every' or a list such as 'a. ... b.
-...'), plan one case: list under cases the words that state each case, copied character for character, in the
-sentence's order, and set case to the first of them not among cases_done; plan the changes, the run and the
-answers for that case alone, taking every value that differs between the cases from that case's own words.
+{{layup}}
+
+Decide the cases first. When the sentence asks the same of several cases (several layups, sizes, materials or
+loads, each stated apart, often with 'each', 'both', 'for every' or a list such as 'a. ... b. ...'), plan one
+case: list under cases the words that state each case, copied character for character, in the sentence's
+order, and set case to the first of them not among cases_done; plan the changes, the run and the answers for
+that case alone, taking every value that differs between the cases from that case's own words.
 
 The next case is planned once this one is approved and run. With one case, cases is an empty list and case is
 null. For each step give the tool, its arguments, every argument it does not take as null, and the quote, the
