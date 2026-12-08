@@ -569,15 +569,22 @@ def hole_summary(study: dict[str, Any]) -> dict[str, Any] | None:
     (`on`: the answer's factor, or with no criterion the peak stress at the hole, amendment 14), whether that settled, the estimated
     error left (a fraction, or None where the series did not move one way with shrinking steps), the rows the answer is on, the rows
     the study began on (the second solver's mesh), the series the estimate is made on, how many meshes were solved, and whether the
-    last series is the finest the element limit allows. None where the study did not apply."""
+    last series is the finest the element limit allows, and the ring (amendment 15): as built and as used, and the last check of it, its
+    wider ring, how far the answer moved there (a fraction, signed; None where the ring reached the plate's side or the wider ring would
+    pass the element limit) and whether it held. None where the study did not apply."""
     if not study.get("applies"):
         return None
     found = study.get("estimate") or {}
     first = study["solves"][0]
-    return {"on": study.get("on", "factor"), "settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
-            "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
-            "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
-            "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
+    summary = {"on": study.get("on", "factor"), "settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
+               "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
+               "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
+               "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
+    if study.get("ring"):  # a study written before amendment 15 has none
+        last = (study.get("ring_checks") or [{}])[-1]
+        summary["ring"] = {**study["ring"], "checked": last.get("wider"), "moved": last.get("move"), "held": last.get("held"),
+                           "checks": len(study.get("ring_checks") or [])}
+    return summary
 
 
 def hole_not_known(summary: dict[str, Any]) -> bool:
@@ -594,6 +601,11 @@ def hole_not_known(summary: dict[str, Any]) -> bool:
             return False
         factors = [entry["factor"] for entry in study["series"]]
         falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
+        ring = study.get("ring") or {}
+        if ring.get("held") is not None and not ring["held"]:  # the rows settled but a wider ring moved the answer (amendment 15)
+            falling = falling and (ring.get("moved") or 0.0) < 0.0
+        elif ring.get("checks") and ring.get("held") is None:  # the wider ring would pass the element limit: unchecked either way
+            falling = False
         return not (fails and falling)
     return not fails and bool((summary.get("hole_peak") or {}).get("beyond"))
 

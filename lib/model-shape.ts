@@ -91,18 +91,25 @@ export function shapePartLines(table: ShapeParts): string[] {
  * values' own rows are the ones the run began on (left to the default, or typed as they were), so a file asked for after the rows were
  * changed is the model as it now stands. `study` is the hole study of the answer the page shows, null for a live answer, which is on the
  * rows as they stand. `rows` is null where nothing was put in. The page computes nothing: the rows are the run's. */
-export function withSettledRows(values: StudioValues, study: HoleStudy | null | undefined): { values: StudioValues; rows: HoleMesh | null } {
+export function withSettledRows(values: StudioValues, study: HoleStudy | null | undefined): { values: StudioValues; rows: (HoleMesh & { ring?: number }) | null } {
   const rows = study?.rows;
   if (!study || !rows || typeof rows.growth !== "number") return { values, rows: null };
-  if (rows.nodes === study.first.nodes && rows.rings === study.first.rings) return { values, rows: null }; // it settled where it began
+  // the study can widen the refined ring round the hole as well (ADR-0030 amendment 15): its ring then goes into the values too
+  const widened = study.ring && typeof rows.ring === "number" && rows.ring !== study.ring.built ? rows.ring : null;
+  if (rows.nodes === study.first.nodes && rows.rings === study.first.rings && widened === null) return { values, rows: null }; // it settled where it began
   const began = (key: string, first: number) => values[key] === undefined || values[key] === first;
   if (!began("hole_circumferential", study.first.nodes) || !began("hole_radial", study.first.rings)) return { values, rows: null };
-  return { values: { ...values, hole_circumferential: rows.nodes, hole_radial: rows.rings, hole_growth: rows.growth }, rows };
+  if (widened !== null && !began("hole_ring", study.ring!.built)) return { values, rows: null };
+  const { ring: _ring, ...kept } = rows; // the ring is named in the saved line only where the study widened it
+  return { values: { ...values, hole_circumferential: rows.nodes, hole_radial: rows.rings, hole_growth: rows.growth, ...(widened !== null ? { hole_ring: widened } : {}) },
+    rows: widened !== null ? { ...kept, ring: widened } : kept };
 }
 
-/** What the page adds once such a file is saved: that its mesh round the hole is the one the answer was found on. */
-export function settledLine(rows: HoleMesh): string {
-  return `Its mesh round the hole is the one the answer settled on: ${rows.nodes} nodes round it, ${rows.rings} rings.`;
+/** What the page adds once such a file is saved: that its mesh round the hole is the one the answer was found on, with its refined ring
+ * where the study widened it (ADR-0030 amendment 15). */
+export function settledLine(rows: HoleMesh & { ring?: number }): string {
+  return `Its mesh round the hole is the one the answer settled on: ${rows.nodes} nodes round it, ${rows.rings} rings`
+    + (typeof rows.ring === "number" ? `, a refined ring of ${rows.ring} hole radii.` : ".");
 }
 
 /** What the page says once a file is saved: the file's kind, not its name (the name carries the coupon's). */
