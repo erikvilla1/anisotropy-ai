@@ -71,7 +71,14 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     direct = solve(path, mapped, bent_strip(), element_size_mm=10.0).answer
     assert direct["solver"]["name"] == SOLVER  # our shell answers a part with no hole (ADR-0182 amendment 4)
     *checks, twin = written["checks"]  # the solve's own answer, and CalculiX's check of it on the same mesh last among its checks
+    standing = written.pop("standing")  # the checks read into one standing, last (ADR-0186 amendment 1)
     assert written["schema"] == SCHEMA and untimed({**written, "checks": checks}) == untimed(direct)
+    verdicts = {c["name"]: c["verdict"] for c in standing["checks"]}
+    assert standing["schema"] == "anisotropy.part-standing.v1" and verdicts["second solver"] == "pass"
+    # two 10 mm elements across the 20 mm strip: the root's lowest ratio lies in an element touching the clamp's corner, so it is not
+    # trusted until a finer mesh or a reading a short way off settles it (at 5 mm it lies clear of it: test_part_standing)
+    assert verdicts["singular point"] == "warn" and standing["trusted"] is False
+    assert standing["governing"]["ratio"] == min(w["lowest_strength_ratio"] for w in written["walls"])
     assert twin["name"] == "twin" and twin["passed"] and twin["displacement"] < 0.01 and "CalculiX" not in twin["says"] + twin["not_compared"]
     assert twin["says"].endswith("no ply stress is compared: every element lies within 2 elements of a support, a force, a joint or a free edge")
     lowest = min(written["walls"], key=lambda wall: wall["lowest_strength_ratio"])
@@ -102,6 +109,8 @@ def test_a_part_with_a_hole_is_answered_by_calculix_with_no_twin(tmp_path):
     written = read(tmp_path / "model" / REPORT)
     assert written["solver"]["name"] == "CalculiX" and "twin" not in [check["name"] for check in written["checks"]]
     assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read"]
+    second = next(c for c in written["standing"]["checks"] if c["name"] == "second solver")
+    assert second["verdict"] == "not run" and "the part has a hole" in second["says"]
 
 
 @needs_gmsh

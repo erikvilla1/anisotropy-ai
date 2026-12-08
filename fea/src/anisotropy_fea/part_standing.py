@@ -1,0 +1,287 @@
+"""A part's answer judged by its own checks, read before anything is said of it (ADR-0186 amendment 1, slice S2 of the FEA agent: its
+self-checks).
+
+A solve answers `anisotropy.part-result.v1` with checks of its own (`part_solve`, `part_shell`, `part_job`): the reactions balance the
+loads in force and in moment, the mesh is fine enough beside small features, and, where our shell answered, a second solver agrees. Those
+are facts from code. An analyst reads more before trusting a number: whether its peak sits where the model makes a stress rise without
+limit, whether the part was held at all, whether a linear answer still holds, whether a wall is too thick for a shell. This reads them
+all into one standing, `anisotropy.part-standing.v1`, that every answer about the result opens with:
+
+- `checks`: each check by its name, with its verdict (`pass`, `warn`, `fail` or `not run`), what it says and what it touches (the walls);
+- `trusted`: false when a check fails, or warns on the wall whose strength ratio governs;
+- `governing`: the wall with the lowest strength ratio, its ratio, ply and place, or null when no wall has one;
+- `opening`: the answer's first sentences: the governing value, what held, and what did not.
+
+The checks, in the order they are said:
+
+- `balance`: the result's own `equilibrium` and `moment equilibrium` checks; a part whose reactions do not balance its loads fails.
+- `held`: the supports against every rigid motion, by the reading's rigid body check (`part_reading`); a part left free to move fails,
+  however the solver answered (it held the part by its numbers alone), and one that "may" be free warns.
+- `mesh at small features`: the result's own check (`part_solve.MESH_CHECK`), warning on the walls it names.
+- `second solver`: the result's twin check (`part_shell.twin_check`): pass, warn where the two differ, `not run` with why, or `not run`
+  where CalculiX answered (a part with a hole: no second solver yet).
+- `singular point`: a wall's lowest strength ratio lies within `NEAR_ELEMENTS` elements of a point force, an end of a held edge, or an
+  edge where walls meet at an angle. A stress there rises each time the mesh is refined (a point load, the corner of a support, a sharp
+  joint): the value is the mesh's, not the part's. It warns, and names the place; reading a short distance away is the agent's skill (S3).
+  Along a held edge away from its ends the stress is the bending the support carries, a value a finer mesh settles on: not a warning.
+- `linear`: the largest displacement against the part. Past `LARGE_TURN` of the part's longest side the part turns enough that a linear
+  answer no longer follows it; past `LINEAR_SHARE` of the laminate's thickness, where the part is held at two edges or more, it stiffens
+  as it stretches and a linear answer can read high. Either warns, naming the large deflection solve as the check.
+- `shell`: a wall less than `part_reading.THICK_SPAN` times as wide as its laminate is thick warns: a shell holds its shear through the
+  thickness to one fixed share.
+- `hand value` and `solver warnings`: `not run`, with why (no hand value for a general part yet; the solvers' warnings are not read yet).
+
+Nothing here computes a stress or a strength ratio (ADR-0001): every number is the result's, the map's or the setup's, and the distances
+are geometry. A result that is not one is refused (`PartStandingRefused`).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from .part_reading import THICK_SPAN, edge_points, nameless, read_part_model
+
+SCHEMA = "anisotropy.part-standing.v1"
+VERDICTS = ("pass", "warn", "fail", "not run")
+NEAR_ELEMENTS = 1.5  # a governing place this many elements from a point force, a support's end or a joint is in an element touching it
+LINEAR_SHARE = 0.5  # a largest displacement past half the laminate's thickness, held at two edges or more: membrane stiffening (rule of thumb)
+LARGE_TURN = 0.1  # a largest displacement past a tenth of the part's longest side: large rotation (rule of thumb)
+BALANCE = ("equilibrium", "moment equilibrium")
+MESH_CHECK = "mesh at small features"
+TWIN = "twin"
+CORNER_JOINS = ("corner", "tee", "crossing")  # joins at an angle; `smooth` runs on
+SHORT = {"balance": "the reactions balance the loads", "held": "the supports hold the part against every rigid motion",
+         "mesh at small features": "the mesh is fine enough at its small features", "second solver": "a second solver agrees",
+         "singular point": "no lowest strength ratio sits on a singular point", "linear": "the deflection is small enough for a linear answer",
+         "shell": "every wall is thin enough for a shell"}
+
+
+class PartStandingRefused(ValueError):
+    """A result, a map or a setup that cannot be read for a standing."""
+
+
+def _check(name: str, verdict: str, says: str, walls: list[str] | None = None) -> dict[str, Any]:
+    return {"name": name, "verdict": verdict, "says": says, "walls": walls or []}
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _num(value: float, figures: int = 3) -> str:
+    return f"{value:.{figures}g}"
+
+
+def _segments(wall: dict, edge: dict) -> tuple[np.ndarray, np.ndarray, bool] | None:
+    """An edge as a straight piece (its two ends), or a point (both ends its middle); and whether it is known to be straight."""
+    points, straight = edge_points(wall, edge)
+    if not points:
+        return None
+    return (points[0], points[-1], straight)
+
+
+def _distance(point: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
+    ab = b - a
+    length2 = float(np.dot(ab, ab))
+    t = 0.0 if length2 == 0 else min(1.0, max(0.0, float(np.dot(point - a, ab)) / length2))
+    return float(np.linalg.norm(point - (a + t * ab)))
+
+
+def _laminate_thickness(setup: dict) -> dict[str, float]:
+    """Each wall's laminate thickness, mm, from its region's plies."""
+    out: dict[str, float] = {}
+    for region in setup.get("regions") or []:
+        if not isinstance(region, dict):
+            continue
+        total = sum(float(p.get("thickness_mm") or 0.0) for p in region.get("plies") or [] if isinstance(p, dict))
+        for wall in region.get("walls") or []:
+            out[wall] = total
+    return out
+
+
+def _singular_places(part_map: dict, setup: dict) -> list[tuple[str, str, np.ndarray, np.ndarray, bool]]:
+    """Where a stress rises without limit in the model, each as (what, words, end, end, known straight): the ends of the held edges (where
+    the map gives them), the point forces and the edges where a wall meets another at an angle."""
+    walls = {w["id"]: w for w in part_map["walls"]}
+    places = []
+    for support in setup.get("supports") or []:
+        for pair in support.get("on") or []:
+            wall = walls.get(pair.get("wall"))
+            edge = next((e for e in (wall or {}).get("edges") or [] if e.get("id") == pair.get("edge")), None)
+            found = _segments(wall, edge) if edge else None
+            if found and found[2]:  # a straight edge's two ends; an edge whose ends are unknown is not guessed at
+                words = f"an end of the {support.get('holds')} edge {pair['wall']} {pair['edge']}"
+                places.extend(("support end", words, end, end, True) for end in found[:2])
+    for load in setup.get("loads") or []:
+        if load.get("is") == "point force" and isinstance(load.get("at_mm"), list):
+            at = np.asarray(load["at_mm"], dtype=float)
+            places.append(("point force", f"the point force {load.get('id')}", at, at, True))
+    angled = {frozenset((j.get("wall"), j.get("with"))) for j in part_map.get("wall_joins") or [] if j.get("is") in CORNER_JOINS}
+    for wall_id, wall in walls.items():
+        for edge in wall.get("edges") or []:
+            meets = [m for m in edge.get("meets") or [] if frozenset((wall_id, m)) in angled]
+            found = _segments(wall, edge) if meets else None
+            if found:
+                places.append(("corner", f"the corner where {wall_id} meets {_and(meets)}", *found))
+    return places
+
+
+def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
+    """The standing of a part's answer (see the module)."""
+    if not isinstance(result, dict) or result.get("schema") != "anisotropy.part-result.v1" or not isinstance(result.get("walls"), list):
+        raise PartStandingRefused("This is not a part's result")
+    checks_by_name = {c.get("name"): c for c in result.get("checks") or [] if isinstance(c, dict)}
+    size = float((result.get("mesh") or {}).get("element_size_mm") or 0.0)
+    rated = [w for w in result["walls"] if w.get("lowest_strength_ratio") is not None]
+    lowest = min(rated, key=lambda w: w["lowest_strength_ratio"]) if rated else None
+    checks: list[dict[str, Any]] = []
+
+    # balance
+    balance = [checks_by_name[name] for name in BALANCE if name in checks_by_name]
+    if not balance:
+        checks.append(_check("balance", "not run", "the result holds no balance check"))
+    elif all(c.get("passed") for c in balance):
+        checks.append(_check("balance", "pass", "the supports' reactions balance the loads in force and in moment"))
+    else:
+        checks.append(_check("balance", "fail", "the supports' reactions do not balance the loads: a support or a load is not what was meant"))
+
+    # held
+    reading = read_part_model(nameless(part_map), setup, size or None)
+    rigid = reading["supports_and_loads"]["rigid_body"]
+    if rigid["held"]:
+        checks.append(_check("held", "pass", "the supports hold the part against every rigid motion"))
+    else:
+        words = "; ".join(rigid["free_words"])
+        if rigid["certain"]:
+            checks.append(_check("held", "fail", f"the supports leave the part free to {words}: the solver held it by its numbers alone, so "
+                                                 "this answer is not one to use; hold one more edge"))
+        else:
+            checks.append(_check("held", "warn", f"the supports may leave the part free to {words} (an edge's ends are not known from the "
+                                                 "map): if the reactions are tiny against the loads, it was not held"))
+
+    # mesh at small features
+    mesh = checks_by_name.get(MESH_CHECK)
+    if mesh is None:
+        checks.append(_check(MESH_CHECK, "not run", "the result holds no check of its mesh at small features"))
+    elif mesh.get("passed"):
+        checks.append(_check(MESH_CHECK, "pass", str(mesh.get("says") or "the mesh is fine enough at the part's small features")))
+    else:
+        checks.append(_check(MESH_CHECK, "warn", str(mesh.get("says")), list(mesh.get("walls") or [])))
+
+    # second solver
+    twin = checks_by_name.get(TWIN)
+    solver = (result.get("solver") or {}).get("name")
+    if twin is None:
+        why = "the part has a hole, and its answer comes from the solver that would check it" if solver == "CalculiX" else \
+            "no second solver was run for this answer"
+        checks.append(_check("second solver", "not run", why))
+    elif twin.get("run") is False:
+        checks.append(_check("second solver", "not run", str(twin.get("why") or "it could not run")))
+    elif twin.get("passed"):
+        checks.append(_check("second solver", "pass", "a second solver gives the same displacements and stresses away from supports, loads, "
+                                                      "joints and free edges"))
+    else:
+        checks.append(_check("second solver", "warn", "a second solver differs on some values: treat this answer with care",
+                             [w["id"] for w in result["walls"]]))
+
+    # singular point
+    if size <= 0:
+        checks.append(_check("singular point", "not run", "the result states no element size"))
+    else:
+        reach = NEAR_ELEMENTS * size
+        found = []
+        places = _singular_places(part_map, setup)
+        for wall in rated:
+            at = wall.get("at_mm")
+            if not isinstance(at, list):
+                continue
+            point = np.asarray(at, dtype=float)
+            for what, words, a, b, _ in places:
+                if _distance(point, a, b) <= reach:
+                    found.append((wall["id"], what, words))
+                    break
+        if found:
+            said = "; ".join(f"{wall}'s lowest strength ratio lies at {words}" for wall, _, words in found)
+            checks.append(_check("singular point", "warn", f"{said}: a stress there can rise each time the mesh is refined, so the value may be "
+                                                           "the mesh's, not the part's; read it a short distance away, refine the mesh there, "
+                                                           "or give the real radius or bearing area", [wall for wall, _, _ in found]))
+        else:
+            checks.append(_check("singular point", "pass", "no wall's lowest strength ratio lies at a point force, the end of a held edge "
+                                                           "or a joint at an angle"))
+
+    # linear
+    thickness = _laminate_thickness(setup)
+    d = result.get("displacement") or {}
+    largest, on = d.get("largest_mm"), d.get("wall")
+    t = thickness.get(on)
+    longest = max((float(v) for v in ((reading["shape"].get("box") or {}).get("size_mm") or [])), default=0.0)
+    edges_held = len({(p.get("wall"), p.get("edge")) for s in setup.get("supports") or [] for p in s.get("on") or [] if isinstance(p, dict)})
+    if largest is None or not t or longest <= 0:
+        checks.append(_check("linear", "not run", "the result or the setup states no largest displacement or no laminate thickness"))
+    elif float(largest) > LARGE_TURN * longest:
+        checks.append(_check("linear", "warn", f"the largest displacement, {_num(float(largest))} mm on {on}, is {_num(100 * float(largest) / longest, 2)} % "
+                                               f"of the part's longest side, {_num(longest)} mm: past about a tenth the part turns too far "
+                                               "for a linear answer to follow it; a large deflection solve checks it", [on]))
+    elif float(largest) > LINEAR_SHARE * t and edges_held >= 2:
+        checks.append(_check("linear", "warn", f"the largest displacement, {_num(float(largest))} mm on {on}, is {_num(float(largest) / t, 2)} "
+                                               f"times its laminate's {_num(t)} mm thickness: past about half, a part held at two edges or "
+                                               "more stiffens as it stretches and a linear answer can read high; a large deflection solve "
+                                               "checks it", [on]))
+    else:
+        checks.append(_check("linear", "pass", f"the largest displacement, {_num(float(largest))} mm on {on}, is small enough for a linear "
+                                               "answer"))
+
+    # shell
+    thick = [w["id"] for w in reading["shape"]["walls"] if w["thick_for_a_shell"]]
+    if thick:
+        checks.append(_check("shell", "warn", f"{_and(thick)} {'is' if len(thick) == 1 else 'are'} less than {THICK_SPAN:g} times as wide as "
+                                              "thick: a shell holds the shear through the thickness to one fixed share, so the stresses there "
+                                              "can be off", thick))
+    else:
+        checks.append(_check("shell", "pass", f"every wall is at least {THICK_SPAN:g} times as wide as its laminate is thick"))
+
+    checks.append(_check("hand value", "not run", "no hand value is worked for a part of any shape yet"))
+    checks.append(_check("solver warnings", "not run", "the solvers' own warnings are not read yet"))
+
+    governing = None if lowest is None else {"wall": lowest["id"], "ratio": lowest["lowest_strength_ratio"], "ply": lowest.get("ply"),
+                                             "at_mm": lowest.get("at_mm"), "criterion": lowest.get("criterion"), "mode": lowest.get("mode")}
+    gov_wall = lowest["id"] if lowest else None
+    against = [c for c in checks if c["verdict"] == "fail"
+               or (c["verdict"] == "warn" and (not c["walls"] or gov_wall in c["walls"] or c["name"] in ("held", "linear")))]
+    trusted = not against
+    return {"schema": SCHEMA, "trusted": trusted, "governing": governing, "checks": checks,
+            "opening": opening(result, checks, governing, trusted)}
+
+
+def opening(result: dict, checks: list[dict], governing: dict | None, trusted: bool) -> str:
+    """The answer's first sentences: the governing value, what held, what did not."""
+    if governing:
+        first = f"Lowest strength ratio {_num(float(governing['ratio']), 3)} on {governing['wall']}, ply {governing['ply']}."
+    else:
+        d = result.get("displacement") or {}
+        first = f"Largest displacement {_num(float(d.get('largest_mm') or 0.0))} mm on {d.get('wall')}; no wall has a strength ratio."
+    held = [SHORT[c["name"]] for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
+    out = [first]
+    if not trusted:
+        out.append("Not to be trusted yet:")
+    bad = [c for c in checks if c["verdict"] in ("fail", "warn")]
+    out.extend(f"{c['says'][0].upper()}{c['says'][1:]}." for c in bad)
+    if held:
+        out.append(f"{held[0][0].upper()}{held[0][1:]}" + (f"; {'; '.join(held[1:])}." if len(held) > 1 else "."))
+    not_run = [c["name"] for c in checks if c["verdict"] == "not run"]
+    if not_run:
+        out.append(f"Not checked: {_and(not_run)}.")
+    return " ".join(out)
+
+
+def standing_of(answer: dict, part_map: dict, setup: dict) -> dict[str, Any] | None:
+    """The standing to add to a job's answer, or None when it cannot be read (the answer stands without one)."""
+    try:
+        return part_standing(answer, part_map, setup)
+    except Exception:  # noqa: BLE001  a standing that cannot be read never stops an answer
+        return None
+
+
+__all__ = ["SCHEMA", "VERDICTS", "PartStandingRefused", "part_standing", "standing_of", "opening"]
