@@ -9,6 +9,8 @@ of the laminate around it.
     damage      the diameter of the deepest cut
     steps       how many, the length of each ledge, and how many plies each step removes (one unless said)
     patch       its ply material and its angles, deepest ply first; unless said, the material and the angles of the plies removed
+    pocket      the deepest step, filled with patch plies unless a resin is stated (ADR-0198): a resin cast into it, level with
+                the ledge above it, and the patch's plies over it, one group fewer
     cover       plies over the patch, and how far they reach past the widest cut
     adhesive    its shear modulus, the thickness of the bondline, and its shear strength when the elastic limit is wanted
     panel       the length (along the load) and the width of the laminate drawn around the repair
@@ -19,6 +21,12 @@ of the laminate around it.
 
 Steps and groups are counted from the top face down: step 1 is the widest cut, and group 1 the patch plies that fill it. The
 load runs along x, the repair's middle is at x = 0 and z is 0 at the bottom face. SI throughout: m, Pa.
+
+A pocket filled with resin (ADR-0198) is the deepest step's cut, the damage's diameter across, cast full of a stated resin
+(isotropic: its Young's modulus and Poisson's ratio) up to the ledge of the step above it. The resin is cast against the cut:
+no adhesive lines the pocket's floor or its cut face. The adhesive on the ledge above runs on over the resin's top, and the
+patch's groups fill the steps above the pocket, so the patch has one group fewer than the repair has steps. A pocket needs a
+step above it and plies under it: at least two steps, and a cut that does not go through.
 
 In an external repair (ADR-0131 amendment 1) nothing is cut in steps. The damage is cut out as a round hole through every
 ply, and a patch made flat is bonded on the laminate's top face over it: one flat bondline, the patch's longest plies on it
@@ -64,6 +72,8 @@ PANEL_HOLDS = ("flat", "ends")
 # How a ply's fibres run (ADR-0197): all along 1 (a unidirectional tape), or both along 1 and along 2 (a woven fabric,
 # its warp and its weft). A ply is a tape unless said.
 WEAVES = ("tape", "woven")
+# What fills the deepest step (ADR-0198): patch plies, as every step is filled unless said, or a resin cast into it.
+POCKET_FILLS = ("patch", "resin")
 # The face a gauge on a gripped strip reads (ADR-0196): the laminate's back face, or the front, the repair's own side, where
 # it reads whatever lies on top there (the laminate, the patch or a cover ply).
 GAUGE_FACES = ("back", "front")
@@ -205,6 +215,30 @@ class RepairMaterial:
 
 
 @dataclass(frozen=True)
+class PocketResin:
+    """A resin cast into a flush repair's deepest step, its pocket, in place of patch plies (ADR-0198): isotropic, its
+    Young's modulus (Pa) and Poisson's ratio, and its name."""
+
+    modulus_pa: float
+    poisson_ratio: float
+    name: str = "Resin"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "modulus_pa", _positive(self.modulus_pa, "The pocket resin's Young's modulus"))
+        nu = self.poisson_ratio
+        if isinstance(nu, bool) or not isinstance(nu, (int, float)) or not math.isfinite(nu) or not -1 < nu < 0.5:
+            raise RepairError(f"The pocket resin's Poisson's ratio must be above -1 and below 0.5, got {nu!r}")
+        object.__setattr__(self, "poisson_ratio", float(nu))
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise RepairError("The pocket resin needs a name")
+
+    @property
+    def shear_modulus_pa(self) -> float:
+        """G = E / (2 (1 + nu)), as for any isotropic solid."""
+        return self.modulus_pa / (2 * (1 + self.poisson_ratio))
+
+
+@dataclass(frozen=True)
 class Repair:
     """A stepped patch repair. Angles are in degrees from x, the load's direction; a list of the laminate's or the patch's
     plies starts at the lowest ply. `kind` is "flush" (a stepped cut filled level) or "external" (a stepped patch bonded on
@@ -212,7 +246,8 @@ class Repair:
     the panel's whole width, a flush one cut straight across it (ADR-0131 amendment 4), an external one bonded over a round hole.
     `panel_held` is "flat" (held flat on its back face) or "ends" (gripped at its two ends, free to bend between them, ADR-0195):
     the panel's length is then its length free between the grips. A gripped strip may state a gauge (ADR-0196), as its test
-    reads it: `gauge_length_m` long, centred on the repair, on the `gauge_face` ("back" or "front")."""
+    reads it: `gauge_length_m` long, centred on the repair, on the `gauge_face` ("back" or "front"). A flush repair's deepest
+    step may be filled with a resin, `pocket` (ADR-0198), in place of patch plies."""
 
     parent_material: RepairMaterial
     parent_angles: tuple[float, ...]
@@ -235,6 +270,7 @@ class Repair:
     panel_held: str = "flat"
     gauge_length_m: float | None = None
     gauge_face: str = "back"
+    pocket: PocketResin | None = None
 
     def __post_init__(self) -> None:
         set_ = lambda name, value: object.__setattr__(self, name, value)  # noqa: E731
@@ -262,6 +298,8 @@ class Repair:
             raise RepairError("Only a strip can be gripped at its ends and free to bend: a round repair's panel bends in three dimensions, "
                               "which the slice through its middle cannot follow. Make the repair a strip, or hold the panel flat")
         self._gauge(set_)
+        if self.pocket is not None and not isinstance(self.pocket, PocketResin):
+            raise RepairError("The pocket's resin must be stated as a resin: its Young's modulus and Poisson's ratio")
         if self.kind == "external":
             self._external(set_)
             return
@@ -271,6 +309,12 @@ class Repair:
         if self.plies_removed > len(self.parent_angles):
             raise RepairError(f"{self.steps} steps of {self.plies_per_step} plies remove {self.plies_removed} plies, and the laminate has "
                               f"{len(self.parent_angles)}")
+        if self.pocket is not None and self.steps < 2:
+            raise RepairError("A resin-filled pocket is the deepest step, and the patch's plies fill the steps above it: a repair with a "
+                              "pocket needs at least two steps")
+        if self.pocket is not None and self.through:
+            raise RepairError("A resin-filled pocket rests on the plies the cut leaves under it, and a cut through every ply leaves none: "
+                              "cut fewer plies, or fill the deepest step with patch plies")
         if self.patch_material is None:
             set_("patch_material", self.parent_material)
         elif not isinstance(self.patch_material, RepairMaterial):
@@ -278,10 +322,13 @@ class Repair:
         if not math.isclose(self.patch_material.ply_thickness_m, self.parent_material.ply_thickness_m, rel_tol=1e-9):
             raise RepairError("The patch's plies must be as thick as the laminate's: each group of patch plies fills the step cut for it "
                               f"(patch {self.patch_material.ply_thickness_m:g} m, laminate {self.parent_material.ply_thickness_m:g} m)")
-        removed = self.parent_angles[len(self.parent_angles) - self.plies_removed:]
+        removed = self.parent_angles[len(self.parent_angles) - self.plies_removed:]  # lowest first: the pocket's plies first
+        if self.pocket is not None:
+            removed = removed[self.plies_per_step:]
         set_("patch_angles", removed if self.patch_angles is None else _angles(self.patch_angles, "The patch's layup"))
-        if len(self.patch_angles) != self.plies_removed:
-            raise RepairError(f"The patch needs {self.plies_removed} plies, one for each ply removed, and {len(self.patch_angles)} are listed")
+        if len(self.patch_angles) != self.patch_plies:
+            each = "one for each ply removed above the pocket's resin" if self.pocket is not None else "one for each ply removed"
+            raise RepairError(f"The patch needs {self.patch_plies} plies, {each}, and {len(self.patch_angles)} are listed")
         set_("cover_angles", _angles(self.cover_angles, "The cover plies"))
         if self.cover_angles:
             set_("cover_overlap_m", _positive(self.cover_overlap_m, "The cover plies' overlap"))
@@ -351,6 +398,8 @@ class Repair:
 
     def _external(self, set_) -> None:
         """The checks of a patch bonded on top over a hole."""
+        if self.pocket is not None:
+            raise RepairError("A patch bonded on top has no stepped cut to fill: only a flush repair's deepest step may be filled with resin")
         if self.patch_material is None:
             set_("patch_material", self.parent_material)
         elif not isinstance(self.patch_material, RepairMaterial):
@@ -396,14 +445,19 @@ class Repair:
         return self.plies * self.ply_thickness_m
 
     @property
+    def patch_groups(self) -> int:
+        """How many groups of plies the patch has: one for each step, less the pocket's when it is filled with resin."""
+        return self.steps - (self.pocket is not None)
+
+    @property
     def patch_plies(self) -> int:
-        """How many plies the patch has: one group for each step."""
-        return self.steps * self.plies_per_step
+        """How many plies the patch has: one group for each step it fills."""
+        return self.patch_groups * self.plies_per_step
 
     @property
     def plies_removed(self) -> int:
         """The laminate plies the steps cut: none under an external patch, whose hole is the damage itself."""
-        return 0 if self.external else self.patch_plies
+        return 0 if self.external else self.steps * self.plies_per_step
 
     @property
     def group_thickness_m(self) -> float:
@@ -413,7 +467,7 @@ class Repair:
 
     @property
     def patch_thickness_m(self) -> float:
-        return self.steps * self.group_thickness_m
+        return self.patch_groups * self.group_thickness_m
 
     @property
     def through(self) -> bool:
@@ -477,7 +531,14 @@ class Repair:
         return from_top // self.plies_per_step + 1 if from_top < self.plies_removed else None
 
     def patch_group(self, step: int) -> tuple[float, ...]:
-        """The angles of the patch plies of step `step`, lowest first."""
+        """The angles of the patch plies of step `step`, lowest first: none in a pocket filled with resin (ADR-0198)."""
         self.cut_radius_m(step)
-        start = (step - 1 if self.external else self.steps - step) * self.plies_per_step
+        if self.pocket is not None and step == self.steps:
+            return ()
+        start = (step - 1 if self.external else self.patch_groups - step) * self.plies_per_step
         return self.patch_angles[start:start + self.plies_per_step]
+
+    def patch_over(self, groups: int) -> tuple[float, ...]:
+        """The angles of patch groups 1 to `groups` (step 1 the top), lowest first: the patch plies that lie over step
+        `groups`'s ledge in a flush repair."""
+        return tuple(angle for step in range(groups, 0, -1) for angle in self.patch_group(step))

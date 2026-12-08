@@ -16,8 +16,8 @@ import pytest
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.repair import (
-    Adhesive, Repair, RepairError, RepairMaterial, Step, areas, bond_lengths, check_regions, lap_steps, region_at, regions, repair_from_dict,
-    repair_lap, repair_report, shared_stiffnesses, step_lap, stretching_matrix, volumes,
+    Adhesive, PocketResin, Repair, RepairError, RepairMaterial, Step, areas, bond_lengths, check_regions, lap_steps, region_at, regions, repair_from_dict,
+    repair_lap, repair_report, resin_stiffness, shared_stiffnesses, step_lap, stretching_matrix, volumes,
 )
 from anisotropy_engine.units import UNIT_SYSTEMS
 
@@ -78,7 +78,7 @@ def answers(case: dict) -> dict:
     made, load_ = repair_from_dict({key: value for key, value in case.items() if key != "expected"})
     report = repair_report(made, case["units"], load_)
     lap = report["lap"]
-    kinds = ("parent", "adhesive", "patch", "cover")
+    kinds = ("parent", "adhesive", "patch", "cover") + (("resin",) if "resin" in report["areas"] else ())  # a pocket's resin (ADR-0198)
     bond = report["bond_lengths"]
     got = {
         "cut_radii": report["sizes"]["cut_radii"],
@@ -837,3 +837,115 @@ def test_a_tape_with_a_weft_and_a_library_record_said_otherwise_are_refused():
         repair_from_dict({**tape, "parent": {**tape["parent"], "weave": "woven"}})
     with pytest.raises(RepairError, match=r"is Woven .*so its weave is 'woven', not 'tape'"):
         repair_from_dict({**tape, "parent": {"library": "as4-8552s-pw", "layup": [0, 90, 45, -45, -45, 45, 90, 0], "weave": "tape"}})
+
+
+# ------------------------------------------------------------------------------------------------- a pocket filled with resin
+
+RESIN = PocketResin(3.5e9, 0.35, "Test resin")
+
+
+def test_a_pocket_filled_with_resin_is_cast_against_the_deepest_cut_and_the_patch_fills_the_steps_above_it():
+    """ADR-0198: the deepest step's cut is cast full of resin up to the ledge above it, with no adhesive on its floor or up
+    its cut face; the ledge's adhesive runs on over the resin from the middle, and the patch has one group fewer, in the
+    angles of the plies removed above the pocket."""
+    made, plain = repair(pocket=RESIN), repair()
+    t, g, eta, h = PLY.ply_thickness_m, made.group_thickness_m, FILM.thickness_m, made.thickness_m
+    assert made.plies_removed == plain.plies_removed == 4 and made.patch_groups == 3 and made.patch_plies == 3
+    assert made.patch_angles == (-45.0, 0.0, 45.0)  # the 90 degree ply the deepest step removed is the resin's
+    assert made.patch_group(4) == () and [made.patch_group(step) for step in (3, 2, 1)] == [(-45.0,), (0.0,), (45.0,)]
+    assert made.patch_over(4) == made.patch_over(3) == (-45.0, 0.0, 45.0) and made.patch_over(1) == (45.0,)
+    assert made.patch_thickness_m == pytest.approx(3 * t) and made.depth_m == plain.depth_m
+    check_regions(made)
+    floor, (r4, r3) = h - made.depth_m, (made.cut_radius_m(4), made.cut_radius_m(3))
+    by_name = {part.name: part for part in regions(made)}
+    assert "Adhesive on the floor" not in by_name and "Adhesive on the cut face of step 4" not in by_name
+    resin, over, ledge = by_name["Resin in the pocket"], by_name["Adhesive over the resin"], by_name["Adhesive on the ledge of step 3"]
+    face = by_name["Resin against the cut face of step 4"]  # one bondline wide, so the slice may leave the butt joint open
+    assert (resin.kind, resin.r0, resin.r1, resin.z0, resin.z1) == ("resin", 0.0, pytest.approx(r4 - eta), floor, pytest.approx(floor + g))
+    assert (face.kind, face.r0, face.r1, face.z0, face.z1) == ("resin", pytest.approx(r4 - eta), r4, floor, pytest.approx(floor + g))
+    assert (over.r0, over.r1, over.z0, over.z1) == (0.0, r4, pytest.approx(floor + g), pytest.approx(floor + g + eta))
+    assert (ledge.r0, ledge.r1, ledge.z0) == (r4, r3, pytest.approx(floor + g))
+    assert region_at(made, 5e-3, floor + g / 2) == "resin" and region_at(made, r4 - eta / 2, floor + g / 2) == "resin"  # up to the cut
+    assert region_at(made, 5e-3, floor + g + eta / 2) == "adhesive" and region_at(made, 5e-3, floor + g + 1.5 * eta) == "patch"
+    assert region_at(made, 5e-3, floor - t / 2) == "parent"
+    # the same envelope, filled: the resin takes the place of the deepest group and of the adhesive around it
+    got, before = areas(made), areas(plain)
+    assert set(got) == set(before) | {"resin"} and "resin" not in before
+    assert got["resin"] == pytest.approx(r4 * g, rel=1e-12) and got["parent"] == pytest.approx(before["parent"], rel=1e-12)
+    assert got["patch"] == pytest.approx(sum((made.cut_radius_m(step) - eta) * g for step in (1, 2, 3)), rel=1e-12)
+    assert sum(got.values()) == pytest.approx(sum(before.values()), rel=1e-12)
+    assert volumes(made)["resin"] == pytest.approx(math.pi * r4**2 * g, rel=1e-12)
+    assert sum(volumes(made).values()) == pytest.approx(sum(volumes(plain).values()), rel=1e-12)
+    bond = bond_lengths(made)
+    assert bond["floor"] == 0.0 and bond["resin"] == pytest.approx(r4) and "resin" not in bond_lengths(plain)
+    assert bond["cut_faces"] == pytest.approx(3 * (g - eta)) and bond["ledges"] == pytest.approx(bond_lengths(plain)["ledges"])
+
+
+@pytest.mark.parametrize("changes, words", [
+    (dict(steps=1), r"needs at least two steps"),
+    (dict(steps=8), r"a cut through every ply leaves none"),
+    (dict(patch_angles=(90, -45, 0, 45)), r"The patch needs 3 plies, one for each ply removed above the pocket's resin, and 4 are listed"),
+    (dict(pocket="epoxy"), r"must be stated as a resin"),
+])
+def test_a_pocket_needs_a_step_above_it_and_plies_under_it(changes, words):
+    with pytest.raises(RepairError, match=words):
+        repair(**{"pocket": RESIN, **changes})
+
+
+@pytest.mark.parametrize("values, words", [
+    ((-3e9, 0.35), r"Young's modulus"),
+    ((3e9, 0.5), r"Poisson's ratio must be above -1 and below 0\.5"),
+    ((3e9, True), r"Poisson's ratio"),
+    ((3e9, 0.35, " "), r"needs a name"),
+])
+def test_a_pocket_resin_is_stated_by_its_modulus_and_poissons_ratio(values, words):
+    with pytest.raises(RepairError, match=words):
+        PocketResin(*values)
+    assert RESIN.shear_modulus_pa == pytest.approx(3.5e9 / 2.7)
+    stiffness = resin_stiffness(RESIN)
+    compliance = np.linalg.inv(stiffness)
+    assert 1 / compliance[0, 0] == pytest.approx(3.5e9, rel=1e-12) and -compliance[0, 1] / compliance[0, 0] == pytest.approx(0.35, rel=1e-12)
+    assert stiffness[3, 3] == stiffness[5, 5] == pytest.approx(RESIN.shear_modulus_pa, rel=1e-12)
+
+
+def test_over_the_resin_the_lap_shears_the_resin_in_series_with_the_adhesive():
+    """The lap's last stretch runs over the pocket: the patch over the plies left under it, with the resin's thickness over its
+    shear modulus added to the adhesive's. A layer in series is a thicker bondline of the same adhesive, to the last digit."""
+    made = repair(pocket=RESIN)
+    steps, names, continues = lap_steps(made)
+    assert names == ["Ledge of step 1", "Ledge of step 2", "Ledge of step 3", "Over the resin"] and continues
+    last, layer = steps[-1], made.group_thickness_m / RESIN.shear_modulus_pa
+    assert last.layer_m_per_pa == pytest.approx(layer, rel=1e-12) and all(step.layer_m_per_pa == 0 for step in steps[:-1])
+    assert last.length_m == pytest.approx(made.cut_radius_m(4)) and last.outer_thickness_m == pytest.approx(3 * PLY.ply_thickness_m)
+    assert last.inner_thickness_m == pytest.approx(4 * PLY.ply_thickness_m)  # the plies left under the pocket
+    thicker = Adhesive(shear_modulus_pa=FILM.shear_modulus_pa, thickness_m=FILM.thickness_m + layer * FILM.shear_modulus_pa)
+    bare = dataclasses.replace(last, layer_m_per_pa=0.0)
+    with_layer, as_bondline = step_lap([last], FILM, 150e3, inner_continues=True), step_lap([bare], thicker, 150e3, inner_continues=True)
+    assert with_layer.forces[-1] == pytest.approx(as_bondline.forces[-1], rel=1e-12)
+    assert with_layer.shear_at_ends[0, 0] == pytest.approx(as_bondline.shear_at_ends[0, 0], rel=1e-12)
+    with pytest.raises(ValueError, match="layer in series"):
+        Step(1e-3, 1e-3, 50e9, 1e-3, 50e9, -1.0)
+
+
+def test_a_file_fills_the_deepest_step_with_a_stated_resin_or_with_patch_plies():
+    case = load(EXAMPLE)
+    resin = {"fill": "resin", "E": 3500.0, "nu": 0.35, "name": "A resin"}
+    made, load_ = repair_from_dict({**case, "pocket": resin})
+    assert made.pocket == PocketResin(3.5e9, 0.35, "A resin") and made.patch_angles == (-45.0, 0.0, 45.0)
+    report = repair_report(made, "mm-MPa", load_)
+    assert report["pocket"] == {"fill": "resin", "name": "A resin", "E": pytest.approx(3500.0), "nu": 0.35}
+    assert report["areas"]["resin"] > 0 and report["bond_lengths"]["resin"] == pytest.approx(12.5)
+    assert report["sizes"]["patch_thickness"] == pytest.approx(3 * report["sizes"]["thickness"] / 8)
+    assert [step["name"] for step in report["lap"]["steps"]][-1] == "Over the resin"
+    unnamed, _ = repair_from_dict({**case, "pocket": {"fill": "resin", "E": 3500.0, "nu": 0.35}})
+    assert unnamed.pocket.name == "Resin"
+    plain = repair_report(*repair_from_dict(case)[:1], "mm-MPa")
+    assert repair_report(*repair_from_dict({**case, "pocket": {"fill": "patch"}})[:1], "mm-MPa") == plain and plain["pocket"] is None
+    for table, words in (({}, r"say what fills the deepest step"), ({"fill": "glue"}, r"fill must be one of patch, resin"),
+                         ({"fill": "patch", "E": 3500.0}, r"\[pocket\] has values a repair does not read: E"),
+                         ({"fill": "resin", "E": 3500.0}, r"\[pocket\] is missing: nu"),
+                         ({"fill": "resin", "E": 3500.0, "nu": 0.6}, r"\[pocket\]: The pocket resin's Poisson's ratio")):
+        with pytest.raises(RepairError, match=words):
+            repair_from_dict({**case, "pocket": table})
+    with pytest.raises(RepairError, match=r"no stepped cut to fill"):
+        repair_from_dict({**load(EXTERNAL_EXAMPLE), "pocket": resin})

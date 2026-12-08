@@ -85,6 +85,18 @@ def adhesive_stiffness(adhesive: Adhesive) -> np.ndarray:
     return stiffness
 
 
+def resin_stiffness(pocket) -> np.ndarray:
+    """The stiffness of a pocket's resin (ADR-0198), 6 by 6, Pa: isotropic, from its Young's modulus and Poisson's ratio,
+    as `adhesive_stiffness` is from a shear modulus."""
+    g, nu = pocket.shear_modulus_pa, pocket.poisson_ratio
+    lam = 2 * g * nu / (1 - 2 * nu)
+    stiffness = np.zeros((6, 6))
+    stiffness[:3, :3] = lam
+    stiffness[np.arange(3), np.arange(3)] = lam + 2 * g
+    stiffness[np.arange(3, 6), np.arange(3, 6)] = g
+    return stiffness
+
+
 def plane_stress_stiffness(stiffness: np.ndarray) -> np.ndarray:
     """The stiffness of a layer free through its thickness (no stress on zz, yz or xz), 3 by 3 between the stresses and the
     strains xx, yy, xy: the three thickness strains are solved for and put back. For a ply this is the laminate theory's

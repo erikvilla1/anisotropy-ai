@@ -7,7 +7,11 @@ ledge. Each stretch of that path is one step of a stepped lap (`step_lap`):
 - on the ledge of step j (j = 1 at the top): the cover plies and patch groups 1 to j over the laminate less the plies
   steps 1 to j removed;
 - over the floor of a cavity that does not go through: the whole patch over the plies left under it, as far as the
-  repair's middle, which is a plane of symmetry: both carry on across it and the shear stress is zero there.
+  repair's middle, which is a plane of symmetry: both carry on across it and the shear stress is zero there;
+- over a pocket filled with resin (ADR-0198), in place of the floor: the patch over the plies left under the pocket, with the
+  resin between them shearing in series with the adhesive over it (its thickness over its shear modulus added to the
+  adhesive's), as far as the middle. The resin's own stretching along the load is left out: it is carried by neither
+  adherend, and its modulus is a few hundredths of a ply's.
 
 A cut through every ply has no floor: the lap ends at the deepest cut, where the laminate ends and the patch carries
 everything.
@@ -68,18 +72,18 @@ def lap_steps(repair: Repair) -> tuple[list[Step], list[str], bool]:
 
     cover = repair.material("cover")
 
-    def add(length: float, groups: int, name: str) -> None:
+    def add(length: float, groups: int, name: str, layer: float = 0.0) -> None:
         """One step: patch groups 1 to `groups` and the cover plies over the laminate less the plies those steps removed. The
         cover plies may be of a material of their own (ADR-0131 amendment 3): the outer stack's A matrix is the sum of its two
         parts', since a ply's share of A does not depend on where it lies."""
-        patch_plies = repair.patch_angles[(repair.steps - groups) * repair.plies_per_step:]  # lowest first
+        patch_plies = repair.patch_over(groups)  # lowest first
         parts = [(material, angles) for material, angles in ((patch, patch_plies), (cover, repair.cover_angles)) if angles]
         under = repair.parent_angles[:repair.plies - groups * repair.plies_per_step]
         outer_t = sum(len(angles) * material.ply_thickness_m for material, angles in parts)
         inner_t = len(under) * parent.ply_thickness_m
         outer = sum(stretching_matrix(material, angles) for material, angles in parts)
         outer_s, inner_s = shared_stiffnesses(outer, stretching_matrix(parent, under))
-        steps.append(Step(length, outer_t, outer_s / outer_t, inner_t, inner_s / inner_t))
+        steps.append(Step(length, outer_t, outer_s / outer_t, inner_t, inner_s / inner_t, layer))
         names.append(name)
 
     if repair.external:
@@ -95,7 +99,9 @@ def lap_steps(repair: Repair) -> tuple[list[Step], list[str], bool]:
         add(repair.cover_overlap_m, 0, "Cover overlap")
     for step, length in enumerate(repair.ledge_lengths_m, 1):
         add(length, step, f"Ledge of step {step}")
-    if not repair.through:
+    if repair.pocket is not None:
+        add(repair.cut_radius_m(repair.steps), repair.steps, "Over the resin", repair.group_thickness_m / repair.pocket.shear_modulus_pa)
+    elif not repair.through:
         add(repair.cut_radius_m(repair.steps), repair.steps, "Floor")
     if not steps:
         raise RepairError("The repair has no ledge to carry load across")

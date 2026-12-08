@@ -1087,6 +1087,8 @@ Differentiating the second with the last two gives one equation for $`N`$ in a s
 
 $`P`$ is the force the outer adherend carries where both strain alike, and $`1/\lambda`$ is the length over which the adhesive hands load across: a step much longer than a few $`1/\lambda`$ has a middle that carries no shear.
 
+A step may have a layer under its adhesive that shears with it, in series (a pocket's resin, ADR-0198, of thickness $`t_r`$ and shear modulus $`G_r`$). The same shear stress passes through both and their slips add, so $`\tau = (u_o - u_i) / (\eta/G + t_r/G_r)`$, and $`G/\eta`$ above becomes $`1/(\eta/G + t_r/G_r)`$: a layer in series is a thicker bondline of the same adhesive. The layer's own stretching along the load is carried by neither adherend.
+
 <!-- code: step_constants -->
 
 With $`x`$ from the middle of a step of length $`2c`$, and $`N_a`$, $`N_b`$ the force at its start and its end, the solution and its slope are
@@ -1195,6 +1197,14 @@ They add up to the section's own stiffness $`1/a_{11}`$, so the force $`P`$ the 
 
 <!-- code: lap_steps, shared_stiffnesses, repair_lap -->
 
+**A pocket filled with resin.** A flush repair's deepest step may be cast full of a stated resin in place of patch plies (ADR-0198), isotropic, of Young's modulus $`E_r`$ and Poisson's ratio $`\nu_r`$: the pocket. The resin is cast against the cut, so no adhesive lines the pocket's floor or its cut face; it fills the pocket out to $`R_n`$ and up to the ledge of step $`n - 1`$, and the adhesive on that ledge runs on over the resin's top from the middle. The resin's last $`\eta`$ against the cut face is a rectangle of its own, so that a solve may read that butt joint as it reads the adhesive's on the other cut faces. The patch has a group for each of steps 1 to $`n - 1`$, in the angles of the plies removed above the pocket unless said. A pocket needs a step above it and plies under it: at least two steps, and a cut that does not go through. In the half slice the resin's area is $`R_n g`$, the patch's is $`\sum_{j < n} (R_j - \eta) g`$, and the adhesive is the same envelope as above less the patch and the resin:
+
+```math
+A_{\text{resin}} = R_n\,g, \qquad A_{\text{adhesive}} = \sum_j R_j\,g + \eta\,(R_1 - \eta) - A_{\text{patch}} - A_{\text{resin}} + \eta\,(c + \eta)\,[\text{cover}]
+```
+
+The bondline has no floor and no cut face of step $`n`$; it has a stretch over the resin, $`R_n`$ long, which `bond_lengths` gives under its own name. The lap's last stretch runs over the pocket from $`R_n`$ to the middle: the whole patch over the plies left under the pocket, with the resin between them shearing in series with the adhesive (Section 16), a layer $`g / G_r`$. The resin's own stretching along the load is left out of the lap: its modulus is a few hundredths of a ply's, and the slice (`fea/docs/theory.md`, Section 11) shows the share it carries.
+
 **A patch bonded on top.** The description states a second kind of repair, an external one (ADR-0131 amendment 1). Nothing is cut in steps: the damage is cut out as a round hole of diameter $`d`$ through every ply, and a patch made flat is bonded on the laminate's top face over it, its longest plies on the bondline and each step above shorter by the step length $`L`$ at each edge. Its steps are counted from the laminate up, step 1 the longest, and with $`c`$ now the overlap of the shortest plies past the hole's edge, step $`j`$ reaches
 
 ```math
@@ -1221,7 +1231,7 @@ and isotropic in every direction also $`E_3 = E`$, $`G_{13} = G_{23} = G_{12}`$ 
 
 <!-- code: describe_repair, in_units -->
 
-Checks: `engine/tests/test_patch_repair.py`. Two of the cases of `engine/validation/patch_repair_cases/` are external patches, a strip of another material and ply thickness and a round one of the laminate's own ply, worked without the engine by `external_patch_repair` in `engine/validation/closed_forms.py`; over four external repairs the rectangles do not overlap, the two routes agree, and the areas, the volumes and the bondline equal the sums above. The cases of `engine/validation/patch_repair_cases/`, cross-ply laminates so that the stiffnesses can be written by hand, are worked without the engine in `engine/validation/closed_forms.py`: the sizes, areas and volumes from the sums above, each stack's stiffness as $`A_{11} - \nu A_{12}`$ with $`\nu`$ the contraction of the bonded section, and the lap by the general solution of every step with no shear stress at the middle; the engine agrees within $`10^{-9}`$. Over nine repairs (with and without cover plies, through and not, one or two plies a step) no two rectangles overlap, a grid of points over the slice gives the same part by both routes, and the areas and volumes equal the sums; the two stiffnesses of a bonded section add up to the section's and are the forces the stacks carry when the section is strained; a patch in the laminate's own angles restores the laminate's stiffness on every ledge; a lap of one step ending at a plane of symmetry equals its closed form. The mesh and the solids of the same rectangles are measured back in `fea/tests/test_repair_shape.py`.
+Checks: `engine/tests/test_patch_repair.py`. One case, a cross-ply patch over a pocket filled with resin, is worked by the same closed form with the resin's area and volume and its layer in series over the pocket; the engine agrees within $`10^{-9}`$, its envelope is the plain repair's, filled, and a layer in series equals a thicker bondline to the last digit. Two of the cases of `engine/validation/patch_repair_cases/` are external patches, a strip of another material and ply thickness and a round one of the laminate's own ply, worked without the engine by `external_patch_repair` in `engine/validation/closed_forms.py`; over four external repairs the rectangles do not overlap, the two routes agree, and the areas, the volumes and the bondline equal the sums above. The cases of `engine/validation/patch_repair_cases/`, cross-ply laminates so that the stiffnesses can be written by hand, are worked without the engine in `engine/validation/closed_forms.py`: the sizes, areas and volumes from the sums above, each stack's stiffness as $`A_{11} - \nu A_{12}`$ with $`\nu`$ the contraction of the bonded section, and the lap by the general solution of every step with no shear stress at the middle; the engine agrees within $`10^{-9}`$. Over nine repairs (with and without cover plies, through and not, one or two plies a step) no two rectangles overlap, a grid of points over the slice gives the same part by both routes, and the areas and volumes equal the sums; the two stiffnesses of a bonded section add up to the section's and are the forces the stacks carry when the section is strained; a patch in the laminate's own angles restores the laminate's stiffness on every ledge; a lap of one step ending at a plane of symmetry equals its closed form. The mesh and the solids of the same rectangles are measured back in `fea/tests/test_repair_shape.py`.
 
 ## 18. The repair's plies as solids (`repair/solid.py`)
 
@@ -1253,9 +1263,9 @@ C'_{ijkm} = a_{ip}\,a_{jq}\,a_{kr}\,a_{ms}\,C_{pqrs}, \qquad
 \mathbf{a} = \begin{bmatrix}\cos\theta & -\sin\theta & 0\\ \sin\theta & \cos\theta & 0\\ 0 & 0 & 1\end{bmatrix}
 ```
 
-A turned ply couples $`xx`$, $`yy`$ and $`zz`$ with the shear $`xy`$, and $`yz`$ with $`xz`$. The adhesive is isotropic, from its shear modulus $`G`$ and Poisson's ratio $`\nu`$; with $`\lambda = 2G\nu/(1 - 2\nu)`$ a direct stress is $`(\lambda + 2G)`$ times its own strain and $`\lambda`$ times each of the other two, computed by `adhesive_stiffness`.
+A turned ply couples $`xx`$, $`yy`$ and $`zz`$ with the shear $`xy`$, and $`yz`$ with $`xz`$. The adhesive is isotropic, from its shear modulus $`G`$ and Poisson's ratio $`\nu`$; with $`\lambda = 2G\nu/(1 - 2\nu)`$ a direct stress is $`(\lambda + 2G)`$ times its own strain and $`\lambda`$ times each of the other two, computed by `adhesive_stiffness`. A pocket's resin (ADR-0198) is isotropic the same way, from its Young's modulus $`E_r`$ and Poisson's ratio $`\nu_r`$ with $`G_r = E_r / (2 (1 + \nu_r))`$, computed by `resin_stiffness`.
 
-<!-- code: turned_stiffness, ply_stiffness, adhesive_stiffness -->
+<!-- code: turned_stiffness, ply_stiffness, adhesive_stiffness, resin_stiffness -->
 
 **Free through its thickness.** A layer with no stress on $`zz`$, $`yz`$ or $`xz`$ has those three strains solved for and put back. With $`k`$ the kept rows $`xx, yy, xy`$ and $`f`$ the freed ones, computed by `plane_stress_stiffness`:
 

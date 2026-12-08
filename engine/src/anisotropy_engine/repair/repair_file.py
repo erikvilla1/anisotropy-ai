@@ -61,13 +61,13 @@ import re
 from ..lamina import Lamina, Strengths
 from ..library import library_material
 from ..units import UNIT_SYSTEMS
-from .description import PATCH_SHAPES, REPAIR_KINDS, WEAVES, PlyEnergies, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
+from .description import PATCH_SHAPES, POCKET_FILLS, REPAIR_KINDS, WEAVES, PlyEnergies, PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
 from .lap_file import lap_report
 from .patch_lap import lap_steps, repair_lap
 from .section import areas, bond_lengths, check_regions, regions, volumes
 from .step_lap import Adhesive
 
-TABLES = ("parent", "damage", "steps", "patch", "cover", "adhesive", "panel", "applied")
+TABLES = ("parent", "damage", "steps", "patch", "pocket", "cover", "adhesive", "panel", "applied")
 TYPED_MATERIAL = ("name", "E1", "E2", "G12", "nu12", "ply_thickness")
 THROUGH = ("E3", "G13", "G23", "nu13", "nu23")  # a ply's constants through the thickness, for the solve of the slice (ADR-0132)
 STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
@@ -258,6 +258,7 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
             cover_material = _material(cover, "cover", si)
         cover_angles, cover_overlap = cover["layup"], si(cover["overlap"], "length")
     step_length, step_lengths = _step_lengths(steps["length"], si)
+    pocket = _pocket(data.get("pocket"), si) if "pocket" in data else None
     load = None
     if "applied" in data:
         load = si(_keys(data["applied"], "applied", {"load"})["load"], "N")
@@ -270,11 +271,30 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
             patch_angles=patch_angles, cover_angles=cover_angles, cover_overlap_m=cover_overlap, kind=kind, patch_overlap_m=patch_overlap,
             patch_shape=patch_shape, step_lengths_m=step_lengths, cover_material=cover_material, panel_held=panel.get("held", "flat"),
             gauge_length_m=si(panel["gauge"], "length", "gauge length") if "gauge" in panel else None, gauge_face=panel.get("gauge_face", "back"),
+            pocket=pocket,
         )
         check_regions(repair)
     except RepairError as error:
         raise RepairError(_lengths_as_written(str(error), system)) from error
     return repair, load
+
+
+def _pocket(table: object, si) -> PocketResin | None:
+    """[pocket]: what fills the deepest step (ADR-0198). `fill = "patch"` is what every step holds unless said, and states
+    nothing else; `fill = "resin"` states the resin cast into it: its Young's modulus `E`, its Poisson's ratio `nu`, and its
+    `name` when one is given."""
+    if not isinstance(table, dict) or "fill" not in table:
+        raise RepairError("[pocket]: say what fills the deepest step: fill = \"resin\" with the resin's E and nu, or fill = \"patch\"")
+    if table["fill"] not in POCKET_FILLS:
+        raise RepairError(f"[pocket]: fill must be one of {', '.join(POCKET_FILLS)}, got {table['fill']!r}")
+    if table["fill"] == "patch":
+        _keys(table, "pocket", {"fill"})
+        return None
+    stated = _keys(table, "pocket", {"fill", "E", "nu"}, {"name"})
+    try:
+        return PocketResin(si(stated["E"], "modulus", "Young's modulus"), stated["nu"], stated.get("name", "Resin"))
+    except RepairError as error:
+        raise RepairError(f"[pocket]: {error}") from error
 
 
 def _step_lengths(stated, si) -> tuple[float, tuple[float, ...]]:
@@ -313,6 +333,8 @@ def repair_report(repair: Repair, units: str, load_n_per_m: float | None = None)
         "patch_shape": repair.patch_shape,
         "panel_held": repair.panel_held,
         "gauge": None if repair.gauge_length_m is None else {"length": repair.gauge_length_m / length, "face": repair.gauge_face},
+        "pocket": None if repair.pocket is None else {"fill": "resin", "name": repair.pocket.name, "E": repair.pocket.modulus_pa / modulus,
+                                                      "nu": repair.pocket.poisson_ratio},
         "sizes": {
             "thickness": repair.thickness_m / length, "patch_thickness": repair.patch_thickness_m / length,
             "depth": repair.depth_m / length, "through": repair.through,

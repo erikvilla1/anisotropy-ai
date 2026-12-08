@@ -15,7 +15,7 @@ import pytest
 
 from anisotropy_engine.repair import areas, bond_lengths, region_at, regions, repair_from_dict, volumes
 from anisotropy_fea.mesher import gmsh_available
-from anisotropy_fea.repair_shape import ShapeError, build_repair_shape, main, read_step_volumes, slice_mesh, step_name
+from anisotropy_fea.repair_shape import ShapeError, build_repair_shape, lined_faces, main, read_step_volumes, slice_mesh, step_name
 
 ENGINE = Path(__file__).parents[2] / "engine"
 EXAMPLE = ENGINE / "examples" / "example-patch-repair.toml"
@@ -44,6 +44,7 @@ REPAIRS = {
     "two steps of two plies": lambda: stated(**{"steps.count": 2, "steps.plies": 2}),
     "through every ply": lambda: stated(THROUGH),
     "through every ply under a cover ply": lambda: stated(THROUGH, **{"cover.layup": [0, 90], "cover.overlap": 12.0}),
+    "the example over a pocket filled with resin": lambda: stated(**{"pocket.fill": "resin", "pocket.E": 3500.0, "pocket.nu": 0.35}),  # ADR-0198
 }
 EXTERNAL = {
     "a strip patch bonded on top": lambda: stated(STRIP),
@@ -54,7 +55,8 @@ FLUSH_STRIPS = {  # ADR-0131 amendment 4: cut straight across a coupon far narro
     "through every ply as a strip across a coupon": lambda: stated(THROUGH, **{"patch.shape": "strip", "panel.width": 20.0}),
 }
 EVERY = {**REPAIRS, **EXTERNAL, **FLUSH_STRIPS}
-SOLIDS = ["the example", "through every ply", "a strip patch bonded on top", "a round patch bonded on top", *FLUSH_STRIPS]
+SOLIDS = ["the example", "through every ply", "a strip patch bonded on top", "a round patch bonded on top", *FLUSH_STRIPS,
+          "the example over a pocket filled with resin"]
 
 
 @pytest.mark.parametrize("name", REPAIRS)
@@ -66,13 +68,14 @@ def test_the_mesh_measures_back_to_the_description(name):
         assert measured[kind] == pytest.approx(by_description[kind], rel=1e-10, abs=1e-16), kind
     for part, area in zip(mesh.regions, mesh.region_areas()):
         assert area == pytest.approx(part.area, rel=1e-10), part.name  # every rectangle is filled, and by its own elements only
-    # the bondline that touches the laminate: the ledges, the floor and the cover's overlap lying flat, and every cut face upright
+    # the bondline that touches the laminate: the ledges, the floor (or the top of a pocket's resin) and the cover's overlap
+    # lying flat, and every cut face the adhesive lines upright: not the pocket's, which the resin is cast against
     bond, lengths = mesh.bond_to_laminate(), bond_lengths(repair)
-    eta, n = repair.adhesive.thickness_m, repair.steps
+    eta, n, g = repair.adhesive.thickness_m, repair.steps, repair.group_thickness_m
     radius = [repair.damage_diameter_m / 2 + (n - j) * repair.step_length_m for j in range(1, n + 1)]
     flat = (n - 1) * repair.step_length_m + (0.0 if repair.through else radius[-1]) + repair.cover_overlap_m
-    assert bond["flat"] == pytest.approx(flat, rel=1e-10) == pytest.approx(lengths["ledges"] + lengths["floor"] + lengths["cover"])
-    assert bond["upright"] == pytest.approx(repair.depth_m, rel=1e-10)
+    assert bond["flat"] == pytest.approx(flat, rel=1e-10) == pytest.approx(sum(value for name, value in lengths.items() if name != "cut_faces"))
+    assert bond["upright"] == pytest.approx(repair.depth_m - (g if repair.pocket else 0.0), rel=1e-10) == pytest.approx(lined_faces(repair))
     assert eta < repair.group_thickness_m
 
 

@@ -5,7 +5,8 @@ The slice is the one CalculiX solves in the repair's elastic state (ADR-0132, `r
 eight-node elements, the same holds, the laminate's far-field width strain on every part and the load on the panel's end as
 each ply's far-field stress. Two things differ.
 
-- The adhesive is not solid elements. Along every flat bond, where the patch or a cover ply lies on the laminate, each node
+- The adhesive is not solid elements. Along every flat bond, where the patch or a cover ply lies on the laminate (or on a
+  pocket's resin, ADR-0198), each node
   on the laminate's side is paired with the node above it on the patch's side, and the pair carries the bond's law
   (`bond_solver.BondLaw`): the adhesive's shear modulus over the bondline's thickness in shear, its modulus when kept from
   straining in its plane over the thickness in peel, its two strengths and its two fracture energies. The bondline's
@@ -37,7 +38,7 @@ from .bond_solver import (
     stress_stiffness,
 )
 from .repair_model import (
-    HOLDS, MOST_ELEMENTS, SliceModel, SliceModelError, SliceResults, _eight_node, _stress_in_slice_axes, _without_cut_faces, across,
+    BONDED_TO, HOLDS, MOST_ELEMENTS, SliceModel, SliceModelError, SliceResults, _eight_node, _stress_in_slice_axes, _without_cut_faces, across,
     element_kinds, gauge_row, grip_nodes, held_nodes, region_stiffness, strip_width, width_strains,
 )
 from .repair_shape import MM, REFUSED, SliceMesh, read_repair_file, slice_mesh
@@ -191,7 +192,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
         inside = []
         for low in np.flatnonzero((whole.region == index) & (kinds == "adhesive")):
             c, k = int(column[low]), int(layer[low])
-            if kind_at.get((c, k - 1)) != "parent":
+            if kind_at.get((c, k - 1)) not in BONDED_TO:  # the laminate, or a pocket's resin (ADR-0198), under it
                 continue
             top = k
             while kind_at.get((c, top + 1)) == "adhesive":

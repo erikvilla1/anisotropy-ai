@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 
 from anisotropy_engine.repair import regions as repair_regions
-from anisotropy_engine.repair import repair_from_dict
+from anisotropy_engine.repair import repair_from_dict, resin_stiffness
 from anisotropy_fea.bond_solver import element_strains
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.repair_bond import (
@@ -217,6 +217,45 @@ def test_a_slice_larger_than_the_run_takes_is_refused_before_it_is_meshed(monkey
         build_bond_model(stated()[0], most_elements=3000)
     assert meshed == [1]
     assert len(build_bond_model(stated()[0], most_elements=3045).model.elements) == 3045
+
+
+@needs_ccx
+def test_over_a_pocket_filled_with_resin_the_bond_is_pairs_too_and_the_patch_carries_what_calculix_gives():
+    """ADR-0198: the adhesive over a pocket's resin is a flat bond like the floor's: its pairs join the resin's top to the
+    patch, and with the bond whole the patch carries what it carries in CalculiX's slice, the resin solved there too."""
+    data = table()
+    data["pocket"] = {"fill": "resin", "E": 3800.0, "nu": 0.35}
+    repair, load = repair_from_dict(data)
+    built = build_bond_model(repair)
+    model, mesh = built.model, built.mesh
+    assert [stretch.name for stretch in built.stretches] == ["Adhesive over the resin", "Adhesive on the ledge of step 3", "Adhesive on the ledge of step 2",
+                                                             "Adhesive on the ledge of step 1", "Adhesive under the cover plies"]
+    # over the resin the bond runs to the open face's edge, where the resin under it ends, as the floor's bond ends under a cut
+    # face's adhesive; each ledge's is its 12.5 mm less the bondline's width under the cut face at its end
+    lengths = [model.weight[stretch.pairs].sum() / MM for stretch in built.stretches]
+    assert lengths == pytest.approx([12.4, 12.4, 12.4, 12.4, 12.5], rel=1e-9) and built.bond_length_m == pytest.approx(62.1 * MM)
+    over = built.stretches[0].pairs
+    floor = repair.thickness_m - repair.depth_m
+    assert model.nodes[model.under[over], 1] == pytest.approx(floor + repair.group_thickness_m, rel=1e-12)  # on the resin's top
+    resin = np.array([mesh.regions[index].kind == "resin" for index in mesh.region])
+    assert resin.any() and np.allclose(built.solid[next(i for i, part in enumerate(mesh.regions) if part.kind == "resin")],
+                                       resin_stiffness(repair.pocket))
+    theirs = slice_answer(*(lambda model: (model, run_slice_model(model)))(build_slice_model(repair, load)))
+    path, _ = follow_bond(built, steps=1)
+    first = path.points[0]
+    strain = element_strains(model.nodes, model.elements, first.displacement * load / first.load)
+    stress = np.empty(len(strain))
+    for index, matrix in enumerate(built.solid):
+        rows = mesh.region == index
+        stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.width[rows] * load
+    kinds = np.array([part.kind for part in mesh.regions])[mesh.region]
+    rows = np.isin(kinds, ("patch", "cover"))
+    height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
+    patch = np.bincount(mesh.cell[rows, 0], weights=(stress * height)[rows], minlength=len(mesh.r_lines_m) - 1)
+    stations = (mesh.r_lines_m[:-1] + mesh.r_lines_m[1:]) / 2
+    for middle in (6.25, 18.75, 31.25, 43.75, 56.25):
+        ours, want = np.interp(middle * MM, stations, patch), np.interp(middle * MM, theirs.stations_m, theirs.patch_force)
+        assert abs(ours - want) < 0.003 * load, middle
 
 
 @needs_ccx

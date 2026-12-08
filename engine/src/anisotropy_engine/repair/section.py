@@ -13,7 +13,11 @@ thickness and R_j the radius at which step j is cut (step 1 at the top):
 - patch group j fills step j inside the adhesive: out to R_j - eta, and raised by eta, because it sits on the bondline. The
   top patch plies therefore stand eta proud of the laminate's top face, and cover plies lie flat over them and over the
   adhesive on the laminate;
-- a cut through every ply has nothing under its deepest patch group: the space of one bondline below it is left empty.
+- a cut through every ply has nothing under its deepest patch group: the space of one bondline below it is left empty;
+- a pocket filled with resin (ADR-0198) is cast against the deepest step's cut, with no adhesive on its floor or up its cut
+  face: the resin fills it out to R_n and up to the ledge of the step above it, the adhesive on that ledge runs on over the
+  resin's top from the middle, and the patch has no group in it. The resin's last bondline's width against the cut face is a
+  rectangle of its own, as the adhesive up a cut face is.
 
 An external repair (ADR-0131 amendment 1) is simpler: every laminate ply runs from the hole's edge outward, one layer of
 adhesive lies on the top face from the hole's edge to the edge of the patch's longest plies, and the patch's groups are
@@ -36,7 +40,7 @@ from dataclasses import dataclass
 
 from .description import Repair, RepairError
 
-KINDS = ("parent", "adhesive", "patch", "cover")
+KINDS = ("parent", "adhesive", "patch", "cover", "resin")
 
 
 @dataclass(frozen=True)
@@ -109,10 +113,20 @@ def _flush(repair: Repair, t: float, g: float, eta: float, h: float, edge: float
         out.append(Region("parent", f"Laminate ply {ply} ({_angle_name(angle)})", radius(step) if step else 0.0, edge, (ply - 1) * t, ply * t,
                           angle, ply, step, round=False))
     floor = h - n * g
-    if not repair.through:
+    pocket = repair.pocket is not None
+    if not repair.through and not pocket:
         out.append(Region("adhesive", "Adhesive on the floor", 0.0, radius(n), floor, floor + eta, step=n))
     for step in range(n, 0, -1):
         ledge = h - step * g  # the level this step's patch plies would rest on without a bondline
+        if pocket and step == n:  # the resin, cast against the cut, and the adhesive over it and on the ledge above (ADR-0198)
+            # the resin against the cut face, one bondline wide, is a rectangle of its own: the slice reads that butt joint as
+            # it reads the adhesive's on the other cut faces, open unless asked (ADR-0132, ADR-0198)
+            out.append(Region("resin", "Resin in the pocket", 0.0, radius(n) - eta, floor, floor + g, step=n))
+            out.append(Region("resin", f"Resin against the cut face of step {n}", radius(n) - eta, radius(n), floor, floor + g, step=n))
+            out.append(Region("adhesive", "Adhesive over the resin", 0.0, radius(n), floor + g, floor + g + eta, step=n))
+            out.append(Region("adhesive", f"Adhesive on the ledge of step {n - 1}", radius(n), radius(n - 1), floor + g, floor + g + eta,
+                              step=n - 1))
+            continue
         low = ledge if repair.through and step == n else ledge + eta
         out.append(Region("adhesive", f"Adhesive on the cut face of step {step}", radius(step) - eta, radius(step), low, ledge + g, step=step))
         if step > 1:
@@ -134,7 +148,7 @@ def _flush(repair: Repair, t: float, g: float, eta: float, h: float, edge: float
 
 
 def region_at(repair: Repair, r: float, z: float) -> str | None:
-    """What lies at a point of the half slice: "parent", "adhesive", "patch", "cover", or None where there is nothing.
+    """What lies at a point of the half slice: "parent", "adhesive", "patch", "cover", "resin", or None where there is nothing.
     Worked level by level, not from the rectangles of `regions`. A point on a boundary may be given to either side."""
     t, g, eta, h = repair.ply_thickness_m, repair.group_thickness_m, repair.adhesive.thickness_m, repair.thickness_m
     if not 0 <= r <= repair.panel_length_m / 2 or z < 0:
@@ -160,6 +174,12 @@ def region_at(repair: Repair, r: float, z: float) -> str | None:
     step = from_top // repair.plies_per_step + 1
     if r >= repair.cut_radius_m(step):
         return "parent"
+    if repair.pocket is not None and r < repair.cut_radius_m(repair.steps):
+        floor = h - repair.depth_m  # the pocket's resin up to the ledge of the step above it, and one bondline over it
+        if z < floor + g:
+            return "resin"
+        if z < floor + g + eta:
+            return "adhesive"
     # inside the cavity at this level: the patch group whose raised layer holds z, when r is inside its edge
     raised = h + eta - z  # measured down from the patch's proud top
     group = int(raised / g) + 1
@@ -170,9 +190,14 @@ def region_at(repair: Repair, r: float, z: float) -> str | None:
     return "adhesive"
 
 
+def kinds(repair: Repair) -> tuple[str, ...]:
+    """The kinds of part a repair can hold: resin only when its deepest step is filled with it (ADR-0198)."""
+    return KINDS if repair.pocket is not None else tuple(kind for kind in KINDS if kind != "resin")
+
+
 def areas(repair: Repair) -> dict[str, float]:
     """The area of each kind of part in the half slice, m^2."""
-    total = dict.fromkeys(KINDS, 0.0)
+    total = dict.fromkeys(kinds(repair), 0.0)
     for region in regions(repair):
         total[region.kind] += region.area
     return total
@@ -182,7 +207,7 @@ def volumes(repair: Repair) -> dict[str, float]:
     """The volume of each kind of part in the whole panel, m^3: a round part of the repair is its rectangle swept about the
     middle; a laminate ply, or a part of a strip patch, is a band across the panel's width, twice its r1 long, less the
     disc of its r0 (the disc a step cuts, or the hole); a part of a flush strip is the band less the straight cut of its r0."""
-    total = dict.fromkeys(KINDS, 0.0)
+    total = dict.fromkeys(kinds(repair), 0.0)
     for region in regions(repair):
         if region.round:
             total[region.kind] += region.revolved_volume
@@ -195,16 +220,21 @@ def volumes(repair: Repair) -> dict[str, float]:
 
 def bond_lengths(repair: Repair) -> dict[str, float]:
     """The bondline's length in the half slice, m: along the ledges (where the load passes), up the cut faces, over the
-    floor and under the cover plies; under an external patch, the one length on the laminate's top face."""
+    floor and under the cover plies; under an external patch, the one length on the laminate's top face. A pocket filled
+    with resin (ADR-0198) has no bondline on its floor or up its cut face, and one over the resin's top."""
     eta, n = repair.adhesive.thickness_m, repair.steps
     if repair.external:
         return {"top_face": repair.patch_radius_m - repair.damage_diameter_m / 2}
-    return {
+    lined = n - (repair.pocket is not None)  # the cut faces the adhesive lines
+    lengths = {
         "ledges": math.fsum(repair.ledge_lengths_m),
-        "cut_faces": n * repair.group_thickness_m - (n - 1 if repair.through else n) * eta,  # each face less the bondline at its foot
-        "floor": 0.0 if repair.through else repair.cut_radius_m(n),
+        "cut_faces": lined * repair.group_thickness_m - (lined - 1 if repair.through else lined) * eta,  # each face less the bondline at its foot
+        "floor": 0.0 if repair.through or repair.pocket is not None else repair.cut_radius_m(n),
         "cover": repair.cover_overlap_m if repair.cover_angles else 0.0,
     }
+    if repair.pocket is not None:
+        lengths["resin"] = repair.cut_radius_m(n)
+    return lengths
 
 
 def check_regions(repair: Repair, samples: int = 7) -> None:

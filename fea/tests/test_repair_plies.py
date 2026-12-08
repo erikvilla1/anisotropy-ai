@@ -25,6 +25,7 @@ from anisotropy_fea.repair_plies import (
     STAGES,
     BondRunError,
     build_plies_model,
+    failed_table,
     failure_order,
     headline,
     longest_element,
@@ -404,3 +405,18 @@ def test_the_report_gives_the_order_in_the_files_units(answer) -> None:
         assert kept["after"] is None if event["after"] is None else kept["after"] == pytest.approx(event["after"] / 1e3, rel=1e-12)
         assert kept["place"]["r"] == pytest.approx(event["place"]["r"] * 1e3, rel=1e-12)
     json.dumps(report)
+
+
+def test_a_pockets_resin_carries_load_through_the_whole_run_and_never_cracks() -> None:
+    """ADR-0198: the resin cast into a pocket is not a ply. It has no strength stated and no crack of a ply's: it stays
+    elastic to the end, while the plies around it crack, and the plies' count leaves it out."""
+    repair, _ = repair_from_dict({**SMALL, "pocket": {"fill": "resin", "E": 3800.0, "nu": 0.35}})
+    built = build_plies_model(repair)
+    resin = np.array(built.kind) == "resin"
+    assert resin.any() and not built.plies.damages[resin].any() and built.plies.damages[~resin].all()
+    answer = run_plies(repair)
+    for state in (answer.held, *answer.levels):
+        for crack in CRACKS:
+            assert not state.crack(crack, built.plies.woven)[resin].any(), crack
+    assert any(state.crack(crack, built.plies.woven)[~resin].any() for crack in CRACKS for state in (answer.held,))
+    assert failed_table(answer)["elements"] == int((~resin).sum()) and answer.equilibrium_error < 1e-6

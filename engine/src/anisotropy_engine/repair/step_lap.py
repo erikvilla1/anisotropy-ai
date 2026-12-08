@@ -90,18 +90,24 @@ class Adhesive:
 
 @dataclass(frozen=True)
 class Step:
-    """One step of the lap, with each adherend's thickness (m) and modulus along the load (Pa) in it."""
+    """One step of the lap, with each adherend's thickness (m) and modulus along the load (Pa) in it. `layer_m_per_pa` is a
+    layer that shears in series with the adhesive under this step, its thickness over its shear modulus (m/Pa): the resin
+    cast into a repair's pocket (ADR-0198), none unless said."""
 
     length_m: float
     outer_thickness_m: float
     outer_modulus_pa: float
     inner_thickness_m: float
     inner_modulus_pa: float
+    layer_m_per_pa: float = 0.0
 
     def __post_init__(self):
         for value, name in ((self.length_m, "length"), (self.outer_thickness_m, "outer thickness"), (self.outer_modulus_pa, "outer modulus"),
                             (self.inner_thickness_m, "inner thickness"), (self.inner_modulus_pa, "inner modulus")):
             _positive(value, f"A step's {name}")
+        layer = self.layer_m_per_pa
+        if isinstance(layer, bool) or not isinstance(layer, (int, float)) or not math.isfinite(layer) or layer < 0:
+            raise ValueError(f"A step's layer in series with the adhesive must be finite and not negative, got {layer!r}")
 
     @property
     def outer_stiffness(self) -> float:
@@ -113,9 +119,13 @@ class Step:
 
 
 def step_constants(step: Step, adhesive: Adhesive, load_n_per_m: float) -> tuple[float, float]:
-    """lambda (1/m) of a step, and P (N/m): the force the outer adherend carries where the two adherends strain alike."""
+    """lambda (1/m) of a step, and P (N/m): the force the outer adherend carries where the two adherends strain alike. A
+    layer in series with the adhesive (`Step.layer_m_per_pa`) adds its thickness over its shear modulus to the adhesive's:
+    the same shear stress passes through both, and their slips add."""
     so, si = step.outer_stiffness, step.inner_stiffness
-    lam = math.sqrt(adhesive.shear_modulus_pa / adhesive.thickness_m * (1 / so + 1 / si))
+    layer = step.layer_m_per_pa
+    shear = adhesive.shear_modulus_pa / adhesive.thickness_m if layer == 0 else 1 / (adhesive.thickness_m / adhesive.shear_modulus_pa + layer)
+    lam = math.sqrt(shear * (1 / so + 1 / si))
     return lam, load_n_per_m * so / (so + si)
 
 

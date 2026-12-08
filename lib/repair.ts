@@ -74,8 +74,36 @@ export const EXTERNAL_PATCH_FIELDS: readonly RepairField[] = [
 ];
 export const FLUSH_PATCH_FIELD: RepairField = {
   path: "patch.layup", label: "Patch plies", unit: "deg", list: true, optional: true,
-  hint: "Deepest ply first, one for each ply removed. Left empty, the patch repeats the angles of the plies removed.",
+  hint: "Deepest ply first, one for each ply removed (above the resin, when the deepest step is filled with resin). Left empty, the patch repeats the angles of the plies removed.",
 };
+/** What fills a flush repair's deepest step (ADR-0198): its group of patch plies, as every step is filled unless said, or a resin cast
+ * into it, stated by its Young's modulus and Poisson's ratio. */
+export const POCKET_FILLS: readonly { id: "patch" | "resin"; label: string; detail: string }[] = [
+  { id: "patch", label: "Patch plies", detail: "Every step holds its group of patch plies." },
+  { id: "resin", label: "Resin", detail: "A resin cast into the deepest step, level with the ledge above it, with no adhesive under it or beside it. The patch's plies fill the steps above it, one group fewer, and the adhesive runs over the resin." },
+];
+export const POCKET_FIELDS: readonly RepairField[] = [
+  { path: "pocket.E", label: "Resin's Young's modulus", unit: "modulus" },
+  { path: "pocket.nu", label: "Resin's Poisson's ratio" },
+];
+export function pocketFill(repair: RepairDescription): "patch" | "resin" {
+  return valueAt(repair, "pocket.fill") === "resin" ? "resin" : "patch";
+}
+/** The description with its deepest step filled with resin, keeping what the resin's table already states, or with patch plies again,
+ * the resin's table gone. No resin constant is guessed: the engine asks for the ones left out. */
+export function withPocket(repair: RepairDescription, fill: "patch" | "resin"): RepairDescription {
+  if (fill === "patch") {
+    const out: RepairDescription = { ...repair };
+    delete out.pocket;
+    return out;
+  }
+  const pocket = { ...tableOf(repair, "pocket"), fill: "resin" };
+  if ("pocket" in repair) return { ...repair, pocket };
+  const entries = Object.entries(repair);  // the table where the engine's file states it: after the patch, before the cover plies
+  const at = entries.findIndex(([key]) => ["cover", "adhesive", "panel", "applied"].includes(key));
+  entries.splice(at < 0 ? entries.length : at, 0, ["pocket", pocket]);
+  return Object.fromEntries(entries);
+}
 export const COVER_FIELDS: readonly RepairField[] = [
   { path: "cover.layup", label: "Cover plies", unit: "deg", list: true, hint: "Lowest first: the plies laid over the filled cut." },
   { path: "cover.overlap", label: "Overlap past the widest cut", unit: "length" },
@@ -337,6 +365,7 @@ export function statedGroups(repair: RepairDescription): { title: string; rows: 
     { title: kind === "external" ? "Hole and steps" : "Damage and steps", rows: rows(DAMAGE_FIELDS[kind]) },
     { title: "Patch", rows: [...materialRows(repair, "patch", units), ...rows(kind === "external" ? EXTERNAL_PATCH_FIELDS : [FLUSH_PATCH_FIELD]),
       ...(kind === "external" && typeof valueAt(repair, "patch.shape") === "string" ? [["Shape", String(valueAt(repair, "patch.shape"))] as [string, string]] : [])] },
+    ...(kind === "flush" && pocketFill(repair) === "resin" ? [{ title: "Deepest step", rows: [["Filled with", typeof valueAt(repair, "pocket.name") === "string" ? `${valueAt(repair, "pocket.name")} (resin)` : "Resin"] as [string, string], ...rows(POCKET_FIELDS)] }] : []),
     ...(kind === "flush" && valueAt(repair, "cover.layup") !== undefined ? [{ title: "Cover plies", rows: [...materialRows(repair, "cover", units), ...rows(COVER_FIELDS)] }] : []),
     { title: "Adhesive", rows: rows(ADHESIVE_FIELDS) },
     { title: "Panel and load", rows: [...rows(PANEL_FIELDS), ...rows([GAUGE_FIELD]),
@@ -347,7 +376,7 @@ export function statedGroups(repair: RepairDescription): { title: string; rows: 
 
 // ----------------------------------------------------------------------------------------------- the engine's answer
 
-export type RegionKind = "parent" | "patch" | "cover" | "adhesive";
+export type RegionKind = "parent" | "patch" | "cover" | "adhesive" | "resin";
 /** One rectangle of the half slice (ADR-0131): `r` from the repair's middle, `z` from the laminate's bottom face, in the file's length. */
 export type RepairRegion = { kind: RegionKind; name: string; r0: number; r1: number; z0: number; z1: number; angle: number | null; step: number | null };
 export type LapStep = { name: string; length: number; patch_thickness: number; patch_modulus: number; laminate_thickness: number; laminate_modulus: number };
@@ -396,8 +425,9 @@ export type SliceReport = {
   bond: { peak_shear: SlicePeak; peak_peel: SlicePeak; mean_over: number;
     lines: { name: string; step: number | null; r: number[]; shear: number[]; peel: number[] }[];
     cut_faces: { name: string; step: number | null; normal: number; shear: number }[] };
-  forces: { r: number[]; patch: number[]; laminate: number[]; adhesive: number[] };
-  boundaries: { name: string; r: number; patch: number; laminate: number; adhesive: number; hand_patch: number }[];
+  /** `resin`: a pocket's resin (ADR-0198), only when the repair has one. */
+  forces: { r: number[]; patch: number[]; laminate: number[]; adhesive: number[]; resin?: number[] };
+  boundaries: { name: string; r: number; patch: number; laminate: number; adhesive: number; hand_patch: number; resin?: number }[];
   hand: { peak_shear: number; elastic_limit_load: number | null };
   elastic_limit_load: number | null; peel_limit_load: number | null; criterion: string;
   plies: SlicePly[]; first_ply: (SlicePly & { load: number }) | null; first: { what: "adhesive" | "peel" | "ply"; load: number } | null;
@@ -470,7 +500,7 @@ export type RepairShape = { run_id: string | null; step: string;
 
 // ----------------------------------------------------------------------------------------------- words
 
-export const PART_WORDS: Record<RegionKind, string> = { parent: "Laminate", patch: "Patch", cover: "Cover plies", adhesive: "Adhesive" };
+export const PART_WORDS: Record<RegionKind, string> = { parent: "Laminate", patch: "Patch", cover: "Cover plies", adhesive: "Adhesive", resin: "Resin in the pocket" };
 /** What reaches its limit first as the load grows, in the solver tool's own words (anisotropy_fea.repair_model.FIRST_WORDS). */
 export const FIRST_WORDS: Record<"adhesive" | "peel" | "ply", string> = {
   adhesive: "the adhesive reaches its elastic limit in shear", peel: "the bondline's peel stress reaches the peel strength", ply: "a ply reaches a strength",

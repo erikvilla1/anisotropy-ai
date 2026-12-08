@@ -5,7 +5,7 @@ import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
+  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -385,6 +385,24 @@ test("a woven ply (ADR-0197): the library's fabrics are woven by their record, a
     "At 100 N/mm, laminate ply 2 (45°) is the first to crack in shear, 6.5 mm from the middle.",
     "Between 280 and 300 N/mm, laminate ply 2 (45°) is the first to be crushed along its weft, 6.5 mm from the middle.",
   ]);
+});
+
+test("the deepest step is filled with patch plies unless a resin is stated, by its modulus and Poisson's ratio, in its own table (ADR-0198)", () => {
+  assert.equal(pocketFill(EXAMPLE_REPAIR), "patch");
+  const cast = withPocket(EXAMPLE_REPAIR, "resin");
+  assert.equal(pocketFill(cast), "resin");
+  assert.deepEqual(cast.pocket, { fill: "resin" }); // no resin constant is guessed: the engine asks for the ones left out
+  assert.deepEqual(Object.keys(cast).slice(Object.keys(cast).indexOf("steps")), ["steps", "pocket", "cover", "adhesive", "panel", "applied"]);
+  assert.deepEqual(POCKET_FIELDS.map((f) => f.path), ["pocket.E", "pocket.nu"]);
+  const stated = withValue(withValue(cast, "pocket.E", 3800), "pocket.nu", 0.35);
+  assert.match(repairToml(stated), /\n\[pocket\]\nfill = "resin"\nE = 3800\nnu = 0\.35\n\n\[cover\]/);
+  assert.deepEqual(withPocket(stated, "resin").pocket, { fill: "resin", E: 3800, nu: 0.35 }); // chosen again, it keeps what it states
+  assert.deepEqual(withPocket(stated, "patch"), EXAMPLE_REPAIR);
+  const group = statedGroups(stated).find((g) => g.title === "Deepest step");
+  assert.ok(group && group.rows[0][0] === "Filled with" && group.rows[0][1] === "Resin" && group.rows.length === 3);
+  assert.equal(statedGroups({ ...stated, pocket: { fill: "resin", name: "An epoxy" } }).find((g) => g.title === "Deepest step")!.rows[0][1], "An epoxy (resin)");
+  assert.equal(statedGroups(EXAMPLE_REPAIR).find((g) => g.title === "Deepest step"), undefined);
+  assert.equal(PART_WORDS.resin, "Resin in the pocket");
 });
 
 test("a ply run is a job: one line while it is under way, when it ends without an answer, when the repair has changed, and when it is done (ADR-0141 amendment 1)", () => {

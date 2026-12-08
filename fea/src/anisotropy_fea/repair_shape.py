@@ -36,6 +36,7 @@ from pathlib import Path
 import numpy as np
 
 from anisotropy_engine.repair import Region, Repair, region_at, regions
+from anisotropy_engine.repair.section import KINDS
 
 from .wing_shape import ShapeError, _gmsh, _quiet, name_step_products
 
@@ -66,7 +67,7 @@ class SliceMesh:
 
     def areas(self) -> dict[str, float]:
         """The area of each kind of part, m^2, summed over the elements."""
-        total = {"parent": 0.0, "adhesive": 0.0, "patch": 0.0, "cover": 0.0}
+        total = dict.fromkeys(KINDS, 0.0)
         for index, area in zip(self.region, self.element_areas):
             total[self.regions[index].kind] += float(area)
         return total
@@ -76,8 +77,9 @@ class SliceMesh:
         return [float(v) for v in np.bincount(self.region, weights=self.element_areas, minlength=len(self.regions))]
 
     def bond_to_laminate(self) -> dict[str, float]:
-        """The length of the element edges an adhesive element shares with a laminate element, m: `flat` along the ledges,
-        the floor and under the cover plies, `upright` up the cut faces."""
+        """The length of the element edges an adhesive element shares with a laminate element, or with the resin a pocket is
+        filled with (ADR-0198), m: `flat` along the ledges, the floor, over the resin and under the cover plies, `upright` up
+        the cut faces."""
         kinds = [self.regions[index].kind for index in self.region]
         owners: dict[tuple[int, int], list[int]] = {}
         for element, quad in enumerate(self.quads):
@@ -85,10 +87,16 @@ class SliceMesh:
                 owners.setdefault((min(a, b), max(a, b)), []).append(element)
         lengths = {"flat": 0.0, "upright": 0.0}
         for (a, b), elements in owners.items():
-            if len(elements) == 2 and {kinds[elements[0]], kinds[elements[1]]} == {"adhesive", "parent"}:
+            if len(elements) == 2 and {kinds[elements[0]], kinds[elements[1]]} in ({"adhesive", "parent"}, {"adhesive", "resin"}):
                 dr, dz = self.nodes_m[b] - self.nodes_m[a]
                 lengths["flat" if abs(dz) < abs(dr) else "upright"] += float(math.hypot(dr, dz))
         return lengths
+
+
+def lined_faces(repair: Repair) -> float:
+    """The height of the cut faces the adhesive lines, m: every step's, less the deepest's when a resin is cast against it
+    (ADR-0198)."""
+    return repair.depth_m - (repair.group_thickness_m if repair.pocket is not None else 0.0)
 
 
 def _lines(edges: list[float], size: float) -> np.ndarray:
@@ -223,7 +231,7 @@ class RepairShape:
 
     def volumes(self) -> dict[str, float]:
         """The volume of each kind of part, m^3, summed over the solids."""
-        total = {"parent": 0.0, "adhesive": 0.0, "patch": 0.0, "cover": 0.0}
+        total = dict.fromkeys(KINDS, 0.0)
         for part in self.parts:
             total[part.kind] += part.volume_m3
         return total
@@ -369,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
     bond, lengths = mesh.bond_to_laminate(), bond_lengths(repair)
     print(f"  bondline on the laminate: {bond['flat'] / MM:.4f} mm flat in the mesh, "
           f"{sum(value for name, value in lengths.items() if name != 'cut_faces') / MM:.4f} mm by the description; "
-          f"{bond['upright'] / MM:.4f} mm up the cut faces, {repair.depth_m / MM:.4f} mm by the description")
+          f"{bond['upright'] / MM:.4f} mm up the cut faces, {lined_faces(repair) / MM:.4f} mm by the description")
     if args.step:
         try:
             shape = build_repair_shape(repair, args.step, title if "title" in case else "Stepped patch repair")

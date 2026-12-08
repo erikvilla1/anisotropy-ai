@@ -34,7 +34,7 @@ from pathlib import Path as FilePath
 import numpy as np
 from anisotropy_engine.repair.description import Repair, RepairError, RepairMaterial
 from anisotropy_engine.repair.repair_file import ply_needs, repair_from_dict
-from anisotropy_engine.repair.solid import ply_compliance
+from anisotropy_engine.repair.solid import ply_compliance, resin_stiffness
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bond_solver import BondError, BondModel, point_gradients
@@ -164,9 +164,15 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
     count = len(old.elements)
     compliance, angle, strength, energy = np.empty((count, 6, 6)), np.empty(count), np.empty((count, 4)), np.empty((count, 4))
     woven, weft = np.zeros(count, dtype=bool), np.ones((count, 4))  # a woven ply's weft: its two strengths and two energies
+    damages = np.ones(count, dtype=bool)
     kind, ply = [], np.empty(count, dtype=int)
     for element in range(count):
         part = mesh.regions[mesh.region[element]]
+        if part.kind == "resin":  # a pocket's resin (ADR-0198) stays elastic: it is not a ply, and no strength of it is stated
+            compliance[element], angle[element], ply[element] = np.linalg.inv(resin_stiffness(repair.pocket)), 0.0, 0
+            strength[element], energy[element], damages[element] = 1.0, 1.0, False
+            kind.append(part.kind)
+            continue
         material = repair.material(part.kind)
         try:
             compliance[element] = ply_compliance(material.lamina, material.through)
@@ -182,7 +188,7 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
             woven[element], weft[element] = True, (strengths.F2t, strengths.F2c, weft_t, weft_c)
         kind.append(part.kind)
     plies = PlyDamage(compliance, angle, strength[:, 0], strength[:, 1], strength[:, 2], strength[:, 3], energy[:, 0], energy[:, 1],
-                      energy[:, 2], energy[:, 3], np.ones(count, dtype=bool), built.width, woven=woven, weft_tension=weft[:, 0],
+                      energy[:, 2], energy[:, 3], damages, built.width, woven=woven, weft_tension=weft[:, 0],
                       weft_compression=weft[:, 1], weft_tension_energy=weft[:, 2], weft_compression_energy=weft[:, 3])
     try:
         model = BondModel(old.nodes, old.elements, old.stiffness, old.under, old.over, old.weight, old.law, old.fixed, built.end_load,
@@ -410,7 +416,7 @@ def failed_table(answer: PliesAnswer) -> dict:
         if begun:
             plies.append({"crack": name, "elements": begun, "through": int((damage >= 1).sum()), "worst": built.place(int(np.argmax(damage)))})
     return {"bond": {"softening": state.softening_m, "parted": state.parted_m, "length": float(built.model.weight.sum())}, "plies": plies,
-            "elements": len(built.model.elements)}
+            "elements": int(built.plies.damages.sum())}  # the plies' elements: a pocket's resin is not a ply (ADR-0198)
 
 
 def what_failed(answer: PliesAnswer, units: str = "mm-MPa") -> list[str]:

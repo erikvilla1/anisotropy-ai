@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
   ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
-  materialMode, needsWords, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
+  materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
 } from "@/lib/repair";
@@ -321,7 +321,7 @@ function SolvePanel() {
   );
 }
 
-const SOLID_KINDS: readonly RegionKind[] = ["parent", "patch", "cover", "adhesive"];
+const SOLID_KINDS: readonly RegionKind[] = ["parent", "patch", "cover", "adhesive", "resin"];
 
 /** The report and the solids for a CAD program: the report opens as a page laid out for paper; the STEP file is built on request,
  * from the description as it stands, by the fea package's shape builder. */
@@ -409,6 +409,25 @@ function PanelGauge() {
   );
 }
 
+/** What fills a flush repair's deepest step (ADR-0198): its patch plies, or a resin stated by its Young's modulus and Poisson's ratio. */
+function PocketFields() {
+  const { repair, replace } = useRepair();
+  const fill = pocketFill(repair);
+  return (
+    <>
+      <div className="studio-field wing-field">
+        <label htmlFor="repair-pocket-fill">Deepest step filled with</label>
+        <select id="repair-pocket-fill" value={fill} onChange={(e) => replace(withPocket(repair, e.target.value === "resin" ? "resin" : "patch"))}
+          data-testid="repair-pocket-fill">
+          {POCKET_FILLS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+        </select>
+        <span className="studio-hint">{POCKET_FILLS.find((f) => f.id === fill)?.detail}</span>
+      </div>
+      {fill === "resin" ? <Fields fields={POCKET_FIELDS} /> : null}
+    </>
+  );
+}
+
 /** The model tree of the repair's page (ADR-0135): the repair file's tables as steps, in the order a repair is described. */
 export function RepairRail() {
   const { repair } = useRepair();
@@ -434,6 +453,7 @@ export function RepairRail() {
           </>
         ) : <RepairNumber field={FLUSH_PATCH_FIELD} />}
         <MaterialFields table="patch" />
+        {kind === "flush" ? <PocketFields /> : null}
         {kind === "flush" && patchMode !== "laminate" ? <p className="studio-hint">A flush patch&apos;s plies must be as thick as the laminate&apos;s: each group fills the step cut for it.</p> : null}
       </StepPanel>
       {kind === "flush" ? (
