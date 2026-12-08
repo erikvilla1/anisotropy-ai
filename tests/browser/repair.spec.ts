@@ -206,15 +206,16 @@ test("the slice is solved on request: its stresses join the chart, its tables th
   await expect(page.getByTestId("repair-needs")).toHaveCount(0);
   await page.getByTestId("repair-solve-here").click();
   await expect(page.getByTestId("repair-slice-short")).toHaveText("Solved slice: Under 100 N/mm: largest bondline shear 11.55 MPa (hand calculation 12.65), largest peel 4.164 MPa; first, the adhesive reaches its elastic limit in shear at 259.8 N/mm.");
-  await expect(page.getByTestId("card-verdict")).toHaveText("Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice; by hand, 237.1 N/mm.");
+  await expect(page.getByTestId("repair-two-differ")).toContainText("The two answers differ here: the adhesive's largest shear is 12.65 MPa by hand and 11.55 MPa on the slice; its elastic limit in shear 237.1 N/mm by hand and 259.8 N/mm on the slice, 10 % higher.");
   expect(solves).toHaveLength(1);
   expect(solves[0].repair).toEqual(ANSWER.repair);
   expect(solves[0].cut_faces).toBe("open");
   await expect(page.getByTestId("project-status")).toHaveText("Worked by hand and as a solved slice. Kept in this browser.");
   // the 3D repair takes the solved slice's values (ADR-0158), then the drawings one tap away
   await expect(page.getByTestId("repair-model")).toHaveAttribute("data-source", "slice");
-  await expect(page.getByTestId("repair-spot-shear")).toHaveText("Peak shear 11.55 MPa");
-  await expect(page.getByTestId("repair-spot-peel")).toHaveText("Peak peel 4.164 MPa");
+  await expect(page.getByTestId("repair-spot-shear")).toHaveText("Peak shear 11.55 MPa, solved slice");
+  await expect(page.getByTestId("repair-spot-peel")).toHaveText("Peak peel 4.164 MPa, solved slice");
   await page.getByTestId("repair-show-drawings").click();
   const chart = page.getByTestId("repair-bond-chart");
   expect(await chart.locator("polyline[data-series=shear]").count()).toBeGreaterThan(0);

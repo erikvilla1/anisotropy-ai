@@ -137,6 +137,11 @@ def test_a_coupon_is_read_as_held_by_its_test():
     assert not setup["is_plate"] and "regions" not in setup
     assert "held and loaded by its test's grips" in setup["note"]
     assert "hole_diameter" not in setup["size"]  # an unnotched coupon has no hole row
+    # an own material is read as one by its constants alone, which the package names (ADR-0090 amendment 3), and by its name alone
+    own = {"library": "", "own_E1": "80000", "own_E2": "80000", "own_G12": "5100", "own_nu12": "0.06"}
+    assert tools.read_setup(with_form(COUPON, **own))["material"] == "own material"
+    assert tools.read_setup(with_form(COUPON, library="", own_name="PREPREG-01"))["material"] == "own material"
+    assert tools.read_setup(with_form(COUPON, library=""))["material"] is None
 
 
 # ------------------------------------------------------------------------------------------- changes: every one or none
