@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
-import { endedWords, factLines, stageHeading, stageMark, type AgentRequest, type Stage } from "@/lib/agent-requests";
+import { endedWords, factLines, laterWork, stageHeading, stageMark, type AgentRequest, type Stage } from "@/lib/agent-requests";
 
 function Mark({ state }: { state: ReturnType<typeof stageMark> }) {
   if (state === "done") return <Check size={14} aria-label="done" />;
@@ -16,7 +16,7 @@ function Mark({ state }: { state: ReturnType<typeof stageMark> }) {
 /** A request worked as stages (ADR-0191), on one card in the assistant's chat: each stage under its agents' names with one line of
  * what it does, ticking off as the request goes. A stage that only reads shows what it found, in the engine's words, and needs no
  * tap. A stage that changes or runs the model shows its plan (`planOf`), approved once for the stage; nothing changes before that. */
-export function StageCard({ request, planOf, problem, changing = null, onKeep }: {
+export function StageCard({ request, planOf, problem, changing = null, onKeep, approved = false }: {
   request: AgentRequest;
   /** the plan of a working stage as the page carries it, drawn inside the stage's row; null while the stage has none */
   planOf: (stage: Stage) => ReactNode;
@@ -26,6 +26,8 @@ export function StageCard({ request, planOf, problem, changing = null, onKeep }:
   changing?: number | null;
   /** the stage kept as it is: no change is typed after all */
   onKeep?: () => void;
+  /** the engineer approved the request (ADR-0191 amendment 8): the working stages after that one go on without a tap */
+  approved?: boolean;
 }) {
   const { heading, aside } = stageHeading(request);
   const ended = endedWords(request);
@@ -60,6 +62,8 @@ export function StageCard({ request, planOf, problem, changing = null, onKeep }:
                 {stage.note && stage.state !== "done" ? <p className="chat-note" data-testid="stage-note">{stage.state === "skipped" ? "Skipped: " : ""}{stage.note}</p> : null}
                 {stage.changes.map((said, i) => <p key={i} className="chat-note" data-testid="stage-changed">Changed by you: “{said}”</p>)}
                 {plan}
+                {plan && !approved && stage.state === "waiting" && stage.plan?.state === "proposed" && laterWork(request, stage.n)
+                  ? <p className="chat-note" data-testid="stage-once">One approval covers the whole request: the later stages go on without another tap.</p> : null}
                 {changing === stage.n && stage.state === "waiting" ? (
                   <p className="chat-note stage-changing" data-testid="stage-changing">Say what to change in the message box. This stage is planned again with it, and nothing changes until you approve.{" "}
                     {onKeep ? <button type="button" className="chat-link" data-testid="stage-keep" onClick={onKeep}>Keep it as it is</button> : null}</p>
@@ -70,6 +74,8 @@ export function StageCard({ request, planOf, problem, changing = null, onKeep }:
         })}
       </ol>
       {ended ? <p className={request.state === "question" ? "proposal-question" : "chat-note"} data-testid="stage-ended">{ended}</p> : null}
+      {approved && request.state !== "done" && request.stages.some((s) => !s.onlyReads && s.state === "planned")
+        ? <p className="chat-note" data-testid="stage-approved">Approved by you: the stages still to come go on by themselves.</p> : null}
       {problem ? <p className="chat-problem" data-testid="stage-problem">{problem}</p> : null}
     </div>
   );

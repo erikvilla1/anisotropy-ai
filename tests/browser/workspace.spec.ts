@@ -612,7 +612,7 @@ test.describe("the planner (ADR-0144)", () => {
     const stage = card.locator("[data-stage='1']");
     await expect(stage.getByTestId("stage-agent")).toHaveText(["FEA"]);
     await expect(stage.getByTestId("plan-step-under")).toHaveText(["FEA", "FEA", "Solver", "FEA", "QA", "FEA"]);
-    await expect(stage.getByTestId("plan-approve")).toHaveText("Approve this stage");
+    await expect(stage.getByTestId("plan-approve")).toHaveText("Approve");
     await expect(page.getByTestId("applied-proposed")).toContainText("Edge-Bottom"); // drawn dashed before anything applies
     await expect(page.getByTestId("plate-words-supports")).toHaveCount(0);
     await card.scrollIntoViewIfNeeded();
