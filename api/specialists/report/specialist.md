@@ -26,7 +26,7 @@ checked against and how close they came, from the facts. The limits: what the an
 from the limits given and the facts.
 
 The verdict is the analysis's own, and the page places it at the head of the results as it is written. Never say in words of your own
-that the part passes, fails, holds or is adequate; you may quote a sentence of the verdict exactly. Name no file, path, function,
+that the part passes, fails, holds or is adequate; you may quote the verdict word for word, in quotation marks. Name no file, path, function,
 variable or program: say the hand calculation, the finite element model, the reference solver.
 
 When the engineer asked something of the report, follow it where these rules allow: who reads it, how long it is, what it dwells on.

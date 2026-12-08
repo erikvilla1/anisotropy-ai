@@ -7,7 +7,7 @@ import { MAX_MESSAGE, allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_R
 import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { StageCard } from "@/components/workspace/stage-card";
-import { advanceRequest, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
+import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, plyWords, type FailureAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
 import { factsOf, generalLines, headed, readAt, whyLines } from "@/lib/result-why";
@@ -91,7 +91,7 @@ type Entry = { stage?: boolean } & (
   | { id: number; role: "assistant"; kind: "plan"; flow: PlanFlow; said: string }
   // a sentence worked as stages of agents (ADR-0191 amendment 5): the request as the API holds it, and each working stage's plan as
   // the page carries it, by the stage's number
-  | { id: number; role: "assistant"; kind: "request"; said: string; request: AgentRequest; flows: Record<number, PlanFlow>; problem: string | null }
+  | { id: number; role: "assistant"; kind: "request"; said: string; request: AgentRequest; flows: Record<number, PlanFlow>; problem: string | null; approved: boolean }
   // one change to try after a result (ADR-0152): the API's answer, the setup it was worked out for, and whether it was applied
   | { id: number; role: "assistant"; kind: "suggestion"; answer: Suggestion; setup: string; status: SuggestionStatus });
 /** The sections a coupon's chat opens on request (ADR-0124), and the wing's page under FEA (ADR-0118 amendment 1). */
@@ -1074,7 +1074,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         if (request && (request.stages.length || request.state === "question")) {
           setPlanning(false);
           if (request.state === "question") planAsking.current = ask;
-          const [entry] = add({ role: "assistant", kind: "request", said: said ?? ask, request, flows: {}, problem: null });
+          const [entry] = add({ role: "assistant", kind: "request", said: said ?? ask, request, flows: {}, problem: null, approved: false });
           void drive(entry.id, request);
           return;
         }
@@ -1165,6 +1165,19 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
   }
 
+  // a request the engineer approved goes on: each later working stage's plan is sent for approval once, as it arrives
+  const onward = useRef(new Set<string>());
+  useEffect(() => {
+    for (const e of entries) {
+      if (e.role !== "assistant" || e.kind !== "request") continue;
+      for (const n of approvedOnward(e.request, e.approved, e.flows)) {
+        if (onward.current.has(`${e.id}:${n}`)) continue;
+        onward.current.add(`${e.id}:${n}`);
+        void approvePlanOf(e.id, n);
+      }
+    }
+  }, [entries]); // eslint-disable-line react-hooks/exhaustive-deps -- each stage once, as the entries change
+
   /** "Change" on a waiting stage: the next message says what to change in it. */
   function beginChange(id: number, n: number) {
     setChanging({ id, n });
@@ -1201,6 +1214,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const flow = entry?.role !== "assistant" ? undefined : entry.kind === "plan" && stageN === undefined ? entry.flow
       : entry.kind === "request" && stageN !== undefined ? entry.flows[stageN] : undefined;
     if (!flow || flow.stage !== "proposed") return;
+    // one approval a request (ADR-0191 amendment 8): the stages after this one are approved by the page as their plans arrive
+    if (stageN !== undefined) setEntries((list) => list.map((e) => (e.id === entryId && e.role === "assistant" && e.kind === "request" && !e.approved ? { ...e, approved: true } : e)));
     const plan = flow.plan;
     const updateFlow = (id: number, update: (flow: PlanFlow) => PlanFlow) => updateFlowAt(id, update, stageN); // a stage's plan is approved the same way, once for the stage
     updateFlow(entryId, (f) => ({ ...f, stage: "approving", problem: null }));
@@ -1788,7 +1803,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     else if (entry.kind === "request") {
       const id = entry.id, said = entry.said, ask = entry.request.ask;
-      content = <StageCard request={entry.request} problem={entry.problem} changing={changing?.id === id ? changing.n : null} onKeep={() => setChanging(null)} planOf={(stage) => (entry.flows[stage.n] ? (
+      content = <StageCard request={entry.request} problem={entry.problem} approved={entry.approved} changing={changing?.id === id ? changing.n : null} onKeep={() => setChanging(null)} planOf={(stage) => (entry.flows[stage.n] ? (
         <PlanCard flow={entry.flows[stage.n]} onFlow={(update) => updateFlow(id, update, stage.n)} onApprove={() => void approvePlanOf(id, stage.n)}
           onEdit={() => beginChange(id, stage.n)} onPlanAgain={() => void planFor(null, ask)} onUsual={() => send(said, true)}
           stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(id, stage.n) }} />

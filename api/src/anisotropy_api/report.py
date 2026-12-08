@@ -57,6 +57,9 @@ VERDICT = re.compile(r"\b(?:pass|passes|passed|passing|fails|failed|adequate|acc
                      r"|\b(?:wing|design|structure|part|laminate|box|it|case|cases)\b[^.;:!?]{0,40}?\b(?:holds|survives|withstands)\b",
                      re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+# a span in quotation marks: a sentence may quote the verdict or a limit inside sentences of its own words (the bank's first run, 2026-12-08)
+QUOTED = re.compile(r"“([^”]*)”|\"([^\"]*)\"")
+MIN_QUOTED_WORDS = 3  # a quote is of a sentence's words, never a lone verdict word lifted out of one
 # A number as written, a sign with it, as the chat's number guard reads one once PR 473 lands (`assistant.NUMBER` there): not the digits
 # of a name (W1, IM7, Coupon-1.1068) or of a version (1.2.3); one that ends a sentence, just before its full stop, is read, and the second
 # number of a range ("0.25-0.65").
@@ -186,6 +189,7 @@ def _percent(fraction: float) -> str:
 CRITERIA = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
 CHECK_WORDS = {"skin plies": "Skin strength", "spar plies": "Spar web strength", "skin buckling": "Skin buckling", "web buckling": "Web buckling"}
 CHECK_NAMES = tuple(CHECK_WORDS)
+RULE_PARTS = {"skin": "skin", "spar": "spar web", "cap": "spar cap", "rib": "rib"}  # a design rule's layup (`wing_rules` in the engine)
 
 
 def _where(check: dict[str, Any], length: str) -> str:
@@ -328,7 +332,7 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
             f"{CHECK_WORDS.get(governing['check'], governing['check']).lower()}{'' if check_g is None else ', ' + _where(check_g, length)}, "
             f"case {governing['case']} ({governing['label']})", key=True)
         if check_g is not None and check_g.get("strength_ratio") is not None:
-            add("strength_ratio", "results", "Strength ratio of that ply at limit load", _fixed(check_g["strength_ratio"], 3), check_g["strength_ratio"])
+            add("strength_ratio", "results", "Strength ratio of that ply at limit load: the lowest margin is it over the ultimate factor, less one", _fixed(check_g["strength_ratio"], 3), check_g["strength_ratio"])
     for name in CHECK_NAMES:
         found = [c["checks"][name]["margin_ultimate"] for c in cases if name in c["checks"] and c["checks"][name].get("margin_ultimate") is not None]
         if found:
@@ -389,9 +393,13 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
     else:
         limits.append("No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.")
     unmet = [r for r in report.get("rules") or [] if r.get("met") is False]
-    add("rules_not_met", "checks", "Design rules not met, over every layup and stretch", str(len(unmet)), len(unmet))
-    for words in dict.fromkeys(str(r.get("words")) for r in unmet):
-        limits.append(f"Design rule: {words}")
+    add("rules_not_met", "checks", "Design rules not met, counted once for each layup, stretch and ply drop", str(len(unmet)), len(unmet))
+    for words in dict.fromkeys(str(r.get("words")) for r in unmet):  # each rule once, with the layups it is not met by and how often
+        found = [r for r in unmet if str(r.get("words")) == words]
+        parts = list(dict.fromkeys(RULE_PARTS.get(str(r.get("part")), str(r.get("part"))) for r in found))
+        times = "" if len(found) == 1 else f", {len(found)} times over their stretches and ply drops"
+        named = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+        limits.append(f"Design rule not met by the {named} layup{'s' if len(parts) > 1 else ''}{times}: {words}")
     not_run = report.get("not_run") or []
     if not_run:
         add("cases_not_run", "checks", "Flight cases not worked, for want of a value", str(len(not_run)), len(not_run))
@@ -492,6 +500,19 @@ def stray(text: str, record: Record) -> list[str]:
     return list(dict.fromkeys(t for t in WRITTEN.findall(_plain(text)) if not _close(float(t), values, t)))
 
 
+def unquoted(text: str, record: Record) -> str:
+    """The text less every span it quotes from the verdict or the limits in quotation marks, word for word but for a full stop, and
+    of at least `MIN_QUOTED_WORDS` words: such a quote is the engine's words, not a judgement of the model's own."""
+    said = [_plain(s) for s in record.verdict + record.limits]
+
+    def kept(found: re.Match[str]) -> str:
+        span = _plain(found.group(1) if found.group(1) is not None else found.group(2)).strip().rstrip(".").strip()
+        quoted = len(span.split()) >= MIN_QUOTED_WORDS and any(span in s for s in said)
+        return "the verdict" if quoted else found.group(0)
+
+    return QUOTED.sub(kept, text)
+
+
 def _sentence_reasons(sentence: str, record: Record) -> list[str]:
     reasons = []
     approval = APPROVAL.search(sentence)
@@ -500,7 +521,7 @@ def _sentence_reasons(sentence: str, record: Record) -> list[str]:
     judged = VERDICT.search(sentence)
     if judged and not any(_plain(sentence).rstrip(".") in _plain(said) for said in record.verdict + record.limits):
         reasons.append(f"“{sentence[:80]}” judges the result in words of its own (“{judged.group(0)}”): the verdict is the engine's, "
-                       "placed by code, and a sentence may only quote it")
+                       "placed by code, and a sentence may only quote it, word for word in quotation marks")
     return reasons
 
 
@@ -526,7 +547,7 @@ def _paragraph_reasons(text: Any, where: str, record: Record) -> list[str]:
     if banned:
         reasons.append(f"{where} says {', '.join(banned)}, words a customer's page never shows: say the hand calculation, the finite "
                        "element model or the analysis")
-    for sentence in (s.strip() for s in _SENTENCE.split(text.strip()) if s.strip()):
+    for sentence in (s.strip() for s in _SENTENCE.split(unquoted(text.strip(), record)) if s.strip()):
         reasons += [f"{where}: {r}" for r in _sentence_reasons(sentence, record)]
     return reasons
 
