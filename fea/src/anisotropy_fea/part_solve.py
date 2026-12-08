@@ -402,7 +402,8 @@ def answering_shell(part_map: dict) -> str:
 
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
-          model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None) -> Solved:
+          model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
+          plane: bool = True) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
     names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4): our shell takes
     the mesh made here and needs no CalculiX (`part_shell.solve_model`), so `workdir` and `ccx` are CalculiX's alone. With
@@ -415,7 +416,9 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     `build_model` made of this map for a setup with the same regions on the same walls, the same 0 degree directions, supports and
     loads, is solved again with this setup's plies instead of meshing the part again (ADR-0173: a layup design solves one mesh round
     after round); its element size is the solve's. `round_a_hole`, the elements round a round hole (`ROUND_A_HOLE` when not given), is
-    what the study of the holes' rings refines (`part_hole_study`); `size_rule` says where a size the study passes on came from."""
+    what the study of the holes' rings refines (`part_hole_study`); `size_rule` says where a size the study passes on came from. With
+    `plane` False, CalculiX solves a sheet loaded in its plane as its composite shells all the same, the model its Abaqus and Ansys files
+    state (`part_files`, ADR-0180 amendment 1)."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -455,7 +458,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         return solve_model(model, stated, part_map, stage, began)
     forces = applied_forces(model, stated)
     probes = probe_places(model, stated)
-    deck = write_deck(model, stated, forces)
+    deck = write_deck(model, stated, forces, plane=plane)
     owned = workdir is None
     folder = Path(tempfile.mkdtemp(prefix="part-")) if owned else Path(workdir)
     folder.mkdir(parents=True, exist_ok=True)
@@ -467,7 +470,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         except CalculixError as exc:
             raise solver_refusal(exc) from exc
         stage("read")
-        answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map, probes)
+        answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map, probes, plane=plane)
     finally:
         if owned:
             shutil.rmtree(folder, ignore_errors=True)
@@ -1634,12 +1637,12 @@ def membrane_axis(model: PartModel, setup: Setup) -> int | None:
     return axis
 
 
-def write_deck(model: PartModel, setup: Setup, applied: Applied) -> str:
+def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = True) -> str:
     """The CalculiX deck in mm, N and MPa: nodes, S8R elements, one material per library material, one composite section per
     orientation group with the plies from side B up (see the module), the supports, every load as its nodal forces (`*CLOAD`, see the
     module) and the print requests. A sheet loaded in its plane (`membrane_axis`) is written as one plane-stress layer instead
-    (`write_plane_deck`)."""
-    axis = membrane_axis(model, setup)
+    (`write_plane_deck`), unless `plane` is False."""
+    axis = membrane_axis(model, setup) if plane else None
     if axis is not None:
         return write_plane_deck(model, setup, applied, axis)
     mesh = model.mesh
@@ -2000,14 +2003,15 @@ def _ratios(model: PartModel, setup: Setup, element: np.ndarray, ply: np.ndarray
     return ratio, material_of
 
 
-def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part_map: dict, probes: dict[str, Placed] | None = None
-                ) -> tuple[dict, np.ndarray, Points]:
+def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part_map: dict, probes: dict[str, Placed] | None = None,
+                plane: bool = True) -> tuple[dict, np.ndarray, Points]:
     """The part-result from CalculiX's printed answer (see the module), every node's displacement (m) and every ply face. Each probe's
     displacement is its element's nodal displacements times the shape functions at its place (`probes`, or `probe_places` when not
     given). A sheet loaded in its plane (`membrane_axis`) is read from its plane deck (`write_plane_deck`): its plies' faces by laminate
-    theory from the layer's strain (`plane_faces`), its supports' reactions from its elements' forces (`plane_node_forces`)."""
+    theory from the layer's strain (`plane_faces`), its supports' reactions from its elements' forces (`plane_node_forces`), unless
+    `plane` is False, as `write_deck` wrote it."""
     mesh = model.mesh
-    axis = membrane_axis(model, setup)
+    axis = membrane_axis(model, setup) if plane else None
     printed = parse_dat(dat)
     moved = printed.displacements("NALL")
     u = np.zeros(mesh.nodes.shape)

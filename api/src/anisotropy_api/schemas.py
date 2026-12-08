@@ -1979,7 +1979,7 @@ class PlanOutput(Contract):
     checks (`refused`), as the guards' weekly view reads it (ADR-0139); `run_id` names the run record of the request that answered with it."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part"]
+    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part", "joint"]
     project: str | None
     ask: str
     state: PlanState
@@ -2065,6 +2065,49 @@ def repair_stated(repair: dict[str, Any]) -> None:
     size = len(json.dumps(repair, ensure_ascii=False).encode("utf-8"))
     if size > VALUES_LIMIT_BYTES:
         raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
+
+
+class JointPlanRequest(PlanRequest):
+    """An engineer's sentence on a bonded joint (ADR-0184 amendment 2) with the joint's table as the page holds it: a joint is not a kept
+    project, so the table comes with the sentence."""
+
+    joint: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.joint)
+        return self
+
+
+def _joint_held(joint: dict[str, Any]) -> None:
+    """A joint's table as the page sends it: not empty, and refused by its size before it is digested or read."""
+    if not joint:
+        raise ValueError("joint holds the joint's table as the page holds it; the object is empty")
+    size = len(json.dumps(joint, ensure_ascii=False).encode("utf-8"))
+    if size > VALUES_LIMIT_BYTES:
+        raise ValueError(f"the joint is {size} bytes; a joint's table is far below {VALUES_LIMIT_BYTES}")
+
+
+class JointApproveRequest(Contract):
+    """A joint's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+
+    joint: dict[str, Any]
+    base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.joint)
+        return self
+
+
+class JointApproveOutput(Contract):
+    """What a joint's approval did (`joint-approve.json`): the plan as it then stands, the joint's table its description leaves, which the
+    page takes as the joint it holds, and that joint worked by hand (`joint_report`, as `/v1/joints/analyze` answers it)."""
+
+    plan: PlanOutput
+    joint: dict[str, Any]
+    report: dict[str, Any]
+    run_id: str | None = None
 
 
 class RepairApproveRequest(Contract):

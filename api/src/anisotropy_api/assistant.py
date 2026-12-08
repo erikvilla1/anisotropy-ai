@@ -130,6 +130,29 @@ PLAN_MAX_TOKENS = 4000
 PLAN_SYSTEM = specialists.load("coupon-plate").instructions
 PLAN_STEPS = " " + specialists.rule("plan-steps")
 
+# The same for a bonded joint (ADR-0184 amendment 2), kept here until the joint is a planner of api/specialists/ with its tools in
+# the one tool list: the model sees the joint's values, never a name it holds, and states a joint in
+# values under fixed paths; the engine converts every unit and multiplies out a thickness given in plies, and refuses a value missing.
+JOINT_PLAN_SYSTEM = (
+    "You read an engineer's sentence in a bonded joint workspace, where two adherends bonded along a stepped lap are worked by hand on "
+    "the shear-lag model of a stepped lap, and plan it as steps, each one of the tools on offer, so the engineer can approve the plan "
+    "before anything changes. You are given the sentence, the joint as it stands (its units, each adherend's modulus, its steps from the "
+    "joint's start with each adherend's thickness there, its adhesives, the load and the stations), the paths a description may state "
+    "and the tools (each with what it does and the arguments it takes). The adherend the load comes in through carries the whole load "
+    "at the joint's start and runs to its far end; the adherend the load leaves through has its tip at the joint's start and carries the "
+    "whole load at the far end; the steps are numbered from the joint's start. Plan only what the sentence asks, in its order: a sentence "
+    "that states the joint or any part of it in values is one describe step, first, its values each under its path, and only the values "
+    "the sentence writes; whole is true when the sentence states a joint of its own rather than a change to the joint as it stands, and "
+    "then nothing of the joint as it stands is kept. Then one answer for each question it asks about the result. A thickness the "
+    "sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. Give a step's own modulus only "
+    "where the sentence gives one for that step. Name an adherend or an adhesive only in words the sentence writes, and with what it is "
+    "made of. State the units when the sentence works in another unit system than the joint's. Copy each number exactly as the sentence "
+    "writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it writes none; never convert, "
+    "compute, round, complete or guess a number. When the sentence leaves out a value the joint needs, or its words fit two readings "
+    "(such as which adherend the load comes in through, or which end the steps are counted from), plan nothing and ask one short "
+    "question naming what is missing or the readings; otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
+)
+
 
 # A loose question about a result, read into a fixed request (ADR-0100): the model names what is asked for from what the page offers and
 # writes no number of a result, which it is never shown; the page runs the request on the solver's values.

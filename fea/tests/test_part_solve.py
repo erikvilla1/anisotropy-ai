@@ -1008,11 +1008,11 @@ def test_the_balances_of_a_sheet_solved_in_its_plane_still_catch_a_planted_imbal
     path, mapped = part(parts, "strip")
     writer = part_solve.write_deck
 
-    def planted_deck(model, stated, applied):
+    def planted_deck(model, stated, applied, plane=True):
         nodes = model.mesh.nodes * 1e3
         across = [int(np.argmin(np.linalg.norm(nodes - [LENGTH / 2, y, 0.0], axis=1))) for y in (0.0, WIDTH)]
         lines = [f"{across[0] + 1}, 1, 10."] + ([f"{across[1] + 1}, 1, -10."] if planted == "couple" else [])
-        return writer(model, stated, applied).replace("*STATIC\n", "*STATIC\n*CLOAD\n" + "\n".join(lines) + "\n", 1)
+        return writer(model, stated, applied, plane).replace("*STATIC\n", "*STATIC\n*CLOAD\n" + "\n".join(lines) + "\n", 1)
 
     monkeypatch.setattr(part_solve, "write_deck", planted_deck)
     answer = solve(path, mapped, setup(["W1"], QUASI, clamped(("W1", "E4")), pulled((1000.0, 0.0, 0.0), ("W1", "E2"))),
