@@ -2701,3 +2701,67 @@ class RepairShapeAnswer(Contract):
     run_id: str | None = None
     step: str
     parts: dict[str, Any]
+
+
+# ----------------------------------------------------------------------------------------------- a request worked as stages (ADR-0191)
+
+class AgentRequestIn(Contract):
+    """An engineer's sentence for the orchestrator (ADR-0191): one call to the model lists the stages, each the work of the agents it names."""
+
+    ask: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+
+
+class AdvanceReceipt(Contract):
+    """What a request's next step was asked on, as its run record keeps it: the request and the stage it stood at."""
+
+    request: str
+    stage: int | None
+
+
+class StageOutput(Contract):
+    """One stage of a request (ADR-0191): its agents by name and as shown, in one line what it does, the words it carries (quotes of the
+    engineer's sentence, or of what an earlier stage found), whether it waits on a result and whether it only reads, the approval it
+    needs (`engineer` for a stage that changes or runs the model, `none` for one that only reads), its state, the plan it was planned
+    as, as the plan's own route answers it, with the agent each step is shown under (`step_agents`, by the step's number), the run that
+    read for it, what it found and a note when it was skipped or failed."""
+
+    n: int
+    id: str
+    agents: list[str]
+    shown: list[str]
+    does: str
+    words: list[str]
+    from_result: bool
+    only_reads: bool
+    approval: Literal["none", "engineer"]
+    state: Literal["planned", "waiting", "done", "skipped", "failed"]
+    plan: PlanOutput | None = None
+    step_agents: dict[str, str] = {}
+    run: str | None = None
+    facts: dict[str, Any] | None = None
+    note: str | None = None
+
+
+class AgentRequestOutput(Contract):
+    """A request worked as stages, as the page reads it (ADR-0191): the sentence, the project, the stages, the request's state
+    (`staged`: listed, nothing started; `working`: ask for its next step; `waiting`: a stage's plan waits for the engineer or its run;
+    `question`, `refused`, `unavailable`, `capped`, `done`, `stopped`), the question asked back or why it ended, who listed the stages,
+    how many calls to the model it has made of the most it may, and how many planned requests the person has left today."""
+
+    id: str
+    kind: Literal["coupon", "plate", "wing"]
+    project: str
+    ask: str
+    state: Literal["staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped"]
+    stages: list[StageOutput]
+    question: str | None
+    reason: str | None
+    writer: str
+    model: str | None
+    calls: int
+    most_calls: int
+    most_stages: int
+    requests_left: int | None
+    created_at: str
+    withheld: bool = False
+    run_id: str | None = None

@@ -26,6 +26,7 @@ FEATURES = (
     "answer_question",  # a "why" question answered in words from the fact sheet and the theory pages (ADR-0102)
     "choose_tools",  # the Abaqus round trip's steps chosen from a message (ADR-0094 part 8; a local command, never recorded)
     "plan_steps",  # an engineer's sentence read into a plan of typed tool steps (ADR-0144)
+    "plan_stages",  # the orchestrator's choice of who works on a sentence, stage by stage (ADR-0191)
 )
 
 # US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing.md read on PRICES_AS_OF:

@@ -70,11 +70,14 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2] / "specialists"  # api/specialists, beside src/ (the image copies api/ whole, Dockerfile)
 RULES = ROOT / "rules"
 PLANNERS = ROOT / "planners"
-NOT_AGENTS = ("planners", "rules")  # the folders of api/specialists that hold no agent
+ORCHESTRATOR = "orchestrator"  # the folder of the one that chooses who works next (ADR-0191)
+NOT_AGENTS = ("planners", "rules", ORCHESTRATOR)  # the folders of api/specialists that hold no agent
 FILE = "specialist.md"
 BANK = "bank.json"
 PLANNER_KEYS = ("name", "shown_as", "does", "door", "kinds", "model", "effort", "agents", "tools", "skills", "rules")
 AGENT_KEYS = ("name", "shown_as", "does", "model", "effort", "tools", "skills")
+ORCHESTRATOR_KEYS = ("name", "shown_as", "does", "model", "effort", "rules")
+ORCHESTRATOR_CALLS = ("stages", "next")  # its two calls, each with words of its own under a line `## <call>`
 SKILL_KEYS = ("name", "loads_when", "on")  # a skill's front matter (ADR-0186 amendment 2)
 LISTS = frozenset({"kinds", "agents", "tools", "skills", "rules", "on"})
 MODELS = ("site",)  # the deployment's model, as every call today (ADR-0052); naming one per agent is a later, proved change
@@ -389,6 +392,65 @@ def skills_for(agent_name: str, situations: list[str] | tuple[str, ...]) -> list
     carries it: its name, when it loads and what it says. A situation no skill loads on brings none."""
     present = set(situations)
     return [found.shown() for name in agent(agent_name).skills if present & set((found := skill(agent_name, name)).on)]
+
+
+@dataclass(frozen=True)
+class Orchestrator:
+    """The orchestrator (ADR-0191): it owns no tool and plans no step; it chooses which agents work on a sentence, stage by stage. Its
+    words for each of its calls (`ORCHESTRATOR_CALLS`), each followed by its shared rules, and the digest of the files they are made from."""
+
+    name: str
+    shown_as: str
+    does: str
+    model: str
+    effort: str
+    rules: tuple[str, ...]
+    words: dict[str, str]
+    version: str
+
+    def instructions(self, call: str) -> str:
+        """The words the model is given for one of its calls: its own, then each shared rule, joined by one space."""
+        return " ".join([self.words[call], *(rule(name) for name in self.rules)])
+
+    def listed(self) -> dict[str, Any]:
+        return {"name": self.name, "shown_as": self.shown_as, "does": self.does, "model": self.model, "effort": self.effort,
+                "rules": list(self.rules), "calls": list(self.words), "version": self.version}
+
+
+@cache
+def orchestrator() -> Orchestrator:
+    """The orchestrator's file, `api/specialists/orchestrator/specialist.md`, read and checked: the keys, the model and effort honoured,
+    its rules present, and words for each of its calls and no other, under a line `## <call>`."""
+    where = f"api/specialists/{ORCHESTRATOR}/{FILE}"
+    path = ROOT / ORCHESTRATOR / FILE
+    if not path.is_file():
+        raise SpecialistFileError(f"{where} does not exist")
+    data = path.read_bytes()
+    found, body = _front(data.decode("utf-8"), where, ORCHESTRATOR_KEYS)
+    if found["name"] != ORCHESTRATOR:
+        raise SpecialistFileError(f"{where}: its name is {found['name']!r}, not its folder's")
+    for r in found["rules"]:
+        rule(r)
+    words: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in body.split("\n") if body else []:
+        section = _SECTION.match(line)
+        if section:
+            current = section.group(1)
+            if current in words:
+                raise SpecialistFileError(f"{where}: its words for {current} are given twice")
+            words[current] = []
+        elif current is None:
+            if line:
+                raise SpecialistFileError(f"{where}: its words come under a line ## <call>")
+        else:
+            words[current].append(line)
+    if tuple(words) != ORCHESTRATOR_CALLS:
+        raise SpecialistFileError(f"{where}: its sections are {', '.join(words) or 'none'}; they are {', '.join(ORCHESTRATOR_CALLS)}, in that order")
+    joined = {call: _one_line("\n".join(lines).strip("\n"), f"{where}, ## {call}") for call, lines in words.items()}
+    parts = [(f"{ORCHESTRATOR}/{FILE}", data), *((f"rules/{r}.md", (RULES / f"{r}.md").read_bytes()) for r in found["rules"])]
+    return Orchestrator(name=ORCHESTRATOR, shown_as=found["shown_as"], does=found["does"], model=found["model"], effort=found["effort"],
+                        rules=found["rules"], words=joined, version=_version(parts))
 
 
 def names() -> tuple[str, ...]:

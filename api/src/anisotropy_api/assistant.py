@@ -127,6 +127,7 @@ def tool_choice_schema(names: list[str]) -> dict[str, Any]:
 # `draft.py`). PLAN_STEPS is the rule the four of them end with before the voice: what each step gives, the words not read, the plan
 # given again.
 PLAN_MAX_TOKENS = 4000
+STAGES_MAX_TOKENS = 2000  # a list of at most six stages, each a few quotes and one line (ADR-0191)
 PLAN_SYSTEM = specialists.load("coupon-plate").instructions
 PLAN_STEPS = " " + specialists.rule("plan-steps")
 
@@ -285,6 +286,8 @@ class Assistant(Protocol):
 
     def plan(self, view: dict[str, Any], schema: dict[str, Any], system: str | None = None) -> Reading: ...
 
+    def stages(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading: ...
+
 
 def numbers_in(text: str) -> list[str]:
     return NUMBER.findall(text)
@@ -385,6 +388,10 @@ class TemplateAssistant:
         """The template plans nothing: the plan is `unavailable` and the page reads the sentence with its patterns (ADR-0144)."""
         return Reading(None, "template", None)
 
+    def stages(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        """The template chooses no stages: the request is `unavailable` and the page asks the open page's planner as before (ADR-0191)."""
+        return Reading(None, "template", None)
+
 
 # The models the real-model Assistant check (ADR-0121, check 2) has been run with over every bank, by id, with the run (ADR-0121
 # amendment 8). A model joins only by pull request, after a run with it (the workflow's `model` input) fails no more answers than the
@@ -437,6 +444,9 @@ class LimitedAssistant(TemplateAssistant):
         return self._reading()
 
     def plan(self, view: dict[str, Any], schema: dict[str, Any], system: str | None = None) -> Reading:
+        return self._reading()
+
+    def stages(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
         return self._reading()
 
 
@@ -571,6 +581,13 @@ class ClaudeAssistant:
         it gave that was refused, that plan and the reasons. Never a name, a note, an email or another project (R-11). A wing's or a
         repair's plan, a part's and a first draft pass their own instructions (their agents' files, ADR-0185) and their own views."""
         return self._read("plan_steps", system or PLAN_SYSTEM, view, schema, PLAN_MAX_TOKENS)
+
+    def stages(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        """The orchestrator's answer (ADR-0191), as JSON in the schema asked for and not yet judged: a list of stages for a sentence, or
+        what the next stage carries once an earlier one has ended; the orchestrator's checks read it. `view` is what the model may see:
+        the sentence, the kind of project, the agents on offer with their tools, and the facts of the stages that ended. Never a name,
+        a note, an email or another project (R-11). `system` is the orchestrator's file's words for the call."""
+        return self._read("plan_stages", system, view, schema, STAGES_MAX_TOKENS)
 
     def choose_tools(self, view: dict[str, Any]) -> Reading:
         """The model's choice among the tools on offer (ADR-0094, part 8), in a schema that holds their names and nothing else. `view` is

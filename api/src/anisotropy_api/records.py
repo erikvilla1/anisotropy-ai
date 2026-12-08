@@ -71,6 +71,10 @@ class Run(Base):
     llm_model_version: Mapped[str | None] = mapped_column(String(80))
     # The email Cloudflare Access verified for the request (ADR-0056, migration 0005); empty with Access off, and for a service token.
     user_email: Mapped[str | None] = mapped_column(String(320))
+    # The request worked as stages this row is part of, and what in it made the row (ADR-0191, migration 0024): the trace is the
+    # request's id (`agent_requests.id`), the parent a stage's id or the request's. Empty for every row outside such a request.
+    trace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
 
     __table_args__ = (
         CheckConstraint(f"actor IN ({_sql_list(ACTORS)})", name="runs_actor_known"),
@@ -263,11 +267,50 @@ class AgentPlanRow(Base):
     planner: Mapped[str | None] = mapped_column(String(40))
     planner_version: Mapped[str | None] = mapped_column(String(12))
     agents: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    # The request worked as stages this row is part of, and what in it made the row (ADR-0191, migration 0024): the trace is the
+    # request's id (`agent_requests.id`), the parent a stage's id or the request's. Empty for every row outside such a request.
+    trace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(PLAN_STATES)})", name="agent_plans_state_known"),
                       CheckConstraint("(planner IS NULL) = (planner_version IS NULL)", name="agent_plans_planner_versioned"),
                       CheckConstraint(f"kind IN ({_sql_list(PLAN_KINDS)})", name="agent_plans_kind_known"),
                       CheckConstraint(f"(kind IN ({_sql_list(PROJECTLESS_KINDS)})) = (project_id IS NULL)", name="agent_plans_project_by_kind"))
+
+
+REQUEST_STATES = ("staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped")  # `orchestrator.STATES`
+REQUEST_KINDS = ("coupon", "plate", "wing")  # `orchestrator.KINDS`: the kept projects
+
+
+class AgentRequestRow(Base):
+    """A request worked as stages (ADR-0191, migration 0024): one engineer's sentence on a kept project, the stages the orchestrator
+    listed for it, each with its agents, the words it carries, its state, the plan it was planned as (`agent_plans.id`) or the run that
+    read for it, and what it found; the request's state, the question asked back or why there are no stages, who wrote the list and the
+    version of the orchestrator's file, and the cost cap it was made under. Its id is the trace every row made for it names
+    (`trace_id` on runs, plans and model calls). It goes with its project and is the project owner's (`owns_project`)."""
+
+    __tablename__ = "agent_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    user_email: Mapped[str | None] = mapped_column(String(320))
+    actor: Mapped[str] = mapped_column(String(40), nullable=False)
+    ask: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(String(12), nullable=False)
+    stages: Mapped[list] = mapped_column(JSONB, nullable=False)
+    question: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    writer: Mapped[str] = mapped_column(String(20), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(80))
+    orchestrator_version: Mapped[str | None] = mapped_column(String(12))
+    cost_cap_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (CheckConstraint(f"state IN ({_sql_list(REQUEST_STATES)})", name="agent_requests_state_known"),
+                      CheckConstraint(f"kind IN ({_sql_list(REQUEST_KINDS)})", name="agent_requests_kind_known"),
+                      CheckConstraint("cost_cap_usd > 0", name="agent_requests_cap_positive"))
 
 
 UPLOAD_VERDICTS = ("agrees", "differs", "incomplete", "refused")
@@ -372,6 +415,9 @@ class ModelCallRow(Base):
     run_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("runs.id", ondelete="SET NULL"),
                                                      comment="The run record of the request the call answered")
     attempts: Mapped[list | None] = mapped_column(JSONB(none_as_null=True), comment="Each attempt's tokens when there was more than one")
+    trace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True),
+                                                       comment="The request worked as stages the call was made for (agent_requests.id); empty outside one")
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), comment="What in that request made the call: its run, else a stage or the request")
 
     __table_args__ = (
         CheckConstraint(f"feature IN ({_sql_list(FEATURES)})", name="model_calls_feature_known"),
@@ -447,14 +493,15 @@ def git_commit(environ: Mapping[str, str] | None = None, cwd: Path | None = None
 
 def record_run(engine: Engine, *, actor: str, endpoint: str, inputs: dict, engine_version: str, api_version: str,
                git_commit: str | None, response: dict | None = None, error: str | None = None,
-               llm_provider: str | None = None, llm_model_version: str | None = None, user_email: str | None = None) -> uuid.UUID:
+               llm_provider: str | None = None, llm_model_version: str | None = None, user_email: str | None = None,
+               trace_id: uuid.UUID | None = None, parent_id: uuid.UUID | None = None) -> uuid.UUID:
     """Insert one row and return its id. A database failure raises; the caller decides what that means. `llm_provider` and
     `llm_model_version` name the language model whose draft the response holds (ADR-0052); None when the template wrote it.
     `user_email` is the signed-in email Cloudflare Access verified (ADR-0056); None with Access off."""
     run = Run(actor=actor, endpoint=endpoint, status="solved" if error is None else "rejected", inputs=inputs,
               inputs_sha256=inputs_digest(inputs), engine_version=engine_version, api_version=api_version,
               git_commit=git_commit, response=response, error=error, llm_provider=llm_provider, llm_model_version=llm_model_version,
-              user_email=user_email)
+              user_email=user_email, trace_id=trace_id, parent_id=parent_id)
     with Session(engine) as session:
         session.add(run)
         session.commit()
@@ -470,8 +517,10 @@ def model_calls_since(engine: Engine, user_email: str, since: dt.datetime) -> in
         return session.scalar(statement) or 0
 
 
-def record_model_calls(engine: Engine, calls: list[ModelCall], *, actor: str, user_email: str | None, run_id: uuid.UUID | None) -> int:
-    """One row per call (ADR-0120), in one transaction; returns how many. A database failure raises; the caller decides."""
+def record_model_calls(engine: Engine, calls: list[ModelCall], *, actor: str, user_email: str | None, run_id: uuid.UUID | None,
+                       trace_id: uuid.UUID | None = None, parent_id: uuid.UUID | None = None) -> int:
+    """One row per call (ADR-0120), in one transaction; returns how many. A database failure raises; the caller decides. A call made
+    for a request worked as stages names it (`trace_id`) and what made the call (`parent_id`, ADR-0191)."""
     if not calls:
         return 0
     with Session(engine) as session:
@@ -479,7 +528,8 @@ def record_model_calls(engine: Engine, calls: list[ModelCall], *, actor: str, us
                                      input_tokens=c.input_tokens, output_tokens=c.output_tokens, thinking_tokens=c.thinking_tokens,
                                      cache_read_tokens=c.cache_read_tokens, cache_write_tokens=c.cache_write_tokens,
                                      answer_characters=c.answer_characters, stop_reason=c.stop_reason, seconds=c.seconds, cost_usd=c.cost_usd,
-                                     prices_as_of=c.prices_as_of, run_id=run_id, attempts=list(c.attempts) if c.attempts else None)
+                                     prices_as_of=c.prices_as_of, run_id=run_id, attempts=list(c.attempts) if c.attempts else None,
+                                     trace_id=trace_id, parent_id=parent_id)
                         for c in calls)
         session.commit()
     return len(calls)
@@ -904,6 +954,54 @@ def plans_since(engine: Engine, user_email: str, since: dt.datetime) -> int:
                         ~asked_by_the_server))
     with Session(engine) as session:
         return session.scalar(statement) or 0
+
+
+# -------------------------------------------------------------------------------- requests worked as stages (ADR-0191)
+
+def add_request(engine: Engine, **fields) -> AgentRequestRow:
+    with Session(engine, expire_on_commit=False) as session:
+        row = AgentRequestRow(**fields)
+        session.add(row)
+        session.commit()
+        return row
+
+
+def fetch_request(engine: Engine, project_id: uuid.UUID, request_id: uuid.UUID) -> AgentRequestRow | None:
+    """A request of a project, by its id; None when there is none or it is another project's. Whose it is, is its project's."""
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.get(AgentRequestRow, request_id)
+        return row if row is not None and row.project_id == project_id else None
+
+
+def edit_request(engine: Engine, request_id: uuid.UUID, edit, now: dt.datetime) -> AgentRequestRow | None:
+    """A request's stages edited in one transaction, its row locked: `edit(stages)` changes a copy in place and returns the fields
+    that change beside them (the state, a reason), or None to leave the row as it is. None when the request is gone."""
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.scalars(select(AgentRequestRow).where(AgentRequestRow.id == request_id).with_for_update()).first()
+        if row is None:
+            return None
+        stages = [dict(stage) for stage in row.stages]
+        fields = edit(stages)
+        if fields is not None:
+            row.stages, row.updated_at = stages, now
+            for key, value in fields.items():
+                setattr(row, key, value)
+            session.commit()
+        return row
+
+
+def trace_calls(engine: Engine, trace_id: uuid.UUID) -> tuple[int, Decimal]:
+    """The calls to the model made for a request worked as stages: how many, and what they cost at the price list (a call not priced
+    counts as a call and adds no cost)."""
+    statement = select(func.count(), func.coalesce(func.sum(ModelCallRow.cost_usd), 0)).where(ModelCallRow.trace_id == trace_id)
+    with Session(engine) as session:
+        count, cost = session.execute(statement).one()
+        return int(count), Decimal(cost)
+
+
+def fetch_any_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:
+    with Session(engine, expire_on_commit=False) as session:
+        return session.get(AgentPlanRow, plan_id)
 
 
 class PlanTaken(Exception):
